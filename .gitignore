@@ -170,3 +170,13 @@ AGENTS.md
 graft/
 
 .commandcode
+
+# ============================================
+# Octavius Studio Native — build artifacts
+# ============================================
+# Cargo build caches (regenerable via `cargo build`)
+target/
+**/*.rs.bk
+
+# Release build output (regenerable via packaging/scripts/build-release.ps1)
+/dist/
