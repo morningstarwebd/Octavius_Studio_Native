@@ -1,0 +1,52 @@
+[package]
+name = "octavius-desktop"
+version = "0.2.0"
+edition = "2021"
+description = "Octavius Studio Native — Windows desktop application"
+authors = ["Octavius Studio"]
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "OctaviusStudio"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+anyhow = "1"
+thiserror = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+parking_lot = "0.12"
+dirs = "5"
+sha2 = "0.10"
+hex = "0.4"
+rfd = "0.14"
+
+# Slint UI — application shell, panels, dialogs
+slint = { version = "1.10", features = ["backend-winit"] }
+
+# Octavius engine crates (in-process, no HTTP)
+octavius-core = { path = "../../crates/octavius-core" }
+octavius-project = { path = "../../crates/octavius-project" }
+octavius-media = { path = "../../crates/octavius-media" }
+octavius-playback = { path = "../../crates/octavius-playback" }
+octavius-app = { path = "../../crates/octavius-app" }
+
+# Reuse existing Rust engine
+ner-protocol = { path = "../../native-export-runtime/crates/protocol" }
+ner-snapshot = { path = "../../native-export-runtime/crates/snapshot" }
+ner-evaluation = { path = "../../native-export-runtime/crates/evaluation" }
+ner-renderer = { path = "../../native-export-runtime/crates/renderer" }
+ner-gpu = { path = "../../native-export-runtime/crates/gpu" }
+ner-decoder = { path = "../../native-export-runtime/crates/decoder" }
+ner-audio = { path = "../../native-export-runtime/crates/audio" }
+ner-encoder = { path = "../../native-export-runtime/crates/encoder" }
+ner-muxer = { path = "../../native-export-runtime/crates/muxer" }
+ner-preflight = { path = "../../native-export-runtime/crates/preflight" }
+ner-forensic = { path = "../../native-export-runtime/crates/forensic" }
+
+[build-dependencies]
+slint-build = "1.10"
