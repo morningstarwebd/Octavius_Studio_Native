@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "evaluator_version": 1,
+  "scene_revision": 0,
+  "id": "test-simple-video",
+  "name": "Simple Video Test",
+  "fps": 30.0,
+  "width": 1920,
+  "height": 1080,
+  "duration_ms": 5000.0,
+  "start_frame": 0,
+  "end_frame": 149,
+  "total_frames": 150,
+  "background": {
+    "type": "color",
+    "value": "#000000"
+  },
+  "tracks": [
+    {
+      "id": "track_video_1",
+      "type": "video",
+      "name": "Video 1",
+      "order": 0,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["clip_video_1"]
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip_video_1",
+      "type": "video",
+      "track_id": "track_video_1",
+      "name": "Sample Video",
+      "display": {
+        "from": 0.0,
+        "to": 5000.0
+      },
+      "trim": {
+        "from": 0.0,
+        "to": 5.0
+      },
+      "transform": {
+        "x": 960.0,
+        "y": 540.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "rotate": 0.0,
+        "opacity": 1.0,
+        "flip_x": false,
+        "flip_y": false,
+        "anchor_x": 0.5,
+        "anchor_y": 0.5
+      },
+      "details": {
+        "src": "file:///test_media/sample_1920x1080.mp4",
+        "width": 1920.0,
+        "height": 1080.0
+      },
+      "applied_effects": [],
+      "keyframe_ids": [],
+      "source_fps": 30.0,
+      "source_duration": 10.0,
+      "is_merged": false
+    }
+  ],
+  "transitions": [],
+  "keyframes_by_clip": {},
+  "fonts": [],
+  "global_grading": {
+    "enabled": false,
+    "params": {}
+  }
+}

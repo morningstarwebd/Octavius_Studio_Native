@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Canonical Text Evaluation Performance Budgets",
+  "description": "Performance budgets for the canonical text evaluation pipeline. Both TS and Rust evaluators must complete within these budgets for the standard fixture set (15 fixtures, ~61 samples).",
+  "type": "object",
+  "properties": {
+    "tsEvaluator": {
+      "type": "object",
+      "description": "TypeScript evaluator budgets (measured via canonical-golden-write.test.ts).",
+      "properties": {
+        "maxTotalMs": {
+          "type": "number",
+          "description": "Maximum total time in ms to evaluate all 15 fixtures (61 samples).",
+          "default": 500
+        },
+        "maxPerSampleMs": {
+          "type": "number",
+          "description": "Maximum time in ms to evaluate a single sample.",
+          "default": 50
+        },
+        "maxMemoryMB": {
+          "type": "number",
+          "description": "Maximum memory usage in MB during evaluation.",
+          "default": 100
+        }
+      }
+    },
+    "rustEvaluator": {
+      "type": "object",
+      "description": "Rust evaluator budgets (measured via canonical_parity_test.rs).",
+      "properties": {
+        "maxTotalMs": {
+          "type": "number",
+          "description": "Maximum total time in ms to evaluate all 15 fixtures (61 samples).",
+          "default": 200
+        },
+        "maxPerSampleMs": {
+          "type": "number",
+          "description": "Maximum time in ms to evaluate a single sample.",
+          "default": 20
+        }
+      }
+    },
+    "goldenWriter": {
+      "type": "object",
+      "description": "Golden writer budgets.",
+      "properties": {
+        "maxTotalMs": {
+          "type": "number",
+          "description": "Maximum time in ms to write all 16 golden files.",
+          "default": 1000
+        }
+      }
+    },
+    "parityGate": {
+      "type": "object",
+      "description": "Parity gate budgets.",
+      "properties": {
+        "maxTsGateMs": {
+          "type": "number",
+          "description": "Maximum time in ms for the TS parity gate (re-evaluate + compare).",
+          "default": 500
+        },
+        "maxRustGateMs": {
+          "type": "number",
+          "description": "Maximum time in ms for the Rust parity gate (evaluate + compare).",
+          "default": 500
+        }
+      }
+    }
+  }
+}

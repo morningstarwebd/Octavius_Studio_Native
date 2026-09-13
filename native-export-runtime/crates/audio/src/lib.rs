@@ -1,0 +1,552 @@
+pub mod automation;
+pub mod dsp;
+pub mod rack;
+
+use anyhow::{Context, Result};
+use ner_protocol::snapshot::ExportSnapshot;
+use std::fs::File;
+use std::path::Path;
+use symphonia::core::audio::{AudioBufferRef, Signal};
+use symphonia::core::codecs::{Decoder, DecoderOptions};
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
+use symphonia::core::probe::Hint;
+use tracing::{debug, info, warn};
+
+/// Mixed audio output with PCM samples.
+#[derive(Debug, Clone)]
+pub struct MixedAudio {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub samples: Vec<f32>,
+    pub duration_secs: f64,
+}
+
+/// Audio mixer that decodes, resamples, and mixes audio tracks.
+pub struct AudioMixer {
+    target_sample_rate: u32,
+    target_channels: u16,
+}
+
+impl AudioMixer {
+    pub fn new(target_sample_rate: u32, target_channels: u16) -> Self {
+        Self {
+            target_sample_rate,
+            target_channels,
+        }
+    }
+
+    /// Render all audio from the snapshot into a single mixed output.
+    pub fn render_audio(
+        &self,
+        snapshot: &ExportSnapshot,
+        assets_dir: &Path,
+    ) -> Result<MixedAudio> {
+        let mut all_l: Vec<f32> = Vec::new();
+        let mut all_r: Vec<f32> = Vec::new();
+        let mut max_duration_secs: f64 = 0.0;
+        let mut tail_seconds: f64 = 0.0;
+
+        for clip in &snapshot.clips {
+            if clip.clip_type != "audio" {
+                continue;
+            }
+
+            // Muted tracks never mix (matches the TS renderer).
+            let track_muted = snapshot
+                .tracks
+                .iter()
+                .find(|t| t.id == clip.track_id)
+                .map(|t| t.muted)
+                .unwrap_or(false);
+            if track_muted {
+                continue;
+            }
+
+            if let Some(src) = clip.details.get("src") {
+                if let Some(src_str) = src.as_str() {
+                    let asset_path = if let Some(hash) = src_str.strip_prefix("runtime://sha256:") {
+                        let p = assets_dir.join(hash);
+                        if p.exists() { p }
+                        else {
+                            let mut found = None;
+                            for ext in &["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm"] {
+                                let p_ext = assets_dir.join(format!("{}.{}", hash, ext));
+                                if p_ext.exists() { found = Some(p_ext); break; }
+                            }
+                            found.unwrap_or(p)
+                        }
+                    } else {
+                        assets_dir.join(src_str)
+                    };
+                    if !asset_path.exists() {
+                        warn!("Audio asset not found: {}", asset_path.display());
+                        continue;
+                    }
+
+                    match self.decode_audio_file(&asset_path) {
+                        Ok(decoded) => {
+                            debug!(
+                                "Decoded audio: {} ({} Hz, {} ch, {:.2}s)",
+                                src_str,
+                                decoded.sample_rate,
+                                decoded.channels,
+                                decoded.duration_secs
+                            );
+
+                            let mut samples = decoded.samples.clone();
+                            let channels = decoded.channels.max(1);
+
+                            // 1. Resample to target rate first (rack math is sr-agnostic but timing is not).
+                            let samples = if decoded.sample_rate != self.target_sample_rate {
+                                self.resample(&samples, decoded.sample_rate, channels)?
+                            } else {
+                                samples
+                            };
+
+                            // 2. Trim offset BEFORE rate manipulation (source-time domain).
+                            let trim_offset_secs = (clip.trim.from.max(0.0)) / 1000.0;
+                            let trim_samples =
+                                (trim_offset_secs * self.target_sample_rate as f64) as usize
+                                    * channels as usize;
+                            let trimmed: Vec<f32> = if trim_samples < samples.len() {
+                                samples[trim_samples..].to_vec()
+                            } else {
+                                Vec::new()
+                            };
+
+                            // 3. Effective rate: (timeRemap/100) * playbackRate — static or keyframed.
+                            // Mirrors preview effectivePlaybackRate (video.tsx:742, audio.tsx:31).
+                            let static_pr: f64 = clip
+                                .details
+                                .get("playbackRate")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(1.0);
+                            let static_tr_pct: f64 = clip
+                                .details
+                                .get("timeRemap")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(100.0);
+                            let static_effective = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+                            let rate_auto = rack::automation_helpers::playback_rate_automation(snapshot, clip);
+                            let tr_auto = rack::automation_helpers::time_remap_automation(snapshot, clip);
+                            let needs_resample = (static_effective - 1.0).abs() > 1e-9
+                                || rate_auto.is_some()
+                                || tr_auto.is_some();
+                            let rated = if needs_resample {
+                                rack::automation_helpers::apply_effective_rate(
+                                    &trimmed,
+                                    channels,
+                                    static_pr,
+                                    static_tr_pct,
+                                    rate_auto.as_ref(),
+                                    tr_auto.as_ref(),
+                                    self.target_sample_rate as f64,
+                                )
+                            } else {
+                                trimmed
+                            };
+
+                            // 4. Deinterleave to planar stereo (mono → replicated).
+                            let mut stereo = to_stereo(&rated, channels);
+
+                            // 5. Effect rack (contract §5–§14): enabled effects in
+                            //    clip order, automation from keyframesByClip.
+                            let mut owned: Vec<ner_protocol::snapshot::Effect> = clip
+                                .applied_effects
+                                .iter()
+                                .filter(|e| e.enabled)
+                                .cloned()
+                                .collect();
+                            if !owned.is_empty() {
+                                // Measurement-driven effects: inject measured
+                                // values as `__` params (TS host contract).
+                                inject_measurements(&mut owned, &stereo, self.target_sample_rate);
+                                let mut rack = rack::build_rack(&owned, &clip.id, &|e: &ner_protocol::snapshot::Effect| {
+                                    rack::EffectAutomation::collect(
+                                        Some(&snapshot.keyframes_by_clip),
+                                        &clip.id,
+                                        &e.id,
+                                        &e.params,
+                                    )
+                                })
+                                .map_err(|e| anyhow::anyhow!(e))?;
+                                let mut buf = rack::StereoBuf {
+                                    l: stereo.0,
+                                    r: stereo.1,
+                                };
+                                rack.process(&mut buf, self.target_sample_rate as f64)
+                                    .map_err(|e| anyhow::anyhow!(e))?;
+                                stereo = (buf.l, buf.r);
+
+                                // Tail padding is the MAX across clips (contract §16).
+                                let tail = rack.tail_seconds(self.target_sample_rate as f64);
+                                if tail > tail_seconds {
+                                    tail_seconds = tail;
+                                }
+                            }
+
+                            // 6. Clip volume (static or keyframed, percent → linear).
+                            let volume_auto = rack::automation_helpers::volume_automation(snapshot, clip);
+                            let volume: f64 = clip
+                                .details
+                                .get("volume")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(1.0);
+                            let (l, r) = rack::automation_helpers::apply_volume(
+                                stereo.0,
+                                stereo.1,
+                                volume,
+                                volume_auto.as_ref(),
+                                self.target_sample_rate as f64,
+                            );
+
+                            // 7. Bound contribution to the timeline window.
+                            let source_duration_secs = (clip.trim.to - clip.trim.from) / 1000.0
+                                / static_effective;
+                            let trimmed_duration_secs =
+                                (l.len() as f64) / self.target_sample_rate as f64;
+                            let effective_duration = source_duration_secs.min(trimmed_duration_secs);
+                            let max_mix = (effective_duration * self.target_sample_rate as f64)
+                                .floor() as usize;
+
+                            let clip_start_secs = clip.display.from / 1000.0;
+                            self.mix_stereo(
+                                &mut all_l, &mut all_r, &l[..l.len().min(max_mix)],
+                                &r[..r.len().min(max_mix)], clip_start_secs,
+                            );
+
+                            let clip_end = clip_start_secs + effective_duration;
+                            if clip_end > max_duration_secs {
+                                max_duration_secs = clip_end;
+                            }
+                        }
+                        Err(e) => {
+                            warn!("Failed to decode audio {}: {}", src_str, e);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tail padding: the max tail across all clips' racks so reverb/delay
+        // ring out past the last clip (contract §16) — computed during mixing.
+        let total_samples =
+            ((max_duration_secs + tail_seconds) * self.target_sample_rate as f64) as usize;
+        let channel_samples = total_samples * self.target_channels as usize;
+
+        let mut samples: Vec<f32> = vec![0.0f32; channel_samples.max(all_l.len() * 2)];
+        for i in 0..all_l.len() {
+            let base = i * 2;
+            if base + 1 < samples.len() {
+                // Contract §16: pure summation, NO per-sample soft clip.
+                samples[base] = all_l[i];
+                samples[base + 1] = all_r[i];
+            }
+        }
+
+        info!(
+            "Mixed audio: {} samples, {} Hz, {} ch, {:.2}s (tail {:.2}s)",
+            samples.len(),
+            self.target_sample_rate,
+            self.target_channels,
+            max_duration_secs,
+            tail_seconds
+        );
+
+        // Stage 15: Audio mix log (diag)
+        if std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false) {
+            let track_count = snapshot.clips.iter().filter(|c| c.clip_type == "audio").count();
+            tracing::info!(
+                "[AUDIO] Mixing Complete\n  Audio Tracks: {}\n  Sample Rate: {} Hz\n  Channels: {}\n  Total Samples: {}\n  Duration: {:.2}s",
+                track_count, self.target_sample_rate, self.target_channels, samples.len(), max_duration_secs,
+            );
+        }
+
+        Ok(MixedAudio {
+            sample_rate: self.target_sample_rate,
+            channels: self.target_channels,
+            samples,
+            duration_secs: max_duration_secs,
+        })
+    }
+
+    fn decode_audio_file(&self, path: &Path) -> Result<DecodedAudioData> {
+        let file = File::open(path)
+            .with_context(|| format!("Failed to open audio file: {}", path.display()))?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+
+        let probed = symphonia::default::get_probe()
+            .format(
+                &hint,
+                mss,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
+            .context("Failed to probe audio format")?;
+
+        let mut format_reader = probed.format;
+
+        let track = format_reader
+            .default_track()
+            .context("No audio tracks found")?;
+
+        let track_id = track.id;
+        let codec_params = track.codec_params.clone();
+
+        let mut decoder: Box<dyn Decoder> =
+            symphonia::default::get_codecs()
+                .make(&codec_params, &DecoderOptions::default())
+                .context("Failed to create decoder")?;
+
+        let sample_rate = codec_params.sample_rate.unwrap_or(44100);
+        let channels = codec_params
+            .channels
+            .map(|c| c.count() as u16)
+            .unwrap_or(2);
+
+        let mut samples: Vec<f32> = Vec::new();
+
+        loop {
+            let packet = match format_reader.next_packet() {
+                Ok(p) => p,
+                Err(symphonia::core::errors::Error::IoError(ref e))
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break
+                }
+                Err(e) => {
+                    warn!("Error reading audio packet: {}", e);
+                    break;
+                }
+            };
+
+            if packet.track_id() != track_id {
+                continue;
+            }
+
+            match decoder.decode(&packet) {
+                Ok(audio_buf) => {
+                    self.extract_samples(&audio_buf, &mut samples);
+                }
+                Err(symphonia::core::errors::Error::DecodeError(ref msg)) => {
+                    warn!("Decode error: {}", msg);
+                }
+                Err(e) => {
+                    warn!("Error decoding audio: {}", e);
+                    break;
+                }
+            }
+        }
+
+        let duration_secs = if sample_rate > 0 {
+            samples.len() as f64 / (sample_rate as f64 * channels as f64)
+        } else {
+            0.0
+        };
+
+        Ok(DecodedAudioData {
+            sample_rate,
+            channels,
+            samples,
+            duration_secs,
+        })
+    }
+
+    fn extract_samples(&self, audio_buf: &AudioBufferRef, out: &mut Vec<f32>) {
+        match audio_buf {
+            AudioBufferRef::F32(buf) => {
+                let channel_count = buf.spec().channels.count();
+                let frames = buf.frames();
+                for frame_idx in 0..frames {
+                    for ch in 0..channel_count {
+                        out.push(buf.chan(ch)[frame_idx]);
+                    }
+                }
+            }
+            AudioBufferRef::F64(buf) => {
+                let channel_count = buf.spec().channels.count();
+                let frames = buf.frames();
+                for frame_idx in 0..frames {
+                    for ch in 0..channel_count {
+                        out.push(buf.chan(ch)[frame_idx] as f32);
+                    }
+                }
+            }
+            AudioBufferRef::S32(buf) => {
+                let channel_count = buf.spec().channels.count();
+                let frames = buf.frames();
+                for frame_idx in 0..frames {
+                    for ch in 0..channel_count {
+                        out.push(buf.chan(ch)[frame_idx] as f32 / i32::MAX as f32);
+                    }
+                }
+            }
+            AudioBufferRef::S16(buf) => {
+                let channel_count = buf.spec().channels.count();
+                let frames = buf.frames();
+                for frame_idx in 0..frames {
+                    for ch in 0..channel_count {
+                        out.push(buf.chan(ch)[frame_idx] as f32 / i16::MAX as f32);
+                    }
+                }
+            }
+            _ => {
+                warn!("Unsupported audio format in buffer");
+            }
+        }
+    }
+
+    fn resample(
+        &self,
+        samples: &[f32],
+        src_rate: u32,
+        channels: u16,
+    ) -> Result<Vec<f32>> {
+        if samples.is_empty() || src_rate == self.target_sample_rate {
+            return Ok(samples.to_vec());
+        }
+
+        let ch = channels as usize;
+        let frame_count = samples.len() / ch;
+        if frame_count == 0 {
+            return Ok(Vec::new());
+        }
+
+        // Deinterleave into per-channel buffers
+        let mut deinterleaved: Vec<Vec<f32>> = vec![Vec::with_capacity(frame_count); ch];
+        for frame in samples.chunks(ch) {
+            for (c, &sample) in frame.iter().enumerate() {
+                if c < ch {
+                    deinterleaved[c].push(sample);
+                }
+            }
+        }
+
+        use rubato::{
+            Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
+            WindowFunction,
+        };
+
+        let params = SincInterpolationParameters {
+            sinc_len: 256,
+            f_cutoff: 0.95,
+            interpolation: SincInterpolationType::Linear,
+            oversampling_factor: 256,
+            window: WindowFunction::BlackmanHarris2,
+        };
+
+        let ratio = self.target_sample_rate as f64 / src_rate as f64;
+        let mut resampler = SincFixedIn::<f32>::new(
+            ratio,
+            2.0,
+            params,
+            frame_count,
+            ch,
+        )
+        .context("Failed to create resampler")?;
+
+        let output = resampler
+            .process(&deinterleaved, None)
+            .context("Resampling failed")?;
+
+        // Re-interleave
+        let out_frames = output.iter().map(|c| c.len()).min().unwrap_or(0);
+        let mut result = Vec::with_capacity(out_frames * ch);
+        for frame_idx in 0..out_frames {
+            for c in 0..ch {
+                if let Some(sample) = output[c].get(frame_idx) {
+                    result.push(*sample);
+                } else {
+                    result.push(0.0);
+                }
+            }
+        }
+
+        Ok(result)
+    }
+
+    /// Pure additive stereo mix into planar deinterleaved accumulators.
+    /// Contract §16: NO per-sample soft clip — headroom is preserved and the
+    /// ceiling is enforced only by the master/delivery stage.
+    fn mix_stereo(
+        &self,
+        out_l: &mut Vec<f32>,
+        out_r: &mut Vec<f32>,
+        l: &[f32],
+        r: &[f32],
+        start_secs: f64,
+    ) {
+        let start_sample = (start_secs * self.target_sample_rate as f64) as usize;
+        let needed = start_sample + l.len().max(r.len());
+        if out_l.len() < needed {
+            out_l.resize(needed, 0.0);
+            out_r.resize(needed, 0.0);
+        }
+        for (i, &s) in l.iter().enumerate() {
+            out_l[start_sample + i] += s;
+        }
+        for (i, &s) in r.iter().enumerate() {
+            out_r[start_sample + i] += s;
+        }
+    }
+}
+
+/// Deinterleave interleaved mono/stereo into planar (L, R). Mono is replicated.
+fn to_stereo(data: &[f32], channels: u16) -> (Vec<f32>, Vec<f32>) {
+    match channels.max(1) {
+        1 => {
+            let l = data.to_vec();
+            (l.clone(), l)
+        }
+        _ => {
+            let mut l = Vec::with_capacity(data.len() / 2);
+            let mut r = Vec::with_capacity(data.len() / 2);
+            for frame in data.chunks(2) {
+                l.push(frame.first().copied().unwrap_or(0.0));
+                r.push(frame.get(1).copied().unwrap_or(0.0));
+            }
+            (l, r)
+        }
+    }
+}
+
+/// Measurement-driven effect inputs (TS host contract: `__`-prefixed params
+/// are injected by the host, never stored in project state).
+fn inject_measurements(
+    effects: &mut [ner_protocol::snapshot::Effect],
+    stereo: &(Vec<f32>, Vec<f32>),
+    sample_rate: u32,
+) {
+    let (l, r) = stereo;
+    let peak = l
+        .iter()
+        .chain(r.iter())
+        .map(|s| s.abs())
+        .fold(0.0f32, f32::max);
+    let peak_db = 20.0 * (peak.max(1e-6) as f64).log10();
+    for e in effects.iter_mut() {
+        if e.kind == "normalize" && !e.params.contains_key("__measuredPeakDb") {
+            e.params.insert("__measuredPeakDb".into(), serde_json::json!(peak_db));
+        }
+        if e.kind == "loudness-normalize" && !e.params.contains_key("__measuredLufs") {
+            let lufs = rack::measure_lufs_stereo(l, r, sample_rate as f64);
+            if lufs.is_finite() {
+                e.params.insert("__measuredLufs".into(), serde_json::json!(lufs));
+            }
+        }
+    }
+}
+
+struct DecodedAudioData {
+    sample_rate: u32,
+    channels: u16,
+    samples: Vec<f32>,
+    duration_secs: f64,
+}

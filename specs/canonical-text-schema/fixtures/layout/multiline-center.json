@@ -1,0 +1,32 @@
+{
+  "name": "multiline-center",
+  "layer": "layout",
+  "description": "Two centered lines forced by explicit lineBreaks; uniform font.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000, 1900],
+  "clip": {
+    "id": "fx-layout-multiline-center",
+    "name": "multiline-center",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "The quick brown fox jumps",
+      "fontFamily": "Inter",
+      "fontSize": 40,
+      "fontWeight": 600,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "lineBreaks": [3],
+      "words": [
+        { "word": "The", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "quick", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "brown", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "fox", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "jumps", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

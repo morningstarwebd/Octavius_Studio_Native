@@ -1,0 +1,1079 @@
+﻿"use client";
+
+/**
+ * Premiere Pro-style Menu Bar
+ * ───────────────────────────
+ * File · Edit · Clip · Sequence · Markers · Graphics & Titles · View · Window · Help
+ * Each menu shows all features; unavailable ones are greyed out with tooltip.
+ * Right-click on any menu header opens its dropdown.
+ */
+
+import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
+import { cn } from "@/lib/utils";
+import { ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import { engineStore } from "./engine/engine-core";
+import { EditorNoticeHost, showEditorNotice, promptEditorText } from "./editor-notice";
+import { useShortcut, getRegisteredShortcuts } from "./hooks/use-shortcuts";
+import type { PanelVisibility } from "./panel-visibility-context";
+import {
+  useEngineDispatch,
+} from "./engine/engine-provider";
+import {
+  setClipLabel,
+  linkClips,
+  unlinkClips,
+  setRotoscopePanelOpen,
+  splitClip,
+  cloneClip,
+  setSelection,
+  clearSelection,
+  setMarkIn,
+  setMarkOut,
+  clearMarks,
+  setZoom,
+  addTrack,
+  removeTrack,
+  deleteClips,
+  removeTransition,
+} from "./engine/commands";
+import { setClipboard, getClipboard } from "./timeline/clip-clipboard";
+import { nanoid } from "./engine/engine-core";
+import type { Clip } from "./engine/engine-core";
+import { LABEL_NAME_TO_KEY } from "./timeline/clip-context-menu";
+import {
+  goToNextMarker,
+  goToPreviousMarker,
+  deleteSelectedMarker,
+} from "./panels/timeline-markers";
+import { selectDuration, selectOrderedTracks, selectSelection, selectAllClips, selectPlayheadTime } from "./engine/selectors";
+import { createTrack } from "./engine/engine-core";
+
+interface MenuItem {
+  label?: string;
+  icon?: React.ReactNode;
+  shortcut?: string;
+  disabled?: boolean;
+  tooltip?: string;
+  onClick?: () => void;
+  submenu?: MenuItem[];
+  separator?: boolean;
+  checked?: boolean;
+}
+
+interface MenuDropdownProps {
+  label: string;
+  items: MenuItem[];
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onRightClick?: (e: React.MouseEvent) => void;
+}
+
+const MenuDropdown: React.FC<MenuDropdownProps> = ({ label, items, isOpen, onToggle, onClose, onRightClick }) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [isOpen, onClose]);
+
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onRightClick?.(e);
+  }, [onRightClick]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        data-genie-dock={label === "Window" ? "window" : undefined}
+        onClick={onToggle}
+        onContextMenu={handleContextMenu}
+        onMouseEnter={() => {
+          if (!isOpen) onToggle();
+        }}
+        className={cn(
+          "px-2.5 py-1 text-[11px] rounded-sm transition-colors select-none pointer-events-auto",
+          isOpen ? "bg-white/15 text-white" : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
+        )}
+      >
+        {label}
+      </button>
+      {isOpen && (
+        <div className="absolute left-0 top-full z-[10000] mt-0.5 min-w-[260px] bg-popover border border-border rounded-md shadow-2xl py-1 animate-in fade-in duration-100 pointer-events-auto">
+          {items.map((item, i) => (
+            <div key={i}>
+              {item.separator && <div className="my-1 border-t border-border/40" />}
+              <MenuItemRow item={item} onClose={onClose} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MenuItemRow: React.FC<{ item: MenuItem; onClose?: () => void }> = ({ item, onClose }) => {
+  const [subOpen, setSubOpen] = useState(false);
+  const hasSub = item.submenu && item.submenu.length > 0;
+  const ref = useRef<HTMLDivElement>(null);
+
+  const handleClick = useCallback(() => {
+    if (item.disabled) return;
+    if (hasSub) {
+      setSubOpen((v) => !v);
+      return;
+    }
+    if (item.onClick) item.onClick();
+    // Keep toggle items (checked) open so you can flip multiple panels without reopening
+    if (onClose && item.checked === undefined) queueMicrotask(() => onClose());
+  }, [item, hasSub, onClose]);
+
+  if (item.disabled) {
+    return (
+      <div
+        className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground/40 cursor-not-allowed select-none group relative"
+        title={item.tooltip || "Currently not available"}
+      >
+        <div className="flex items-center gap-2">
+          {item.icon && <span className="w-3.5 h-3.5 flex-shrink-0">{item.icon}</span>}
+          <span>{item.label}</span>
+        </div>
+        <div className="flex items-center gap-3">
+          {item.checked !== undefined && (
+            <span className="text-[11px] w-3 text-center">{item.checked ? "✓" : ""}</span>
+          )}
+          {item.shortcut && <span className="text-[10px] font-mono">{item.shortcut}</span>}
+        </div>
+        <div className="absolute left-full top-0 ml-1 hidden group-hover:block z-[10001] bg-popover border border-border rounded px-2 py-1 text-[10px] text-muted-foreground whitespace-nowrap shadow-lg pointer-events-auto">
+          {item.tooltip || "Currently not available"}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        "flex items-center justify-between px-3 py-1.5 text-xs cursor-pointer select-none transition-colors relative",
+        subOpen ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-white/10 hover:text-white"
+      )}
+      onClick={handleClick}
+      onMouseEnter={() => hasSub && setSubOpen(true)}
+      onMouseLeave={() => setSubOpen(false)}
+    >
+      <div className="flex items-center gap-2">
+        {item.icon && <span className="w-3.5 h-3.5 flex-shrink-0">{item.icon}</span>}
+        <span>{item.label}</span>
+      </div>
+      <div className="flex items-center gap-3">
+        {item.checked !== undefined && (
+          <span className="text-[11px] w-3 text-center">{item.checked ? "✓" : ""}</span>
+        )}
+        {item.shortcut && <span className="text-[10px] font-mono opacity-60">{item.shortcut}</span>}
+        {hasSub && (
+          <>
+            <ChevronRight className="w-3 h-3 opacity-60" />
+            {subOpen && (
+              <div className="absolute left-full top-0 z-[10000] min-w-[220px] bg-popover border border-border rounded-md shadow-2xl py-1 animate-in fade-in duration-100 pointer-events-auto">
+                {item.submenu!.map((sub, j) => (
+                  <div key={j}>
+                    {sub.separator && <div className="my-1 border-t border-border/40" />}
+                    <MenuItemRow item={sub} onClose={onClose} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Menu Definitions ─────────────────────────────────────────────────────────
+
+const na = "Currently not available";
+
+export function getMenuItems(
+  onImport?: () => void,
+  onUndo?: () => void,
+  onRedo?: () => void,
+  onShowScopes?: () => void,
+  onShowColor?: () => void,
+  onShowEdit?: () => void,
+  panelVisibility?: PanelVisibility,
+  togglePanel?: (panel: any) => void,
+  activeWorkspace?: string,
+  onCreateTrack?: () => void,
+  onOpenRotoscope?: () => void,
+  onExport?: () => void,
+  onConnectorExport?: (dest: "premiere" | "resolve") => void,
+  clipActions?: {
+    activeClipId: string | null;
+    selectedIds: string[];
+    isClipEnabled: boolean;
+    isClipLinked: boolean;
+    canLink: boolean;
+    onRename: () => void;
+    onUnlink: () => void;
+    onLink: () => void;
+    onSpeedDuration: () => void;
+    onNest: () => void;
+    onRestoreUnrendered: () => void;
+    onToggleEnable: () => void;
+    onLabel: (color: string) => void;
+    onRotoscope: () => void;
+    onAddTrack: () => void;
+  },
+  editActions?: {
+    hasActiveClip: boolean;
+    hasSelection: boolean;
+    onCut: () => void;
+    onCopy: () => void;
+    onPaste: () => void;
+    onClear: () => void;
+    onDuplicate: () => void;
+    onSelectAll: () => void;
+    onDeselectAll: () => void;
+    onFind: () => void;
+    onMarkIn: () => void;
+    onMarkOut: () => void;
+    onClearMarks: () => void;
+  },
+  markerActions?: {
+    onAddMarker: () => void;
+    onClearSelected: () => void;
+    onClearAll: () => void;
+    onNextMarker: () => void;
+    onPreviousMarker: () => void;
+    onEditMarker: () => void;
+    hasSelectedMarker: boolean;
+    hasAnyMarkers: boolean;
+  },
+  viewActions?: {
+    onZoomIn: () => void;
+    onZoomOut: () => void;
+    onZoomFit: () => void;
+    onZoom100: () => void;
+    showRulers: boolean;
+    showGuides?: boolean;
+    snapToGuides?: boolean;
+    onToggleRulers: () => void;
+    onToggleGuides?: () => void;
+    onToggleSnapGuides?: () => void;
+    onFullScreen: () => void;
+  },
+  sequenceActions?: {
+    onAddTrack: () => void;
+    onDeleteTrack: () => void;
+    onAddEdit: () => void;
+    onAddAllEdits: () => void;
+    hasSelection: boolean;
+    hasAnyClips: boolean;
+  },
+  openShortcutsDialog?: () => void
+): Record<string, MenuItem[]> {
+  return {
+    File: [
+      { label: "New", submenu: [
+        { label: "Project…", disabled: true, tooltip: na },
+        { label: "Production…", disabled: true, tooltip: na },
+        { label: "Team Project…", disabled: true, tooltip: na },
+        { label: "Sequence…", disabled: true, tooltip: na },
+        { separator: true },
+        { label: "Add Track…", onClick: onCreateTrack },
+      ]},
+      { separator: true },
+      { label: "Open Project…", shortcut: "Ctrl+O", disabled: true, tooltip: na },
+      { label: "Open Production…", disabled: true, tooltip: na },
+      { label: "Open Team Project…", disabled: true, tooltip: na },
+      { label: "Open Recent", submenu: [
+        { label: "No recent files", disabled: true, tooltip: na },
+      ]},
+      { separator: true },
+      { label: "Close", disabled: true, tooltip: na },
+      { label: "Close Project", disabled: true, tooltip: na },
+      { label: "Close All Projects", disabled: true, tooltip: na },
+      { separator: true },
+      { label: "Save", shortcut: "Ctrl+S", disabled: true, tooltip: na },
+      { label: "Save As…", disabled: true, tooltip: na },
+      { label: "Save a Copy…", disabled: true, tooltip: na },
+      { label: "Save as Template…", disabled: true, tooltip: na },
+      { label: "Save All", disabled: true, tooltip: na },
+      { label: "Revert", disabled: true, tooltip: na },
+      { separator: true },
+      { label: "Link Media", disabled: true, tooltip: na },
+      { label: "Make Offline", disabled: true, tooltip: na },
+      { separator: true },
+      { label: "Import…", shortcut: "Ctrl+I", onClick: onImport },
+      { label: "Import Recent File", disabled: true, tooltip: na },
+      { label: "Search Adobe Stock", disabled: true, tooltip: na },
+      { label: "Export", submenu: [
+        { label: "Media…", shortcut: "Ctrl+M", onClick: onExport },
+        { label: "Send to Adobe Media Encoder", disabled: true, tooltip: na },
+        { label: "Captions", disabled: true, tooltip: na },
+        { label: "EDL", disabled: true, tooltip: na },
+        { label: "OMF", disabled: true, tooltip: na },
+        { label: "AAF", disabled: true, tooltip: na },
+        { label: "Final Cut Pro XML", disabled: true, tooltip: na },
+        { separator: true },
+        { label: "Octavius → Premiere Pro…", onClick: () => onConnectorExport?.("premiere") },
+        { label: "Octavius → DaVinci Resolve…", onClick: () => onConnectorExport?.("resolve") },
+      ]},
+      { separator: true },
+      { label: "Get Media File Properties", disabled: true, tooltip: na },
+      { label: "Project Settings", disabled: true, tooltip: na },
+      { label: "Production Settings", disabled: true, tooltip: na },
+      { label: "Project Manager", disabled: true, tooltip: na },
+      { separator: true },
+      { label: "Exit", disabled: true, tooltip: na },
+    ],
+    Edit: [
+      { label: "Undo", shortcut: "Ctrl+Z", onClick: onUndo },
+      { label: "Redo", shortcut: "Ctrl+Shift+Z", onClick: onRedo },
+      { separator: true },
+      {
+        label: "Cut",
+        shortcut: "Ctrl+X",
+        onClick: editActions?.onCut,
+        disabled: !editActions?.hasActiveClip,
+        tooltip: !editActions?.hasActiveClip ? na : undefined,
+      },
+      {
+        label: "Copy",
+        shortcut: "Ctrl+C",
+        onClick: editActions?.onCopy,
+        disabled: !editActions?.hasActiveClip,
+        tooltip: !editActions?.hasActiveClip ? na : undefined,
+      },
+      {
+        label: "Paste",
+        shortcut: "Ctrl+V",
+        onClick: editActions?.onPaste,
+        disabled: !editActions,
+        tooltip: !editActions ? na : undefined,
+      },
+      {
+        label: "Clear",
+        shortcut: "Delete",
+        onClick: editActions?.onClear,
+        disabled: !editActions?.hasSelection,
+        tooltip: !editActions?.hasSelection ? na : undefined,
+      },
+      { separator: true },
+      {
+        label: "Duplicate",
+        shortcut: "Ctrl+Shift+/",
+        onClick: editActions?.onDuplicate,
+        disabled: !editActions?.hasActiveClip,
+        tooltip: !editActions?.hasActiveClip ? na : undefined,
+      },
+      {
+        label: "Select All",
+        shortcut: "Ctrl+A",
+        onClick: editActions?.onSelectAll,
+        disabled: !editActions,
+        tooltip: !editActions ? na : undefined,
+      },
+      {
+        label: "Deselect All",
+        shortcut: "Ctrl+Shift+A",
+        onClick: editActions?.onDeselectAll,
+        disabled: !editActions?.hasSelection,
+        tooltip: !editActions?.hasSelection ? na : undefined,
+      },
+      { separator: true },
+      {
+        label: "Mark In",
+        shortcut: "Shift+I",
+        onClick: editActions?.onMarkIn,
+        disabled: !editActions,
+        tooltip: !editActions ? na : undefined,
+      },
+      {
+        label: "Mark Out",
+        shortcut: "Shift+O",
+        onClick: editActions?.onMarkOut,
+        disabled: !editActions,
+        tooltip: !editActions ? na : undefined,
+      },
+      {
+        label: "Clear In and Out",
+        shortcut: "Shift+P",
+        onClick: editActions?.onClearMarks,
+        disabled: !editActions,
+        tooltip: !editActions ? na : undefined,
+      },
+      { separator: true },
+      { label: "Find", shortcut: "Ctrl+F", onClick: editActions?.onFind },
+      { label: "Preferences", submenu: [
+        { label: "General", disabled: true, tooltip: na },
+        { label: "Audio", disabled: true, tooltip: na },
+        { label: "Auto Save", disabled: true, tooltip: na },
+        { label: "Captions", disabled: true, tooltip: na },
+        { label: "Labels", disabled: true, tooltip: na },
+        { label: "Media", disabled: true, tooltip: na },
+        { label: "Memory", disabled: true, tooltip: na },
+        { label: "Playback", disabled: true, tooltip: na },
+        { label: "Timeline", disabled: true, tooltip: na },
+        { label: "Trim", disabled: true, tooltip: na },
+      ]},
+    ],
+    Clip: [
+      {
+        label: "Unlink",
+        shortcut: "Ctrl+Shift+L",
+        onClick: clipActions?.onUnlink,
+        disabled: !clipActions?.isClipLinked || !clipActions?.activeClipId,
+        tooltip: !clipActions?.activeClipId ? na : (!clipActions?.isClipLinked ? "Clip is not linked" : undefined),
+      },
+      {
+        label: "Link",
+        shortcut: "Ctrl+L",
+        onClick: clipActions?.onLink,
+        disabled: !clipActions?.canLink,
+        tooltip: !clipActions?.canLink ? na : undefined,
+      },
+      { separator: true },
+      {
+        label: "Speed/Duration…",
+        shortcut: "Ctrl+R",
+        onClick: clipActions?.onSpeedDuration,
+        disabled: !clipActions?.activeClipId,
+        tooltip: !clipActions?.activeClipId ? na : undefined,
+      },
+      { separator: true },
+      {
+        label: "Nest…",
+        onClick: clipActions?.onNest,
+        disabled: !clipActions?.activeClipId,
+        tooltip: !clipActions?.activeClipId ? na : undefined,
+      },
+      { separator: true },
+      {
+        label: "Enable",
+        onClick: clipActions?.onToggleEnable,
+        checked: clipActions?.isClipEnabled,
+        disabled: !clipActions?.activeClipId,
+        tooltip: !clipActions?.activeClipId ? na : undefined,
+      },
+      {
+        label: "Label",
+        submenu: ["Aqua", "Blue", "Cyan", "Green", "Magenta", "Olive", "Orange", "Purple", "Red", "Rose", "Sky Blue", "Tan", "Yellow", "None"]
+          .map((label) => ({
+            label,
+            onClick: () => clipActions?.onLabel(LABEL_NAME_TO_KEY[label] ?? label.toLowerCase()),
+          })),
+      },
+      {
+        label: "Rotoscope Subject…",
+        onClick: clipActions?.onRotoscope,
+        disabled: !clipActions?.activeClipId,
+        tooltip: !clipActions?.activeClipId ? na : undefined,
+      },
+      {
+        label: "Add Track…",
+        onClick: clipActions?.onAddTrack,
+      },
+    ],
+    Sequence: [
+      { label: "Sequence Settings…", disabled: true, tooltip: na },
+      { separator: true },
+      {
+        label: "Add Tracks…",
+        onClick: sequenceActions?.onAddTrack,
+      },
+      {
+        label: "Delete Tracks…",
+        onClick: sequenceActions?.onDeleteTrack,
+        disabled: !sequenceActions?.hasAnyClips,
+        tooltip: !sequenceActions?.hasAnyClips ? "No tracks to delete" : undefined,
+      },
+      { separator: true },
+      { label: "Remove Edit", disabled: true, tooltip: na },
+      { label: "Remove All Edits", disabled: true, tooltip: na },
+    ],
+    Markers: [
+      {
+        label: "Add Marker",
+        shortcut: "M",
+        onClick: markerActions?.onAddMarker,
+      },
+      {
+        label: "Clear Selected Marker",
+        shortcut: "Alt+M",
+        onClick: markerActions?.onClearSelected,
+        disabled: !markerActions?.hasSelectedMarker,
+        tooltip: !markerActions?.hasSelectedMarker ? "No marker selected" : undefined,
+      },
+      {
+        label: "Clear All Markers",
+        onClick: markerActions?.onClearAll,
+        disabled: !markerActions?.hasAnyMarkers,
+        tooltip: !markerActions?.hasAnyMarkers ? "No markers to clear" : undefined,
+      },
+      { separator: true },
+      {
+        label: "Go To Next Marker",
+        shortcut: "Shift+M",
+        onClick: markerActions?.onNextMarker,
+        disabled: !markerActions?.hasAnyMarkers,
+      },
+      {
+        label: "Go To Previous Marker",
+        shortcut: "Ctrl+Shift+M",
+        onClick: markerActions?.onPreviousMarker,
+        disabled: !markerActions?.hasAnyMarkers,
+      },
+      { separator: true },
+      {
+        label: "Edit Marker",
+        onClick: markerActions?.onEditMarker,
+        disabled: !markerActions?.hasSelectedMarker,
+        tooltip: !markerActions?.hasSelectedMarker ? "No marker selected" : undefined,
+      },
+      {
+        label: "Delete Selected Marker",
+        shortcut: "Delete",
+        onClick: markerActions?.onClearSelected,
+        disabled: !markerActions?.hasSelectedMarker,
+        tooltip: !markerActions?.hasSelectedMarker ? "No marker selected" : undefined,
+      },
+    ],
+    "Graphics & Titles": [
+      { label: "New Layer", submenu: [
+        { label: "Text", disabled: true, tooltip: na },
+        { label: "Rectangle", disabled: true, tooltip: na },
+        { label: "Ellipse", disabled: true, tooltip: na },
+        { label: "Legacy Titler", disabled: true, tooltip: na },
+      ]},
+      { separator: true },
+      { label: "Track Matte Key", disabled: true, tooltip: na },
+      { label: "Essential Graphics", disabled: true, tooltip: na },
+      { separator: true },
+      { label: "Captions", disabled: true, tooltip: na },
+    ],
+    View: [
+      {
+        label: "Zoom In",
+        icon: <ZoomIn size={13} />,
+        onClick: viewActions?.onZoomIn,
+      },
+      {
+        label: "Zoom Out",
+        icon: <ZoomOut size={13} />,
+        onClick: viewActions?.onZoomOut,
+      },
+      {
+        label: "Fit in View",
+        onClick: viewActions?.onZoomFit,
+      },
+      {
+        label: "100%",
+        onClick: viewActions?.onZoom100,
+      },
+      { separator: true },
+      {
+        label: "Show/Hide Rulers",
+        onClick: viewActions?.onToggleRulers,
+        checked: viewActions?.showRulers,
+      },
+      { separator: true },
+      {
+        label: "Full Screen",
+        onClick: viewActions?.onFullScreen,
+      },
+    ],
+    Window: [
+      { label: "Workspace", submenu: [
+        { label: "Editing", checked: activeWorkspace === "edit" || !activeWorkspace, onClick: () => onShowEdit?.() },
+        { label: "Color", disabled: true, tooltip: na },
+        { label: "Effects", disabled: true, tooltip: na },
+        { label: "Assembly", disabled: true, tooltip: na },
+        { label: "Audio", disabled: true, tooltip: na },
+        { label: "Learning", disabled: true, tooltip: na },
+        { separator: true },
+        { label: "Reset to Saved Layout", disabled: true, tooltip: na },
+      ]},
+      { label: "Source Monitor", checked: !!panelVisibility?.sourceMonitor, onClick: () => togglePanel?.("sourceMonitor") },
+      { label: "Project Panel", checked: !!panelVisibility?.projectPanel, onClick: () => togglePanel?.("projectPanel") },
+      { label: "Preview", checked: !!panelVisibility?.preview, onClick: () => togglePanel?.("preview") },
+      { label: "Effect Controls", checked: !!panelVisibility?.effectControls, onClick: () => togglePanel?.("effectControls") },
+      { label: "Keyframe Panel", checked: !!panelVisibility?.keyframePanel, onClick: () => togglePanel?.("keyframePanel") },
+      { label: "Timeline", checked: !!panelVisibility?.timeline, onClick: () => togglePanel?.("timeline") },
+      { separator: true },
+      { label: "Video Scopes", checked: !!panelVisibility?.videoScopes, onClick: () => togglePanel?.("videoScopes") },
+      { separator: true },
+      { label: "Rotoscope Panel", checked: !!panelVisibility?.rotoscopePanel, onClick: () => togglePanel?.("rotoscopePanel") },
+    ],
+    Help: [
+      { label: "Keyboard Shortcuts", shortcut: "Ctrl+Alt+K", onClick: openShortcutsDialog },
+      { label: "User Guide", disabled: true, tooltip: na },
+      { label: "System Requirements", disabled: true, tooltip: na },
+      { separator: true },
+      { label: "About", disabled: true, tooltip: na },
+    ],
+  };
+}
+
+export default function MenuBar({
+  onImport,
+  onUndo,
+  onRedo,
+  onShowScopes,
+  onShowColor,
+  onShowEdit,
+  fileInputRef,
+  panelVisibility,
+  togglePanel,
+  activeWorkspace,
+  onCreateTrack,
+  onOpenRotoscope,
+  onExport,
+  onConnectorExport,
+}: {
+  onImport?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onShowScopes?: () => void;
+  onShowColor?: () => void;
+  onShowEdit?: () => void;
+  fileInputRef?: React.RefObject<HTMLInputElement | null>;
+  panelVisibility?: PanelVisibility;
+  togglePanel?: (panel: any) => void;
+  activeWorkspace?: string;
+  onCreateTrack?: () => void;
+  onOpenRotoscope?: () => void;
+  onExport?: () => void;
+  onConnectorExport?: (dest: "premiere" | "resolve") => void;
+}) {
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [showRulers, setShowRulers] = useState(true);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [, setShortcutsTick] = useState(0);
+  const dispatch = useEngineDispatch();
+
+  useShortcut("mod+alt+k", () => setShortcutsOpen(true), {
+    description: "Show keyboard shortcuts",
+  });
+
+  const doFind = useCallback((query: string, cycle = false) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return;
+    const s = engineStore.getState();
+    const clips = Object.values(s.clips ?? {}).filter(Boolean) as Clip[];
+    const matches = clips.filter(c => (c.name ?? "").toLowerCase().includes(q));
+    if (matches.length === 0) { showEditorNotice(`No clips found for "${query}"`); return; }
+    const idx = cycle ? (findIndex + 1) % matches.length : 0;
+    setFindIndex(idx);
+    const target = matches[idx];
+    engineStore.dispatch(setSelection([target.id]));
+    const frame = Math.floor((target.display.from / 1000) * (s.sequences?.[s.rootSequenceId]?.fps ?? 30));
+    try { const { seekPlayer } = require("./engine/commands"); seekPlayer(frame); } catch {}
+    engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: target.display.from } });
+  }, [findIndex]);
+  // Subscribe directly to the engine store so the Clip menu re-renders the
+  // moment the user clicks a clip. This bypasses any stale-closure or
+  // shallowEqual quirks in useEngineSelector.
+  const [{ activeClipId, activeClip, selectedIds }, setSelectionState] = useState(() => {
+    const s = engineStore.getState();
+    const sel = s.ui?.selection ?? [];
+    const firstId = sel.length > 0 ? sel[0] : null;
+    const clip = firstId ? s.clips?.[firstId] ?? null : null;
+    return { activeClipId: firstId, activeClip: clip, selectedIds: sel };
+  });
+  useEffect(() => {
+    return engineStore.subscribe(() => {
+      const s = engineStore.getState();
+      const sel = s.ui?.selection ?? [];
+      const firstId = sel.length > 0 ? sel[0] : null;
+      const clip = firstId ? s.clips?.[firstId] ?? null : null;
+      setSelectionState((prev) => {
+        if (
+          prev.activeClipId === firstId &&
+          prev.activeClip === clip &&
+          prev.selectedIds === sel
+        ) {
+          return prev;
+        }
+        return { activeClipId: firstId, activeClip: clip, selectedIds: sel };
+      });
+    });
+  }, []);
+
+  // Ctrl+F opens Find — registered in the central shortcut registry.
+  useShortcut("mod+f", () => setFindOpen(true), { description: "Find clips" });
+
+  const clipActions = activeClipId && activeClip
+    ? {
+        activeClipId,
+        selectedIds,
+        isClipEnabled: activeClip.details?.enabled !== false,
+        isClipLinked: !!activeClip.linkGroupId,
+        canLink: selectedIds.length >= 2,
+        onRename: () => {
+          void promptEditorText("Rename clip", activeClip.name || "").then((next) => {
+            if (next !== null && next !== undefined) {
+              dispatch({ type: "UPDATE_CLIP", payload: { clipId: activeClipId, name: next } });
+            }
+          });
+        },
+        onUnlink: () => {
+          if (selectedIds.length > 0) {
+            dispatch(unlinkClips(selectedIds));
+          }
+        },
+        onLink: () => {
+          if (selectedIds.length >= 2) {
+            dispatch(linkClips(selectedIds));
+          }
+        },
+        onSpeedDuration: () => {
+          showEditorNotice("Speed/Duration: open a clip in the timeline to adjust speed.");
+        },
+        onNest: () => {
+          showEditorNotice("Nest: nesting is not yet supported in this build.");
+        },
+        onRestoreUnrendered: () => {
+          const details = (activeClip.details ?? {}) as Record<string, unknown>;
+          const originalSrc = details.originalSrc as string | undefined;
+          dispatch({
+            type: "UPDATE_CLIP",
+            payload: {
+              clipId: activeClipId,
+              details: {
+                ...(originalSrc ? { src: originalSrc } : {}),
+                rendered: false,
+                originalSrc: null,
+                previewCacheId: null,
+                segmentHash: null,
+              },
+            },
+          });
+        },
+        onToggleEnable: () => {
+          const newEnabled = !activeClip.details?.enabled;
+          const ids = activeClip.linkGroupId
+            ? [activeClipId, ...selectedIds.filter((id) => id !== activeClipId)]
+            : [activeClipId];
+          for (const cid of ids) {
+            dispatch({ type: "UPDATE_CLIP", payload: { clipId: cid, details: { enabled: newEnabled } } });
+          }
+        },
+        onLabel: (color: string) => {
+          if (selectedIds.length > 0) {
+            for (const cid of selectedIds) {
+              dispatch(setClipLabel(cid, color || undefined));
+            }
+          }
+        },
+        onRotoscope: () => {
+          engineStore.dispatch(setRotoscopePanelOpen(true));
+        },
+        onAddTrack: onCreateTrack ?? (() => window.dispatchEvent(new CustomEvent("opentrackmodal"))),
+      }
+    : undefined;
+
+  const editActions = {
+    hasActiveClip: !!activeClipId,
+    hasSelection: selectedIds.length > 0,
+    onCut: () => {
+      const s = engineStore.getState();
+      const sel = (s.ui?.selection ?? []) as string[];
+      const ids = sel.length > 0 ? sel : activeClipId ? [activeClipId] : [];
+      if (ids.length === 0) return;
+      const clips = ids.map(id => s.clips?.[id]).filter(Boolean) as Clip[];
+      if (clips.length === 0) return;
+      setClipboard(clips);
+      const transIds: string[] = [];
+      const clipIds: string[] = [];
+      for (const id of ids) { if ((s as any).transitions?.[id]) transIds.push(id); else clipIds.push(id); }
+      for (const tid of transIds) dispatch(removeTransition(tid));
+      if (clipIds.length) dispatch(deleteClips(clipIds));
+    },
+    onCopy: () => {
+      const s = engineStore.getState();
+      const sel = (s.ui?.selection ?? []) as string[];
+      const ids = sel.length > 0 ? sel : activeClipId ? [activeClipId] : [];
+      if (ids.length === 0) return;
+      const clips = ids.map(id => s.clips?.[id]).filter(Boolean) as Clip[];
+      if (clips.length) setClipboard(clips);
+    },
+    onPaste: () => {
+      const buf = getClipboard();
+      if (!buf || buf.length === 0) return;
+      const s = engineStore.getState();
+      const playhead = s.ui?.playheadTime ?? 0;
+      const minFrom = Math.min(...buf.map(c => c.display.from));
+      const newIds: string[] = [];
+      try { (engineStore as any).beginBatch?.(); } catch {}
+      for (const src of buf) {
+        const newId = nanoid();
+        const offset = playhead - minFrom;
+        const newFrom = Math.max(0, src.display.from + offset);
+        const dur = src.display.to - src.display.from;
+        const newTo = newFrom + dur;
+        const clip: Clip = { ...JSON.parse(JSON.stringify(src)), id: newId, display: { from: newFrom, to: newTo }, linkGroupId: undefined as any } as Clip;
+        engineStore.dispatch({ type: "ADD_CLIP", payload: { clip, trackId: src.trackId } });
+        newIds.push(newId);
+      }
+      try { (engineStore as any).endBatch?.("Paste"); } catch {}
+      if (newIds.length) engineStore.dispatch(setSelection(newIds));
+    },
+    onClear: () => {
+      const s = engineStore.getState();
+      const sel = (s.ui?.selection ?? []) as string[];
+      if (sel.length === 0) return;
+      const clipIds: string[] = [];
+      for (const id of sel) { if ((s as any).transitions?.[id]) dispatch(removeTransition(id)); else clipIds.push(id); }
+      if (clipIds.length) dispatch(deleteClips(clipIds));
+    },
+    onDuplicate: () => {
+      if (!activeClipId) return;
+      dispatch(cloneClip(activeClipId));
+    },
+    onSelectAll: () => {
+      const s = engineStore.getState();
+      const ids = Object.keys(s.clips ?? {}).filter((id) => {
+        const c = s.clips?.[id];
+        return c && c.type !== "transition";
+      });
+      dispatch(setSelection(ids));
+    },
+    onDeselectAll: () => {
+      dispatch(clearSelection());
+    },
+    onFind: () => setFindOpen(true),
+    onMarkIn: () => {
+      const ph = engineStore.getState().ui?.playheadTime ?? 0;
+      engineStore.dispatch(setMarkIn(ph));
+    },
+    onMarkOut: () => {
+      const ph = engineStore.getState().ui?.playheadTime ?? 0;
+      engineStore.dispatch(setMarkOut(ph));
+    },
+    onClearMarks: () => {
+      engineStore.dispatch(clearMarks());
+    },
+  };
+
+  const markerActions = {
+    onAddMarker: () => {
+      const ph = engineStore.getState().ui?.playheadTime ?? 0;
+      const id = crypto.randomUUID();
+      engineStore.dispatch({
+        type: "ADD_MARKER",
+        payload: {
+          marker: {
+            id,
+            timeMs: ph,
+            label: "Marker",
+            color: "color1",
+            type: "sequence",
+          },
+        },
+      });
+    },
+    onClearSelected: () => {
+      deleteSelectedMarker();
+    },
+    onClearAll: () => {
+      if (engineStore.getState().timelineMarkers?.length) {
+        engineStore.dispatch({ type: "CLEAR_MARKERS", payload: undefined });
+      }
+    },
+    onNextMarker: () => {
+      goToNextMarker();
+    },
+    onPreviousMarker: () => {
+      goToPreviousMarker();
+    },
+    onEditMarker: () => {
+      const sel = (window as any).__timelineMarkerSelectedId as string | undefined;
+      if (sel) {
+        const markers = engineStore.getState().timelineMarkers ?? [];
+        const marker = markers.find((m) => m.id === sel);
+        if (marker) {
+          // Dispatch a custom event that the timeline markers layer listens to
+          window.dispatchEvent(new CustomEvent("edit-marker", { detail: marker }));
+        }
+      }
+    },
+    hasSelectedMarker: !!(window as any).__timelineMarkerSelectedId,
+    hasAnyMarkers: (engineStore.getState().timelineMarkers?.length ?? 0) > 0,
+  };
+
+  const zoom = engineStore.getState().ui?.zoom ?? 0.1;
+  const ZOOM_MIN = 0.01;
+  const ZOOM_MAX = 1;
+
+  const viewActions = {
+    onZoomIn: () => {
+      const newZoom = Math.min(ZOOM_MAX, zoom * 1.5);
+      engineStore.dispatch(setZoom(newZoom));
+    },
+    onZoomOut: () => {
+      const newZoom = Math.max(ZOOM_MIN, zoom * 0.75);
+      engineStore.dispatch(setZoom(newZoom));
+    },
+    onZoomFit: () => {
+      const duration = selectDuration(engineStore.getState());
+      const targetWidth = 2000;
+      const durationSeconds = duration / 1000;
+      const newZoom = targetWidth / (durationSeconds * 1000);
+      engineStore.dispatch(setZoom(newZoom));
+    },
+    onZoom100: () => {
+      engineStore.dispatch(setZoom(1.0));
+    },
+    showRulers,
+    onToggleRulers: () => {
+      setShowRulers((prev) => {
+        const next = !prev;
+        setTimeout(() => window.dispatchEvent(new CustomEvent("toggle-rulers", { detail: next })), 0);
+        return next;
+      });
+    },
+    onFullScreen: () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        document.documentElement.requestFullscreen();
+      }
+    },
+  };
+
+  const sequenceActions = {
+    onAddTrack: () => {
+      const state = engineStore.getState();
+      const tracks = selectOrderedTracks(state);
+      const videoCount = tracks.filter((t) => t.type === "video").length;
+      const track = createTrack("video", { name: `V${videoCount + 1}`, order: tracks.length });
+      engineStore.dispatch(addTrack(track));
+    },
+    onDeleteTrack: () => {
+      window.dispatchEvent(new CustomEvent("opendeletetrackmodal"));
+    },
+    hasAnyClips: (Object.keys(engineStore.getState().clips ?? {}).length) > 0,
+  };
+
+  const menuItems = getMenuItems(
+    onImport,
+    onUndo,
+    onRedo,
+    onShowScopes,
+    onShowColor,
+    onShowEdit,
+    panelVisibility,
+    togglePanel,
+    activeWorkspace,
+    onCreateTrack,
+    onOpenRotoscope,
+    onExport,
+    onConnectorExport,
+    clipActions,
+    editActions,
+    markerActions,
+    viewActions,
+    sequenceActions,
+    () => {
+      setShortcutsTick((t) => t + 1); // re-read the registry when opening
+      setShortcutsOpen(true);
+    },
+  );
+  const menuNames = Object.keys(menuItems);
+
+  const openMenuByName = useCallback((name: string) => {
+    setOpenMenu(name);
+  }, []);
+
+  const toggleMenu = useCallback((name: string) => {
+    setOpenMenu((prev) => (prev === name ? null : name));
+  }, []);
+
+  const closeAllMenus = useCallback(() => {
+    setOpenMenu(null);
+  }, []);
+
+  return (
+    <>
+      <div className="flex items-center gap-0.5 px-2 select-none">
+        {menuNames.map((name) => (
+          <MenuDropdown
+            key={name}
+            label={name}
+            items={menuItems[name]}
+            isOpen={openMenu === name}
+            onToggle={() => toggleMenu(name)}
+            onClose={closeAllMenus}
+            onRightClick={() => openMenuByName(name)}
+          />
+        ))}
+      </div>
+      {findOpen && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[10060] flex items-start justify-center pt-20 bg-black/30" onClick={() => setFindOpen(false)}>
+          <div className="bg-popover border border-border rounded-md shadow-2xl w-[360px] p-3 flex flex-col gap-2" onClick={e => e.stopPropagation()}>
+            <div className="text-xs font-medium">Find Clips (Ctrl+F)</div>
+            <div className="flex gap-2">
+              <input
+                autoFocus
+                value={findQuery}
+                onChange={e => { setFindQuery(e.target.value); setFindIndex(0); }}
+                onKeyDown={e => {
+                  if (e.key === "Enter") { e.preventDefault(); const q = (e.target as HTMLInputElement).value; if (findQuery && q.toLowerCase() === findQuery.toLowerCase() && document.activeElement === e.target) doFind(q, true); else doFind(q, false); }
+                  if (e.key === "Escape") setFindOpen(false);
+                }}
+                placeholder="Clip name…"
+                className="flex-1 h-7 px-2 rounded border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+              <button onClick={() => doFind(findQuery, false)} className="h-7 px-3 rounded bg-primary text-primary-foreground text-xs hover:bg-primary/90">Find</button>
+              <button onClick={() => doFind(findQuery, true)} className="h-7 px-2 rounded border border-border text-xs hover:bg-white/10">Next</button>
+            </div>
+            <div className="flex justify-end">
+              <button onClick={() => setFindOpen(false)} className="text-xs text-muted-foreground hover:text-foreground">Close</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      {shortcutsOpen && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/40" onClick={() => setShortcutsOpen(false)}>
+          <div
+            className="bg-popover border border-border rounded-lg shadow-2xl w-[380px] max-h-[70vh] flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="text-xs font-medium px-4 pt-4 pb-2">Keyboard Shortcuts</div>
+            <div className="flex-1 overflow-y-auto px-4 pb-2">
+              {getRegisteredShortcuts().map((s) => (
+                <div key={s.id} className="flex items-center justify-between py-1.5 border-b border-border/40 last:border-0">
+                  <span className="text-xs text-muted-foreground">{s.description}</span>
+                  <kbd className="px-1.5 py-0.5 rounded bg-background border border-border text-[10px] font-mono">
+                    {s.keys.replace(/mod/g, "Ctrl")}
+                  </kbd>
+                </div>
+              ))}
+              {getRegisteredShortcuts().length === 0 && (
+                <div className="text-xs text-muted-foreground py-2">No shortcuts registered yet.</div>
+              )}
+            </div>
+            <div className="flex justify-end px-4 py-3">
+              <button onClick={() => setShortcutsOpen(false)} className="h-7 px-3 rounded bg-primary text-primary-foreground text-xs hover:bg-primary/90">Close</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      <EditorNoticeHost />
+    </>
+  );
+}

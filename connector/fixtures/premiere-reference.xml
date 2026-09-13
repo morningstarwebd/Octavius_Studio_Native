@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xmeml>
+<!-- Minimal Premiere Pro FCP7 XML reference (2 clips, 1 dissolve) captured for M1 gate -->
+<xmeml version="5">
+  <sequence id="seq-1">
+    <name>Premiere Reference</name>
+    <duration>180</duration>
+    <rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>
+    <media>
+      <video>
+        <format><samplecharacteristics><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><width>1920</width><height>1080</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format>
+        <track>
+          <clipitem id="C1">
+            <name>a.mp4</name><duration>90</duration><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><start>0</start><end>90</end><in>0</in><out>90</out>
+            <file id="file-1"><name>a.mp4</name><pathurl>file://localhost/media/a.mp4</pathurl><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><duration>90</duration><media><video><samplecharacteristics><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><width>1920</width><height>1080</height></samplecharacteristics></video></media></file>
+            <sourcetrack><mediatype>video</mediatype><trackindex>1</trackindex></sourcetrack><enabled>TRUE</enabled>
+          </clipitem>
+          <clipitem id="C2"><name>b.mp4</name><duration>90</duration><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><start>90</start><end>180</end><in>15</in><out>105</out><file id="file-2"><name>b.mp4</name><pathurl>file://localhost/media/b.mp4</pathurl><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><duration>300</duration><media><video><samplecharacteristics><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><width>1920</width><height>1080</height></samplecharacteristics></video></media></file><sourcetrack><mediatype>video</mediatype><trackindex>1</trackindex></sourcetrack><filter><effect><name>Motion</name><effectid>motion</effectid><effectcategory>motion</effectcategory><parameter><name>dummy</name><value>0</value></parameter><parameter><name>Center</name><value>1010, 520</value></parameter><parameter><name>Scale</name><value>110</value></parameter><parameter><name>Rotation</name><value>5</value></parameter><parameter><name>Anchor Point</name><value>0.5, 0.5</value></parameter></effect></filter><filter><effect><name>Opacity</name><effectid>opacity</effectid><effectcategory>video</effectcategory><parameter><name>Opacity</name><value>80</value></parameter></effect></filter><enabled>TRUE</enabled></clipitem>
+          <transitionitem><start>82</start><end>98</end><alignment>center</alignment><effect><name>Cross Dissolve</name><effectid>Cross Dissolve</effectid><effectcategory>dissolve</effectcategory><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate></effect></transitionitem>
+          <enabled>TRUE</enabled><locked>FALSE</locked>
+        </track>
+      </video>
+      <audio>
+        <format><samplecharacteristics><rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><width>1920</width><height>1080</height></samplecharacteristics></format>
+        <track><enabled>TRUE</enabled><locked>FALSE</locked></track>
+      </audio>
+    </media>
+  </sequence>
+</xmeml>

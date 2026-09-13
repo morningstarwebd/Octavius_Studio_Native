@@ -1,0 +1,39 @@
+{
+  "name": "background-gradient",
+  "layer": "typography",
+  "description": "Background box filled with a linear box gradient.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-typo-background-gradient",
+    "name": "background-gradient",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Gradient box",
+      "fontFamily": "Inter",
+      "fontSize": 32,
+      "fontWeight": 600,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "boxBackgroundEnabled": true,
+      "boxColor": "#1e1e2e",
+      "boxOpacity": 0.9,
+      "boxStyle": "gradient",
+      "boxGradientType": "linear",
+      "boxGradientColorA": "#FF0000",
+      "boxGradientColorB": "#0000FF",
+      "boxGradientAngle": 45,
+      "boxRadius": 10,
+      "boxPaddingX": 10,
+      "boxPaddingY": 6,
+      "words": [
+        { "word": "Gradient", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "box", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

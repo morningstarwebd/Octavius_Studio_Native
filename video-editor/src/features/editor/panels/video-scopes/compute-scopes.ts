@@ -1,0 +1,199 @@
+/**
+ * compute-scopes.ts — Professional scope data computation
+ *
+ * Uses Rec.709 luminance and YUV formulas.
+ * Waveform/RGB Parade use cloud (density) rendering — each pixel plotted individually.
+ * Vectorscope uses Rec.709 YUV: U = 0.492(B-Y), V = 0.877(R-Y).
+ */
+
+const CAPTURE_WIDTH = 320;
+const CAPTURE_HEIGHT = 180; // 16:9 at 320px
+
+// Offscreen canvas reused across captures
+let offscreen: HTMLCanvasElement | null = null;
+let offscreenCtx: CanvasRenderingContext2D | null = null;
+
+export interface ScopeData {
+  // Waveform: 2D density map — CAPTURE_WIDTH columns × 256 brightness bins
+  // Each cell = pixel count at that (column, brightness) position
+  waveform: Uint16Array;
+  // RGB Parade: same density map per channel
+  rgbParade: [Uint16Array, Uint16Array, Uint16Array];
+  // Vectorscope: raw U, V pairs (Rec.709) for polar plotting
+  vectorscopeU: Float32Array;
+  vectorscopeV: Float32Array;
+  vectorscopeLength: number;
+  // Histogram: 256 bins per channel
+  histogram: [Uint32Array, Uint32Array, Uint32Array, Uint32Array]; // R, G, B, Luma
+}
+
+// Pre-allocated buffers
+let scopeData: ScopeData | null = null;
+
+export function getScopeData(): ScopeData {
+  if (!scopeData) {
+    const gridSize = CAPTURE_WIDTH * 256;
+    scopeData = {
+      waveform: new Uint16Array(gridSize),
+      rgbParade: [
+        new Uint16Array(gridSize),
+        new Uint16Array(gridSize),
+        new Uint16Array(gridSize),
+      ],
+      vectorscopeU: new Float32Array(8192),
+      vectorscopeV: new Float32Array(8192),
+      vectorscopeLength: 0,
+      histogram: [
+        new Uint32Array(256),
+        new Uint32Array(256),
+        new Uint32Array(256),
+        new Uint32Array(256),
+      ],
+    };
+  }
+  return scopeData;
+}
+
+export function captureFrameFromPlayer(): ImageData | null {
+  const playerContainer = document.querySelector(".player-container");
+  if (!playerContainer) return null;
+
+  // Prefer GPU canvas (processed output with all effects applied)
+  const gpuCanvas = playerContainer.querySelector(
+    'canvas[data-scope-source="gpu"]'
+  ) as HTMLCanvasElement | null;
+
+  if (gpuCanvas && gpuCanvas.width > 0 && gpuCanvas.height > 0) {
+    return captureFromCanvas(gpuCanvas);
+  }
+
+  // Fallback: raw video element (no effects active)
+  const video = playerContainer.querySelector("video") as HTMLVideoElement | null;
+  if (!video || video.readyState < 2) return null;
+
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (vw === 0 || vh === 0) return null;
+
+  const scale = CAPTURE_WIDTH / vw;
+  const h = Math.round(vh * scale);
+
+  if (!offscreen) {
+    offscreen = document.createElement("canvas");
+    offscreenCtx = offscreen.getContext("2d", { willReadFrequently: true });
+  }
+  if (!offscreenCtx) return null;
+
+  offscreen.width = CAPTURE_WIDTH;
+  offscreen.height = h;
+  offscreenCtx.drawImage(video, 0, 0, CAPTURE_WIDTH, h);
+
+  return offscreenCtx.getImageData(0, 0, CAPTURE_WIDTH, h);
+}
+
+function captureFromCanvas(source: HTMLCanvasElement): ImageData | null {
+  const sw = source.width;
+  const sh = source.height;
+  if (sw === 0 || sh === 0) return null;
+
+  const scale = CAPTURE_WIDTH / sw;
+  const h = Math.round(sh * scale);
+
+  if (!offscreen) {
+    offscreen = document.createElement("canvas");
+    offscreenCtx = offscreen.getContext("2d", { willReadFrequently: true });
+  }
+  if (!offscreenCtx) return null;
+
+  offscreen.width = CAPTURE_WIDTH;
+  offscreen.height = h;
+  offscreenCtx.drawImage(source, 0, 0, CAPTURE_WIDTH, h);
+
+  return offscreenCtx.getImageData(0, 0, CAPTURE_WIDTH, h);
+}
+
+/**
+ * Compute all scope data from a captured frame.
+ *
+ * Rec.709 luminance: Y = 0.2126R + 0.7152G + 0.0722B
+ * Rec.709 chrominance:
+ *   U = 0.492 * (B - Y)
+ *   V = 0.877 * (R - Y)
+ */
+export function computeScopes(imageData: ImageData): ScopeData {
+  const { data, width, height } = imageData;
+  const scope = getScopeData();
+
+  // Clear buffers
+  scope.waveform.fill(0);
+  scope.rgbParade[0].fill(0);
+  scope.rgbParade[1].fill(0);
+  scope.rgbParade[2].fill(0);
+  scope.histogram[0].fill(0);
+  scope.histogram[1].fill(0);
+  scope.histogram[2].fill(0);
+  scope.histogram[3].fill(0);
+
+  const colScale = CAPTURE_WIDTH / width;
+  const pixelCount = width * height;
+
+  // Vectorscope sampling
+  const vsStep = Math.max(1, Math.floor(pixelCount / 8192));
+  let vsIdx = 0;
+
+  for (let i = 0; i < pixelCount; i++) {
+    const px = i % width;
+    const idx = i * 4;
+
+    const r = data[idx];
+    const g = data[idx + 1];
+    const b = data[idx + 2];
+
+    // ── Rec.709 Luminance (normalized) ──────────────────────────────────
+    // Rn = R/255, Gn = G/255, Bn = B/255
+    // Y = 0.2126*Rn + 0.7152*Gn + 0.0722*Bn  →  Y ∈ [0, 1]
+    const Rn = r / 255;
+    const Gn = g / 255;
+    const Bn = b / 255;
+    const Y = 0.2126 * Rn + 0.7152 * Gn + 0.0722 * Bn;
+    const Y_ire = Y * 100; // 0-100 IRE
+    // Map IRE to 256-bin index for density storage: bin = IRE * 2.55
+    const lumaBin = Math.min(255, Math.round(Y_ire * 2.55));
+
+    // Column index for waveform (mapped from source width → CAPTURE_WIDTH)
+    const col = Math.min(Math.round(px * colScale), CAPTURE_WIDTH - 1);
+
+    // ── Waveform (Luma cloud) ────────────────────────────────────────────
+    // Each pixel plotted at (column, brightness) — density accumulation
+    scope.waveform[col * 256 + lumaBin]++;
+
+    // ── RGB Parade (per-channel clouds) ──────────────────────────────────
+    // Each channel gets its own 1/3 column range
+    const colR = Math.min(Math.round((px * colScale) / 3), CAPTURE_WIDTH - 1);
+    const colG = Math.min(Math.round((px * colScale) / 3 + CAPTURE_WIDTH / 3), CAPTURE_WIDTH - 1);
+    const colB = Math.min(Math.round((px * colScale) / 3 + (2 * CAPTURE_WIDTH) / 3), CAPTURE_WIDTH - 1);
+
+    scope.rgbParade[0][colR * 256 + r]++;
+    scope.rgbParade[1][colG * 256 + g]++;
+    scope.rgbParade[2][colB * 256 + b]++;
+
+    // ── Histogram ────────────────────────────────────────────────────────
+    scope.histogram[0][r]++;
+    scope.histogram[1][g]++;
+    scope.histogram[2][b]++;
+    // Luma histogram uses raw luminance bin (0-255 scale) for consistent X-axis
+    scope.histogram[3][Math.min(255, Math.round(Y * 255))]++;
+
+    // ── Vectorscope (Rec.709 YUV) ───────────────────────────────────────
+    if (i % vsStep === 0 && vsIdx < 8192) {
+      const U = 0.492 * (Bn - Y);
+      const V = 0.877 * (Rn - Y);
+      scope.vectorscopeU[vsIdx] = U;
+      scope.vectorscopeV[vsIdx] = V;
+      vsIdx++;
+    }
+  }
+
+  scope.vectorscopeLength = vsIdx;
+  return scope;
+}

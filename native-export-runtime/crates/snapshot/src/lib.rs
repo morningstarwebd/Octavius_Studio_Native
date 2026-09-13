@@ -1,0 +1,12 @@
+pub mod normalize;
+pub mod project_state;
+pub mod validate;
+
+pub use project_state::{Clip, ClipType, Keyframe, KeyframeTrack, ProjectState, Track, Transition, TransitionPlacement};
+
+use ner_protocol::snapshot::ExportSnapshot;
+use anyhow::Result;
+
+pub fn process_snapshot(snapshot: ExportSnapshot) -> Result<ProjectState> {
+    ProjectState::from_snapshot(snapshot)
+}

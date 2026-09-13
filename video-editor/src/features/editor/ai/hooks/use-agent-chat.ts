@@ -1,0 +1,169 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DirectChatTransport, ToolLoopAgent, stepCountIs } from "ai";
+import { useEffect, useMemo } from "react";
+import { createLanguageModel } from "../model-client";
+import {
+	beginAgentRun,
+	endAgentRun,
+	recordAgentStep,
+	withAgentTaskEnvelope,
+} from "../runtime/agent-tasks";
+import { buildProjectDigest } from "../runtime/context-digest";
+import {
+	type QueuedVisionFrame,
+	useVisionQueue,
+} from "../runtime/frame-capture";
+import { recordUsageStep } from "../runtime/usage-store";
+import { safeError } from "../security/credentials";
+import { composePersonalization } from "../skills/skills-store";
+import { useAIStore } from "../store/ai-store";
+import {
+	MAX_AGENT_STEPS,
+	SYSTEM_PROMPT,
+	buildEditorTools,
+} from "../tools/registry";
+import type { AIConnectionConfig } from "../types";
+
+const EMPTY_CONFIG: AIConnectionConfig = {
+	id: "custom",
+	label: "",
+	baseUrl: "",
+	apiKey: "",
+	model: "",
+	transport: "browser",
+};
+
+/** Extract a pending vision frame and shape it as a user message with image parts. */
+function visionMessage(frame: QueuedVisionFrame) {
+	return {
+		text: `[SYSTEM-DELIVERED FRAME ${frame.id} @ ${Math.round(frame.timeMs)}ms — source: ${frame.source}]\nAnalyze this frame against the earlier inspect_frame question: "${frame.question}". Report concrete visual findings (clipping, readability, composition, artifacts) and whether the goal looks achieved.`,
+		files: [
+			{
+				type: "file" as const,
+				mediaType: frame.mediaType,
+				filename: `${frame.id}.jpg`,
+				url: frame.dataUrl,
+			},
+		],
+	};
+}
+
+export function useAgentChat() {
+	const connection = useAIStore((s) => s.connection);
+
+	const tools = useMemo(() => {
+		const cfg = useAIStore.getState().connection;
+		return withAgentTaskEnvelope(buildEditorTools(), {
+			model: cfg?.model ?? null,
+			provider: cfg?.id ?? null,
+		});
+	}, []);
+
+	const agent = useMemo(() => {
+		const cfg: AIConnectionConfig | null = connection ?? null;
+		const isFree = Boolean(
+			cfg?.model && (cfg.model.includes("free") || cfg.model === "big-pickle"),
+		);
+		try {
+			return new ToolLoopAgent({
+				instructions: SYSTEM_PROMPT,
+				model: cfg
+					? createLanguageModel(cfg)
+					: createLanguageModel(EMPTY_CONFIG),
+				tools,
+				stopWhen: stepCountIs(isFree ? 12 : MAX_AGENT_STEPS),
+				maxRetries: 2,
+				prepareStep: async () => {
+					const digest = buildProjectDigest();
+					const personal = composePersonalization();
+					const block = [
+						personal ? `ACTIVE PERSONALIZATION:\n${personal}` : "",
+						`LIVE PROJECT DIGEST (auto-injected, current as of this step):\n${digest}`,
+					]
+						.filter(Boolean)
+						.join("\n\n");
+					return {
+						instructions: block
+							? `${SYSTEM_PROMPT}\n\n${block}`
+							: SYSTEM_PROMPT,
+					};
+				},
+				onStepFinish: (step: unknown) => {
+					const usage = (
+						step as { usage?: { inputTokens?: number; outputTokens?: number } }
+					)?.usage;
+					const input = usage?.inputTokens ?? 0;
+					const output = usage?.outputTokens ?? 0;
+					recordAgentStep({ inputTokens: input, outputTokens: output });
+					recordUsageStep(connection?.model ?? null, input, output);
+				},
+			});
+		} catch (e) {
+			safeError("agent", e);
+			return null;
+		}
+	}, [connection, tools]);
+
+	const transport = useMemo(
+		() => (agent ? new DirectChatTransport({ agent }) : null),
+		[agent],
+	);
+
+	const chat = useChat({
+		id: "editor-ai",
+		// transport is always defined because the agent is always built (from the
+		// null-model agent when disconnected; sends fail gracefully upstream).
+		transport: transport!,
+		// After the user responds to a tool-approval prompt, automatically resume
+		// the agent loop so it can continue executing (otherwise it stalls until
+		// the user sends a new message). Only auto-send when the last assistant
+		// message has resolved an approval and no approvals remain pending.
+		sendAutomaticallyWhen: ({ messages }) => {
+			const last = messages[messages.length - 1];
+			if (!last || last.role !== "assistant") return false;
+			const parts = (last.parts as Array<{ state?: string }>) ?? [];
+			const hasResponded = parts.some((p) => p.state === "approval-responded");
+			const hasPending = parts.some((p) => p.state === "approval-requested");
+			return hasResponded && !hasPending;
+		},
+		onFinish: ({
+			isAbort,
+			isError,
+		}: { isAbort?: boolean; isError?: boolean }) => {
+			endAgentRun(isAbort ? "aborted" : isError ? "error" : "completed");
+		},
+		onError: () => {
+			endAgentRun("error");
+		},
+	});
+
+	// Drain the vision queue: captured frames are delivered as user messages so
+	// vision-capable models can actually see them.
+	const { sendMessage } = chat;
+	useEffect(() => {
+		const t = setInterval(() => {
+			const q = useVisionQueue.getState();
+			if (!q.frames.length) return;
+			const frame = q.consume();
+			if (frame) void sendMessage(visionMessage(frame) as never);
+		}, 600);
+		return () => clearInterval(t);
+	}, [sendMessage]);
+
+	/** Wrapped send: opens a run-ledger entry per agent request (task granularity lives in agent-tasks). */
+	const sendWithRun = (params: { text: string }) => {
+		beginAgentRun(params.text, {
+			model: connection?.model ?? null,
+			provider: connection?.id ?? null,
+		});
+		return sendMessage(params as never);
+	};
+
+	return {
+		...chat,
+		sendMessage: sendWithRun,
+		hasConnection: Boolean(connection),
+	};
+}

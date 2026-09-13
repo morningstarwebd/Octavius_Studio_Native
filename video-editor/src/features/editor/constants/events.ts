@@ -1,0 +1,26 @@
+export const PLAYER_PREFIX = "player";
+export const PLAYER_PLAY = `${PLAYER_PREFIX}:play`;
+export const PLAYER_PAUSE = `${PLAYER_PREFIX}:pause`;
+export const PLAYER_SEEK = `${PLAYER_PREFIX}:seek`;
+export const PLAYER_SEEK_TO = `${PLAYER_PREFIX}:seekTo`;
+export const PLAYER_SEEK_BY = `${PLAYER_PREFIX}:seekBy`;
+export const PLAYER_TOGGLE_PLAY = `${PLAYER_PREFIX}:togglePlay`;
+
+export const ADD_VIDEO = "ADD_VIDEO";
+export const ADD_AUDIO = "ADD_AUDIO";
+export const ADD_IMAGE = "ADD_IMAGE";
+export const ADD_TEXT = "ADD_TEXT";
+export const ADD_CAPTIONS = "ADD_CAPTIONS";
+export const ADD_ITEMS = "ADD_ITEMS";
+export const ADD_TRANSITION = "ADD_TRANSITION";
+export const DESIGN_LOAD = "DESIGN_LOAD";
+export const DESIGN_RESIZE = "DESIGN_RESIZE";
+export const EDIT_OBJECT = "EDIT_OBJECT";
+export const EDIT_TRACK = "EDIT_TRACK";
+export const HISTORY_REDO = "HISTORY_REDO";
+export const HISTORY_UNDO = "HISTORY_UNDO";
+export const LAYER_CLONE = "LAYER_CLONE";
+export const LAYER_DELETE = "LAYER_DELETE";
+export const LAYER_SELECTION = "LAYER_SELECTION";
+export const ACTIVE_SPLIT = "ACTIVE_SPLIT";
+export const TIMELINE_SCALE_CHANGED = "TIMELINE_SCALE_CHANGED";

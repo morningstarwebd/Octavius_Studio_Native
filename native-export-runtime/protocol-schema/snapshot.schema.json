@@ -1,0 +1,164 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ExportSnapshot",
+  "description": "Frozen project state for export — stable public API",
+  "type": "object",
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "evaluator_version": { "type": "integer" },
+    "scene_revision": { "type": "integer" },
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "fps": { "type": "number", "minimum": 0.001 },
+    "width": { "type": "integer", "minimum": 1 },
+    "height": { "type": "integer", "minimum": 1 },
+    "duration_ms": { "type": "number", "minimum": 0 },
+    "start_frame": { "type": "integer", "minimum": 0 },
+    "end_frame": { "type": "integer", "minimum": 0 },
+    "total_frames": { "type": "integer", "minimum": 0 },
+    "background": { "$ref": "#/definitions/Background" },
+    "tracks": { "type": "array", "items": { "$ref": "#/definitions/ExportTrack" } },
+    "clips": { "type": "array", "items": { "$ref": "#/definitions/ExportClip" } },
+    "transitions": { "type": "array", "items": { "$ref": "#/definitions/ExportTransition" } },
+    "keyframes_by_clip": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "$ref": "#/definitions/ExportKeyframeTrack" }
+      }
+    },
+    "fonts": { "type": "array", "items": { "$ref": "#/definitions/Font" } },
+    "global_grading": { "$ref": "#/definitions/GlobalGrading" }
+  },
+  "required": ["version", "id", "name", "fps", "width", "height", "duration_ms", "total_frames", "background", "tracks", "clips"],
+  "definitions": {
+    "Background": {
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["color", "image"] },
+        "value": { "type": "string" }
+      },
+      "required": ["type", "value"]
+    },
+    "ExportTrack": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["video", "audio", "text", "caption", "overlay", "motion-graphic"] },
+        "group": { "type": "string", "enum": ["subtitle", "text", "video", "audio"] },
+        "name": { "type": "string" },
+        "order": { "type": "integer" },
+        "locked": { "type": "boolean" },
+        "muted": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "clip_ids": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["id", "type", "group", "name", "order", "locked", "muted", "hidden", "clip_ids"]
+    },
+    "ExportClip": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "track_id": { "type": "string" },
+        "name": { "type": "string" },
+        "display": { "$ref": "#/definitions/TimeRange" },
+        "trim": { "$ref": "#/definitions/TimeRange" },
+        "transform": { "$ref": "#/definitions/Transform" },
+        "details": { "type": "object" },
+        "applied_effects": { "type": "array", "items": { "$ref": "#/definitions/Effect" } },
+        "keyframe_ids": { "type": "array", "items": { "type": "string" } },
+        "source_fps": { "type": ["number", "null"] },
+        "source_duration": { "type": ["number", "null"] },
+        "is_merged": { "type": ["boolean", "null"] },
+        "merged_clip_data": { "type": ["array", "null"] }
+      },
+      "required": ["id", "type", "track_id", "name", "display", "trim", "transform", "details"]
+    },
+    "TimeRange": {
+      "type": "object",
+      "properties": {
+        "from": { "type": "number" },
+        "to": { "type": "number" }
+      },
+      "required": ["from", "to"]
+    },
+    "Transform": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "scale_x": { "type": "number" },
+        "scale_y": { "type": "number" },
+        "rotate": { "type": "number" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "flip_x": { "type": "boolean" },
+        "flip_y": { "type": "boolean" },
+        "anchor_x": { "type": "number" },
+        "anchor_y": { "type": "number" }
+      },
+      "required": ["x", "y", "scale_x", "scale_y", "rotate", "opacity", "flip_x", "flip_y", "anchor_x", "anchor_y"]
+    },
+    "Effect": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "params": { "type": "object" },
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["id", "kind", "params", "enabled"]
+    },
+    "ExportTransition": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "outgoing_clip_id": { "type": "string" },
+        "incoming_clip_id": { "type": ["string", "null"] },
+        "duration_ms": { "type": "number" },
+        "alignment": { "type": "string", "enum": ["center", "start", "end"] },
+        "easing": { "type": "string", "enum": ["linear", "ease-in", "ease-out", "ease-in-out", "ease-in-out-cubic"] },
+        "params": { "type": "object" },
+        "reverse": { "type": "boolean" }
+      },
+      "required": ["id", "kind", "outgoing_clip_id", "duration_ms", "alignment", "easing", "params", "reverse"]
+    },
+    "ExportKeyframeTrack": {
+      "type": "object",
+      "properties": {
+        "property": { "type": "string" },
+        "keyframes": { "type": "array", "items": { "$ref": "#/definitions/Keyframe" } },
+        "default_value": { "type": "number" }
+      },
+      "required": ["property", "keyframes", "default_value"]
+    },
+    "Keyframe": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "time": { "type": "number" },
+        "value": { "type": "number" },
+        "interpolation": { "type": "string", "enum": ["linear", "ease", "step", "bezier"] }
+      },
+      "required": ["id", "time", "value", "interpolation"]
+    },
+    "Font": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "post_script_name": { "type": "string" },
+        "url": { "type": ["string", "null"] }
+      },
+      "required": ["name", "post_script_name"]
+    },
+    "GlobalGrading": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "params": { "type": "object" }
+      },
+      "required": ["enabled", "params"]
+    }
+  }
+}

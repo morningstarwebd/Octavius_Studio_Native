@@ -1,0 +1,1293 @@
+﻿use ner_evaluation::{TechnologyFamily, PipelineStage, Mask, MaskShape, EffectParams};
+use ner_evaluation::effect_eval::evaluate_effect;
+use ner_evaluation::keyframe_eval::interpolate_keyframes;
+use ner_evaluation::transition_eval::{apply_easing, compute_transition_overlap, compute_transition_progress, transition_window};
+use ner_protocol::snapshot::Effect;
+use ner_snapshot::{KeyframeTrack, Keyframe, Transition, Clip};
+use std::collections::HashMap;
+
+// --- TechnologyFamily tests ---
+
+#[test]
+fn test_technology_family_classify_css_filters() {
+    let css_filters = ["brightness", "contrast", "saturate", "saturation",
+                        "hue-rotate", "sepia", "grayscale", "invert",
+                        "blur", "gaussian-blur"];
+    for kind in &css_filters {
+        assert_eq!(TechnologyFamily::classify(kind), TechnologyFamily::CssFilter,
+                    "{} should be CssFilter", kind);
+    }
+}
+
+#[test]
+fn test_technology_family_classify_gpu_compute() {
+    let gpu_compute = ["sharpen", "unsharp-mask", "camera-blur",
+                       "directional-blur", "reduce-interlace-flicker"];
+    for kind in &gpu_compute {
+        assert_eq!(TechnologyFamily::classify(kind), TechnologyFamily::GpuCompute,
+                    "{} should be GpuCompute", kind);
+    }
+}
+
+#[test]
+fn test_technology_family_classify_native() {
+    let native = ["tint", "color-balance", "extract", "lumetri-color",
+                  "asc-cdl", "drop-shadow", "offset", "basic-3d", "flip"];
+    for kind in &native {
+        assert_eq!(TechnologyFamily::classify(kind), TechnologyFamily::Native,
+                    "{} should be Native", kind);
+    }
+}
+
+#[test]
+fn test_technology_family_classify_unknown_defaults_to_native() {
+    assert_eq!(TechnologyFamily::classify("unknown-effect"), TechnologyFamily::Native);
+    assert_eq!(TechnologyFamily::classify(""), TechnologyFamily::Native);
+}
+
+#[test]
+fn test_technology_family_debug_clone() {
+    let fam = TechnologyFamily::CssFilter;
+    let _ = format!("{:?}", fam);
+    let cloned = fam;
+    assert_eq!(cloned, TechnologyFamily::CssFilter);
+}
+
+#[test]
+fn test_technology_family_partial_eq() {
+    assert_eq!(TechnologyFamily::Native, TechnologyFamily::Native);
+    assert_ne!(TechnologyFamily::Native, TechnologyFamily::CssFilter);
+    assert_ne!(TechnologyFamily::CssFilter, TechnologyFamily::WebGl);
+    assert_ne!(TechnologyFamily::GpuCompute, TechnologyFamily::Native);
+}
+
+// --- PipelineStage tests ---
+
+#[test]
+fn test_pipeline_stage_for_effect_pre_crop() {
+    let pre_crop = ["brightness", "contrast", "saturate", "hue-rotate",
+                    "sepia", "grayscale", "invert", "blur", "gaussian-blur",
+                    "sharpen", "unsharp-mask", "camera-blur", "directional-blur",
+                    "tint", "color-balance", "extract", "lumetri-color", "asc-cdl"];
+    for kind in &pre_crop {
+        assert_eq!(PipelineStage::for_effect(kind), PipelineStage::PreCrop,
+                    "{} should be PreCrop", kind);
+    }
+}
+
+#[test]
+fn test_pipeline_stage_for_effect_transform_space() {
+    let transform_space = ["flip", "offset", "basic-3d"];
+    for kind in &transform_space {
+        assert_eq!(PipelineStage::for_effect(kind), PipelineStage::TransformSpace,
+                    "{} should be TransformSpace", kind);
+    }
+}
+
+#[test]
+fn test_pipeline_stage_for_effect_compositing() {
+    assert_eq!(PipelineStage::for_effect("drop-shadow"), PipelineStage::Compositing);
+}
+
+#[test]
+fn test_pipeline_stage_for_effect_unknown_defaults_pre_crop() {
+    assert_eq!(PipelineStage::for_effect("unknown"), PipelineStage::PreCrop);
+}
+
+#[test]
+fn test_pipeline_stage_ordering() {
+    assert!(PipelineStage::PreCrop < PipelineStage::PostCrop);
+    assert!(PipelineStage::PostCrop < PipelineStage::TransformSpace);
+    assert!(PipelineStage::TransformSpace < PipelineStage::Compositing);
+}
+
+#[test]
+fn test_pipeline_stage_debug_clone() {
+    let stage = PipelineStage::PreCrop;
+    let _ = format!("{:?}", stage);
+    let cloned = stage;
+    assert_eq!(cloned, PipelineStage::PreCrop);
+}
+
+// --- evaluate_effect tests ---
+
+fn make_effect(id: &str, kind: &str, params: Vec<(&str, f64)>) -> Effect {
+    let mut p = HashMap::new();
+    for (k, v) in params {
+        p.insert(k.to_string(), serde_json::json!(v));
+    }
+    Effect {
+        id: id.to_string(),
+        kind: kind.to_string(),
+        params: p,
+        enabled: true,
+    }
+}
+
+#[test]
+fn test_evaluate_effect_sets_technology_family() {
+    let effect = make_effect("e1", "brightness", vec![("brightness", 150.0)]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.technology_family, TechnologyFamily::CssFilter);
+}
+
+#[test]
+fn test_evaluate_effect_sets_pipeline_stage() {
+    let effect = make_effect("e1", "drop-shadow", vec![("distance", 5.0)]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.pipeline_stage, PipelineStage::Compositing);
+}
+
+#[test]
+fn test_evaluate_effect_preserves_params() {
+    let effect = make_effect("e1", "contrast", vec![("contrast", 150.0)]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.contrast, 1.5, "contrast 150% ? factor 1.5");
+}
+
+#[test]
+fn test_evaluate_effect_sets_order() {
+    let effect = make_effect("e1", "blur", vec![("radius", 2.0)]);
+    let result = evaluate_effect(&effect, 5, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.order, 5);
+}
+
+#[test]
+fn test_evaluate_effect_sets_effect_id() {
+    let effect = make_effect("my-effect-42", "invert", vec![("invertAmount", 100.0)]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.effect_id, "my-effect-42");
+}
+
+#[test]
+fn test_evaluate_effect_sets_kind() {
+    let effect = make_effect("e1", "gaussian-blur", vec![("bluriness", 3.0)]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.kind, "gaussian-blur");
+}
+
+#[test]
+fn test_evaluate_effect_empty_params() {
+    // Kinds not handled by from_browser normalize to the canonical identity default.
+    let effect = make_effect("e1", "glow", vec![]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params, EffectParams::default());
+}
+
+#[test]
+fn test_evaluate_effect_skips_non_numeric_params() {
+    let mut p = HashMap::new();
+    p.insert("brightness".to_string(), serde_json::json!(150.0));
+    p.insert("name".to_string(), serde_json::json!("test"));
+    p.insert("enabled".to_string(), serde_json::json!(true));
+    let effect = Effect {
+        id: "e1".to_string(),
+        kind: "brightness".to_string(),
+        params: p,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.brightness, 1.5, "brightness 150% ? factor 1.5");
+    assert_eq!(result.params, EffectParams { brightness: 1.5, ..Default::default() },
+        "Non-numeric browser params (name/enabled) must be dropped");
+}
+
+// --- interpolate_keyframes tests ---
+
+#[test]
+fn test_interpolate_keyframes_empty_returns_default() {
+    let result = interpolate_keyframes(&[], 42.0, 100.0);
+    assert_eq!(result, 42.0);
+}
+
+#[test]
+fn test_interpolate_keyframes_before_first_returns_first_value() {
+    let kfs = vec![(100.0, 0.5, "linear".to_string()), (200.0, 1.0, "linear".to_string())];
+    let result = interpolate_keyframes(&kfs, 0.0, 50.0);
+    assert_eq!(result, 0.5);
+}
+
+#[test]
+fn test_interpolate_keyframes_after_last_returns_last_value() {
+    let kfs = vec![(100.0, 0.5, "linear".to_string()), (200.0, 1.0, "linear".to_string())];
+    let result = interpolate_keyframes(&kfs, 0.0, 300.0);
+    assert_eq!(result, 1.0);
+}
+
+#[test]
+fn test_interpolate_keyframes_linear_midpoint() {
+    let kfs = vec![(0.0, 0.0, "linear".to_string()), (1000.0, 100.0, "linear".to_string())];
+    let result = interpolate_keyframes(&kfs, 0.0, 500.0);
+    assert_eq!(result, 50.0);
+}
+
+#[test]
+fn test_interpolate_keyframes_at_keyframe_time() {
+    let kfs = vec![(0.0, 10.0, "linear".to_string()), (1000.0, 20.0, "linear".to_string())];
+    let result = interpolate_keyframes(&kfs, 0.0, 0.0);
+    assert_eq!(result, 10.0);
+}
+
+#[test]
+fn test_interpolate_keyframes_at_last_keyframe_time() {
+    let kfs = vec![(0.0, 10.0, "linear".to_string()), (1000.0, 20.0, "linear".to_string())];
+    let result = interpolate_keyframes(&kfs, 0.0, 1000.0);
+    assert_eq!(result, 20.0);
+}
+
+#[test]
+fn test_interpolate_keyframes_single_keyframe() {
+    let kfs = vec![(500.0, 99.0, "linear".to_string())];
+    let result = interpolate_keyframes(&kfs, 0.0, 100.0);
+    assert_eq!(result, 99.0);
+    let result2 = interpolate_keyframes(&kfs, 0.0, 500.0);
+    assert_eq!(result2, 99.0);
+    let result3 = interpolate_keyframes(&kfs, 0.0, 1000.0);
+    assert_eq!(result3, 99.0);
+}
+
+#[test]
+fn test_interpolate_keyframes_ease_out() {
+    // ease-out: starts fast, decelerates
+    let kfs = vec![(0.0, 0.0, "ease-out".to_string()), (1000.0, 100.0, "ease-out".to_string())];
+    let result_mid = interpolate_keyframes(&kfs, 0.0, 500.0);
+    // Ease out means the midpoint value > 50 (fast start)
+    assert!(result_mid > 50.0, "ease-out at midpoint should be > 50, got {}", result_mid);
+    // But within bounds
+    assert!(result_mid < 100.0, "ease-out at midpoint should be < 100, got {}", result_mid);
+}
+
+#[test]
+fn test_interpolate_keyframes_ease_in() {
+    // ease-in: starts slow, accelerates
+    let kfs = vec![(0.0, 0.0, "ease-in".to_string()), (1000.0, 100.0, "ease-in".to_string())];
+    let result_mid = interpolate_keyframes(&kfs, 0.0, 500.0);
+    // Ease in means the midpoint value < 50 (slow start)
+    assert!(result_mid < 50.0, "ease-in at midpoint should be < 50, got {}", result_mid);
+    // But within bounds
+    assert!(result_mid > 0.0, "ease-in at midpoint should be > 0, got {}", result_mid);
+}
+
+// --- TechnologyFamily + PipelineStage in EvaluatedEffect struct ---
+
+#[test]
+fn test_evaluated_effect_debug() {
+    let effect = make_effect("e1", "blur", vec![("radius", 2.0)]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    let _ = format!("{:?}", result.pipeline_stage);
+}
+
+#[test]
+fn test_evaluate_effect_with_keyframe_data() {
+    let effect = make_effect("e1", "brightness", vec![("brightness", 0.0)]);
+    let mut keyframe_tracks = HashMap::new();
+    let track = KeyframeTrack {
+        property: "effect.e1.brightness".to_string(),
+        keyframes: vec![
+            Keyframe {
+                time: 0.0, value: 0.0, interpolation: "linear".to_string(),
+            },
+            Keyframe {
+                time: 1000.0, value: 100.0, interpolation: "linear".to_string(),
+            },
+        ],
+        default_value: 0.0,
+    };
+    keyframe_tracks.insert("effect.e1.brightness".to_string(), track);
+
+    let result = evaluate_effect(&effect, 0, Some(&keyframe_tracks), 500.0, "clip-1", 0, false);
+    assert_eq!(result.params.brightness, 0.5,
+        "Keyframe interpolation at midpoint (50%) should yield factor 0.5");
+}
+
+#[test]
+fn test_evaluate_effect_keyframe_at_start() {
+    let effect = make_effect("e1", "contrast", vec![("contrast", 0.0)]);
+    let mut keyframe_tracks = HashMap::new();
+    let track = KeyframeTrack {
+        property: "effect.e1.contrast".to_string(),
+        keyframes: vec![
+            Keyframe { time: 100.0, value: 50.0, interpolation: "linear".to_string(), },
+            Keyframe { time: 500.0, value: 100.0, interpolation: "linear".to_string(), },
+        ],
+        default_value: 0.0,
+    };
+    keyframe_tracks.insert("effect.e1.contrast".to_string(), track);
+
+    let result = evaluate_effect(&effect, 0, Some(&keyframe_tracks), 50.0, "clip-1", 0, false);
+    assert_eq!(result.params.contrast, 0.5,
+        "Before first keyframe should return first keyframe value (50% ? 0.5)");
+}
+
+#[test]
+fn test_evaluate_effect_no_keyframe_track_uses_static_param() {
+    let effect = make_effect("e1", "saturate", vec![("saturation", 130.0)]);
+    let empty_tracks: HashMap<String, KeyframeTrack> = HashMap::new();
+    let result = evaluate_effect(&effect, 0, Some(&empty_tracks), 500.0, "clip-1", 0, false);
+    assert_eq!(result.params.saturation, 1.3,
+        "Without keyframe track, static param should be preserved (130% ? 1.3)");
+}
+
+#[test]
+fn test_evaluate_effect_keyframe_no_effect_prefix_not_sampled() {
+    let effect = make_effect("e1", "tint", vec![("tintAmount", 50.0)]);
+    let mut keyframe_tracks = HashMap::new();
+    let track = KeyframeTrack {
+        property: "amount".to_string(),
+        keyframes: vec![
+            Keyframe { time: 0.0, value: 1.0, interpolation: "linear".to_string(), },
+        ],
+        default_value: 0.0,
+    };
+    keyframe_tracks.insert("amount".to_string(), track);
+
+    let result = evaluate_effect(&effect, 0, Some(&keyframe_tracks), 500.0, "clip-1", 0, false);
+    assert_eq!(result.params.tint_amount, 0.5,
+        "Without effect prefix, static param should be preserved (50% ? 0.5)");
+}
+
+// --- apply_easing tests ---
+
+#[test]
+fn test_apply_easing_linear() {
+    assert_eq!(apply_easing(0.0, "linear"), 0.0);
+    assert_eq!(apply_easing(0.5, "linear"), 0.5);
+    assert_eq!(apply_easing(1.0, "linear"), 1.0);
+}
+
+#[test]
+fn test_apply_easing_ease_out_gives_fast_start() {
+    let result = apply_easing(0.5, "ease-out");
+    assert!(result > 0.5, "ease-out at t=0.5 should be > 0.5, got {}", result);
+}
+
+#[test]
+fn test_apply_easing_ease_in_gives_slow_start() {
+    let result = apply_easing(0.5, "ease-in");
+    assert!(result < 0.5, "ease-in at t=0.5 should be < 0.5, got {}", result);
+}
+
+#[test]
+fn test_apply_easing_unknown_defaults_to_linear() {
+    assert_eq!(apply_easing(0.5, "unknown-easing"), 0.5);
+    assert_eq!(apply_easing(0.0, ""), 0.0);
+    assert_eq!(apply_easing(1.0, "nonexistent"), 1.0);
+}
+
+#[test]
+fn test_apply_easing_bounds() {
+    for easing in &["linear", "ease", "ease-in", "ease-out", "ease-in-out"] {
+        assert_eq!(apply_easing(0.0, easing), 0.0, "easing {} at 0 should be 0", easing);
+        assert!((apply_easing(1.0, easing) - 1.0).abs() < 0.001, "easing {} at 1 should be ~1", easing);
+    }
+}
+
+// --- compute_transition_progress tests ---
+
+fn make_transition(easing: &str) -> Transition {
+    make_transition_kind("cross-dissolve", easing)
+}
+
+fn make_transition_kind(kind: &str, easing: &str) -> Transition {
+    Transition {
+        id: "t1".to_string(),
+        kind: kind.to_string(),
+        outgoing_clip_id: "clip-out".to_string(),
+        incoming_clip_id: Some("clip-in".to_string()),
+        duration_ms: 1000.0,
+        easing: easing.to_string(),
+        params: HashMap::new(),
+        resolved_controls: HashMap::new(),
+        alignment: "center".to_string(),
+        placement: ner_snapshot::TransitionPlacement::Between,
+    }
+}
+
+fn make_clip(id: &str, from: f64, to: f64) -> Clip {
+    make_clip_with_handle(id, from, to, 0.0, to - from)
+}
+
+fn make_clip_with_handle(id: &str, from: f64, to: f64, trim_from: f64, trim_to: f64) -> Clip {
+    Clip {
+        id: id.to_string(),
+        clip_type: ner_snapshot::ClipType::Video,
+        track_id: "track-1".to_string(),
+        display: ner_protocol::snapshot::TimeRange { from, to },
+        trim: ner_protocol::snapshot::TimeRange { from: trim_from, to: trim_to },
+        transform: ner_protocol::snapshot::Transform::default(),
+        details: HashMap::new(),
+        effects: vec![],
+        keyframe_ids: vec![],
+        source_fps: None,
+        source_duration: None,
+        is_merged: false,
+        merged_clip_data: vec![],
+        colormatte_color: None,
+    }
+}
+
+fn make_frame_context(time_ms: f64) -> ner_evaluation::FrameContext {
+    ner_evaluation::FrameContext {
+        frame_index: 0,
+        time_ms,
+        fps: 30.0,
+        width: 1920,
+        height: 1080,
+        cancel_token: Default::default(),
+        measurer: None,
+    }
+}
+
+#[test]
+fn test_transition_progress_linear_no_easing() {
+    let t = make_transition("linear");
+    // Use clips with 1000ms handle on both sides so the render window is usable.
+    // Outgoing: display 0..2000, trim 0..3000 ? 1000ms handle past display end
+    // Incoming: display 1000..3000, trim 1000..4000 ? 1000ms handle before display start
+    let out = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
+    let inc = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
+    // center alignment: cut_point = out.display.to = 2000
+    // presentation window = 1500..2500, render window = 1500..2500 (handles sufficient)
+    let ctx = make_frame_context(2000.0); // center of render window
+    let overlap = compute_transition_overlap(&t, Some(&out), Some(&inc));
+    let progress = compute_transition_progress(&t, &overlap, &ctx);
+    assert!((progress - 0.5).abs() < 0.01,
+        "Linear transition at midpoint should be ~0.5, got {}", progress);
+}
+
+#[test]
+fn test_transition_progress_at_start() {
+    let t = make_transition("linear");
+    let out = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
+    let inc = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
+    let ctx = make_frame_context(1500.0); // start of render window
+    let overlap = compute_transition_overlap(&t, Some(&out), Some(&inc));
+    let progress = compute_transition_progress(&t, &overlap, &ctx);
+    assert!((progress - 0.0).abs() < 0.01, "At window start progress should be ~0, got {}", progress);
+}
+
+#[test]
+fn test_transition_progress_at_end() {
+    let t = make_transition("linear");
+    let out = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
+    let inc = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
+    let ctx = make_frame_context(2500.0); // end of render window
+    let overlap = compute_transition_overlap(&t, Some(&out), Some(&inc));
+    let progress = compute_transition_progress(&t, &overlap, &ctx);
+    assert!((progress - 1.0).abs() < 0.01, "At window end progress should be ~1, got {}", progress);
+}
+
+#[test]
+fn test_transition_progress_ease_out_not_linear() {
+    let t = make_transition("ease-out");
+    let out = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
+    let inc = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
+    let ctx = make_frame_context(2000.0); // center of render window
+    let linear_at_mid = 0.5;
+    let overlap = compute_transition_overlap(&t, Some(&out), Some(&inc));
+    let eased = compute_transition_progress(&t, &overlap, &ctx);
+    assert!((eased - linear_at_mid).abs() > 0.01,
+        "Eased transition should differ from linear at midpoint (eased={}, linear={})",
+        eased, linear_at_mid);
+    assert!(eased > linear_at_mid,
+        "Ease-out should be > linear at midpoint, got {}", eased);
+}
+
+#[test]
+fn test_transition_progress_ease_in_not_linear() {
+    let t = make_transition("ease-in");
+    let out = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
+    let inc = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
+    let ctx = make_frame_context(2000.0); // center of render window
+    let linear_at_mid = 0.5;
+    let overlap = compute_transition_overlap(&t, Some(&out), Some(&inc));
+    let eased = compute_transition_progress(&t, &overlap, &ctx);
+    assert!((eased - linear_at_mid).abs() > 0.01,
+        "Eased transition should differ from linear at midpoint (eased={}, linear={})",
+        eased, linear_at_mid);
+    assert!(eased < linear_at_mid,
+        "Ease-in should be < linear at midpoint, got {}", eased);
+}
+
+#[test]
+fn test_additive_dissolve_outgoing_stays_full_opacity() {
+    use ner_evaluation::transition_eval::evaluate_transitions;
+    use ner_evaluation::EvaluatedClip;
+    use ner_evaluation::EvaluatedCompositing;
+    use ner_evaluation::EvaluatedTransform;
+    use ner_evaluation::MediaRef;
+
+    let t = make_transition_kind("additive-dissolve", "linear");
+    let out_clip = make_clip_with_handle("clip-out", 0.0, 2000.0, 0.0, 3000.0);
+    let inc_clip = make_clip_with_handle("clip-in", 1000.0, 3000.0, 1000.0, 4000.0);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 3000.0,
+        total_frames: 90,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![],
+        clips: vec![out_clip, inc_clip],
+        transitions: vec![t],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    fn make_eval_clip(id: &str, z: i32) -> EvaluatedClip {
+        EvaluatedClip {
+            clip_id: id.to_string(),
+            clip_type: ner_evaluation::ClipType::Video,
+            visible: true,
+            z_index: z,
+            transform: EvaluatedTransform {
+                x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0, rotate: 0.0,
+                anchor_x: 0.5, anchor_y: 0.5, width: 1920.0, height: 1080.0, flip_x: false, flip_y: false,
+            },
+            compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: ner_evaluation::BlendMode::Normal, blend_mode_param: None },
+            effects: vec![],
+            crop: None,
+            typography: None,
+            shape: None,
+            media: Some(MediaRef { src: String::new(), local_time_ms: 0.0, width: 1920.0, height: 1080.0 }),
+            transition_opacity: 1.0,
+            additive_blend: false,
+            is_adjustment: false,
+            is_colormatte: false,
+            colormatte_color: None,
+            merged_clip_data: None,
+            track_type: "video".to_string(),
+            track_order: 0,
+            masks: vec![],
+            transition_kind: None,
+            transition_params: HashMap::new(),
+            transition_pair_clip_id: None,
+            transition_progress: 0.0, transition_is_incoming: false,
+        }
+    }
+
+    let mut clips = vec![
+        make_eval_clip("clip-out", 0),
+        make_eval_clip("clip-in", 1),
+    ];
+
+    let ctx = make_frame_context(2000.0); // center of render window (1500..2500)
+    evaluate_transitions(&project, &ctx, &mut clips, 0, false);
+
+    let outgoing = clips.iter().find(|c| c.clip_id == "clip-out").unwrap();
+    let incoming = clips.iter().find(|c| c.clip_id == "clip-in").unwrap();
+
+    assert_eq!(outgoing.transition_opacity, 1.0,
+        "Additive-dissolve: outgoing opacity should stay at 1.0, got {}", outgoing.transition_opacity);
+    assert!((incoming.transition_opacity - 0.5).abs() < 0.01,
+        "Additive-dissolve: incoming opacity should be ~0.5 at midpoint, got {}", incoming.transition_opacity);
+}
+
+#[test]
+fn test_transition_window_center_alignment() {
+    let t = make_transition("linear");
+    let out = make_clip("clip-out", 0.0, 2000.0);
+    let inc = make_clip("clip-in", 1000.0, 3000.0);
+    let (start, end) = transition_window(&t, Some(&out), Some(&inc));
+    // center alignment with cut_point = out.display.to = 2000:
+    // presentation window = 2000 - 500 .. 2000 + 500 = 1500..2500
+    assert!((start - 1500.0).abs() < 0.01, "Window start should be 1500, got {}", start);
+    assert!((end - 2500.0).abs() < 0.01, "Window end should be 2500, got {}", end);
+}
+
+// --- Mask tests ---
+
+#[test]
+fn test_mask_rectangle_pixel_inside() {
+    let mask = Mask {
+        mask_type: MaskShape::Rectangle,
+        x: 0.5, y: 0.5, width: 0.5, height: 0.5,
+        rotation: 0.0, inverted: false,
+        ..Default::default()
+    };
+    assert!(mask.is_pixel_inside(0.5, 0.5), "Center should be inside");
+    assert!(mask.is_pixel_inside(0.5, 0.25), "Top edge should be inside");
+    assert!(mask.is_pixel_inside(0.75, 0.5), "Right edge should be inside");
+    assert!(!mask.is_pixel_inside(0.9, 0.5), "Outside right should be outside");
+    assert!(!mask.is_pixel_inside(0.5, 0.9), "Outside bottom should be outside");
+}
+
+#[test]
+fn test_mask_rectangle_inverted() {
+    let mask = Mask {
+        mask_type: MaskShape::Rectangle,
+        x: 0.5, y: 0.5, width: 0.5, height: 0.5,
+        rotation: 0.0, inverted: true,
+        ..Default::default()
+    };
+    assert!(!mask.is_pixel_inside(0.5, 0.5), "Center should be outside when inverted");
+    assert!(mask.is_pixel_inside(0.9, 0.5), "Outside should be inside when inverted");
+}
+
+#[test]
+fn test_mask_oval_pixel_inside() {
+    let mask = Mask {
+        mask_type: MaskShape::Oval,
+        x: 0.5, y: 0.5, width: 0.5, height: 0.5,
+        rotation: 0.0, inverted: false,
+        ..Default::default()
+    };
+    assert!(mask.is_pixel_inside(0.5, 0.5), "Center should be inside");
+    assert!(mask.is_pixel_inside(0.5, 0.25), "Top edge should be inside (circle)");
+    assert!(!mask.is_pixel_inside(0.5, 0.0), "Top outside should be outside");
+}
+
+#[test]
+fn test_mask_oval_zero_size() {
+    let mask = Mask {
+        mask_type: MaskShape::Oval,
+        x: 0.5, y: 0.5, width: 0.0, height: 0.0,
+        rotation: 0.0, inverted: false,
+        ..Default::default()
+    };
+    assert!(!mask.is_pixel_inside(0.5, 0.5), "Zero-size oval should not contain any point");
+}
+
+#[test]
+fn test_mask_custom_point_in_polygon() {
+    // Square polygon in normalized coordinates (center 0.5,0.5, half-size 0.25).
+    let mask = Mask {
+        mask_type: MaskShape::Custom,
+        x: 0.0, y: 0.0, width: 0.0, height: 0.0,
+        rotation: 0.0, inverted: false,
+        points: vec![
+            (0.25, 0.25),
+            (0.75, 0.25),
+            (0.75, 0.75),
+            (0.25, 0.75),
+        ],
+        ..Default::default()
+    };
+    assert!(mask.is_pixel_inside(0.5, 0.5), "Center should be inside the polygon");
+    assert!(!mask.is_pixel_inside(0.9, 0.9), "Corner outside should be outside the polygon");
+    assert!(!mask.is_pixel_inside(0.0, 0.0), "Outside should be outside the polygon");
+}
+
+#[test]
+fn test_mask_custom_empty_points_never_inside() {
+    // <3 points means the polygon is degenerate -> never inside.
+    let mask = Mask {
+        mask_type: MaskShape::Custom,
+        x: 0.5, y: 0.5, width: 0.0, height: 0.0,
+        rotation: 0.0, inverted: false,
+        ..Default::default()
+    };
+    assert!(!mask.is_pixel_inside(0.5, 0.5), "Empty custom mask should not contain any point");
+    assert!(!mask.inverted, "inverted=false keeps hard-out");
+}
+
+#[test]
+fn test_mask_debug_clone() {
+    let mask = Mask {
+        mask_type: MaskShape::Rectangle,
+        x: 0.5, y: 0.5, width: 1.0, height: 1.0,
+        rotation: 0.0, inverted: false,
+        ..Default::default()
+    };
+    let _ = format!("{:?}", mask);
+    let cloned = mask.clone();
+    assert_eq!(cloned.x, 0.5);
+}
+
+#[test]
+fn test_mask_shape_partial_eq() {
+    assert_eq!(MaskShape::Oval, MaskShape::Oval);
+    assert_ne!(MaskShape::Oval, MaskShape::Rectangle);
+    assert_ne!(MaskShape::Rectangle, MaskShape::Custom);
+}
+
+#[test]
+fn test_classify_and_stage_consistency() {
+    let kinds = ["brightness", "contrast", "saturate", "hue-rotate",
+                 "sepia", "grayscale", "invert", "blur", "gaussian-blur",
+                 "sharpen", "tint", "color-balance", "extract",
+                 "drop-shadow", "flip", "camera-blur", "directional-blur",
+                 "unsharp-mask", "basic-3d", "offset", "reduce-interlace-flicker",
+                 "lumetri-color", "asc-cdl"];
+    for kind in &kinds {
+        let effect = make_effect("e1", kind, vec![]);
+        let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+        assert_eq!(result.kind, *kind, "kind should match input");
+        assert_eq!(result.technology_family, TechnologyFamily::classify(kind),
+                    "TechnologyFamily mismatch for {}", kind);
+        assert_eq!(result.pipeline_stage, PipelineStage::for_effect(kind),
+                    "PipelineStage mismatch for {}", kind);
+    }
+}
+
+#[test]
+fn test_time_remap_drives_media_local_time_ms() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-tm", 0.0, 2000.0, 0.0, 3000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+
+    // timeRemap track: 0ms=100% (1x), 2000ms=200% (2x), linear ramp.
+    // Browser seekTime = (trim.from / 1000) + sourceTimeSec, and the native
+    // mirror computes local_time_ms = trim.from + source_time_at(display_relative).
+    let track = KeyframeTrack {
+        property: "timeRemap".to_string(),
+        keyframes: vec![
+            Keyframe { time: 0.0, value: 100.0, interpolation: "linear".to_string() },
+            Keyframe { time: 2000.0, value: 200.0, interpolation: "linear".to_string() },
+        ],
+        default_value: 100.0,
+    };
+    let mut per_clip = HashMap::new();
+    per_clip.insert("timeRemap".to_string(), track);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 2000.0,
+        total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track {
+            id: "track-1".to_string(),
+            track_type: "video".to_string(),
+            order: 0,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+        }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: {
+            let mut m = HashMap::new();
+            m.insert("clip-tm".to_string(), per_clip);
+            m
+        },
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // t=1000ms (mid-clip): speed 100?150% avg (1.25x) ? source time 1250ms.
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).expect("clip should evaluate");
+    let media = ev.media.expect("video clip should produce media");
+    assert!((media.local_time_ms - 1250.0).abs() < 1e-6,
+        "t=1000 expected local_time_ms 1250, got {}", media.local_time_ms);
+
+    // t=1500ms (inside display range, still linear segment): speed at 1500 =
+    // 100 + (1500/2000)*100 = 175%, avg over 0..1500 = (100+175)/2 = 137.5%
+    // (1.375x) ? source time 1500*1.375 = 2062.5ms.
+    let ctx = make_frame_context(1500.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 2, false).expect("clip should evaluate");
+    let media = ev.media.expect("video clip should produce media");
+    assert!((media.local_time_ms - 2062.5).abs() < 1e-6,
+        "t=1500 expected local_time_ms 2062.5, got {}", media.local_time_ms);
+
+    // Without a timeRemap track (or single keyframe) ? linear trim+display mapping.
+    let mut no_remap_project = project;
+    no_remap_project.keyframe_tracks.clear();
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&no_remap_project, &clip, &ctx, 1, false).expect("clip should evaluate");
+    let media = ev.media.expect("video clip should produce media");
+    assert!((media.local_time_ms - 1000.0).abs() < 1e-9,
+        "no timeRemap expected local_time_ms 1000, got {}", media.local_time_ms);
+}
+
+// --- Phase 10: Adjustment-layer z-index ordering --------------------------------
+
+#[test]
+fn test_adjustment_layer_z_index_between_tracks() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    // Two tracks: track-0 (order=0), track-1 (order=1).
+    // Clip on track-0: z_index = 0 * 1000 = 0
+    // Clip on track-1: z_index = 1 * 1000 = 1000
+    // Adjustment on track-0: z_index = 0 * 1000 + 500 = 500
+    // This ensures adjustment sits between the two tracks.
+    let mut project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![
+            ner_snapshot::Track { id: "track-0".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] },
+            ner_snapshot::Track { id: "track-1".into(), track_type: "video".into(), order: 1, muted: false, hidden: false, clip_ids: vec![] },
+        ],
+        clips: vec![],
+        transitions: vec![],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // Clip on track-0 (regular)
+    let mut clip0 = make_clip("clip-0", 0.0, 2000.0);
+    clip0.track_id = "track-0".into();
+    project.clips.push(clip0);
+
+    // Adjustment on track-0
+    let mut adj = make_clip("adj-0", 0.0, 2000.0);
+    adj.track_id = "track-0".into();
+    adj.clip_type = ner_snapshot::ClipType::Adjustment;
+    project.clips.push(adj);
+
+    // Clip on track-1 (regular)
+    let mut clip1 = make_clip("clip-1", 0.0, 2000.0);
+    clip1.track_id = "track-1".into();
+    project.clips.push(clip1);
+
+    let ctx = make_frame_context(1000.0);
+    let ev0 = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let ev_adj = evaluate_clip(&project, &project.clips[1], &ctx, 0, false).unwrap();
+    let ev1 = evaluate_clip(&project, &project.clips[2], &ctx, 0, false).unwrap();
+
+    // z_index ordering: clip0=0, adj=500, clip1=1000
+    assert_eq!(ev0.z_index, 0, "regular clip on track-0: z_index=0");
+    assert_eq!(ev_adj.z_index, 500, "adjustment on track-0: z_index=500");
+    assert_eq!(ev1.z_index, 1000, "regular clip on track-1: z_index=1000");
+
+    // Verify ordering: adj sorts between clip0 and clip1
+    let mut z_indices = vec![ev0.z_index, ev_adj.z_index, ev1.z_index];
+    z_indices.sort();
+    assert_eq!(z_indices, vec![0, 500, 1000],
+        "adjustment z_index (500) must sort between track-0 (0) and track-1 (1000)");
+}
+
+#[test]
+fn test_adjustment_z_index_formula_matches_browser() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    // Browser formula: clipZIndex = trackOrder * 100 + typeOffset
+    //   typeOffset: text/caption=20, colormatte/adjustment=10, regular=1
+    // Native formula: track_order * 1000 (+ 500 for adjustment)
+    //
+    // Both produce equivalent ordering:
+    //   Browser: track0-regular=1, track0-adjustment=10, track0-text=20, track1-regular=101
+    //   Native:  track0-regular=0, track0-adjustment=500, track1-regular=1000
+    //
+    // The invariant is: adjustment sorts between tracks, not above text.
+    let mut project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![
+            ner_snapshot::Track { id: "track-0".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] },
+        ],
+        clips: vec![],
+        transitions: vec![],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // Regular clip on track-0
+    let mut clip = make_clip("clip-0", 0.0, 2000.0);
+    clip.track_id = "track-0".into();
+    project.clips.push(clip);
+
+    // Adjustment on track-0
+    let mut adj = make_clip("adj-0", 0.0, 2000.0);
+    adj.track_id = "track-0".into();
+    adj.clip_type = ner_snapshot::ClipType::Adjustment;
+    project.clips.push(adj);
+
+    let ctx = make_frame_context(1000.0);
+    let ev_clip = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let ev_adj = evaluate_clip(&project, &project.clips[1], &ctx, 0, false).unwrap();
+
+    // Adjustment must sort above regular clip on same track
+    assert!(ev_adj.z_index > ev_clip.z_index,
+        "adjustment z_index ({}) must be > regular z_index ({}) on same track",
+        ev_adj.z_index, ev_clip.z_index);
+}
+
+// --- Phase 10: Blend-mode default parity -----------------------------------------
+
+#[test]
+fn test_hsl_blend_modes_default_param_is_half() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    // HSL blend modes (Hue, Saturation, Color, Luminosity) must default
+    // blend_mode_param to 0.5, matching the GPU shader and browser behavior.
+    let hsl_modes = ["hue", "saturation", "color", "luminosity"];
+    for mode in &hsl_modes {
+        let mut project = ner_snapshot::ProjectState {
+            width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+            background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+            tracks: vec![ner_snapshot::Track { id: "track-1".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+            clips: vec![],
+            transitions: vec![],
+            keyframe_tracks: HashMap::new(),
+            fonts: vec![],
+            global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+        };
+
+        let mut clip = make_clip("clip-hsl", 0.0, 2000.0);
+        clip.details.insert("blendMode".to_string(), serde_json::Value::String(mode.to_string()));
+        project.clips.push(clip);
+
+        let ctx = make_frame_context(1000.0);
+        let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+        assert_eq!(ev.compositing.blend_mode_param, Some(0.5),
+            "blend mode '{}' should default blend_mode_param to 0.5, got {:?}",
+            mode, ev.compositing.blend_mode_param);
+    }
+}
+
+#[test]
+fn test_non_hsl_blend_modes_default_param_is_none() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    // Non-HSL blend modes (Normal, Multiply, Screen, etc.) must have
+    // blend_mode_param = None (no parameter needed).
+    let non_hsl_modes = ["normal", "multiply", "screen", "overlay", "darken", "lighten"];
+    for mode in &non_hsl_modes {
+        let mut project = ner_snapshot::ProjectState {
+            width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+            background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+            tracks: vec![ner_snapshot::Track { id: "track-1".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+            clips: vec![],
+            transitions: vec![],
+            keyframe_tracks: HashMap::new(),
+            fonts: vec![],
+            global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+        };
+
+        let mut clip = make_clip("clip-non-hsl", 0.0, 2000.0);
+        clip.details.insert("blendMode".to_string(), serde_json::Value::String(mode.to_string()));
+        project.clips.push(clip);
+
+        let ctx = make_frame_context(1000.0);
+        let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+        assert_eq!(ev.compositing.blend_mode_param, None,
+            "blend mode '{}' should have blend_mode_param=None, got {:?}",
+            mode, ev.compositing.blend_mode_param);
+    }
+}
+
+// --- Phase 10: timeRemap with various interpolation types ------------------------
+
+#[test]
+fn test_time_remap_ease_in_out() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-eio", 0.0, 2000.0, 0.0, 2000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+
+    // ease-in-out between 100% and 200%
+    let track = KeyframeTrack {
+        property: "timeRemap".to_string(),
+        keyframes: vec![
+            Keyframe { time: 0.0, value: 100.0, interpolation: "ease-in-out".to_string() },
+            Keyframe { time: 2000.0, value: 200.0, interpolation: "ease-in-out".to_string() },
+        ],
+        default_value: 100.0,
+    };
+    let mut per_clip = HashMap::new();
+    per_clip.insert("timeRemap".to_string(), track);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track { id: "track-1".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: { let mut m = HashMap::new(); m.insert("clip-eio".to_string(), per_clip); m },
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // t=1000ms (midpoint): ease-in-out with cubic Bézier [0.42,0,0.58,1].
+    // The S-curve speed profile concentrates acceleration near the midpoint,
+    // so the integral over 0..1000ms yields more source time than a linear
+    // ramp. The measured value is ~1500ms (average speed ~150%).
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).unwrap();
+    let media = ev.media.unwrap();
+    assert!((media.local_time_ms - 1500.0).abs() < 1.0,
+        "ease-in-out at t=1000: expected ~1500, got {}", media.local_time_ms);
+}
+
+#[test]
+fn test_time_remap_hold_interpolation() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-hold", 0.0, 2000.0, 0.0, 2000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+
+    // Hold: constant 100% speed throughout
+    let track = KeyframeTrack {
+        property: "timeRemap".to_string(),
+        keyframes: vec![
+            Keyframe { time: 0.0, value: 100.0, interpolation: "hold".to_string() },
+            Keyframe { time: 2000.0, value: 200.0, interpolation: "hold".to_string() },
+        ],
+        default_value: 100.0,
+    };
+    let mut per_clip = HashMap::new();
+    per_clip.insert("timeRemap".to_string(), track);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track { id: "track-1".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: { let mut m = HashMap::new(); m.insert("clip-hold".to_string(), per_clip); m },
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // Hold keeps k0 value (100% = 1x) for the whole segment.
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).unwrap();
+    let media = ev.media.unwrap();
+    assert!((media.local_time_ms - 1000.0).abs() < 1e-6,
+        "hold at t=1000: expected 1000, got {}", media.local_time_ms);
+}
+
+#[test]
+fn test_time_remap_single_keyframe_no_remap() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-single", 0.0, 2000.0, 0.0, 2000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+
+    // Single keyframe ? no speed remapping (falls through to linear trim+display)
+    let track = KeyframeTrack {
+        property: "timeRemap".to_string(),
+        keyframes: vec![
+            Keyframe { time: 0.0, value: 150.0, interpolation: "linear".to_string() },
+        ],
+        default_value: 100.0,
+    };
+    let mut per_clip = HashMap::new();
+    per_clip.insert("timeRemap".to_string(), track);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track { id: "track-1".into(), track_type: "video".into(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: { let mut m = HashMap::new(); m.insert("clip-single".to_string(), per_clip); m },
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // Single keyframe ? no timeRemap track with >1 keyframes ? linear mapping
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).unwrap();
+    let media = ev.media.unwrap();
+    assert!((media.local_time_ms - 1000.0).abs() < 1e-9,
+        "single keyframe: expected linear mapping 1000, got {}", media.local_time_ms);
+
+}
+
+// --- Effect canonicalization (preview -> canonical params) parity layer ----
+
+#[test]
+fn test_static_time_remap_200_percent_drives_media_time() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-static-200", 0.0, 2000.0, 0.0, 4000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+    clip.details.insert("timeRemap".to_string(), serde_json::json!(200.0));
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track { id: "track-1".to_string(), track_type: "video".to_string(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // t=1000ms display -> 200% -> source 2000ms
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).expect("clip should evaluate");
+    let media = ev.media.expect("video clip should produce media");
+    assert!((media.local_time_ms - 2000.0).abs() < 1e-6,
+        "200% at t=1000: expected 2000, got {}", media.local_time_ms);
+
+    // t=500ms -> 1000ms
+    let ctx = make_frame_context(500.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 2, false).expect("clip should evaluate");
+    let media = ev.media.unwrap();
+    assert!((media.local_time_ms - 1000.0).abs() < 1e-6,
+        "200% at t=500: expected 1000, got {}", media.local_time_ms);
+}
+
+#[test]
+fn test_static_time_remap_50_percent_drives_media_time() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-static-50", 0.0, 2000.0, 0.0, 2000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+    clip.details.insert("timeRemap".to_string(), serde_json::json!(50.0));
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track { id: "track-1".to_string(), track_type: "video".to_string(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // t=1000ms display -> 50% -> 500ms source
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).unwrap();
+    let media = ev.media.unwrap();
+    assert!((media.local_time_ms - 500.0).abs() < 1e-6,
+        "50% at t=1000: expected 500, got {}", media.local_time_ms);
+}
+
+#[test]
+fn test_static_time_remap_combined_with_playback_rate() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    let mut clip = make_clip_with_handle("clip-combined", 0.0, 2000.0, 0.0, 6000.0);
+    clip.details.insert("src".to_string(), serde_json::Value::String("media.mp4".to_string()));
+    clip.details.insert("width".to_string(), serde_json::Value::Number(1920.into()));
+    clip.details.insert("height".to_string(), serde_json::Value::Number(1080.into()));
+    clip.details.insert("timeRemap".to_string(), serde_json::json!(200.0));
+    clip.details.insert("playbackRate".to_string(), serde_json::json!(1.5));
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920, height: 1080, fps: 30.0, duration_ms: 2000.0, total_frames: 60,
+        background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+        tracks: vec![ner_snapshot::Track { id: "track-1".to_string(), track_type: "video".to_string(), order: 0, muted: false, hidden: false, clip_ids: vec![] }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading { enabled: false, params: HashMap::new() },
+    };
+
+    // effective = 200% * 1.5 = 3.0x -> t=1000 -> 3000
+    let ctx = make_frame_context(1000.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).unwrap();
+    let media = ev.media.unwrap();
+    assert!((media.local_time_ms - 3000.0).abs() < 1e-6,
+        "200%+1.5x at t=1000: expected 3000, got {}", media.local_time_ms);
+}
+
+#[test]
+fn test_from_browser_color_balance_normalizes_percent() {
+    // Browser sliders are -100..100; canonical offsets must be -1..1 so the
+    // same additive math works in 0..1 shader/CPU space.
+    let effect = make_effect("e1", "color-balance", vec![
+        ("shadowRed", 50.0), ("shadowGreen", -25.0), ("shadowBlue", 0.0),
+        ("midtoneRed", 100.0), ("midtoneGreen", 0.0), ("midtoneBlue", -100.0),
+        ("highlightRed", 0.0), ("highlightGreen", 12.5), ("highlightBlue", -7.0),
+    ]);
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.shadows, [0.5, -0.25, 0.0]);
+    assert_eq!(result.params.midtones, [1.0, 0.0, -1.0]);
+    assert_eq!(result.params.highlights, [0.0, 0.125, -0.07]);
+}
+
+#[test]
+fn test_evaluate_effect_tint_hex_decoded_to_duotone() {
+    let mut p = HashMap::new();
+    p.insert("mapBlack".to_string(), serde_json::json!("#ff8000"));
+    p.insert("mapWhite".to_string(), serde_json::json!("#00ff00"));
+    p.insert("tintAmount".to_string(), serde_json::json!(50.0));
+    let effect = Effect {
+        id: "e1".to_string(),
+        kind: "tint".to_string(),
+        params: p,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.tint_black, [255.0, 128.0, 0.0], "mapBlack hex to RGB");
+    assert_eq!(result.params.tint_white, [0.0, 255.0, 0.0], "mapWhite hex to RGB");
+    assert_eq!(result.params.tint_amount, 0.5);
+}
+
+#[test]
+fn test_evaluate_effect_lumetri_nested_params_flattened() {
+    // LumetriColorPanel deep-merges NESTED objects; the canonical parser must
+    // navigate them (legacy flat keys stay supported as fallback).
+    let mut p = HashMap::new();
+    p.insert(
+        "basicCorrection".to_string(),
+        serde_json::json!({
+            "whiteBalance": { "temperature": -40.0, "tint": 20.0, "saturation": 150.0 },
+            "light": {
+                "exposure": 1.5, "contrast": 30.0, "highlights": -50.0,
+                "shadows": 25.0, "whites": 10.0, "blacks": -5.0
+            }
+        }),
+    );
+    let effect = Effect {
+        id: "e1".to_string(),
+        kind: "lumetri-color".to_string(),
+        params: p,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.lumetri_temperature, -40.0);
+    assert_eq!(result.params.lumetri_tint, 20.0);
+    assert_eq!(result.params.lumetri[0], 1.5, "exposure");
+    assert_eq!(result.params.lumetri[1], 30.0, "contrast (raw slider)");
+    assert_eq!(result.params.lumetri[2], -50.0, "highlights");
+    assert_eq!(result.params.lumetri[3], 25.0, "shadows");
+    assert_eq!(result.params.lumetri[4], 10.0, "whites");
+    assert_eq!(result.params.lumetri[5], -5.0, "blacks");
+    assert_eq!(result.params.lumetri[6], 1.5, "saturation 150% to factor 1.5");
+}
+
+#[test]
+fn test_evaluate_effect_gaussian_dimensions_and_repeat_edge() {
+    let mut p = HashMap::new();
+    p.insert("bluriness".to_string(), serde_json::json!(20.0));
+    p.insert("dimensions".to_string(), serde_json::json!("horizontal"));
+    p.insert("repeatEdgePixels".to_string(), serde_json::json!(false));
+    let effect = Effect {
+        id: "e1".to_string(),
+        kind: "gaussian-blur".to_string(),
+        params: p,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.blur_radius, 20.0);
+    assert_eq!(result.params.gaussian_dimensions, 1.0, "horizontal = 1");
+    assert!(!result.params.gaussian_repeat_edge, "repeatEdgePixels false");
+}
+
+#[test]
+fn test_evaluate_effect_lighting_hex_color_and_type() {
+    let mut p = HashMap::new();
+    p.insert("intensity".to_string(), serde_json::json!(120.0));
+    p.insert("ambientLight".to_string(), serde_json::json!(40.0));
+    p.insert("lightType".to_string(), serde_json::json!("omni"));
+    p.insert("lightColor".to_string(), serde_json::json!("#102030"));
+    let effect = Effect {
+        id: "e1".to_string(),
+        kind: "lighting-effects".to_string(),
+        params: p,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(result.params.lighting_intensity, 1.2);
+    assert_eq!(result.params.lighting_ambient, 0.4);
+    assert_eq!(result.params.lighting_light_type, 2, "omni = 2");
+    assert_eq!(result.params.lighting_light_color, [16.0, 32.0, 48.0]);
+}

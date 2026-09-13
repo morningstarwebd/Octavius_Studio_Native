@@ -1,0 +1,1045 @@
+﻿cargo : warning: constant `PROTOCOL_VERSION` is never used
+At line:1 char:50
++ ... rt-runtime; cargo test --workspace --message-format=short 2>&1 | Out- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: consta...` is never used:Str 
+   ing) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ --> crates\runtime\src\config.rs:1:11
+  |
+1 | pub const PROTOCOL_VERSION: &str = "1.0";
+  |           ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `DEFAULT_PORT` is never used
+ --> crates\runtime\src\config.rs:2:11
+  |
+2 | pub const DEFAULT_PORT: u16 = 9876;
+  |           ^^^^^^^^^^^^
+
+warning: constant `DEFAULT_IDLE_TIMEOUT` is never used
+ --> crates\runtime\src\config.rs:3:11
+  |
+3 | pub const DEFAULT_IDLE_TIMEOUT: u64 = 300; // 5 minutes
+  |           ^^^^^^^^^^^^^^^^^^^^
+
+warning: field `aborted` is never read
+  --> crates\runtime\src\export_diag.rs:37:9
+   |
+28 | pub struct ExportDiagnosticState {
+   |            --------------------- field in this struct
+...
+37 |     pub aborted: bool,
+   |         ^^^^^^^
+
+warning: variants `Fail` and `NotRun` are never constructed
+  --> crates\runtime\src\export_diag.rs:49:5
+   |
+47 | pub enum StageStatus {
+   |          ----------- variants in this enum
+48 |     Pass,
+49 |     Fail,
+   |     ^^^^
+50 |     NotRun,
+   |     ^^^^^^
+
+warning: method `record_failure` is never used
+  --> crates\runtime\src\export_diag.rs:72:12
+   |
+53 | impl ExportDiagnosticState {
+   | -------------------------- method in this implementation
+...
+72 |     pub fn record_failure(
+   |            ^^^^^^^^^^^^^^
+
+warning: function `log_evaluation_frame` is never used
+   --> crates\runtime\src\export_diag.rs:491:14
+    |
+491 | pub async fn log_evaluation_frame(
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_render_graph` is never used
+   --> crates\runtime\src\export_diag.rs:542:14
+    |
+542 | pub async fn log_render_graph(
+    |              ^^^^^^^^^^^^^^^^
+
+warning: function `log_gpu_node` is never used
+   --> crates\runtime\src\export_diag.rs:635:14
+    |
+635 | pub async fn log_gpu_node(
+    |              ^^^^^^^^^^^^
+
+warning: function `log_effect_uniforms` is never used
+   --> crates\runtime\src\export_diag.rs:686:14
+    |
+686 | pub async fn log_effect_uniforms(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_texture_stats` is never used
+   --> crates\runtime\src\export_diag.rs:707:14
+    |
+707 | pub async fn log_texture_stats(
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `log_transition_stats` is never used
+   --> crates\runtime\src\export_diag.rs:728:14
+    |
+728 | pub async fn log_transition_stats(
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_effect_chain_step` is never used
+   --> crates\runtime\src\export_diag.rs:754:14
+    |
+754 | pub async fn log_effect_chain_step(
+    |              ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_encoder_frame` is never used
+   --> crates\runtime\src\export_diag.rs:808:8
+    |
+808 | pub fn log_encoder_frame(frame_idx: u64, pts: u64, width: u32, height: u32) {
+    |        ^^^^^^^^^^^^^^^^^
+
+warning: function `log_audio_mix` is never used
+   --> crates\runtime\src\export_diag.rs:819:8
+    |
+819 | pub fn log_audio_mix(
+    |        ^^^^^^^^^^^^^
+
+warning: method `is_shutting_down` is never used
+  --> crates\runtime\src\lifecycle.rs:32:12
+   |
+11 | impl LifecycleManager {
+   | --------------------- method in this implementation
+...
+32 |     pub fn is_shutting_down(&self) -> bool {
+   |            ^^^^^^^^^^^^^^^^
+
+warning: function `is_allowed_origin` is never used
+  --> crates\runtime\src\server.rs:47:4
+   |
+47 | fn is_allowed_origin(origin: &str, allowed: &[String]) -> bool {
+   |    ^^^^^^^^^^^^^^^^^
+
+warning: methods `set_status`, `set_has_gpu`, and `can_export` are never used
+  --> crates\runtime\src\state.rs:32:12
+   |
+15 | impl RuntimeState {
+   | ----------------- methods in this implementation
+...
+32 |     pub fn set_status(&mut self, status: RuntimeStatus) {
+   |            ^^^^^^^^^^
+...
+36 |     pub fn set_has_gpu(&mut self, has_gpu: bool) {
+   |            ^^^^^^^^^^^
+...
+
+running 3 tests
+test golden_capture::tests::fnv1a_known_vectors ... ok
+test golden_capture::tests::fnv1a_is_deterministic_and_order_sensitive ... ok
+test golden_capture::tests::manifest_roundtrip ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test canonical_parity_all_fixtures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+67 |     pub fn can_export(&self) -> bool {
+   |            ^^^^^^^^^^
+
+warning: `ner-runtime` (bin "native-export-runtime" test) generated 18 warnings
+warning: function `test_word` is never used
+    --> crates\evaluation\src\typography_eval.rs:2073:8
+     |
+2073 |     fn test_word(x: f64, y: f64) -> WordLayout {
+     |        ^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-evaluation` (lib test) generated 1 warning
+warning: variable does not need to be mutable
+   --> crates\forensic\src\compare.rs:194:13
+    |
+194 |         let mut a = vec![0u8; (w * h * 4) as usize];
+    |             ----^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ner-forensic` (lib test) generated 1 warning (run `cargo fix --lib -p 
+ner-forensic --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.54s
+     Running unittests src\lib.rs 
+(target\debug\deps\integration_tests-e01e5f1637306ad2.exe)
+     Running tests\canonical_parity_test.rs 
+(target\debug\deps\canonical_parity_test-5fabd6d44f832e4f.exe)
+     Running tests\e2e_export_test.rs 
+(target\debug\deps\e2e_export_test-9a2316adf84dc55c.exe)
+
+running 8 tests
+test e2e_unsupported_effect_rejected ... ok
+test e2e_cpu_multi_frame ... ok
+test e2e_unsupported_project_rejected ... ok
+test e2e_torture_cpu_to_mp4 ... ok
+test e2e_cpu_renders_to_mp4 ... ok
+test e2e_supported_project_both_backends ... ok
+test e2e_av_sync_fixture ... ok
+test e2e_gpu_renders_to_mp4 ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
+     Running tests\end_to_end_test.rs 
+(target\debug\deps\end_to_end_test-48b952311a613539.exe)
+
+running 10 tests
+test test_backend_allows_gpu_for_text ... ok
+test test_backend_forces_cpu_for_unsupported_effect ... ok
+test test_backend_forces_cpu_for_unsupported_transition ... ok
+test test_backend_forces_cpu_for_global_grading ... ok
+test test_no_backend_rejects_project ... ok
+test test_backend_allows_gpu_for_supported_project ... ok
+test test_gpu_allows_transitions ... ok
+test test_gpu_allows_effects ... ok
+test test_end_to_end_colormatte ... ok
+test test_end_to_end_colormatte_gpu ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
+     Running tests\executor_error_test.rs 
+(target\debug\deps\executor_error_test-959470800d48f971.exe)
+
+running 6 tests
+test cpu_hsl_blend_mode_succeeds ... ok
+test cpu_unknown_effect_errors ... ok
+test gpu_unknown_transition_errors ... ok
+test gpu_unknown_effect_errors ... ok
+test gpu_text_node_succeeds_with_blank_output ... ok
+test gpu_hsl_blend_mode_succeeds ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+     Running tests\feature_coverage_test.rs 
+(target\debug\deps\feature_coverage_test-78e8528aa244b910.exe)
+
+running 22 tests
+test coverage_brightness ... ok
+test coverage_cpu_text_multiple_words ... ok
+test coverage_cpu_text_opacity ... ok
+test coverage_blend_multiply ... ok
+test coverage_cpu_text_renders_glyphs ... ok
+test coverage_blend_screen ... ok
+test coverage_cpu_text_with_background ... ok
+test coverage_contrast ... ok
+test coverage_blend_normal ... ok
+test coverage_blend_lighten ... ok
+test coverage_blend_overlay ... ok
+test coverage_blend_darken ... ok
+test coverage_mask_oval ... ok
+test coverage_mask_rectangle ... ok
+test coverage_invert ... ok
+test coverage_transition_additive_dissolve ... ok
+test coverage_sepia ... ok
+test coverage_saturate ... ok
+test coverage_grayscale ... ok
+test coverage_hue_rotate ... ok
+test coverage_transition_push ... ok
+test coverage_transition_dissolve ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.19s
+
+     Running tests\golden_harness_test.rs 
+(target\debug\deps\golden_harness_test-39bf852c2931161b.exe)
+
+running 4 tests
+test golden_harness_brightness_effect ... ok
+test golden_harness_mask_changes_pixels ... ok
+test golden_harness_colormatte ... ok
+test golden_harness_regression_project ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\golden_parity_test.rs 
+(target\debug\deps\golden_parity_test-bca6310b568c71fd.exe)
+
+running 17 tests
+test golden_dissolve_transition ... ok
+test golden_brightness_effect ... ok
+test golden_mask_feather_partial_edge ... ok
+test golden_mask_feather ... ok
+test golden_global_grading_semantic ... ok
+test golden_mask_polygon_semantic ... ok
+test golden_mask_corner ... ok
+test golden_mask_polygon ... ok
+test golden_multi_clip ... ok
+test golden_mask_opacity ... ok
+test golden_mask_opacity_semantic ... ok
+test golden_mask_rectangle ... ok
+test golden_global_grading ... ok
+test golden_shape_corner_removed ... ok
+test golden_transition_midpoint_blended ... ok
+test golden_simple_colormatte ... ok
+test golden_shape_rounded ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.73s
+
+     Running tests\integration_test.rs 
+(target\debug\deps\integration_test-b54867894b1df96e.exe)
+
+running 11 tests
+test test_blend_mode_variants ... ok
+test test_all_effect_kinds_have_consistent_classification ... ok
+test test_mask_is_pixel_inside_various_shapes ... ok
+test test_preflight_unsupported_effect_blocked ... ok
+test test_preflight_valid_snapshot_passes ... ok
+test test_preflight_valid_with_newly_supported_effects ... ok
+test test_preflight_snapshot_project_round_trip ... ok
+test test_evaluation_frame_production ... ok
+test test_evaluation_effect_technology_and_stage ... ok
+test test_evaluation_transition_applies_easing ... ok
+test test_evaluation_mid_frame ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\interaction_test.rs 
+(target\debug\deps\interaction_test-c8231afa7aa97233.exe)
+
+running 7 tests
+test interaction_torture_gpu_succeeds ... ok
+test interaction_backend_selection_correct ... ok
+test interaction_cpu_rejects_unknown_effect ... ok
+test interaction_cpu_hsl_blend_mode_succeeds ... ok
+test interaction_torture_cpu_succeeds ... ok
+test interaction_torture_gpu_with_transition ... ok
+test interaction_gpu_subset_succeeds ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests\manifest_parity_test.rs 
+(target\debug\deps\manifest_parity_test-52a2ad660e3dd325.exe)
+
+running 10 tests
+test ci_gate_all_browser_effects_parseable ... ok
+test ci_gate_all_browser_blend_modes_parseable ... ok
+test ci_gate_all_browser_transitions_parseable ... ok
+test analyzer_approves_supported_project_both ... ok
+test analyzer_accepts_text_on_gpu ... ok
+test analyzer_accepts_text_on_cpu ... ok
+test implementation_coverage_report ... ok
+test analyzer_no_backend_rejects ... ok
+test analyzer_rejects_global_grading_both ... ok
+test analyzer_rejects_unsupported_transition_gpu ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\minimal_export_verify.rs 
+(target\debug\deps\minimal_export_verify-b12aa93026876305.exe)
+
+running 2 tests
+test minimal_export_text_placement ... ok
+test media_transform_geometry_four_quadrant ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+     Running tests\parity_test.rs 
+(target\debug\deps\parity_test-dee3891f6ed5e23e.exe)
+
+running 24 tests
+test parity_cpu_text_with_background ... ok
+test parity_cpu_text_multiple_words ... ok
+test parity_cpu_text_renders_glyphs ... ok
+test parity_cpu_text_opacity ... ok
+test parity_effect_grayscale ... ok
+test parity_effect_brightness ... ok
+test parity_effect_saturate ... ok
+test parity_effect_invert ... ok
+test parity_effect_contrast ... ok
+test parity_blend_multiply ... ok
+test parity_blend_screen ... ok
+test parity_blend_overlay ... ok
+test parity_solid_black ... ok
+test parity_solid_blue ... ok
+test parity_mask_rectangle ... ok
+test parity_solid_green ... ok
+test parity_effect_sepia ... ok
+test parity_solid_red ... ok
+test parity_solid_white ... ok
+test parity_mask_oval ... ok
+test parity_transition_push ... ok
+test parity_transition_dissolve ... ok
+test parity_transition_additive_dissolve ... ok
+test parity_two_clip_composite ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.31s
+
+     Running tests\representation_audit_test.rs 
+(target\debug\deps\representation_audit_test-a69c02492b834731.exe)
+
+running 8 tests
+test audit_all_supported_clip_types_survive_chain ... ok
+test audit_adjustment_produces_adjustment_node ... ok
+test audit_mask_produces_mask_node ... ok
+test audit_colormatte_produces_solid_color_node ... ok
+test audit_all_supported_transitions_survive_chain ... ok
+test audit_all_supported_blend_modes_survive_chain ... ok
+test audit_all_supported_effects_survive_chain ... ok
+test audit_text_caption_produces_text_node ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_audio-b8537d4f3543add6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\audio_mixer_test.rs 
+(target\debug\deps\audio_mixer_test-832aba9006801588.exe)
+
+running 5 tests
+test test_audio_mixer_empty ... ok
+test test_audio_mixer_trim_offset ... ok
+test test_audio_mixer_duration_from_display ... ok
+test test_audio_mixer_no_audio_clips ... ok
+test test_mixer_truncates_clip_at_effective_duration ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_capabilities-558831468209c045.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_decoder-d9e7c10cfb4a3618.exe)
+
+running 2 tests
+test prefetch::tests::test_prefetch_provider_creation ... ok
+test prefetch::tests::test_prefetch_buffer_creation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\pipeline_test.rs 
+(target\debug\deps\pipeline_test-2df70d499bb704e3.exe)
+
+running 5 tests
+test test_asset_store_resolves_runtime_uri ... ok
+test test_image_provider_decodes_frame ... ok
+test test_image_provider_same_frame_for_any_time ... ok
+test test_asset_store_creates_providers ... ok
+test test_video_provider_decodes_frame ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_effects-41e0d63a57f555ec.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_encoder-83127499faaf9a02.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_evaluation-c5a16899479f6fb9.exe)
+
+running 119 tests
+test animation_eval::tests::ease_out_endpoints ... ok
+test animation_eval::tests::frame_style_fade_in_ends_visible ... ok
+test animation_eval::tests::animation_kind_mapping ... ok
+test animation_eval::tests::ease_in_out_endpoints ... ok
+test animation_eval::tests::frame_style_flip_entry_tilts_minus_35 ... ok
+test animation_eval::tests::frame_style_pop_scale_bounce ... ok
+test animation_eval::tests::frame_style_reverse_fades_to_visible ... ok
+test animation_eval::tests::frame_style_rotation_tilts_minus_12 ... ok
+test animation_eval::tests::frame_style_slide_directions ... ok
+test animation_eval::tests::frame_style_slide_up_travels_60px ... ok
+test animation_eval::tests::frame_style_spin_full_rotation ... ok
+test animation_eval::tests::flow_bounds ... ok
+test animation_eval::tests::frame_style_typewriter_is_static ... ok
+test animation_eval::tests::frame_style_unknown_is_static ... ok
+test animation_eval::tests::config_default_is_no_animation_identity ... ok
+test animation_eval::tests::frame_style_zoom_scale_bounce ... ok
+test animation_eval::tests::impact_bounds_and_intensity ... ok
+test animation_eval::tests::matches_browser_frame_style_references ... ok
+test animation_eval::tests::animated_word_indices_gating ... ok
+test animation_eval::tests::per_word_no_animation_is_static ... ok
+test animation_eval::tests::per_word_unknown_name_is_static ... ok
+test animation_eval::tests::per_word_out_phase ... ok
+test animation_eval::tests::per_word_stagger_delays_later_words ... ok
+test animation_eval::tests::spring_overshoots ... ok
+test animation_eval::tests::resolve_gallery_animation_aliases ... ok
+test animation_eval::tests::variable_motion_linear_at_zero_variability ... ok
+test animation_eval::tests::whole_text_fade_in_progress ... ok
+test animation_eval::tests::whole_text_inactive_without_animation ... ok
+test animation_eval::tests::whole_text_loop_uses_1200ms_cycle ... ok
+test animation_eval::tests::whole_text_out_phase_ends_hidden ... ok
+test animation_eval::tests::whole_text_name_resolution ... ok
+test animation_eval::tests::template_defaults_when_absent ... ok
+test clip_eval::tests::combined_coverage_is_union_max ... ok
+test canonical::tests::default_input_emits_frozen_resolved_defaults ... ok
+test canonical::tests::frame_serializer_is_schema_shaped ... ok
+test clip_eval::tests::evaluate_masks_empty_when_absent ... ok
+test animation_eval::tests::parse_template_config ... ok
+test animation_eval::tests::parse_gallery_defaults ... ok
+test animation_eval::tests::gallery_takes_precedence_over_template ... ok
+test clip_eval::tests::evaluate_shape_border_radius_maps_to_norm ... ok
+test clip_eval::tests::evaluate_masks_parses_phase8_fields ... ok
+test clip_eval::tests::evaluate_masks_skips_disabled ... ok
+test clip_eval::tests::evaluate_masks_maps_type_aliases ... ok
+test clip_eval::tests::evaluate_shape_clamps_border_radius ... ok
+test clip_eval::tests::evaluate_shape_defaults_gray ... ok
+test clip_eval::tests::evaluate_shape_falls_back_to_gray_on_bad_hex ... ok
+test canonical::tests::word_serializer_covers_inventory_exactly ... ok
+test animation_eval::tests::parse_gallery_config ... ok
+test clip_eval::tests::evaluate_shape_prefers_background_color_over_shape_fill ... ok
+test clip_eval::tests::evaluate_shape_uses_shape_fill_as_fallback ... ok
+test clip_eval::tests::mask_corner_radius_removes_corner ... ok
+test clip_eval::tests::mask_feather_coverage_falls_off_at_edge ... ok
+test clip_eval::tests::mask_no_feather_is_hard_edge ... ok
+test clip_eval::tests::mask_opacity_scales_coverage ... ok
+test clip_eval::tests::parse_hex_color_6_and_8_digit ... ok
+test feature_registry::tests::registry_has_no_duplicate_keys ... ok
+test grading::tests::disabled_is_noop_defaults ... ok
+test feature_registry::tests::feature_coverage_resolved_defaulted_unsupported ... ok
+test feature_registry::tests::envelope_keys_ignored ... ok
+test feature_registry::tests::valid_caption_passes ... ok
+test feature_registry::tests::unmapped_key_fails ... ok
+test feature_registry::tests::clip_feature_coverage_covers_registry_and_unknowns ... ok
+test grading::tests::parses_creative_and_tints ... ok
+test grading::tests::curve_scalar_matches_browser ... ok
+test grading::tests::parses_color_wheels_raw_ranges ... ok
+test grading::tests::parses_hsl_and_vignette ... ok
+test grading::tests::parses_light_and_white_balance ... ok
+test grading::tests::uniform_vec_matches_field_order ... ok
+test grading::tests::uniform_vec_roundtrips_sample_values ... ok
+test keyframe_eval::tests::after_last_keyframe_constant_speed ... ok
+test keyframe_eval::tests::before_first_keyframe_constant_speed ... ok
+test keyframe_eval::tests::bezier_uses_default_handles_without_crash ... ok
+test keyframe_eval::tests::cubic_bezier_mirror_matches_browser_semantics ... ok
+test keyframe_eval::tests::ease_preset_falls_back_to_linear ... ok
+test keyframe_eval::tests::hold_segment_is_constant ... ok
+test keyframe_eval::tests::linear_segment_is_exact_trapezoid ... ok
+test keyframe_eval::tests::no_keyframes_constant_speed ... ok
+test keyframe_eval::tests::unsorted_keyframes_are_sorted ... ok
+test typography_eval::tests::caption_animation_is_frame_based_and_settles ... ok
+test typography_eval::tests::box_model_resolves_word_box_from_flat_keys ... ok
+test typography_eval::tests::caption_word_behavior_resolves_color_and_opacity ... ok
+test typography_eval::tests::layout_applies_text_transform ... ok
+test typography_eval::tests::parse_style_reads_box_shadow_and_stroke ... ok
+test typography_eval::tests::parse_style_reads_flat_fields ... ok
+test typography_eval::tests::parse_style_reads_gradient_and_glow ... ok
+test typography_eval::tests::layout_respects_max_width_and_align ... ok
+test typography_eval::tests::parse_word_data_applies_override_maps ... ok
+test typography_eval::tests::parse_word_data_consumes_words_array ... ok
+test typography_eval::tests::parse_word_data_falls_back_to_plain_text ... ok
+test typography_eval::tests::per_word_box_overrides_clip_box ... ok
+test typography_eval::tests::per_word_letter_spacing_expands_measured_width ... ok
+test typography_eval::tests::per_word_maps_land_on_word_layout ... ok
+test typography_eval::tests::text_transform_capitalize ... ok
+test typography_eval::tests::text_preset_suite_resolves ... ok
+test typography_eval::tests::text_transform_uppercase ... ok
+test word_animation::tests::animation_kind_for_mappings ... ok
+test word_animation::tests::clamp_interpolate_matches_ts_semantics ... ok
+test word_animation::tests::fade_in_partial_progress_between_bounds ... ok
+test word_animation::tests::is_active_appeared_use_per_word_window ... ok
+test word_animation::tests::known_key_set_matches_ts_function_table ... ok
+test word_animation::tests::scale_pop_back_ease_overshoots_mid ... ok
+test word_animation::tests::settled_fast_path_returns_frozen_state ... ok
+test word_animation::tests::stagger_delays_later_words ... ok
+test word_animation::tests::unknown_animation_key_is_settled_with_progress ... ok
+test word_animation::tests::word_reveal_blurs_then_clears ... ok
+test word_resolve::tests::canonical_none_animation_emits_no_meta ... ok
+test word_resolve::tests::canonical_word_animation_metadata_matches_ts ... ok
+test word_resolve::tests::parse_color_matches_ts ... ok
+test word_resolve::tests::resolve_word_color_bubble_and_plain ... ok
+test word_resolve::tests::resolve_word_color_current_word ... ok
+test word_resolve::tests::resolve_word_color_keyword_highlight ... ok
+test word_resolve::tests::resolve_word_opacity_modes ... ok
+test text_renderer::tests::rounded_rect_background_respects_radius_and_padding ... ok
+test text_renderer::tests::border_ring_draws_only_on_the_boundary ... ok
+test text_renderer::tests::box_gradient_fills_background ... ok
+test text_renderer::tests::per_word_static_transforms_are_folded_into_render ... ok
+test word_resolve::tests::canonical_words_emit_full_key_set_matching_inventory ... ok
+test text_renderer::tests::empty_store_uses_bundled_inter_fallback_and_renders_glyphs ... ok
+test text_renderer::tests::per_word_blur_softens_edges_without_changing_hard_edges ... ok
+
+test result: ok. 119 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\evaluation_test.rs 
+(target\debug\deps\evaluation_test-9be6485aa1c5e8f7.exe)
+
+running 63 tests
+test test_apply_easing_linear ... ok
+test test_apply_easing_unknown_defaults_to_linear ... ok
+test test_apply_easing_ease_out_gives_fast_start ... ok
+test test_apply_easing_ease_in_gives_slow_start ... ok
+test test_apply_easing_bounds ... ok
+test test_evaluate_effect_empty_params ... ok
+test test_additive_dissolve_outgoing_stays_full_opacity ... ok
+test test_adjustment_z_index_formula_matches_browser ... ok
+test test_adjustment_layer_z_index_between_tracks ... ok
+test test_classify_and_stage_consistency ... ok
+test test_evaluate_effect_sets_pipeline_stage ... ok
+test test_evaluate_effect_sets_effect_id ... ok
+test test_evaluate_effect_sets_order ... ok
+test test_evaluate_effect_preserves_params ... ok
+test test_evaluate_effect_no_keyframe_track_uses_static_param ... ok
+test test_evaluate_effect_keyframe_no_effect_prefix_not_sampled ... ok
+test test_evaluate_effect_keyframe_at_start ... ok
+test test_evaluate_effect_sets_kind ... ok
+test test_evaluate_effect_sets_technology_family ... ok
+test test_evaluate_effect_skips_non_numeric_params ... ok
+test test_evaluate_effect_with_keyframe_data ... ok
+test test_evaluated_effect_debug ... ok
+test test_interpolate_keyframes_after_last_returns_last_value ... ok
+test test_interpolate_keyframes_at_keyframe_time ... ok
+test test_interpolate_keyframes_at_last_keyframe_time ... ok
+test test_hsl_blend_modes_default_param_is_half ... ok
+test test_interpolate_keyframes_before_first_returns_first_value ... ok
+test test_interpolate_keyframes_ease_in ... ok
+test test_interpolate_keyframes_ease_out ... ok
+test test_interpolate_keyframes_empty_returns_default ... ok
+test test_interpolate_keyframes_linear_midpoint ... ok
+test test_interpolate_keyframes_single_keyframe ... ok
+test test_mask_custom_empty_points_never_inside ... ok
+test test_mask_custom_point_in_polygon ... ok
+test test_mask_oval_pixel_inside ... ok
+test test_mask_oval_zero_size ... ok
+test test_mask_rectangle_inverted ... ok
+test test_mask_rectangle_pixel_inside ... ok
+test test_mask_debug_clone ... ok
+test test_mask_shape_partial_eq ... ok
+test test_pipeline_stage_debug_clone ... ok
+test test_pipeline_stage_for_effect_compositing ... ok
+test test_non_hsl_blend_modes_default_param_is_none ... ok
+test test_pipeline_stage_for_effect_pre_crop ... ok
+test test_pipeline_stage_for_effect_transform_space ... ok
+test test_pipeline_stage_for_effect_unknown_defaults_pre_crop ... ok
+test test_pipeline_stage_ordering ... ok
+test test_technology_family_classify_css_filters ... ok
+test test_technology_family_classify_gpu_compute ... ok
+test test_technology_family_classify_native ... ok
+test test_technology_family_classify_unknown_defaults_to_native ... ok
+test test_technology_family_debug_clone ... ok
+test test_technology_family_partial_eq ... ok
+test test_transition_progress_at_end ... ok
+test test_transition_progress_at_start ... ok
+test test_transition_progress_ease_in_not_linear ... ok
+test test_time_remap_single_keyframe_no_remap ... ok
+test test_transition_progress_ease_out_not_linear ... ok
+test test_transition_progress_linear_no_easing ... ok
+test test_transition_window_center_alignment ... ok
+test test_time_remap_hold_interpolation ... ok
+test test_time_remap_drives_media_local_time_ms ... ok
+test test_time_remap_ease_in_out ... ok
+
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_forensic-65e29883852e1457.exe)
+
+running 13 tests
+test hash::tests::fnv1a64_differs_by_byte ... ok
+test compare::tests::rgba_diff_size_mismatch_is_none ... ok
+test compare::tests::rgba_diff_counts_and_first_pixel ... ok
+test hash::tests::json_hash_is_deterministic ... ok
+test compare::tests::json_diff_missing_key ... ok
+test compare::tests::json_diff_equal ... ok
+test hash::tests::json_hash_differs_on_value_change ... ok
+test compare::tests::json_diff_finds_path ... ok
+test validators::tests::canonical_passes_clean_frame ... ok
+test validators::tests::canonical_rejects_nan_as_null ... ok
+test validators::tests::canonical_rejects_out_of_range_opacity ... ok
+test validators::tests::rendernode_duplicate_id_fails ... ok
+test validators::tests::rgba_length_check ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\ner_gpu-32740793a1bd6a70.exe)
+
+running 20 tests
+test buffer_pool::tests::test_stats_tracking ... ok
+test buffer_pool::tests::test_recycle_and_reuse ... ok
+test buffer_pool::tests::test_pool_creation ... ok
+test pipeline_cache::tests::test_cache_creation ... ok
+test pipeline_cache::tests::test_clear ... ok
+test pipeline_cache::tests::test_get_or_create ... ok
+test pipeline_cache::tests::test_has_and_len ... ok
+test pipeline_cache::tests::test_different_names_independent ... ok
+test pipeline_cache::tests::test_stats_default ... ok
+test shaders::tests::composite_params_matches_wgsl_layout ... ok
+test shaders::tests::mask_params_matches_wgsl_layout ... ok
+test shaders::tests::transform_params_matches_wgsl_layout ... ok
+test shaders::tests::transform_inverse_mapping_uses_anchor_point_semantics ... ok
+test texture::tests::test_cache_creation ... ok
+test texture::tests::test_clear ... ok
+test texture::tests::test_custom_max_size ... ok
+test texture::tests::test_evict_lru_when_full ... ok
+test texture::tests::test_set_max_size ... ok
+test texture::tests::test_stats ... ok
+test texture::tests::test_touch_moves_to_back ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\executor_test.rs 
+(target\debug\deps\executor_test-7eed12be916e09ea.exe)
+
+running 34 tests
+test test_clock_wipe_transition_full_a ... ok
+test test_clock_wipe_transition_full_b ... ok
+test test_additive_dissolve_transition_half ... ok
+test test_composite_placement_scales_source_into_rect ... ok
+test test_composite_placement_blend_opacity_applies ... ok
+test test_brightness_effect ... ok
+test test_composite_placement_offset_rect ... ok
+test test_composite_placement_draws_only_inside_dest_rect ... ok
+test test_composite_red_blue ... ok
+test test_dissolve_transition_full_a ... ok
+test test_dissolve_transition_full_b ... ok
+test test_dip_to_black_transition_half ... ok
+test test_iris_circle_transition_full_b ... ok
+test test_mask_corner_radius_removes_corner ... ok
+test test_iris_circle_transition_full_a ... ok
+test test_dissolve_transition_half ... ok
+test test_mask_feather_gives_partial_alpha_at_edge ... ok
+test test_mask_inverted ... ok
+test test_mask_opacity_scales_alpha ... ok
+test test_mask_rectangle_clips_alpha ... ok
+test test_mask_custom_polygon_clips ... ok
+test test_mask_no_feather_is_hard_edge ... ok
+test test_mask_oval_clips_alpha ... ok
+test test_push_transition_full_a ... ok
+test test_rectangle_transition_full_a ... ok
+test test_push_transition_full_b ... ok
+test test_solid_color_green ... ok
+test test_solid_color_red ... ok
+test test_slide_transition_full_a ... ok
+test test_slide_transition_full_b ... ok
+test test_push_transition_half_left ... ok
+test test_rectangle_transition_full_b ... ok
+test test_wipe_transition_full_a ... ok
+test test_wipe_transition_full_b ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.88s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_muxer-045fb1c2f25b5456.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\muxer_test.rs 
+(target\debug\deps\muxer_test-2c0c8cb31ca5313c.exe)
+
+running 3 tests
+test test_muxer_atomic_write ... ok
+test test_muxer_produces_mp4_from_frames ... ok
+test test_muxer_with_audio ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_preflight-c2b87c6fce5445bd.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\preflight_test.rs 
+(target\debug\deps\preflight_test-5f282df0d1e661f0.exe)
+
+running 52 tests
+test test_capability_family ... ok
+test test_animation_as_str ... ok
+test test_capability_name ... ok
+test test_blend_mode_round_trip ... ok
+test test_check_snapshot_supported_blend_mode_allowed ... ok
+test test_check_snapshot_disabled_effect_allowed ... ok
+test test_check_snapshot_pass_with_supported_effects ... ok
+test test_check_snapshot_mask_known_type_allowed ... ok
+test test_check_snapshot_supported_transition_allowed ... ok
+test test_check_snapshot_global_grading_disabled_allowed ... ok
+test test_check_snapshot_global_grading_unsupported ... ok
+test test_check_snapshot_mask_unknown_type_blocking ... ok
+test test_check_snapshot_typography_warning ... ok
+test test_check_snapshot_unsupported_and_supported_combined ... ok
+test test_check_snapshot_unsupported_blend_mode ... ok
+test test_check_snapshot_unsupported_effect ... ok
+test test_check_snapshot_unsupported_transition ... ok
+test test_clip_type_from_str ... ok
+test test_default_impl ... ok
+test test_default_registry_has_expected_effects ... ok
+test test_default_registry_rejects_unsupported_effects ... ok
+test test_duplicate_clip_ids_rejected ... ok
+test test_effect_kind_round_trip ... ok
+test test_empty_clips_rejected ... ok
+test test_empty_registry_rejects_everything ... ok
+test test_invalid_fps_rejected ... ok
+test test_mask_type_as_str ... ok
+test test_mask_type_from_str ... ok
+test test_missing_src_warning ... ok
+test test_motion_graphic_clip_in_range_blocks_export ... ok
+test test_multiple_unsupported_effects_all_reported ... ok
+test test_non_renderable_clip_on_hidden_track_is_skipped ... ok
+test test_non_renderable_clip_outside_range_is_skipped ... ok
+test test_orphaned_keyframes_rejected ... ok
+test test_preflight_issue_debug_clone ... ok
+test test_negative_fps_rejected ... ok
+test test_preflight_report_blocking_summary_empty_when_valid ... ok
+test test_registry_blend_modes ... ok
+test test_registry_capability_enum ... ok
+test test_registry_register_custom ... ok
+test test_preflight_report_blocking_summary_lists_issues ... ok
+test test_registry_register_effects ... ok
+test test_registry_string_variants ... ok
+test test_registry_transitions ... ok
+test test_shape_clip_is_only_a_warning ... ok
+test test_shape_clip_warning ... ok
+test test_snapshot_with_no_issues_passes ... ok
+test test_supported_lists ... ok
+test test_transition_round_trip ... ok
+test test_typography_as_str ... ok
+test test_valid_snapshot_passes ... ok
+test test_zero_dimensions_rejected ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_protocol-ced1f27f0addec87.exe)
+
+running 1 test
+test messages::tests::export_settings_color_range_defaults_to_full ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_render_graph-e8f16b1d9ca77a99.exe)
+
+running 11 tests
+test cache::tests::test_cache_creation ... ok
+test cache::tests::test_invalidate ... ok
+test cache::tests::test_stats_tracking ... ok
+test cache::tests::test_cache_topological_order ... ok
+test cache::tests::test_graph_hash_changes_with_structure ... ok
+test cache::tests::test_structure_check ... ok
+test transition_cache::tests::test_cache_and_retrieve ... ok
+test cache::tests::test_graph_hash_deterministic ... ok
+test transition_cache::tests::test_cache_creation ... ok
+test transition_cache::tests::test_cache_miss_on_different_frame ... ok
+test transition_cache::tests::test_evict_old ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\builder_roundtrip.rs 
+(target\debug\deps\builder_roundtrip-61271943934743e4.exe)
+
+running 15 tests
+test test_builder_media_node_fields ... ok
+test test_builder_inserts_grading_node_only_when_enabled ... ok
+test test_builder_output_node ... ok
+test test_builder_composite_has_layers ... ok
+test test_builder_effect_stack_fields ... ok
+test test_builder_transform_node_fields ... ok
+test test_validator_rejects_duplicate_id ... ok
+test test_validator_rejects_missing_output ... ok
+test test_builder_colormatte_clip ... ok
+test test_validator_rejects_nan ... ok
+test test_builder_invisible_clip_skipped ... ok
+test test_builder_caption_clip_preserves_every_field ... ok
+test test_builder_produces_valid_graph ... ok
+test test_builder_text_layer_dest_rect_matches_glyph_bounds ... ok
+test test_builder_text_clip_preserves_words ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_renderer-44ae60aa8a70f11e.exe)
+
+running 35 tests
+test parallel::tests::test_pixel_in_rounded_rect ... ok
+test parallel::tests::test_srgb_linear_conversion ... ok
+test tests::test_additive_dissolve_at_one_clamped ... ok
+test grading::tests::disabled_grading_leaves_canvas_untouched ... ok
+test grading::tests::exposure_one_stop_doubles_brightness ... ok
+test grading::tests::vignette_negative_amount_lightens_center ... ok
+test grading::tests::vignette_positive_amount_darkens_center ... ok
+test grading::tests::saturation_zero_desaturates_red_to_luma ... ok
+test grading::tests::white_balance_temperature_warms_gray ... ok
+test grading::tests::negative_exposure_darkens_gray ... ok
+test tests::test_additive_dissolve_at_zero_returns_a ... ok
+test tests::test_cross_dissolve_at_half ... ok
+test tests::test_cross_dissolve_at_one_returns_b ... ok
+test tests::test_cross_dissolve_at_zero_returns_a ... ok
+test tests::test_dip_to_black_at_quarter ... ok
+test tests::test_dip_to_black_at_three_quarters ... ok
+test tests::test_clock_wipe_at_quarter ... ok
+test tests::test_dip_to_white_at_quarter ... ok
+test tests::test_dip_to_white_at_three_quarters ... ok
+test tests::test_fade_same_as_cross_dissolve ... ok
+test tests::test_iris_box_at_half ... ok
+test tests::test_iris_round_at_half ... ok
+test tests::test_page_peel_at_half ... ok
+test tests::test_pixel_in_rounded_rect ... ok
+test tests::test_push_left_at_half ... ok
+test tests::test_push_right_at_half ... ok
+test tests::test_slide_left_at_half ... ok
+test tests::test_star_at_half ... ok
+test tests::test_unknown_kind_falls_back_to_dissolve ... ok
+test tests::test_wipe_left_to_right_at_half ... ok
+test tests::test_render_shape_mask_opacity_scales_alpha ... ok
+test tests::test_render_shape_default_gray_when_style_present ... ok
+test tests::test_render_shape_half_covered_by_mask ... ok
+test tests::test_render_shape_rounded_corner_removed ... ok
+test tests::test_render_shape_fills_canvas ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs 
+(target\debug\deps\native_export_runtime-c9eb958c5cc408e8.exe)
+
+running 7 tests
+test job::tests::infer_font_family_returns_none_when_unresolvable ... ok
+test job::tests::infer_font_family_strips_weight_style_suffixes ... ok
+test export_diag::typography_trace_tests::trace_detects_word_animation_loss ... ok
+test export_diag::typography_trace_tests::trace_geometry_reports_per_stage_spaces ... ok
+test export_diag::typography_trace_tests::trace_detects_value_drift ... ok
+test export_diag::typography_trace_tests::trace_healthy_caption_has_no_problems ... ok
+test export_diag::typography_trace_tests::trace_caption_canonical_words_survive_render_graph ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_snapshot-38d7faadd17b1a94.exe)
+
+running 23 tests
+test project_state::tests::snapshot_version_is_frozen_at_contract ... ok
+test validate::tests::canonical_keyframe_property_passes ... ok
+test validate::tests::legacy_crop_field_is_structural_error ... ok
+test validate::tests::disabled_invalid_mask_is_skipped ... ok
+test validate::tests::malformed_word_entry_is_structural_error ... ok
+test validate::tests::effect_param_keyframe_track_passes ... ok
+test validate::tests::custom_mask_under_three_points_is_structural_error ... ok
+test project_state::tests::from_snapshot_maps_unsupported_types_explicitly ... ok
+test project_state::tests::from_snapshot_rejects_unknown_clip_type ... ok
+test validate::tests::non_canonical_shape_fill_is_structural_error ... ok
+test validate::tests::non_integer_word_override_key_is_structural_error ... ok
+test validate::tests::shape_no_longer_partial ... ok
+test project_state::tests::from_snapshot_accepts_camelcase_scale_alias ... ok
+test validate::tests::out_of_range_mask_opacity_warns ... ok
+test validate::tests::transition_with_bad_outgoing_ref_is_structural_error ... ok
+test validate::tests::unknown_animation_kind_warns ... ok
+test validate::tests::unknown_keyframe_property_is_structural_error ... ok
+test validate::tests::unknown_mask_type_is_structural_error ... ok
+test validate::tests::valid_masks_pass ... ok
+test validate::tests::valid_shape_passes ... ok
+test validate::tests::valid_snapshot_passs ... ok
+test validate::tests::valid_typography_passes ... ok
+test validate::tests::version_mismatch_is_structural_error ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests integration_tests
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_audio
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_capabilities
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_decoder
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_effects
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_encoder
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_evaluation
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_forensic
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_gpu
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_muxer
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_preflight
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_render_graph
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_renderer
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_snapshot
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

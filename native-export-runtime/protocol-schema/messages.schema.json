@@ -1,0 +1,153 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Native Export Runtime Protocol Messages",
+  "description": "WebSocket message contracts between browser SDK and native runtime",
+  "definitions": {
+    "ClientMessage": {
+      "oneOf": [
+        { "$ref": "#/definitions/HandshakeRequest" },
+        { "$ref": "#/definitions/ExportSubmit" },
+        { "$ref": "#/definitions/ExportCancel" }
+      ]
+    },
+    "ServerMessage": {
+      "oneOf": [
+        { "$ref": "#/definitions/HandshakeResponse" },
+        { "$ref": "#/definitions/ExportAccepted" },
+        { "$ref": "#/definitions/ExportRejected" },
+        { "$ref": "#/definitions/ExportProgress" },
+        { "$ref": "#/definitions/ExportCompleted" },
+        { "$ref": "#/definitions/ExportFailed" }
+      ]
+    },
+    "HandshakeRequest": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "handshake.request" },
+        "protocol_version": { "type": "string" },
+        "client_id": { "type": "string" },
+        "editor_version": { "type": "string" },
+        "schema_versions": { "type": "array", "items": { "type": "integer" } },
+        "latest_schema_version": { "type": "integer" },
+        "required_capabilities": { "type": "array", "items": { "$ref": "#/definitions/Capability" } },
+        "preferred_capabilities": { "type": "array", "items": { "$ref": "#/definitions/Capability" } }
+      },
+      "required": ["type", "protocol_version", "client_id", "editor_version", "required_capabilities", "preferred_capabilities"]
+    },
+    "HandshakeResponse": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "handshake.response" },
+        "protocol_version": { "type": "string" },
+        "runtime_version": { "type": "string" },
+        "status": { "$ref": "#/definitions/HandshakeStatus" },
+        "supported_schema_versions": { "type": "array", "items": { "type": "integer" } },
+        "preferred_schema_version": { "type": "integer" },
+        "supported_capabilities": { "type": "array", "items": { "$ref": "#/definitions/Capability" } },
+        "unsupported_capabilities": { "type": "array", "items": { "$ref": "#/definitions/Capability" } },
+        "missing_required": { "type": "array", "items": { "$ref": "#/definitions/Capability" } },
+        "message": { "type": "string" }
+      },
+      "required": ["type", "protocol_version", "runtime_version", "status"]
+    },
+    "ExportSubmit": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.submit" },
+        "job_id": { "type": "string", "format": "uuid" },
+        "schema_version": { "type": "integer" },
+        "project_snapshot": { "$ref": "ExportSnapshot" },
+        "export_settings": { "$ref": "#/definitions/ExportSettings" },
+        "output_path": { "type": "string" }
+      },
+      "required": ["type", "job_id", "schema_version", "project_snapshot", "export_settings", "output_path"]
+    },
+    "ExportAccepted": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.accepted" },
+        "job_id": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["type", "job_id", "status"]
+    },
+    "ExportRejected": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.rejected" },
+        "job_id": { "type": "string" },
+        "reason": { "type": "string" },
+        "message": { "type": "string" },
+        "recoverable": { "type": "boolean" }
+      },
+      "required": ["type", "job_id", "reason", "message", "recoverable"]
+    },
+    "ExportProgress": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.progress" },
+        "job_id": { "type": "string" },
+        "phase": { "$ref": "#/definitions/Phase" },
+        "percent": { "type": "number" },
+        "frame_index": { "type": "integer" },
+        "total_frames": { "type": "integer" },
+        "message": { "type": "string" }
+      },
+      "required": ["type", "job_id", "phase", "percent", "frame_index", "total_frames", "message"]
+    },
+    "ExportCompleted": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.completed" },
+        "job_id": { "type": "string" },
+        "output_path": { "type": "string" },
+        "duration_ms": { "type": "integer" }
+      },
+      "required": ["type", "job_id", "output_path", "duration_ms"]
+    },
+    "ExportFailed": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.failed" },
+        "job_id": { "type": "string" },
+        "error_code": { "type": "string" },
+        "message": { "type": "string" },
+        "recoverable": { "type": "boolean" }
+      },
+      "required": ["type", "job_id", "error_code", "message", "recoverable"]
+    },
+    "ExportCancel": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "export.cancel" },
+        "job_id": { "type": "string" }
+      },
+      "required": ["type", "job_id"]
+    },
+    "ExportSettings": {
+      "type": "object",
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "integer", "minimum": 1, "maximum": 240 },
+        "codec": { "type": "string", "enum": ["h264", "h265", "vp9"] },
+        "container": { "type": "string", "enum": ["mp4", "webm"] },
+        "quality": { "type": "string", "enum": ["low", "medium", "high", "ultra"] },
+        "color_range": { "type": "string", "enum": ["full", "limited"] }
+      },
+      "required": ["width", "height", "fps", "codec", "container", "quality"]
+    },
+    "Capability": {
+      "type": "string",
+      "enum": ["export.submit", "export.cancel", "export.pause", "gpu.acceleration", "hw.encoding", "h265.encoding", "vp9.encoding"]
+    },
+    "HandshakeStatus": {
+      "type": "string",
+      "enum": ["ok", "protocol_mismatch", "capability_mismatch", "schema_unsupported"]
+    },
+    "Phase": {
+      "type": "string",
+      "enum": ["preparing", "decoding", "rendering", "encoding", "muxing", "finalizing"]
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "gradient",
+  "layer": "typography",
+  "description": "Caption with textGradient (two-stop vertical gradient).",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-typo-gradient",
+    "name": "gradient",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Gradient title",
+      "fontFamily": "Inter",
+      "fontSize": 44,
+      "fontWeight": 700,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "textGradient": {
+        "enabled": true,
+        "angle": 90,
+        "colorA": "#FF0000",
+        "colorB": "#0000FF"
+      },
+      "words": [
+        { "word": "Gradient", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "title", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

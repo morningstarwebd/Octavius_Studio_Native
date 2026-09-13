@@ -1,0 +1,12 @@
+[package]
+name = "ner-capabilities"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GPU and hardware capability detection"
+
+[dependencies]
+ner-protocol.workspace = true
+anyhow.workspace = true
+wgpu.workspace = true
+tracing.workspace = true

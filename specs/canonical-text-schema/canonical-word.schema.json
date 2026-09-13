@@ -1,0 +1,6 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CanonicalWord",
+  "description": "Pointer to $defs/CanonicalWord in canonical.schema.json.",
+  "$ref": "canonical.schema.json#/$defs/CanonicalWord"
+}

@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "evaluator_version": 1,
+  "scene_revision": 1,
+  "id": "e2e-torture",
+  "name": "E2E Torture CPU",
+  "fps": 30.0,
+  "width": 32,
+  "height": 32,
+  "duration_ms": 100.0,
+  "start_frame": 0,
+  "end_frame": 3,
+  "total_frames": 3,
+  "background": {
+    "type": "color",
+    "value": "#000000"
+  },
+  "tracks": [
+    {
+      "id": "track-1",
+      "type": "video",
+      "group": "",
+      "name": "Video",
+      "order": 0,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["clip-cm1", "clip-cm2"]
+    },
+    {
+      "id": "track-2",
+      "type": "video",
+      "group": "",
+      "name": "Text",
+      "order": 1,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["clip-text"]
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip-cm1",
+      "type": "colormatte",
+      "track_id": "track-1",
+      "name": "Red",
+      "display": { "from": 0.0, "to": 50.0 },
+      "trim": { "from": 0.0, "to": 50.0 },
+      "transform": {
+        "x": 0.0, "y": 0.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "color": "#FF0000"
+      },
+      "applied_effects": [
+        {
+          "id": "eff-brightness",
+          "kind": "brightness",
+          "params": { "brightness": 50.0 },
+          "enabled": true
+        }
+      ],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "clip-cm2",
+      "type": "colormatte",
+      "track_id": "track-1",
+      "name": "Blue",
+      "display": { "from": 33.0, "to": 100.0 },
+      "trim": { "from": 0.0, "to": 67.0 },
+      "transform": {
+        "x": 0.0, "y": 0.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "color": "#0000FF"
+      },
+      "applied_effects": [],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "clip-text",
+      "type": "text",
+      "track_id": "track-2",
+      "name": "Overlay",
+      "display": { "from": 0.0, "to": 100.0 },
+      "trim": { "from": 0.0, "to": 100.0 },
+      "transform": {
+        "x": 0.0, "y": 0.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "fontFamily": "Arial"
+      },
+      "applied_effects": [],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    }
+  ],
+  "transitions": [
+    {
+      "id": "trans-1",
+      "kind": "cross-dissolve",
+      "outgoing_clip_id": "clip-cm1",
+      "incoming_clip_id": "clip-cm2",
+      "duration_ms": 16.0,
+      "alignment": "center",
+      "easing": "linear",
+      "params": {},
+      "reverse": false
+    }
+  ],
+  "keyframes_by_clip": {},
+  "fonts": [],
+  "global_grading": { "enabled": false, "params": {} }
+}

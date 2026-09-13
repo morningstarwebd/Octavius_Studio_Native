@@ -1,0 +1,38 @@
+{
+  "name": "radial-gradient",
+  "layer": "typography",
+  "description": "Radial text gradient with three stops (center to edge).",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-typo-radial-gradient",
+    "name": "radial-gradient",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Radial shine",
+      "fontFamily": "Inter",
+      "fontSize": 44,
+      "fontWeight": 700,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "textGradient": {
+        "enabled": true,
+        "type": "radial",
+        "angle": 90,
+        "stops": [
+          { "position": 0.0, "color": "#FF0000" },
+          { "position": 0.5, "color": "#00FF00" },
+          { "position": 1.0, "color": "#0000FF" }
+        ]
+      },
+      "words": [
+        { "word": "Radial", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "shine", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

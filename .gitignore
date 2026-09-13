@@ -1,0 +1,172 @@
+﻿# Environment & Secrets
+.env
+.env.local
+service-role-key.json
+
+# Python
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Node/Next.js
+node_modules/
+.next/
+out/
+build/
+.next-env.d.ts
+
+# OS & IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Storage & Logs
+ai-server/storage/videos/*
+!ai-server/storage/videos/.gitkeep
+ai-server/storage/audio/*
+!ai-server/storage/audio/.gitkeep
+ai-server/storage/rendered/*
+!ai-server/storage/rendered/.gitkeep
+ai-server/storage/exports/*
+!ai-server/storage/exports/.gitkeep
+ai-server/storage/database.json
+ai-server/server.log
+ai-server/error.log
+
+# Temp files
+ai-server/=2.1.0
+
+# Upgrade folder (reference only)
+upgrade/
+
+# Binaries
+ai-server/bin/*.exe
+ai-server/bin/ffmpeg-master*
+
+# Local agent context (do not share)
+.agents/
+.opencode/
+.claude/
+AGENTS.md
+graphify-out/
+.graphifyignore
+PROPERTY_PANEL_REDESIGN.md
+
+# MCP
+mcp.json
+.mcp.json
+
+# Logs
+*.log
+
+# Scratch / debug scripts (root + video-editor)
+/_*.js
+/._*.js
+/test-stripped.js
+/video-editor/_*.py
+/video-editor/_*.ps1
+
+# Dev server / typecheck logs
+/video-editor/.devserver.log
+/video-editor/.devserver.err.log
+/video-editor/tscheck*.log
+/video-editor/tsc-output.txt
+
+# Local tooling config
+/.openclaude/
+.ignore
+
+# Design docs / scratch
+/fuck.md
+/RENDER_SYSTEM_PLAN.md
+/EXPORT_STABILIZATION_PLAN.md
+/EXPORT_DEBUGGING_PLAN.md
+/imply1.md
+/Imply.md
+/plan.md
+DIAGNOSTIC_INSTRUMENTATION_PLAN.md
+AUTO_SAVE_PERFORMANCE_PLAN.md
+PLAYHEAD_REWIND_BUG_SUMMARY.md
+DEBUG_LOGS_CATALOG.md
+EXPORT_UNIFICATION_PLAN.md
+PARITY_AUDIT.md
+TECH_STACK.md
+IMPLEMENTATION_PLAN.md
+NATIVE_EXPORT_ENGINE_V1.md
+
+AGENTS.md
+RENDER_EXPORT_ARCHITECTURE.md
+EXPORT_GAP_ANALYSIS.md
+EXPORT_INSTRUMENTATION_PLAN.md
+finalexportpipelineplan.md
+
+NATIVE_EXPORT_PARITY_PLAN.md
+# ============================================
+# Native Export Runtime
+# ============================================
+
+# Rust build artifacts
+native-export-runtime/target/
+**/*.rs.bk
+Cargo.lock
+
+# Diagnostic RGBA frame dumps (NATIVE_DIAG / EXPORT_DIAG / forensic capture)
+verify/frames/
+target/forensic/
+**/target/forensic/
+
+# Rust binaries
+native-export-runtime/crates/*/target/
+
+# Node / TypeScript (SDK)
+native-export-runtime/sdk/node_modules/
+native-export-runtime/sdk/dist/
+native-export-runtime/sdk/.turbo/
+
+# Protocol schema codegen output
+native-export-runtime/sdk/src/protocol/generated/
+
+# Generated types (from JSON Schema)
+native-export-runtime/protocol-schema/generated/
+
+# Temp files
+native-export-runtime/*.tmp
+native-export-runtime/*.temp
+
+# Installer build output
+native-export-runtime/installer/output/
+native-export-runtime/installer/*.exe
+native-export-runtime/installer/*.pkg
+native-export-runtime/installer/*.deb
+native-export-runtime/installer/*.AppImage
+
+# Certification fixture regenerates this duplicate of
+# tests/fixtures/gallery/gallery_golden.json — never commit it.
+native-export-runtime/tests/fixtures/certification/typography/gallery-golden.json
+
+# Test fixtures / media files
+native-export-runtime/tests/fixtures/*.mp4
+native-export-runtime/tests/fixtures/*.mp3
+native-export-runtime/tests/fixtures/*.wav
+native-export-runtime/tests/fixtures/*.png
+native-export-runtime/tests/fixtures/*.jpg
+
+# Benchmark results
+native-export-runtime/bench-results/
+
+# Service registration (runtime writes this)
+service.json
+graphify-out/
+
+# Project AGENTS.md - tracked inside native-export-runtime/
+AGENTS.md
+
+# Project AGENTS.md - tracked inside native-export-runtime/
+AGENTS.md
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+graft/
+
+.commandcode

@@ -1,0 +1,35 @@
+{
+  "name": "karaoke",
+  "layer": "animation",
+  "description": "karaoke: per-word active color highlight as words become active in sequence.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 300, 800, 1300, 1800],
+  "clip": {
+    "id": "fx-anim-karaoke",
+    "name": "karaoke",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "The quick brown fox jumps",
+      "fontFamily": "Inter",
+      "fontSize": 36,
+      "fontWeight": 500,
+      "color": "#CCCCCC",
+      "activeColor": "#FFD700",
+      "appearedColor": "#FFFFFF",
+      "animation": "karaoke",
+      "animationDuration": 200,
+      "perWordStaggerMs": 0,
+      "words": [
+        { "word": "The", "start": 0, "end": 400, "is_keyword": false, "is_power": false },
+        { "word": "quick", "start": 400, "end": 800, "is_keyword": false, "is_power": false },
+        { "word": "brown", "start": 800, "end": 1200, "is_keyword": false, "is_power": false },
+        { "word": "fox", "start": 1200, "end": 1600, "is_keyword": false, "is_power": false },
+        { "word": "jumps", "start": 1600, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

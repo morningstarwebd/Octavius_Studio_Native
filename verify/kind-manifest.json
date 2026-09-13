@@ -1,0 +1,278 @@
+[
+  {
+    "kind": "fade",
+    "family": "blend"
+  },
+  {
+    "kind": "cross-dissolve",
+    "family": "blend"
+  },
+  {
+    "kind": "additive-dissolve",
+    "family": "blend"
+  },
+  {
+    "kind": "non-additive-dissolve",
+    "family": "blend"
+  },
+  {
+    "kind": "film-dissolve",
+    "family": "blend"
+  },
+  {
+    "kind": "dip-to-black",
+    "family": "blend"
+  },
+  {
+    "kind": "dip-to-white",
+    "family": "blend"
+  },
+  {
+    "kind": "fi-mosaic-impact",
+    "family": "blend"
+  },
+  {
+    "kind": "wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "checkerboard",
+    "family": "wipe"
+  },
+  {
+    "kind": "clockWipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "inset",
+    "family": "wipe"
+  },
+  {
+    "kind": "pinwheel",
+    "family": "wipe"
+  },
+  {
+    "kind": "radial-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "random-blocks",
+    "family": "wipe"
+  },
+  {
+    "kind": "random-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "spiral-boxes",
+    "family": "wipe"
+  },
+  {
+    "kind": "wedge-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "center-split",
+    "family": "wipe"
+  },
+  {
+    "kind": "circle",
+    "family": "wipe"
+  },
+  {
+    "kind": "iris-round",
+    "family": "wipe"
+  },
+  {
+    "kind": "iris-box",
+    "family": "wipe"
+  },
+  {
+    "kind": "iris-diamond",
+    "family": "wipe"
+  },
+  {
+    "kind": "iris-cross",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-typewriter-impact",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-burn-chroma",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-chaos",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-star-wipe-impact",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-shape-flow",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-panel-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-plateau-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-stretch-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "fi-wave-impact",
+    "family": "wipe"
+  },
+  {
+    "kind": "vr-gradient-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "vr-iris-wipe",
+    "family": "wipe"
+  },
+  {
+    "kind": "vr-random-blocks",
+    "family": "wipe"
+  },
+  {
+    "kind": "slide",
+    "family": "transform"
+  },
+  {
+    "kind": "push",
+    "family": "transform"
+  },
+  {
+    "kind": "whip",
+    "family": "transform"
+  },
+  {
+    "kind": "band-slide",
+    "family": "transform"
+  },
+  {
+    "kind": "cross-zoom",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-block-motion",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-pop-motion",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-pull-motion",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-spring-motion",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-stretch-impact",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-motion-camera",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-motion-tween",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-film-roll",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-mirror-impact",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-slice",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-split-impact",
+    "family": "transform"
+  },
+  {
+    "kind": "fi-earthquake",
+    "family": "distortion"
+  },
+  {
+    "kind": "fi-flicker",
+    "family": "distortion"
+  },
+  {
+    "kind": "fi-glitch-2",
+    "family": "distortion"
+  },
+  {
+    "kind": "fi-liquid-distortion",
+    "family": "distortion"
+  },
+  {
+    "kind": "fi-vhs-damage",
+    "family": "distortion"
+  },
+  {
+    "kind": "fi-blur-to-color",
+    "family": "distortion"
+  },
+  {
+    "kind": "vr-spherical-blur",
+    "family": "distortion"
+  },
+  {
+    "kind": "page-peel",
+    "family": "perspective"
+  },
+  {
+    "kind": "page-turn",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-flip-motion",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-fold-motion",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-spin-motion",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-3d-roll",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-3d-spin",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-louver",
+    "family": "perspective"
+  },
+  {
+    "kind": "fi-page-peel-impact",
+    "family": "perspective"
+  },
+  {
+    "kind": "vr-chroma-leaks",
+    "family": "overlay"
+  }
+]

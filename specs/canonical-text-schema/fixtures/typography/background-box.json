@@ -1,0 +1,32 @@
+{
+  "name": "background-box",
+  "layer": "typography",
+  "description": "Caption with background box, border-radius, padding.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-typo-background-box",
+    "name": "background-box",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Hello world",
+      "fontFamily": "Inter",
+      "fontSize": 32,
+      "fontWeight": 600,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "backgroundColor": "#1e1e2e",
+      "backgroundOpacity": 0.85,
+      "borderRadius": 8,
+      "padding": 6,
+      "words": [
+        { "word": "Hello", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "world", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

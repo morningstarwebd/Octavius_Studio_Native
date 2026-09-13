@@ -1,0 +1,12 @@
+[package]
+name = "ner-encoder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Video encoding — software RGBA→YUV420P + H.264 NAL packaging"
+
+[dependencies]
+ner-protocol.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+bytes.workspace = true

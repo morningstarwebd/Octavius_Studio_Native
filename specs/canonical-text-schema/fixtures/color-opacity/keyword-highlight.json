@@ -1,0 +1,34 @@
+{
+  "name": "keyword-highlight",
+  "layer": "color-opacity",
+  "description": "keywordHighlight behavior colors active/appeared/keyword words distinctly.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000, 1900],
+  "clip": {
+    "id": "fx-color-keyword-highlight",
+    "name": "keyword-highlight",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "The QUICK brown fox jumps",
+      "fontFamily": "Inter",
+      "fontSize": 36,
+      "fontWeight": 500,
+      "color": "#CCCCCC",
+      "activeColor": "#FFD700",
+      "appearedColor": "#FFFFFF",
+      "isKeywordColor": "#FF00FF",
+      "wordBehavior": { "mode": "keywordHighlight", "activeWordColor": "#00FF00" },
+      "words": [
+        { "word": "The", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "QUICK", "start": 0, "end": 2000, "is_keyword": true, "is_power": false },
+        { "word": "brown", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "fox", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "jumps", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

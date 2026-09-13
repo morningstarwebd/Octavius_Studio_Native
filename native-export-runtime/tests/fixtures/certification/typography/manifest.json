@@ -1,0 +1,42 @@
+{
+  "artifacts": {
+    "canonical-eval.json": {
+      "bytes": 4236,
+      "sha256": "c9f54c25ad160c7dae24e50d671bdcfca6dfae8b8f63485e55bea57d1ef6c228"
+    },
+    "capability-report.json": {
+      "bytes": 5655,
+      "sha256": "fb53d4542b7633208bc8225e3760eb405b62ba5f3f09563bc48c16a7629f8081"
+    },
+    "final.mp4": {
+      "bytes": 27633,
+      "sha256": "6482bbe13fd2fe148783d9a7bde720d1058acb74744169d628625d01e6aa28f5"
+    },
+    "forensic-trace.json": {
+      "bytes": 2047,
+      "sha256": "5a3588daf1c291ecf836fba2ef2de261691e8b79536f78906eb2315d13ae47ad"
+    },
+    "gallery-golden.json": {
+      "bytes": 2579516,
+      "sha256": "84a74276313774502a5dabbd793e2ee454403fe864c63acda02cbc14a2faf8de"
+    },
+    "native/frame-000.png": {
+      "bytes": 5567,
+      "sha256": "b4663be0f40d3c353aac6f785b50825179f1b7c9ecf35d6760fb74d4628f518a"
+    },
+    "native/frame-008.png": {
+      "bytes": 12740,
+      "sha256": "ea17a228700423ab051b5508cf052175b9f110ddc882adcc410ba974128748fe"
+    },
+    "native/frame-019.png": {
+      "bytes": 15698,
+      "sha256": "b7da3dbf977327d83255fbbd74e58cdefbc5edb6330cddbc3a943901c8f77027"
+    },
+    "project.snapshot.json": {
+      "bytes": 5818,
+      "sha256": "1e607781bbe802d6f566bf97216d55f2f5d0ee395562d1c9c9adcbc33b3d77dd"
+    }
+  },
+  "note": "sha256 of every certification artifact; regenerate with CERTIFICATION_WRITE=1",
+  "schema": 1
+}

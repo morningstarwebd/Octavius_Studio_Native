@@ -1,0 +1,144 @@
+﻿cargo :     Blocking waiting for file lock on package cache
+At line:1 char:50
++ ... rt-runtime; cargo build --workspace --message-format=short 2>&1 | Out ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Blocking wa...n package cache:Str 
+   ing) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Blocking waiting for file lock on build directory
+warning: constant `PROTOCOL_VERSION` is never used
+ --> crates\runtime\src\config.rs:1:11
+  |
+1 | pub const PROTOCOL_VERSION: &str = "1.0";
+  |           ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `DEFAULT_PORT` is never used
+ --> crates\runtime\src\config.rs:2:11
+  |
+2 | pub const DEFAULT_PORT: u16 = 9876;
+  |           ^^^^^^^^^^^^
+
+warning: constant `DEFAULT_IDLE_TIMEOUT` is never used
+ --> crates\runtime\src\config.rs:3:11
+  |
+3 | pub const DEFAULT_IDLE_TIMEOUT: u64 = 300; // 5 minutes
+  |           ^^^^^^^^^^^^^^^^^^^^
+
+warning: field `aborted` is never read
+  --> crates\runtime\src\export_diag.rs:37:9
+   |
+28 | pub struct ExportDiagnosticState {
+   |            --------------------- field in this struct
+...
+37 |     pub aborted: bool,
+   |         ^^^^^^^
+
+warning: variants `Fail` and `NotRun` are never constructed
+  --> crates\runtime\src\export_diag.rs:49:5
+   |
+47 | pub enum StageStatus {
+   |          ----------- variants in this enum
+48 |     Pass,
+49 |     Fail,
+   |     ^^^^
+50 |     NotRun,
+   |     ^^^^^^
+
+warning: method `record_failure` is never used
+  --> crates\runtime\src\export_diag.rs:72:12
+   |
+53 | impl ExportDiagnosticState {
+   | -------------------------- method in this implementation
+...
+72 |     pub fn record_failure(
+   |            ^^^^^^^^^^^^^^
+
+warning: function `log_evaluation_frame` is never used
+   --> crates\runtime\src\export_diag.rs:491:14
+    |
+491 | pub async fn log_evaluation_frame(
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_render_graph` is never used
+   --> crates\runtime\src\export_diag.rs:542:14
+    |
+542 | pub async fn log_render_graph(
+    |              ^^^^^^^^^^^^^^^^
+
+warning: function `log_gpu_node` is never used
+   --> crates\runtime\src\export_diag.rs:635:14
+    |
+635 | pub async fn log_gpu_node(
+    |              ^^^^^^^^^^^^
+
+warning: function `log_effect_uniforms` is never used
+   --> crates\runtime\src\export_diag.rs:686:14
+    |
+686 | pub async fn log_effect_uniforms(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_texture_stats` is never used
+   --> crates\runtime\src\export_diag.rs:707:14
+    |
+707 | pub async fn log_texture_stats(
+    |              ^^^^^^^^^^^^^^^^^
+
+warning: function `log_transition_stats` is never used
+   --> crates\runtime\src\export_diag.rs:728:14
+    |
+728 | pub async fn log_transition_stats(
+    |              ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_effect_chain_step` is never used
+   --> crates\runtime\src\export_diag.rs:754:14
+    |
+754 | pub async fn log_effect_chain_step(
+    |              ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `log_encoder_frame` is never used
+   --> crates\runtime\src\export_diag.rs:808:8
+    |
+808 | pub fn log_encoder_frame(frame_idx: u64, pts: u64, width: u32, height: u32) {
+    |        ^^^^^^^^^^^^^^^^^
+
+warning: function `log_audio_mix` is never used
+   --> crates\runtime\src\export_diag.rs:819:8
+    |
+819 | pub fn log_audio_mix(
+    |        ^^^^^^^^^^^^^
+
+warning: method `is_shutting_down` is never used
+  --> crates\runtime\src\lifecycle.rs:32:12
+   |
+11 | impl LifecycleManager {
+   | --------------------- method in this implementation
+...
+32 |     pub fn is_shutting_down(&self) -> bool {
+   |            ^^^^^^^^^^^^^^^^
+
+warning: function `is_allowed_origin` is never used
+  --> crates\runtime\src\server.rs:47:4
+   |
+47 | fn is_allowed_origin(origin: &str, allowed: &[String]) -> bool {
+   |    ^^^^^^^^^^^^^^^^^
+
+warning: methods `set_status`, `set_has_gpu`, and `can_export` are never used
+  --> crates\runtime\src\state.rs:32:12
+   |
+15 | impl RuntimeState {
+   | ----------------- methods in this implementation
+...
+32 |     pub fn set_status(&mut self, status: RuntimeStatus) {
+   |            ^^^^^^^^^^
+...
+36 |     pub fn set_has_gpu(&mut self, has_gpu: bool) {
+   |            ^^^^^^^^^^^
+...
+67 |     pub fn can_export(&self) -> bool {
+   |            ^^^^^^^^^^
+
+warning: `ner-runtime` (bin "native-export-runtime") generated 18 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.71s

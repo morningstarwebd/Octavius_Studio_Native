@@ -1,0 +1,16 @@
+[package]
+name = "ner-decoder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Media decoding (video, audio, image)"
+
+[dependencies]
+ner-protocol.workspace = true
+anyhow.workspace = true
+image.workspace = true
+symphonia.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+bytes.workspace = true

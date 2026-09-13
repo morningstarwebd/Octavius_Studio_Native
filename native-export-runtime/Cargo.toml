@@ -1,0 +1,133 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/protocol",
+    "crates/runtime",
+    "crates/decoder",
+    "crates/renderer",
+    "crates/gpu",
+    "crates/encoder",
+    "crates/audio",
+    "crates/muxer",
+    "crates/snapshot",
+    "crates/capabilities",
+    "crates/evaluation",
+    "crates/effects",
+    "crates/preflight",
+    "crates/render-graph",
+    "crates/forensic",
+    "tests",
+]
+exclude = [
+    "crates/bootstrap",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Native Export Runtime Contributors"]
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# WebSocket
+tokio-tungstenite = "0.24"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# UUIDs
+uuid = { version = ">=1.10, <1.12", features = ["v4"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Error handling
+anyhow = "1"
+thiserror = "1"
+
+# Image processing
+image = "0.25"
+
+# Audio
+symphonia = { version = "0.5", features = ["all"] }
+rubato = "0.14"
+
+# FFmpeg bindings
+ffmpeg-next = "6"
+
+# GPU compute
+wgpu = "0.19"
+
+# Font rendering
+ab_glyph = "0.2"
+
+# MP4 muxing
+mp4 = "0.14"
+
+# Async utilities
+futures = "0.3"
+async-trait = "0.1"
+
+# Platform dirs
+dirs = "5"
+
+# Temp files
+tempfile = ">=3.10, <3.15"
+
+# Hex encoding
+hex = "0.4"
+
+# SHA-256 hashing
+sha2 = "0.10"
+
+# Parking lot (fast mutex)
+parking_lot = "0.12"
+
+# Bytes
+bytes = "1"
+
+# Tokio timing
+tokio-util = "0.7"
+
+# Rate control
+num-rational = "0.4"
+
+# Parallel processing
+rayon = "1.10"
+
+# HTTP file server (for serving exported files to browser)
+axum = { version = "0.7", features = ["multipart"] }
+
+# HTTP client (for font downloads)
+reqwest = { version = "0.12", features = ["blocking"] }
+
+
+# URL parsing
+url = "2"
+
+# TOML parsing
+toml = "0.8"
+
+# Local crate deps
+ner-protocol = { path = "crates/protocol" }
+ner-snapshot = { path = "crates/snapshot" }
+ner-decoder = { path = "crates/decoder" }
+ner-renderer = { path = "crates/renderer" }
+ner-gpu = { path = "crates/gpu" }
+ner-encoder = { path = "crates/encoder" }
+ner-audio = { path = "crates/audio" }
+ner-muxer = { path = "crates/muxer" }
+ner-capabilities = { path = "crates/capabilities" }
+ner-evaluation = { path = "crates/evaluation" }
+ner-effects = { path = "crates/effects" }
+ner-preflight = { path = "crates/preflight" }
+ner-render-graph = { path = "crates/render-graph" }
+ner-forensic = { path = "crates/forensic" }

@@ -1,0 +1,57 @@
+{
+  "name": "kitchen-sink",
+  "layer": "composite",
+  "description": "Combined: multiline, keywordHighlight, wordReveal, background box, stroke, gradient, per-word overrides.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 5, 15, 30, 1000, 1900],
+  "clip": {
+    "id": "fx-composite-kitchen-sink",
+    "name": "kitchen-sink",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "The QUICK brown FOX jumps over the lazy dog",
+      "fontFamily": "Inter",
+      "fontSize": 36,
+      "fontWeight": 600,
+      "color": "#CCCCCC",
+      "textAlign": "center",
+      "backgroundColor": "#1e1e2e",
+      "backgroundOpacity": 0.8,
+      "borderRadius": 6,
+      "padding": 4,
+      "effects": {
+        "stroke": {
+          "enabled": true,
+          "layers": [
+            { "width": 1.5, "color": "#000000" }
+          ]
+        }
+      },
+      "activeColor": "#FFD700",
+      "appearedColor": "#FFFFFF",
+      "isKeywordColor": "#FF00FF",
+      "wordBehavior": { "mode": "keywordHighlight", "activeWordColor": "#00FF00" },
+      "wordColors": { "6": "#FF4444" },
+      "wordOpacities": { "7": "0.3" },
+      "animation": "wordReveal",
+      "animationDuration": 600,
+      "perWordStaggerMs": 100,
+      "lineBreaks": [4],
+      "words": [
+        { "word": "The", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "QUICK", "start": 0, "end": 2000, "is_keyword": true, "is_power": false },
+        { "word": "brown", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "FOX", "start": 0, "end": 2000, "is_keyword": false, "is_power": true },
+        { "word": "jumps", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "over", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "the", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "lazy", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "dog", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "transform-overrides",
+  "layer": "word-level",
+  "description": "Per-word static transform overrides: rotation, scale, offset, blur, font style. Canonical representation stays animation-only (field-inventory source: word-animation); the renderer applies the static values via WordLayout.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-word-level-transform-overrides",
+    "name": "transform-overrides",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "alpha beta gamma",
+      "fontFamily": "Inter",
+      "fontSize": 40,
+      "fontWeight": 700,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "wordRotations": { "0": 15.0 },
+      "wordScales": { "1": 1.5 },
+      "wordXs": { "2": 7.0 },
+      "wordYs": { "2": -3.0 },
+      "wordBlurAmount": { "2": 4.0 },
+      "wordFontStyles": { "0": "italic" },
+      "words": [
+        { "word": "alpha", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "beta", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "gamma", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

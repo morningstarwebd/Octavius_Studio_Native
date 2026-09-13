@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* Power word glow effect */
+.power-word {
+  color: #fbbf24;
+  font-weight: 700;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.4),
+    0 0 16px rgba(251, 191, 36, 0.2);
+  animation: power-glow 2s ease-in-out infinite;
+}
+
+@keyframes power-glow {
+  0%,
+  100% {
+    text-shadow: 0 0 8px rgba(251, 191, 36, 0.4),
+      0 0 16px rgba(251, 191, 36, 0.2);
+  }
+  50% {
+    text-shadow: 0 0 12px rgba(251, 191, 36, 0.6),
+      0 0 24px rgba(251, 191, 36, 0.3);
+  }
+}
+
+/* Drag and drop active state */
+.drop-active {
+  border-color: #fbbf24 !important;
+  background: rgba(251, 191, 36, 0.05) !important;
+}
+
+/* Progress bar animation */
+.progress-fill {
+  transition: width 0.5s ease-in-out;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+/* Preview range input styling */
+.preview-range::-webkit-slider-thumb {
+  appearance: none;
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: #fbbf24;
+  cursor: pointer;
+}
+
+.preview-range::-moz-range-thumb {
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: #fbbf24;
+  cursor: pointer;
+  border: none;
+}

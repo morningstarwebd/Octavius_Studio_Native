@@ -1,0 +1,15 @@
+[package]
+name = "ner-preflight"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Preflight validation — capability registry, snapshot validation, and snapshot walker"
+
+[dependencies]
+ner-protocol.workspace = true
+ner-snapshot.workspace = true
+ner-evaluation.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

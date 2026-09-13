@@ -1,0 +1,29 @@
+[package]
+name = "integration-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ner-protocol.workspace = true
+ner-snapshot.workspace = true
+ner-evaluation.workspace = true
+ner-preflight.workspace = true
+ner-renderer.workspace = true
+ner-encoder.workspace = true
+ner-muxer.workspace = true
+ner-audio.workspace = true
+ner-render-graph.workspace = true
+ner-decoder.workspace = true
+ner-gpu.workspace = true
+ner-forensic.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+anyhow.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tempfile.workspace = true
+ab_glyph = { workspace = true }
+image = { workspace = true }

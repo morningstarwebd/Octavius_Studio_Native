@@ -1,0 +1,45 @@
+﻿cargo :    Compiling ner-forensic v0.1.0 
+(D:\caption-tool-master\native-export-runtime\crates\forensic)
+At line:1 char:50
++ ... rt-runtime; cargo test -p ner-forensic -j1 --message-format=short 2>& ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling ne...rates\forensic):Str 
+   ing) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+crates\forensic\src\compare.rs:194:13: warning: variable does not need to be 
+mutable
+warning: `ner-forensic` (lib test) generated 1 warning (run `cargo fix --lib -p 
+ner-forensic --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.64s
+     Running unittests src\lib.rs 
+(target\debug\deps\ner_forensic-60c6842ab0a32341.exe)
+
+running 18 tests
+test compare::tests::rgba_diff_size_mismatch_is_none ... ok
+test compare::tests::json_diff_equal ... ok
+test compare::tests::json_diff_finds_path ... ok
+test compare::tests::rgba_diff_counts_and_first_pixel ... ok
+test hash::tests::json_hash_is_deterministic ... ok
+test hash::tests::fnv1a64_differs_by_byte ... ok
+test hash::tests::json_hash_differs_on_value_change ... ok
+test compare::tests::json_diff_missing_key ... ok
+test property_trace::tests::drain_json_shape_is_documented ... ok
+test property_trace::tests::failed_statuses_dominate_on_upsert ... ok
+test property_trace::tests::first_divergence_finds_earliest_failed_stage ... ok
+test property_trace::tests::healthy_pipeline_has_no_divergence ... ok
+test property_trace::tests::stage_ordering_is_fixed ... ok
+test validators::tests::canonical_passes_clean_frame ... ok
+test validators::tests::canonical_rejects_nan_as_null ... ok
+test validators::tests::canonical_rejects_out_of_range_opacity ... ok
+test validators::tests::rendernode_duplicate_id_fails ... ok
+test validators::tests::rgba_length_check ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ner_forensic
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

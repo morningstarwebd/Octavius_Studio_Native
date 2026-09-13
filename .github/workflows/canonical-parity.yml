@@ -1,0 +1,148 @@
+name: Canonical Text Parity
+
+on:
+  push:
+    paths:
+      - 'specs/canonical-text-schema/**'
+      - 'video-editor/src/features/editor/render/shared/canonical*.ts'
+      - 'video-editor/src/features/editor/render/shared/caption-word-evaluator.ts'
+      - 'video-editor/src/features/editor/render/shared/caption-layout.ts'
+      - 'native-export-runtime/crates/evaluation/src/canonical.rs'
+      - 'native-export-runtime/crates/evaluation/src/word_resolve.rs'
+      - 'native-export-runtime/crates/evaluation/src/typography_eval.rs'
+      - 'native-export-runtime/crates/evaluation/src/transition_eval.rs'
+      - 'native-export-runtime/crates/evaluation/src/clip_eval.rs'
+      - 'native-export-runtime/tests/tests/canonical_parity_test.rs'
+      - '.github/workflows/canonical-parity.yml'
+  pull_request:
+    paths:
+      - 'specs/canonical-text-schema/**'
+      - 'video-editor/src/features/editor/render/shared/canonical*.ts'
+      - 'video-editor/src/features/editor/render/shared/caption-word-evaluator.ts'
+      - 'video-editor/src/features/editor/render/shared/caption-layout.ts'
+      - 'native-export-runtime/crates/evaluation/src/canonical.rs'
+      - 'native-export-runtime/crates/evaluation/src/word_resolve.rs'
+      - 'native-export-runtime/crates/evaluation/src/typography_eval.rs'
+      - 'native-export-runtime/crates/evaluation/src/clip_eval.rs'
+      - 'native-export-runtime/tests/tests/canonical_parity_test.rs'
+      - 'native-export-runtime/tests/tests/transition_parity_18.rs'
+      - 'native-export-runtime/crates/gpu/src/executor.rs'
+      - 'native-export-runtime/crates/gpu/src/shaders.rs'
+      - 'native-export-runtime/crates/evaluation/src/types.rs'
+      - 'native-export-runtime/crates/evaluation/src/transition_catalog.rs'
+      - 'native-export-runtime/crates/evaluation/src/transition_eval.rs'
+      - 'native-export-runtime/crates/render-graph/src/builder.rs'
+
+jobs:
+  ts-parity:
+    name: TypeScript Parity Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: video-editor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: video-editor/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Generate goldens
+        run: CANONICAL_GOLDEN_WRITE=1 node --import tsx --test tests/canonical-golden-write.test.ts
+      - name: TS parity gate
+        run: node --import tsx --test tests/canonical-parity-gate.test.ts
+      - name: Schema validation
+        run: node --import tsx --test tests/canonical-schema.test.ts
+
+  rust-parity:
+    name: Rust Parity Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-export-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native-export-runtime/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('native-export-runtime/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+      - name: Rust parity gate
+        run: CANONICAL_PARITY_TEST=1 cargo test -p integration-tests --test canonical_parity_test -- --test-threads=1
+      - name: Existing tests
+        run: cargo test -p ner-evaluation --lib -- --test-threads=4
+
+  transition-parity:
+    name: Transition GPU Parity Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-export-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native-export-runtime/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('native-export-runtime/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+      - name: Transition parity gate (GPU preferred, CPU fallback)
+        run: cargo test -p integration-tests --test transition_parity_18 -- --test-threads=1
+
+  perf-budget:
+    name: Performance Budget
+    runs-on: ubuntu-latest
+    needs: [ts-parity, rust-parity]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: video-editor/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: video-editor
+      - name: Check TS evaluator perf budget (1000ms)
+        working-directory: video-editor
+        run: |
+          START=$(date +%s%N)
+          CANONICAL_GOLDEN_WRITE=1 node --import tsx --test tests/canonical-golden-write.test.ts
+          END=$(date +%s%N)
+          ELAPSED=$(( (END - START) / 1000000 ))
+          echo "TS golden writer: ${ELAPSED}ms"
+          if [ $ELAPSED -gt 1000 ]; then
+            echo "FAIL: TS golden writer exceeded 1000ms budget"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Pre-build parity test (outside timer)
+        working-directory: native-export-runtime
+        run: cargo test -p integration-tests --test canonical_parity_test --no-run
+      - name: Check Rust evaluator perf budget (500ms)
+        working-directory: native-export-runtime
+        run: |
+          START=$(date +%s%N)
+          CANONICAL_PARITY_TEST=1 cargo test -p integration-tests --test canonical_parity_test -- --test-threads=1
+          END=$(date +%s%N)
+          ELAPSED=$(( (END - START) / 1000000 ))
+          echo "Rust parity gate: ${ELAPSED}ms"
+          if [ $ELAPSED -gt 500 ]; then
+            echo "FAIL: Rust parity gate exceeded 500ms budget"
+            exit 1
+          fi

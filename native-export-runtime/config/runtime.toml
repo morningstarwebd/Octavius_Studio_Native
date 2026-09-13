@@ -1,0 +1,14 @@
+# Native Export Runtime Configuration
+# This file configures the runtime for v1 (LocalTrusted mode)
+
+# Allowed origins for WebSocket connections
+# In v1, we only accept localhost connections
+allowed_origins = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+# Idle timeout in seconds (default: 5 minutes)
+idle_timeout = 300

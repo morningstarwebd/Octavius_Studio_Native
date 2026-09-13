@@ -1,0 +1,8 @@
+[package]
+name = "ner-effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Effect definitions, blur, and color matrix operations"
+
+[dependencies]

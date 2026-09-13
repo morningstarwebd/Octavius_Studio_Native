@@ -1,0 +1,119 @@
+﻿import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useDownloadState } from "./store/use-download-state";
+import { Button } from "@/components/ui/button";
+import { CircleCheckIcon, XIcon } from "lucide-react";
+import { DialogDescription, DialogTitle } from "@radix-ui/react-dialog";
+import { download } from "@/utils/download";
+import { formatTime, formatFrame } from "./render/export/progress";
+import { getRuntimeBuildLabel } from "./render/native-export-adapter";
+
+const STAGE_LABELS: Record<string, string> = {
+  preparing: "Preparing export...",
+  "loading-fonts": "Loading fonts...",
+  "rendering-frames": "Rendering frames...",
+  "rendering-audio": "Processing audio...",
+  "muxing-mp4": "Finalizing video...",
+  done: "Export complete",
+  error: "Export failed",
+};
+
+const DownloadProgressModal = () => {
+  const {
+    progress,
+    displayProgressModal,
+    output,
+    actions,
+    exportStage,
+    exportDetail,
+    exportElapsedMs,
+    exportEstimatedMs,
+    exportTotalFrames,
+    exportCurrentFrame,
+  } = useDownloadState();
+  const isCompleted = progress === 100 && !!output?.url;
+
+  const handleDownload = async () => {
+    if (output?.url) {
+      console.log("[Download] Starting download:", output.url);
+      await download(output.url, "exported-video.mp4");
+    } else {
+      console.error("[Download] No output URL available â€” export may still be finalizing");
+    }
+  };
+
+  return (
+    <Dialog
+      open={displayProgressModal}
+      onOpenChange={actions.setDisplayProgressModal}
+    >
+      <DialogContent showCloseButton={false} className="flex h-[627px] flex-col gap-0 bg-background p-0 sm:max-w-[844px]">
+        <DialogTitle className="hidden" />
+        <DialogDescription className="hidden" />
+        <XIcon
+          onClick={() => actions.setDisplayProgressModal(false)}
+          className="absolute right-4 top-5 h-5 w-5 text-zinc-400 hover:cursor-pointer hover:text-zinc-500"
+        />
+        <div className="flex h-16 items-center border-b px-4 font-medium">
+          Download
+        </div>
+        {isCompleted ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 space-y-4">
+            <div className="flex flex-col items-center space-y-1 text-center">
+              <div className="font-semibold">
+                <CircleCheckIcon />
+              </div>
+              <div className="font-bold">Exported</div>
+              <div className="text-muted-foreground">
+                You can download the video to your device.
+              </div>
+            </div>
+            <Button onClick={handleDownload}>Download</Button>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4">
+            <div className="text-5xl font-semibold">
+              {Math.floor(progress)}%
+            </div>
+            <div className="font-bold">
+              {STAGE_LABELS[exportStage] || "Exporting..."}
+            </div>
+            {exportStage === "rendering-frames" && exportTotalFrames > 0 && (
+              <div className="text-sm text-zinc-400">
+                {formatFrame(exportCurrentFrame, exportTotalFrames)}
+              </div>
+            )}
+            {exportDetail && (
+              <div className="text-sm text-zinc-500">{exportDetail}</div>
+            )}
+            {exportElapsedMs > 0 && (
+              <div className="flex gap-4 text-sm text-zinc-400">
+                <span>Elapsed: {formatTime(exportElapsedMs)}</span>
+                {exportEstimatedMs > 0 && (
+                  <span>Remaining: ~{formatTime(exportEstimatedMs)}</span>
+                )}
+              </div>
+            )}
+            {/* Build identity of the native runtime serving this export â€”
+                makes a stale manually-started binary instantly visible. */}
+            {getRuntimeBuildLabel() && (
+              <div className="text-[10px] text-zinc-600">{getRuntimeBuildLabel()}</div>
+            )}
+            <div className="w-64">
+              <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-purple-500 to-blue-500 transition-[width] duration-300"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+            <Button variant={"outline"} onClick={() => actions.setDisplayProgressModal(false)}>
+              Cancel
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default DownloadProgressModal;

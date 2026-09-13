@@ -1,0 +1,28 @@
+{
+  "name": "single-line-left",
+  "layer": "layout",
+  "description": "Single left-aligned line; no lineBreaks (TS and Rust both single-line).",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-layout-single-line-left",
+    "name": "single-line-left",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Hello world",
+      "fontFamily": "Inter",
+      "fontSize": 32,
+      "fontWeight": 400,
+      "color": "#FFFFFF",
+      "textAlign": "left",
+      "words": [
+        { "word": "Hello", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "world", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

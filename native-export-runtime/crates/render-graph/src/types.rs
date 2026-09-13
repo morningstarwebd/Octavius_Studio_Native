@@ -1,0 +1,414 @@
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+// ─── Render Graph ─────────────────────────────────────────────────────────────
+// A RenderGraph represents exactly one evaluated output frame.
+// It is a DAG of RenderNodes connected via Port references.
+// All values are already-evaluated concrete floats — no timeline logic.
+// Renderer-agnostic: no GPU handles, no CPU buffer references.
+// Serialize is required for the forensic subsystem to dump graph stages as JSON.
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum ColorSpace {
+    Srgb,
+    Linear,
+}
+
+impl Default for ColorSpace {
+    fn default() -> Self {
+        ColorSpace::Srgb
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderGraph {
+    pub nodes: Vec<RenderNode>,
+    pub output_node: String,
+    pub frame_width: u32,
+    pub frame_height: u32,
+    pub background_color: [f32; 4],
+    /// Alpha mode for the working pipeline (premultiplied for compositing)
+    pub alpha_mode: AlphaMode,
+    /// Color space of the working pipeline
+    pub color_space: ColorSpace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum AlphaMode {
+    Straight,
+    Premultiplied,
+}
+
+impl Default for AlphaMode {
+    fn default() -> Self {
+        AlphaMode::Premultiplied
+    }
+}
+
+// ─── Port ─────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Port {
+    pub node_id: String,
+}
+
+impl Port {
+    pub fn new(node_id: &str) -> Self {
+        Self { node_id: node_id.to_string() }
+    }
+}
+
+impl From<&str> for Port {
+    fn from(s: &str) -> Self {
+        Port::new(s)
+    }
+}
+
+// ─── Render Nodes ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub enum RenderNode {
+    /// A decoded media frame (video or image) sourced from a FrameProvider
+    Media {
+        node_id: String,
+        /// Source identifier matching the FrameProvider map key
+        src: String,
+        /// Media-local time in ms for seeking
+        local_time_ms: f64,
+        /// Native dimensions of the decoded frame
+        width: f32,
+        height: f32,
+    },
+
+    /// Copy/passthrough: samples input texture into a new render target.
+    Copy {
+        node_id: String,
+        input: Port,
+    },
+
+    /// A solid color fill (background, color matte)
+    SolidColor {
+        node_id: String,
+        color: [f32; 4],
+        width: f32,
+        height: f32,
+    },
+
+    /// A shape clip: solid fill with optional rounded corners. Mirrors the
+    /// preview's `player/items/shape.tsx` (a solid rect + border radius).
+    Shape {
+        node_id: String,
+        color: [f32; 4],
+        /// Border radius as a fraction (0..1) of half the smaller rect
+        /// dimension. 0 = square corners.
+        border_radius_norm: f32,
+        width: f32,
+        height: f32,
+    },
+
+    /// Spatial transform (scale, rotation, anchor, flip).
+    ///
+    /// The output of this node is a **box-sized** texture
+    /// (`source_size × scale`). `x`/`y` is the **resolved box-local pivot**
+    /// — the anchor point's position in the output texture's pixel space
+    /// (`anchor × box_size`), computed by the builder per TRANSFORM_CONTRACT.md
+    /// §2.1/§6. The object's top-left position (`transform.x/y`) rides on the
+    /// composite layer's `dest_rect`, never here. Renderers consume this
+    /// directly and must not re-derive placement from the anchor.
+    Transform {
+        node_id: String,
+        input: Port,
+        /// Resolved box-local pivot X (`anchorX * source_width * |scaleX|`).
+        x: f64,
+        /// Resolved box-local pivot Y (`anchorY * source_height * |scaleY|`).
+        y: f64,
+        scale_x: f64,
+        scale_y: f64,
+        rotate: f64,
+        anchor_x: f64,
+        anchor_y: f64,
+        flip_x: bool,
+        flip_y: bool,
+        /// Source dimensions for computing the transform
+        source_width: f32,
+        source_height: f32,
+    },
+
+    /// Crop (fractional of source dimensions)
+    Crop {
+        node_id: String,
+        input: Port,
+        top: f64,
+        right: f64,
+        bottom: f64,
+        left: f64,
+    },
+
+    /// Ordered effect stack with pipeline stage metadata
+    EffectStack {
+        node_id: String,
+        input: Port,
+        effects: Vec<EffectOp>,
+    },
+
+    /// Two-input transition blend
+    Transition {
+        node_id: String,
+        input_a: Port,
+        input_b: Port,
+        progress: f64,
+        kind: String,
+        params: HashMap<String, f64>,
+    },
+
+    /// Layer compositing (ordered list with blend modes)
+    Composite {
+        node_id: String,
+        layers: Vec<CompositeLayer>,
+    },
+
+    /// Adjustment layer — effects applied to the entire accumulated frame
+    Adjustment {
+        node_id: String,
+        input: Port,
+        effects: Vec<EffectOp>,
+        opacity: f64,
+    },
+
+    /// Text/caption overlay with full typography data.
+    ///
+    /// `bounds` is the canonical bounding rectangle (x0, y0, x1, y1) in canvas
+    /// pixel coordinates, computed by the evaluator/builder. The executor
+    /// rasterizes ONLY this region — it never computes layout itself.
+    Text {
+        node_id: String,
+        /// Source clip id (Text/Caption) — carried so the executor can keep
+        /// the always-on property trace keyed by clip identity.
+        clip_id: String,
+        /// The single IR-derived resolved typography (RendererInput). Carried
+        /// verbatim from the evaluator; the executor consumes it directly with
+        /// NO re-synthesis (Phase D2/D3). This is the only typography object
+        /// that flows to the renderer.
+        typography: EvaluatedTypography,
+        position_x: f64,
+        position_y: f64,
+        opacity: f64,
+        /// Canonical bounding box (x0, y0, x1, y1) in canvas px.
+        /// Includes padding for stroke/shadow/glow. Computed by the builder.
+        bounds: (f64, f64, f64, f64),
+    },
+
+    /// Mask — applies one or more masks to an input
+    MaskNode {
+        node_id: String,
+        input: Port,
+        masks: Vec<MaskParams>,
+    },
+
+    /// Global color grading — full-frame post pass applied after compositing.
+    /// Carries the browser-uniform grading params; renderers pass through
+    /// (no-op) when `params.enabled` is false.
+    GlobalGrading {
+        node_id: String,
+        input: Port,
+        params: GlobalGradingParams,
+    },
+
+    /// Final output — the single texture that is the frame result
+    Output {
+        node_id: String,
+        input: Port,
+    },
+}
+
+impl RenderNode {
+    pub fn node_id(&self) -> &str {
+        match self {
+            RenderNode::Media { node_id, .. } => node_id,
+            RenderNode::Copy { node_id, .. } => node_id,
+            RenderNode::SolidColor { node_id, .. } => node_id,
+            RenderNode::Shape { node_id, .. } => node_id,
+            RenderNode::Transform { node_id, .. } => node_id,
+            RenderNode::Crop { node_id, .. } => node_id,
+            RenderNode::EffectStack { node_id, .. } => node_id,
+            RenderNode::Transition { node_id, .. } => node_id,
+            RenderNode::Composite { node_id, .. } => node_id,
+            RenderNode::Adjustment { node_id, .. } => node_id,
+            RenderNode::Text { node_id, .. } => node_id,
+            RenderNode::MaskNode { node_id, .. } => node_id,
+            RenderNode::GlobalGrading { node_id, .. } => node_id,
+            RenderNode::Output { node_id, .. } => node_id,
+        }
+    }
+}
+
+// ─── Effect operation ─────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EffectOp {
+    pub effect_id: String,
+    pub kind: String,
+    pub params: EffectParams,
+    pub pipeline_stage: PipelineStage,
+    /// Canonical per-effect masks (from `effect.params.effectMasks`).
+    /// Empty = no masking; the effect pass runs exactly as before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<MaskParams>,
+}
+
+/// Re-use PipelineStage from evaluation to maintain a single canonical definition
+pub use ner_evaluation::types::PipelineStage;
+pub use ner_evaluation::types::BlendMode;
+/// Canonical effect parameters in factor space (1.0 = identity)
+pub use ner_evaluation::types::EffectParams;
+
+// ─── Composite layer ──────────────────────────────────────────────────────────
+
+/// Placement of one source texture onto the output canvas. `None` means
+/// "cover the whole texture / whole frame" — the pre-placement default.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Per-layer placement, reserved for layers whose source texture is placed via
+/// an explicit affine transform rather than a plain rect (e.g. future sticker /
+/// rotation layers). Currently `None` everywhere; kept so the compositor
+/// contract does not need a schema break later.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerTransform {
+    pub dx: f64,
+    pub dy: f64,
+    pub scale: f64,
+    pub rotation_degrees: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CompositeLayer {
+    pub input: Port,
+    pub blend_mode: BlendMode,
+    pub opacity: f64,
+    pub z_index: i32,
+    /// Source region of the input texture to sample. `None` = whole texture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_rect: Option<LayerRect>,
+    /// Destination region on the output canvas. `None` = whole canvas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dest_rect: Option<LayerRect>,
+    /// Reserved for future affine placement; `None` = rect placement only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<LayerTransform>,
+    /// When true the source may carry alpha that is NOT the scene background
+    /// (e.g. a mask that clips the clip to transparency). Forces the compositor
+    /// to seed the accumulator with the scene background and draw this layer
+    /// over it, instead of the legacy "opaque seed copy" used for plain
+    /// full-canvas layers. Without this, masked full-canvas clips render the
+    /// unmasked regions as transparent-black instead of the background.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub source_has_alpha: bool,
+    /// Blend-mode param: for Dissolve carries per-clip hash seed 0..1; for HSL formerly 0.5 (now unused but kept for compat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend_mode_param: Option<f64>,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+impl Default for CompositeLayer {
+    fn default() -> Self {
+        Self {
+            input: Port::new(""),
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            z_index: 0,
+            source_rect: None,
+            dest_rect: None,
+            transform: None,
+            source_has_alpha: false,
+            blend_mode_param: None,
+        }
+    }
+}
+
+// ─── Text types ───────────────────────────────────────────────────────────────
+
+/// Re-use WordLayout / TypographyStyle (and their field types) from evaluation
+/// to maintain a single canonical definition.
+pub use ner_evaluation::types::WordLayout;
+pub use ner_evaluation::types::LayoutResult;
+
+pub use ner_evaluation::types::WordBox;
+
+pub use ner_evaluation::types::TypographyStyle;
+pub use ner_evaluation::types::EvaluatedTypography;
+pub use ner_evaluation::types::BoxShadow;
+pub use ner_evaluation::types::Stroke;
+pub use ner_evaluation::types::TextGradient;
+pub use ner_evaluation::types::Glow;
+pub use ner_evaluation::types::WordAnimation;
+pub use ner_evaluation::types::AnimationKind;
+pub use ner_evaluation::canonical::CanonicalWord;
+
+/// Re-use the global grading params (browser-uniform space) from evaluation.
+pub use ner_evaluation::grading::GlobalGradingParams;
+
+// ─── Mask types ───────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MaskParams {
+    pub shape: MaskShape,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub rotation: f64,
+    pub inverted: bool,
+    /// Feather distance as a fraction of the element width (0..1). 0 = hard
+    /// edge. σ = ½·feather (the slider value is the visible transition width).
+    pub feather_norm: f64,
+    /// Rounded-rect corner radius as a fraction of half the smaller rect
+    /// dimension (0..1). Ignored for oval/custom.
+    pub corner_radius: f64,
+    /// Mask strength 0..1 — multiplies the mask coverage.
+    pub opacity: f64,
+    /// Pen/polygon expansion as a fraction of the element width. Consumed by
+    /// the custom-shape SDF (`d - expansion_norm * elem_w`); oval/rect
+    /// pre-apply expansion into their geometry.
+    pub expansion_norm: f64,
+    /// Custom polygon vertices in normalized element coordinates (0..1).
+    pub points: Vec<(f64, f64)>,
+}
+
+impl Default for MaskParams {
+    fn default() -> Self {
+        Self {
+            shape: MaskShape::Oval,
+            x: 0.5,
+            y: 0.5,
+            width: 0.0,
+            height: 0.0,
+            rotation: 0.0,
+            inverted: false,
+            feather_norm: 0.0,
+            corner_radius: 0.0,
+            opacity: 1.0,
+            expansion_norm: 0.0,
+            points: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum MaskShape {
+    Oval,
+    Rectangle,
+    Custom,
+}

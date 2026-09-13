@@ -1,0 +1,2559 @@
+{
+  "generatedAt": "2026-08-21T22:00:04.081Z",
+  "threshold": 4,
+  "kinds": {
+    "fade": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.6667,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 2.6667,
+          "max": 2,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.6667,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 2.6667,
+      "status": "PASS"
+    },
+    "cross-dissolve": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.6667,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 2.6667,
+          "max": 2,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.6667,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 2.6667,
+      "status": "PASS"
+    },
+    "additive-dissolve": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.3333,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 1.3333,
+          "max": 2,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.3333,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 1.3333,
+      "status": "PASS"
+    },
+    "non-additive-dissolve": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.6667,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 2.6667,
+          "max": 2,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.6667,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 2.6667,
+      "status": "PASS"
+    },
+    "film-dissolve": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "dip-to-black": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "dip-to-white": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 2.6667,
+          "max": 2,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 2.6667,
+          "max": 2,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 2.6667,
+      "status": "PASS"
+    },
+    "fi-mosaic-impact": {
+      "family": "blend",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "checkerboard": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "clockWipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "inset": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "pinwheel": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "radial-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "random-blocks": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "random-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "spiral-boxes": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "wedge-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "center-split": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "circle": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "iris-round": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "iris-box": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "iris-diamond": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "iris-cross": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-typewriter-impact": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.001,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.002,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0016,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.002,
+      "status": "PASS"
+    },
+    "fi-burn-chroma": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-chaos": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.1487,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.1869,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.1934,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.1934,
+      "status": "PASS"
+    },
+    "fi-star-wipe-impact": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0007,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0016,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0021,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0031,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0031,
+      "status": "PASS"
+    },
+    "fi-shape-flow": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.002,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0033,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0007,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0033,
+      "status": "PASS"
+    },
+    "fi-panel-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0104,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0208,
+      "status": "PASS"
+    },
+    "fi-plateau-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0.0023,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0137,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0124,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0016,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0137,
+      "status": "PASS"
+    },
+    "fi-stretch-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0.0104,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0417,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0417,
+      "status": "PASS"
+    },
+    "fi-wave-impact": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0031,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0059,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0031,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0059,
+      "status": "PASS"
+    },
+    "vr-gradient-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0212,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0164,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0212,
+      "status": "PASS"
+    },
+    "vr-iris-wipe": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0.0003,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0026,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0026,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.002,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0026,
+      "status": "PASS"
+    },
+    "vr-random-blocks": {
+      "family": "wipe",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "slide": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "push": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "whip": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "band-slide": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "cross-zoom": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-block-motion": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0032,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0048,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0045,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0048,
+      "status": "PASS"
+    },
+    "fi-pop-motion": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-pull-motion": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-spring-motion": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-stretch-impact": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0104,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0104,
+      "status": "PASS"
+    },
+    "fi-motion-camera": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-motion-tween": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-film-roll": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-mirror-impact": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-slice": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-split-impact": {
+      "family": "transform",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0104,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0313,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0208,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0313,
+      "status": "PASS"
+    },
+    "fi-earthquake": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-flicker": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.3333,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.3333,
+      "status": "PASS"
+    },
+    "fi-glitch-2": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0156,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0313,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0365,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0365,
+      "status": "PASS"
+    },
+    "fi-liquid-distortion": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-vhs-damage": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 3.3991,
+          "max": 19,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 3.8907,
+          "max": 19,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 1.459,
+          "max": 9,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 3.8907,
+      "status": "PASS"
+    },
+    "fi-blur-to-color": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "vr-spherical-blur": {
+      "family": "distortion",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "page-peel": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0052,
+      "status": "PASS"
+    },
+    "page-turn": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0052,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0052,
+      "status": "PASS"
+    },
+    "fi-flip-motion": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-fold-motion": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-spin-motion": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-3d-roll": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-3d-spin": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "fi-louver": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0417,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0417,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0417,
+      "status": "PASS"
+    },
+    "fi-page-peel-impact": {
+      "family": "perspective",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0,
+          "max": 0,
+          "pass": true
+        }
+      ],
+      "worstMse": 0,
+      "status": "PASS"
+    },
+    "vr-chroma-leaks": {
+      "family": "overlay",
+      "checkpoints": [
+        {
+          "progress": 0,
+          "mse": 0.0094,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.25,
+          "mse": 0.0094,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.5,
+          "mse": 0.0286,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 0.75,
+          "mse": 0.0094,
+          "max": 1,
+          "pass": true
+        },
+        {
+          "progress": 1,
+          "mse": 0.0094,
+          "max": 1,
+          "pass": true
+        }
+      ],
+      "worstMse": 0.0286,
+      "status": "PASS"
+    }
+  }
+}

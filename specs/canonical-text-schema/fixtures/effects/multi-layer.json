@@ -1,0 +1,51 @@
+{
+  "name": "multi-layer",
+  "layer": "effects",
+  "description": "Two glow, two stroke, and two shadow layers on one caption.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-effects-multi-layer",
+    "name": "multi-layer",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Layered effects",
+      "fontFamily": "Inter",
+      "fontSize": 40,
+      "fontWeight": 700,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "effects": {
+        "shadow": {
+          "enabled": true,
+          "layers": [
+            { "x": 2, "y": 2, "blur": 4, "color": "#000000", "opacity": 1, "enabled": true },
+            { "x": -3, "y": -3, "blur": 8, "color": "#334155", "opacity": 0.6, "enabled": true }
+          ]
+        },
+        "glow": {
+          "enabled": true,
+          "layers": [
+            { "color": "#c4b5fd", "blur": 10, "intensity": 0.6, "spread": 0, "opacity": 1, "enabled": true },
+            { "color": "#22d3ee", "blur": 18, "intensity": 1.2, "spread": 0, "opacity": 1, "enabled": true }
+          ]
+        },
+        "stroke": {
+          "enabled": true,
+          "layers": [
+            { "width": 2.0, "color": "#000000", "opacity": 1, "enabled": true },
+            { "width": 5.0, "color": "#7c3aed", "opacity": 0.8, "enabled": true }
+          ]
+        }
+      },
+      "words": [
+        { "word": "Layered", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "effects", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

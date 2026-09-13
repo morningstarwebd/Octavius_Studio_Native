@@ -1,0 +1,34 @@
+{
+  "name": "@octavius/connector",
+  "version": "0.1.0",
+  "description": "Octavius Studio Interchange Connector — standalone link between Octavius Studio and Premiere Pro / DaVinci Resolve",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:watch": "node --import tsx --test --watch tests/*.test.ts",
+    "lint": "biome check src 2>&1 | head -n 100"
+  },
+  "keywords": [
+    "video",
+    "premiere",
+    "davinci",
+    "resolve",
+    "fcp",
+    "xmeml",
+    "connector",
+    "interchange"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "tsx": "^4.23.13",
+    "typescript": "^5.9.3"
+  }
+}

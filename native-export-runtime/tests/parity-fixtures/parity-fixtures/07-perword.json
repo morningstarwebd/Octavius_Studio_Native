@@ -1,0 +1,56 @@
+{
+  "snapshot": {
+    "version": 2,
+    "evaluator_version": 1,
+    "scene_revision": 1,
+    "id": "parity-07-perword",
+    "name": "07-perword",
+    "fps": 30,
+    "width": 640,
+    "height": 360,
+    "duration_ms": 4000,
+    "start_frame": 0,
+    "end_frame": 119,
+    "total_frames": 120,
+    "background": { "type": "color", "value": "#000000" },
+    "tracks": [
+      { "id": "t1", "type": "video", "group": "", "name": "Video", "order": 0, "locked": false, "muted": false, "hidden": false, "clip_ids": ["c7"] }
+    ],
+    "clips": [
+      {
+        "id": "c7",
+        "type": "caption",
+        "track_id": "t1",
+        "name": "Txt",
+        "display": { "from": 0, "to": 4000 },
+        "trim": { "from": 0, "to": 4000 },
+        "transform": { "x": 160, "y": 90, "scale_x": 1, "scale_y": 1, "rotate": 0, "opacity": 1, "flip_x": false, "flip_y": false, "anchor_x": 0.5, "anchor_y": 0.5 },
+        "details": {
+          "text": "Aa",
+          "color": "#ffffff",
+          "fontFamily": "Inter",
+          "fontWeight": 400,
+          "fontStyle": "regular",
+          "fontSize": 36,
+          "words": [
+            { "word": "A", "start": 0, "end": 4000, "color": "#00ff00", "fontWeight": 900 },
+            { "word": "a", "start": 0, "end": 4000 }
+          ]
+        },
+        "applied_effects": [],
+        "keyframe_ids": [],
+        "source_fps": null,
+        "source_duration": null,
+        "is_merged": false,
+        "merged_clip_data": null
+      }
+    ],
+    "transitions": [],
+    "keyframes_by_clip": {},
+    "fonts": [],
+    "global_grading": { "enabled": false, "params": {} }
+  },
+  "samples": [
+    { "feature": "perword", "frame_index": 0 }
+  ]
+}

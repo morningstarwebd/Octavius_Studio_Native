@@ -1,0 +1,154 @@
+/**
+ * timeline/items/audio-waveform.tsx
+ *
+ * Renders a smooth sine wave from audio amplitude data.
+ * Each sample is drawn as a sine wave cycle whose amplitude scales with
+ * the audio volume at that point — the classic audio waveform look.
+ *
+ * Sample density: 2 samples per pixel.
+ * Rendering: single smooth path through sine wave peaks, stroke-only.
+ */
+
+"use client";
+
+import { useState, useEffect, useMemo, memo } from "react";
+import {
+  getAudioData,
+  getWaveformPortion,
+  AudioData,
+} from "@remotion/media-utils";
+import { useEngineSelector } from "../../engine/engine-provider";
+
+const SAMPLES_PER_PX = 2;
+const MIN_SAMPLES = 32;
+const POINTS_PER_CYCLE = 8;
+
+const audioDataCache = new Map<string, AudioData>();
+const loadingPromises = new Map<string, Promise<AudioData | null>>();
+
+function loadAudioData(src: string): Promise<AudioData | null> {
+  const cached = audioDataCache.get(src);
+  if (cached) return Promise.resolve(cached);
+
+  const existing = loadingPromises.get(src);
+  if (existing) return existing;
+
+  const p = getAudioData(src)
+    .then((data) => {
+      audioDataCache.set(src, data);
+      return data;
+    })
+    .catch((err) => {
+      console.warn("[AudioWaveform] failed to load audio data:", src, err);
+      return null;
+    })
+    .finally(() => {
+      loadingPromises.delete(src);
+    });
+
+  loadingPromises.set(src, p);
+  return p;
+}
+
+interface AudioWaveformProps {
+  clipId: string;
+  width: number;
+  height: number;
+}
+
+const AudioWaveform = memo(function AudioWaveform({
+  clipId,
+  width,
+  height,
+}: AudioWaveformProps) {
+  const clip = useEngineSelector((s) => s.clips[clipId]);
+  const [audioData, setAudioData] = useState<AudioData | null>(null);
+
+  const src = (clip?.details?.src as string) || "";
+
+  useEffect(() => {
+    if (!src) return;
+    let cancelled = false;
+    loadAudioData(src).then((data) => {
+      if (!cancelled) setAudioData(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  const samples = useMemo(() => {
+    if (!audioData || !clip || width <= 0) return [];
+
+    const durationMs = clip.display.to - clip.display.from;
+    const durationSec = durationMs / 1000;
+    const startTimeSec = clip.trim.from / 1000;
+    const numberOfSamples = Math.max(
+      MIN_SAMPLES,
+      Math.floor(width * SAMPLES_PER_PX),
+    );
+
+    if (durationSec <= 0) return [];
+
+    return getWaveformPortion({
+      audioData,
+      startTimeInSeconds: startTimeSec,
+      durationInSeconds: durationSec,
+      numberOfSamples,
+    });
+  }, [audioData, clip, width]);
+
+  if (samples.length === 0) return null;
+
+  const maxH = height * 0.42;
+  const cy = height / 2;
+  const sampleWidth = width / samples.length;
+
+  // Build a single smooth path: each sample becomes a sine wave cycle
+  const pts: [number, number][] = [];
+  for (let i = 0; i < samples.length; i++) {
+    const amp = Math.max(0.5, (samples[i].amplitude || 0) * maxH);
+    const x0 = i * sampleWidth;
+    for (let j = 0; j < POINTS_PER_CYCLE; j++) {
+      const t = j / POINTS_PER_CYCLE;
+      const x = x0 + t * sampleWidth;
+      const y = cy + Math.sin(t * Math.PI * 2) * amp;
+      pts.push([x, y]);
+    }
+  }
+
+  // Catmull-Rom to cubic bezier for smooth curves between sine peaks
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C${cp1x},${cp1y} ${cp2x},${cp2y} ${p2[0]},${p2[1]}`;
+  }
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      className="absolute inset-0 pointer-events-none"
+      preserveAspectRatio="none"
+    >
+      <path
+        d={d}
+        fill="none"
+        stroke="rgba(255, 255, 255, 0.55)"
+        strokeWidth="1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+});
+
+export default AudioWaveform;

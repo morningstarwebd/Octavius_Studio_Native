@@ -1,0 +1,196 @@
+{
+    "total_browser": 38,
+    "supported": 14,
+    "unsupported": 24,
+    "rendered_primitives": 18,
+    "fallback": "cross-dissolve",
+    "note": "THREE-TIER FIX APPLIED: (1) preflight reports unsupported transitions as non-blocking Warning (with cross-dissolve fallback note); (2) render-graph builder substitutes unknown kinds via normalize_transition_kind before building the graph; (3) GPU executor never bails - defensive fallback to cross-dissolve. Single source of truth: ner_evaluation::SUPPORTED_TRANSITION_KINDS, mirrored in preflight CapabilityRegistry (with_currently_supported/gpu_supported/cpu_supported).",
+    "transitions": [
+        {
+            "kind": "additive-dissolve",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "band-slide",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "center-split",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "checkerboard",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "circle",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "clockWipe",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "cross-zoom",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "dip-to-black",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "dip-to-white",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "fade",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "film-dissolve",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "fi-motion-camera",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "fi-motion-tween",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "fi-shape-flow",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "inset",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "iris-box",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "iris-cross",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "iris-diamond",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "non-additive-dissolve",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "page-peel",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "page-turn",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "pinwheel",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "push",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "radial-wipe",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "random-blocks",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "random-wipe",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "slide",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        },
+        {
+            "kind": "spiral-boxes",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "wedge-wipe",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "whip",
+            "status": "UNSUPPORTED",
+            "fallback": "cross-dissolve",
+            "behavior": "degraded -> cross-dissolve (no crash)"
+        },
+        {
+            "kind": "wipe",
+            "status": "OK",
+            "fallback": null,
+            "behavior": "rendered"
+        }
+    ]
+}

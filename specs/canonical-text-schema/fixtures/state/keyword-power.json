@@ -1,0 +1,34 @@
+{
+  "name": "keyword-power",
+  "layer": "state",
+  "description": "Keyword/power flags flip isKeyword/isPower and keywordHighlight colors across time.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 300, 800, 1500, 1900],
+  "clip": {
+    "id": "fx-state-keyword-power",
+    "name": "keyword-power",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "The QUICK brown FOX jumps",
+      "fontFamily": "Inter",
+      "fontSize": 36,
+      "fontWeight": 500,
+      "color": "#CCCCCC",
+      "activeColor": "#FFD700",
+      "appearedColor": "#FFFFFF",
+      "isKeywordColor": "#FF00FF",
+      "wordBehavior": { "mode": "keywordHighlight" },
+      "words": [
+        { "word": "The", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "QUICK", "start": 0, "end": 2000, "is_keyword": true, "is_power": false },
+        { "word": "brown", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "FOX", "start": 0, "end": 2000, "is_keyword": false, "is_power": true },
+        { "word": "jumps", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

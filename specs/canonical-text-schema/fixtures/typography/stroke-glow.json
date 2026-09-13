@@ -1,0 +1,42 @@
+{
+  "name": "stroke-glow",
+  "layer": "typography",
+  "description": "Caption with stroke (effects.stroke) and glow (details.glow).",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-typo-stroke-glow",
+    "name": "stroke-glow",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Styled text",
+      "fontFamily": "Inter",
+      "fontSize": 40,
+      "fontWeight": 700,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "effects": {
+        "stroke": {
+          "enabled": true,
+          "layers": [
+            { "width": 2.0, "color": "#000000" }
+          ]
+        }
+      },
+      "glow": {
+        "enabled": true,
+        "color": "#c4b5fd",
+        "blur": 12,
+        "opacity": 0.9
+      },
+      "words": [
+        { "word": "Styled", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "text", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

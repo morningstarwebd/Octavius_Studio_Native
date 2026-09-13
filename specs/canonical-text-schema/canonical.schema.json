@@ -1,0 +1,347 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://octavius.studio/schemas/canonical-text.schema.json",
+  "title": "Canonical Text Evaluation Schema",
+  "description": "The single source of truth for the text-evaluation architecture. The TypeScript and Rust evaluators are independent implementations of this specification; BOTH serialize to identical Canonical JSON (same keys, same types, same values). Renderers consume ONLY this fully-resolved form and never interpret editor semantics, presets, inheritance, or animation logic.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "layout", "canonicalTypography", "canonicalWords"],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "#/$defs/SchemaVersion"
+    },
+    "layout": {
+      "$ref": "#/$defs/CanonicalLayout"
+    },
+    "canonicalTypography": {
+      "$ref": "#/$defs/CanonicalTypography"
+    },
+    "canonicalWords": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CanonicalWord"
+      }
+    }
+  },
+  "$defs": {
+    "SchemaVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaMajor", "schemaMinor", "schemaPatch"],
+      "properties": {
+        "schemaMajor": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Bump on breaking change: field removed, renamed, retyped, or meaning changed. Old snapshots are invalid."
+        },
+        "schemaMinor": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bump on new field added. Old snapshots remain valid (missing fields default)."
+        },
+        "schemaPatch": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bump on documentation-only or test-only changes. No field changes."
+        }
+      }
+    },
+    "ColorRGBA": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["r", "g", "b", "a"],
+      "properties": {
+        "r": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "g": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "b": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "a": { "type": "integer", "minimum": 0, "maximum": 255 }
+      }
+    },
+    "Gradient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["angle", "stops"],
+      "properties": {
+        "angle": { "type": "number", "description": "Gradient angle in clockwise degrees." },
+        "stops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["position", "color"],
+            "properties": {
+              "position": { "type": "number", "minimum": 0, "maximum": 1 },
+              "color": { "$ref": "#/$defs/ColorRGBA" }
+            }
+          }
+        }
+      }
+    },
+    "Stroke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "color"],
+      "properties": {
+        "width": { "type": "number", "minimum": 0 },
+        "color": { "$ref": "#/$defs/ColorRGBA" }
+      }
+    },
+    "Shadow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "blur", "color"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "blur": { "type": "number", "minimum": 0 },
+        "color": { "$ref": "#/$defs/ColorRGBA" }
+      }
+    },
+    "Glow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount", "radius", "color"],
+      "properties": {
+        "amount": { "type": "number" },
+        "radius": { "type": "number", "minimum": 0 },
+        "color": { "$ref": "#/$defs/ColorRGBA" }
+      }
+    },
+    "Border": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "color"],
+      "properties": {
+        "width": { "type": "number", "minimum": 0 },
+        "color": { "$ref": "#/$defs/ColorRGBA" }
+      }
+    },
+    "Highlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color", "opacity", "progress"],
+      "properties": {
+        "color": { "$ref": "#/$defs/ColorRGBA" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "Reveal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["progress", "direction"],
+      "properties": {
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "direction": {
+          "type": "string",
+          "enum": ["left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top", "karaoke"]
+        }
+      }
+    },
+    "Transform2D": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "scaleX", "scaleY", "rotate", "anchorX", "anchorY", "flipX", "flipY"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "scaleX": { "type": "number" },
+        "scaleY": { "type": "number" },
+        "rotate": { "type": "number", "description": "Clockwise degrees." },
+        "anchorX": { "type": "number", "description": "0.0-1.0 normalized." },
+        "anchorY": { "type": "number", "description": "0.0-1.0 normalized." },
+        "flipX": { "type": "boolean" },
+        "flipY": { "type": "boolean" }
+      }
+    },
+    "AnimationMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "phase", "progress", "easing", "delayMs", "durationMs", "order"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["none", "fade-in", "slide-up", "scale-pop", "bounce", "pulse-glow", "word-reveal", "karaoke", "type-in", "slide-up-impact", "staggered-line-reveal", "slide-down", "slide-left", "slide-right", "pop-up", "pop-down", "zoom-in", "zoom-out", "typewriter", "rotation", "flip", "spin"]
+        },
+        "name": { "type": ["string", "null"], "description": "Preset name when the animation came from a keyword/preset, else null." },
+        "phase": { "type": "string", "enum": ["in", "loop", "out"] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "easing": { "type": "string", "description": "Easing function name, e.g. ease-out-back, spring, linear." },
+        "delayMs": { "type": "number", "minimum": 0 },
+        "durationMs": { "type": "number", "minimum": 0 },
+        "order": { "type": "integer", "description": "Stagger order of the word within its line." }
+      }
+    },
+    "AnimOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["opacity", "offsetX", "offsetY", "scale", "rotationDeg", "blur"],
+      "properties": {
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "offsetX": { "type": "number", "description": "Canvas px, clockwise from the word anchor." },
+        "offsetY": { "type": "number", "description": "Canvas px, clockwise from the word anchor." },
+        "scale": { "type": "number" },
+        "rotationDeg": { "type": "number", "description": "Clockwise degrees." },
+        "blur": { "type": "number", "minimum": 0, "description": "Gaussian blur radius in px." }
+      }
+    },
+    "CanonicalLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The immutable LayoutResult emitted by the shared layout engine. Read-only after creation; renderers and the RenderGraph never mutate or re-derive it. layoutHash is a deterministic SHA-256 over version, box, pivot, baseline, line metrics and words — CI fails if the TS and Rust hashes differ.",
+      "required": ["version", "boxWidth", "boxHeight", "baseline", "contentBounds", "pivot", "lineMetrics", "lineCount", "wordCount", "layoutHash"],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Layout algorithm version. Bump on any change to wrapping/measure/placement rules so old snapshots are distinguishable."
+        },
+        "boxWidth": { "type": "number", "minimum": 0 },
+        "boxHeight": { "type": "number", "minimum": 0 },
+        "baseline": { "type": "number", "description": "Distance from box top to the first-line baseline (0 for media)." },
+        "contentBounds": {
+          "$ref": "#/$defs/Bounds4"
+        },
+        "pivot": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          }
+        },
+        "lineMetrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["lineIndex", "height", "width", "startX", "startY", "wordCount"],
+            "properties": {
+              "lineIndex": { "type": "integer" },
+              "height": { "type": "number" },
+              "width": { "type": "number" },
+              "startX": { "type": "number", "description": "Box-local x of the line's first word center." },
+              "startY": { "type": "number", "description": "Box-local y of the line's center." },
+              "wordCount": { "type": "integer" }
+            }
+          }
+        },
+        "lineCount": { "type": "integer" },
+        "wordCount": { "type": "integer" },
+        "layoutHash": {
+          "type": "string",
+          "description": "Deterministic SHA-256 hex over version, box, pivot, baseline, line metrics, and words."
+        }
+      }
+    },
+    "Bounds4": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x0", "y0", "x1", "y1"],
+      "properties": {
+        "x0": { "type": "number" },
+        "y0": { "type": "number" },
+        "x1": { "type": "number" },
+        "y1": { "type": "number" }
+      }
+    },
+    "CanonicalTypography": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Clip-level base typography. Words carry the FULLY RESOLVED per-word values (inheritance already applied by the evaluator). Renderers reading a word read the word's fields, never these base values, for per-word visuals.",
+      "required": ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "wordSpacing", "textAlign", "writingMode", "textTransform", "wordBreak", "maxWidth", "color", "underline", "strikethrough", "backgroundColor", "backgroundOpacity", "borderRadius", "padding", "border", "boxShadow", "stroke", "glow", "textGradient", "backgroundGradient"],
+      "properties": {
+        "fontFamily": { "type": "string" },
+        "fontSize": { "type": "number", "minimum": 0 },
+        "fontWeight": { "type": "number" },
+        "fontStyle": { "type": "string", "enum": ["normal", "italic", "oblique"] },
+        "letterSpacing": { "type": "number" },
+        "lineHeight": { "type": "number" },
+        "wordSpacing": { "type": "number" },
+        "textAlign": { "type": "string", "enum": ["left", "center", "right", "justify"] },
+        "writingMode": { "type": "string", "enum": ["horizontal-tb", "vertical-rl", "vertical-lr"] },
+        "textTransform": { "type": "string", "enum": ["none", "uppercase", "lowercase", "capitalize"] },
+        "wordBreak": { "type": "string", "enum": ["normal", "break-all", "keep-all"] },
+        "maxWidth": { "type": "number", "minimum": 0 },
+        "color": { "$ref": "#/$defs/ColorRGBA" },
+        "underline": { "type": "boolean" },
+        "strikethrough": { "type": "boolean" },
+        "backgroundColor": { "type": ["string", "null"] },
+        "backgroundOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "borderRadius": { "type": "number", "minimum": 0 },
+        "padding": { "type": "number", "minimum": 0 },
+        "border": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Border" }] },
+        "boxShadow": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Shadow" }] },
+        "stroke": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Stroke" }] },
+        "glow": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Glow" }] },
+        "textGradient": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Gradient" }] },
+        "backgroundGradient": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Gradient" }], "description": "Box background gradient (from boxGradient* / wordBoxes.boxGradient*)." }
+      }
+    },
+    "CanonicalWord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One fully-resolved word. Every visual property exists on EVERY word; the evaluator performs all inheritance, merging, animation evaluation, and layout resolution. Renderers never fall back, merge, or compute anything.",
+      "required": ["index", "text", "startMs", "endMs", "x", "y", "width", "height", "lineIndex", "positionInLine", "lineWordCount", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "wordSpacing", "textAlign", "underline", "strikethrough", "fillColor", "fillGradient", "backgroundGradient", "stroke", "shadow", "glow", "backgroundColor", "backgroundOpacity", "borderRadius", "padding", "border", "opacity", "rotationDeg", "scale", "offsetX", "offsetY", "skewXDeg", "skewYDeg", "anchorX", "anchorY", "blur", "isActive", "isAppeared", "isKeyword", "isPower", "highlight", "reveal", "blendMode", "clipOpacity", "clipTransform", "animation", "animOutput"],
+      "properties": {
+        "index": { "type": "integer" },
+        "text": { "type": "string" },
+        "startMs": { "type": "number" },
+        "endMs": { "type": "number" },
+        "x": { "type": "number", "description": "Top-left canvas px." },
+        "y": { "type": "number", "description": "Top-left canvas px." },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "lineIndex": { "type": "integer" },
+        "positionInLine": { "type": "integer" },
+        "lineWordCount": { "type": "integer" },
+        "fontFamily": { "type": "string" },
+        "fontSize": { "type": "number", "minimum": 0 },
+        "fontWeight": { "type": "number" },
+        "fontStyle": { "type": "string", "enum": ["normal", "italic", "oblique"] },
+        "letterSpacing": { "type": "number" },
+        "lineHeight": { "type": "number" },
+        "wordSpacing": { "type": "number" },
+        "textAlign": { "type": "string", "enum": ["left", "center", "right", "justify"] },
+        "underline": { "type": "boolean" },
+        "strikethrough": { "type": "boolean" },
+        "fillColor": { "$ref": "#/$defs/ColorRGBA" },
+        "fillGradient": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Gradient" }] },
+        "backgroundGradient": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Gradient" }] },
+        "stroke": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Stroke" }] },
+        "shadow": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Shadow" }] },
+        "glow": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Glow" }] },
+        "backgroundColor": { "type": ["string", "null"] },
+        "backgroundOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "borderRadius": { "type": "number", "minimum": 0 },
+        "padding": { "type": "number", "minimum": 0 },
+        "border": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Border" }] },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "rotationDeg": { "type": "number", "description": "Clockwise degrees." },
+        "scale": { "type": "number" },
+        "offsetX": { "type": "number", "description": "Canvas px." },
+        "offsetY": { "type": "number", "description": "Canvas px." },
+        "skewXDeg": { "type": "number", "description": "Clockwise degrees." },
+        "skewYDeg": { "type": "number", "description": "Clockwise degrees." },
+        "anchorX": { "type": "number", "minimum": 0, "maximum": 1 },
+        "anchorY": { "type": "number", "minimum": 0, "maximum": 1 },
+        "blur": { "type": "number", "minimum": 0, "description": "Gaussian blur radius in px." },
+        "isActive": { "type": "boolean" },
+        "isAppeared": { "type": "boolean" },
+        "isKeyword": { "type": "boolean" },
+        "isPower": { "type": "boolean" },
+        "highlight": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Highlight" }] },
+        "reveal": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/Reveal" }] },
+        "blendMode": {
+          "type": "string",
+          "enum": ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"]
+        },
+        "clipOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "clipTransform": { "$ref": "#/$defs/Transform2D" },
+        "animation": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/AnimationMeta" }] },
+        "animOutput": { "$ref": "#/$defs/AnimOutput" }
+      }
+    }
+  }
+}

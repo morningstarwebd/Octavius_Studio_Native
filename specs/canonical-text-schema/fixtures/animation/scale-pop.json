@@ -1,0 +1,34 @@
+{
+  "name": "scale-pop",
+  "layer": "animation",
+  "description": "scalePop: scale 0→1 with bounce-like easing.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 10, 30, 60, 120],
+  "clip": {
+    "id": "fx-anim-scale-pop",
+    "name": "scale-pop",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 4000 },
+    "trim": { "from": 0, "to": 4000 },
+    "details": {
+      "text": "The quick brown fox jumps",
+      "fontFamily": "Inter",
+      "fontSize": 40,
+      "fontWeight": 600,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "animation": "scalePop",
+      "animationDuration": 300,
+      "perWordStaggerMs": 80,
+      "words": [
+        { "word": "The", "start": 0, "end": 4000, "is_keyword": false, "is_power": false },
+        { "word": "quick", "start": 0, "end": 4000, "is_keyword": false, "is_power": false },
+        { "word": "brown", "start": 0, "end": 4000, "is_keyword": false, "is_power": false },
+        { "word": "fox", "start": 0, "end": 4000, "is_keyword": false, "is_power": false },
+        { "word": "jumps", "start": 0, "end": 4000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

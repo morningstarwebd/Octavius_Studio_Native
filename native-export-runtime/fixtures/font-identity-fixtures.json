@@ -1,0 +1,15 @@
+[
+  {"input": "Anonymous Pro", "canon": "anonymouspro"},
+  {"input": "AnonymousPro", "canon": "anonymouspro"},
+  {"input": "AnonymousPro-Bold", "canon": "anonymouspro"},
+  {"input": "AnonymousPro-Italic", "canon": "anonymouspro"},
+  {"input": "AnonymousPro-BoldItalic", "canon": "anonymouspro"},
+  {"input": "Anonymous Pro Italic", "canon": "anonymouspro"},
+  {"input": "Anonymous Pro Bold Italic", "canon": "anonymouspro"},
+  {"input": "InstrumentSerifItalic", "canon": "instrumentserif"},
+  {"input": "InstrumentSerif-Italic", "canon": "instrumentserif"},
+  {"input": "Inter Variable", "canon": "intervariable"},
+  {"input": "Inter", "canon": "inter"},
+  {"input": "Proxima Nova", "canon": "proximanova"},
+  {"input": "Proxima Nova Condensed", "canon": "proximanovacondensed"}
+]

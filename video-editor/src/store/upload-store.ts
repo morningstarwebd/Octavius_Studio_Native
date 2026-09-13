@@ -1,0 +1,823 @@
+/**
+ * upload-store - Pure React implementation
+ * Uses engine store for state, no Zustand
+ */
+
+import { useCallback } from "react";
+import { extractAudioOnly } from "@/features/editor/utils/media-extraction";
+import {
+  engineStore,
+  createTrack,
+  nanoid,
+  type Clip,
+  type UploadedFile,
+  type ProjectFolder,
+} from "@/features/editor/engine/engine-core";
+import {
+  addTrack,
+  addClip,
+  selectClip,
+  setCanvas,
+  setFps,
+  addUpload as addUploadCmd,
+  updateUpload as updateUploadCmd,
+  removeUpload as removeUploadCmd,
+  clearUploads as clearUploadsCmd,
+  addFolder as addFolderCmd,
+  removeFolder as removeFolderCmd,
+  renameFolder as renameFolderCmd,
+  moveFileToFolder as moveFileToFolderCmd,
+  addMediaAsset as addMediaAssetCmd,
+  setUploadModal,
+  seekPlayer,
+  linkClips,
+} from "@/features/editor/engine/commands";
+import { selectSequenceTracks, selectTracksByGroup, selectPairedAudioTrack } from "@/features/editor/engine/selectors";
+import { useUploads, useFolders, useMediaAssets, useShowUploadModal } from "@/features/editor/engine";
+import { importPipeline } from "@/features/editor/media/pipeline/import-pipeline";
+import { importEventBus, type ImportPersistFinishedEvent } from "@/features/editor/media/events";
+import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
+
+export function useUploadStore() {
+  const uploads = useUploads();
+  const folders = useFolders();
+  const mediaAssets = useMediaAssets();
+  const showUploadModal = useShowUploadModal();
+
+  return {
+    uploads,
+    folders,
+    mediaAssets,
+    showUploadModal,
+  };
+}
+
+export function useUploadStoreWithActions() {
+  const uploads = useUploads();
+  const folders = useFolders();
+  const mediaAssets = useMediaAssets();
+  const showUploadModal = useShowUploadModal();
+
+  const addUpload = useCallback((upload: UploadedFile) => {
+    engineStore.dispatch(addUploadCmd(upload));
+  }, []);
+
+  const addFolder = useCallback((folder: ProjectFolder) => {
+    engineStore.dispatch(addFolderCmd(folder));
+  }, []);
+
+  const removeFolderAction = useCallback((id: string) => {
+    engineStore.dispatch(removeFolderCmd(id));
+  }, []);
+
+  const renameFolderAction = useCallback((id: string, name: string) => {
+    engineStore.dispatch(renameFolderCmd(id, name));
+  }, []);
+
+  const moveFileToFolderAction = useCallback((fileId: string, folderId: string | null) => {
+    engineStore.dispatch(moveFileToFolderCmd(fileId, folderId));
+  }, []);
+
+  const addMediaAssetAction = useCallback((asset: import("@/features/editor/engine/engine-core").MediaAsset) => {
+    engineStore.dispatch(addMediaAssetCmd(asset));
+  }, []);
+
+  const removeUploadAction = useCallback((id: string) => {
+    engineStore.dispatch(removeUploadCmd(id));
+  }, []);
+
+  const clearUploadsAction = useCallback(() => {
+    engineStore.dispatch(clearUploadsCmd());
+  }, []);
+
+  const setShowUploadModalAction = useCallback((show: boolean) => {
+    engineStore.dispatch(setUploadModal(show));
+  }, []);
+
+  return {
+    uploads,
+    folders,
+    mediaAssets,
+    showUploadModal,
+    addUpload,
+    addFolder,
+    removeFolder: removeFolderAction,
+    renameFolder: renameFolderAction,
+    moveFileToFolder: moveFileToFolderAction,
+    addMediaAsset: addMediaAssetAction,
+    removeUpload: removeUploadAction,
+    clearUploads: clearUploadsAction,
+    setShowUploadModal: setShowUploadModalAction,
+  };
+}
+
+// Track type validation for file types
+const FILE_TYPE_TO_TRACK_GROUP: Record<string, "video" | "audio" | "text" | "subtitle"> = {
+  video: "video",
+  image: "video",
+  audio: "audio",
+  text: "text",
+  caption: "subtitle",
+  adjustment: "video",
+  colormatte: "video",
+  overlay: "video",
+  shape: "video",
+  transition: "video",
+};
+
+export function getTrackGroupForFileType(fileType: string): "video" | "audio" | "text" | "subtitle" {
+  return FILE_TYPE_TO_TRACK_GROUP[fileType] || "video";
+}
+
+export function validateFileTypeForTrack(fileType: string, trackGroup: string): { valid: boolean; error: string | null } {
+  const requiredGroup = getTrackGroupForFileType(fileType);
+  
+  if (trackGroup !== requiredGroup) {
+    const trackGroupLabel = trackGroup === "video" ? "Video" : trackGroup === "audio" ? "Audio" : trackGroup === "text" ? "Text" : "Subtitle";
+    const fileGroupLabel = requiredGroup === "video" ? "Video/Image" : requiredGroup === "audio" ? "Audio" : requiredGroup === "text" ? "Text" : "Caption";
+    
+    return {
+      valid: false,
+      error: `${fileGroupLabel} clips cannot be moved to ${trackGroupLabel} tracks`,
+    };
+  }
+  
+  return { valid: true, error: null };
+}
+
+export { type UploadedFile, type ProjectFolder };
+
+// ── Centralized sanitization — invariant: no clip with NaN/Infinity/negative display may enter state ──
+function sanitizePositiveFiniteDuration(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 5;
+}
+function sanitizeFiniteNumber(raw: unknown, fallback: number): number {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+function finiteDisplayToValues(clips: Record<string, Clip | undefined>): number[] {
+  return Object.values(clips)
+    .map((c) => c?.display?.to)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+}
+
+// ── Dead blob detection — blob URLs die on reload; ?? cannot detect a dead string ──
+async function isBlobUrlAlive(url: string): Promise<boolean> {
+  if (!url.startsWith("blob:")) return true;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (res.body) {
+      try { await res.body.cancel(); } catch { /* ignore */ }
+    }
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/**
+ * Resolve a playable source URL for an upload.
+ * - If objectUrl is a live blob or a non-blob URL (https, asset://), use it.
+ * - If the blob is dead, recover via assetRef (OPFS) and patch the store so the fix sticks.
+ * - Returns null when no playable source can be recovered. Never throws.
+ */
+export async function resolvePlayableSource(upload: UploadedFile): Promise<string | null> {
+  if (upload.objectUrl) {
+    let alive = true;
+    try {
+      const isBlob = upload.objectUrl.startsWith("blob:");
+      alive = isBlob ? await isBlobUrlAlive(upload.objectUrl) : true;
+    } catch { alive = false; }
+    if (alive) return upload.objectUrl;
+  }
+  if (upload.assetRef) {
+    try {
+      const resolved = await assetResolver.createObjectUrl(upload.assetRef);
+      if (resolved) {
+        try { engineStore.dispatch(updateUploadCmd(upload.id, { objectUrl: resolved })); } catch { /* ignore */ }
+        return resolved;
+      }
+    } catch { /* OPFS error — treat as unrecoverable */ }
+  }
+  if (upload.objectUrl && !upload.objectUrl.startsWith("blob:")) return upload.objectUrl;
+  return null;
+}
+
+export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: string, dropTimeMs?: number): Promise<{ success: boolean; error: string | null; clipId?: string }> {
+  // Normalize ingestion fields at the boundary — covers Pexels, research-download, and direct imports
+  const safeUpload: UploadedFile = {
+    ...upload,
+    duration: sanitizePositiveFiniteDuration((upload as any).duration),
+    fps: sanitizeFiniteNumber((upload as any).fps, 30),
+    width: sanitizeFiniteNumber((upload as any).width, 1920),
+    height: sanitizeFiniteNumber((upload as any).height, 1080),
+  } as UploadedFile;
+  // Use the sanitized copy for the rest of the pipeline
+  upload = safeUpload;
+  console.log("[addFileToTimeline] upload:", upload.fileName, "type:", upload.type, "targetTrackId:", targetTrackId?.slice(0,6), "dropTimeMs:", dropTimeMs);
+
+  // Resolve playable source before placing: dead blob URLs (after reload) must recover via assetRef
+  const needsPlayableSource = upload.type === "video" || upload.type === "image" || upload.type === "audio";
+  let playableSrc: string | null = upload.objectUrl ?? null;
+  if (needsPlayableSource) {
+    const resolved = await resolvePlayableSource(upload);
+    if (!resolved) {
+      return { success: false, error: "Media file missing — please re-import." };
+    }
+    playableSrc = resolved;
+    // Keep the sanitized upload in sync so details/metadata use the recovered URL
+    if (resolved !== upload.objectUrl) {
+      upload = { ...upload, objectUrl: resolved } as UploadedFile;
+    }
+  }
+
+  const state = engineStore.getState();
+  
+  // Check if this is the FIRST clip - if so, set project settings
+  const existingClips = Object.keys(state.clips || {}).length;
+  const rootSeqId = state.rootSequenceId;
+  const sequence = rootSeqId ? state.sequences[rootSeqId] : null;
+  
+  if (existingClips === 0 && upload.type === "video") {
+    // First video sets PROJECT settings (canvas size and fps)
+    const projectWidth = upload.width || 1920;
+    const projectHeight = upload.height || 1080;
+    const projectFps = upload.fps || 30;
+    
+    // Set canvas to match first video's resolution
+    if (projectWidth && projectHeight) {
+      engineStore.dispatch(setCanvas(projectWidth, projectHeight));
+    }
+    // Set FPS to match first video
+    if (projectFps) {
+      engineStore.dispatch(setFps(projectFps));
+    }
+  }
+  
+  // Use duration from upload (probed with correct metadata) — already sanitized
+  const durationSec = sanitizePositiveFiniteDuration(upload.duration);
+  const durationMs = durationSec * 1000;
+  const playheadTime = state.ui?.playheadTime ?? 0;
+
+  type ClipType = Clip["type"];
+  const clipType: ClipType =
+    upload.type === "audio"
+      ? "audio"
+      : upload.type === "image"
+      ? "image"
+      : upload.type === "adjustment"
+      ? "adjustment"
+      : upload.type === "colormatte"
+      ? "colormatte"
+      : "video";
+
+  type TrackType = "video" | "audio" | "text" | "caption" | "overlay";
+  
+  let trackType: TrackType;
+  let trackGroup: "video" | "audio" | "text" | "subtitle";
+  
+  // Enforce strict track assignment based on file type
+  if (upload.type === "audio") {
+    // Audio MUST go to audio track only
+    trackType = "audio";
+    trackGroup = "audio";
+  } else if (upload.type === "image") {
+    // Image goes to video track (for display)
+    trackType = "video";
+    trackGroup = "video";
+  } else if (upload.type === "video") {
+    // Video MUST go to video track only
+    trackType = "video";
+    trackGroup = "video";
+  } else if (upload.type === "adjustment" || upload.type === "colormatte") {
+    // Adjustment layer and color matte go to video track
+    trackType = "video";
+    trackGroup = "video";
+  } else {
+    // Default to video track for unknown types
+    trackType = "video";
+    trackGroup = "video";
+  }
+  
+  // If a specific target track is provided, use it directly
+  let targetTrack: ReturnType<typeof createTrack> | undefined;
+  let startMs = 0;
+  
+  if (targetTrackId) {
+    // Use the specified track
+    targetTrack = state.tracks[targetTrackId];
+    if (!targetTrack) {
+      return { success: false, error: "Target track not found" };
+    }
+
+    // VALIDATE: Check if file type is allowed on this track
+    const trackGroup = targetTrack.group || (targetTrack.type === "audio" ? "audio" : targetTrack.type === "caption" ? "subtitle" : targetTrack.type === "text" ? "text" : "video");
+    const uploadType = upload.type || "video";
+    const validation = validateFileTypeForTrack(uploadType, trackGroup);
+    if (!validation.valid) {
+      return { success: false, error: validation.error };
+    }
+
+    // Get existing clips on this track
+    const trackClips = Object.values(state.clips).filter(
+      c => c && c.trackId === targetTrackId
+    ) as Clip[];
+
+    if (dropTimeMs !== undefined) {
+      // Place at the exact drop position, clamped to available gaps
+      const sortedClips = trackClips
+        .slice()
+        .sort((a, b) => a.display.from - b.display.from);
+
+      let placed = false;
+      for (let i = 0; i < sortedClips.length; i++) {
+        const clip = sortedClips[i];
+        // Check gap before this clip
+        const gapStart = i === 0 ? 0 : sortedClips[i - 1].display.to;
+        const gapEnd = clip.display.from;
+        if (dropTimeMs >= gapStart && dropTimeMs + durationMs <= gapEnd) {
+          startMs = dropTimeMs;
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        // Check gap after last clip
+        const lastClip = sortedClips[sortedClips.length - 1];
+        if (lastClip && dropTimeMs >= lastClip.display.to) {
+          startMs = dropTimeMs;
+        } else if (lastClip && dropTimeMs < sortedClips[0].display.from) {
+          // Drop is before all clips — place at drop position
+          startMs = dropTimeMs;
+        } else {
+          // No gap big enough — place after last clip
+          startMs = lastClip ? lastClip.display.to : 0;
+        }
+      }
+    } else if (trackClips.length > 0) {
+      // No drop position provided — append to end (fallback for + button)
+      // Guard: ignore poisoned clips with non-finite display.to
+      const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
+      startMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+    }
+  }
+  
+  // Get tracks from the correct group (only if no specific target)
+  let existingTracks: ReturnType<typeof createTrack>[] = [];
+  if (!targetTrack) {
+    existingTracks = selectTracksByGroup(trackGroup)(state);
+  }
+  
+  const trackNumber = !targetTrack ? existingTracks.length + 1 : 1;
+  const prefix = trackGroup === "video" ? "V" : trackGroup === "audio" ? "A" : trackGroup === "text" ? "T" : "S";
+  const trackName = !targetTrack ? `${prefix}${trackNumber}` : targetTrack.name;
+  
+  let track: ReturnType<typeof createTrack> | undefined;
+  
+  if (targetTrack) {
+    // Use provided track
+    track = targetTrack;
+  } else if (existingTracks.length > 0) {
+    // Find the empty track or the one with lowest end time
+    let bestTrack = existingTracks[0];
+    let maxEndMs = 0;
+    
+    for (const t of existingTracks) {
+      const trackClips = Object.values(state.clips).filter(
+        c => c && c.trackId === t.id
+      );
+      if (trackClips.length > 0) {
+        const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
+        const lastEnd = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+        if (lastEnd > maxEndMs) {
+          maxEndMs = lastEnd;
+          bestTrack = t;
+        }
+      } else if (maxEndMs === 0) {
+        bestTrack = t;
+      }
+    }
+    
+    track = bestTrack;
+    const trackClips = Object.values(state.clips).filter(
+      c => c && c.trackId === track!.id
+    );
+    if (trackClips.length > 0) {
+      const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
+      startMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+    } else {
+      startMs = 0;
+    }
+  } else {
+    // Create new track with proper name and order
+    const newOrder = existingTracks.length;
+    const newTrackName = `${prefix}${newOrder + 1}`;
+    track = createTrack(trackType, {
+      name: newTrackName,
+      order: newOrder,
+    });
+    console.log("[addFileToTimeline] creating new track:", newTrackName, track.id.slice(0,6), "for", upload.fileName);
+ engineStore.dispatch(addTrack(track));
+    startMs = 0;
+  }
+
+  // Final invariant: never insert non-finite display
+  if (!Number.isFinite(startMs) || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return { success: false, error: "Invalid clip timing — please re-import the media." };
+  }
+  const finalFrom = startMs;
+  const finalTo = startMs + durationMs;
+  if (!Number.isFinite(finalFrom) || !Number.isFinite(finalTo) || finalTo <= finalFrom) {
+    return { success: false, error: "Invalid clip timing — please re-import the media." };
+  }
+
+  const clipId = nanoid();
+  const clip: Clip = {
+    id: clipId,
+    type: clipType,
+    trackId: track.id,
+    assetId: upload.id,
+    name: upload.fileName,
+    display: { from: finalFrom, to: finalTo },
+    trim: { from: 0, to: durationMs },
+    transform: {
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotate: 0,
+      opacity: 1,
+      flipX: false,
+      flipY: false,
+      anchorX: 0.5,
+      anchorY: 0.5,
+    },
+    details: {
+      src: playableSrc ?? upload.objectUrl,
+      width: upload.width ?? 1920,
+      height: upload.height ?? 1080,
+      name: upload.fileName,
+      volume: 100,
+      playbackRate: 1,
+      ...(upload.type === "audio" ? { audioSourceType: "standalone" as const } : {}),
+      ...(upload.type === "colormatte" ? { color: upload.color } : {}),
+    },
+    appliedEffects: [],
+    effectIds: [],
+    keyframeIds: [],
+    sourceFps: upload.fps,
+    sourceDuration: upload.duration,
+    // Soft recovery bounds = original placed source window. Default full source.
+    insertionIn: 0,
+    insertionOut: durationMs,
+    metadata: {
+      previewUrl: upload.type === "video" ? (playableSrc ?? upload.objectUrl) : undefined,
+      duration: upload.duration,
+      width: upload.width,
+      height: upload.height,
+      fps: upload.fps,
+    },
+  };
+
+  engineStore.dispatch(addClip(clip, track.id));
+
+  // Extend sequence duration when the new clip exceeds the current bounds.
+  // Use skipHistory so the undo stack stays clean (LOAD_PROJECT is otherwise undoable).
+  const freshState = engineStore.getState();
+  const currentSeq = freshState.sequences[freshState.rootSequenceId];
+  if (currentSeq) {
+    const newEndMs = startMs + durationMs;
+    if (newEndMs > currentSeq.duration) {
+      const updatedSeq = { ...currentSeq, duration: newEndMs };
+      engineStore.dispatch(
+        {
+          type: "LOAD_PROJECT",
+          payload: {
+            project: {
+              ...freshState,
+              sequences: {
+                ...freshState.sequences,
+                [freshState.rootSequenceId]: updatedSeq,
+              },
+            },
+          },
+        },
+        { skipHistory: true }
+      );
+    }
+  }
+
+  engineStore.dispatch(selectClip(clipId));
+
+  // Reveal the new clip: move playhead + preview to the clip's start so a
+  // plus-button append that lands off-screen is immediately visible. This
+  // was the core UX gap where "nothing happens" — the clip was at the track
+  // end, the playhead stayed at the old position, and the preview showed
+  // stale content.
+  const rootSeq = freshState.sequences[freshState.rootSequenceId];
+  const fps = rootSeq?.fps ?? 30;
+  const seekTargetMs = finalFrom;
+  const seekFrame = Math.floor((seekTargetMs / 1000) * fps);
+  engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
+  seekPlayer(seekFrame);
+
+  return { success: true, error: null, clipId };
+}
+
+/**
+ * Add a video to the timeline with proper audio extraction.
+ * Creates a muted video clip on the video track and an extracted audio clip
+ * on the audio track paired with that video track (Vn <-> An via pairedTrackId).
+ * Extraction runs on ANY video track — not just V1.
+ */
+export async function addVideoWithAudioExtraction(
+  upload: UploadedFile,
+  targetTrackId?: string,
+  dropTimeMs?: number
+): Promise<{
+  success: boolean;
+  error: string | null;
+  videoClipId?: string | null;
+  audioClipId?: string | null;
+}> {
+  // Normalize duration and resolve playable source before anything else.
+  // Dead blob URLs (after reload/Fast Refresh) must be detected via fetch and
+  // recovered through OPFS — the old ?? logic kept dead strings.
+  const durationSec = sanitizePositiveFiniteDuration((upload as any).duration);
+  const sourceUrl = await resolvePlayableSource(upload);
+
+  console.log("[audio-split] Starting audio extraction for:", upload.fileName, "source:", sourceUrl ? sourceUrl.slice(0, 60) : "null");
+  if (!sourceUrl) {
+    return { success: false, error: "Media file missing — please re-import.", videoClipId: null, audioClipId: null };
+  }
+  // Keep upload in sync with the recovered URL for the downstream addFileToTimeline call
+  const resolvedUpload: UploadedFile = sourceUrl !== upload.objectUrl ? ({ ...upload, objectUrl: sourceUrl } as UploadedFile) : upload;
+
+  let extractedAudioUrl: string;
+  try {
+    const extraction = extractAudioOnly(sourceUrl, 0, durationSec);
+    // Watchdog: if metadata never loads / decode hangs, don't leave the + button dead forever.
+    const timeoutMs = 25000;
+    const extracted = await Promise.race([
+      extraction,
+      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Audio extraction timed out")), timeoutMs)),
+    ]);
+    extractedAudioUrl = extracted.url;
+    console.log("[audio-split] Audio extracted successfully:", extractedAudioUrl);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isTimeout = msg.includes("timed out");
+    console.warn(isTimeout ? "[audio-split] Audio extraction timed out, adding video without audio split" : "[audio-split] Audio extraction failed, adding video without audio split:", err);
+    const r = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs);
+    return { success: r.success, error: r.error, videoClipId: r.clipId ?? null };
+  }
+
+  // Step 1: Add the video clip (muted, since audio is extracted) — use the resolved upload so details.src is playable
+  const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs);
+  if (!result.success) return result;
+
+  // Step 2: Mute the video clip (addFileToTimeline sets volume: 100).
+  // Use the exact clip that was just created — never a "most recently added"
+  // heuristic, which can pick an unrelated existing clip (e.g. an older clip
+  // later on V1) and route the audio to the wrong track.
+  const freshState = engineStore.getState();
+  const videoClip = result.clipId
+    ? (freshState.clips[result.clipId] as Clip | undefined)
+    : undefined;
+  if (videoClip) {
+    engineStore.dispatch({
+      type: "UPDATE_CLIP",
+      payload: { clipId: videoClip.id, details: { volume: 0 } },
+    });
+  }
+
+  // Step 3: Resolve (or create) the audio track paired with the video track.
+  // Pairing is via stable track identity (pairedTrackId), never track names.
+  const videoTrackId = videoClip?.trackId ?? targetTrackId;
+  const audioTrack = ensurePairedAudioTrack(freshState, videoTrackId);
+
+  // Step 4: Create the audio clip with the extracted audio blob
+  const videoStartMs = videoClip?.display.from ?? 0;
+  const videoEndMs = videoClip?.display.to ?? videoStartMs + durationSec * 1000;
+
+  const audioClipId = nanoid();
+  const audioClip: Clip = {
+    id: audioClipId,
+    type: "audio",
+    trackId: audioTrack.id,
+    assetId: upload.id,
+    name: upload.fileName,
+    display: { from: videoStartMs, to: videoEndMs },
+    trim: { from: 0, to: durationSec * 1000 },
+    // Full-source bounds so the clip can be lengthened back to its entire
+    // existence after it has been trimmed (hard bound falls back to the
+    // current window when sourceDuration is missing, which blocks extension).
+    sourceDuration: durationSec,
+    insertionIn: 0,
+    insertionOut: durationSec * 1000,
+    transform: {
+      x: 0, y: 0, scaleX: 1, scaleY: 1,
+      rotate: 0, opacity: 1, flipX: false, flipY: false,
+      anchorX: 0.5, anchorY: 0.5,
+    },
+    details: {
+      src: extractedAudioUrl,
+      width: 0, height: 0,
+      name: upload.fileName,
+      volume: 100,
+      playbackRate: 1,
+      audioSourceType: "extracted",
+    },
+    appliedEffects: [],
+    effectIds: [],
+    keyframeIds: [],
+    metadata: {
+      duration: upload.duration,
+    },
+  };
+
+  engineStore.dispatch(addClip(audioClip, audioTrack.id));
+
+  // Step 5: Link the video clip to its audio companion via linkGroupId
+  if (videoClip) {
+    engineStore.dispatch(linkClips([videoClip.id, audioClipId]));
+  }
+
+  // Step 6: Select both clips
+  if (videoClip) {
+    engineStore.dispatch({
+      type: "SET_SELECTION",
+      payload: { clipIds: [videoClip.id, audioClipId] },
+    });
+  }
+
+  return { success: true, error: null, videoClipId: videoClip?.id ?? null, audioClipId };
+}
+
+/**
+ * Resolve the audio track paired with a video track by stable identity
+ * (Track.pairedTrackId), creating it when missing. Never derives pairing
+ * from track names. The new audio track mirrors the video track's order and
+ * sets pairedTrackId on both sides so the pairing persists.
+ */
+function ensurePairedAudioTrack(
+  state: ReturnType<typeof engineStore.getState>,
+  videoTrackId?: string
+): ReturnType<typeof createTrack> {
+  console.log("[ensurePairedAudioTrack] videoTrackId:", videoTrackId?.slice(0,6), "videoTrack:", videoTrackId ? state.tracks[videoTrackId]?.name : "-", "audioTracks:", selectTracksByGroup("audio")(state).map(t=>`${t.name}:${t.pairedTrackId?.slice(0,4) ?? '-'}`).join(", "));
+  const existing = videoTrackId ? selectPairedAudioTrack(state, videoTrackId) : null;
+  if (existing) {
+    console.log("[ensurePairedAudioTrack] reuse paired:", existing.name);
+    return existing;
+  }
+
+  const audioTracks = selectTracksByGroup("audio")(state);
+  const videoTrack = videoTrackId ? state.tracks[videoTrackId] : undefined;
+
+  // Naming: V2 -> A2, etc. If video track has parseable number, try to reuse
+  // an existing unpaired audio track with the same number first (e.g. a
+  // manually created A2 that hasn't been paired yet). This prevents creating
+  // A3 when A2 already exists but is unpaired.
+  const videoNum = videoTrack?.name?.match(/^V(\d+)$/i);
+  const baseNumber = videoNum ? Number(videoNum[1]) : audioTracks.length + 1;
+  if (videoNum) {
+    const candidateName = `A${baseNumber}`;
+    const existingByName = audioTracks.find((t) => t.name === candidateName && !t.pairedTrackId);
+    if (existingByName) {
+      if (videoTrack) {
+        engineStore.dispatch({
+          type: "UPDATE_TRACK",
+          payload: { trackId: videoTrack.id, pairedTrackId: existingByName.id },
+        });
+      }
+      engineStore.dispatch({
+        type: "UPDATE_TRACK",
+        payload: { trackId: existingByName.id, pairedTrackId: videoTrackId },
+      });
+      return existingByName;
+    }
+  }
+
+  const takenNames = new Set(audioTracks.map((t) => t.name));
+  let trackNumber = baseNumber;
+  while (takenNames.has(`A${trackNumber}`)) trackNumber++;
+
+  // Order new audio track after the last audio track (max + 1) to keep
+  // audio lanes contiguous. Don't mirror video order — audio group is
+  // ordered independently.
+  const maxAudioOrder = audioTracks.reduce((m, t) => Math.max(m, t.order ?? 0), -1);
+  const order = maxAudioOrder + 1;
+
+  const newAudioTrack = createTrack("audio", {
+    name: `A${trackNumber}`,
+    order,
+  });
+  console.log("[ensurePairedAudioTrack] creating new audio track:", newAudioTrack.name, newAudioTrack.id.slice(0,6), "paired to video", videoTrack?.name);
+  engineStore.dispatch(addTrack(newAudioTrack));
+
+  // Pair both directions by stable identity.
+  if (videoTrack) {
+    engineStore.dispatch({
+      type: "UPDATE_TRACK",
+      payload: { trackId: videoTrack.id, pairedTrackId: newAudioTrack.id },
+    });
+  }
+  engineStore.dispatch({
+    type: "UPDATE_TRACK",
+    payload: { trackId: newAudioTrack.id, pairedTrackId: videoTrackId },
+  });
+
+  return newAudioTrack;
+}
+
+export interface UploadReport {
+  uploaded: UploadedFile[];
+  failed: Array<{ name: string; reason: string }>;
+  summary: { requested: number; uploaded: number; failed: number };
+}
+
+export async function handleFileUpload(files: File[]): Promise<UploadReport> {
+  const uploaded: UploadedFile[] = [];
+  const failed: Array<{ name: string; reason: string }> = [];
+
+  // Subscribe to persist-finished events to update upload status async
+  const unsubscribe = importEventBus.on("import:persist-finished", (event: ImportPersistFinishedEvent) => {
+    engineStore.dispatch(updateUploadCmd(event.fileId, {
+      persistStatus: event.status,
+    }));
+  });
+
+  try {
+    for (const file of files) {
+      try {
+        const result = await importPipeline.importFile({ file });
+
+        // Extract metadata from the normalized probe result
+        const videoStream = result.probe.streams.find((s) => s.kind === "video");
+        const durationMs = result.probe.durationMs?.value ?? 0;
+        const fps = result.probe.frameRate?.value ?? (videoStream as { frameRate?: { value?: number } } | undefined)?.frameRate?.value;
+
+        // Dispatch MediaAsset
+        engineStore.dispatch(addMediaAssetCmd({
+          id: result.assetId,
+          name: result.fileName,
+          kind: result.kind as "video" | "image" | "audio",
+          duration: durationMs > 0 ? durationMs / 1000 : undefined,
+          width: videoStream && "width" in videoStream ? videoStream.width : undefined,
+          height: videoStream && "height" in videoStream ? videoStream.height : undefined,
+          fps,
+          probe: result.probe,
+          persistStatus: result.assetRef ? "pending" : "skipped",
+          assetRef: result.assetRef,
+          decodeStrategy: result.plan.strategy,
+        }));
+
+        // Dispatch UploadedFile
+        const upload: UploadedFile = {
+          id: result.assetId,
+          fileName: result.fileName,
+          filePath: `local/${Date.now()}_${result.fileName}`,
+          fileSize: result.fileSize,
+          contentType: file.type,
+          type: result.kind as "video" | "image" | "audio",
+          objectUrl: result.runtimeUrl,
+          file,
+          status: "completed",
+          progress: 100,
+          createdAt: Date.now(),
+          duration: durationMs > 0 ? durationMs / 1000 : undefined,
+          width: videoStream && "width" in videoStream ? videoStream.width : undefined,
+          height: videoStream && "height" in videoStream ? videoStream.height : undefined,
+          fps,
+          probe: result.probe,
+          persistStatus: result.assetRef ? "pending" : "skipped",
+          assetRef: result.assetRef,
+          decodeStrategy: result.plan.strategy,
+        };
+
+        engineStore.dispatch(addUploadCmd(upload));
+        uploaded.push(upload);
+      } catch (error) {
+        // Isolate per-file failures: one bad file must not abort the batch.
+        failed.push({
+          name: file.name,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  } finally {
+    unsubscribe();
+  }
+
+  return {
+    uploaded,
+    failed,
+    summary: { requested: files.length, uploaded: uploaded.length, failed: failed.length },
+  };
+}
+

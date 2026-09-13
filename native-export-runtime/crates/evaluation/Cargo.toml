@@ -1,0 +1,25 @@
+[package]
+name = "ner-evaluation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Frame evaluation engine — computes clip visibility, transforms, effects"
+
+[dependencies]
+ner-protocol.workspace = true
+ner-snapshot.workspace = true
+ner-effects.workspace = true
+ner-forensic.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+ab_glyph.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
+ner-render-graph.workspace = true
+ner-renderer.workspace = true
+tokio.workspace = true
+image.workspace = true

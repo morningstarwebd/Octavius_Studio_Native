@@ -1,0 +1,29 @@
+﻿cargo :    Compiling ner-evaluation v0.1.0 
+(D:\caption-tool-master\native-export-runtime\crates\evaluation)
+At line:1 char:50
++ ... rt-runtime; cargo build -p ner-evaluation -j1 --message-format=short  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling ne...tes\evaluation):Str 
+   ing) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+crates\evaluation\src\clip_eval.rs:704:18: error[E0425]: cannot find function 
+`trace_evaluator` in module `super::diag`: not found in `super::diag`
+crates\evaluation\src\clip_eval.rs:705:18: error[E0425]: cannot find function 
+`trace_evaluator_word_overrides` in module `super::diag`: not found in 
+`super::diag`
+crates\evaluation\src\diag.rs:228:9: error[E0308]: mismatched types: expected 
+`()`, found `Vec<String>`
+crates\evaluation\src\diag.rs:234:9: error[E0308]: mismatched types: expected 
+`()`, found `Vec<String>`
+crates\evaluation\src\diag.rs:236:9: error[E0308]: mismatched types: expected 
+`()`, found `Vec<String>`
+crates\evaluation\src\diag.rs:238:9: error[E0308]: mismatched types: expected 
+`()`, found `Vec<String>`
+crates\evaluation\src\diag.rs:225:52: error[E0308]: mismatched types: expected 
+`Vec<String>`, found `()`
+crates\evaluation\src\diag.rs:247:5: warning: unused variable: `words`: help: if 
+this is intentional, prefix it with an underscore: `_words`
+warning: `ner-evaluation` (lib) generated 1 warning
+error: could not compile `ner-evaluation` (lib) due to 7 previous errors; 1 
+warning emitted

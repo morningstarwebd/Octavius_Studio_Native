@@ -1,0 +1,770 @@
+{
+  "clips": [
+    {
+      "clipId": "audit-caption-1",
+      "fidelityIssues": [
+        {
+          "property": "canonicalWord.glow",
+          "reason": "Glow rendered as alpha-mask gaussian (3-pass box approximation, sigma = blur*intensity/2 per CSS text-shadow semantics); not a true vector-space gaussian — halo profile differs slightly at extreme radii"
+        },
+        {
+          "property": "canonicalWord.shadow",
+          "reason": "Shadow approximated as soft elliptical falloff, not a gaussian CSS box-shadow"
+        },
+        {
+          "property": "canonicalWord.stroke",
+          "reason": "Stroke approximated as 8-neighbor glyph offset, not a true vector outline (no paint-order: stroke fill, no linejoin/mitre, single offset per layer)"
+        }
+      ],
+      "firstDivergence": {
+        "property": "canonicalTypography.stroke.color",
+        "stage": "Evaluator"
+      },
+      "properties": [
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.backgroundColor",
+          "source": "backgroundColor",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.backgroundGradient",
+          "source": "boxGradientAngle",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.backgroundOpacity",
+          "source": "backgroundOpacity",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.borderRadius",
+          "source": "borderRadius",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.boxShadow",
+          "source": "boxShadow",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.color",
+          "source": "color",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.fontFamily",
+          "source": "postScriptName",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.fontSize",
+          "source": "fontSize",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.fontStyle",
+          "source": "fontStyle",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.fontWeight",
+          "source": "fontWeight",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.glow",
+          "source": "glow",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.letterSpacing",
+          "source": "letterSpacing",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.lineHeight",
+          "source": "lineHeight",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.maxWidth",
+          "source": "width",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.padding",
+          "source": "padding",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.shadowLayers",
+          "source": "textShadow",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "canonicalTypography.stroke.color",
+          "source": "strokeColor",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "canonicalTypography.stroke.width",
+          "source": "strokeWidth",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.strokeLayers",
+          "source": "effects",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.textAlign",
+          "source": "textAlign",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.textDecoration",
+          "source": "textDecoration",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.textGradient",
+          "source": "textGradient",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.textTransform",
+          "source": "textTransform",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.wordBreak",
+          "source": "wordBreak",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.wordSpacing",
+          "source": "wordSpacing",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalTypography.writingMode",
+          "source": "writingMode",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.animation",
+          "source": "animations",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.animation.delayMs",
+          "source": "perWordStaggerMs",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.animation.durationMs",
+          "source": "animationDuration",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.animation.kind",
+          "source": "animation",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.backgroundColor",
+          "source": "boxStyle",
+          "stages": {
+            "Evaluator": "INHERITED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.backgroundOpacity",
+          "source": "boxOpacity",
+          "stages": {
+            "Evaluator": "INHERITED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.blur",
+          "source": "boxBlur",
+          "stages": {
+            "Evaluator": "INHERITED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.border.color",
+          "source": "boxBorderColor",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.border.width",
+          "source": "boxBorderWidth",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.borderRadius",
+          "source": "boxRadiusLinked",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.endMs",
+          "source": "words",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.fillColor",
+          "source": "activeFillColor",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.fillGradient",
+          "source": "wordGradients",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.fontFamily",
+          "source": "wordFontFamilies",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.fontSize",
+          "source": "wordSizes",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.fontStyle",
+          "source": "wordFontStyles",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.fontWeight",
+          "source": "wordWeights",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.glow",
+          "source": "wordGlows",
+          "stages": {
+            "Evaluator": "INHERITED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "DEGRADED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.letterSpacing",
+          "source": "wordLetterSpacings",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.lineHeight",
+          "source": "lineGap",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.offsetX",
+          "source": "wordXs",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.offsetY",
+          "source": "wordYs",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.opacity",
+          "source": "wordOpacities",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.padding",
+          "source": "boxPaddingY",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.rotationDeg",
+          "source": "wordRotations",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.scale",
+          "source": "wordScales",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.shadow",
+          "source": "boxShadow2",
+          "stages": {
+            "Evaluator": "INHERITED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "DEGRADED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.startMs",
+          "source": "words",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.strikethrough",
+          "source": "wordDecorations",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.stroke",
+          "source": "wordOutlines",
+          "stages": {
+            "Evaluator": "INHERITED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "DEGRADED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.stroke.color",
+          "source": "borderColor",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.stroke.width",
+          "source": "borderWidth",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.text",
+          "source": "wordTextTransforms",
+          "stages": {
+            "Composite": "EXECUTED",
+            "Evaluator": "RESOLVED",
+            "Raster": "EXECUTED",
+            "RenderGraph": "RESOLVED",
+            "Renderer": "EXECUTED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.textAlign",
+          "source": "wordTextAligns",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.underline",
+          "source": "wordDecorations",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "canonicalWord.wordSpacing",
+          "source": "wordWordSpacings",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "layout.baseline",
+          "source": "textPosition",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "layout.lineMetrics",
+          "source": "lineBreaks",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "none",
+          "property": "layout.wordBehavior",
+          "source": "wordBehavior",
+          "stages": {
+            "Evaluator": "RESOLVED",
+            "RenderGraph": "RESOLVED",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "typography.animation.durationMs",
+          "source": "animDurationMs",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "typography.animation.gallery(in|out|loop)",
+          "source": "animations",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "typography.animation.impactLevel",
+          "source": "impactIntensity",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "typography.animation.motionVariability",
+          "source": "motionVariability",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "typography.animation.perWordEntry",
+          "source": "animatedWordIndices",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        },
+        {
+          "firstDivergence": "Evaluator",
+          "property": "typography.animation.stagger",
+          "source": "perWordStaggerMs",
+          "stages": {
+            "Evaluator": "MISSING",
+            "RenderGraph": "MISSING",
+            "Snapshot": "RESOLVED"
+          }
+        }
+      ],
+      "type": "caption"
+    }
+  ],
+  "fidelityIssues": [
+    {
+      "property": "canonicalWord.glow",
+      "reason": "Glow rendered as alpha-mask gaussian (3-pass box approximation, sigma = blur*intensity/2 per CSS text-shadow semantics); not a true vector-space gaussian — halo profile differs slightly at extreme radii"
+    },
+    {
+      "property": "canonicalWord.shadow",
+      "reason": "Shadow approximated as soft elliptical falloff, not a gaussian CSS box-shadow"
+    },
+    {
+      "property": "canonicalWord.stroke",
+      "reason": "Stroke approximated as 8-neighbor glyph offset, not a true vector outline (no paint-order: stroke fill, no linejoin/mitre, single offset per layer)"
+    }
+  ],
+  "jobId": "coverage-audit",
+  "schemaVersion": 1
+}

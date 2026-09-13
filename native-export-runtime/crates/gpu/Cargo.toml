@@ -1,0 +1,24 @@
+[package]
+name = "ner-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GPU rendering engine via wgpu"
+
+[dependencies]
+ner-protocol = { workspace = true }
+ner-render-graph = { path = "../render-graph" }
+ner-decoder = { path = "../decoder" }
+ner-evaluation = { path = "../evaluation" }
+ner-forensic = { path = "../forensic" }
+anyhow = { workspace = true }
+wgpu = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+image = { workspace = true }
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tokio = { workspace = true }
+naga = { version = "0.19", features = ["wgsl-in"] }

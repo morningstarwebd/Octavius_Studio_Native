@@ -1,0 +1,239 @@
+"use client";
+
+/**
+ * use-curve-staging — committed vs staged (preview) curve (§1.11)
+ *
+ * Two states:
+ *   committed — engine Project.keyframesByClip (what export sees)
+ *   staged    — editor-local KeyframeTrack copy, previewed live via an open
+ *               engine batch; Apply ends the batch as one HistoryEntry,
+ *               Revert aborts the batch and restores committed.
+ *
+ * Preview is live because every staged mutation dispatches into the engine
+ * (so the RAF playback hook sees it via getKeyframesDirect's version bump),
+ * but history is not pushed until Apply. This satisfies "drag → preview
+ * immediate → Apply commits as one transaction".
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { engineStore } from "../engine/engine-core";
+import { setKeyframeTrack } from "../engine/commands";
+import type { KeyframeTrack, Keyframe, InterpolationType, EasingPresetRef } from "../engine/keyframe-engine";
+import {
+  updateKeyframeHandle as applyHandle,
+  updateKeyframePreset as applyPreset,
+} from "../engine/keyframe-engine";
+import { useKeyframeStore } from "../store/use-keyframe-store";
+
+export interface CurveStagingAPI {
+  /** Track that should be rendered (staged if present, else committed). */
+  displayTrack: KeyframeTrack | undefined;
+  /** True when staged diverges from committed. */
+  hasStaged: boolean;
+  /** Index of the active segment in displayTrack (0-based). */
+  activePairIndex: number;
+  setActivePairIndex: (i: number) => void;
+  /** Drag one bezier handle — live preview, one transaction pending. */
+  stageHandle: (keyframeId: string, side: "in" | "out", dx: number, dy: number) => void;
+  /** Apply a preset to the active pair (or all pairs when eachPair). Staged, not yet committed. */
+  stagePreset: (presetId: string, params?: Record<string, number>, applyToAllPairs?: boolean) => void;
+  /** Update preset params for the active staged preset. */
+  stagePresetParams: (params: Record<string, number>) => void;
+  /** Update preset params for a specific pair index (Each Pair slider). */
+  stagePresetParamsAt: (params: Record<string, number>, pairIndex: number) => void;
+  /** Commit staged → engine history (one entry). */
+  commit: (label?: string) => void;
+  /** Discard staged and abort the open batch (no history entry). */
+  revert: () => void;
+  /** Reset to a snapshot of committed at staging start (used by Reset button). */
+  resetToCommitted: () => void;
+}
+
+/**
+ * Totally decoupled: knows only clipId + property, no tab/panel coupling.
+ * The host (curve-tab.tsx or a future embedded KeyframePanel section) owns
+ * where this hook is mounted.
+ */
+export function useCurveStaging(
+  clipId: string | null,
+  property: string | null,
+): CurveStagingAPI {
+  const store = useKeyframeStore();
+  const committed = clipId && property ? store.getTrack(clipId, property) : undefined;
+
+  // Local staged copy — null means "display committed"
+  const [staged, setStaged] = useState<KeyframeTrack | null>(null);
+  const stagedRef = useRef<KeyframeTrack | null>(null);
+  const [activePairIndex, setActivePairIndex] = useState(0);
+
+  // Keep ref in sync (fixes stale closure for handle drag + Each Pair multi-write)
+  useEffect(() => { stagedRef.current = staged; }, [staged]);
+
+  // Keep staged in sync when committed changes externally (undo/load) and we're not mid-batch
+  const batchOpenRef = useRef(false);
+  const batchBeforeRef = useRef<ReturnType<typeof engineStore.captureForBatch> | null>(null);
+
+  // When clip/property changes, reset staging
+  useEffect(() => {
+    setStaged(null);
+    setActivePairIndex(0);
+    // Abort any open batch from previous property
+    if (batchOpenRef.current) {
+      engineStore.cancelBatch(batchBeforeRef.current ?? undefined);
+      batchOpenRef.current = false;
+      batchBeforeRef.current = null;
+    }
+  }, [clipId, property]);
+
+  // Open a batch on first staged mutation; keep it open until commit/revert
+  const ensureBatch = useCallback(() => {
+    if (!batchOpenRef.current) {
+      batchBeforeRef.current = engineStore.captureForBatch();
+      engineStore.beginBatch();
+      batchOpenRef.current = true;
+    }
+  }, []);
+
+  const displayTrack = staged ?? committed;
+  const hasStaged = staged !== null;
+
+  const syncToEngine = useCallback(
+    (track: KeyframeTrack) => {
+      if (!clipId || !property) return;
+      engineStore.dispatch(setKeyframeTrack(clipId, property, track));
+    },
+    [clipId, property],
+  );
+
+  const stageHandle = useCallback(
+    (keyframeId: string, side: "in" | "out", dx: number, dy: number) => {
+      const base = stagedRef.current ?? committed;
+      if (!base) return;
+      ensureBatch();
+      const next = applyHandle(base, keyframeId, side, dx, dy);
+      stagedRef.current = next;
+      setStaged(next);
+      syncToEngine(next);
+    },
+    [committed, ensureBatch, syncToEngine],
+  );
+
+  const stagePreset = useCallback(
+    (presetId: string, params?: Record<string, number>, applyToAllPairs = false) => {
+      const base = stagedRef.current ?? committed;
+      if (!base || !clipId || !property) return;
+      ensureBatch();
+      const sorted = [...base.keyframes].sort((a, b) => a.time - b.time);
+      const presetRef: EasingPresetRef = params ? { id: presetId, params } : { id: presetId };
+
+      let next: typeof base = base;
+      if (applyToAllPairs) {
+        for (let i = 0; i < sorted.length - 1; i++) {
+          next = applyPreset(next, sorted[i].id, presetRef);
+        }
+      } else {
+        const idx = Math.max(0, Math.min(activePairIndex, sorted.length - 2));
+        const leftId = sorted[idx]?.id;
+        if (!leftId) return;
+        next = applyPreset(base, leftId, presetRef);
+      }
+      stagedRef.current = next;
+      setStaged(next);
+      syncToEngine(next);
+    },
+    [committed, activePairIndex, clipId, property, ensureBatch, syncToEngine],
+  );
+
+  const stagePresetParams = useCallback(
+    (params: Record<string, number>) => {
+      const base = stagedRef.current ?? committed;
+      if (!base) return;
+      const sorted = [...base.keyframes].sort((a, b) => a.time - b.time);
+      const idx = Math.max(0, Math.min(activePairIndex, sorted.length - 2));
+      const left = sorted[idx];
+      if (!left?.presetRef) return;
+      ensureBatch();
+      const next = applyPreset(base, left.id, { id: left.presetRef.id, params });
+      stagedRef.current = next;
+      setStaged(next);
+      syncToEngine(next);
+    },
+    [committed, activePairIndex, ensureBatch, syncToEngine],
+  );
+
+  /** Apply preset params to a specific pair (used by Each Pair param updates). */
+  const stagePresetParamsAt = useCallback(
+    (params: Record<string, number>, pairIndex: number) => {
+      const base = stagedRef.current ?? committed;
+      if (!base) return;
+      const sorted = [...base.keyframes].sort((a, b) => a.time - b.time);
+      const left = sorted[pairIndex];
+      if (!left?.presetRef) return;
+      ensureBatch();
+      const next = applyPreset(base, left.id, { id: left.presetRef.id, params });
+      stagedRef.current = next;
+      setStaged(next);
+      syncToEngine(next);
+    },
+    [committed, ensureBatch, syncToEngine],
+  );
+
+  const commit = useCallback(
+    (label = "curve edit") => {
+      if (!batchOpenRef.current) return;
+      engineStore.endBatch(label);
+      batchOpenRef.current = false;
+      batchBeforeRef.current = null;
+      stagedRef.current = null;
+      setStaged(null);
+    },
+    [],
+  );
+
+  const revert = useCallback(() => {
+    if (!batchOpenRef.current) {
+      stagedRef.current = null;
+      setStaged(null);
+      return;
+    }
+    const before = batchBeforeRef.current;
+    engineStore.cancelBatch(before ?? undefined);
+    batchOpenRef.current = false;
+    batchBeforeRef.current = null;
+    stagedRef.current = null;
+    setStaged(null);
+  }, []);
+
+  const resetToCommitted = useCallback(() => {
+    if (!committed) return;
+    ensureBatch();
+    const clone: KeyframeTrack = JSON.parse(JSON.stringify(committed));
+    stagedRef.current = clone;
+    setStaged(clone);
+    syncToEngine(committed);
+  }, [committed, ensureBatch, syncToEngine]);
+
+  // Abort batch on unmount
+  useEffect(() => {
+    return () => {
+      if (batchOpenRef.current) {
+        engineStore.cancelBatch(batchBeforeRef.current ?? undefined);
+        batchOpenRef.current = false;
+      }
+    };
+  }, []);
+
+  return {
+    displayTrack,
+    hasStaged,
+    activePairIndex,
+    setActivePairIndex,
+    stageHandle,
+    stagePreset,
+    stagePresetParams,
+    stagePresetParamsAt: stagePresetParamsAt,
+    commit,
+    revert,
+    resetToCommitted,
+  };
+}

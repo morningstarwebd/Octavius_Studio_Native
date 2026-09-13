@@ -1,0 +1,13 @@
+[package]
+name = "ner-forensic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generic pipeline forensic recorder — per-stage JSON/RGBA/hash dumps, reusable validators, first-divergence HTML report"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+image.workspace = true

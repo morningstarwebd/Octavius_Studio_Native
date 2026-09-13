@@ -1,0 +1,16 @@
+[package]
+name = "ner-render-graph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ner-protocol = { path = "../protocol" }
+ner-evaluation = { path = "../evaluation" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+ner-snapshot = { path = "../snapshot" }
+ner-forensic = { path = "../forensic" }

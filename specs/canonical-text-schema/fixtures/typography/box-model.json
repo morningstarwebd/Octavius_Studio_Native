@@ -1,0 +1,43 @@
+{
+  "name": "box-model",
+  "layer": "typography",
+  "description": "Full box model: background, padding, per-corner radius, border, box shadow.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 1000],
+  "clip": {
+    "id": "fx-typo-box-model",
+    "name": "box-model",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "Boxed caption",
+      "fontFamily": "Inter",
+      "fontSize": 32,
+      "fontWeight": 600,
+      "color": "#FFFFFF",
+      "textAlign": "center",
+      "boxBackgroundEnabled": true,
+      "boxColor": "#1e1e2e",
+      "boxOpacity": 0.85,
+      "boxStyle": "solid",
+      "boxRadius": 8,
+      "boxRadiusLinked": true,
+      "boxRadiusTL": 4,
+      "boxRadiusTR": 8,
+      "boxRadiusBL": 12,
+      "boxRadiusBR": 16,
+      "boxPaddingX": 10,
+      "boxPaddingY": 6,
+      "boxBorderWidth": 2,
+      "boxBorderColor": "#c4b5fd",
+      "boxShadow2": { "x": 3, "y": 4, "blur": 6, "color": "#000000" },
+      "words": [
+        { "word": "Boxed", "start": 0, "end": 2000, "is_keyword": false, "is_power": false },
+        { "word": "caption", "start": 0, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "staggered-appearance",
+  "layer": "state",
+  "description": "Words appear in staggered windows (400ms apart) with plain behavior; isActive/isAppeared vary across samples.",
+  "fps": 30.0,
+  "canvasWidth": 640,
+  "canvasHeight": 360,
+  "samples": [0, 200, 700, 1200, 1900],
+  "clip": {
+    "id": "fx-state-staggered-appearance",
+    "name": "staggered-appearance",
+    "clip_type": "caption",
+    "display": { "from": 0, "to": 2000 },
+    "trim": { "from": 0, "to": 2000 },
+    "details": {
+      "text": "The quick brown fox jumps",
+      "fontFamily": "Inter",
+      "fontSize": 32,
+      "fontWeight": 400,
+      "color": "#FFFFFF",
+      "activeColor": "#FFD700",
+      "appearedColor": "#EEEEEE",
+      "words": [
+        { "word": "The", "start": 0, "end": 400, "is_keyword": false, "is_power": false },
+        { "word": "quick", "start": 400, "end": 800, "is_keyword": false, "is_power": false },
+        { "word": "brown", "start": 800, "end": 1200, "is_keyword": false, "is_power": false },
+        { "word": "fox", "start": 1200, "end": 1600, "is_keyword": false, "is_power": false },
+        { "word": "jumps", "start": 1600, "end": 2000, "is_keyword": false, "is_power": false }
+      ]
+    }
+  }
+}

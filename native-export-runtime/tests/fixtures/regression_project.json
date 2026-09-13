@@ -1,0 +1,354 @@
+{
+  "version": 2,
+  "evaluator_version": 1,
+  "scene_revision": 1,
+  "id": "regression-project",
+  "name": "Regression Project",
+  "fps": 30.0,
+  "width": 128,
+  "height": 128,
+  "duration_ms": 3000.0,
+  "start_frame": 0,
+  "end_frame": 90,
+  "total_frames": 91,
+  "background": {
+    "type": "color",
+    "value": "#101018"
+  },
+  "tracks": [
+    {
+      "id": "track-v1",
+      "type": "video",
+      "group": "",
+      "name": "Video 1",
+      "order": 0,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["cm-bg", "cm-out", "cm-in"]
+    },
+    {
+      "id": "track-v2",
+      "type": "video",
+      "group": "",
+      "name": "Video 2",
+      "order": 1,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["video-masked"]
+    },
+    {
+      "id": "track-cap",
+      "type": "caption",
+      "group": "",
+      "name": "Captions",
+      "order": 2,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["caption-1"]
+    },
+    {
+      "id": "track-a1",
+      "type": "audio",
+      "group": "",
+      "name": "Audio 1",
+      "order": 3,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["audio-1"]
+    }
+  ],
+  "clips": [
+    {
+      "id": "cm-bg",
+      "type": "colormatte",
+      "track_id": "track-v1",
+      "name": "Background Matte",
+      "display": { "from": 0.0, "to": 3000.0 },
+      "trim": { "from": 0.0, "to": 3000.0 },
+      "transform": {
+        "x": 64.0, "y": 64.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "color": "#3B82F6",
+        "cropTop": 0.05,
+        "cropRight": 0.05,
+        "cropBottom": 0.05,
+        "cropLeft": 0.05
+      },
+      "applied_effects": [
+        {
+          "id": "eff-brightness",
+          "kind": "brightness",
+          "enabled": true,
+          "params": { "brightness": 10.0 }
+        },
+        {
+          "id": "eff-contrast",
+          "kind": "contrast",
+          "enabled": true,
+          "params": { "contrast": 15.0 }
+        },
+        {
+          "id": "eff-saturation",
+          "kind": "saturation",
+          "enabled": true,
+          "params": { "saturation": 20.0 }
+        }
+      ],
+      "keyframe_ids": ["kf-cm-bg-1", "kf-cm-bg-2"],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "cm-out",
+      "type": "colormatte",
+      "track_id": "track-v1",
+      "name": "Outgoing Dissolve",
+      "display": { "from": 0.0, "to": 1500.0 },
+      "trim": { "from": 0.0, "to": 1500.0 },
+      "transform": {
+        "x": 64.0, "y": 64.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": { "color": "#EF4444" },
+      "applied_effects": [
+        {
+          "id": "eff-sepia",
+          "kind": "sepia",
+          "enabled": true,
+          "params": {}
+        }
+      ],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "cm-in",
+      "type": "colormatte",
+      "track_id": "track-v1",
+      "name": "Incoming Dissolve",
+      "display": { "from": 1200.0, "to": 3000.0 },
+      "trim": { "from": 0.0, "to": 1800.0 },
+      "transform": {
+        "x": 64.0, "y": 64.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": { "color": "#22C55E" },
+      "applied_effects": [
+        {
+          "id": "eff-invert",
+          "kind": "invert",
+          "enabled": true,
+          "params": {}
+        }
+      ],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "video-masked",
+      "type": "video",
+      "track_id": "track-v2",
+      "name": "Masked Video",
+      "display": { "from": 200.0, "to": 2800.0 },
+      "trim": { "from": 0.0, "to": 2600.0 },
+      "transform": {
+        "x": 64.0, "y": 64.0, "scale_x": 0.8, "scale_y": 0.8,
+        "rotate": 10.0, "opacity": 0.9, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "src": "regression-solid",
+        "width": 128.0,
+        "height": 128.0,
+        "masks": {
+          "masks": [
+            {
+              "type": "rectangle",
+              "x": 0.5, "y": 0.5, "width": 0.6, "height": 0.6,
+              "rotation": 0.0, "inverted": false
+            },
+            {
+              "type": "oval",
+              "x": 0.25, "y": 0.25, "width": 0.3, "height": 0.3,
+              "rotation": 0.0, "inverted": false
+            }
+          ]
+        },
+        "cropTop": 0.0,
+        "cropRight": 0.0,
+        "cropBottom": 0.0,
+        "cropLeft": 0.0
+      },
+      "applied_effects": [
+        {
+          "id": "eff-grayscale",
+          "kind": "grayscale",
+          "enabled": true,
+          "params": {}
+        }
+      ],
+      "keyframe_ids": ["kf-video-1"],
+      "source_fps": 30.0,
+      "source_duration": 2600.0,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "caption-1",
+      "type": "caption",
+      "track_id": "track-cap",
+      "name": "Caption",
+      "display": { "from": 400.0, "to": 2600.0 },
+      "trim": { "from": 0.0, "to": 2200.0 },
+      "transform": {
+        "x": 64.0, "y": 96.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "text": "HELLO PARITY",
+        "fontFamily": "Arial",
+        "fontSize": 16.0,
+        "fontWeight": 700.0,
+        "color": "#FFFFFF",
+        "textAlign": "center",
+        "backgroundColor": "#000000",
+        "backgroundOpacity": 0.5,
+        "borderRadius": 4.0,
+        "padding": 6.0
+      },
+      "applied_effects": [],
+      "keyframe_ids": [],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    },
+    {
+      "id": "audio-1",
+      "type": "audio",
+      "track_id": "track-a1",
+      "name": "Music Bed",
+      "display": { "from": 0.0, "to": 3000.0 },
+      "trim": { "from": 0.0, "to": 3000.0 },
+      "transform": {
+        "x": 0.0, "y": 0.0, "scale_x": 1.0, "scale_y": 1.0,
+        "rotate": 0.0, "opacity": 1.0, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {
+        "src": "audio.wav",
+        "audio": {
+          "volume": 0.8,
+          "fadeInMs": 300.0,
+          "fadeOutMs": 500.0,
+          "playbackRate": 1.0,
+          "muted": false
+        }
+      },
+      "applied_effects": [],
+      "keyframe_ids": ["kf-audio-1"],
+      "source_fps": null,
+      "source_duration": null,
+      "is_merged": false,
+      "merged_clip_data": null
+    }
+  ],
+  "transitions": [
+    {
+      "id": "trans-1",
+      "kind": "dissolve",
+      "outgoing_clip_id": "cm-out",
+      "incoming_clip_id": "cm-in",
+      "duration_ms": 300.0,
+      "alignment": "center",
+      "easing": "linear",
+      "params": {},
+      "reverse": false
+    }
+  ],
+  "keyframes_by_clip": {
+    "cm-bg": {
+      "x": {
+        "property": "x",
+        "default_value": 64.0,
+        "keyframes": [
+          { "id": "kf-cm-bg-1", "time": 0.0, "value": 64.0, "interpolation": "linear" },
+          { "id": "kf-cm-bg-2", "time": 3000.0, "value": 96.0, "interpolation": "linear" }
+        ]
+      },
+      "y": {
+        "property": "y",
+        "default_value": 64.0,
+        "keyframes": [
+          { "id": "kf-cm-bg-1", "time": 0.0, "value": 64.0, "interpolation": "linear" },
+          { "id": "kf-cm-bg-2", "time": 3000.0, "value": 32.0, "interpolation": "linear" }
+        ]
+      },
+      "opacity": {
+        "property": "opacity",
+        "default_value": 1.0,
+        "keyframes": [
+          { "id": "kf-cm-bg-1", "time": 0.0, "value": 1.0, "interpolation": "linear" },
+          { "id": "kf-cm-bg-2", "time": 3000.0, "value": 0.5, "interpolation": "linear" }
+        ]
+      }
+    },
+    "video-masked": {
+      "scaleX": {
+        "property": "scaleX",
+        "default_value": 0.8,
+        "keyframes": [
+          { "id": "kf-video-1", "time": 200.0, "value": 0.8, "interpolation": "linear" }
+        ]
+      },
+      "rotate": {
+        "property": "rotate",
+        "default_value": 10.0,
+        "keyframes": [
+          { "id": "kf-video-1", "time": 200.0, "value": 10.0, "interpolation": "linear" }
+        ]
+      }
+    },
+    "audio-1": {
+      "volume": {
+        "property": "volume",
+        "default_value": 0.8,
+        "keyframes": [
+          { "id": "kf-audio-1", "time": 0.0, "value": 0.8, "interpolation": "linear" }
+        ]
+      }
+    }
+  },
+  "fonts": [
+    {
+      "name": "Arial",
+      "postScriptName": "ArialMT",
+      "url": null
+    }
+  ],
+  "global_grading": {
+    "enabled": true,
+    "params": {
+      "exposure": 0.1,
+      "temperature": 0.0
+    }
+  }
+}
