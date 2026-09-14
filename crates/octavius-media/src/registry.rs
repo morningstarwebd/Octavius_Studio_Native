@@ -81,7 +81,21 @@ impl AssetRegistry {
         }
 
         let hex = asset_id.hex().to_string();
-        let stored_path = self.root.join(&hex);
+        // Store with the original extension so provider-type detection
+        // (image vs video) and the runtime AssetStore extension fallback list
+        // work on the durable library — same convention the export runtime
+        // uses when probing `<assets_dir>/<hash>.{mp4,…}`.
+        let ext = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        let file_name = if ext.is_empty() {
+            hex.clone()
+        } else {
+            format!("{hex}.{ext}")
+        };
+        let stored_path = self.root.join(&file_name);
         if !stored_path.exists() {
             std::fs::copy(source, &stored_path)?;
         }
