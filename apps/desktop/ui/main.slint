@@ -1,44 +1,72 @@
-// Octavius Studio Native — Main Window (Slint)
+// Octavius Studio Native â€” Main Window (Slint)
 // Dark-panel NLE design matching the web app's visual system.
-// Theme tokens extracted from Tailwind (see crates/octavius-app theme.json).
+// Theme tokens: background #0a0a0a / panels #171717 / toolbar #141414 /
+// borders #262626 / text #e5e5e5 #a3a3a3 #737373 / accent yellow #eab308.
+// Keyboard shortcuts wired through root callbacks â†’ Rust (Player + AppState).
 
-import { Button, VerticalBox, HorizontalBox, TabWidget } from "std-widgets.slint";
+import { Button, VerticalBox, HorizontalBox, TabWidget, LineEdit, ProgressIndicator } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
-    title: "Octavius Studio — Native";
+    title: "Octavius Studio â€” Native";
     background: #0a0a0a;
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 1024px;
     min-height: 600px;
 
-    // App state bridged from Rust
+    // â”€â”€ App state bridged from Rust â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     in property <string> project-name: "Untitled";
     in property <string> status-text: "Ready";
     in property <string> playhead-text: "00:00:00 / 00:00:00";
     in property <bool> has-project: false;
     in property <int> track-count: 0;
     in property <int> clip-count: 0;
+    in property <bool> is-playing: false;
+    in property <image> preview-frame;
+    in property <bool> has-preview: false;
+    in property <float> export-progress: 0;
+    in property <bool> exporting: false;
 
-    // Callbacks to Rust
+    // â”€â”€ Callbacks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     callback new-project();
     callback open-project();
     callback save-project();
     callback save-project-as();
     callback import-media();
     callback export-project();
+    callback cancel-export();
     callback play-pause();
     callback seek-begin();
     callback seek-end();
     callback frame-prev();
     callback frame-next();
+    callback mark-in();
+    callback mark-out();
+    callback clear-marks();
 
-    // --- Menu bar (native Slint — maps to Win32 menu in packaged build) ---
+    forward-focus: shortcuts;
+
+    // Keyboard shortcuts â€” window-scoped FocusScope with KeyBindings.
+    // (Slint 1.17 KeyBinding syntax; @keys() for chords.)
+    shortcuts := FocusScope {
+        KeyBinding { keys: @keys(Space);          activated => { root.play-pause(); } }
+        KeyBinding { keys: @keys(LeftArrow);           activated => { root.frame-prev(); } }
+        KeyBinding { keys: @keys(RightArrow);          activated => { root.frame-next(); } }
+        KeyBinding { keys: @keys(Home);           activated => { root.seek-begin(); } }
+        KeyBinding { keys: @keys(End);            activated => { root.seek-end(); } }
+        KeyBinding { keys: @keys(I);              activated => { root.mark-in(); } }
+        KeyBinding { keys: @keys(O);              activated => { root.mark-out(); } }
+        KeyBinding { keys: @keys(Control + S);       activated => { root.save-project(); } }
+        KeyBinding { keys: @keys(Control + I);       activated => { root.import-media(); } }
+        KeyBinding { keys: @keys(Control + E);       activated => { root.export-project(); } }
+        KeyBinding { keys: @keys(Control + O);       activated => { root.open-project(); } }
+    }
+
+    // Top bar
     VerticalBox {
         padding: 0;
         spacing: 0;
 
-        // Top bar
         Rectangle {
             height: 28px;
             background: #1a1a1a;
@@ -47,9 +75,8 @@ export component MainWindow inherits Window {
                 padding-left: 8px;
                 spacing: 16px;
                 alignment: start;
-
                 Text { text: "Octavius Studio"; color: #e5e5e5; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-                Text { text: "—"; color: #525252; vertical-alignment: center; }
+                Text { text: "â€”"; color: #525252; vertical-alignment: center; }
                 Text { text: project-name; color: #a3a3a3; font-size: 12px; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: status-text; color: #737373; font-size: 11px; vertical-alignment: center; }
@@ -67,17 +94,21 @@ export component MainWindow inherits Window {
                 Button { text: "New"; clicked => { root.new-project(); } }
                 Button { text: "Open"; clicked => { root.open-project(); } }
                 Button { text: "Save"; enabled: has-project; clicked => { root.save-project(); } }
-                Button { text: "Save As…"; enabled: has-project; clicked => { root.save-project-as(); } }
+                Button { text: "Save Asâ€¦"; enabled: has-project; clicked => { root.save-project-as(); } }
                 Rectangle { width: 1px; background: #262626; }
                 Button { text: "Import"; enabled: has-project; clicked => { root.import-media(); } }
-                Button { text: "Export"; enabled: has-project; clicked => { root.export-project(); } }
+                Button { text: "Export"; enabled: has-project && !exporting; clicked => { root.export-project(); } }
+                Button { text: "Cancel"; enabled: exporting; clicked => { root.cancel-export(); } }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: playhead-text; color: #d4d4d4; font-size: 12px; font-family: "monospace"; vertical-alignment: center; }
-                Button { text: "⏮"; clicked => { root.seek-begin(); } }
-                Button { text: "◀"; clicked => { root.frame-prev(); } }
-                Button { text: "▶⏸"; clicked => { root.play-pause(); } }
-                Button { text: "▶"; clicked => { root.frame-next(); } }
-                Button { text: "⏭"; clicked => { root.seek-end(); } }
+                Text { text: playhead-text; color: #d4d4d4; font-size: 12px; font-family: "Consolas, monospace"; vertical-alignment: center; }
+                Button { text: "â®"; enabled: has-project; clicked => { root.seek-begin(); } }
+                Button { text: "â—€|"; enabled: has-project; clicked => { root.frame-prev(); } }
+                Button { text: is-playing ? "â¸" : "â–¶"; enabled: has-project; clicked => { root.play-pause(); } }
+                Button { text: "|â–¶"; enabled: has-project; clicked => { root.frame-next(); } }
+                Button { text: "â­"; enabled: has-project; clicked => { root.seek-end(); } }
+                Rectangle { width: 1px; background: #262626; }
+                Button { text: "â¬¥In"; enabled: has-project; clicked => { root.mark-in(); } }
+                Button { text: "Outâ¬¥"; enabled: has-project; clicked => { root.mark-out(); } }
             }
         }
 
@@ -92,74 +123,56 @@ export component MainWindow inherits Window {
                 background: #171717;
                 VerticalBox {
                     Text { text: "PROJECT"; color: #737373; font-size: 10px; font-weight: 600; }
-                    Rectangle { height: 8px; }
-                    Text { text: "Media Browser"; color: #a3a3a3; font-size: 12px; }
-                    Text { text: "Tracks: \{track-count}  Clips: \{clip-count}"; color: #525252; font-size: 11px; }
-                    Rectangle { height: 12px; }
-                    Text { text: "Drag media here or use Import."; color: #525252; font-size: 11px; wrap: word-wrap; }
+                    Rectangle { height: 4px; }
+                    Text { text: "Tracks: \{track-count}  Clips: \{clip-count}"; color: #a3a3a3; font-size: 11px; }
+                    Text { text: "Import media with Ctrl+I"; color: #525252; font-size: 11px; wrap: word-wrap; }
                     Rectangle { vertical-stretch: 1; }
-                    Text { text: "Sources: Local files, Proxies, Thumbnails"; color: #404040; font-size: 10px; }
+                    Text { text: "Native media library - %LOCALAPPDATA%\\OctaviusStudio"; color: #404040; font-size: 10px; wrap: word-wrap; }
                 }
             }
 
-            // Center: Preview + Timeline (wgpu surfaces — placeholders for M3/M4)
+            // Center: preview (real GPU-composited frames) + timeline
             VerticalBox {
                 padding: 0;
                 spacing: 0;
                 horizontal-stretch: 1;
 
-                // Preview viewport — wgpu surface
+                // Program monitor â€” wgpu frames published by the playback engine
                 Rectangle {
                     vertical-stretch: 2;
-                    background: #0a0a0a;
-                    border-color: #262626;
-                    border-width: 1px;
-                    VerticalBox {
+                    background: #000;
+                    if root.has-preview: Image {
+                        source: root.preview-frame;
+                        image-rendering: smooth;
+                        vertical-stretch: 2;
+                        horizontal-stretch: 1;
+                    }
+                    if !root.has-preview: VerticalBox {
                         alignment: center;
-                        Text { text: "PROGRAM MONITOR — wgpu"; color: #404040; font-size: 11px; horizontal-alignment: center; }
-                        Text { text: "Preview viewport (M3)"; color: #525252; font-size: 18px; font-weight: 600; horizontal-alignment: center; }
-                        Text { text: "Native GPU render — no browser"; color: #404040; font-size: 11px; horizontal-alignment: center; }
+                        Text { text: "PROGRAM MONITOR"; color: #404040; font-size: 11px; horizontal-alignment: center; }
+                        Text { text: root.is-playing ? "Playingâ€¦" : "Ready â€” create a project and press Space"; color: #525252; font-size: 14px; horizontal-alignment: center; }
                     }
                 }
 
-                // Timeline — wgpu surface
+                // Timeline (native surface â€” full editor timeline lands in M4)
                 Rectangle {
-                    height: 220px;
+                    height: 170px;
                     background: #141414;
                     border-color: #262626;
                     border-width: 1px;
                     VerticalBox {
-                        Text { text: "TIMELINE — wgpu"; color: #404040; font-size: 10px; }
-                        Rectangle { vertical-stretch: 1; }
-                        HorizontalBox {
-                            Text { text: "V3"; color: #525252; font-size: 10px; width: 32px; }
-                            Rectangle { background: #262626; border-radius: 2px; height: 18px; horizontal-stretch: 1; }
-                        }
-                        HorizontalBox {
-                            Text { text: "V2"; color: #525252; font-size: 10px; width: 32px; }
-                            Rectangle { background: #262626; border-radius: 2px; height: 18px; horizontal-stretch: 1; }
-                        }
-                        HorizontalBox {
-                            Text { text: "V1"; color: #525252; font-size: 10px; width: 32px; }
-                            Rectangle { background: #3f3f46; border-radius: 2px; height: 24px; horizontal-stretch: 1;
-                                Text { text: "Clip — drag, trim, ripple, razor (M4)"; color: #a3a3a3; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
-                            }
-                        }
-                        HorizontalBox {
-                            Text { text: "A1"; color: #525252; font-size: 10px; width: 32px; }
-                            Rectangle { background: #262626; border-radius: 2px; height: 18px; horizontal-stretch: 1; }
-                        }
-                        HorizontalBox {
-                            Text { text: "A2"; color: #525252; font-size: 10px; width: 32px; }
+                        Text { text: "TIMELINE"; color: #404040; font-size: 10px; }
+                        for t[idx] in ["V1", "V2", "T1", "A1"]: HorizontalBox {
+                            Text { text: t; color: #525252; font-size: 10px; width: 32px; }
                             Rectangle { background: #262626; border-radius: 2px; height: 18px; horizontal-stretch: 1; }
                         }
                         Rectangle { height: 6px; }
-                        Text { text: "Ruler — playhead, snap guides, transitions, markers (M4)"; color: #404040; font-size: 10px; horizontal-alignment: center; }
+                        Text { text: "Ruler â€” playhead \{playhead-text}"; color: #404040; font-size: 10px; horizontal-alignment: center; }
                     }
                 }
             }
 
-            // Right: Inspector / Effect Controls
+            // Right: Inspector tabs
             Rectangle {
                 width: 300px;
                 background: #171717;
@@ -168,33 +181,46 @@ export component MainWindow inherits Window {
                         title: "Effect Controls";
                         VerticalBox {
                             Text { text: "EFFECT CONTROLS"; color: #737373; font-size: 10px; font-weight: 600; }
-                            Text { text: "Transform, opacity, effects, masks, keyframes (M5)"; color: #525252; font-size: 11px; wrap: word-wrap; }
+                            Text { text: "Transform Â· opacity Â· effects Â· masks Â· keyframes"; color: #525252; font-size: 11px; wrap: word-wrap; }
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
                     Tab {
                         title: "Text";
                         VerticalBox {
-                            Text { text: "TEXT & SUBTITLES (M5)"; color: #737373; font-size: 10px; font-weight: 600; }
+                            Text { text: "TEXT & SUBTITLES"; color: #737373; font-size: 10px; font-weight: 600; }
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
                     Tab {
                         title: "Color";
                         VerticalBox {
-                            Text { text: "COLOR WORKSPACE (M5)"; color: #737373; font-size: 10px; font-weight: 600; }
-                            Text { text: "Scopes — real GPU surfaces (M5)"; color: #525252; font-size: 11px; }
+                            Text { text: "COLOR WORKSPACE"; color: #737373; font-size: 10px; font-weight: 600; }
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
                     Tab {
                         title: "Audio";
                         VerticalBox {
-                            Text { text: "AUDIO (M5)"; color: #737373; font-size: 10px; font-weight: 600; }
+                            Text { text: "AUDIO"; color: #737373; font-size: 10px; font-weight: 600; }
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
                 }
+            }
+        }
+
+        // Export progress strip
+        Rectangle {
+            height: exporting ? 26px : 0px;
+            background: #1a1a1a;
+            HorizontalBox {
+                padding-left: 8px;
+                padding-right: 8px;
+                visible: exporting;
+                Text { text: "Export"; color: #a3a3a3; font-size: 11px; vertical-alignment: center; }
+                ProgressIndicator { progress: export-progress; horizontal-stretch: 1; }
+                Text { text: "\{Math.round(export-progress * 100)}%"; color: #a3a3a3; font-size: 11px; vertical-alignment: center; }
             }
         }
 
@@ -205,9 +231,9 @@ export component MainWindow inherits Window {
             HorizontalBox {
                 padding-left: 8px;
                 padding-right: 8px;
-                Text { text: has-project ? "Project loaded" : "No project — create or open one"; color: #525252; font-size: 11px; vertical-alignment: center; }
+                Text { text: has-project ? "Project loaded â€” native engine" : "No project â€” New or Open to start"; color: #525252; font-size: 11px; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: "Octavius Studio Native 0.2.0 — Windows"; color: #404040; font-size: 10px; vertical-alignment: center; }
+                Text { text: "Octavius Studio Native â€” Rust + Slint + wgpu â€” no browser"; color: #404040; font-size: 10px; vertical-alignment: center; }
             }
         }
     }
