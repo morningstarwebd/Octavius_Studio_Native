@@ -76,30 +76,106 @@ fn detect_file_type(path: &Path) -> Option<String> {
     None
 }
 
-pub fn find_ffmpeg() -> Result<String> {
-    let candidates = [
-        "ffmpeg",
-        "C:\\ffmpeg\\ffmpeg-8.1.2-essentials_build\\bin\\ffmpeg.exe",
-        "/usr/bin/ffmpeg",
-        "/usr/local/bin/ffmpeg",
-    ];
-    for candidate in &candidates {
-        if std::path::Path::new(candidate).exists() {
-            return Ok(candidate.to_string());
+/// Canonical native tool resolver — the ONE implementation shared by the
+/// decoder, the muxer, and the native application (`octavius-media`).
+///
+/// Resolution order:
+/// 1. `env_var` override (installer / user setting)
+/// 2. Bundled next to the executable (`exe_dir/<name>` and `exe_dir/ffmpeg/<name>`)
+/// 3. **Filesystem PATH scan** — finds `<dir>\<name>` for every PATH entry.
+///    This exists because on some Windows setups CreateProcess's own PATH
+///    search fails for tools that are demonstrably on PATH (broken shims,
+///    App Execution Alias interception, non-UTC PATH quirks). Scanning the
+///    directories directly always resolves to a full path.
+/// 4. Well-known unix locations
+/// 5. `where`/`which` fallback
+pub fn resolve_tool(env_var: &str, names: &[&str], unix_paths: &[&str]) -> Option<String> {
+    if let Ok(p) = std::env::var(env_var) {
+        if std::path::Path::new(&p).exists() {
+            return Some(p);
         }
     }
-    #[cfg(windows)]
-    {
-        if let Ok(output) = std::process::Command::new("where").arg("ffmpeg").output() {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                if let Some(first_line) = stdout.lines().next() {
-                    return Ok(first_line.trim().to_string());
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sub = dir.join("ffmpeg");
+            for base in [dir, sub.as_path()] {
+                for name in names {
+                    let p = base.join(name);
+                    if p.is_file() {
+                        return Some(p.to_string_lossy().into_owned());
+                    }
                 }
             }
         }
     }
-    anyhow::bail!("ffmpeg not found")
+    // Filesystem PATH scan.
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            for name in names {
+                let p = dir.join(name);
+                if p.is_file() {
+                    return Some(p.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    for candidate in unix_paths {
+        if std::path::Path::new(candidate).is_file() {
+            return Some(candidate.to_string());
+        }
+    }
+    #[cfg(windows)]
+    {
+        for name in names {
+            if let Ok(output) = std::process::Command::new("where").arg(name).output() {
+                if output.status.success() {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    if let Some(first_line) = stdout.lines().next() {
+                        let p = first_line.trim();
+                        if !p.is_empty() && std::path::Path::new(p).exists() {
+                            return Some(p.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        for name in names {
+            if let Ok(output) = std::process::Command::new("which").arg(name).output() {
+                if output.status.success() {
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    let p = stdout.lines().next().unwrap_or("").trim();
+                    if !p.is_empty() {
+                        return Some(p.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn find_ffmpeg() -> Result<String> {
+    resolve_tool(
+        "OCTAVIUS_FFMPEG",
+        &["ffmpeg.exe", "ffmpeg"],
+        &["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"],
+    )
+    .ok_or_else(|| anyhow::anyhow!("ffmpeg not found"))
+}
+
+pub fn find_ffprobe() -> Result<String> {
+    resolve_tool(
+        "OCTAVIUS_FFPROBE",
+        &["ffprobe.exe", "ffprobe"],
+        &["/usr/bin/ffprobe", "/usr/local/bin/ffprobe"],
+    )
+    .ok_or_else(|| anyhow::anyhow!("ffprobe not found"))
 }
 
 async fn probe_video(path: &Path) -> Result<VideoInfo> {
