@@ -13,6 +13,7 @@ anyhow = "1"
 tracing = "0.1"
 parking_lot = "0.12"
 tokio = { version = "1", features = ["full"] }
+cpal = "0.15"
 
 ner-protocol = { path = "../../native-export-runtime/crates/protocol" }
 ner-snapshot = { path = "../../native-export-runtime/crates/snapshot" }
@@ -21,6 +22,10 @@ ner-renderer = { path = "../../native-export-runtime/crates/renderer" }
 ner-gpu = { path = "../../native-export-runtime/crates/gpu" }
 ner-decoder = { path = "../../native-export-runtime/crates/decoder" }
 ner-audio = { path = "../../native-export-runtime/crates/audio" }
+ner-preflight = { path = "../../native-export-runtime/crates/preflight" }
 octavius-core = { path = "../octavius-core" }
 octavius-project = { path = "../octavius-project" }
 octavius-media = { path = "../octavius-media" }
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
