@@ -21,3 +21,4 @@ image.workspace = true
 tracing.workspace = true
 ab_glyph.workspace = true
 rayon.workspace = true
+reqwest.workspace = true
