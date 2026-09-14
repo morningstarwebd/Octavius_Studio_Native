@@ -30,48 +30,10 @@ pub struct MediaProbe {
     pub audio_channels: Option<u8>,
 }
 
-/// Resolve ffprobe binary: bundled next to exe, else PATH, else fallback.
+/// Resolve ffprobe binary — delegates to the canonical single resolver in
+/// `ner-decoder` (env override → bundled next to exe → PATH scan → where).
 pub fn resolve_ffprobe() -> Option<std::path::PathBuf> {
-    // 1. Next to current exe (bundled installer layout)
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for name in ["ffprobe.exe", "ffprobe"] {
-                let p = dir.join(name);
-                if p.exists() {
-                    return Some(p);
-                }
-                let p2 = dir.join("ffmpeg").join(name);
-                if p2.exists() {
-                    return Some(p2);
-                }
-            }
-        }
-    }
-    // 2. Common Windows install locations (do NOT hardcode C:\ffmpeg)
-    // 3. PATH lookup via `where` / `which`
-    if which_ffprobe_exists() {
-        return Some(std::path::PathBuf::from("ffprobe"));
-    }
-    None
-}
-
-fn which_ffprobe_exists() -> bool {
-    #[cfg(windows)]
-    {
-        std::process::Command::new("where")
-            .arg("ffprobe")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
-    #[cfg(not(windows))]
-    {
-        std::process::Command::new("which")
-            .arg("ffprobe")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
+    ner_decoder::find_ffprobe().ok().map(std::path::PathBuf::from)
 }
 
 /// Probe a file. Tries ffprobe JSON first, falls back to pure-Rust sniffing.
