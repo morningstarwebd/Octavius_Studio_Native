@@ -2,7 +2,7 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <!-- Octavius Studio Native — MSI Installer (WiX v3) -->
   <!-- Builds: candle Product.wxs -o Product.wixobj ; light Product.wixobj -o OctaviusStudio.msi -->
-  <Product Id="*" Name="Octavius Studio" Language="1033" Version="0.2.0"
+  <Product Id="*" Name="Octavius Studio" Language="1033" Version="$(var.ProductVersion)"
            Manufacturer="Octavius Studio" UpgradeCode="a1b2c3d4-e5f6-7890-abcd-ef1234567890">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="Octavius Studio Native — professional video editor" Comments="Native Rust + Slint + wgpu" />
     <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
@@ -11,10 +11,18 @@
       <Directory Id="ProgramFilesFolder">
         <Directory Id="INSTALLFOLDER" Name="OctaviusStudio">
           <Component Id="MainExecutable" Guid="b2c3d4e5-f6a7-8901-bcde-f12345678901">
-            <File Id="OctaviusStudioEXE" Source="OctaviusStudio.exe" KeyPath="yes" />
-            <!-- Bundled FFmpeg (required — no C:\ffmpeg assumption) -->
-            <File Id="FFmpegEXE" Source="ffmpeg.exe" />
-            <File Id="FFprobeEXE" Source="ffprobe.exe" />
+            <File Id="OctaviusStudioEXE" Source="$(var.SourceDir)\OctaviusStudio.exe" KeyPath="yes" />
+            <!-- Bundled FFmpeg (required - no C:\ffmpeg assumption on clean machines) -->
+            <File Id="FFmpegEXE" Source="$(var.SourceDir)\ffmpeg.exe" />
+            <File Id="FFprobeEXE" Source="$(var.SourceDir)\ffprobe.exe" />
+            <!-- Working .octproj file association: ProgId -> Extension -> Verb bound
+                 to the installed executable. WiX writes HKCR\.\octproj and
+                 HKCR\OctaviusStudio.octproj\shell\open\command. -->
+            <ProgId Id="OctaviusStudio.octproj" Description="Octavius Studio Project" Advertise="no">
+              <Extension Id="octproj" ContentType="application/octet-stream">
+                <Verb Id="open" Command="Open with Octavius Studio" TargetFile="OctaviusStudioEXE" Argument="&quot;%1&quot;" />
+              </Extension>
+            </ProgId>
           </Component>
         </Directory>
       </Directory>
@@ -32,7 +40,5 @@
       <ComponentRef Id="MainExecutable" />
       <ComponentRef Id="AppShortcut" />
     </Feature>
-    <!-- File association .octproj -->
-    <ProgId Id="OctaviusStudio.octproj" Description="Octavius Studio Project" />
   </Product>
 </Wix>

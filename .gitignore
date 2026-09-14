@@ -110,7 +110,18 @@ NATIVE_EXPORT_PARITY_PLAN.md
 # Rust build artifacts
 native-export-runtime/target/
 **/*.rs.bk
-Cargo.lock
+# NOTE: Cargo.lock is COMMITTED for this repo. Octavius Studio is a shipped
+# desktop binary with byte-for-byte forensic/parity goldens that depend on the
+# exact dependency resolution (e.g. the ab_glyph rasterizer version). Ignoring
+# the lock lets `cargo` float deps on a clean build and silently breaks those
+# goldens (observed 2026-09-14). Keep these pins tracked:
+!native-export-runtime/Cargo.lock
+!apps/desktop/Cargo.lock
+# Per-crate Cargo.lock files under crates/octavius-*/ are only used when
+# running `cargo test --manifest-path crates/octavius-X/Cargo.toml` directly;
+# the shipped app is built through apps/desktop/Cargo.lock which pins the same
+# path deps. Regenerate-and-forget is the intent.
+crates/octavius-*/Cargo.lock
 
 # Diagnostic RGBA frame dumps (NATIVE_DIAG / EXPORT_DIAG / forensic capture)
 verify/frames/

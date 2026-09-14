@@ -8,10 +8,10 @@ $Root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $OutDir = Join-Path $Root "dist"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-Write-Host "=== Octavius Studio Native — Release Build $Version ($Configuration) ===" -ForegroundColor Cyan
+Write-Host "=== Octavius Studio Native - Release Build $Version ($Configuration) ===" -ForegroundColor Cyan
 
 # 1. Build desktop binary
-Write-Host "[1/5] Building OctaviusStudio.exe ($Configuration)..." -ForegroundColor Yellow
+Write-Host "[1/6] Building OctaviusStudio.exe ($Configuration)..." -ForegroundColor Yellow
 Push-Location "$Root\apps\desktop"
 if ($Configuration -eq "release") {
     cargo build --release --bin OctaviusStudio
@@ -21,59 +21,90 @@ if ($Configuration -eq "release") {
     $Exe = Join-Path $Root "apps\desktop\target\debug\OctaviusStudio.exe"
 }
 Pop-Location
-if (-not (Test-Path $Exe)) { throw "Build failed — $Exe not found" }
-Write-Host "  OK: $Exe" -ForegroundColor Green
+if (-not (Test-Path $Exe)) { throw "Build failed - $Exe not found" }
+Copy-Item $Exe -Destination (Join-Path $OutDir "OctaviusStudio.exe") -Force
+Write-Host "  OK: $Exe -> dist\OctaviusStudio.exe" -ForegroundColor Green
 
 # 2. Locate or stage FFmpeg
-Write-Host "[2/5] Staging FFmpeg..." -ForegroundColor Yellow
+Write-Host "[2/6] Staging FFmpeg..." -ForegroundColor Yellow
 $Ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
 $Ffprobe = (Get-Command ffprobe -ErrorAction SilentlyContinue).Source
-if (-not $Ffmpeg) {
-    Write-Host "  WARNING: ffmpeg not on PATH — installer will not include it. Place ffmpeg.exe/ffprobe.exe next to OctaviusStudio.exe for non-dev installs." -ForegroundColor Yellow
+if (-not $Ffmpeg -or -not $Ffprobe) {
+    Write-Host "  WARNING: ffmpeg/ffprobe not on PATH - ZIP/MSI will NOT bundle them." -ForegroundColor Yellow
+    Write-Host "  A clean machine then needs ffmpeg.exe/ffprobe.exe next to OctaviusStudio.exe." -ForegroundColor Yellow
 } else {
-    Write-Host "  Found: $Ffmpeg"
-    Write-Host "  Found: $Ffprobe"
+    Write-Host "  Found ffmpeg:  $Ffmpeg"
+    Write-Host "  Found ffprobe: $Ffprobe"
 }
 
 # 3. Create portable ZIP
-Write-Host "[3/5] Creating portable ZIP..." -ForegroundColor Yellow
-$StageDir = Join-Path $OutDir "OctaviusStudio-$Version-portable"
+Write-Host "[3/6] Creating portable ZIP..." -ForegroundColor Yellow
+$StageDir = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64"
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 Copy-Item $Exe -Destination $StageDir
-if ($Ffmpeg) { Copy-Item $Ffmpeg -Destination $StageDir }
+if ($Ffmpeg)  { Copy-Item $Ffmpeg  -Destination $StageDir }
 if ($Ffprobe) { Copy-Item $Ffprobe -Destination $StageDir }
-Copy-Item "$Root\docs\release\README.txt" -Destination $StageDir -ErrorAction SilentlyContinue
+$Readme = Join-Path $Root "docs\release\README.txt"
+if (Test-Path $Readme) { Copy-Item $Readme -Destination $StageDir }
 $ZipPath = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 Compress-Archive -Path "$StageDir\*" -DestinationPath $ZipPath -Force
 Write-Host "  OK: $ZipPath" -ForegroundColor Green
 
-# 4. MSI (requires WiX Toolset)
-Write-Host "[4/5] Building MSI (requires WiX)..." -ForegroundColor Yellow
+# 4. MSI (requires WiX v3 candle/light)
+Write-Host "[4/6] Building MSI (requires WiX v3)..." -ForegroundColor Yellow
 $WixProduct = Join-Path $Root "packaging\wix\Product.wxs"
-if ((Get-Command candle.exe -ErrorAction SilentlyContinue) -and (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+$MsiPath = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64.msi"
+$candle = (Get-Command candle.exe -ErrorAction SilentlyContinue)
+$light  = (Get-Command light.exe  -ErrorAction SilentlyContinue)
+if ($candle -and $light -and $Ffmpeg -and $Ffprobe) {
+    if (Test-Path $MsiPath) { Remove-Item -Force $MsiPath }
     $WixOut = Join-Path $OutDir "wixobj"
     New-Item -ItemType Directory -Force -Path $WixOut | Out-Null
-    & candle.exe $WixProduct -o (Join-Path $WixOut "Product.wixobj") -dSourceDir=$StageDir
-    & light.exe (Join-Path $WixOut "Product.wixobj") -o (Join-Path $OutDir "OctaviusStudio-$Version-windows-x64.msi")
-    Write-Host "  OK: MSI built" -ForegroundColor Green
+    & $candle.Source $WixProduct -o (Join-Path $WixOut "Product.wixobj") `
+        "-dSourceDir=$StageDir" "-dProductVersion=$Version"
+    if ($LASTEXITCODE -ne 0) { throw "candle.exe failed ($LASTEXITCODE)" }
+    & $light.Source (Join-Path $WixOut "Product.wixobj") -o $MsiPath -ext WixUIExtension -cultures:en-us `
+        -sice:ICE08 2> $null
+    if ($LASTEXITCODE -ne 0) { throw "light.exe failed ($LASTEXITCODE)" }
+    Write-Host "  OK: $MsiPath" -ForegroundColor Green
+} elseif (-not ($candle -and $light)) {
+    Write-Host "  SKIP: WiX v3 (candle/light) not on PATH - install WiX Toolset v3.11+ to build MSI. ZIP still valid." -ForegroundColor Yellow
 } else {
-    Write-Host "  SKIP: WiX not installed — install WiX Toolset v3.11 to build MSI. ZIP is still valid." -ForegroundColor Yellow
+    Write-Host "  SKIP: ffmpeg/ffprobe missing - MSI requires them staged. ZIP still valid." -ForegroundColor Yellow
 }
 
 # 5. Version info & checksums
-Write-Host "[5/5] Writing version info..." -ForegroundColor Yellow
-$Hash = (Get-FileHash $Exe -Algorithm SHA256).Hash
+Write-Host "[5/6] Writing version info + SHA256SUMS..." -ForegroundColor Yellow
+$Commit = (git -C $Root rev-parse --short HEAD 2>$null); if (-not $Commit) { $Commit = "unknown" }
+$ExeHash    = (Get-FileHash $Exe -Algorithm SHA256).Hash
+$ZipHash    = (Get-FileHash $ZipPath -Algorithm SHA256).Hash
+$FfmpegHash = if ($Ffmpeg)  { (Get-FileHash $Ffmpeg  -Algorithm SHA256).Hash } else { "(absent)" }
+$FfprobeHash= if ($Ffprobe) { (Get-FileHash $Ffprobe -Algorithm SHA256).Hash } else { "(absent)" }
+
 @"
 Octavius Studio Native $Version
-Build: $Configuration
-Date: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
-Commit: $(git -C $Root rev-parse --short HEAD 2>$null || "unknown")
-Exe SHA256: $Hash
-"@ | Set-Content (Join-Path $OutDir "VERSION.txt")
-Get-FileHash $ZipPath -Algorithm SHA256 | Format-List | Out-File (Join-Path $OutDir "SHA256SUMS.txt") -Append
+Build:    $Configuration
+Date:     $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+Commit:   $Commit
+Exe:      $(Split-Path $Exe -Leaf)
+Exe SHA256:      $ExeHash
+ZIP SHA256:      $ZipHash
+FFmpeg SHA256:   $FfmpegHash
+FFprobe SHA256:  $FfprobeHash
+"@ | Set-Content (Join-Path $OutDir "VERSION.txt") -Encoding UTF8
+
+# Fresh (overwrite, never append) standard two-space SHA256SUMS for every shipped artifact.
+$s = @()
+$s += "$ExeHash     OctaviusStudio.exe"
+$s += "$ZipHash     $(Split-Path $ZipPath -Leaf)"
+if ($Ffmpeg)  { $s += "$FfmpegHash     ffmpeg.exe" }
+if ($Ffprobe) { $s += "$FfprobeHash     ffprobe.exe" }
+if (Test-Path $MsiPath) { $s += "$((Get-FileHash $MsiPath -Algorithm SHA256).Hash)     $(Split-Path $MsiPath -Leaf)" }
+$s | Set-Content (Join-Path $OutDir "SHA256SUMS.txt") -Encoding UTF8
 Write-Host "  OK: VERSION.txt + SHA256SUMS.txt" -ForegroundColor Green
 
-Write-Host "`n=== Done. Artifacts in $OutDir ===" -ForegroundColor Cyan
-Get-ChildItem $OutDir | Format-Table Name, Length, LastWriteTime
+# 6. Summary
+Write-Host "[6/6] Artifacts in $OutDir" -ForegroundColor Cyan
+Get-ChildItem $OutDir | Where-Object { -not $_.PSIsContainer } | Format-Table Name, Length, LastWriteTime -AutoSize

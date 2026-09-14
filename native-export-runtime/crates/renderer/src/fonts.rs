@@ -22,23 +22,33 @@ use crate::FontStore;
 /// common naming convention ("Kalam-Bold", "Inter-Light") map 1:1; anything
 /// unidentifiable falls back to regular (400).
 pub fn infer_font_weight(post_script_name: &str, name: &str) -> u16 {
-    let combined = format!("{} {}", post_script_name, name).to_lowercase();
-    if combined.contains("thin") {
-        100
-    } else if combined.contains("extralight") || combined.contains("ultralight") {
-        200
-    } else if combined.contains("light") {
-        300
-    } else if combined.contains("medium") {
-        500
-    } else if combined.contains("semibold") || combined.contains("demibold") {
-        600
-    } else if combined.contains("bold") {
-        700
-    } else if combined.contains("extrabold") || combined.contains("ultrabold") {
+    // Normalize first: drop spaces/hyphens so multi-word weight names
+    // ("Extra Bold", "Semi-Bold") collapse to their canonical tokens
+    // ("extrabold", "semibold"). Matching on the raw lowercased string let
+    // unrelated substrings collide (e.g. "thin" inside "thing", or "bold"
+    // inside "extrabold" resolving to the wrong weight), so we compare
+    // compact tokens and order the checks most-specific first.
+    let combined: String = format!("{} {}", post_script_name, name)
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase();
+    if combined.contains("extrabold") || combined.contains("ultrabold") {
         800
     } else if combined.contains("black") || combined.contains("heavy") {
         900
+    } else if combined.contains("semibold") || combined.contains("demibold") {
+        600
+    } else if combined.contains("medium") {
+        500
+    } else if combined.contains("extralight") || combined.contains("ultralight") {
+        200
+    } else if combined.contains("thin") {
+        100
+    } else if combined.contains("bold") {
+        700
+    } else if combined.contains("light") {
+        300
     } else {
         400
     }

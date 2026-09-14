@@ -9,28 +9,28 @@
       "sha256": "fb53d4542b7633208bc8225e3760eb405b62ba5f3f09563bc48c16a7629f8081"
     },
     "final.mp4": {
-      "bytes": 27633,
-      "sha256": "6482bbe13fd2fe148783d9a7bde720d1058acb74744169d628625d01e6aa28f5"
+      "bytes": 27248,
+      "sha256": "a088fae7fa6445629fde0df935602c50924e0c372f866b1eef0411e7ecb1ef94"
     },
     "forensic-trace.json": {
       "bytes": 2047,
-      "sha256": "5a3588daf1c291ecf836fba2ef2de261691e8b79536f78906eb2315d13ae47ad"
+      "sha256": "0f83a7c61f296aa94fe92fcf28b98a6d1ef4bc90fafa222cf0cbabe7a0393f2a"
     },
     "gallery-golden.json": {
       "bytes": 2579516,
       "sha256": "84a74276313774502a5dabbd793e2ee454403fe864c63acda02cbc14a2faf8de"
     },
     "native/frame-000.png": {
-      "bytes": 5567,
-      "sha256": "b4663be0f40d3c353aac6f785b50825179f1b7c9ecf35d6760fb74d4628f518a"
+      "bytes": 5574,
+      "sha256": "00344d4e6ee0c130083492b5e32a492774d264c6863a74e63ee131a8e5663e9c"
     },
     "native/frame-008.png": {
-      "bytes": 12740,
-      "sha256": "ea17a228700423ab051b5508cf052175b9f110ddc882adcc410ba974128748fe"
+      "bytes": 12764,
+      "sha256": "7111393bb2aaa3014f8852b4b39d2dffa54fa92bcfa2dcefb01e086381bff56f"
     },
     "native/frame-019.png": {
-      "bytes": 15698,
-      "sha256": "b7da3dbf977327d83255fbbd74e58cdefbc5edb6330cddbc3a943901c8f77027"
+      "bytes": 15721,
+      "sha256": "9a1425cd8dea40615b5239460a16709d4512cc45aed40c47719dfb6d481a942a"
     },
     "project.snapshot.json": {
       "bytes": 5818,

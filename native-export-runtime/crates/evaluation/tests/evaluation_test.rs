@@ -285,11 +285,9 @@ fn test_evaluate_effect_with_keyframe_data() {
         property: "effect.e1.brightness".to_string(),
         keyframes: vec![
             Keyframe {
-                time: 0.0, value: 0.0, interpolation: "linear".to_string(),
-            },
+                time: 0.0, value: 0.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
             Keyframe {
-                time: 1000.0, value: 100.0, interpolation: "linear".to_string(),
-            },
+                time: 1000.0, value: 100.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 0.0,
     };
@@ -307,8 +305,8 @@ fn test_evaluate_effect_keyframe_at_start() {
     let track = KeyframeTrack {
         property: "effect.e1.contrast".to_string(),
         keyframes: vec![
-            Keyframe { time: 100.0, value: 50.0, interpolation: "linear".to_string(), },
-            Keyframe { time: 500.0, value: 100.0, interpolation: "linear".to_string(), },
+            Keyframe { time: 100.0, value: 50.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
+            Keyframe { time: 500.0, value: 100.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 0.0,
     };
@@ -335,7 +333,7 @@ fn test_evaluate_effect_keyframe_no_effect_prefix_not_sampled() {
     let track = KeyframeTrack {
         property: "amount".to_string(),
         keyframes: vec![
-            Keyframe { time: 0.0, value: 1.0, interpolation: "linear".to_string(), },
+            Keyframe { time: 0.0, value: 1.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 0.0,
     };
@@ -737,8 +735,8 @@ fn test_time_remap_drives_media_local_time_ms() {
     let track = KeyframeTrack {
         property: "timeRemap".to_string(),
         keyframes: vec![
-            Keyframe { time: 0.0, value: 100.0, interpolation: "linear".to_string() },
-            Keyframe { time: 2000.0, value: 200.0, interpolation: "linear".to_string() },
+            Keyframe { time: 0.0, value: 100.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
+            Keyframe { time: 2000.0, value: 200.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 100.0,
     };
@@ -981,8 +979,8 @@ fn test_time_remap_ease_in_out() {
     let track = KeyframeTrack {
         property: "timeRemap".to_string(),
         keyframes: vec![
-            Keyframe { time: 0.0, value: 100.0, interpolation: "ease-in-out".to_string() },
-            Keyframe { time: 2000.0, value: 200.0, interpolation: "ease-in-out".to_string() },
+            Keyframe { time: 0.0, value: 100.0, interpolation: "ease-in-out".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
+            Keyframe { time: 2000.0, value: 200.0, interpolation: "ease-in-out".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 100.0,
     };
@@ -1024,8 +1022,8 @@ fn test_time_remap_hold_interpolation() {
     let track = KeyframeTrack {
         property: "timeRemap".to_string(),
         keyframes: vec![
-            Keyframe { time: 0.0, value: 100.0, interpolation: "hold".to_string() },
-            Keyframe { time: 2000.0, value: 200.0, interpolation: "hold".to_string() },
+            Keyframe { time: 0.0, value: 100.0, interpolation: "hold".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
+            Keyframe { time: 2000.0, value: 200.0, interpolation: "hold".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 100.0,
     };
@@ -1064,7 +1062,7 @@ fn test_time_remap_single_keyframe_no_remap() {
     let track = KeyframeTrack {
         property: "timeRemap".to_string(),
         keyframes: vec![
-            Keyframe { time: 0.0, value: 150.0, interpolation: "linear".to_string() },
+            Keyframe { time: 0.0, value: 150.0, interpolation: "linear".to_string(), out_handle: None, in_handle: None, preset_id: None, preset_params: None },
         ],
         default_value: 100.0,
     };

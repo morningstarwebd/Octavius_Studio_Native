@@ -48,8 +48,15 @@ pub struct GoldenFrame {
 }
 
 /// Compute a SHA-256 hex digest for an ExportSnapshot.
+///
+/// Round-trip through `serde_json::Value` first: a top-level
+/// `HashMap<String, _>` field in the snapshot would otherwise serialize with
+/// `RandomState`-seeded key order and change hash across processes. Going
+/// through `Value::Object` (a `BTreeMap`) yields a stable, process-independent
+/// digest — the same pattern the certification fixture already uses.
 pub fn compute_snapshot_hash(snapshot: &ner_protocol::snapshot::ExportSnapshot) -> String {
-    let json = serde_json::to_string(snapshot).expect("Serialize snapshot");
+    let normalized = serde_json::to_value(snapshot).expect("Serialize snapshot to Value");
+    let json = serde_json::to_string(&normalized).expect("Serialize Value");
     let mut hasher = Sha256::new();
     hasher.update(json.as_bytes());
     hex::encode(hasher.finalize())

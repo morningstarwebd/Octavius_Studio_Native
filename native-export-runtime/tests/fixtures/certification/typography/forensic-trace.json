@@ -12,8 +12,8 @@
         "snapshot": "project.snapshot.json#clips"
       },
       "evidence": {
-        "litPixels": 16446,
-        "renderedLuma": 1823156,
+        "litPixels": 15834,
+        "renderedLuma": 1765070,
         "titleContainerOpacity": 0.0,
         "typewriterRevealX": null
       },
@@ -32,8 +32,8 @@
         "snapshot": "project.snapshot.json#clips"
       },
       "evidence": {
-        "litPixels": 16446,
-        "renderedLuma": 3139546,
+        "litPixels": 15834,
+        "renderedLuma": 3079394,
         "titleContainerOpacity": 1.0,
         "typewriterRevealX": null
       },
@@ -52,8 +52,8 @@
         "snapshot": "project.snapshot.json#clips"
       },
       "evidence": {
-        "litPixels": 16446,
-        "renderedLuma": 3501971,
+        "litPixels": 15834,
+        "renderedLuma": 3442445,
         "titleContainerOpacity": 0.48762199940581874,
         "typewriterRevealX": null
       },
