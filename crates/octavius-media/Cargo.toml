@@ -22,6 +22,7 @@ parking_lot = "0.12"
 image = "0.25"
 ffmpeg-next = { version = "6", optional = true }
 ner-protocol = { path = "../../native-export-runtime/crates/protocol" }
+ner-decoder = { path = "../../native-export-runtime/crates/decoder" }
 ner-snapshot = { path = "../../native-export-runtime/crates/snapshot" }
 octavius-core = { path = "../octavius-core" }
 octavius-project = { path = "../octavius-project" }
