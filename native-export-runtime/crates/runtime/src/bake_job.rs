@@ -5,7 +5,6 @@ use ner_muxer::{find_ffmpeg, find_ffprobe, Mp4Muxer};
 use ner_protocol::messages::{BakeSettings, ConnectorBakeCompleted, ConnectorBakeSubmit, ExportFailed, ServerMessage};
 use ner_snapshot::ProjectState;
 use ner_renderer::{FontStore, RenderPipeline};
-use std::collections::HashSet;
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
@@ -134,67 +133,16 @@ async fn render_bake_to_prores(
     let mut asset_store = AssetStore::new(assets_dir.clone());
     asset_store.preload_paths(snapshot);
 
-    // Font store — only fonts referenced by kept text/caption clips
+    // Font store — only fonts referenced by kept text/caption clips.
+    // Shared builder (ner-renderer) keeps bake/export/preview loading
+    // identical font sets, weights and styles (Rule A).
     let project = ProjectState::from_snapshot(snapshot.clone())?;
-    let mut used_families: HashSet<String> = HashSet::new();
-    for clip in &project.clips {
-        if matches!(clip.clip_type, ner_snapshot::ClipType::Text | ner_snapshot::ClipType::Caption) {
-            if let Some(family) = clip.details.get("fontFamily").and_then(|v| v.as_str()) {
-                used_families.insert(family.to_lowercase());
-            }
-            if let Some(map) = clip.details.get("wordFontFamilies").and_then(|v| v.as_object()) {
-                for (_, v) in map {
-                    if let Some(family) = v.as_str() {
-                        used_families.insert(family.to_lowercase());
-                    }
-                }
-            }
-        }
-    }
+    let used_families = ner_renderer::fonts::used_families_for(&project.clips);
     let fonts_clone = project.fonts.clone();
     let font_store = std::sync::Arc::new(
         tokio::task::spawn_blocking(move || {
-            let mut store = FontStore::new();
-            let http_client = reqwest::blocking::Client::builder()
-                .timeout(std::time::Duration::from_secs(10))
-                .build()
-                .unwrap_or_default();
             let cache_dir = std::env::temp_dir().join("native-export").join("font-cache");
-            let _ = std::fs::create_dir_all(&cache_dir);
-            for font in &fonts_clone {
-                let family = if font.name.is_empty() {
-                    // try to infer from post_script_name
-                    font.post_script_name.split('-').next().unwrap_or("").to_string()
-                } else {
-                    font.name.clone()
-                };
-                if family.is_empty() { continue; }
-                let canon = family.to_lowercase();
-                if !used_families.iter().any(|f| f == &canon) { continue; }
-                if let Some(ref url) = font.url {
-                    if url.is_empty() { continue; }
-                    // Simplified: try cache, else download (reuse logic from job.rs would be ideal)
-                    // For M3b we keep it simple — load from cache if present, else skip
-                    let cache_key = {
-                        use std::hash::{Hash, Hasher};
-                        let mut h = std::collections::hash_map::DefaultHasher::new();
-                        url.hash(&mut h);
-                        format!("{:x}", h.finish())
-                    };
-                    let cache_path = cache_dir.join(&cache_key);
-                    if let Ok(bytes) = std::fs::read(&cache_path) {
-                        store.load_font(&family, 400, "normal", bytes);
-                        continue;
-                    }
-                    if let Ok(resp) = http_client.get(url).send() {
-                        if let Ok(bytes) = resp.bytes() {
-                            store.load_font(&family, 400, "normal", bytes.to_vec());
-                            let _ = std::fs::write(&cache_path, &bytes);
-                        }
-                    }
-                }
-            }
-            store
+            ner_renderer::fonts::build_font_store(&fonts_clone, &used_families, &cache_dir)
         })
         .await
         .unwrap_or_else(|_| FontStore::new()),
