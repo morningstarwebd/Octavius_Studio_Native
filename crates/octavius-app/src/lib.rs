@@ -8,6 +8,7 @@ pub mod app_state;
 pub mod export_manager;
 pub mod inspectors;
 pub mod snapshot_bridge;
+pub mod timeline;
 
 pub use app_state::{AppState, AppError};
 pub use export_manager::{ExportJob, ExportPreset, ExportProgress, ExportManager};

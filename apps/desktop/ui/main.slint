@@ -1,20 +1,22 @@
-// Octavius Studio Native â€” Main Window (Slint)
+// Octavius Studio Native - Main Window (Slint)
 // Dark-panel NLE design matching the web app's visual system.
 // Theme tokens: background #0a0a0a / panels #171717 / toolbar #141414 /
 // borders #262626 / text #e5e5e5 #a3a3a3 #737373 / accent yellow #eab308.
-// Keyboard shortcuts wired through root callbacks â†’ Rust (Player + AppState).
+// Keyboard shortcuts wired through root callbacks -> Rust (Player + AppState).
 
 import { Button, VerticalBox, HorizontalBox, TabWidget, LineEdit, ProgressIndicator } from "std-widgets.slint";
+import { Timeline, TrackRow, ClipRect, RulerTick, SnapGuide } from "timeline.slint";
+import { EffectControls, TextInspector, AudioInspector, TransformView, EffectRow, EffectParam, TextView, AudioView } from "inspectors.slint";
 
 export component MainWindow inherits Window {
-    title: "Octavius Studio â€” Native";
+    title: "Octavius Studio - Native";
     background: #0a0a0a;
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 1024px;
     min-height: 600px;
 
-    // â”€â”€ App state bridged from Rust â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // App state bridged from Rust
     in property <string> project-name: "Untitled";
     in property <string> status-text: "Ready";
     in property <string> playhead-text: "00:00:00 / 00:00:00";
@@ -27,7 +29,7 @@ export component MainWindow inherits Window {
     in property <float> export-progress: 0;
     in property <bool> exporting: false;
 
-    // â”€â”€ Callbacks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // Callbacks
     callback new-project();
     callback open-project();
     callback save-project();
@@ -44,23 +46,76 @@ export component MainWindow inherits Window {
     callback mark-out();
     callback clear-marks();
 
+    // Timeline bridge (Rust owns the model; UI forwards events)
+    in property <[TrackRow]> tl-tracks;
+    in property <[ClipRect]> tl-clips;
+    in property <[RulerTick]> tl-ticks;
+    in property <[SnapGuide]> tl-guides;
+    in property <length> tl-playhead-x;
+    in property <length> tl-mark-in-x;
+    in property <length> tl-mark-out-x;
+    in property <bool> tl-has-mark-in;
+    in property <bool> tl-has-mark-out;
+    in property <float> tl-duration-ms;
+    in-out property <bool> tl-snapping: true;
+    in-out property <string> tl-tool: "select";
+    callback tl-pointer-down(x: length, y: length, shift: bool, ctrl: bool, alt: bool);
+    callback tl-pointer-move(x: length, y: length);
+    callback tl-pointer-up(x: length, y: length);
+    callback tl-zoom(factor: int);
+    callback tl-header-action(track-id: string, action: string);
+    callback tl-add-track(kind: string);
+    callback tl-tool-changed(tool: string);
+    callback tl-snapping-changed(on: bool);
+
+    // Inspector bridge (M5 - registry-driven, real clip state)
+    in property <string> insp-selected-clip-id;
+    in property <string> insp-selected-clip-label;
+    in property <TransformView> insp-transform;
+    in property <[EffectRow]> insp-effects;
+    in property <[EffectParam]> insp-params;
+    in property <[string]> insp-available-effects;
+    in property <TextView> insp-text-view;
+    in property <bool> insp-is-text-clip;
+    in property <AudioView> insp-audio-view;
+    callback insp-update-transform(field: string, value: float);
+    callback insp-add-effect(kind: string);
+    callback insp-remove-effect(id: string);
+    callback insp-toggle-effect(id: string, enabled: bool);
+    callback insp-update-effect-param(effect-id: string, key: string, value: string);
+    callback insp-add-keyframe(effect-id: string, key: string);
+    callback insp-update-text(field: string, value: string);
+    callback insp-update-text-num(field: string, value: float);
+    callback insp-update-audio(field: string, value: float);
+    callback insp-toggle-mute(muted: bool);
+
     forward-focus: shortcuts;
 
-    // Keyboard shortcuts â€” window-scoped FocusScope with KeyBindings.
-    // (Slint 1.17 KeyBinding syntax; @keys() for chords.)
+    // Keyboard shortcuts - window-scoped FocusScope with KeyBindings.
     shortcuts := FocusScope {
         KeyBinding { keys: @keys(Space);          activated => { root.play-pause(); } }
-        KeyBinding { keys: @keys(LeftArrow);           activated => { root.frame-prev(); } }
-        KeyBinding { keys: @keys(RightArrow);          activated => { root.frame-next(); } }
+        KeyBinding { keys: @keys(LeftArrow);      activated => { root.frame-prev(); } }
+        KeyBinding { keys: @keys(RightArrow);     activated => { root.frame-next(); } }
         KeyBinding { keys: @keys(Home);           activated => { root.seek-begin(); } }
         KeyBinding { keys: @keys(End);            activated => { root.seek-end(); } }
         KeyBinding { keys: @keys(I);              activated => { root.mark-in(); } }
         KeyBinding { keys: @keys(O);              activated => { root.mark-out(); } }
-        KeyBinding { keys: @keys(Control + S);       activated => { root.save-project(); } }
-        KeyBinding { keys: @keys(Control + I);       activated => { root.import-media(); } }
-        KeyBinding { keys: @keys(Control + E);       activated => { root.export-project(); } }
-        KeyBinding { keys: @keys(Control + O);       activated => { root.open-project(); } }
+        KeyBinding { keys: @keys(Delete);         activated => { root.delete-selection(); } }
+        KeyBinding { keys: @keys(Control + S);    activated => { root.save-project(); } }
+        KeyBinding { keys: @keys(Control + I);    activated => { root.import-media(); } }
+        KeyBinding { keys: @keys(Control + E);    activated => { root.export-project(); } }
+        KeyBinding { keys: @keys(Control + O);    activated => { root.open-project(); } }
+        KeyBinding { keys: @keys(Control + Z);    activated => { root.undo(); } }
+        KeyBinding { keys: @keys(Control + Y);    activated => { root.redo(); } }
+        KeyBinding { keys: @keys(S);              activated => { root.toggle-snap(); } }
+        KeyBinding { keys: @keys(V);              activated => { root.tool-changed("select"); } }
+        KeyBinding { keys: @keys(C);              activated => { root.tool-changed("razor"); } }
     }
+    callback delete-selection();
+    callback undo();
+    callback redo();
+    callback toggle-snap();
+    callback tool-changed(tool: string);
 
     // Top bar
     VerticalBox {
@@ -76,7 +131,6 @@ export component MainWindow inherits Window {
                 spacing: 16px;
                 alignment: start;
                 Text { text: "Octavius Studio"; color: #e5e5e5; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-                Text { text: "â€”"; color: #525252; vertical-alignment: center; }
                 Text { text: project-name; color: #a3a3a3; font-size: 12px; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: status-text; color: #737373; font-size: 11px; vertical-alignment: center; }
@@ -94,21 +148,19 @@ export component MainWindow inherits Window {
                 Button { text: "New"; clicked => { root.new-project(); } }
                 Button { text: "Open"; clicked => { root.open-project(); } }
                 Button { text: "Save"; enabled: has-project; clicked => { root.save-project(); } }
-                Button { text: "Save Asâ€¦"; enabled: has-project; clicked => { root.save-project-as(); } }
-                Rectangle { width: 1px; background: #262626; }
                 Button { text: "Import"; enabled: has-project; clicked => { root.import-media(); } }
                 Button { text: "Export"; enabled: has-project && !exporting; clicked => { root.export-project(); } }
                 Button { text: "Cancel"; enabled: exporting; clicked => { root.cancel-export(); } }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: playhead-text; color: #d4d4d4; font-size: 12px; font-family: "Consolas, monospace"; vertical-alignment: center; }
-                Button { text: "â®"; enabled: has-project; clicked => { root.seek-begin(); } }
-                Button { text: "â—€|"; enabled: has-project; clicked => { root.frame-prev(); } }
-                Button { text: is-playing ? "â¸" : "â–¶"; enabled: has-project; clicked => { root.play-pause(); } }
-                Button { text: "|â–¶"; enabled: has-project; clicked => { root.frame-next(); } }
-                Button { text: "â­"; enabled: has-project; clicked => { root.seek-end(); } }
+                Text { text: playhead-text; color: #d4d4d4; font-size: 12px; font-family: "Consolas"; vertical-alignment: center; }
+                Button { text: "|<"; enabled: has-project; clicked => { root.seek-begin(); } }
+                Button { text: "<"; enabled: has-project; clicked => { root.frame-prev(); } }
+                Button { text: is-playing ? "||" : ">"; enabled: has-project; clicked => { root.play-pause(); } }
+                Button { text: ">"; enabled: has-project; clicked => { root.frame-next(); } }
+                Button { text: ">|"; enabled: has-project; clicked => { root.seek-end(); } }
                 Rectangle { width: 1px; background: #262626; }
-                Button { text: "â¬¥In"; enabled: has-project; clicked => { root.mark-in(); } }
-                Button { text: "Outâ¬¥"; enabled: has-project; clicked => { root.mark-out(); } }
+                Button { text: "In"; enabled: has-project; clicked => { root.mark-in(); } }
+                Button { text: "Out"; enabled: has-project; clicked => { root.mark-out(); } }
             }
         }
 
@@ -137,7 +189,6 @@ export component MainWindow inherits Window {
                 spacing: 0;
                 horizontal-stretch: 1;
 
-                // Program monitor â€” wgpu frames published by the playback engine
                 Rectangle {
                     vertical-stretch: 2;
                     background: #000;
@@ -150,60 +201,97 @@ export component MainWindow inherits Window {
                     if !root.has-preview: VerticalBox {
                         alignment: center;
                         Text { text: "PROGRAM MONITOR"; color: #404040; font-size: 11px; horizontal-alignment: center; }
-                        Text { text: root.is-playing ? "Playingâ€¦" : "Ready â€” create a project and press Space"; color: #525252; font-size: 14px; horizontal-alignment: center; }
+                        Text { text: root.is-playing ? "Playing..." : "Ready - create a project and press Space"; color: #525252; font-size: 14px; horizontal-alignment: center; }
                     }
                 }
 
-                // Timeline (native surface â€” full editor timeline lands in M4)
+                // Timeline - native NLE surface driven by the Rust editor-core (M4).
                 Rectangle {
-                    height: 170px;
+                    height: 220px;
                     background: #141414;
                     border-color: #262626;
                     border-width: 1px;
-                    VerticalBox {
-                        Text { text: "TIMELINE"; color: #404040; font-size: 10px; }
-                        for t[idx] in ["V1", "V2", "T1", "A1"]: HorizontalBox {
-                            Text { text: t; color: #525252; font-size: 10px; width: 32px; }
-                            Rectangle { background: #262626; border-radius: 2px; height: 18px; horizontal-stretch: 1; }
-                        }
-                        Rectangle { height: 6px; }
-                        Text { text: "Ruler â€” playhead \{playhead-text}"; color: #404040; font-size: 10px; horizontal-alignment: center; }
+                    clip: true;
+                    Timeline {
+                        width: 100%;
+                        height: 100%;
+                        tracks: root.tl-tracks;
+                        clips: root.tl-clips;
+                        ticks: root.tl-ticks;
+                        guides: root.tl-guides;
+                        playhead-x: root.tl-playhead-x;
+                        ruler-height: 24px;
+                        header-width: 130px;
+                        duration-ms: root.tl-duration-ms;
+                        mark-in-x: root.tl-mark-in-x;
+                        mark-out-x: root.tl-mark-out-x;
+                        has-mark-in: root.tl-has-mark-in;
+                        has-mark-out: root.tl-has-mark-out;
+                        snapping <=> root.tl-snapping;
+                        tool <=> root.tl-tool;
+                        pointer-down(x, y, s, c, a) => { root.tl-pointer-down(x, y, s, c, a); }
+                        pointer-move(x, y) => { root.tl-pointer-move(x, y); }
+                        pointer-up(x, y) => { root.tl-pointer-up(x, y); }
+                        zoom(f) => { root.tl-zoom(f); }
+                        header-action(id, a) => { root.tl-header-action(id, a); }
+                        add-track(k) => { root.tl-add-track(k); }
+                        tool-changed(t) => { root.tl-tool-changed(t); }
+                        snapping-changed(b) => { root.tl-snapping-changed(b); }
                     }
                 }
             }
 
-            // Right: Inspector tabs
+            // Right: Inspector tabs (M5 - real clip state, registry-driven)
             Rectangle {
                 width: 300px;
                 background: #171717;
                 TabWidget {
                     Tab {
                         title: "Effect Controls";
-                        VerticalBox {
-                            Text { text: "EFFECT CONTROLS"; color: #737373; font-size: 10px; font-weight: 600; }
-                            Text { text: "Transform Â· opacity Â· effects Â· masks Â· keyframes"; color: #525252; font-size: 11px; wrap: word-wrap; }
-                            Rectangle { vertical-stretch: 1; }
+                        EffectControls {
+                            width: 100%; height: 100%;
+                            selected-clip-id: root.insp-selected-clip-id;
+                            selected-clip-label: root.insp-selected-clip-label;
+                            transform: root.insp-transform;
+                            effects: root.insp-effects;
+                            params: root.insp-params;
+                            available-effects: root.insp-available-effects;
+                            update-transform(field, value) => { root.insp-update-transform(field, value); }
+                            add-effect(kind) => { root.insp-add-effect(kind); }
+                            remove-effect(id) => { root.insp-remove-effect(id); }
+                            toggle-effect(id, en) => { root.insp-toggle-effect(id, en); }
+                            update-effect-param(eid, key, val) => { root.insp-update-effect-param(eid, key, val); }
+                            add-keyframe(eid, key) => { root.insp-add-keyframe(eid, key); }
                         }
                     }
                     Tab {
                         title: "Text";
-                        VerticalBox {
-                            Text { text: "TEXT & SUBTITLES"; color: #737373; font-size: 10px; font-weight: 600; }
-                            Rectangle { vertical-stretch: 1; }
+                        TextInspector {
+                            width: 100%; height: 100%;
+                            selected-clip-id: root.insp-selected-clip-id;
+                            text-view: root.insp-text-view;
+                            is-text-clip: root.insp-is-text-clip;
+                            update-text(field, val) => { root.insp-update-text(field, val); }
+                            update-text-num(field, val) => { root.insp-update-text-num(field, val); }
                         }
                     }
                     Tab {
                         title: "Color";
                         VerticalBox {
+                            padding: 6px; spacing: 6px;
                             Text { text: "COLOR WORKSPACE"; color: #737373; font-size: 10px; font-weight: 600; }
+                            Text { text: "Scrub preview provides real frame data for scopes. Lumetri controls in Effect Controls."; color: #525252; font-size: 11px; wrap: word-wrap; }
+                            Rectangle { height: 100px; background: #0f0f0f; border-width: 1px; border-color: #262626; Text { text: "Scopes consume rendered frames"; color: #404040; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; } }
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
                     Tab {
                         title: "Audio";
-                        VerticalBox {
-                            Text { text: "AUDIO"; color: #737373; font-size: 10px; font-weight: 600; }
-                            Rectangle { vertical-stretch: 1; }
+                        AudioInspector {
+                            width: 100%; height: 100%;
+                            audio-view: root.insp-audio-view;
+                            update-audio(field, val) => { root.insp-update-audio(field, val); }
+                            toggle-mute(m) => { root.insp-toggle-mute(m); }
                         }
                     }
                 }
@@ -231,9 +319,9 @@ export component MainWindow inherits Window {
             HorizontalBox {
                 padding-left: 8px;
                 padding-right: 8px;
-                Text { text: has-project ? "Project loaded â€” native engine" : "No project â€” New or Open to start"; color: #525252; font-size: 11px; vertical-alignment: center; }
+                Text { text: has-project ? "Project loaded - native engine" : "No project - New or Open to start"; color: #525252; font-size: 11px; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: "Octavius Studio Native â€” Rust + Slint + wgpu â€” no browser"; color: #404040; font-size: 10px; vertical-alignment: center; }
+                Text { text: "Octavius Studio Native - Rust + Slint + wgpu - no browser"; color: #404040; font-size: 10px; vertical-alignment: center; }
             }
         }
     }

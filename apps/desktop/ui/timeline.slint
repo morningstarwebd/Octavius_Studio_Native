@@ -1,0 +1,285 @@
+// Octavius Studio Native — native editor timeline (M4).
+//
+// Renders the plain view-model structs projected by `octavius_app::timeline`.
+// This component holds NO editor logic: it forwards raw logical-pixel pointer
+// coordinates + keyboard modifiers out through callbacks, and Rust (which owns
+// the single authoritative Timeline model) maps them into `EditorCommand`s.
+// Every x/y here is a viewport coordinate already computed in Rust (scroll and
+// zoom applied there), so the header rows and lane clips share one y basis.
+
+export struct TrackRow {
+    id: string,
+    name: string,
+    kind: string,
+    top: length,
+    height: length,
+    muted: bool,
+    hidden: bool,
+    locked: bool,
+    selected: bool,
+}
+
+export struct ClipRect {
+    id: string,
+    track_id: string,
+    kind: string,
+    x: length,
+    width: length,
+    top: length,
+    height: length,
+    label: string,
+    selected: bool,
+    linked: bool,
+    has_effects: bool,
+    has_keyframes: bool,
+    transition_in: bool,
+    transition_out: bool,
+    is_proxy: bool,
+    color: string,
+    duration_s: float,
+    source_name: string,
+    has_media: bool,
+    has_waveform: bool,
+}
+
+export struct RulerTick {
+    x: length,
+    label: string,
+    major: bool,
+}
+
+export struct SnapGuide {
+    x: length,
+}
+
+component Badge inherits Rectangle {
+    in property <string> label;
+    in property <color> tint;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: root.tint;
+    Text { text: root.label; color: #fff; font-size: 8px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component Timeline inherits Rectangle {
+    in property <[TrackRow]> tracks;
+    in property <[ClipRect]> clips;
+    in property <[RulerTick]> ticks;
+    in property <[SnapGuide]> guides;
+
+    in property <length> playhead-x;
+    in property <length> ruler-height;
+    in property <length> header-width;
+    in property <float> duration-ms;
+    in property <length> mark-in-x;
+    in property <length> mark-out-x;
+    in property <bool> has-mark-in;
+    in property <bool> has-mark-out;
+    in-out property <bool> snapping;
+    in-out property <string> tool; // "select" | "razor"
+
+    callback pointer-down(x: length, y: length, shift: bool, ctrl: bool, alt: bool);
+    callback pointer-move(x: length, y: length);
+    callback pointer-up(x: length, y: length);
+    callback zoom(factor: int);
+    callback header-action(track-id: string, action: string);
+    callback add-track(kind: string);
+    callback tool-changed(tool: string);
+    callback snapping-changed(on: bool);
+
+    width: 100%;
+    height: 100%;
+
+    Rectangle {
+        y: 0;
+        height: 24px;
+        width: 100%;
+        background: #101010;
+        HorizontalLayout {
+            padding-left: 6px;
+            spacing: 6px;
+            Text { text: "TIMELINE"; color: #404040; font-size: 9px; }
+            Rectangle { width: 1px; height: 14px; background: #262626; }
+            // Select tool
+            Rectangle { width: 52px; height: 18px; border-radius: 3px; border-width: 1px;
+                border-color: root.tool == "select" ? #eab308 : #333;
+                background: root.tool == "select" ? #2a2408 : transparent;
+                Text { text: "Select"; color: root.tool == "select" ? #eab308 : #a3a3a3; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.tool-changed("select"); } }
+            }
+            // Razor tool
+            Rectangle { width: 52px; height: 18px; border-radius: 3px; border-width: 1px;
+                border-color: root.tool == "razor" ? #eab308 : #333;
+                background: root.tool == "razor" ? #2a2408 : transparent;
+                Text { text: "Razor"; color: root.tool == "razor" ? #eab308 : #a3a3a3; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.tool-changed("razor"); } }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "snap"; color: #525252; font-size: 9px; }
+            Rectangle { width: 18px; height: 18px; border-radius: 3px; border-width: 1px;
+                border-color: root.snapping ? #eab308 : #333;
+                background: root.snapping ? #2a2408 : transparent;
+                Text { text: root.snapping ? "on" : "off"; color: root.snapping ? #eab308 : #737373; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.snapping-changed(!root.snapping); } }
+            }
+            Rectangle { width: 22px; height: 18px; border-radius: 3px; border-width: 1px; border-color: #333;
+                Text { text: "-"; color: #a3a3a3; horizontal-alignment: center; vertical-alignment: center; font-size: 14px; }
+                TouchArea { clicked => { root.zoom(-1); } }
+            }
+            Rectangle { width: 22px; height: 18px; border-radius: 3px; border-width: 1px; border-color: #333;
+                Text { text: "+"; color: #a3a3a3; horizontal-alignment: center; vertical-alignment: center; font-size: 14px; }
+                TouchArea { clicked => { root.zoom(1); } }
+            }
+            Rectangle { width: 1px; height: 14px; background: #262626; }
+            Rectangle { width: 32px; height: 18px; border-radius: 3px; border-width: 1px; border-color: #333;
+                Text { text: "+V"; color: #a3a3a3; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.add-track("video"); } }
+            }
+            Rectangle { width: 32px; height: 18px; border-radius: 3px; border-width: 1px; border-color: #333;
+                Text { text: "+A"; color: #a3a3a3; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.add-track("audio"); } }
+            }
+            Rectangle { width: 6px; }
+        }
+    }
+
+    Rectangle {
+        y: 24px;
+        height: parent.height - 24px;
+        width: 100%;
+        clip: true;
+
+        Rectangle {
+            x: 0;
+            width: root.header-width;
+            height: 100%;
+            background: #141414;
+            Rectangle { height: root.ruler-height; width: 100%; background: #0d0d0d; }
+            for t in root.tracks: Rectangle {
+                y: t.top;
+                height: t.height;
+                width: 100%;
+                background: t.selected ? #23230f : #171717;
+                border-width: 1px;
+                border-color: #262626;
+                clip: true;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 3px;
+                    Rectangle { width: 8px; height: 12px; border-radius: 2px; background: t.kind == "audio" ? #2f6b4f : #3a5a8c; }
+                    Text { text: t.name; color: #d4d4d4; font-size: 10px; vertical-alignment: center; overflow: elide; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle { width: 18px; height: 16px; border-radius: 3px; background: t.muted ? #7f1d1d : #262626;
+                        Text { text: "M"; color: t.muted ? #fff : #737373; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.header-action(t.id, "mute"); } }
+                    }
+                    Rectangle { width: 18px; height: 16px; border-radius: 3px; background: t.hidden ? #444 : #262626;
+                        Text { text: "H"; color: t.hidden ? #fff : #737373; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.header-action(t.id, "hide"); } }
+                    }
+                    Rectangle { width: 18px; height: 16px; border-radius: 3px; background: t.locked ? #78350f : #262626;
+                        Text { text: "L"; color: t.locked ? #fff : #737373; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.header-action(t.id, "lock"); } }
+                    }
+                    Rectangle { width: 4px; }
+                }
+            }
+        }
+
+        lane-view := Rectangle {
+            x: root.header-width;
+            width: parent.width - root.header-width;
+            height: 100%;
+            clip: true;
+            background: #0f0f0f;
+
+            Rectangle {
+                y: 0;
+                height: root.ruler-height;
+                width: 100%;
+                background: #0d0d0d;
+                for tick in root.ticks: Rectangle {
+                    x: tick.x;
+                    width: 1px;
+                    height: tick.major ? root.ruler-height : 6px;
+                    y: tick.major ? 0px : root.ruler-height - 6px;
+                    background: #3f3f3f;
+                    if tick.major: Text { x: 3px; y: 0px; text: tick.label; color: #8a8a8a; font-size: 9px; font-family: "Consolas"; }
+                }
+                if root.has-mark-in && root.has-mark-out: Rectangle {
+                    x: Math.min(root.mark-in-x, root.mark-out-x);
+                    width: Math.abs(root.mark-out-x - root.mark-in-x);
+                    height: 100%;
+                    background: #eab30822;
+                }
+            }
+
+            Rectangle {
+                y: root.ruler-height;
+                height: parent.height - root.ruler-height;
+                width: 100%;
+                clip: true;
+                for t in root.tracks: Rectangle {
+                    y: t.top - root.ruler-height;
+                    height: t.height;
+                    width: 100%;
+                    background: t.selected ? #1a1a10 : #131313;
+                    border-width: 1px;
+                    border-color: #1e1e1e;
+                }
+                for c in root.clips: Rectangle {
+                    x: c.x;
+                    y: c.top - root.ruler-height;
+                    width: c.width;
+                    height: c.height;
+                    clip: true;
+                    Rectangle {
+                        border-radius: 3px;
+                        background: c.kind == "video" ? #3a5a8c : c.kind == "audio" ? #2f6b4f : c.kind == "image" ? #6b5a86 : c.kind == "text" ? #8a6d3b : c.kind == "colormatte" ? #5a6b7a : #404040;
+                        border-width: c.selected ? 2px : 1px;
+                        border-color: c.selected ? #eab308 : #000000;
+                        opacity: c.is-proxy ? 0.7 : 1.0;
+                        Rectangle { height: min(16px, parent.height); width: 100%; y: 0; background: #00000050; }
+                        if c.has-waveform: Rectangle { y: 16px; height: max(0px, parent.height - 16px); width: 100%; background: #00000030; }
+                        Text { x: 4px; y: 1px; text: c.label; color: #f0f0f0; font-size: 10px; overflow: elide; width: c.width - 8px; }
+                        if c.height > 26px: Text { x: 4px; y: c.height - 13px; text: Math.round(c.duration_s * 10) / 10 + "s"; color: #d0d0d0; font-size: 8px; font-family: "Consolas"; }
+                        if c.has-effects: Badge { label: "FX"; tint: #7c3aed; x: c.width - 26px; y: 2px; }
+                        if c.has-keyframes: Badge { label: "K"; tint: #0891b2; x: c.width - 26px; y: 2px; }
+                        if c.linked: Badge { label: "L"; tint: #d97706; x: c.width - 12px; y: 2px; }
+                        if c.transition-in: Rectangle { x: 0; width: 4px; height: 100%; background: #f59e0b; }
+                        if c.transition-out: Rectangle { x: c.width - 4px; width: 4px; height: 100%; background: #f59e0b; }
+                        Rectangle { x: 0; width: 8px; height: 100%; background: c.selected ? #eab30866 : transparent; }
+                        Rectangle { x: c.width - 8px; width: 8px; height: 100%; background: c.selected ? #eab30866 : transparent; }
+                    }
+                }
+            }
+
+            for g in root.guides: Rectangle { x: g.x; width: 1px; height: 100%; background: #38bdf8; }
+            if root.has-mark-in: Rectangle { x: root.mark-in-x; width: 1px; height: 100%; background: #22c55e; }
+            if root.has-mark-out: Rectangle { x: root.mark-out-x; width: 1px; height: 100%; background: #ef4444; }
+            Rectangle {
+                x: root.playhead-x;
+                width: 1px;
+                height: 100%;
+                background: #f5f5f5;
+                Rectangle { x: -5px; y: 0; width: 11px; height: 10px; background: #eab308; border-radius: 2px; }
+            }
+
+            ta := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: root.tool == "razor" ? MouseCursor.crosshair : MouseCursor.default;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        root.pointer-down(self.mouse-x, self.mouse-y, ev.modifiers.shift, ev.modifiers.control, ev.modifiers.alt);
+                    } else if (ev.kind == PointerEventKind.move) {
+                        root.pointer-move(self.mouse-x, self.mouse-y);
+                    } else if (ev.kind == PointerEventKind.up) {
+                        root.pointer-up(self.mouse-x, self.mouse-y);
+                    }
+                }
+            }
+        }
+    }
+}

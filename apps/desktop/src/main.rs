@@ -11,11 +11,15 @@ use octavius_app::app_state::{AppState, UiHint};
 use octavius_app::export_manager::{
     ExportJob, ExportManager, ExportPreset, ExportProgress, ExportRuntimeConfig,
 };
+use octavius_app::inspectors as insp_regs;
+use octavius_app::timeline::{self as tl, Timeline as TlModel, Modifiers as TlMods};
 use octavius_core::commands::EditorCommand;
 use octavius_core::model::{Clip, ClipType, TimeRange, Track, TrackType, Transform};
 use octavius_media::registry::AssetRegistry;
-use slint::{ComponentHandle, Image, Timer, TimerMode};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +36,9 @@ struct App {
     export_running: Arc<AtomicBool>,
     export_rx: Mutex<Option<mpsc::Receiver<ExportProgress>>>,
     export_tx: mpsc::Sender<ExportProgress>,
+    timeline: TlModel,
+    timeline_dirty: Cell<bool>,
+    timeline_sig: Cell<u64>,
 }
 
 fn main() -> Result<()> {
@@ -51,18 +58,29 @@ fn main() -> Result<()> {
     }
 
     let (export_tx, export_rx) = mpsc::channel::<ExportProgress>();
+    let fps = state.project().map(|p| p.meta.fps).unwrap_or(30.0);
     let app = Rc::new(Mutex::new(App {
         state,
         export_cancel: Arc::new(AtomicBool::new(false)),
         export_running: Arc::new(AtomicBool::new(false)),
         export_rx: Mutex::new(Some(export_rx)),
         export_tx,
+        timeline: TlModel::new(fps),
+        timeline_dirty: Cell::new(true),
+        timeline_sig: Cell::new(0),
     }));
 
     let window = MainWindow::new().expect("Slint window");
     bind_callbacks(&window, &app);
+    bind_timeline_callbacks(&window, &app);
+    bind_inspector_callbacks(&window, &app);
+    bind_command_callbacks(&window, &app);
     start_timers(&window, &app);
     sync_all(&window, &app);
+    if let Ok(g) = app.lock() {
+        sync_timeline(&window, &g, true);
+        sync_inspectors(&window, &g);
+    }
 
     window.run()?;
 
@@ -101,6 +119,349 @@ fn set_status(window: &MainWindow, msg: &str) {
     tracing::info!("[UI] {msg}");
 }
 
+fn timeline_signature(a: &App, project: &octavius_core::model::EditorProject) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    project.clips.len().hash(&mut h);
+    for c in &project.clips {
+        c.id.hash(&mut h);
+        (c.display.from as i64).hash(&mut h);
+        (c.display.to as i64).hash(&mut h);
+        (c.trim.from as i64).hash(&mut h);
+        c.track_id.hash(&mut h);
+    }
+    for t in &project.tracks {
+        t.id.hash(&mut h);
+        t.name.hash(&mut h);
+        t.muted.hash(&mut h);
+        t.hidden.hash(&mut h);
+        t.locked.hash(&mut h);
+    }
+    for id in &project.ui.selected_clip_ids {
+        id.hash(&mut h);
+    }
+    if let Some(m) = project.ui.mark_in {
+        (m as i64).hash(&mut h);
+    }
+    if let Some(m) = project.ui.mark_out {
+        (m as i64).hash(&mut h);
+    }
+    (project.ui.playhead_ms as i64).hash(&mut h);
+    ((a.timeline.metrics.zoom * 1000.0) as i64).hash(&mut h);
+    (a.timeline.metrics.scroll_x as i64).hash(&mut h);
+    (a.timeline.metrics.scroll_y as i64).hash(&mut h);
+    a.timeline.tool.hash(&mut h);
+    a.timeline.snap_enabled.hash(&mut h);
+    if let Some(d) = &a.timeline.drag {
+        d.clip_id.hash(&mut h);
+        (d.current_from_ms as i64).hash(&mut h);
+        (d.current_to_ms as i64).hash(&mut h);
+    }
+    a.timeline.drag.as_ref().map(|_| 1u8).unwrap_or(0).hash(&mut h);
+    h.finish()
+}
+
+fn sync_timeline(window: &MainWindow, a: &App, force: bool) {
+    let Some(project) = a.state.project() else {
+        window.set_tl_duration_ms(0.0);
+        a.timeline_sig.set(0);
+        return;
+    };
+    let pos_ms = a.state.player.position_ms();
+    let ph = a.timeline.metrics.ms_to_screen_x(pos_ms);
+    window.set_tl_playhead_x(ph.max(0.0) as f32);
+    window.set_tl_duration_ms(project.natural_end_ms() as f32);
+    window.set_tl_has_mark_in(project.ui.mark_in.is_some());
+    window.set_tl_has_mark_out(project.ui.mark_out.is_some());
+    if let Some(mi) = project.ui.mark_in {
+        window.set_tl_mark_in_x(a.timeline.metrics.ms_to_screen_x(mi).max(0.0) as f32);
+    }
+    if let Some(mo) = project.ui.mark_out {
+        window.set_tl_mark_out_x(a.timeline.metrics.ms_to_screen_x(mo).max(0.0) as f32);
+    }
+    let sig = timeline_signature(a, &project);
+    let sig_changed = sig != a.timeline_sig.get();
+    let rebuild = force || a.timeline_dirty.get() || sig_changed;
+    if !rebuild {
+        return;
+    }
+    a.timeline_sig.set(sig);
+    a.timeline_dirty.set(false);
+    let view = a.timeline.view(&project);
+    window.set_tl_duration_ms(view.duration_ms as f32);
+    let tracks: Vec<TrackRow> = view
+        .tracks
+        .iter()
+        .map(|t| TrackRow {
+            id: SharedString::from(t.id.clone()),
+            name: SharedString::from(t.name.clone()),
+            kind: SharedString::from(t.kind.clone()),
+            top: t.top,
+            height: t.height,
+            muted: t.muted,
+            hidden: t.hidden,
+            locked: t.locked,
+            selected: t.selected,
+        })
+        .collect();
+    let clips: Vec<ClipRect> = view
+        .clips
+        .iter()
+        .map(|c| ClipRect {
+            id: SharedString::from(c.id.clone()),
+            track_id: SharedString::from(c.track_id.clone()),
+            kind: SharedString::from(c.kind.clone()),
+            x: c.x,
+            width: c.width,
+            top: c.top,
+            height: c.height,
+            label: SharedString::from(c.label.clone()),
+            selected: c.selected,
+            linked: c.linked,
+            has_effects: c.has_effects,
+            has_keyframes: c.has_keyframes,
+            transition_in: c.transition_in,
+            transition_out: c.transition_out,
+            is_proxy: c.is_proxy,
+            color: SharedString::from(c.color.clone()),
+            duration_s: c.duration_s,
+            source_name: SharedString::from(c.source_name.clone()),
+            has_media: c.has_media,
+            has_waveform: c.has_waveform,
+        })
+        .collect();
+    let ticks: Vec<RulerTick> = view
+        .ticks
+        .iter()
+        .map(|t| RulerTick {
+            x: t.x,
+            label: SharedString::from(t.label.clone()),
+            major: t.major,
+        })
+        .collect();
+    let guides: Vec<SnapGuide> = view
+        .guides
+        .iter()
+        .map(|g| SnapGuide { x: g.x })
+        .collect();
+    window.set_tl_tracks(ModelRc::from(Rc::new(VecModel::from(tracks))));
+    window.set_tl_clips(ModelRc::from(Rc::new(VecModel::from(clips))));
+    window.set_tl_ticks(ModelRc::from(Rc::new(VecModel::from(ticks))));
+    window.set_tl_guides(ModelRc::from(Rc::new(VecModel::from(guides))));
+    window.set_tl_tool(a.timeline.tool.clone().into());
+    window.set_tl_snapping(a.timeline.snap_enabled);
+}
+
+fn apply_interaction(window: &MainWindow, app: &Rc<Mutex<App>>, ev: tl::InteractionEvent) {
+    let Ok(mut guard) = app.lock() else {
+        return;
+    };
+    match ev {
+        tl::InteractionEvent::Noop | tl::InteractionEvent::Transient => {
+            guard.timeline_dirty.set(true);
+        }
+        tl::InteractionEvent::Command(cmd) => {
+            let _ = guard.state.dispatch(cmd);
+            guard.timeline_dirty.set(true);
+        }
+        tl::InteractionEvent::CommandAndTrack(cmd, _track_id) => {
+            let _ = guard.state.dispatch(cmd);
+            guard.timeline_dirty.set(true);
+        }
+    }
+    drop(guard);
+    let Ok(guard) = app.lock() else {
+        return;
+    };
+    if guard.timeline_dirty.get() {
+        sync_timeline(window, &guard, true);
+    }
+}
+
+fn bind_timeline_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_pointer_down(move |x, y, s, c, a| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let mods = TlMods { shift: s, control: c, alt: a, meta: false };
+            let Ok(mut guard) = app.lock() else {
+                return;
+            };
+            let Some(project) = guard.state.project() else {
+                return;
+            };
+            let ev = guard.timeline.press(&project, x as f32, y as f32, mods);
+            drop(guard);
+            apply_interaction(&win, &app, ev);
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_pointer_move(move |x, y| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let Ok(mut guard) = app.lock() else {
+                return;
+            };
+            if guard.timeline.drag.is_none() {
+                return;
+            }
+            let Some(project) = guard.state.project() else {
+                return;
+            };
+            let ev = guard.timeline.move_drag(&project, x as f32, y as f32);
+            drop(guard);
+            apply_interaction(&win, &app, ev);
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_pointer_up(move |_x, _y| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let Ok(mut guard) = app.lock() else {
+                return;
+            };
+            let Some(project) = guard.state.project() else {
+                return;
+            };
+            let cmds = guard.timeline.release(&project);
+            drop(guard);
+            if !cmds.is_empty() {
+                let mut any = false;
+                for cmd in cmds {
+                    let Ok(mut g) = app.lock() else {
+                        continue;
+                    };
+                    let _ = g.state.dispatch(cmd);
+                    any = true;
+                }
+                let Ok(g) = app.lock() else {
+                    return;
+                };
+                if any {
+                    g.timeline_dirty.set(true);
+                    sync_timeline(&win, &g, true);
+                    set_status(&win, "Timeline edited");
+                }
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_zoom(move |f| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let Ok(mut guard) = app.lock() else {
+                return;
+            };
+            let factor = if f >= 0 { 1.25 } else { 1.0 / 1.25 };
+            let Some(project) = guard.state.project() else {
+                return;
+            };
+            guard.timeline.zoom_to(&project, factor, 400.0);
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_header_action(move |id, action| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let id_s: String = id.to_string();
+            let action_s: String = action.to_string();
+            let Ok(guard) = app.lock() else {
+                return;
+            };
+            let Some(project) = guard.state.project() else {
+                return;
+            };
+            let Some(track) = project.tracks.iter().find(|t| t.id == id_s) else {
+                return;
+            };
+            let patch = match action_s.as_str() {
+                "mute" => octavius_core::commands::TrackPatch { muted: Some(!track.muted), ..Default::default() },
+                "hide" => octavius_core::commands::TrackPatch { hidden: Some(!track.hidden), ..Default::default() },
+                "lock" => octavius_core::commands::TrackPatch { locked: Some(!track.locked), ..Default::default() },
+                _ => return,
+            };
+            let cmd = EditorCommand::UpdateTrack { track_id: id_s, patch };
+            drop(guard);
+            apply_interaction(&win, &app, tl::InteractionEvent::Command(cmd));
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_add_track(move |kind| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let kind_s: String = kind.to_string();
+            let Ok(mut guard) = app.lock() else {
+                return;
+            };
+            let Some(project) = guard.state.project() else {
+                return;
+            };
+            let tt = if kind_s == "audio" { TrackType::Audio } else { TrackType::Video };
+            let count = project.tracks.iter().filter(|t| t.track_type == tt).count();
+            let prefix = if tt == TrackType::Audio { "A" } else { "V" };
+            let track = Track {
+                id: uuid::Uuid::new_v4().to_string(),
+                track_type: tt,
+                order: project.tracks.len() as u32,
+                name: format!("{prefix}{}", count + 1),
+                locked: false,
+                muted: false,
+                hidden: false,
+                paired_track_id: None,
+            };
+            let _ = guard.state.dispatch(EditorCommand::AddTrack { track });
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+        });
+    }
+    {
+        let w = window.as_weak();
+        let app2 = app.clone();
+        window.on_tl_tool_changed(move |tool| {
+            let Some(win) = w.upgrade() else {
+                return;
+            };
+            let t: String = tool.to_string();
+            let Ok(mut guard) = app2.lock() else {
+                return;
+            };
+            guard.timeline.tool = t.clone();
+            drop(guard);
+            win.set_tl_tool(t.into());
+        });
+    }
+    {
+        window.on_tl_snapping_changed({
+            let app = app.clone();
+            move |on| {
+                if let Ok(mut g) = app.lock() {
+                    g.timeline.snap_enabled = on;
+                    g.timeline_dirty.set(true);
+                }
+            }
+        });
+    }
+}
+
 /// Dispatch a command and propagate to the preview exactly the way state →
 /// evaluation → preview must (single source of truth).
 fn dispatch(window: &MainWindow, app: &Rc<Mutex<App>>, cmd: EditorCommand) {
@@ -118,8 +479,13 @@ fn dispatch(window: &MainWindow, app: &Rc<Mutex<App>>, cmd: EditorCommand) {
             set_status(window, &format!("Command failed: {e}"));
         }
     }
+    guard.timeline_dirty.set(true);
     drop(guard);
     sync_all(window, app);
+    if let Ok(g) = app.lock() {
+        sync_timeline(window, &g, true);
+        sync_inspectors(window, &g);
+    }
 }
 
 // ───────────────────────────── callbacks ─────────────────────────────
@@ -222,7 +588,10 @@ fn bind_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
                 if n > 0 {
                     set_status(&w, &format!("Imported {n} clip(s) from native media library"));
                 }
+                a.timeline_dirty.set(true);
                 sync_props(&w, &a.state);
+                sync_timeline(&w, &a, true);
+                sync_inspectors(&w, &a);
             }
         });
     }
@@ -407,6 +776,373 @@ fn bind_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
     }
 }
 
+fn sync_inspectors(window: &MainWindow, a: &App) {
+    let Some(project) = a.state.project() else {
+        window.set_insp_selected_clip_id("".into());
+        window.set_insp_selected_clip_label("".into());
+        window.set_insp_is_text_clip(false);
+        window.set_insp_audio_view(AudioView { volume: 1.0, pan: 0.0, muted: false, has_audio: false });
+        window.set_insp_transform(TransformView { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0, rotation: 0.0, opacity: 1.0 });
+        window.set_insp_effects(ModelRc::from(Rc::new(VecModel::from(Vec::<EffectRow>::new()))));
+        window.set_insp_params(ModelRc::from(Rc::new(VecModel::from(Vec::<EffectParam>::new()))));
+        return;
+    };
+    let sel_id = project.ui.selected_clip_ids.first().cloned().unwrap_or_default();
+    let clip_opt = project.clips.iter().find(|c| c.id == sel_id);
+    window.set_insp_selected_clip_id(sel_id.clone().into());
+    if let Some(clip) = clip_opt {
+        window.set_insp_selected_clip_label(clip_label_simple(clip).into());
+        // Transform
+        window.set_insp_transform(TransformView {
+            x: clip.transform.x as f32,
+            y: clip.transform.y as f32,
+            scale_x: clip.transform.scale_x as f32,
+            scale_y: clip.transform.scale_y as f32,
+            rotation: clip.transform.rotate as f32,
+            opacity: clip.transform.opacity as f32,
+        });
+        // Effects
+        let rows: Vec<EffectRow> = clip.applied_effects.iter().map(|e| {
+            let def = insp_regs::effect_registry_map().get(&e.kind).cloned();
+            EffectRow {
+                id: SharedString::from(e.id.clone()),
+                kind: SharedString::from(e.kind.clone()),
+                name: SharedString::from(def.map(|d| d.name).unwrap_or_else(|| e.kind.clone())),
+                enabled: e.enabled,
+            }
+        }).collect();
+        // Params: expand each effect's controls with current values
+        let mut params: Vec<EffectParam> = Vec::new();
+        for eff in &clip.applied_effects {
+            let controls = insp_regs::controls_for_effect(&eff.kind);
+            for ctrl in controls {
+                let val = eff.params.get(&ctrl.key).cloned().unwrap_or_else(|| ctrl.default.clone());
+                let (val_str, val_num) = match &val {
+                    serde_json::Value::Number(n) => (n.to_string().into(), n.as_f64().unwrap_or(0.0) as f32),
+                    serde_json::Value::Bool(b) => (b.to_string().into(), if *b {1.0} else {0.0}),
+                    serde_json::Value::String(s) => (SharedString::from(s.clone()), 0.0),
+                    _ => (SharedString::from(val.to_string()), 0.0),
+                };
+                let has_kf = project
+                    .keyframes_by_clip
+                    .get(&clip.id)
+                    .and_then(|m| m.get(&format!("effect.{}.{}", eff.id, ctrl.key)))
+                    .is_some();
+                let ct_str = match ctrl.control_type {
+                    insp_regs::ControlType::Slider => "slider",
+                    insp_regs::ControlType::Color => "color",
+                    insp_regs::ControlType::Toggle => "toggle",
+                    insp_regs::ControlType::Select => "select",
+                    insp_regs::ControlType::Angle => "angle",
+                };
+                params.push(EffectParam {
+                    effect_id: SharedString::from(eff.id.clone()),
+                    kind: SharedString::from(eff.kind.clone()),
+                    key: SharedString::from(ctrl.key.clone()),
+                    label: SharedString::from(ctrl.label.clone()),
+                    value: val_str,
+                    value_num: val_num,
+                    control_type: SharedString::from(ct_str),
+                    min: ctrl.min.unwrap_or(0.0) as f32,
+                    max: ctrl.max.unwrap_or(100.0) as f32,
+                    animatable: ctrl.animatable,
+                    has_keyframe: has_kf,
+                });
+            }
+        }
+        window.set_insp_effects(ModelRc::from(Rc::new(VecModel::from(rows))));
+        window.set_insp_params(ModelRc::from(Rc::new(VecModel::from(params))));
+        // Text view
+        let is_text = matches!(clip.clip_type, ClipType::Text | ClipType::Caption);
+        window.set_insp_is_text_clip(is_text);
+        if is_text {
+            let tv = TextView {
+                text: SharedString::from(clip.details.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string()),
+                font_family: SharedString::from(clip.details.get("fontFamily").and_then(|v| v.as_str()).unwrap_or("Inter").to_string()),
+                font_size: clip.details.get("fontSize").and_then(|v| v.as_f64()).unwrap_or(48.0) as f32,
+                align: SharedString::from(clip.details.get("textAlign").and_then(|v| v.as_str()).unwrap_or("center").to_string()),
+                color: SharedString::from(clip.details.get("color").and_then(|v| v.as_str()).unwrap_or("#FFFFFF").to_string()),
+                stroke_width: clip.details.get("strokeWidth").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                stroke_color: SharedString::from(clip.details.get("strokeColor").and_then(|v| v.as_str()).unwrap_or("#000000").to_string()),
+                has_shadow: clip.details.contains_key("shadow"),
+                has_gradient: clip.details.contains_key("textGradient"),
+            };
+            window.set_insp_text_view(tv);
+        } else {
+            window.set_insp_text_view(TextView { text: "".into(), font_family: "".into(), font_size: 48.0, align: "center".into(), color: "#FFFFFF".into(), stroke_width: 0.0, stroke_color: "#000000".into(), has_shadow: false, has_gradient: false });
+        }
+        // Audio view
+        let is_audio = matches!(clip.clip_type, ClipType::Audio | ClipType::Video);
+        let vol = clip.details.get("volume").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+        let pan = clip.details.get("pan").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        window.set_insp_audio_view(AudioView { volume: vol, pan, muted: clip.details.get("muted").and_then(|v| v.as_bool()).unwrap_or(false), has_audio: is_audio });
+    } else {
+        window.set_insp_selected_clip_label("".into());
+        window.set_insp_is_text_clip(false);
+        window.set_insp_transform(TransformView { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0, rotation: 0.0, opacity: 1.0 });
+        window.set_insp_effects(ModelRc::from(Rc::new(VecModel::from(Vec::<EffectRow>::new()))));
+        window.set_insp_params(ModelRc::from(Rc::new(VecModel::from(Vec::<EffectParam>::new()))));
+        window.set_insp_text_view(TextView { text: "".into(), font_family: "".into(), font_size: 48.0, align: "center".into(), color: "#FFFFFF".into(), stroke_width: 0.0, stroke_color: "#000000".into(), has_shadow: false, has_gradient: false });
+        window.set_insp_audio_view(AudioView { volume: 1.0, pan: 0.0, muted: false, has_audio: false });
+    }
+    // available effects for add dropdown
+    let avail: Vec<SharedString> = insp_regs::builtin_effects().iter().map(|e| SharedString::from(e.kind.clone())).collect();
+    window.set_insp_available_effects(ModelRc::from(Rc::new(VecModel::from(avail))));
+}
+
+fn clip_label_simple(c: &Clip) -> String {
+    if let Some(l) = &c.label { if !l.is_empty() { return l.clone(); } }
+    if let Some(v) = c.details.get("name").and_then(|v| v.as_str()) { if !v.is_empty() { return v.to_string(); } }
+    if let Some(v) = c.details.get("fileName").and_then(|v| v.as_str()) { if !v.is_empty() { return v.to_string(); } }
+    c.id.chars().take(8).collect()
+}
+
+fn bind_inspector_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_update_transform(move |field, value| {
+            let Some(win) = w.upgrade() else { return };
+            let field_s: String = field.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(project) = guard.state.project() else { return };
+            let Some(clip_id) = project.ui.selected_clip_ids.first().cloned() else { return };
+            let Some(clip) = project.clips.iter().find(|c| c.id == clip_id).cloned() else { return };
+            let mut tr = clip.transform.clone();
+            match field_s.as_str() {
+                "opacity" => tr.opacity = value as f64,
+                "scale_x" => tr.scale_x = value as f64,
+                "scale_y" => tr.scale_y = value as f64,
+                "rotation" => tr.rotate = value as f64,
+                "x" => tr.x = value as f64,
+                "y" => tr.y = value as f64,
+                _ => return,
+            }
+            let patch = octavius_core::commands::ClipPatch { display: None, trim: None, transform: Some(tr), details: None, track_id: None };
+            let _ = guard.state.dispatch(EditorCommand::UpdateClip { clip_id: clip.id.clone(), patch });
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+            sync_inspectors(&win, &guard);
+            sync_props(&win, &guard.state);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_add_effect(move |kind| {
+            let Some(win) = w.upgrade() else { return };
+            let kind_s: String = kind.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let def = insp_regs::effect_registry_map().get(&kind_s).cloned();
+            let Some(d) = def else { return };
+            let params: HashMap<String, serde_json::Value> = d.controls.iter().map(|c| (c.key.clone(), c.default.clone())).collect();
+            let eff = octavius_core::model::AppliedEffect { id: uuid::Uuid::new_v4().to_string(), kind: kind_s, params, enabled: true };
+            let _ = guard.state.dispatch(EditorCommand::ApplyEffect { clip_id, effect: eff });
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_remove_effect(move |id| {
+            let Some(win) = w.upgrade() else { return };
+            let id_s: String = id.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let _ = guard.state.dispatch(EditorCommand::RemoveEffect { clip_id, effect_id: id_s });
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_toggle_effect(move |id, en| {
+            let Some(win) = w.upgrade() else { return };
+            let id_s: String = id.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let _ = guard.state.dispatch(EditorCommand::ToggleEffect { clip_id, effect_id: id_s, enabled: en });
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_update_effect_param(move |eid, key, value| {
+            let Some(win) = w.upgrade() else { return };
+            let eid_s: String = eid.to_string(); let key_s: String = key.to_string(); let val_s: String = value.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            // Try parse as number, else string/bool
+            let json_val = if let Ok(n) = val_s.parse::<f64>() { serde_json::json!(n) }
+                else if val_s == "true" || val_s == "false" { serde_json::json!(val_s == "true") }
+                else { serde_json::json!(val_s) };
+            let mut params = HashMap::new();
+            params.insert(key_s, json_val);
+            let _ = guard.state.dispatch(EditorCommand::UpdateEffect { clip_id, effect_id: eid_s, params });
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_add_keyframe(move |eid, key| {
+            let Some(win) = w.upgrade() else { return };
+            let eid_s: String = eid.to_string(); let key_s: String = key.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(project) = guard.state.project() else { return };
+            let Some(clip_id) = project.ui.selected_clip_ids.first().cloned() else { return };
+            let ms = guard.state.player.position_ms();
+            // Use current param value as keyframe value
+            let clip = match project.clips.iter().find(|c| c.id == clip_id) { Some(c) => c, None => return };
+            let cur_val = clip.applied_effects.iter().find(|e| e.id == eid_s).and_then(|e| e.params.get(&key_s)).cloned().unwrap_or(serde_json::json!(0.0));
+            let prop = format!("effect.{}.{}", eid_s, key_s);
+            let local_t = ms - clip.display.from;
+            let kf = octavius_core::model::Keyframe { id: uuid::Uuid::new_v4().to_string(), time: local_t.max(0.0), value: cur_val, interpolation: "linear".into(), handles: None };
+            let existing = project.keyframes_by_clip.get(&clip_id).and_then(|m| m.get(&prop)).cloned();
+            let mut kfs = existing.map(|t| t.keyframes.clone()).unwrap_or_default();
+            kfs.push(kf);
+            kfs.sort_by(|a,b| a.time.partial_cmp(&b.time).unwrap());
+            let track = octavius_core::model::KeyframeTrack { property: prop.clone(), keyframes: kfs, default_value: serde_json::json!(0.0) };
+            let _ = guard.state.dispatch(EditorCommand::SetKeyframeTrack { clip_id: clip_id.clone(), property: prop, track });
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_update_text(move |field, value| {
+            let Some(win) = w.upgrade() else { return };
+            let f: String = field.to_string(); let v: String = value.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let mut details = HashMap::new();
+            details.insert(f, serde_json::Value::String(v));
+            let patch = octavius_core::commands::ClipPatch { display: None, trim: None, transform: None, details: Some(details), track_id: None };
+            let _ = guard.state.dispatch(EditorCommand::UpdateClip { clip_id, patch });
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_update_text_num(move |field, value| {
+            let Some(win) = w.upgrade() else { return };
+            let f: String = field.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let mut details = HashMap::new();
+            details.insert(f, serde_json::json!(value as f64));
+            let patch = octavius_core::commands::ClipPatch { display: None, trim: None, transform: None, details: Some(details), track_id: None };
+            let _ = guard.state.dispatch(EditorCommand::UpdateClip { clip_id, patch });
+            sync_inspectors(&win, &guard);
+            guard.state.push_preview(false);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_update_audio(move |field, value| {
+            let Some(win) = w.upgrade() else { return };
+            let f: String = field.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let mut details = HashMap::new();
+            details.insert(f, serde_json::json!(value as f64));
+            let patch = octavius_core::commands::ClipPatch { display: None, trim: None, transform: None, details: Some(details), track_id: None };
+            let _ = guard.state.dispatch(EditorCommand::UpdateClip { clip_id, patch });
+            sync_inspectors(&win, &guard);
+        });
+    }
+    {
+        let app = app.clone(); let w = window.as_weak();
+        window.on_insp_toggle_mute(move |muted| {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(clip_id) = guard.state.project().and_then(|p| p.ui.selected_clip_ids.first().cloned()) else { return };
+            let mut details = HashMap::new();
+            details.insert("muted".into(), serde_json::json!(muted));
+            let patch = octavius_core::commands::ClipPatch { display: None, trim: None, transform: None, details: Some(details), track_id: None };
+            let _ = guard.state.dispatch(EditorCommand::UpdateClip { clip_id, patch });
+            sync_inspectors(&win, &guard);
+        });
+    }
+}
+
+fn bind_command_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_delete_selection(move || {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(guard) = app.lock() else { return };
+            let Some(project) = guard.state.project() else { return };
+            if project.ui.selected_clip_ids.is_empty() { return; }
+            let cmd = EditorCommand::DeleteClips { clip_ids: project.ui.selected_clip_ids.clone() };
+            drop(guard);
+            apply_interaction(&win, &app, tl::InteractionEvent::Command(cmd));
+            set_status(&win, "Deleted selection");
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_undo(move || {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(guard) = app.lock() else { return };
+            if let Some(e) = &guard.state.engine { e.undo(); }
+            guard.state.push_preview(true);
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+            sync_props(&win, &guard.state);
+            set_status(&win, "Undo");
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_redo(move || {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(guard) = app.lock() else { return };
+            if let Some(e) = &guard.state.engine { e.redo(); }
+            guard.state.push_preview(true);
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+            sync_props(&win, &guard.state);
+            set_status(&win, "Redo");
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_toggle_snap(move || {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(mut guard) = app.lock() else { return };
+            guard.timeline.snap_enabled = !guard.timeline.snap_enabled;
+            let on = guard.timeline.snap_enabled;
+            guard.timeline_dirty.set(true);
+            drop(guard);
+            win.set_tl_snapping(on);
+            set_status(&win, if on { "Snap on" } else { "Snap off" });
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tool_changed(move |tool| {
+            let Some(win) = w.upgrade() else { return };
+            let t: String = tool.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            guard.timeline.tool = t.clone();
+            drop(guard);
+            win.set_tl_tool(t.into());
+        });
+    }
+}
+
 fn apply_mark_loop(a: &AppState, in_ms: f64, out_ms: f64) {
     let region = if out_ms > in_ms && out_ms > 0.0 {
         Some((in_ms, out_ms))
@@ -583,6 +1319,17 @@ fn start_timers(window: &MainWindow, app: &Rc<Mutex<App>>) {
                 format_time(a.state.player.position_ms(), a.state.player.duration_ms()).into(),
             );
             win.set_is_playing(a.state.player.is_playing());
+
+            // 2b. Timeline + inspectors: refresh playhead/marks; rebuild models when dirty.
+            {
+                let force = a.timeline_dirty.get();
+                sync_timeline(&win, &a, force);
+                // Inspector reflects selected clip; out-of-band changes (undo/redo)
+                // are already handled via dispatch() -> sync_inspectors, but timer
+                // catches import and any missed path via signature.
+                let _ = &force;
+                sync_inspectors(&win, &a);
+            }
 
             // 3. Export progress from the worker thread.
             if let Ok(guard) = a.export_rx.lock() {
