@@ -9,7 +9,7 @@ use ner_protocol::snapshot::ExportSnapshot;
 use ner_renderer::{RenderPipeline, FontStore, Backend};
 use ner_snapshot::ProjectState;
 use crate::lifecycle::LifecycleManager;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -97,7 +97,7 @@ impl JobManager {
     }
 }
 
-/// Compute output path — runtime owns the filesystem.
+/// Compute output path â€” runtime owns the filesystem.
 fn compute_output_path(job_id: &str) -> String {
     let dir = std::env::temp_dir().join("native-export");
     std::fs::create_dir_all(&dir).ok();
@@ -106,7 +106,7 @@ fn compute_output_path(job_id: &str) -> String {
         .into_owned()
 }
 
-/// HTTP port configured at startup — used by compute_download_url.
+/// HTTP port configured at startup â€” used by compute_download_url.
 static HTTP_PORT: OnceLock<u16> = OnceLock::new();
 
 /// Set the HTTP file server port (called from main.rs before accepting connections).
@@ -122,236 +122,6 @@ pub(crate) fn get_http_port() -> u16 {
 fn compute_download_url(job_id: &str) -> String {
     let port = HTTP_PORT.get().copied().unwrap_or(9877);
     format!("http://127.0.0.1:{}/exports/{}.mp4", port, job_id)
-}
-
-/// Infer a font weight from its PostScript name (or family name) when the
-/// snapshot does not carry explicit weight metadata. Fonts that follow the
-/// common naming convention ("Kalam-Bold", "Inter-Light") map 1:1; anything
-/// unidentifiable falls back to regular (400).
-fn infer_font_weight(post_script_name: &str, name: &str) -> u16 {
-    let combined = format!("{} {}", post_script_name, name).to_lowercase();
-    if combined.contains("thin") {
-        100
-    } else if combined.contains("extralight") || combined.contains("ultralight") {
-        200
-    } else if combined.contains("light") {
-        300
-    } else if combined.contains("medium") {
-        500
-    } else if combined.contains("semibold") || combined.contains("demibold") {
-        600
-    } else if combined.contains("bold") {
-        700
-    } else if combined.contains("extrabold") || combined.contains("ultrabold") {
-        800
-    } else if combined.contains("black") || combined.contains("heavy") {
-        900
-    } else {
-        400
-    }
-}
-
-/// Infer the italic/oblique style from a PostScript name or family name. The
-/// editor ships distinct faces ("Pacifico-BoldItalic", "Inter-Italic"); the
-/// snapshot's `style` field is frequently empty, so we recover the style from
-/// the asset name. Without this, every face is loaded as "regular" and the
-/// rasterizer can never satisfy an italic request with a real italic file.
-fn infer_font_style(post_script_name: &str, name: &str) -> String {
-    let combined = format!("{} {}", post_script_name, name).to_lowercase();
-    if combined.contains("italic") || combined.contains("oblique") {
-        "italic".to_string()
-    } else {
-        "regular".to_string()
-    }
-}
-
-/// Derive a font family from its PostScript name when the snapshot carries an
-/// empty `name`. PostScript names follow the "Family-Style" convention
-/// ("Pacifico-Regular", "Inter-Light"); the style suffix is stripped to
-/// recover the family. Returns `None` when nothing meaningful can be derived.
-fn infer_font_family(post_script_name: &str) -> Option<String> {
-    const STYLE_SUFFIXES: &[&str] = &[
-        // Combined italic/weight variants first (longest match).
-        "extrabolditalic", "extralightitalic", "ultrabolditalic",
-        "ultralightitalic", "semibolditalic", "semi-bolditalic",
-        "demibolditalic", "demi-bolditalic", "mediumitalic",
-        "lightitalic", "bolditalic", "regularitalic", "thinitalic",
-        "blackitalic", "heavyitalic",
-        // Plain weights.
-        "extrabold", "extralight", "ultrabold", "ultralight",
-        "semibold", "semi-bold", "demi-bold", "demibold", "medium",
-        "regular", "bold", "light", "thin", "black", "heavy", "book",
-        // Style.
-        "italic", "oblique",
-    ];
-
-    let mut out = post_script_name.trim().to_string();
-    loop {
-        let lower = out.to_lowercase();
-        let mut matched = false;
-        for suffix in STYLE_SUFFIXES {
-            if lower.ends_with(suffix) {
-                out.truncate(out.len() - suffix.len());
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            break;
-        }
-        while out.ends_with(['-', '_', ' ']) {
-            out.pop();
-        }
-        if out.is_empty() {
-            return None;
-        }
-    }
-    if out.chars().any(|c| c.is_alphabetic()) {
-        Some(out)
-    } else {
-        None
-    }
-}
-
-/// Canonical family key — matching-only (see evaluation::text_renderer::canonical_family_key).
-/// Shared contract: lowercase → strip style/weight suffixes (hyphen/space/underscore tolerant) → alphanumerics only.
-fn canonical_family_key(name: &str) -> String {
-    let mut out = name.trim().to_lowercase();
-    const STYLE_SUFFIXES: &[&str] = &[
-        "extrabolditalic",
-        "extralightitalic",
-        "ultrabolditalic",
-        "ultralightitalic",
-        "semibolditalic",
-        "semi-bolditalic",
-        "demibolditalic",
-        "demi-bolditalic",
-        "mediumitalic",
-        "lightitalic",
-        "bolditalic",
-        "regularitalic",
-        "thinitalic",
-        "blackitalic",
-        "heavyitalic",
-        "extrabold",
-        "extralight",
-        "ultrabold",
-        "ultralight",
-        "semibold",
-        "semi-bold",
-        "demi-bold",
-        "demibold",
-        "medium",
-        "regular",
-        "bold",
-        "light",
-        "thin",
-        "black",
-        "heavy",
-        "book",
-        "italic",
-        "oblique",
-    ];
-    loop {
-        let mut matched = false;
-        for suffix in STYLE_SUFFIXES {
-            if out.ends_with(suffix) {
-                let cut = out.len() - suffix.len();
-                if cut == 0 {
-                    continue;
-                }
-                out.truncate(cut);
-                while out.ends_with(['-', '_', ' ']) {
-                    out.pop();
-                }
-                out = out.trim().to_string();
-                if out.is_empty() {
-                    break;
-                }
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            break;
-        }
-    }
-    out.chars().filter(|c| c.is_alphanumeric()).collect()
-}
-
-/// Stable 16-hex hash of a font URL, used as the on-disk cache key.
-fn url_hash(url: &str) -> String {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-    let mut hasher = DefaultHasher::new();
-    url.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
-}
-
-/// Load a font from the disk cache. When the cached entry carries
-/// ETag/Last-Modified metadata, revalidate with a conditional GET so a CDN
-/// update under the same URL invalidates the stale copy. Falls back to
-/// URL-hash-only caching when no validation metadata is available.
-fn load_cached_font(
-    client: &reqwest::blocking::Client,
-    url: &str,
-    cache_path: &std::path::Path,
-    meta_path: &std::path::Path,
-) -> Option<Vec<u8>> {
-    let cached = std::fs::read(cache_path).ok()?;
-
-    let meta = std::fs::read_to_string(meta_path).unwrap_or_default();
-    let mut lines = meta.lines();
-    let etag = lines.next().unwrap_or("").trim().to_string();
-    let last_modified = lines.next().unwrap_or("").trim().to_string();
-
-    // No validation metadata — URL hash is the cache key.
-    if etag.is_empty() && last_modified.is_empty() {
-        return Some(cached);
-    }
-
-    // Conditional GET: revalidate without downloading the body when fresh.
-    let mut req = client.get(url);
-    if !etag.is_empty() {
-        req = req.header("If-None-Match", etag);
-    } else if !last_modified.is_empty() {
-        req = req.header("If-Modified-Since", last_modified);
-    }
-
-    match req.send() {
-        Ok(resp) => {
-            if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
-                Some(cached)
-            } else if resp.status().is_success() {
-                // Capture validation headers BEFORE consuming the response body.
-                let new_etag = resp
-                    .headers()
-                    .get("etag")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                let new_lm = resp
-                    .headers()
-                    .get("last-modified")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-                // Server returned an updated font — refresh the cache.
-                if let Ok(bytes) = resp.bytes() {
-                    let _ = std::fs::write(cache_path, &bytes);
-                    let _ = std::fs::write(meta_path, format!("{}\n{}", new_etag, new_lm));
-                    Some(bytes.to_vec())
-                } else {
-                    Some(cached)
-                }
-            } else {
-                // Server error — fall back to the cached copy rather than failing.
-                Some(cached)
-            }
-        }
-        // Network error — fall back to the cached copy.
-        Err(_) => Some(cached),
-    }
 }
 
 /// Track which subsystems were reached during export for DIAGNOSTIC SUMMARY.
@@ -372,7 +142,7 @@ struct DiagReached {
 
 impl DiagReached {
     fn print_summary(&self, job_id: &str) {
-        let check = |v: bool| if v { "✓" } else { "✗" };
+        let check = |v: bool| if v { "âœ“" } else { "âœ—" };
         tracing::info!("========== DIAGNOSTIC SUMMARY ==========");
         tracing::info!("Job: {}", job_id);
         tracing::info!("ENV        {}", check(self.env));
@@ -383,17 +153,17 @@ impl DiagReached {
         tracing::info!("Encoder    {} {}", check(self.encoder_enter), check(self.encoder_exit));
 
         // Find first failing boundary
-        let first_fail = if !self.env { Some("ENV → Runtime") }
-            else if !self.runtime_enter { Some("Startup → Runtime ENTER") }
-            else if !self.evaluation_enter { Some("Runtime → Evaluation") }
+        let first_fail = if !self.env { Some("ENV â†’ Runtime") }
+            else if !self.runtime_enter { Some("Startup â†’ Runtime ENTER") }
+            else if !self.evaluation_enter { Some("Runtime â†’ Evaluation") }
             else if !self.evaluation_exit { Some("Evaluation (internal)") }
-            else if !self.renderer_enter { Some("Evaluation → Renderer") }
+            else if !self.renderer_enter { Some("Evaluation â†’ Renderer") }
             else if !self.renderer_exit { Some("Renderer (internal)") }
-            else if !self.gpu_enter { Some("Renderer → GPU") }
+            else if !self.gpu_enter { Some("Renderer â†’ GPU") }
             else if !self.gpu_exit { Some("GPU (internal)") }
-            else if !self.encoder_enter { Some("GPU/Renderer → Encoder") }
+            else if !self.encoder_enter { Some("GPU/Renderer â†’ Encoder") }
             else if !self.encoder_exit { Some("Encoder (internal)") }
-            else if !self.runtime_exit { Some("Encoder → Runtime EXIT") }
+            else if !self.runtime_exit { Some("Encoder â†’ Runtime EXIT") }
             else { None };
 
         if let Some(boundary) = first_fail {
@@ -424,10 +194,10 @@ async fn run_export_pipeline(
         tracing::info!("[DIAG] Per-job diagnostic mode enabled for job {}", job_id);
     }
 
-    // ─── Phase 0 fixture capture (diagnostic, opt-in) ──────────────────────
+    // â”€â”€â”€ Phase 0 fixture capture (diagnostic, opt-in) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // When NER_DUMP_SNAPSHOT is set, serialize the RAW incoming snapshot to
     // disk so failing properties can be inspected at their true source
-    // (editor → snapshot), not guessed at the renderer. This is the prerequisite
+    // (editor â†’ snapshot), not guessed at the renderer. This is the prerequisite
     // to fixing property-resolution bugs: before patching native, prove whether
     // the editor actually sent the value. Output dir overridable via
     // NER_FIXTURE_DIR (default: tests/fixtures, resolved against CWD).
@@ -451,7 +221,7 @@ async fn run_export_pipeline(
         }
     }
 
-    // UNCONDITIONAL — always fires, proves env var is visible to runtime process
+    // UNCONDITIONAL â€” always fires, proves env var is visible to runtime process
     tracing::info!(
         "[DIAG-ENV] EXPORT_DIAG={:?} pid={}",
         std::env::var("EXPORT_DIAG"),
@@ -459,10 +229,10 @@ async fn run_export_pipeline(
     );
 
     // Keep the lifecycle idle timer alive through the (potentially long)
-    // preflight/decode/font-download phases — see the per-frame call below.
+    // preflight/decode/font-download phases â€” see the per-frame call below.
     lifecycle.record_activity();
 
-    // ─── EXPORT JOB TIMELINE ───
+    // â”€â”€â”€ EXPORT JOB TIMELINE â”€â”€â”€
     tracing::info!(
         "[EXPORT_TIMELINE] job={} export_job_started at {:?}",
         job_id, std::time::Instant::now()
@@ -488,11 +258,11 @@ async fn run_export_pipeline(
     let mut diag_reached = DiagReached::default();
 
     info!(
-        "Starting export: {} frames at {}fps ({}x{}) → {}",
+        "Starting export: {} frames at {}fps ({}x{}) â†’ {}",
         total_frames, fps, settings.width, settings.height, output_path
     );
 
-    // Phase 0: Preflight — validate snapshot and check capability support before any work
+    // Phase 0: Preflight â€” validate snapshot and check capability support before any work
     let preflight_checker = PreflightChecker::new(CapabilityRegistry::with_currently_supported());
     let snapshot_report = preflight_checker.check_snapshot(&snapshot);
     let project_report = preflight_checker.check_project(&ProjectState::from_snapshot(snapshot.clone())?);
@@ -525,7 +295,7 @@ async fn run_export_pipeline(
     }
 
     send_log(&log_tx, &job_id, None, "preflight", LogLevel::Info,
-        "[PREFLIGHT-PASS] Preflight check passed — proceeding to export")
+        "[PREFLIGHT-PASS] Preflight check passed â€” proceeding to export")
     .await;
 
     // Phase 0b: Transition capability gate.
@@ -575,7 +345,7 @@ async fn run_export_pipeline(
         // the export. The renderer's normalize_transition_kind() degrades such
         // kinds to cross-dissolve, and the CPU/GPU arms log
         // [RENDERER_TRANSITION_DEGRADE] diagnostics at render time. The user's
-        // rule: an export always produces output — an approximation beats a
+        // rule: an export always produces output â€” an approximation beats a
         // failed job.
         if !unsupported.is_empty() {
             let detail = unsupported
@@ -599,7 +369,7 @@ async fn run_export_pipeline(
         }
     }
 
-    // Phase 1: Preparing — decode all assets
+    // Phase 1: Preparing â€” decode all assets
     send_progress(
         &progress_tx,
         &job_id,
@@ -625,7 +395,7 @@ async fn run_export_pipeline(
     let mut asset_store = AssetStore::new(assets_dir.clone());
     asset_store.preload_paths(&snapshot);
 
-    // ─── STEP 1: Asset Directory Verification ───
+    // â”€â”€â”€ STEP 1: Asset Directory Verification â”€â”€â”€
     if assets_dir.exists() {
         let entries: Vec<String> = std::fs::read_dir(&assets_dir)
             .map(|rd| {
@@ -647,7 +417,7 @@ async fn run_export_pipeline(
         );
     }
 
-    // ─── STEP 2: Specific Asset Verification ───
+    // â”€â”€â”€ STEP 2: Specific Asset Verification â”€â”€â”€
     // Check all runtime://sha256 URIs in the snapshot
     for clip in &snapshot.clips {
         if let Some(src) = clip.details.get("src").and_then(|s| s.as_str()) {
@@ -695,11 +465,11 @@ async fn run_export_pipeline(
 
     if blob_url_count > 0 {
         send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            &format!("[VERIFY-1-FAIL] {} clips still have blob: URLs — upload/rewrite may have failed", blob_url_count))
+            &format!("[VERIFY-1-FAIL] {} clips still have blob: URLs â€” upload/rewrite may have failed", blob_url_count))
         .await;
     } else if runtime_uri_count > 0 || file_path_count > 0 {
         send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-            "[VERIFY-1-PASS] No blob: URLs in snapshot — asset upload/rewrite succeeded")
+            "[VERIFY-1-PASS] No blob: URLs in snapshot â€” asset upload/rewrite succeeded")
         .await;
     }
 
@@ -753,7 +523,7 @@ async fn run_export_pipeline(
     let project = ProjectState::from_snapshot(snapshot.clone())?;
     let eval_engine = EvaluationEngine::new();
 
-    // ─── PROPERTY TRACE: per-job session (always-on, plan §10) ───
+    // â”€â”€â”€ PROPERTY TRACE: per-job session (always-on, plan Â§10) â”€â”€â”€
     // Begin a fresh compact trace and record the Snapshot stage for every
     // Text/Caption clip: each registered feature -> Resolved/Defaulted, plus
     // any unregistered `details` key -> Unsupported.
@@ -767,7 +537,7 @@ async fn run_export_pipeline(
         }
     }
 
-    // ─── SNAPSHOT URL AUDIT ───
+    // â”€â”€â”€ SNAPSHOT URL AUDIT â”€â”€â”€
     // Classify every clip source to understand what the runtime receives
     let mut blob_count = 0u32;
     let mut runtime_count = 0u32;
@@ -806,7 +576,7 @@ async fn run_export_pipeline(
     // Stage 2: Snapshot Summary
     export_diag::log_snapshot_summary(&job_id, &snapshot, &project).await;
 
-    // DIAGNOSTIC: Log snapshot → project state conversion
+    // DIAGNOSTIC: Log snapshot â†’ project state conversion
     let track_count = project.tracks.len();
     let clip_count = project.clips.len();
     let transition_count = project.transitions.len();
@@ -833,144 +603,23 @@ async fn run_export_pipeline(
             colormatte_clips.len(), merged_clips.len(), has_crop, has_effects))
     .await;
 
-    // ─── Font loading ─────────────────────────────────────────────────────
+    // â”€â”€ Font loading â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Download and cache only the fonts actually used by text/caption clips.
-    // A font's `name` is the family (e.g. "Kalam"); per-word overrides in
-    // `wordFontFamilies` are also collected. Run blocking HTTP in a separate
-    // thread to avoid tokio runtime conflicts.
-    let mut used_families: HashSet<String> = HashSet::new();
-    for clip in &project.clips {
-        if matches!(
-            clip.clip_type,
-            ner_snapshot::ClipType::Text | ner_snapshot::ClipType::Caption
-        ) {
-            if let Some(family) = clip.details.get("fontFamily").and_then(|v| v.as_str()) {
-                used_families.insert(canonical_family_key(family));
-            }
-            // Per-word font family override maps: { "0": "Kalam", ... }
-            if let Some(map) = clip.details.get("wordFontFamilies").and_then(|v| v.as_object()) {
-                for (_, v) in map {
-                    if let Some(family) = v.as_str() {
-                        used_families.insert(canonical_family_key(family));
-                    }
-                }
-            }
-        }
-    }
-
+    // The shared builder lives in ner-renderer so the native preview player
+    // and the export pipeline load identical font sets (preview/export parity).
+    let used_families = ner_renderer::fonts::used_families_for(&project.clips);
     let fonts_clone = project.fonts.clone();
-    let used_families_clone = used_families.clone();
-    let font_store = std::sync::Arc::new(tokio::task::spawn_blocking(move || {
-        let mut store = FontStore::new();
-        let http_client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .unwrap_or_default();
-
-        // Disk cache: temp/native-export/font-cache/
-        let cache_dir = std::env::temp_dir().join("native-export").join("font-cache");
-        let _ = std::fs::create_dir_all(&cache_dir);
-
-        for font in &fonts_clone {
-            // Family comes from the snapshot `name`; when it is empty, recover
-            // it from the PostScript name ("Pacifico-Regular" → "Pacifico").
-            // Warn only when the family still cannot be resolved.
-            let family = if font.name.is_empty() {
-                match infer_font_family(&font.post_script_name) {
-                    Some(f) => f,
-                    None => {
-                        tracing::warn!(
-                            "[FONT] font has empty name and no family derivable from postScriptName '{}'",
-                            font.post_script_name
-                        );
-                        String::new()
-                    }
-                }
-            } else {
-                font.name.clone()
-            };
-            if family.is_empty() {
-                continue;
-            }
-
-            // Skip fonts not referenced by any text/caption clip.
-            // Matching uses canonical keys only — preserves original family metadata
-            // for diagnostics while ensuring "AnonymousPro-Italic" matches
-            // "Anonymous Pro" variants.
-            let font_canon = canonical_family_key(&family);
-            let is_used = used_families_clone.iter().any(|f| font_canon == *f);
-            if !is_used {
-                continue;
-            }
-
-            if let Some(ref url) = font.url {
-                if !url.is_empty() {
-                    // Prefer snapshot metadata (postScriptName encodes weight, e.g.
-                    // "Kalam-Bold"); fall back to name-based inference when the
-                    // metadata yields no explicit weight hint.
-                    let weight = infer_font_weight(&font.post_script_name, &family);
-                    let style = infer_font_style(&font.post_script_name, &family);
-
-                    // Check disk cache first (with ETag/Last-Modified revalidation
-                    // when available).
-                    let cache_key = url_hash(url);
-                    let cache_path = cache_dir.join(&cache_key);
-                    let meta_path = cache_dir.join(format!("{}.meta", cache_key));
-
-                    if let Some(cached_bytes) =
-                        load_cached_font(&http_client, url, &cache_path, &meta_path)
-                    {
-                        store.load_font(&family, weight, &style, cached_bytes);
-                        continue;
-                    }
-
-                    // Cache miss — download and persist.
-                    match http_client.get(url).send() {
-                        Ok(response) => {
-                            if response.status().is_success() {
-                                let etag = response
-                                    .headers()
-                                    .get("etag")
-                                    .and_then(|v| v.to_str().ok())
-                                    .unwrap_or("")
-                                    .to_string();
-                                let last_modified = response
-                                    .headers()
-                                    .get("last-modified")
-                                    .and_then(|v| v.to_str().ok())
-                                    .unwrap_or("")
-                                    .to_string();
-                                match response.bytes() {
-                                    Ok(bytes) => {
-                                        store.load_font(&family, weight, &style, bytes.to_vec());
-                                        let _ = std::fs::write(&cache_path, &bytes);
-                                        let _ = std::fs::write(
-                                            &meta_path,
-                                            format!("{}\n{}", etag, last_modified),
-                                        );
-                                    }
-                                    Err(e) => {
-                                        tracing::warn!("[FONT] Failed to download font bytes: {} error={}", family, e);
-                                    }
-                                }
-                            } else {
-                                tracing::warn!("[FONT] Failed to download font: {} status={}", family, response.status());
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!("[FONT] Failed to download font: {} error={}", family, e);
-                        }
-                    }
-                }
-            }
-        }
-        store
-    })
-    .await
-    .unwrap_or_else(|e| {
-        tracing::warn!("[FONT] Font download task failed: {}", e);
-        FontStore::new()
-    }));
+    let font_store = std::sync::Arc::new(
+        tokio::task::spawn_blocking(move || {
+            let cache_dir = std::env::temp_dir().join("native-export").join("font-cache");
+            ner_renderer::fonts::build_font_store(&fonts_clone, &used_families, &cache_dir)
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("[FONT] Font download task failed: {}", e);
+            FontStore::new()
+        }),
+    );
 
     send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
         &format!("[FONT_STORE] fonts_loaded={}", font_store.font_count()))
@@ -1003,7 +652,7 @@ async fn run_export_pipeline(
 
     if !report.gpu_supported {
         tracing::info!(
-            "[BACKEND] GPU executor insufficient for project features — forcing CPU backend"
+            "[BACKEND] GPU executor insufficient for project features â€” forcing CPU backend"
         );
         send_log(
             &log_tx,
@@ -1012,7 +661,7 @@ async fn run_export_pipeline(
             "backend_selection",
             LogLevel::Info,
             &format!(
-                "[BACKEND-SELECTION] GPU executor lacks support for required features — forcing CPU backend. Reasons: {}",
+                "[BACKEND-SELECTION] GPU executor lacks support for required features â€” forcing CPU backend. Reasons: {}",
                 report.gpu_reasons.join("; ")
             ),
         )
@@ -1035,7 +684,7 @@ async fn run_export_pipeline(
 
     // Parity gate: CPU has no faithful implementation for overlay/distortion/
     // perspective families (chroma leaks etc.). Running those on CPU would
-    // silently degrade to cross-dissolve — the user sees black/weird transitions.
+    // silently degrade to cross-dissolve â€” the user sees black/weird transitions.
     // Fail loudly so the preview/export mismatch is never silent.
     if !pipeline.has_gpu() {
         let cpu_needs_gpu: Vec<String> = project
@@ -1049,7 +698,7 @@ async fn run_export_pipeline(
             .collect();
         if !cpu_needs_gpu.is_empty() {
             let msg = format!(
-                "Export requires GPU for transition kinds [{}] — CPU fallback would silently degrade (black/weird). Enable GPU or replace those transitions. Hint: dip-to-black/white, push/slide/wipe work on CPU; chroma-leak/flare/whip/cross-zoom etc. require GPU.",
+                "Export requires GPU for transition kinds [{}] â€” CPU fallback would silently degrade (black/weird). Enable GPU or replace those transitions. Hint: dip-to-black/white, push/slide/wipe work on CPU; chroma-leak/flare/whip/cross-zoom etc. require GPU.",
                 cpu_needs_gpu.join(", ")
             );
             tracing::error!("[BACKEND] {}", msg);
@@ -1119,7 +768,7 @@ async fn run_export_pipeline(
         .await;
     } else {
         send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            "[VERIFY-2-WARN] No providers created — export may produce empty frames")
+            "[VERIFY-2-WARN] No providers created â€” export may produce empty frames")
         .await;
     }
 
@@ -1132,7 +781,7 @@ async fn run_export_pipeline(
         // Keep the lifecycle idle timer from killing the process mid-export.
         // Activity is only otherwise recorded on INBOUND websocket messages,
         // and the browser sends nothing while the export streams progress
-        // outward — so a long render would otherwise trip idle_timeout and
+        // outward â€” so a long render would otherwise trip idle_timeout and
         // `std::process::exit(0)`, dropping the socket with code 1006.
         lifecycle.record_activity();
 
@@ -1173,7 +822,7 @@ async fn run_export_pipeline(
             measurer: Some(font_store.clone()),
         };
 
-        // ─── PER-FRAME TIMING ───
+        // â”€â”€â”€ PER-FRAME TIMING â”€â”€â”€
         let should_log_timing = frame_idx == 0 || frame_idx % 15 == 0;
 
         let t_eval = std::time::Instant::now();
@@ -1184,8 +833,8 @@ async fn run_export_pipeline(
 
         // TYPOGRAPHY PROPERTY TRACE (diag only): rebuild the exact render graph
         // the pipeline will render and compare every canonical typography/
-        // caption property across Snapshot → Evaluator → RenderGraph, flagging
-        // any value that is lost or drifts. Observational only — never renders.
+        // caption property across Snapshot â†’ Evaluator â†’ RenderGraph, flagging
+        // any value that is lost or drifts. Observational only â€” never renders.
         if export_diag::diag_enabled() && (frame_idx == 0 || frame_idx % 15 == 0) {
             let diag_graph = pipeline.graph_for(&evaluated);
             export_diag::log_typography_property_trace(
@@ -1219,7 +868,7 @@ async fn run_export_pipeline(
             );
         }
 
-        // ─── STEP 6: Verification Frame Dump (conditional on EXPORT_DIAG) ───
+        // â”€â”€â”€ STEP 6: Verification Frame Dump (conditional on EXPORT_DIAG) â”€â”€â”€
         // Saves native output frames for visual comparison against the preview.
         // Only active when EXPORT_DIAG=1 or EXPORT_VERIFY=1 to avoid file I/O
         // during normal exports.
@@ -1235,7 +884,7 @@ async fn run_export_pipeline(
             }
         }
 
-        // ─── STEP 7: Encoder Boundary ───
+        // â”€â”€â”€ STEP 7: Encoder Boundary â”€â”€â”€
         if frame_idx == 0 {
             let expected_bytes = (rendered.width * rendered.height * 4) as usize;
             tracing::info!(
@@ -1282,7 +931,7 @@ async fn run_export_pipeline(
         .await;
     } else {
         send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            "[VERIFY-3-FAIL] No frames rendered — output will be empty")
+            "[VERIFY-3-FAIL] No frames rendered â€” output will be empty")
         .await;
     }
 
@@ -1380,7 +1029,7 @@ async fn run_export_pipeline(
         .await;
     } else if output_exists {
         send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            &format!("[VERIFY-4-WARN] MP4 file exists but very small ({} bytes) — may be invalid", output_size))
+            &format!("[VERIFY-4-WARN] MP4 file exists but very small ({} bytes) â€” may be invalid", output_size))
             .await;
     } else {
         send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Error,
@@ -1449,7 +1098,7 @@ async fn run_export_pipeline(
         let _ = cmd_tx.send(json).await;
     }
 
-    // ─── PROPERTY TRACE: emit the always-on compact artifact (plan §10) ───
+    // â”€â”€â”€ PROPERTY TRACE: emit the always-on compact artifact (plan Â§10) â”€â”€â”€
     // {output_dir}/{job_id}.properties.json + a single structured export_log
     // summary. No-op when no job trace is active.
     if ner_forensic::property_trace::is_active() {
@@ -1535,30 +1184,4 @@ fn chrono_now() -> String {
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
     format!("{}.{:03}Z", d.as_secs(), d.subsec_millis())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn infer_font_family_strips_weight_style_suffixes() {
-        assert_eq!(infer_font_family("Pacifico-Regular").as_deref(), Some("Pacifico"));
-        assert_eq!(infer_font_family("Roboto-Bold").as_deref(), Some("Roboto"));
-        assert_eq!(infer_font_family("Inter-Light").as_deref(), Some("Inter"));
-        assert_eq!(infer_font_family("Kalam-Bold").as_deref(), Some("Kalam"));
-        assert_eq!(infer_font_family("AguafinaScript-Regular").as_deref(), Some("AguafinaScript"));
-        assert_eq!(infer_font_family("SourceSerifPro-SemiBold").as_deref(), Some("SourceSerifPro"));
-        assert_eq!(infer_font_family("OpenSans-ExtraBoldItalic").as_deref(), Some("OpenSans"));
-        assert_eq!(infer_font_family("MyFont-Book").as_deref(), Some("MyFont"));
-        // PostScript name that is already a bare family (no suffix).
-        assert_eq!(infer_font_family("Arial").as_deref(), Some("Arial"));
-    }
-
-    #[test]
-    fn infer_font_family_returns_none_when_unresolvable() {
-        assert_eq!(infer_font_family(""), None);
-        assert_eq!(infer_font_family("   "), None);
-        assert_eq!(infer_font_family("---"), None);
-    }
 }
