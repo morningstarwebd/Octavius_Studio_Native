@@ -11,6 +11,7 @@ pub mod pipeline;
 pub mod grading; 
 pub mod parallel;
 pub mod lumetri;
+pub mod fonts;
 /// Re-export FontStore from the evaluation crate (canonical home).
 /// The GPU executor also depends on ner-evaluation, so this avoids a
 /// circular dependency between ner-gpu and ner-renderer.
