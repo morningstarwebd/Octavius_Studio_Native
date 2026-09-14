@@ -7,56 +7,15 @@ use std::process::{Command, Stdio};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
 
+// FFmpeg/ffprobe resolution is centralized in `ner_decoder::resolve_tool`
+// (env override, bundled-next-to-exe, filesystem PATH scan, unix paths,
+// where/which) so decode, mux and the native app use ONE resolver (Rule A).
 pub fn find_ffmpeg() -> Result<String> {
-    let candidates = [
-        "ffmpeg",
-        "C:\\ffmpeg\\ffmpeg-8.1.2-essentials_build\\bin\\ffmpeg.exe",
-        "/usr/bin/ffmpeg",
-        "/usr/local/bin/ffmpeg",
-    ];
-    for candidate in &candidates {
-        if std::path::Path::new(candidate).exists() {
-            return Ok(candidate.to_string());
-        }
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(output) = std::process::Command::new("where").arg("ffmpeg").output() {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                if let Some(first_line) = stdout.lines().next() {
-                    return Ok(first_line.trim().to_string());
-                }
-            }
-        }
-    }
-    anyhow::bail!("ffmpeg not found")
+    ner_decoder::find_ffmpeg()
 }
 
 pub fn find_ffprobe() -> Result<String> {
-    let candidates = [
-        "ffprobe",
-        "C:\\ffmpeg\\ffmpeg-8.1.2-essentials_build\\bin\\ffprobe.exe",
-        "/usr/bin/ffprobe",
-        "/usr/local/bin/ffprobe",
-    ];
-    for candidate in &candidates {
-        if std::path::Path::new(candidate).exists() {
-            return Ok(candidate.to_string());
-        }
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(output) = std::process::Command::new("where").arg("ffprobe").output() {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                if let Some(first_line) = stdout.lines().next() {
-                    return Ok(first_line.trim().to_string());
-                }
-            }
-        }
-    }
-    anyhow::bail!("ffprobe not found")
+    ner_decoder::find_ffprobe()
 }
 
 pub struct Mp4Muxer {
@@ -306,6 +265,176 @@ impl Mp4Muxer {
         }
 
         Ok(())
+    }
+}
+
+impl Mp4Muxer {
+    /// Begin a streaming encode: spawns ffmpeg reading raw RGBA from stdin and
+    /// writes straight to a temp MP4. Frames are piped one at a time by the
+    /// caller (`StreamHandle::write_frame`) so memory stays constant regardless
+    /// of project length — the interactive desktop export path uses this.
+    /// `finish()` renames the temp file onto the final path atomically.
+    ///
+    /// `deterministic` adds `-threads 1` so repeated exports of identical
+    /// input produce identical output bytes (Phase 9/20 determinism gate).
+    pub fn begin_stream(
+        &self,
+        audio: Option<(&[f32], u32, u16)>,
+        output_path: &str,
+        deterministic: bool,
+    ) -> Result<StreamHandle> {
+        let output = Path::new(output_path);
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent).context("Failed to create output directory")?;
+        }
+        let tmp_path = output.with_extension("mp4.stream.tmp");
+        let _ = fs::remove_file(&tmp_path);
+
+        let audio_file = if let Some((samples, sr, ch)) = audio {
+            if !samples.is_empty() {
+                let wav_path = output
+                    .parent()
+                    .unwrap_or(Path::new("."))
+                    .join(format!("audio_stream_{}.wav", std::process::id()));
+                write_wav(&wav_path, samples, sr, ch)?;
+                Some(wav_path)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for streaming encode")?;
+        let mut cmd = Command::new(ffmpeg_path);
+        cmd.arg("-y")
+            .arg("-f").arg("rawvideo")
+            .arg("-pix_fmt").arg("rgba")
+            .arg("-s").arg(format!("{}x{}", self.width, self.height))
+            .arg("-framerate").arg(self.fps.to_string())
+            .arg("-i").arg("pipe:0");
+        if let Some(audio) = &audio_file {
+            cmd.arg("-i").arg(audio);
+        }
+        cmd.arg("-c:v").arg("libx264")
+            .arg("-pix_fmt").arg("yuv420p")
+            .arg("-crf").arg("18")
+            .arg("-preset").arg("ultrafast");
+        if deterministic {
+            // Single-threaded x264 → byte-identical output for identical input.
+            cmd.arg("-threads").arg("1");
+        }
+        match self.color_range {
+            ColorRange::Full => {
+                cmd.arg("-color_range").arg("pc");
+            }
+            ColorRange::Limited => {
+                cmd.arg("-color_range").arg("tv");
+            }
+        }
+        if audio_file.is_some() {
+            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("192k");
+        } else {
+            cmd.arg("-an");
+        }
+        cmd.arg("-f").arg("mp4");
+        cmd.arg(&tmp_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd.spawn().context("Failed to spawn ffmpeg for streaming encode")?;
+        let stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
+        Ok(StreamHandle {
+            child: Some(child),
+            stdin: Some(stdin),
+            tmp_path,
+            final_path: output.to_path_buf(),
+            audio_file,
+            frame_bytes: (self.width * self.height * 4) as usize,
+        })
+    }
+}
+
+/// Handle for an in-flight [`Mp4Muxer::begin_stream`] encode.
+pub struct StreamHandle {
+    child: Option<std::process::Child>,
+    stdin: Option<std::process::ChildStdin>,
+    tmp_path: std::path::PathBuf,
+    final_path: std::path::PathBuf,
+    audio_file: Option<std::path::PathBuf>,
+    frame_bytes: usize,
+}
+
+impl StreamHandle {
+    /// Pipe one RGBA frame to the encoder.
+    pub fn write_frame(&mut self, rgba: &[u8]) -> Result<()> {
+        use std::io::Write;
+        anyhow::ensure!(
+            rgba.len() >= self.frame_bytes,
+            "frame size mismatch: expected {} bytes, got {}",
+            self.frame_bytes,
+            rgba.len()
+        );
+        let stdin = self
+            .stdin
+            .as_mut()
+            .context("stream already finished or aborted")?;
+        stdin
+            .write_all(&rgba[..self.frame_bytes])
+            .context("Failed to write frame to ffmpeg stdin (encoder may have died)")?;
+        Ok(())
+    }
+
+    /// Close stdin, wait for ffmpeg, verify, and atomically rename to the
+    /// final path. Returns Err (and cleans up) when cancelled or failed.
+    pub fn finish(mut self) -> Result<std::path::PathBuf> {
+        self.drop_stdin();
+        let mut child = self
+            .child
+            .take()
+            .context("stream already finished")?;
+        let status = child
+            .wait_with_output()
+            .context("Failed to wait for ffmpeg streaming encode")?;
+        self.cleanup_audio();
+        anyhow::ensure!(
+            status.status.success(),
+            "ffmpeg streaming encode failed: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+        fs::rename(&self.tmp_path, &self.final_path)
+            .context("Failed to finalize output file")?;
+        info!("MP4 created (streaming): {}", self.final_path.display());
+        Ok(self.final_path.clone())
+    }
+
+    /// Abort the encode, killing ffmpeg and removing partial files.
+    pub fn abort(mut self) {
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = fs::remove_file(&self.tmp_path);
+        self.cleanup_audio();
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        match self.child.as_mut() {
+            Some(c) => matches!(c.try_wait(), Ok(None)),
+            None => false,
+        }
+    }
+
+    fn drop_stdin(&mut self) {
+        // Explicitly drop the write end so ffmpeg sees EOF.
+        let _ = self.stdin.take();
+    }
+
+    fn cleanup_audio(&mut self) {
+        if let Some(wav) = self.audio_file.take() {
+            let _ = fs::remove_file(wav);
+        }
     }
 }
 
