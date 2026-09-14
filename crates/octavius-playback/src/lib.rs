@@ -1,15 +1,26 @@
 //! Octavius Studio Native — Playback engine
 //!
-//! Real interactive player: decode → evaluation → GPU render → vsync.
-//! Reuses `ner-evaluation` / `ner-renderer` / `ner-gpu` / `ner-decoder` / `ner-audio`.
-//! Audio clock is master; video follows.
+//! Real interactive player: the SAME evaluation + render + audio stack the
+//! export uses, driven by an audio-master clock on a dedicated engine thread.
+//!
+//! ```text
+//! Playback Clock (cpal/WASAPI)
+//!       ↓
+//! Timeline Evaluation (ner-evaluation)
+//!       ↓
+//! Frame Scheduler (this crate)
+//!       ↓
+//! Decode / Cache (ner-decoder + LRU frame cache)
+//!       ↓
+//! GPU Renderer (ner-renderer / ner-gpu / wgpu)
+//!       ↓
+//! Native Preview
+//! ```
 
-pub mod clock;
-pub mod decode_session;
+pub mod audio_sink;
+pub mod engine;
 pub mod frame_cache;
-pub mod scheduler;
 
-pub use clock::{AudioClock, PlaybackClock, PlaybackState};
-pub use decode_session::{DecodeSession, DecodeError};
-pub use frame_cache::{FrameCache, CachedFrame};
-pub use scheduler::{FrameRequest, PlaybackScheduler};
+pub use audio_sink::{AudioBuffer, AudioSink, SyncState};
+pub use engine::{FrameSample, Player, PlayerConfig};
+pub use frame_cache::{CachedFrame, FrameCache};
