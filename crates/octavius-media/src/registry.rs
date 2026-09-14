@@ -154,6 +154,32 @@ impl AssetRegistry {
     pub fn count(&self) -> usize {
         self.entries.len()
     }
+
+    pub fn set_thumbnail(&mut self, asset_id: &str, thumb_path: String) -> Result<(), RegistryError> {
+        if let Some(entry) = self.entries.get_mut(asset_id) {
+            entry.thumbnail_path = Some(thumb_path);
+            self.persist()?;
+        }
+        Ok(())
+    }
+
+    pub fn set_waveform(&mut self, asset_id: &str, waveform_path: String) -> Result<(), RegistryError> {
+        if let Some(entry) = self.entries.get_mut(asset_id) {
+            entry.waveform_path = Some(waveform_path);
+            self.persist()?;
+        }
+        Ok(())
+    }
+
+    pub fn derived_thumb_path(&self, asset_id: &str) -> PathBuf {
+        let hex = asset_id.strip_prefix("asset://sha256:").unwrap_or(asset_id);
+        self.root.join("thumbs").join(format!("{hex}.png"))
+    }
+
+    pub fn derived_waveform_path(&self, asset_id: &str) -> PathBuf {
+        let hex = asset_id.strip_prefix("asset://sha256:").unwrap_or(asset_id);
+        self.root.join("waveforms").join(format!("{hex}.json"))
+    }
 }
 
 fn now_string() -> String {

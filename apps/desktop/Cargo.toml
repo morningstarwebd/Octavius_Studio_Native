@@ -27,6 +27,7 @@ rfd = "0.14"
 
 # Slint UI — application shell, panels, dialogs
 slint = { version = "1.10", features = ["backend-winit"] }
+image = "0.24"
 
 # Octavius engine crates (in-process, no HTTP)
 octavius-core = { path = "../../crates/octavius-core" }

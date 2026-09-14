@@ -1,0 +1,80 @@
+// MenuBar — Premiere-style 9 dropdowns (File/Edit/Clip/Sequence/Markers/Graphics/View/Window/Help)
+// Each menu is data-driven from Rust: labels, items, shortcuts, enabled. For RC, renders core items.
+
+export struct MenuItem {
+    label: string,
+    shortcut: string,
+    enabled: bool,
+    checked: bool,
+    has_submenu: bool,
+}
+
+export struct Menu {
+    label: string,
+    items: [MenuItem],
+}
+
+export component MenuBar inherits Rectangle {
+    in property <[Menu]> menus;
+    callback menu-action(menu: string, item: string);
+    in-out property <int> open-menu: -1; // -1 none, else index
+
+    height: 24px;
+    background: #1a1a1a;
+    HorizontalLayout {
+        spacing: 2px;
+        padding-left: 8px;
+        for menu[idx] in root.menus: Rectangle {
+            width: 60px;
+            background: root.open-menu == idx ? #ffffff26 : transparent;
+            border-radius: 3px;
+            Text { text: menu.label; color: root.open-menu == idx ? #fff : #a3a3a3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea {
+                clicked => {
+                    if (root.open-menu == idx) { root.open-menu = -1; } else { root.open-menu = idx; }
+                }
+            }
+            if root.open-menu == idx: Rectangle {
+                y: parent.height + 2px;
+                x: 0;
+                width: 200px;
+                height: menu.items.length * 24px + 8px;
+                background: #1e1e1e;
+                border-color: #333;
+                border-width: 1px;
+                border-radius: 4px;
+                drop-shadow-blur: 8px;
+                drop-shadow-color: #00000080;
+                VerticalLayout {
+                    padding: 4px;
+                    for item in menu.items: Rectangle {
+                        height: 22px;
+                        background: ta.has-hover && item.enabled ? #333 : transparent;
+                        border-radius: 2px;
+                        HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; spacing: 4px;
+                            Text { text: item.label; color: item.enabled ? #e5e5e5 : #525252; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+                            if item.shortcut != "": Text { text: item.shortcut; color: #737373; font-size: 9px; vertical-alignment: center; font-family: "Consolas"; }
+                            if item.checked: Text { text: "✓"; color: #eab308; font-size: 11px; vertical-alignment: center; }
+                        }
+                        ta := TouchArea {
+                            enabled: item.enabled;
+                            clicked => { root.menu-action(menu.label, item.label); root.open-menu = -1; }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        TouchArea {
+            // Click outside to close: covering remaining bar
+            clicked => { root.open-menu = -1; }
+        }
+    }
+    // Click outside bar to close
+    TouchArea {
+        width: 100%; height: 100%;
+        z: -1;
+        clicked => { root.open-menu = -1; }
+    }
+}

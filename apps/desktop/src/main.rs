@@ -16,6 +16,7 @@ use octavius_app::timeline::{self as tl, Timeline as TlModel, Modifiers as TlMod
 use octavius_core::commands::EditorCommand;
 use octavius_core::model::{Clip, ClipType, TimeRange, Track, TrackType, Transform};
 use octavius_media::registry::AssetRegistry;
+use octavius_media::thumbnail as media_thumb;
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -74,12 +75,15 @@ fn main() -> Result<()> {
     bind_callbacks(&window, &app);
     bind_timeline_callbacks(&window, &app);
     bind_inspector_callbacks(&window, &app);
+    bind_menu_callbacks(&window, &app);
     bind_command_callbacks(&window, &app);
     start_timers(&window, &app);
     sync_all(&window, &app);
     if let Ok(g) = app.lock() {
         sync_timeline(&window, &g, true);
         sync_inspectors(&window, &g);
+        sync_menus(&window, &g);
+        sync_assets(&window, &g);
     }
 
     window.run()?;
@@ -203,30 +207,61 @@ fn sync_timeline(window: &MainWindow, a: &App, force: bool) {
             selected: t.selected,
         })
         .collect();
+    let assets_dir = a.state.app_data.paths.assets.clone();
     let clips: Vec<ClipRect> = view
         .clips
         .iter()
-        .map(|c| ClipRect {
-            id: SharedString::from(c.id.clone()),
-            track_id: SharedString::from(c.track_id.clone()),
-            kind: SharedString::from(c.kind.clone()),
-            x: c.x,
-            width: c.width,
-            top: c.top,
-            height: c.height,
-            label: SharedString::from(c.label.clone()),
-            selected: c.selected,
-            linked: c.linked,
-            has_effects: c.has_effects,
-            has_keyframes: c.has_keyframes,
-            transition_in: c.transition_in,
-            transition_out: c.transition_out,
-            is_proxy: c.is_proxy,
-            color: SharedString::from(c.color.clone()),
-            duration_s: c.duration_s,
-            source_name: SharedString::from(c.source_name.clone()),
-            has_media: c.has_media,
-            has_waveform: c.has_waveform,
+        .map(|c| {
+            // Lookup actual clip to resolve asset_id for thumbnail/waveform.
+            let (thumb_img, has_thumb, peaks) = project
+                .clips
+                .iter()
+                .find(|cl| cl.id == c.id)
+                .and_then(|cl| cl.details.get("src").and_then(|v| v.as_str()))
+                .map(|src| {
+                    let hex = src.strip_prefix("asset://sha256:").unwrap_or(src);
+                    let thumb_path = assets_dir.join("thumbs").join(format!("{hex}.png"));
+                    let wf_path = assets_dir.join("waveforms").join(format!("{hex}.json"));
+                    let has_thumb = thumb_path.exists();
+                    let img = if has_thumb {
+                        Image::load_from_path(&thumb_path).unwrap_or_default()
+                    } else {
+                        Image::default()
+                    };
+                    let peaks: Vec<f32> = std::fs::read_to_string(&wf_path)
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<media_thumb::WaveformPeaks>(&s).ok())
+                        .map(|wp| wp.peaks)
+                        .unwrap_or_default();
+                    (img, has_thumb, peaks)
+                })
+                .unwrap_or_else(|| (Image::default(), false, Vec::new()));
+            let has_waveform_peaks = !peaks.is_empty();
+            ClipRect {
+                id: SharedString::from(c.id.clone()),
+                track_id: SharedString::from(c.track_id.clone()),
+                kind: SharedString::from(c.kind.clone()),
+                x: c.x,
+                width: c.width,
+                top: c.top,
+                height: c.height,
+                label: SharedString::from(c.label.clone()),
+                selected: c.selected,
+                linked: c.linked,
+                has_effects: c.has_effects,
+                has_keyframes: c.has_keyframes,
+                transition_in: c.transition_in,
+                transition_out: c.transition_out,
+                is_proxy: c.is_proxy,
+                color: SharedString::from(c.color.clone()),
+                duration_s: c.duration_s,
+                source_name: SharedString::from(c.source_name.clone()),
+                has_media: c.has_media,
+                has_waveform: has_waveform_peaks || c.has_waveform,
+                has_thumbnail: has_thumb,
+                thumbnail: thumb_img,
+                waveform: ModelRc::from(Rc::new(VecModel::from(peaks))),
+            }
         })
         .collect();
     let ticks: Vec<RulerTick> = view
@@ -457,6 +492,74 @@ fn bind_timeline_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
                     g.timeline.snap_enabled = on;
                     g.timeline_dirty.set(true);
                 }
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_scroll(move |dx, dy| {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(project) = guard.state.project() else { return };
+            // dx/dy from wheel: positive means scroll down/right. Invert for content pan.
+            guard.timeline.metrics.scroll_x = (guard.timeline.metrics.scroll_x - dx as f64).max(0.0);
+            guard.timeline.metrics.scroll_y = (guard.timeline.metrics.scroll_y - dy as f64).max(0.0);
+            let max_x = (guard.timeline.metrics.content_width(&project) - 800.0).max(0.0);
+            let max_y = (guard.timeline.metrics.content_height(&project) as f64 - 200.0).max(0.0);
+            guard.timeline.metrics.scroll_x = guard.timeline.metrics.scroll_x.min(max_x);
+            guard.timeline.metrics.scroll_y = guard.timeline.metrics.scroll_y.min(max_y);
+            guard.timeline_dirty.set(true);
+            sync_timeline(&win, &guard, true);
+        });
+    }
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_tl_context_action(move |action, clip_id| {
+            let Some(win) = w.upgrade() else { return };
+            let action_s: String = action.to_string();
+            let clip_s: String = clip_id.to_string();
+            let Ok(mut guard) = app.lock() else { return };
+            let Some(project) = guard.state.project() else { return };
+            // Resolve target clip(s): context clip if provided, else selection
+            let mut target_ids = if !clip_s.is_empty() {
+                vec![clip_s]
+            } else if !project.ui.selected_clip_ids.is_empty() {
+                project.ui.selected_clip_ids.clone()
+            } else {
+                return;
+            };
+            // Expand to linked groups
+            let mut expanded = Vec::new();
+            for id in &target_ids {
+                let g = tl::linked_for(&project, id);
+                for gid in g { if !expanded.contains(&gid) { expanded.push(gid); } }
+            }
+            target_ids = expanded;
+            let cmd = match action_s.as_str() {
+                "delete" | "cut" => Some(EditorCommand::DeleteClips { clip_ids: target_ids }),
+                "duplicate" => {
+                    if let Some(id) = target_ids.first() {
+                        Some(EditorCommand::CloneClip { clip_id: id.clone() })
+                    } else { None }
+                }
+                "split" => {
+                    let ms = guard.state.player.position_ms();
+                    if let Some(id) = target_ids.first() {
+                        Some(EditorCommand::SplitClip { clip_id: id.clone(), at_ms: ms })
+                    } else { None }
+                }
+                _ => None,
+            };
+            if let Some(c) = cmd {
+                let _ = guard.state.dispatch(c);
+                guard.timeline_dirty.set(true);
+                sync_timeline(&win, &guard, true);
+                sync_inspectors(&win, &guard);
+                sync_props(&win, &guard.state);
+                guard.state.push_preview(false);
+                set_status(&win, &format!("Context: {action_s}"));
             }
         });
     }
@@ -1072,6 +1175,112 @@ fn bind_inspector_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
     }
 }
 
+fn sync_menus(window: &MainWindow, a: &App) {
+    let can_undo = a.state.engine.as_ref().map(|e| e.can_undo()).unwrap_or(false);
+    let can_redo = a.state.engine.as_ref().map(|e| e.can_redo()).unwrap_or(false);
+    let has_project = a.state.has_project();
+    let has_selection = a.state.project().map(|p| !p.ui.selected_clip_ids.is_empty()).unwrap_or(false);
+    let mk_item = |label: &str, shortcut: &str, enabled: bool| MenuItem {
+        label: SharedString::from(label),
+        shortcut: SharedString::from(shortcut),
+        enabled,
+        checked: false,
+        has_submenu: false,
+    };
+    let file_items = vec![
+        mk_item("New Project", "Ctrl+N", true),
+        mk_item("Open Project", "Ctrl+O", true),
+        mk_item("Save", "Ctrl+S", has_project),
+        mk_item("Save As...", "", has_project),
+        mk_item("Import Media", "Ctrl+I", has_project),
+        mk_item("Export Media", "Ctrl+E", has_project),
+        mk_item("Exit", "", true),
+    ];
+    let edit_items = vec![
+        MenuItem { label: "Undo".into(), shortcut: "Ctrl+Z".into(), enabled: can_undo, checked: false, has_submenu: false },
+        MenuItem { label: "Redo".into(), shortcut: "Ctrl+Y".into(), enabled: can_redo, checked: false, has_submenu: false },
+        mk_item("Cut", "Ctrl+X", has_selection),
+        mk_item("Copy", "Ctrl+C", has_selection),
+        mk_item("Paste", "Ctrl+V", true),
+        mk_item("Delete", "Del", has_selection),
+        mk_item("Select All", "Ctrl+A", has_project),
+    ];
+    let clip_items = vec![
+        mk_item("Enable", "", has_selection),
+        mk_item("Label", "", has_selection),
+        mk_item("Rotoscope", "", has_selection),
+    ];
+    let sequence_items = vec![mk_item("Add Tracks", "", has_project), mk_item("Delete Tracks", "", has_project)];
+    let view_items = vec![mk_item("Zoom In", "Ctrl++", has_project), mk_item("Zoom Out", "Ctrl+-", has_project), mk_item("Full Screen", "F11", true)];
+    let window_items = vec![mk_item("Project Panel", "", true), mk_item("Preview", "", true), mk_item("Timeline", "", true)];
+    let help_items = vec![mk_item("Keyboard Shortcuts", "Ctrl+Alt+K", true), mk_item("About", "", true)];
+    let menus = vec![
+        Menu { label: "File".into(), items: ModelRc::from(Rc::new(VecModel::from(file_items))) },
+        Menu { label: "Edit".into(), items: ModelRc::from(Rc::new(VecModel::from(edit_items))) },
+        Menu { label: "Clip".into(), items: ModelRc::from(Rc::new(VecModel::from(clip_items))) },
+        Menu { label: "Sequence".into(), items: ModelRc::from(Rc::new(VecModel::from(sequence_items))) },
+        Menu { label: "View".into(), items: ModelRc::from(Rc::new(VecModel::from(view_items))) },
+        Menu { label: "Window".into(), items: ModelRc::from(Rc::new(VecModel::from(window_items))) },
+        Menu { label: "Help".into(), items: ModelRc::from(Rc::new(VecModel::from(help_items))) },
+    ];
+    window.set_menus(ModelRc::from(Rc::new(VecModel::from(menus))));
+}
+
+fn sync_assets(window: &MainWindow, a: &App) {
+    let assets_dir = a.state.app_data.paths.assets.clone();
+    let Ok(reg) = AssetRegistry::open(&assets_dir) else {
+        window.set_asset_names(ModelRc::from(Rc::new(VecModel::from(Vec::<SharedString>::new()))));
+        return;
+    };
+    let query = window.get_search_query().to_string().to_lowercase();
+    let mut names: Vec<SharedString> = reg
+        .all_entries()
+        .iter()
+        .filter(|e| {
+            if query.is_empty() { return true; }
+            e.file_name.to_lowercase().contains(&query)
+        })
+        .map(|e| SharedString::from(e.file_name.clone()))
+        .collect();
+    names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    // Cap to 100 for UI performance
+    names.truncate(100);
+    window.set_asset_names(ModelRc::from(Rc::new(VecModel::from(names))));
+}
+
+fn bind_menu_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
+    // Search
+    {
+        let app = app.clone();
+        let w = window.as_weak();
+        window.on_search_changed(move |_q| {
+            let Some(win) = w.upgrade() else { return };
+            let Ok(g) = app.lock() else { return };
+            sync_assets(&win, &g);
+        });
+    }
+    let app2 = app.clone();
+    let w = window.as_weak();
+    window.on_menu_action(move |menu, item| {
+        let Some(win) = w.upgrade() else { return };
+        let m: String = menu.to_string();
+        let it: String = item.to_string();
+        match (m.as_str(), it.as_str()) {
+            ("File", "New Project") => { if let Some(w2) = w.upgrade() { w2.invoke_new_project(); } },
+            ("File", "Open Project") => { if let Some(w2) = w.upgrade() { w2.invoke_open_project(); } },
+            ("File", "Save") => { if let Some(w2) = w.upgrade() { w2.invoke_save_project(); } },
+            ("File", "Import Media") => { if let Some(w2) = w.upgrade() { w2.invoke_import_media(); } },
+            ("File", "Export Media") => { if let Some(w2) = w.upgrade() { w2.invoke_export_project(); } },
+            ("Edit", "Undo") => { if let Some(w2) = w.upgrade() { w2.invoke_undo(); } },
+            ("Edit", "Redo") => { if let Some(w2) = w.upgrade() { w2.invoke_redo(); } },
+            ("Edit", "Delete") => { if let Some(w2) = w.upgrade() { w2.invoke_delete_selection(); } },
+            _ => { set_status(&win, &format!("{m} > {it} (not yet implemented)")); }
+        }
+        let Ok(g) = app2.lock() else { return };
+        sync_menus(&win, &g);
+    });
+}
+
 fn bind_command_callbacks(window: &MainWindow, app: &Rc<Mutex<App>>) {
     {
         let app = app.clone();
@@ -1253,6 +1462,49 @@ fn import_media(state: &mut AppState, _window: &MainWindow, paths: Vec<PathBuf>)
         match state.dispatch(EditorCommand::AddClip { clip }) {
             Ok(_) => created += 1,
             Err(e) => tracing::warn!("[IMPORT] AddClip failed: {e}"),
+        }
+        // Background thumbnail/waveform (non-blocking, cached).
+        {
+            let assets_dir_bg = assets_root.clone();
+            let asset_id_str = entry.asset_id.as_str().to_string();
+            let stored_path_bg = PathBuf::from(entry.stored_path.clone());
+            let has_video_bg = entry.probe.has_video;
+            let has_audio_bg = entry.probe.has_audio;
+            let duration_bg = entry.probe.duration_ms;
+            std::thread::spawn(move || {
+                if has_video_bg {
+                    let thumb_path = {
+                        let hex = asset_id_str.strip_prefix("asset://sha256:").unwrap_or(&asset_id_str);
+                        assets_dir_bg.join("thumbs").join(format!("{hex}.png"))
+                    };
+                    if !thumb_path.exists() {
+                        if let Some(thumb) = media_thumb::generate_thumbnail(&stored_path_bg, 500.0, 160) {
+                            let _ = std::fs::create_dir_all(thumb_path.parent().unwrap());
+                            if let Some(img) = image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(thumb.width, thumb.height, thumb.rgba) {
+                                let _ = image::DynamicImage::ImageRgba8(img).save(&thumb_path);
+                                if let Ok(mut reg) = AssetRegistry::open(&assets_dir_bg) {
+                                    let _ = reg.set_thumbnail(&asset_id_str, thumb_path.display().to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                if has_audio_bg {
+                    let wf_path = {
+                        let hex = asset_id_str.strip_prefix("asset://sha256:").unwrap_or(&asset_id_str);
+                        assets_dir_bg.join("waveforms").join(format!("{hex}.json"))
+                    };
+                    if !wf_path.exists() {
+                        if let Some(peaks) = media_thumb::generate_waveform(&stored_path_bg, 120, duration_bg) {
+                            let _ = std::fs::create_dir_all(wf_path.parent().unwrap());
+                            let _ = std::fs::write(&wf_path, serde_json::to_string(&peaks).unwrap_or_default());
+                            if let Ok(mut reg) = AssetRegistry::open(&assets_dir_bg) {
+                                let _ = reg.set_waveform(&asset_id_str, wf_path.display().to_string());
+                            }
+                        }
+                    }
+                }
+            });
         }
     }
     // Reload preview once for the whole batch (position kept).
