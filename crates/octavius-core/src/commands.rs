@@ -9,7 +9,7 @@ use thiserror::Error;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum EditorCommand {
-    // Clips
+        // Clips — basic
     AddClip { clip: Clip },
     UpdateClip { clip_id: String, patch: ClipPatch },
     DeleteClips { clip_ids: Vec<String> },
@@ -20,6 +20,14 @@ pub enum EditorCommand {
     LinkClips { clip_ids: Vec<String> },
     UnlinkClips { clip_ids: Vec<String> },
     SetClipLabel { clip_id: String, label: Option<String> },
+    // Clips — NLE trim modes
+    RippleTrimClip { clip_id: String, edge: TrimEdge, to_ms: f64 },
+    RollTrim { left_clip_id: String, right_clip_id: String, to_ms: f64 },
+    SlipClip { clip_id: String, delta_ms: f64 },
+    SlideClip { clip_id: String, to_from_ms: f64 },
+    RateStretchClip { clip_id: String, new_duration_ms: f64 },
+    RippleDeleteClips { clip_ids: Vec<String> },
+    RazorSplitAtPlayhead { track_id: String, at_ms: f64 },
 
     // Tracks
     AddTrack { track: Track },
@@ -43,6 +51,10 @@ pub enum EditorCommand {
     RemoveEffect { clip_id: String, effect_id: String },
     ToggleEffect { clip_id: String, effect_id: String, enabled: bool },
     ReorderEffects { clip_id: String, ordered_ids: Vec<String> },
+
+    // Project/media
+    AddUpload { upload: UploadEntry },
+    RemoveUpload { upload_id: String },
 
     // UI / Playback
     SetPlayhead { ms: f64 },
@@ -136,6 +148,15 @@ impl EditorCommand {
             Self::ClearMarks => "Clear marks",
             Self::SetCanvas { .. } => "Set canvas",
             Self::SetBackground { .. } => "Set background",
+            Self::AddUpload { .. } => "Add upload",
+            Self::RemoveUpload { .. } => "Remove upload",
+            Self::RippleTrimClip { .. } => "Ripple trim",
+            Self::RollTrim { .. } => "Roll trim",
+            Self::SlipClip { .. } => "Slip",
+            Self::SlideClip { .. } => "Slide",
+            Self::RateStretchClip { .. } => "Rate stretch",
+            Self::RippleDeleteClips { .. } => "Ripple delete",
+            Self::RazorSplitAtPlayhead { .. } => "Razor split",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::ClearAll => "Clear all",
@@ -384,6 +405,168 @@ pub fn reduce(project: &mut EditorProject, cmd: &EditorCommand) -> Result<(), Co
             project.meta.height = *height;
         }
         EditorCommand::SetBackground { color } => { project.meta.background = color.clone(); }
+        EditorCommand::AddUpload { upload } => {
+            if project.uploads.iter().any(|u| u.asset_id == upload.asset_id && upload.asset_id.is_some()) {
+                return Ok(()); // content-addressed dedup
+            }
+            project.uploads.push(upload.clone());
+        }
+        EditorCommand::RemoveUpload { upload_id } => {
+            project.uploads.retain(|u| &u.id != upload_id);
+        }
+        EditorCommand::RippleTrimClip { clip_id, edge, to_ms } => {
+            let idx = project.clips.iter().position(|c| &c.id == clip_id)
+                .ok_or_else(|| CommandError::ClipNotFound(clip_id.clone()))?;
+            let (track_id, old_from, old_to) = {
+                let c = &project.clips[idx];
+                (c.track_id.clone(), c.display.from, c.display.to)
+            };
+            let delta = match edge {
+                TrimEdge::Start => *to_ms - old_from,
+                TrimEdge::End => *to_ms - old_to,
+            };
+            // Apply trim to target
+            {
+                let c = &mut project.clips[idx];
+                match edge {
+                    TrimEdge::Start => {
+                        c.display.from = *to_ms;
+                        c.trim.from += delta;
+                    }
+                    TrimEdge::End => c.display.to = *to_ms,
+                }
+            }
+            // Ripple: shift all clips on same track that start at or after old edge
+            for c in project.clips.iter_mut() {
+                if c.track_id != track_id || c.id == *clip_id { continue; }
+                let should_shift = match edge {
+                    TrimEdge::Start => c.display.from >= old_from,
+                    TrimEdge::End => c.display.from >= old_to,
+                };
+                if should_shift {
+                    c.display.from += delta;
+                    c.display.to += delta;
+                }
+            }
+        }
+        EditorCommand::RollTrim { left_clip_id, right_clip_id, to_ms } => {
+            let left_idx = project.clips.iter().position(|c| &c.id == left_clip_id)
+                .ok_or_else(|| CommandError::ClipNotFound(left_clip_id.clone()))?;
+            let right_idx = project.clips.iter().position(|c| &c.id == right_clip_id)
+                .ok_or_else(|| CommandError::ClipNotFound(right_clip_id.clone()))?;
+            let (left_to, right_from) = (project.clips[left_idx].display.to, project.clips[right_idx].display.from);
+            // Roll moves the cut point, adjusting trim on both sides
+            let delta_left = *to_ms - left_to;
+            let delta_right = *to_ms - right_from;
+            project.clips[left_idx].display.to = *to_ms;
+            project.clips[right_idx].display.from = *to_ms;
+            project.clips[right_idx].trim.from -= delta_right;
+        }
+        EditorCommand::SlipClip { clip_id, delta_ms } => {
+            let c = project.clips.iter_mut().find(|c| &c.id == clip_id)
+                .ok_or_else(|| CommandError::ClipNotFound(clip_id.clone()))?;
+            // Slip: move trim window without changing timeline position
+            c.trim.from = (c.trim.from + delta_ms).max(0.0);
+            c.trim.to += delta_ms;
+            if c.trim.to < c.trim.from { c.trim.to = c.trim.from + 100.0; }
+        }
+        EditorCommand::SlideClip { clip_id, to_from_ms } => {
+            let idx = project.clips.iter().position(|c| &c.id == clip_id)
+                .ok_or_else(|| CommandError::ClipNotFound(clip_id.clone()))?;
+            let (track_id, old_from, dur) = {
+                let c = &project.clips[idx];
+                (c.track_id.clone(), c.display.from, c.display.duration())
+            };
+            let delta = *to_from_ms - old_from;
+            if delta == 0.0 { return Ok(()); }
+            // Find neighbors that need to shift to fill gap
+            // Simplified: shift clips between old and new position
+            let new_to = *to_from_ms + dur;
+            for c in project.clips.iter_mut() {
+                if c.track_id != track_id || c.id == *clip_id { continue; }
+                // If sliding right, clips in (old_from, new_from) shift left
+                // If sliding left, clips in (new_to, old_to) shift right
+                if delta > 0.0 && c.display.from >= old_from && c.display.to <= *to_from_ms {
+                    c.display.from -= dur;
+                    c.display.to -= dur;
+                } else if delta < 0.0 && c.display.from >= new_to && c.display.from < old_from {
+                    c.display.from += dur;
+                    c.display.to += dur;
+                }
+            }
+            project.clips[idx].display.from = *to_from_ms;
+            project.clips[idx].display.to = new_to;
+        }
+        EditorCommand::RateStretchClip { clip_id, new_duration_ms } => {
+            let c = project.clips.iter_mut().find(|c| &c.id == clip_id)
+                .ok_or_else(|| CommandError::ClipNotFound(clip_id.clone()))?;
+            if *new_duration_ms <= 0.0 { return Err(CommandError::Invalid("duration must be > 0".into())); }
+            let old_dur = c.display.duration();
+            c.display.to = c.display.from + new_duration_ms;
+            // Store playback rate in details
+            let rate = old_dur / new_duration_ms;
+            c.details.insert("playbackRate".into(), serde_json::json!(rate));
+        }
+        EditorCommand::RippleDeleteClips { clip_ids } => {
+            // Collect gaps per track, then shift downstream
+            let mut gaps: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+            for cid in clip_ids {
+                if let Some(c) = project.clips.iter().find(|c| &c.id == cid) {
+                    gaps.entry(c.track_id.clone()).or_default().push((c.display.from, c.display.to));
+                }
+            }
+            project.clips.retain(|c| !clip_ids.contains(&c.id));
+            project.ui.selected_clip_ids.retain(|id| !clip_ids.contains(id));
+            // For each track, compute total gap and shift
+            for (track_id, mut ranges) in gaps {
+                ranges.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+                // Merge overlapping
+                let mut merged: Vec<(f64, f64)> = Vec::new();
+                for (s, e) in ranges {
+                    if let Some(last) = merged.last_mut() {
+                        if s <= last.1 { last.1 = last.1.max(e); } else { merged.push((s, e)); }
+                    } else { merged.push((s, e)); }
+                }
+                // Shift clips after gaps leftwards
+                let mut shift = 0.0;
+                let mut gap_idx = 0;
+                // Sort clips on this track by from
+                let mut track_clips: Vec<usize> = project.clips.iter().enumerate()
+                    .filter(|(_, c)| c.track_id == track_id)
+                    .map(|(i, _)| i)
+                    .collect();
+                track_clips.sort_by(|&a, &b| project.clips[a].display.from.partial_cmp(&project.clips[b].display.from).unwrap());
+                for &ci in &track_clips {
+                    let from = project.clips[ci].display.from;
+                    while gap_idx < merged.len() && from >= merged[gap_idx].1 {
+                        shift += merged[gap_idx].1 - merged[gap_idx].0;
+                        gap_idx += 1;
+                    }
+                    if shift > 0.0 {
+                        project.clips[ci].display.from -= shift;
+                        project.clips[ci].display.to -= shift;
+                    }
+                }
+            }
+        }
+        EditorCommand::RazorSplitAtPlayhead { track_id, at_ms } => {
+            let to_split: Vec<String> = project.clips.iter()
+                .filter(|c| &c.track_id == track_id && c.display.from < *at_ms && *at_ms < c.display.to)
+                .map(|c| c.id.clone())
+                .collect();
+            for cid in to_split {
+                // Reuse split logic
+                let idx = match project.clips.iter().position(|c| &c.id == &cid) { Some(i) => i, None => continue };
+                let orig = project.clips[idx].clone();
+                let left_dur = *at_ms - orig.display.from;
+                project.clips[idx].display.to = *at_ms;
+                let mut right = orig.clone();
+                right.id = uuid::Uuid::new_v4().to_string();
+                right.display.from = *at_ms;
+                right.trim.from = orig.trim.from + left_dur;
+                project.clips.push(right);
+            }
+        }
         EditorCommand::Undo | EditorCommand::Redo => { /* handled by store */ }
         EditorCommand::ClearAll => {
             project.clips.clear();
