@@ -15,11 +15,22 @@ parking_lot = "0.12"
 dirs = "5"
 sha2 = "0.10"
 hex = "0.4"
+tokio = { version = "1", features = ["full"] }
 
 ner-protocol = { path = "../../native-export-runtime/crates/protocol" }
 ner-snapshot = { path = "../../native-export-runtime/crates/snapshot" }
+ner-evaluation = { path = "../../native-export-runtime/crates/evaluation" }
+ner-renderer = { path = "../../native-export-runtime/crates/renderer" }
+ner-decoder = { path = "../../native-export-runtime/crates/decoder" }
+ner-audio = { path = "../../native-export-runtime/crates/audio" }
+ner-encoder = { path = "../../native-export-runtime/crates/encoder" }
+ner-muxer = { path = "../../native-export-runtime/crates/muxer" }
 ner-preflight = { path = "../../native-export-runtime/crates/preflight" }
 octavius-core = { path = "../octavius-core" }
 octavius-project = { path = "../octavius-project" }
 octavius-media = { path = "../octavius-media" }
 octavius-playback = { path = "../octavius-playback" }
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ner-renderer = { path = "../../native-export-runtime/crates/renderer" }
