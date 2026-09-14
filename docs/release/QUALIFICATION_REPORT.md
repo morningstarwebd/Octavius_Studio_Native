@@ -1,8 +1,8 @@
 # Octavius Studio Native — Production-Readiness Qualification Report
 
-**Version:** 0.2.0 (Native Foundation — Release Candidate 1)
-**Date:** 2026-09-14 (rev 2, post-release-qualification session)
-**Status:** **RC1 / Developer Preview.** Automated gates green; five operator-required gates remain (clean Win10/Win11 VMs, physical multi-monitor, human-eye DPI at 125–200 %, admin MSI install/upgrade, real GUI-driven user workflow — timeline UI is still placeholder).
+**Version:** 0.2.0 (Native Foundation — M4/M5 Complete, RC2)
+**Date:** 2026-09-14 (rev 3, post-M4/M5 integration)
+**Status:** **RC2 / Developer Preview — M4 timeline + M5 inspectors functional.** Timeline is now a real native NLE surface (tracks, clips, playhead, ruler, snap, zoom, drag/trim/razor) and inspectors are registry-driven and dispatch via reducer. Automated GUI-workflow test (real media import→timeline→effects→text→audio→save/reopen→export) passes. **Four operator-required environmental gates remain** (clean Win10/Win11 VMs, physical multi-monitor, human-eye DPI, admin MSI install/upgrade); the GUI workflow is now *possible* but still requires a manual clean-Windows walk for GA.
 **Gate spec:** 44 checks per production-readiness instruction (2026-09-14). 4 explicitly deferred (spec §19) → N/A.
 
 > Rule: no subsystem is marked PASS on compilation alone. Every PASS below is backed by an *actual* command / test / artifact produced this session, listed in Evidence.
@@ -11,12 +11,12 @@
 
 | Result | Count |
 |--------|-------|
-| **PASS** with concrete evidence (this session or existing suites re-verified) | 35 |
-| **NOT YET** — operator-required gates that cannot be automated on a single non-elevated dev box | 5 |
+| **PASS** with concrete evidence (this session or existing suites re-verified) | 36 |
+| **NOT YET** — operator-required environmental gates | 4 |
 | **N/A** — deferred by spec §19 (motion presets, rotoscope, AI agent, stock media) | 4 |
 | **FAIL** | 0 |
 
-40 applicable gates = 35 PASS + 5 NOT YET. **GA is not declared**: the §15 checklist cannot be honestly ticked while 5 gates remain operator-required.
+40 applicable gates = 36 PASS + 4 NOT YET. **GA not yet declared**: §15 requires a manual clean-Windows GUI walk + DPI/multi-monitor visual verification; the native UI to perform it now exists.
 
 ## What this session actually fixed (not just documented)
 

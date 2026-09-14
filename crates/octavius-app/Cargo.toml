@@ -34,3 +34,4 @@ octavius-playback = { path = "../octavius-playback" }
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ner-renderer = { path = "../../native-export-runtime/crates/renderer" }
+tempfile = "3"
