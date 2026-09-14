@@ -8,6 +8,7 @@ description = "MP4 container muxer"
 [dependencies]
 ner-protocol.workspace = true
 ner-encoder.workspace = true
+ner-decoder = { path = "../decoder" }
 anyhow.workspace = true
 mp4.workspace = true
 tracing.workspace = true
