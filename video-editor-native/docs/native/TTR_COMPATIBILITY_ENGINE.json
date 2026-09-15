@@ -1,0 +1,477 @@
+{
+  "root": "D:\\Octavius_Studio_Native\\video-editor",
+  "list": [
+    "src/features/editor/audio/automation/types.ts",
+    "src/features/editor/audio/graph/graph-validator.ts",
+    "src/features/editor/audio/graph/types.ts",
+    "src/features/editor/data/audio-effects.ts",
+    "src/features/editor/data/video-effects.ts",
+    "src/features/editor/engine/adjustment-effects.ts",
+    "src/features/editor/engine/audio-preview.ts",
+    "src/features/editor/engine/clip-time.ts",
+    "src/features/editor/engine/commands.ts",
+    "src/features/editor/engine/engine-core.ts",
+    "src/features/editor/engine/engine-hooks.ts",
+    "src/features/editor/engine/engine-provider.tsx",
+    "src/features/editor/engine/index.ts",
+    "src/features/editor/engine/keyframe-engine.ts",
+    "src/features/editor/engine/legacy-state-adapter.ts",
+    "src/features/editor/engine/lumetri-types.ts",
+    "src/features/editor/engine/mappers.ts",
+    "src/features/editor/engine/migration-adapter.ts",
+    "src/features/editor/engine/presentation-clip.ts",
+    "src/features/editor/engine/preview-cache-middleware.ts",
+    "src/features/editor/engine/property-registry.ts",
+    "src/features/editor/engine/render-graph-ir.ts",
+    "src/features/editor/engine/ripple-delete/apply.ts",
+    "src/features/editor/engine/ripple-delete/index.ts",
+    "src/features/editor/engine/ripple-delete/intervals.ts",
+    "src/features/editor/engine/ripple-delete/plan.ts",
+    "src/features/editor/engine/ripple-delete/relationships.ts",
+    "src/features/editor/engine/ripple-delete/scope.ts",
+    "src/features/editor/engine/ripple-delete/transitions.ts",
+    "src/features/editor/engine/ripple-delete/ui-state.ts",
+    "src/features/editor/engine/selectors.ts",
+    "src/features/editor/engine/shallow-equal.ts",
+    "src/features/editor/engine/silence-apply.ts",
+    "src/features/editor/engine/silence-detection.ts",
+    "src/features/editor/engine/silence-rethreshold.ts",
+    "src/features/editor/engine/silence-types.ts",
+    "src/features/editor/engine/snap-engine.ts",
+    "src/features/editor/engine/subsystems/drag-engine.ts",
+    "src/features/editor/engine/subsystems/snap-engine.ts",
+    "src/features/editor/engine/tests/source-time-handoff.test.ts",
+    "src/features/editor/engine/tests/trim-logic.test.ts",
+    "src/features/editor/engine/texture-state-machine.ts",
+    "src/features/editor/engine/time-scale.ts",
+    "src/features/editor/engine/track-select.ts",
+    "src/features/editor/engine/transition-context.ts",
+    "src/features/editor/engine/transition-instance.ts",
+    "src/features/editor/engine/transition-overlap.ts",
+    "src/features/editor/engine/trim-logic.ts",
+    "src/features/editor/interfaces/editor.ts",
+    "src/features/editor/media/types.ts",
+    "src/features/editor/player/playback-resource-counters.ts",
+    "src/features/editor/render/diagnostics.ts",
+    "src/features/editor/render/media-monitor.ts",
+    "src/features/editor/render/phase-timer.ts",
+    "src/features/editor/render/preview-cache/hash.ts",
+    "src/features/editor/render/preview-cache/idb.ts",
+    "src/features/editor/render/preview-cache/invalidate-rules.ts",
+    "src/features/editor/render/preview-cache/manager.ts",
+    "src/features/editor/render/preview-cache/opfs-storage.ts",
+    "src/features/editor/render/preview-cache/preview-tiers.ts",
+    "src/features/editor/render/preview-cache/types.ts",
+    "src/features/editor/render/proxy-generator.ts",
+    "src/features/editor/render/raf-monitor.ts",
+    "src/features/editor/render/webgl-tracker.ts",
+    "src/features/editor/scene/guides/types.ts",
+    "src/features/editor/utils/debug-logger.ts",
+    "src/features/editor/utils/fonts.ts"
+  ],
+  "results": [
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\audio\\automation\\types.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTupleType (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\audio\\graph\\graph-validator.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\audio\\graph\\types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\data\\audio-effects.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\data\\video-effects.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\adjustment-effects.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\audio-preview.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSAsExpression (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\clip-time.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\commands.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\engine-core.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\engine-hooks.ts",
+      "ok": false,
+      "errorKind": "external_package_import",
+      "message": "Unsupported bare/package import 'react' (only `./`-relative imports; no node_modules) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\engine-provider.tsx",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './src/features/editor/engine/engine-provider' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-provider.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-provider/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-provider) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\index.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './engine-provider' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-provider.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-provider/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-provider) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\keyframe-engine.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\legacy-state-adapter.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\lumetri-types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\mappers.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\migration-adapter.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\presentation-clip.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\preview-cache-middleware.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\property-registry.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\render-graph-ir.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeOperator (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\apply.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\index.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\intervals.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSAsExpression (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\plan.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\relationships.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\scope.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\transitions.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\ripple-delete\\ui-state.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\selectors.ts",
+      "ok": false,
+      "errorKind": "external_package_import",
+      "message": "Unsupported bare/package import 'lodash' (only `./`-relative imports; no node_modules) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\shallow-equal.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\silence-apply.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\silence-detection.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\silence-rethreshold.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\silence-types.ts",
+      "ok": true,
+      "isCrate": true,
+      "files": 6,
+      "warnings": []
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\snap-engine.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\subsystems\\drag-engine.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\subsystems\\snap-engine.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\tests\\source-time-handoff.test.ts",
+      "ok": false,
+      "errorKind": "external_package_import",
+      "message": "Unsupported bare/package import 'node:test' (only `./`-relative imports; no node_modules) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\tests\\trim-logic.test.ts",
+      "ok": false,
+      "errorKind": "external_package_import",
+      "message": "Unsupported bare/package import 'node:test' (only `./`-relative imports; no node_modules) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\texture-state-machine.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeQuery (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\time-scale.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\track-select.ts",
+      "ok": false,
+      "errorKind": "external_package_import",
+      "message": "Unsupported bare/package import 'lodash' (only `./`-relative imports; no node_modules) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\transition-context.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\transition-instance.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeOperator (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\transition-overlap.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\engine\\trim-logic.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\interfaces\\editor.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTupleType (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\media\\types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\player\\playback-resource-counters.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\diagnostics.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\media-monitor.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\phase-timer.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\hash.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\idb.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\invalidate-rules.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\manager.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\opfs-storage.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\preview-tiers.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\preview-cache\\types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\proxy-generator.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\raf-monitor.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\render\\webgl-tracker.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\scene\\guides\\types.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeReference (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\utils\\debug-logger.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "target": "D:\\Octavius_Studio_Native\\video-editor\\src\\features\\editor\\utils\\fonts.ts",
+      "ok": false,
+      "errorKind": "external_package_import",
+      "message": "Unsupported bare/package import 'lodash' (only `./`-relative imports; no node_modules) (the dialect does not implement this yet)"
+    }
+  ]
+}
