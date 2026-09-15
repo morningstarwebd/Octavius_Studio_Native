@@ -1,0 +1,3751 @@
+{
+  "generatedAt": "2026-09-15T16:42:25.845Z",
+  "tsSources": {
+    "engineCore": "D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-core.ts",
+    "commands": "D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/commands.ts"
+  },
+  "counts": {
+    "ts_type_commands": 85,
+    "ts_reducer_cases": 85,
+    "ts_edit_mutation_commands": 27,
+    "ts_factories": 98,
+    "ts_factory_command_emissions": 98,
+    "rust_command_variants": 83,
+    "rust_reducer_cases": 83,
+    "commands_with_rust_variant": 83,
+    "commands_with_rust_reducer": 83
+  },
+  "extraRustCommands": [],
+  "commands": [
+    {
+      "command": "ADD_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clip",
+          "trackId"
+        ],
+        "optional": [
+          "trackId"
+        ]
+      },
+      "ts_line": 721,
+      "factories": [
+        {
+          "name": "addClip",
+          "details": [
+            {
+              "name": "addClip",
+              "command": "ADD_CLIP",
+              "payloadKeys": [
+                "clip",
+                "trackId"
+              ],
+              "line": 32
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1452,
+      "rust_variant": "AddClip",
+      "rust_payload": "clip=Clip;trackId=Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "ADD_FOLDER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "folder"
+        ],
+        "optional": []
+      },
+      "ts_line": 877,
+      "factories": [
+        {
+          "name": "addFolder",
+          "details": [
+            {
+              "name": "addFolder",
+              "command": "ADD_FOLDER",
+              "payloadKeys": [
+                "folder"
+              ],
+              "line": 800
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2515,
+      "rust_variant": "AddFolder",
+      "rust_payload": "folder=ProjectFolder",
+      "rust_reducer": true
+    },
+    {
+      "command": "ADD_MARKER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "marker"
+        ],
+        "optional": []
+      },
+      "ts_line": 899,
+      "factories": [
+        {
+          "name": "addMarker",
+          "details": [
+            {
+              "name": "addMarker",
+              "command": "ADD_MARKER",
+              "payloadKeys": [
+                "marker"
+              ],
+              "line": 868
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2602,
+      "rust_variant": "AddMarker",
+      "rust_payload": "marker=TimelineMarker",
+      "rust_reducer": true
+    },
+    {
+      "command": "ADD_MEDIA_ASSET",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "asset"
+        ],
+        "optional": []
+      },
+      "ts_line": 881,
+      "factories": [
+        {
+          "name": "addMediaAsset",
+          "details": [
+            {
+              "name": "addMediaAsset",
+              "command": "ADD_MEDIA_ASSET",
+              "payloadKeys": [
+                "asset"
+              ],
+              "line": 816
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2543,
+      "rust_variant": "AddMediaAsset",
+      "rust_payload": "asset=MediaAsset",
+      "rust_reducer": true
+    },
+    {
+      "command": "ADD_TRACK",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "track"
+        ],
+        "optional": []
+      },
+      "ts_line": 713,
+      "factories": [
+        {
+          "name": "addTrack",
+          "details": [
+            {
+              "name": "addTrack",
+              "command": "ADD_TRACK",
+              "payloadKeys": [
+                "track"
+              ],
+              "line": 461
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1234,
+      "rust_variant": "AddTrack",
+      "rust_payload": "Track",
+      "rust_reducer": true
+    },
+    {
+      "command": "ADD_UPLOAD",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "upload"
+        ],
+        "optional": []
+      },
+      "ts_line": 873,
+      "factories": [
+        {
+          "name": "addUpload",
+          "details": [
+            {
+              "name": "addUpload",
+              "command": "ADD_UPLOAD",
+              "payloadKeys": [
+                "upload"
+              ],
+              "line": 784
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2498,
+      "rust_variant": "AddUpload",
+      "rust_payload": "upload=UploadedFile",
+      "rust_reducer": true
+    },
+    {
+      "command": "APPLY_EFFECT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "effect"
+        ],
+        "optional": []
+      },
+      "ts_line": 770,
+      "factories": [
+        {
+          "name": "applyEffect",
+          "details": [
+            {
+              "name": "applyEffect",
+              "command": "APPLY_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effect"
+              ],
+              "line": 291
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1962,
+      "rust_variant": "ApplyEffect",
+      "rust_payload": "clipId=String;effect=crate::model::AppliedEffect",
+      "rust_reducer": true
+    },
+    {
+      "command": "APPLY_SEGMENT_CACHE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds",
+          "cacheId",
+          "compositionHash"
+        ],
+        "optional": []
+      },
+      "ts_line": 906,
+      "factories": [
+        {
+          "name": "applySegmentCache",
+          "details": [
+            {
+              "name": "applySegmentCache",
+              "command": "APPLY_SEGMENT_CACHE",
+              "payloadKeys": [
+                "clipIds",
+                "cacheId",
+                "compositionHash"
+              ],
+              "line": 132
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2632,
+      "rust_variant": "ApplySegmentCache",
+      "rust_payload": "clipIds=Vec<String>;cacheId=String;compositionHash=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "APPLY_TRANSITION",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "outgoingClipId",
+          "incomingClipId",
+          "kind",
+          "durationMs",
+          "alignment",
+          "easing",
+          "params",
+          "reverse",
+          "placement"
+        ],
+        "optional": [
+          "alignment",
+          "easing",
+          "params",
+          "reverse",
+          "placement"
+        ]
+      },
+      "ts_line": 776,
+      "factories": [
+        {
+          "name": "applyTransition",
+          "details": [
+            {
+              "name": "applyTransition",
+              "command": "APPLY_TRANSITION",
+              "payloadKeys": [
+                "outgoingClipId",
+                "incomingClipId",
+                "kind",
+                "durationMs",
+                "alignment",
+                "easing",
+                "params",
+                "reverse",
+                "placement"
+              ],
+              "line": 614
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 2051,
+      "rust_variant": "ApplyTransition",
+      "rust_payload": "transition=crate::model::Transition",
+      "rust_reducer": true
+    },
+    {
+      "command": "CLEAR_ALL",
+      "ts_type": {
+        "kind": "other",
+        "text": "undefined"
+      },
+      "ts_line": 724,
+      "factories": [
+        {
+          "name": "clearAll",
+          "details": [
+            {
+              "name": "clearAll",
+              "command": "CLEAR_ALL",
+              "payloadKeys": [],
+              "line": 652
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 1518,
+      "rust_variant": "ClearAll",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "CLEAR_CROP",
+      "ts_type": {
+        "kind": "other",
+        "text": "undefined"
+      },
+      "ts_line": 845,
+      "factories": [
+        {
+          "name": "clearCrop",
+          "details": [
+            {
+              "name": "clearCrop",
+              "command": "CLEAR_CROP",
+              "payloadKeys": [],
+              "line": 742
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2445,
+      "rust_variant": "ClearCrop",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "CLEAR_KEYFRAMES_FOR_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId"
+        ],
+        "optional": []
+      },
+      "ts_line": 890,
+      "factories": [
+        {
+          "name": "clearKeyframesForClip",
+          "details": [
+            {
+              "name": "clearKeyframesForClip",
+              "command": "CLEAR_KEYFRAMES_FOR_CLIP",
+              "payloadKeys": [
+                "clipId"
+              ],
+              "line": 844
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2582,
+      "rust_variant": "ClearKeyframesForClip",
+      "rust_payload": "clipId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "CLEAR_MARKERS",
+      "ts_type": {
+        "kind": "other",
+        "text": "undefined"
+      },
+      "ts_line": 903,
+      "factories": [
+        {
+          "name": "clearMarkers",
+          "details": [
+            {
+              "name": "clearMarkers",
+              "command": "CLEAR_MARKERS",
+              "payloadKeys": [],
+              "line": 884
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2628,
+      "rust_variant": "ClearMarkers",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "CLEAR_MARKS",
+      "ts_type": {
+        "kind": "named",
+        "name": "Record<string, never>"
+      },
+      "ts_line": 787,
+      "factories": [
+        {
+          "name": "clearMarks",
+          "details": [
+            {
+              "name": "clearMarks",
+              "command": "CLEAR_MARKS",
+              "payloadKeys": [],
+              "line": 907
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2240,
+      "rust_variant": "ClearMarks",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "CLEAR_UPLOADS",
+      "ts_type": {
+        "kind": "other",
+        "text": "undefined"
+      },
+      "ts_line": 876,
+      "factories": [
+        {
+          "name": "clearUploads",
+          "details": [
+            {
+              "name": "clearUploads",
+              "command": "CLEAR_UPLOADS",
+              "payloadKeys": [],
+              "line": 796
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2512,
+      "rust_variant": "ClearUploads",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "CLONE_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId"
+        ],
+        "optional": []
+      },
+      "ts_line": 728,
+      "factories": [
+        {
+          "name": "cloneClip",
+          "details": [
+            {
+              "name": "cloneClip",
+              "command": "CLONE_CLIP",
+              "payloadKeys": [
+                "clipId"
+              ],
+              "line": 504
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1641,
+      "rust_variant": "CloneClip",
+      "rust_payload": "clipId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "CLONE_CLIP_TO_NEW_LANE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "position"
+        ],
+        "optional": []
+      },
+      "ts_line": 718,
+      "factories": [
+        {
+          "name": "cloneClipToNewLane",
+          "details": [
+            {
+              "name": "cloneClipToNewLane",
+              "command": "CLONE_CLIP_TO_NEW_LANE",
+              "payloadKeys": [
+                "clipId",
+                "position"
+              ],
+              "line": 564
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1374,
+      "rust_variant": "CloneClipToNewLane",
+      "rust_payload": "clipId=String, position: String",
+      "rust_reducer": true
+    },
+    {
+      "command": "DELETE_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds"
+        ],
+        "optional": []
+      },
+      "ts_line": 722,
+      "factories": [
+        {
+          "name": "deleteClips",
+          "details": [
+            {
+              "name": "deleteClips",
+              "command": "DELETE_CLIP",
+              "payloadKeys": [
+                "clipIds"
+              ],
+              "line": 40
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1469,
+      "rust_variant": "DeleteClip",
+      "rust_payload": "clipIds=Vec<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "INSERT_TRACK_ABOVE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "sourceTrackId"
+        ],
+        "optional": []
+      },
+      "ts_line": 716,
+      "factories": [
+        {
+          "name": "insertTrackAbove",
+          "details": [
+            {
+              "name": "insertTrackAbove",
+              "command": "INSERT_TRACK_ABOVE",
+              "payloadKeys": [
+                "sourceTrackId"
+              ],
+              "line": 510
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1275,
+      "rust_variant": "InsertTrackAbove",
+      "rust_payload": "sourceTrackId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "INSERT_TRACK_BELOW",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "sourceTrackId"
+        ],
+        "optional": []
+      },
+      "ts_line": 717,
+      "factories": [
+        {
+          "name": "insertTrackBelow",
+          "details": [
+            {
+              "name": "insertTrackBelow",
+              "command": "INSERT_TRACK_BELOW",
+              "payloadKeys": [
+                "sourceTrackId"
+              ],
+              "line": 514
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1324,
+      "rust_variant": "InsertTrackBelow",
+      "rust_payload": "sourceTrackId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "INVALIDATE_SEGMENT_CACHE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds"
+        ],
+        "optional": []
+      },
+      "ts_line": 907,
+      "factories": [
+        {
+          "name": "invalidateSegmentCache",
+          "details": [
+            {
+              "name": "invalidateSegmentCache",
+              "command": "INVALIDATE_SEGMENT_CACHE",
+              "payloadKeys": [
+                "clipIds"
+              ],
+              "line": 144
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2650,
+      "rust_variant": "InvalidateSegmentCache",
+      "rust_payload": "clipIds=Vec<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "LINK_CLIPS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds"
+        ],
+        "optional": []
+      },
+      "ts_line": 731,
+      "factories": [
+        {
+          "name": "linkClips",
+          "details": [
+            {
+              "name": "linkClips",
+              "command": "LINK_CLIPS",
+              "payloadKeys": [
+                "clipIds"
+              ],
+              "line": 576
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1719,
+      "rust_variant": "LinkClips",
+      "rust_payload": "clipIds=Vec<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "LOAD_PROJECT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "project"
+        ],
+        "optional": []
+      },
+      "ts_line": 803,
+      "factories": [],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1222,
+      "rust_variant": "LoadProject",
+      "rust_payload": "serde_json::Value",
+      "rust_reducer": true
+    },
+    {
+      "command": "MERGE_CLIPS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds"
+        ],
+        "optional": []
+      },
+      "ts_line": 735,
+      "factories": [
+        {
+          "name": "mergeClips",
+          "details": [
+            {
+              "name": "mergeClips",
+              "command": "MERGE_CLIPS",
+              "payloadKeys": [
+                "clipIds"
+              ],
+              "line": 586
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1747,
+      "rust_variant": "MergeClips",
+      "rust_payload": "clipIds=Vec<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "MOVE_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "newStart",
+          "newTrackId"
+        ],
+        "optional": [
+          "newTrackId"
+        ]
+      },
+      "ts_line": 723,
+      "factories": [
+        {
+          "name": "moveClip",
+          "details": [
+            {
+              "name": "moveClip",
+              "command": "MOVE_CLIP",
+              "payloadKeys": [
+                "clipId",
+                "newStart",
+                "newTrackId"
+              ],
+              "line": 44
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1866,
+      "rust_variant": "MoveClip",
+      "rust_payload": "clipId=String;newStart=f64;newTrackId=Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "MOVE_FILE_TO_FOLDER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "fileId",
+          "folderId"
+        ],
+        "optional": []
+      },
+      "ts_line": 880,
+      "factories": [
+        {
+          "name": "moveFileToFolder",
+          "details": [
+            {
+              "name": "moveFileToFolder",
+              "command": "MOVE_FILE_TO_FOLDER",
+              "payloadKeys": [
+                "fileId",
+                "folderId"
+              ],
+              "line": 812
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2535,
+      "rust_variant": "MoveFileToFolder",
+      "rust_payload": "fileId=String, folderId: Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "MOVE_MARKER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id",
+          "timeMs"
+        ],
+        "optional": []
+      },
+      "ts_line": 902,
+      "factories": [
+        {
+          "name": "moveMarker",
+          "details": [
+            {
+              "name": "moveMarker",
+              "command": "MOVE_MARKER",
+              "payloadKeys": [
+                "id",
+                "timeMs"
+              ],
+              "line": 880
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2618,
+      "rust_variant": "MoveMarker",
+      "rust_payload": "id=String, timeMs: f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "REDO",
+      "ts_type": null,
+      "ts_line": 797,
+      "factories": [
+        {
+          "name": "redo",
+          "details": [
+            {
+              "name": "redo",
+              "command": "REDO",
+              "payloadKeys": [],
+              "line": 492
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 2298,
+      "rust_variant": "Redo",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_EFFECT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "effectId"
+        ],
+        "optional": []
+      },
+      "ts_line": 771,
+      "factories": [
+        {
+          "name": "removeEffect",
+          "details": [
+            {
+              "name": "removeEffect",
+              "command": "REMOVE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId"
+              ],
+              "line": 298
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1981,
+      "rust_variant": "RemoveEffect",
+      "rust_payload": "clipId=String, effectId: String",
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_FOLDER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id"
+        ],
+        "optional": []
+      },
+      "ts_line": 878,
+      "factories": [
+        {
+          "name": "removeFolder",
+          "details": [
+            {
+              "name": "removeFolder",
+              "command": "REMOVE_FOLDER",
+              "payloadKeys": [
+                "id"
+              ],
+              "line": 804
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2518,
+      "rust_variant": "RemoveFolder",
+      "rust_payload": "id=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_KEYFRAME_TRACK",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "property"
+        ],
+        "optional": []
+      },
+      "ts_line": 889,
+      "factories": [
+        {
+          "name": "removeKeyframeTrack",
+          "details": [
+            {
+              "name": "removeKeyframeTrack",
+              "command": "REMOVE_KEYFRAME_TRACK",
+              "payloadKeys": [
+                "clipId",
+                "property"
+              ],
+              "line": 840
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2568,
+      "rust_variant": "RemoveKeyframeTrack",
+      "rust_payload": "clipId=String, property: String",
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_MARKER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id"
+        ],
+        "optional": []
+      },
+      "ts_line": 900,
+      "factories": [
+        {
+          "name": "removeMarker",
+          "details": [
+            {
+              "name": "removeMarker",
+              "command": "REMOVE_MARKER",
+              "payloadKeys": [
+                "id"
+              ],
+              "line": 872
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2605,
+      "rust_variant": "RemoveMarker",
+      "rust_payload": "id=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_TRACK",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "trackId"
+        ],
+        "optional": []
+      },
+      "ts_line": 714,
+      "factories": [
+        {
+          "name": "removeTrack",
+          "details": [
+            {
+              "name": "removeTrack",
+              "command": "REMOVE_TRACK",
+              "payloadKeys": [
+                "trackId"
+              ],
+              "line": 465
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1248,
+      "rust_variant": "RemoveTrack",
+      "rust_payload": "trackId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_TRANSITION",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "transitionId"
+        ],
+        "optional": []
+      },
+      "ts_line": 777,
+      "factories": [
+        {
+          "name": "removeTransition",
+          "details": [
+            {
+              "name": "removeTransition",
+              "command": "REMOVE_TRANSITION",
+              "payloadKeys": [
+                "transitionId"
+              ],
+              "line": 635
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 2166,
+      "rust_variant": "RemoveTransition",
+      "rust_payload": "transitionId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "REMOVE_UPLOAD",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id"
+        ],
+        "optional": []
+      },
+      "ts_line": 875,
+      "factories": [
+        {
+          "name": "removeUpload",
+          "details": [
+            {
+              "name": "removeUpload",
+              "command": "REMOVE_UPLOAD",
+              "payloadKeys": [
+                "id"
+              ],
+              "line": 792
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2509,
+      "rust_variant": "RemoveUpload",
+      "rust_payload": "id=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "RENAME_FOLDER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id",
+          "name"
+        ],
+        "optional": []
+      },
+      "ts_line": 879,
+      "factories": [
+        {
+          "name": "renameFolder",
+          "details": [
+            {
+              "name": "renameFolder",
+              "command": "RENAME_FOLDER",
+              "payloadKeys": [
+                "id",
+                "name"
+              ],
+              "line": 808
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2527,
+      "rust_variant": "RenameFolder",
+      "rust_payload": "id=String, name: String",
+      "rust_reducer": true
+    },
+    {
+      "command": "RIPPLE_DELETE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "regions",
+          "scope",
+          "preserveLinkedSync"
+        ],
+        "optional": [
+          "preserveLinkedSync"
+        ]
+      },
+      "ts_line": 913,
+      "factories": [
+        {
+          "name": "rippleDelete",
+          "details": [
+            {
+              "name": "rippleDelete",
+              "command": "RIPPLE_DELETE",
+              "payloadKeys": [
+                "regions",
+                "scope",
+                "preserveLinkedSync"
+              ],
+              "line": 919
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 2668,
+      "rust_variant": "RippleDelete",
+      "rust_payload": "regions=Vec<TimeRange>;scope=RippleScope;preserveLinkedSync=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_AUDIO_GRAPH_PANEL_OPEN",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "open"
+        ],
+        "optional": []
+      },
+      "ts_line": 831,
+      "factories": [
+        {
+          "name": "setAudioGraphPanelOpen",
+          "details": [
+            {
+              "name": "setAudioGraphPanelOpen",
+              "command": "SET_AUDIO_GRAPH_PANEL_OPEN",
+              "payloadKeys": [
+                "open"
+              ],
+              "line": 555
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2368,
+      "rust_variant": "SetAudioGraphPanelOpen",
+      "rust_payload": "open=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_AUDIO_GRAPH_PANEL_POSITION",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "x",
+          "y"
+        ],
+        "optional": []
+      },
+      "ts_line": 832,
+      "factories": [
+        {
+          "name": "setAudioGraphPanelPosition",
+          "details": [
+            {
+              "name": "setAudioGraphPanelPosition",
+              "command": "SET_AUDIO_GRAPH_PANEL_POSITION",
+              "payloadKeys": [
+                "x",
+                "y"
+              ],
+              "line": 560
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2371,
+      "rust_variant": "SetAudioGraphPanelPosition",
+      "rust_payload": "x=f64, y: f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_BACKGROUND",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "background"
+        ],
+        "optional": []
+      },
+      "ts_line": 895,
+      "factories": [
+        {
+          "name": "setBackground",
+          "details": [
+            {
+              "name": "setBackground",
+              "command": "SET_BACKGROUND",
+              "payloadKeys": [
+                "background"
+              ],
+              "line": 858
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2595,
+      "rust_variant": "SetBackground",
+      "rust_payload": "background=Background",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CANVAS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "width",
+          "height"
+        ],
+        "optional": []
+      },
+      "ts_line": 792,
+      "factories": [
+        {
+          "name": "setCanvas",
+          "details": [
+            {
+              "name": "setCanvas",
+              "command": "SET_CANVAS",
+              "payloadKeys": [
+                "width",
+                "height"
+              ],
+              "line": 478
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2266,
+      "rust_variant": "SetCanvas",
+      "rust_payload": "width=u32, height: u32",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CLIP_LABEL",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "label"
+        ],
+        "optional": []
+      },
+      "ts_line": 800,
+      "factories": [
+        {
+          "name": "setClipLabel",
+          "details": [
+            {
+              "name": "setClipLabel",
+              "command": "SET_CLIP_LABEL",
+              "payloadKeys": [
+                "clipId",
+                "label"
+              ],
+              "line": 570
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2302,
+      "rust_variant": "SetClipLabel",
+      "rust_payload": "clipId=String;label=Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CLIP_ROTOSCOPE_FLAGS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "isRotoscopeSubject",
+          "rotoscopeSourceTrackId",
+          "rotoscopeMatteSetId",
+          "rotoscopeMatteVersion",
+          "rotoscopeMatteQuality"
+        ],
+        "optional": [
+          "isRotoscopeSubject",
+          "rotoscopeSourceTrackId",
+          "rotoscopeMatteSetId",
+          "rotoscopeMatteVersion",
+          "rotoscopeMatteQuality"
+        ]
+      },
+      "ts_line": 830,
+      "factories": [
+        {
+          "name": "setClipRotoscopeFlags",
+          "details": [
+            {
+              "name": "setClipRotoscopeFlags",
+              "command": "SET_CLIP_ROTOSCOPE_FLAGS",
+              "payloadKeys": [
+                "clipId"
+              ],
+              "line": 548
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2380,
+      "rust_variant": "SetClipRotoscopeFlags",
+      "rust_payload": "clipId=String;isRotoscopeSubject=Option<Value>;rotoscopeSourceTrackId=Option<Value>;rotoscopeMatteSetId=Option<Value>;rotoscopeMatteVersion=Option<Value>;rotoscopeMatteQuality=Option<Value>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CROP_AREA",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "area"
+        ],
+        "optional": []
+      },
+      "ts_line": 836,
+      "factories": [
+        {
+          "name": "setCropArea",
+          "details": [
+            {
+              "name": "setCropArea",
+              "command": "SET_CROP_AREA",
+              "payloadKeys": [
+                "area"
+              ],
+              "line": 721
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2422,
+      "rust_variant": "SetCropArea",
+      "rust_payload": "area=[f64; 4]",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CROP_ELEMENT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "element"
+        ],
+        "optional": []
+      },
+      "ts_line": 838,
+      "factories": [
+        {
+          "name": "setCropElement",
+          "details": [
+            {
+              "name": "setCropElement",
+              "command": "SET_CROP_ELEMENT",
+              "payloadKeys": [
+                "element"
+              ],
+              "line": 729
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2428,
+      "rust_variant": "SetCropElement",
+      "rust_payload": "element=Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CROP_SRC",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "src"
+        ],
+        "optional": []
+      },
+      "ts_line": 837,
+      "factories": [
+        {
+          "name": "setCropSrc",
+          "details": [
+            {
+              "name": "setCropSrc",
+              "command": "SET_CROP_SRC",
+              "payloadKeys": [
+                "src"
+              ],
+              "line": 725
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2425,
+      "rust_variant": "SetCropSrc",
+      "rust_payload": "src=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CROP_STATE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "fileLoading",
+          "step",
+          "scale",
+          "size"
+        ],
+        "optional": [
+          "fileLoading",
+          "step",
+          "scale",
+          "size"
+        ]
+      },
+      "ts_line": 839,
+      "factories": [
+        {
+          "name": "setCropState",
+          "details": [
+            {
+              "name": "setCropState",
+              "command": "SET_CROP_STATE",
+              "payloadKeys": [],
+              "line": 738
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2431,
+      "rust_variant": "SetCropState",
+      "rust_payload": "fileLoading=Option<bool>;step=Option<i32>;scale=Option<f64>;size=Option<CropSize>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_CROP_TARGET",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "target"
+        ],
+        "optional": []
+      },
+      "ts_line": 835,
+      "factories": [
+        {
+          "name": "setCropTarget",
+          "details": [
+            {
+              "name": "setCropTarget",
+              "command": "SET_CROP_TARGET",
+              "payloadKeys": [
+                "target"
+              ],
+              "line": 717
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2419,
+      "rust_variant": "SetCropTarget",
+      "rust_payload": "target=Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_EXPORT_STATE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "projectId",
+          "exporting",
+          "exportType",
+          "exportProgress",
+          "exportOutput",
+          "displayProgressModal",
+          "exportStage",
+          "exportDetail",
+          "exportElapsedMs",
+          "exportEstimatedMs",
+          "exportTotalFrames",
+          "exportCurrentFrame"
+        ],
+        "optional": [
+          "projectId",
+          "exporting",
+          "exportType",
+          "exportProgress",
+          "exportOutput",
+          "displayProgressModal",
+          "exportStage",
+          "exportDetail",
+          "exportElapsedMs",
+          "exportEstimatedMs",
+          "exportTotalFrames",
+          "exportCurrentFrame"
+        ]
+      },
+      "ts_line": 848,
+      "factories": [
+        {
+          "name": "setExportState",
+          "details": [
+            {
+              "name": "setExportState",
+              "command": "SET_EXPORT_STATE",
+              "payloadKeys": [],
+              "line": 761
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2462,
+      "rust_variant": "SetExportState",
+      "rust_payload": "projectId=Option<String>;exporting=Option<bool>;exportType=Option<String>;exportProgress=Option<f64>;exportOutput=Option<Value>;displayProgressModal=Option<bool>;exportStage=Option<String>;exportDetail=Option<String>;exportElapsedMs=Option<f64>;exportEstimatedMs=Option<f64>;exportTotalFrames=Option<f64>;exportCurrentFrame=Option<f64>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_FOLDER_STATE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "valueFolder",
+          "folderVideos"
+        ],
+        "optional": [
+          "valueFolder",
+          "folderVideos"
+        ]
+      },
+      "ts_line": 864,
+      "factories": [
+        {
+          "name": "setFolderState",
+          "details": [
+            {
+              "name": "setFolderState",
+              "command": "SET_FOLDER_STATE",
+              "payloadKeys": [],
+              "line": 770
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2485,
+      "rust_variant": "SetFolderState",
+      "rust_payload": "valueFolder=Option<String>;folderVideos=Option<Vec<Value>>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_FONTS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "fonts"
+        ],
+        "optional": []
+      },
+      "ts_line": 885,
+      "factories": [
+        {
+          "name": "setFonts",
+          "details": [
+            {
+              "name": "setFonts",
+              "command": "SET_FONTS",
+              "payloadKeys": [
+                "fonts"
+              ],
+              "line": 826
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2550,
+      "rust_variant": "SetFonts",
+      "rust_payload": "fonts=Vec<FontData>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_FPS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "fps"
+        ],
+        "optional": []
+      },
+      "ts_line": 793,
+      "factories": [
+        {
+          "name": "setFps",
+          "details": [
+            {
+              "name": "setFps",
+              "command": "SET_FPS",
+              "payloadKeys": [
+                "fps"
+              ],
+              "line": 482
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2281,
+      "rust_variant": "SetFps",
+      "rust_payload": "fps=f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_GLOBAL_GRADING",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "enabled",
+          "params"
+        ],
+        "optional": [
+          "enabled",
+          "params"
+        ]
+      },
+      "ts_line": 822,
+      "factories": [
+        {
+          "name": "setGlobalGrading",
+          "details": [
+            {
+              "name": "setGlobalGrading",
+              "command": "SET_GLOBAL_GRADING",
+              "payloadKeys": [],
+              "line": 711
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2394,
+      "rust_variant": "SetGlobalGrading",
+      "rust_payload": "enabled=Option<bool>;params=Option<serde_json::Value>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_GUIDES",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "visible",
+          "composition",
+          "aspectRatio",
+          "safeZone",
+          "customOverlay"
+        ],
+        "optional": [
+          "visible",
+          "composition",
+          "aspectRatio",
+          "safeZone",
+          "customOverlay"
+        ]
+      },
+      "ts_line": 910,
+      "factories": [
+        {
+          "name": "setGuides",
+          "details": [
+            {
+              "name": "setGuides",
+              "command": "SET_GUIDES",
+              "payloadKeys": [],
+              "line": 704
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2339,
+      "rust_variant": "SetGuides",
+      "rust_payload": "visible=Option<bool>;composition=Option<Value>;aspectRatio=Option<Value>;safeZone=Option<Value>;customOverlay=Option<Value>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_KEYFRAME_TRACK",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "property",
+          "track"
+        ],
+        "optional": []
+      },
+      "ts_line": 888,
+      "factories": [
+        {
+          "name": "setKeyframeTrack",
+          "details": [
+            {
+              "name": "setKeyframeTrack",
+              "command": "SET_KEYFRAME_TRACK",
+              "payloadKeys": [
+                "clipId",
+                "property",
+                "track"
+              ],
+              "line": 836
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2554,
+      "rust_variant": "SetKeyframeTrack",
+      "rust_payload": "clipId=String;property=String;track=Value",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_LAYOUT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "activeMenuItem",
+          "showMenuItem",
+          "showControlItem",
+          "showToolboxItem",
+          "activeToolboxItem",
+          "floatingControl",
+          "drawerOpen",
+          "controItemDrawerOpen",
+          "typeControlItem",
+          "labelControlItem",
+          "showVideoScopes",
+          "workspace"
+        ],
+        "optional": [
+          "activeMenuItem",
+          "showMenuItem",
+          "showControlItem",
+          "showToolboxItem",
+          "activeToolboxItem",
+          "floatingControl",
+          "drawerOpen",
+          "controItemDrawerOpen",
+          "typeControlItem",
+          "labelControlItem",
+          "showVideoScopes",
+          "workspace"
+        ]
+      },
+      "ts_line": 806,
+      "factories": [
+        {
+          "name": "setLayout",
+          "details": [
+            {
+              "name": "setLayout",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [],
+              "line": 670
+            }
+          ]
+        },
+        {
+          "name": "setActiveMenuItem",
+          "details": [
+            {
+              "name": "setActiveMenuItem",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "activeMenuItem"
+              ],
+              "line": 674
+            }
+          ]
+        },
+        {
+          "name": "setShowMenuItem",
+          "details": [
+            {
+              "name": "setShowMenuItem",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "showMenuItem"
+              ],
+              "line": 678
+            }
+          ]
+        },
+        {
+          "name": "setShowControlItem",
+          "details": [
+            {
+              "name": "setShowControlItem",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "showControlItem"
+              ],
+              "line": 682
+            }
+          ]
+        },
+        {
+          "name": "setFloatingControl",
+          "details": [
+            {
+              "name": "setFloatingControl",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "floatingControl"
+              ],
+              "line": 686
+            }
+          ]
+        },
+        {
+          "name": "setDrawerOpen",
+          "details": [
+            {
+              "name": "setDrawerOpen",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "drawerOpen"
+              ],
+              "line": 690
+            }
+          ]
+        },
+        {
+          "name": "setShowVideoScopes",
+          "details": [
+            {
+              "name": "setShowVideoScopes",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "showVideoScopes"
+              ],
+              "line": 694
+            }
+          ]
+        },
+        {
+          "name": "setWorkspace",
+          "details": [
+            {
+              "name": "setWorkspace",
+              "command": "SET_LAYOUT",
+              "payloadKeys": [
+                "workspace"
+              ],
+              "line": 698
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2316,
+      "rust_variant": "SetLayout",
+      "rust_payload": "serde_json::Value",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_MARK_IN",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "timeMs"
+        ],
+        "optional": []
+      },
+      "ts_line": 785,
+      "factories": [
+        {
+          "name": "setMarkIn",
+          "details": [
+            {
+              "name": "setMarkIn",
+              "command": "SET_MARK_IN",
+              "payloadKeys": [
+                "timeMs"
+              ],
+              "line": 897
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2228,
+      "rust_variant": "SetMarkIn",
+      "rust_payload": "timeMs=Option<f64>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_MARK_OUT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "timeMs"
+        ],
+        "optional": []
+      },
+      "ts_line": 786,
+      "factories": [
+        {
+          "name": "setMarkOut",
+          "details": [
+            {
+              "name": "setMarkOut",
+              "command": "SET_MARK_OUT",
+              "payloadKeys": [
+                "timeMs"
+              ],
+              "line": 902
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2234,
+      "rust_variant": "SetMarkOut",
+      "rust_payload": "timeMs=Option<f64>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_PLAYBACK_RATE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "rate"
+        ],
+        "optional": []
+      },
+      "ts_line": 784,
+      "factories": [
+        {
+          "name": "setTimelinePlaybackRate",
+          "details": [
+            {
+              "name": "setTimelinePlaybackRate",
+              "command": "SET_PLAYBACK_RATE",
+              "payloadKeys": [
+                "rate"
+              ],
+              "line": 911
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2244,
+      "rust_variant": "SetPlaybackRate",
+      "rust_payload": "rate=f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_PLAYER_REF",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "ref"
+        ],
+        "optional": []
+      },
+      "ts_line": 893,
+      "factories": [
+        {
+          "name": "setPlayerRef",
+          "details": [
+            {
+              "name": "setPlayerRef",
+              "command": "SET_PLAYER_REF",
+              "payloadKeys": [
+                "ref"
+              ],
+              "line": 850
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2589,
+      "rust_variant": null,
+      "rust_payload": null,
+      "rust_reducer": false
+    },
+    {
+      "command": "SET_PLAYHEAD",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "timeMs"
+        ],
+        "optional": []
+      },
+      "ts_line": 782,
+      "factories": [
+        {
+          "name": "setPlayhead",
+          "details": [
+            {
+              "name": "setPlayhead",
+              "command": "SET_PLAYHEAD",
+              "payloadKeys": [
+                "timeMs"
+              ],
+              "line": 420
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2212,
+      "rust_variant": "SetPlayhead",
+      "rust_payload": "timeMs=f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_PLAYING",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "playing"
+        ],
+        "optional": []
+      },
+      "ts_line": 783,
+      "factories": [
+        {
+          "name": "setPlaying",
+          "details": [
+            {
+              "name": "setPlaying",
+              "command": "SET_PLAYING",
+              "payloadKeys": [
+                "playing"
+              ],
+              "line": 892
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2222,
+      "rust_variant": "SetPlaying",
+      "rust_payload": "playing=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_ROTOSCOPE_PANEL_OPEN",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "open"
+        ],
+        "optional": []
+      },
+      "ts_line": 827,
+      "factories": [
+        {
+          "name": "setRotoscopePanelOpen",
+          "details": [
+            {
+              "name": "setRotoscopePanelOpen",
+              "command": "SET_ROTOSCOPE_PANEL_OPEN",
+              "payloadKeys": [
+                "open"
+              ],
+              "line": 521
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2365,
+      "rust_variant": "SetRotoscopePanelOpen",
+      "rust_payload": "open=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_ROTOSCOPE_PANEL_POSITION",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "x",
+          "y"
+        ],
+        "optional": []
+      },
+      "ts_line": 828,
+      "factories": [
+        {
+          "name": "setRotoscopePanelPosition",
+          "details": [
+            {
+              "name": "setRotoscopePanelPosition",
+              "command": "SET_ROTOSCOPE_PANEL_POSITION",
+              "payloadKeys": [
+                "x",
+                "y"
+              ],
+              "line": 526
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2374,
+      "rust_variant": "SetRotoscopePanelPosition",
+      "rust_payload": "x=f64, y: f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_SCENE_MOVEABLE_REF",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "ref"
+        ],
+        "optional": []
+      },
+      "ts_line": 894,
+      "factories": [
+        {
+          "name": "setSceneMoveableRef",
+          "details": [
+            {
+              "name": "setSceneMoveableRef",
+              "command": "SET_SCENE_MOVEABLE_REF",
+              "payloadKeys": [
+                "ref"
+              ],
+              "line": 854
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2592,
+      "rust_variant": null,
+      "rust_payload": null,
+      "rust_reducer": false
+    },
+    {
+      "command": "SET_SCROLL",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "scrollX",
+          "scrollY"
+        ],
+        "optional": [
+          "scrollX",
+          "scrollY"
+        ]
+      },
+      "ts_line": 789,
+      "factories": [
+        {
+          "name": "setScroll",
+          "details": [
+            {
+              "name": "setScroll",
+              "command": "SET_SCROLL",
+              "payloadKeys": [
+                "scrollX",
+                "scrollY"
+              ],
+              "line": 455
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2252,
+      "rust_variant": "SetScroll",
+      "rust_payload": "scrollX=Option<f64>;scrollY=Option<f64>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_SELECTION",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds"
+        ],
+        "optional": []
+      },
+      "ts_line": 781,
+      "factories": [
+        {
+          "name": "setSelection",
+          "details": [
+            {
+              "name": "setSelection",
+              "command": "SET_SELECTION",
+              "payloadKeys": [
+                "clipIds"
+              ],
+              "line": 406
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2209,
+      "rust_variant": "SetSelection",
+      "rust_payload": "clipIds=Vec<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_TEXT_BEHIND_ROTOSCOPE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "enabled"
+        ],
+        "optional": []
+      },
+      "ts_line": 829,
+      "factories": [
+        {
+          "name": "setTextBehindRotoscopeSubject",
+          "details": [
+            {
+              "name": "setTextBehindRotoscopeSubject",
+              "command": "SET_TEXT_BEHIND_ROTOSCOPE",
+              "payloadKeys": [
+                "enabled"
+              ],
+              "line": 534
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2377,
+      "rust_variant": "SetTextBehindRotoscope",
+      "rust_payload": "enabled=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_TOOL",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "tool"
+        ],
+        "optional": []
+      },
+      "ts_line": 870,
+      "factories": [
+        {
+          "name": "setTool",
+          "details": [
+            {
+              "name": "setTool",
+              "command": "SET_TOOL",
+              "payloadKeys": [
+                "tool"
+              ],
+              "line": 778
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2262,
+      "rust_variant": "SetTool",
+      "rust_payload": "tool=crate::model::ActiveTool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_UPLOAD_MODAL",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "show"
+        ],
+        "optional": []
+      },
+      "ts_line": 882,
+      "factories": [
+        {
+          "name": "setUploadModal",
+          "details": [
+            {
+              "name": "setUploadModal",
+              "command": "SET_UPLOAD_MODAL",
+              "payloadKeys": [
+                "show"
+              ],
+              "line": 820
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2546,
+      "rust_variant": "SetUploadModal",
+      "rust_payload": "show=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_VIEW_TIMELINE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "visible"
+        ],
+        "optional": []
+      },
+      "ts_line": 896,
+      "factories": [
+        {
+          "name": "setViewTimeline",
+          "details": [
+            {
+              "name": "setViewTimeline",
+              "command": "SET_VIEW_TIMELINE",
+              "payloadKeys": [
+                "visible"
+              ],
+              "line": 862
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2598,
+      "rust_variant": "SetViewTimeline",
+      "rust_payload": "visible=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "SET_ZOOM",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "zoom"
+        ],
+        "optional": []
+      },
+      "ts_line": 788,
+      "factories": [
+        {
+          "name": "setZoom",
+          "details": [
+            {
+              "name": "setZoom",
+              "command": "SET_ZOOM",
+              "payloadKeys": [
+                "zoom"
+              ],
+              "line": 451
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2249,
+      "rust_variant": "SetZoom",
+      "rust_payload": "zoom=f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "SPLIT_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "splitTimeMs"
+        ],
+        "optional": []
+      },
+      "ts_line": 727,
+      "factories": [
+        {
+          "name": "splitClip",
+          "details": [
+            {
+              "name": "splitClip",
+              "command": "SPLIT_CLIP",
+              "payloadKeys": [
+                "clipId",
+                "splitTimeMs"
+              ],
+              "line": 498
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1536,
+      "rust_variant": "SplitClip",
+      "rust_payload": "clipId=String, splitTimeMs: f64",
+      "rust_reducer": true
+    },
+    {
+      "command": "TOGGLE_EFFECT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "effectId",
+          "enabled"
+        ],
+        "optional": []
+      },
+      "ts_line": 773,
+      "factories": [
+        {
+          "name": "toggleEffect",
+          "details": [
+            {
+              "name": "toggleEffect",
+              "command": "TOGGLE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId",
+                "enabled"
+              ],
+              "line": 316
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 2031,
+      "rust_variant": "ToggleEffect",
+      "rust_payload": "clipId=String;effectId=String;enabled=bool",
+      "rust_reducer": true
+    },
+    {
+      "command": "TRIM_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "display",
+          "trim"
+        ],
+        "optional": [
+          "trim"
+        ]
+      },
+      "ts_line": 753,
+      "factories": [
+        {
+          "name": "trimClip",
+          "details": [
+            {
+              "name": "trimClip",
+              "command": "TRIM_CLIP",
+              "payloadKeys": [
+                "clipId",
+                "display",
+                "trim"
+              ],
+              "line": 246
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1933,
+      "rust_variant": "TrimClip",
+      "rust_payload": "clipId=String;display=TimeRange;trim=Option<TimeRange>",
+      "rust_reducer": true
+    },
+    {
+      "command": "TRIM_CLIP_EDGE",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "edge",
+          "newTrim",
+          "ripple",
+          "recovery"
+        ],
+        "optional": [
+          "recovery"
+        ]
+      },
+      "ts_line": 761,
+      "factories": [
+        {
+          "name": "trimClipEdge",
+          "details": [
+            {
+              "name": "trimClipEdge",
+              "command": "TRIM_CLIP_EDGE",
+              "payloadKeys": [
+                "clipId",
+                "edge",
+                "newTrim",
+                "ripple",
+                "recovery"
+              ],
+              "line": 261
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1947,
+      "rust_variant": "TrimClipEdge",
+      "rust_payload": "clipId=String;edge=TrimEdge;newTrim=TimeRange;ripple=bool;recovery=Option<TrimRecovery>",
+      "rust_reducer": true
+    },
+    {
+      "command": "UNDO",
+      "ts_type": null,
+      "ts_line": 796,
+      "factories": [
+        {
+          "name": "undo",
+          "details": [
+            {
+              "name": "undo",
+              "command": "UNDO",
+              "payloadKeys": [],
+              "line": 488
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 2297,
+      "rust_variant": "Undo",
+      "rust_payload": null,
+      "rust_reducer": true
+    },
+    {
+      "command": "UNLINK_CLIPS",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipIds"
+        ],
+        "optional": []
+      },
+      "ts_line": 732,
+      "factories": [
+        {
+          "name": "unlinkClips",
+          "details": [
+            {
+              "name": "unlinkClips",
+              "command": "UNLINK_CLIPS",
+              "payloadKeys": [
+                "clipIds"
+              ],
+              "line": 580
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1734,
+      "rust_variant": "UnlinkClips",
+      "rust_payload": "clipIds=Vec<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "UNMERGE_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId"
+        ],
+        "optional": []
+      },
+      "ts_line": 736,
+      "factories": [
+        {
+          "name": "unmergeClip",
+          "details": [
+            {
+              "name": "unmergeClip",
+              "command": "UNMERGE_CLIP",
+              "payloadKeys": [
+                "clipId"
+              ],
+              "line": 590
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1823,
+      "rust_variant": "UnmergeClip",
+      "rust_payload": "clipId=String",
+      "rust_reducer": true
+    },
+    {
+      "command": "UPDATE_CLIP",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "details",
+          "transform",
+          "display",
+          "trim",
+          "name",
+          "appliedEffects"
+        ],
+        "optional": [
+          "details",
+          "transform",
+          "display",
+          "trim",
+          "name",
+          "appliedEffects"
+        ]
+      },
+      "ts_line": 739,
+      "factories": [
+        {
+          "name": "updateTransform",
+          "details": [
+            {
+              "name": "updateTransform",
+              "command": "UPDATE_CLIP",
+              "payloadKeys": [
+                "clipId",
+                "transform"
+              ],
+              "line": 54
+            }
+          ]
+        },
+        {
+          "name": "updateDetails",
+          "details": [
+            {
+              "name": "updateDetails",
+              "command": "UPDATE_CLIP",
+              "payloadKeys": [
+                "clipId",
+                "details"
+              ],
+              "line": 62
+            }
+          ]
+        },
+        {
+          "name": "updateClipProperties",
+          "details": [
+            {
+              "name": "updateClipProperties",
+              "command": "UPDATE_CLIP",
+              "payloadKeys": [
+                "clipId"
+              ],
+              "line": 78
+            }
+          ]
+        },
+        {
+          "name": "restoreUnrendered",
+          "details": [
+            {
+              "name": "restoreUnrendered",
+              "command": "UPDATE_CLIP",
+              "payloadKeys": [
+                "clipId",
+                "details"
+              ],
+              "line": 158
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1905,
+      "rust_variant": "UpdateClip",
+      "rust_payload": "clipId=String;details=Option<Value>;transform=Option<TransformPatch>;display=Option<PartialTimeRange>;trim=Option<PartialTimeRange>;name=Option<String>;appliedEffects=Option<Vec<AppliedEffect>>",
+      "rust_reducer": true
+    },
+    {
+      "command": "UPDATE_EFFECT",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "clipId",
+          "effectId",
+          "params"
+        ],
+        "optional": []
+      },
+      "ts_line": 772,
+      "factories": [
+        {
+          "name": "updateEffectParams",
+          "details": [
+            {
+              "name": "updateEffectParams",
+              "command": "UPDATE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId",
+                "params"
+              ],
+              "line": 309
+            }
+          ]
+        },
+        {
+          "name": "setLumetriParams",
+          "details": [
+            {
+              "name": "setLumetriParams",
+              "command": "UPDATE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId",
+                "params"
+              ],
+              "line": 336
+            }
+          ]
+        },
+        {
+          "name": "resetLumetriModuleCommand",
+          "details": [
+            {
+              "name": "resetLumetriModuleCommand",
+              "command": "UPDATE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId",
+                "params"
+              ],
+              "line": 352
+            }
+          ]
+        },
+        {
+          "name": "resetLumetriEffect",
+          "details": [
+            {
+              "name": "resetLumetriEffect",
+              "command": "UPDATE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId",
+                "params"
+              ],
+              "line": 370
+            }
+          ]
+        },
+        {
+          "name": "updateLumetriPath",
+          "details": [
+            {
+              "name": "updateLumetriPath",
+              "command": "UPDATE_EFFECT",
+              "payloadKeys": [
+                "clipId",
+                "effectId",
+                "params"
+              ],
+              "line": 397
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 1998,
+      "rust_variant": "UpdateEffect",
+      "rust_payload": "clipId=String;effectId=String;params=serde_json::Value",
+      "rust_reducer": true
+    },
+    {
+      "command": "UPDATE_MARKER",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id",
+          "updates"
+        ],
+        "optional": []
+      },
+      "ts_line": 901,
+      "factories": [
+        {
+          "name": "updateMarker",
+          "details": [
+            {
+              "name": "updateMarker",
+              "command": "UPDATE_MARKER",
+              "payloadKeys": [
+                "id",
+                "updates"
+              ],
+              "line": 876
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2608,
+      "rust_variant": "UpdateMarker",
+      "rust_payload": "id=String, updates: Value",
+      "rust_reducer": true
+    },
+    {
+      "command": "UPDATE_TRACK",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "trackId",
+          "locked",
+          "muted",
+          "hidden",
+          "name",
+          "order",
+          "pairedTrackId"
+        ],
+        "optional": [
+          "locked",
+          "muted",
+          "hidden",
+          "name",
+          "order",
+          "pairedTrackId"
+        ]
+      },
+      "ts_line": 715,
+      "factories": [
+        {
+          "name": "updateTrack",
+          "details": [
+            {
+              "name": "updateTrack",
+              "command": "UPDATE_TRACK",
+              "payloadKeys": [
+                "trackId"
+              ],
+              "line": 472
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": true,
+      "reducer_line": 1268,
+      "rust_variant": "UpdateTrack",
+      "rust_payload": "trackId=String;locked=Option<bool>;muted=Option<bool>;hidden=Option<bool>;name=Option<String>;order=Option<i32>;pairedTrackId=Option<String>",
+      "rust_reducer": true
+    },
+    {
+      "command": "UPDATE_TRANSITION",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "transitionId",
+          "changes"
+        ],
+        "optional": []
+      },
+      "ts_line": 778,
+      "factories": [
+        {
+          "name": "updateTransition",
+          "details": [
+            {
+              "name": "updateTransition",
+              "command": "UPDATE_TRANSITION",
+              "payloadKeys": [
+                "transitionId",
+                "changes"
+              ],
+              "line": 646
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2192,
+      "rust_variant": "UpdateTransition",
+      "rust_payload": "transitionId=String, changes: Value",
+      "rust_reducer": true
+    },
+    {
+      "command": "UPDATE_UPLOAD",
+      "ts_type": {
+        "kind": "object",
+        "fields": [
+          "id",
+          "patch"
+        ],
+        "optional": []
+      },
+      "ts_line": 874,
+      "factories": [
+        {
+          "name": "updateUpload",
+          "details": [
+            {
+              "name": "updateUpload",
+              "command": "UPDATE_UPLOAD",
+              "payloadKeys": [
+                "id",
+                "patch"
+              ],
+              "line": 788
+            }
+          ]
+        }
+      ],
+      "reducer_case": true,
+      "in_edit_mutation_commands": false,
+      "reducer_line": 2501,
+      "rust_variant": "UpdateUpload",
+      "rust_payload": "id=String, patch: Value",
+      "rust_reducer": true
+    }
+  ],
+  "rust_variants": [
+    {
+      "name": "LoadProject",
+      "wire": "LOAD_PROJECT",
+      "payload": "serde_json::Value",
+      "kind": "tuple",
+      "line": 3
+    },
+    {
+      "name": "AddTrack",
+      "wire": "ADD_TRACK",
+      "payload": "Track",
+      "kind": "tuple",
+      "line": 5
+    },
+    {
+      "name": "RemoveTrack",
+      "wire": "REMOVE_TRACK",
+      "payload": "trackId=String",
+      "kind": "record",
+      "line": 7
+    },
+    {
+      "name": "UpdateTrack",
+      "wire": "UPDATE_TRACK",
+      "payload": "trackId=String;locked=Option<bool>;muted=Option<bool>;hidden=Option<bool>;name=Option<String>;order=Option<i32>;pairedTrackId=Option<String>",
+      "kind": "record",
+      "line": 23
+    },
+    {
+      "name": "InsertTrackAbove",
+      "wire": "INSERT_TRACK_ABOVE",
+      "payload": "sourceTrackId=String",
+      "kind": "record",
+      "line": 25
+    },
+    {
+      "name": "InsertTrackBelow",
+      "wire": "INSERT_TRACK_BELOW",
+      "payload": "sourceTrackId=String",
+      "kind": "record",
+      "line": 27
+    },
+    {
+      "name": "CloneClipToNewLane",
+      "wire": "CLONE_CLIP_TO_NEW_LANE",
+      "payload": "clipId=String, position: String",
+      "kind": "record",
+      "line": 29
+    },
+    {
+      "name": "AddClip",
+      "wire": "ADD_CLIP",
+      "payload": "clip=Clip;trackId=Option<String>",
+      "kind": "record",
+      "line": 35
+    },
+    {
+      "name": "DeleteClip",
+      "wire": "DELETE_CLIP",
+      "payload": "clipIds=Vec<String>",
+      "kind": "record",
+      "line": 37
+    },
+    {
+      "name": "ClearAll",
+      "wire": "CLEAR_ALL",
+      "payload": "",
+      "kind": "unit",
+      "line": 39
+    },
+    {
+      "name": "SplitClip",
+      "wire": "SPLIT_CLIP",
+      "payload": "clipId=String, splitTimeMs: f64",
+      "kind": "record",
+      "line": 41
+    },
+    {
+      "name": "CloneClip",
+      "wire": "CLONE_CLIP",
+      "payload": "clipId=String",
+      "kind": "record",
+      "line": 43
+    },
+    {
+      "name": "LinkClips",
+      "wire": "LINK_CLIPS",
+      "payload": "clipIds=Vec<String>",
+      "kind": "record",
+      "line": 45
+    },
+    {
+      "name": "UnlinkClips",
+      "wire": "UNLINK_CLIPS",
+      "payload": "clipIds=Vec<String>",
+      "kind": "record",
+      "line": 47
+    },
+    {
+      "name": "MergeClips",
+      "wire": "MERGE_CLIPS",
+      "payload": "clipIds=Vec<String>",
+      "kind": "record",
+      "line": 49
+    },
+    {
+      "name": "UnmergeClip",
+      "wire": "UNMERGE_CLIP",
+      "payload": "clipId=String",
+      "kind": "record",
+      "line": 51
+    },
+    {
+      "name": "MoveClip",
+      "wire": "MOVE_CLIP",
+      "payload": "clipId=String;newStart=f64;newTrackId=Option<String>",
+      "kind": "record",
+      "line": 58
+    },
+    {
+      "name": "UpdateClip",
+      "wire": "UPDATE_CLIP",
+      "payload": "clipId=String;details=Option<Value>;transform=Option<TransformPatch>;display=Option<PartialTimeRange>;trim=Option<PartialTimeRange>;name=Option<String>;appliedEffects=Option<Vec<AppliedEffect>>",
+      "kind": "record",
+      "line": 74
+    },
+    {
+      "name": "TrimClip",
+      "wire": "TRIM_CLIP",
+      "payload": "clipId=String;display=TimeRange;trim=Option<TimeRange>",
+      "kind": "record",
+      "line": 82
+    },
+    {
+      "name": "TrimClipEdge",
+      "wire": "TRIM_CLIP_EDGE",
+      "payload": "clipId=String;edge=TrimEdge;newTrim=TimeRange;ripple=bool;recovery=Option<TrimRecovery>",
+      "kind": "record",
+      "line": 91
+    },
+    {
+      "name": "ApplyEffect",
+      "wire": "APPLY_EFFECT",
+      "payload": "clipId=String;effect=crate::model::AppliedEffect",
+      "kind": "record",
+      "line": 96
+    },
+    {
+      "name": "RemoveEffect",
+      "wire": "REMOVE_EFFECT",
+      "payload": "clipId=String, effectId: String",
+      "kind": "record",
+      "line": 98
+    },
+    {
+      "name": "UpdateEffect",
+      "wire": "UPDATE_EFFECT",
+      "payload": "clipId=String;effectId=String;params=serde_json::Value",
+      "kind": "record",
+      "line": 104
+    },
+    {
+      "name": "ToggleEffect",
+      "wire": "TOGGLE_EFFECT",
+      "payload": "clipId=String;effectId=String;enabled=bool",
+      "kind": "record",
+      "line": 110
+    },
+    {
+      "name": "ApplyTransition",
+      "wire": "APPLY_TRANSITION",
+      "payload": "transition=crate::model::Transition",
+      "kind": "record",
+      "line": 112
+    },
+    {
+      "name": "RemoveTransition",
+      "wire": "REMOVE_TRANSITION",
+      "payload": "transitionId=String",
+      "kind": "record",
+      "line": 114
+    },
+    {
+      "name": "UpdateTransition",
+      "wire": "UPDATE_TRANSITION",
+      "payload": "transitionId=String, changes: Value",
+      "kind": "record",
+      "line": 116
+    },
+    {
+      "name": "SetSelection",
+      "wire": "SET_SELECTION",
+      "payload": "clipIds=Vec<String>",
+      "kind": "record",
+      "line": 118
+    },
+    {
+      "name": "SetPlayhead",
+      "wire": "SET_PLAYHEAD",
+      "payload": "timeMs=f64",
+      "kind": "record",
+      "line": 120
+    },
+    {
+      "name": "SetPlaying",
+      "wire": "SET_PLAYING",
+      "payload": "playing=bool",
+      "kind": "record",
+      "line": 122
+    },
+    {
+      "name": "SetPlaybackRate",
+      "wire": "SET_PLAYBACK_RATE",
+      "payload": "rate=f64",
+      "kind": "record",
+      "line": 124
+    },
+    {
+      "name": "SetMarkIn",
+      "wire": "SET_MARK_IN",
+      "payload": "timeMs=Option<f64>",
+      "kind": "record",
+      "line": 126
+    },
+    {
+      "name": "SetMarkOut",
+      "wire": "SET_MARK_OUT",
+      "payload": "timeMs=Option<f64>",
+      "kind": "record",
+      "line": 128
+    },
+    {
+      "name": "ClearMarks",
+      "wire": "CLEAR_MARKS",
+      "payload": "",
+      "kind": "unit",
+      "line": 130
+    },
+    {
+      "name": "SetZoom",
+      "wire": "SET_ZOOM",
+      "payload": "zoom=f64",
+      "kind": "record",
+      "line": 132
+    },
+    {
+      "name": "SetScroll",
+      "wire": "SET_SCROLL",
+      "payload": "scrollX=Option<f64>;scrollY=Option<f64>",
+      "kind": "record",
+      "line": 139
+    },
+    {
+      "name": "SetCanvas",
+      "wire": "SET_CANVAS",
+      "payload": "width=u32, height: u32",
+      "kind": "record",
+      "line": 141
+    },
+    {
+      "name": "SetFps",
+      "wire": "SET_FPS",
+      "payload": "fps=f64",
+      "kind": "record",
+      "line": 143
+    },
+    {
+      "name": "Undo",
+      "wire": "UNDO",
+      "payload": "",
+      "kind": "unit",
+      "line": 145
+    },
+    {
+      "name": "Redo",
+      "wire": "REDO",
+      "payload": "",
+      "kind": "unit",
+      "line": 147
+    },
+    {
+      "name": "SetClipLabel",
+      "wire": "SET_CLIP_LABEL",
+      "payload": "clipId=String;label=Option<String>",
+      "kind": "record",
+      "line": 152
+    },
+    {
+      "name": "SetLayout",
+      "wire": "SET_LAYOUT",
+      "payload": "serde_json::Value",
+      "kind": "tuple",
+      "line": 154
+    },
+    {
+      "name": "SetGlobalGrading",
+      "wire": "SET_GLOBAL_GRADING",
+      "payload": "enabled=Option<bool>;params=Option<serde_json::Value>",
+      "kind": "record",
+      "line": 161
+    },
+    {
+      "name": "SetRotoscopePanelOpen",
+      "wire": "SET_ROTOSCOPE_PANEL_OPEN",
+      "payload": "open=bool",
+      "kind": "record",
+      "line": 163
+    },
+    {
+      "name": "SetRotoscopePanelPosition",
+      "wire": "SET_ROTOSCOPE_PANEL_POSITION",
+      "payload": "x=f64, y: f64",
+      "kind": "record",
+      "line": 165
+    },
+    {
+      "name": "SetTextBehindRotoscope",
+      "wire": "SET_TEXT_BEHIND_ROTOSCOPE",
+      "payload": "enabled=bool",
+      "kind": "record",
+      "line": 167
+    },
+    {
+      "name": "SetClipRotoscopeFlags",
+      "wire": "SET_CLIP_ROTOSCOPE_FLAGS",
+      "payload": "clipId=String;isRotoscopeSubject=Option<Value>;rotoscopeSourceTrackId=Option<Value>;rotoscopeMatteSetId=Option<Value>;rotoscopeMatteVersion=Option<Value>;rotoscopeMatteQuality=Option<Value>",
+      "kind": "record",
+      "line": 181
+    },
+    {
+      "name": "SetAudioGraphPanelOpen",
+      "wire": "SET_AUDIO_GRAPH_PANEL_OPEN",
+      "payload": "open=bool",
+      "kind": "record",
+      "line": 183
+    },
+    {
+      "name": "SetAudioGraphPanelPosition",
+      "wire": "SET_AUDIO_GRAPH_PANEL_POSITION",
+      "payload": "x=f64, y: f64",
+      "kind": "record",
+      "line": 185
+    },
+    {
+      "name": "SetCropTarget",
+      "wire": "SET_CROP_TARGET",
+      "payload": "target=Option<String>",
+      "kind": "record",
+      "line": 187
+    },
+    {
+      "name": "SetCropArea",
+      "wire": "SET_CROP_AREA",
+      "payload": "area=[f64; 4]",
+      "kind": "record",
+      "line": 189
+    },
+    {
+      "name": "SetCropSrc",
+      "wire": "SET_CROP_SRC",
+      "payload": "src=String",
+      "kind": "record",
+      "line": 191
+    },
+    {
+      "name": "SetCropElement",
+      "wire": "SET_CROP_ELEMENT",
+      "payload": "element=Option<String>",
+      "kind": "record",
+      "line": 193
+    },
+    {
+      "name": "SetCropState",
+      "wire": "SET_CROP_STATE",
+      "payload": "fileLoading=Option<bool>;step=Option<i32>;scale=Option<f64>;size=Option<CropSize>",
+      "kind": "record",
+      "line": 204
+    },
+    {
+      "name": "ClearCrop",
+      "wire": "CLEAR_CROP",
+      "payload": "",
+      "kind": "unit",
+      "line": 206
+    },
+    {
+      "name": "SetExportState",
+      "wire": "SET_EXPORT_STATE",
+      "payload": "projectId=Option<String>;exporting=Option<bool>;exportType=Option<String>;exportProgress=Option<f64>;exportOutput=Option<Value>;displayProgressModal=Option<bool>;exportStage=Option<String>;exportDetail=Option<String>;exportElapsedMs=Option<f64>;exportEstimatedMs=Option<f64>;exportTotalFrames=Option<f64>;exportCurrentFrame=Option<f64>",
+      "kind": "record",
+      "line": 233
+    },
+    {
+      "name": "SetFolderState",
+      "wire": "SET_FOLDER_STATE",
+      "payload": "valueFolder=Option<String>;folderVideos=Option<Vec<Value>>",
+      "kind": "record",
+      "line": 240
+    },
+    {
+      "name": "SetTool",
+      "wire": "SET_TOOL",
+      "payload": "tool=crate::model::ActiveTool",
+      "kind": "record",
+      "line": 242
+    },
+    {
+      "name": "AddUpload",
+      "wire": "ADD_UPLOAD",
+      "payload": "upload=UploadedFile",
+      "kind": "record",
+      "line": 244
+    },
+    {
+      "name": "UpdateUpload",
+      "wire": "UPDATE_UPLOAD",
+      "payload": "id=String, patch: Value",
+      "kind": "record",
+      "line": 246
+    },
+    {
+      "name": "RemoveUpload",
+      "wire": "REMOVE_UPLOAD",
+      "payload": "id=String",
+      "kind": "record",
+      "line": 248
+    },
+    {
+      "name": "ClearUploads",
+      "wire": "CLEAR_UPLOADS",
+      "payload": "",
+      "kind": "unit",
+      "line": 250
+    },
+    {
+      "name": "AddFolder",
+      "wire": "ADD_FOLDER",
+      "payload": "folder=ProjectFolder",
+      "kind": "record",
+      "line": 252
+    },
+    {
+      "name": "RemoveFolder",
+      "wire": "REMOVE_FOLDER",
+      "payload": "id=String",
+      "kind": "record",
+      "line": 254
+    },
+    {
+      "name": "RenameFolder",
+      "wire": "RENAME_FOLDER",
+      "payload": "id=String, name: String",
+      "kind": "record",
+      "line": 256
+    },
+    {
+      "name": "MoveFileToFolder",
+      "wire": "MOVE_FILE_TO_FOLDER",
+      "payload": "fileId=String, folderId: Option<String>",
+      "kind": "record",
+      "line": 258
+    },
+    {
+      "name": "AddMediaAsset",
+      "wire": "ADD_MEDIA_ASSET",
+      "payload": "asset=MediaAsset",
+      "kind": "record",
+      "line": 260
+    },
+    {
+      "name": "SetUploadModal",
+      "wire": "SET_UPLOAD_MODAL",
+      "payload": "show=bool",
+      "kind": "record",
+      "line": 262
+    },
+    {
+      "name": "SetFonts",
+      "wire": "SET_FONTS",
+      "payload": "fonts=Vec<FontData>",
+      "kind": "record",
+      "line": 264
+    },
+    {
+      "name": "SetKeyframeTrack",
+      "wire": "SET_KEYFRAME_TRACK",
+      "payload": "clipId=String;property=String;track=Value",
+      "kind": "record",
+      "line": 270
+    },
+    {
+      "name": "RemoveKeyframeTrack",
+      "wire": "REMOVE_KEYFRAME_TRACK",
+      "payload": "clipId=String, property: String",
+      "kind": "record",
+      "line": 272
+    },
+    {
+      "name": "ClearKeyframesForClip",
+      "wire": "CLEAR_KEYFRAMES_FOR_CLIP",
+      "payload": "clipId=String",
+      "kind": "record",
+      "line": 274
+    },
+    {
+      "name": "SetBackground",
+      "wire": "SET_BACKGROUND",
+      "payload": "background=Background",
+      "kind": "record",
+      "line": 276
+    },
+    {
+      "name": "SetViewTimeline",
+      "wire": "SET_VIEW_TIMELINE",
+      "payload": "visible=bool",
+      "kind": "record",
+      "line": 278
+    },
+    {
+      "name": "AddMarker",
+      "wire": "ADD_MARKER",
+      "payload": "marker=TimelineMarker",
+      "kind": "record",
+      "line": 280
+    },
+    {
+      "name": "RemoveMarker",
+      "wire": "REMOVE_MARKER",
+      "payload": "id=String",
+      "kind": "record",
+      "line": 282
+    },
+    {
+      "name": "UpdateMarker",
+      "wire": "UPDATE_MARKER",
+      "payload": "id=String, updates: Value",
+      "kind": "record",
+      "line": 284
+    },
+    {
+      "name": "MoveMarker",
+      "wire": "MOVE_MARKER",
+      "payload": "id=String, timeMs: f64",
+      "kind": "record",
+      "line": 286
+    },
+    {
+      "name": "ClearMarkers",
+      "wire": "CLEAR_MARKERS",
+      "payload": "",
+      "kind": "unit",
+      "line": 288
+    },
+    {
+      "name": "ApplySegmentCache",
+      "wire": "APPLY_SEGMENT_CACHE",
+      "payload": "clipIds=Vec<String>;cacheId=String;compositionHash=String",
+      "kind": "record",
+      "line": 294
+    },
+    {
+      "name": "InvalidateSegmentCache",
+      "wire": "INVALIDATE_SEGMENT_CACHE",
+      "payload": "clipIds=Vec<String>",
+      "kind": "record",
+      "line": 296
+    },
+    {
+      "name": "SetGuides",
+      "wire": "SET_GUIDES",
+      "payload": "visible=Option<bool>;composition=Option<Value>;aspectRatio=Option<Value>;safeZone=Option<Value>;customOverlay=Option<Value>",
+      "kind": "record",
+      "line": 309
+    },
+    {
+      "name": "RippleDelete",
+      "wire": "RIPPLE_DELETE",
+      "payload": "regions=Vec<TimeRange>;scope=RippleScope;preserveLinkedSync=bool",
+      "kind": "record",
+      "line": 316
+    }
+  ],
+  "rust_reducer": [
+    "LoadProject",
+    "AddTrack",
+    "RemoveTrack",
+    "UpdateTrack",
+    "InsertTrackAbove",
+    "InsertTrackBelow",
+    "CloneClipToNewLane",
+    "AddClip",
+    "DeleteClip",
+    "ClearAll",
+    "SplitClip",
+    "CloneClip",
+    "LinkClips",
+    "UnlinkClips",
+    "MergeClips",
+    "UnmergeClip",
+    "MoveClip",
+    "UpdateClip",
+    "TrimClip",
+    "TrimClipEdge",
+    "ApplyEffect",
+    "RemoveEffect",
+    "UpdateEffect",
+    "ToggleEffect",
+    "ApplyTransition",
+    "RemoveTransition",
+    "UpdateTransition",
+    "SetSelection",
+    "SetPlayhead",
+    "SetPlaying",
+    "SetPlaybackRate",
+    "SetMarkIn",
+    "SetMarkOut",
+    "ClearMarks",
+    "SetZoom",
+    "SetScroll",
+    "SetTool",
+    "SetCanvas",
+    "SetFps",
+    "SetClipLabel",
+    "SetLayout",
+    "SetGlobalGrading",
+    "SetRotoscopePanelOpen",
+    "SetRotoscopePanelPosition",
+    "SetTextBehindRotoscope",
+    "SetClipRotoscopeFlags",
+    "SetAudioGraphPanelOpen",
+    "SetAudioGraphPanelPosition",
+    "SetCropTarget",
+    "SetCropArea",
+    "SetCropSrc",
+    "SetCropElement",
+    "SetCropState",
+    "ClearCrop",
+    "SetExportState",
+    "SetFolderState",
+    "AddUpload",
+    "UpdateUpload",
+    "RemoveUpload",
+    "ClearUploads",
+    "AddFolder",
+    "RemoveFolder",
+    "RenameFolder",
+    "MoveFileToFolder",
+    "AddMediaAsset",
+    "SetUploadModal",
+    "SetFonts",
+    "SetKeyframeTrack",
+    "RemoveKeyframeTrack",
+    "ClearKeyframesForClip",
+    "SetBackground",
+    "SetViewTimeline",
+    "AddMarker",
+    "RemoveMarker",
+    "UpdateMarker",
+    "MoveMarker",
+    "ClearMarkers",
+    "ApplySegmentCache",
+    "InvalidateSegmentCache",
+    "SetGuides",
+    "RippleDelete",
+    "Undo",
+    "Redo"
+  ]
+}
