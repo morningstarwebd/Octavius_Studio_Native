@@ -1,0 +1,427 @@
+// main.slint — TS-EXACT editor shell (N1). 
+//
+// Authority: editor.tsx EditorShell (edit workspace, large screens ≥1024px).
+// SIZING MODEL (N1-SHOT, proven against Slint 1.17 internals):
+// winit auto-fits the platform window to the content LAYOUT MIN, and px
+// width/height on layout children propagates (compiler layout.rs) — so a
+// layout-based shell both overflows and feeds back. Therefore: every region
+// is a plain Rectangle with ABSOLUTE x/y/width/height bindings supplied by
+// Rust compute_layout (RegionPx); no layout containers own region sizes.
+// Layouts are used only for simple rows inside fixed bars (navbar).
+// Rust also pins the viewport via Window::set_size (content never sizes
+// the window). This is the direct equivalent of react-resizable-panels
+// emitting px sizes to the DOM.
+//
+
+import { AppTheme } from "theme.slint";
+import {
+    AppButton, AppInput, AppCheckbox, AppSwitch, AppSlider, AppTabsList,
+    AppTooltip, AppDialog, AppSeparator, AppKbd, AppLabel, AppBadge,
+    AppDropdownMenuContent, DropdownKind, DropdownVariant,
+    AppPopoverContent, AppSelectTrigger, AppSelectContent,
+    AppScrollArea, AppAccordionItem, AppTextarea,
+    AppToggle, AppToggleGroup, ToggleVariant, ToggleSize,
+    AppCard, AppAvatar, AppDrawer, DrawerDirection,
+    ButtonVariant, ButtonSize
+} from "primitives.slint";
+import { Navbar } from "navbar.slint";
+import { TimelineView } from "timeline.slint";
+import { EditorNoticeHost, DragOverlay } from "notices.slint";
+import {
+    ColorPickerPanel, ColorPickerInputs, ColorPickerPopover, ColorPickerGradient
+} from "color-picker.slint";
+
+// NOTE: primitives are instantiated by MainWindow's hidden kit row below;
+// Rust-side geometry tests pin the same constants in octavius-app::ui_tokens.
+
+
+export component MainWindow inherits Window {
+    in property <string> project-name: "Untitled video";
+    in property <bool> source-monitor: true;
+    in property <bool> project-panel: true;
+    in property <bool> effect-controls: true;
+    in property <bool> preview: true;
+    in property <bool> keyframe-panel: true;
+    in property <bool> timeline: true;
+    in property <bool> video-scopes: false;
+    in property <bool> rotoscope-panel: false;
+    in property <bool> ai-chat: false;
+    in property <string> workspace: "edit";
+    in property <string> right-tab: "effects";
+    in property <bool> has-clip-selected: false;
+    in property <bool> compact: false;
+    in property <string> notice-kind;
+    in property <string> notice-title;
+    in property <string> drag-name;
+    in property <string> drag_type;
+    in property <bool> drag-over_timeline;
+    in property <bool> wide: true; // 2xl: navbar undo/redo icons
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+
+    // Rust-owned absolute region geometry (logical px, origin = client top-left).
+    in property <length> navbar-h: 48px;
+    in property <length> left-x: 0px;
+    in property <length> left-w: 400px;
+    in property <length> center-x: 408px;
+    in property <length> center-w: 880px;
+    in property <length> right-x: 1296px;
+    in property <length> right-w: 304px;
+    in property <length> ai-x: 1608px;
+    in property <length> ai-w: 0px;
+    in property <length> content-y: 56px; // navbar(48) + pt-2(8)
+    in property <length> region-h: 844px; // client − content-y
+    in property <length> top-h: 502px;
+    in property <length> timeline-y: 566px; // content-y + top-h + handle(8)
+    in property <length> timeline-h: 338px;
+    in property <length> source-h: 494px;
+    in property <length> project-y: 60px; // content-y + source-h + handle(8)
+    in property <length> project-h: 342px;
+    in property <length> preview-w: 605px;
+    in property <length> side-x: 1021px; // center-x + preview-w + handle(8)
+    in property <length> side-w: 267px;
+
+    callback toggle-panel(string);
+    callback right-tab-changed(string);
+    // TS mod+z / mod+shift+z / mod+y (use-shortcuts.ts + navbar handleUndo/
+    // handleRedo: engineStore.undo()/redo(), NOT dispatch(UNDO)).
+    callback undo();
+    callback redo();
+    FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.modifiers.control && event.text == "z") { root.undo(); return accept; }
+            if (event.modifiers.control && event.modifiers.shift && event.text == "Z") { root.redo(); return accept; }
+            if (event.modifiers.control && event.text == "y") { root.redo(); return accept; }
+            return reject;
+        }
+    }
+    title: "Octavius Studio Native — " + project-name;
+    background: AppTheme.dark.background;
+    preferred-width: 1600px;
+    preferred-height: 900px;
+
+    // N2 kit self-test row: instantiates EVERY primitive with TS defaults so the
+    // tree-shaker keeps them and layout exercises their geometry (invisible).
+    Rectangle {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        AppButton { text: "Default"; }
+        AppButton { text: "Small"; size: ButtonSize.sm; }
+        AppButton { text: "Icon"; size: ButtonSize.icon; variant: ButtonVariant.ghost; }
+        AppInput { placeholder_text: "Name"; }
+        AppCheckbox { checked: true; }
+        AppSwitch { checked: false; }
+        AppSlider { value: 0.5; }
+        AppTabsList { tabs: ["Effect Controls", "Text", "Subtitle"]; current: 0; }
+        AppTooltip { tip: "Razor Tool (C)"; }
+        AppDialog { title: "New Project"; }
+        AppSeparator { horizontal: true; }
+        AppKbd { key: "Ctrl"; }
+        AppLabel { label: "Volume"; }
+        AppBadge { text: "52"; }
+        ColorPickerPanel { width: 256px; }
+        ColorPickerInputs { width: 256px; }
+        ColorPickerPopover { visible: false; }
+        // Batch 2 (dropdown/popover/select/scroll/accordion/textarea/toggle/
+        // card/avatar/drawer/gradient-panel).
+        AppDropdownMenuContent {
+            entries: [
+                {
+                    text: "New Project", kind: DropdownKind.item,
+                    shortcut: "Ctrl+N", variant: DropdownVariant.default,
+                    icon: "", inset: false, enabled: true, checked: false,
+                },
+                {
+                    text: "Delete", kind: DropdownKind.item,
+                    variant: DropdownVariant.destructive,
+                    shortcut: "", icon: "", inset: false, enabled: true, checked: false,
+                },
+                {
+                    text: "", kind: DropdownKind.separator,
+                    variant: DropdownVariant.default, shortcut: "", icon: "",
+                    inset: false, enabled: true, checked: false,
+                },
+                {
+                    text: "Snap", kind: DropdownKind.checkbox,
+                    variant: DropdownVariant.default, shortcut: "", icon: "",
+                    inset: false, enabled: true, checked: true,
+                },
+            ];
+        }
+        AppPopoverContent {
+            Rectangle { height: 100px; width: 100%; }
+        }
+        AppSelectTrigger { value: "Fade"; placeholder: "Transition"; open: false; }
+        AppSelectContent { options: ["Fade", "Dissolve", "Wipe"]; selected: 0; }
+        AppScrollArea {
+            Rectangle { height: 40px; width: 100%; }
+        }
+        AppAccordionItem { title: "Transform"; open: true;
+            Rectangle { height: 40px; width: 100%; }
+        }
+        AppTextarea { placeholder_text: "Notes"; }
+        AppToggle { text: "B"; pressed: true; }
+        AppToggle { text: "I"; pressed: false; size: ToggleSize.sm; }
+        AppToggleGroup {
+            entries: [
+                { text: "Start", pressed: false },
+                { text: "Center", pressed: true },
+                { text: "End", pressed: false },
+            ];
+            variant: ToggleVariant.outline;
+        }
+        AppCard { title: "Project"; description: "Untitled video";
+            Rectangle { height: 40px; width: 100%; }
+        }
+        AppAvatar { name: "OX"; has-image: false; }
+        // AppDrawer is instantiated via Rust at panel-open; keeping the kit
+        // row's invisible 0×0 rectangle stable (no min-preferred overflow)
+        // is essential for the shell geometry contract. Drawer geometry is
+        // asserted via ui_tokens.rs + drawer_matches_ts_source test.
+        ColorPickerGradient {
+            stops: [];
+            stop-colors: [#ffffff, #C5AEFF];
+            is-radial: false;
+            active-index: 0;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: root.navbar-h;
+        Navbar {
+            wide: root.wide;
+            can-undo: root.can-undo;
+            can-redo: root.can-redo;
+            nav-width: root.width / 1px;
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            undo => { root.undo(); }
+            redo => { root.redo(); }
+        }
+    }
+
+    if !compact: Rectangle {
+        // ---- left-sidebar (sourceMonitor 59 / projectPanel 41) ----
+        if source-monitor || project-panel: Rectangle {
+            min-width: 0px; // allow shrink below layout pref (N1-F8)
+            x: left-x;
+            y: content-y;
+            width: left-w;
+            height: region-h;
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            border-radius: 16px;
+        }
+        if (source-monitor || project-panel) && source-monitor: Rectangle {
+            // sourceMonitor panel (SourceControlPanel, N5)
+            x: left-x;
+            y: content-y;
+            width: left-w;
+            height: source-h;
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            border-radius: 16px;
+            Text { text: "Source"; color: AppTheme.dark.text; font-size: 12px; }
+        }
+        if (source-monitor || project-panel) && project-panel: Rectangle {
+            // projectPanel (ProjectPanel, N12)
+            x: left-x;
+            y: project-y;
+            width: left-w;
+            height: project-h;
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            border-radius: 16px;
+            Text { text: "Project"; color: AppTheme.dark.text; font-size: 12px; }
+        }
+        // ---- center-area (top row / timeline) ----
+        Rectangle {
+            min-width: 0px; // allow shrink (N1-F8)
+            x: center-x;
+            y: content-y;
+            width: center-w;
+            height: region-h;
+            background: AppTheme.dark.background;
+        }
+        if preview || keyframe-panel: Rectangle {
+            x: center-x;
+            y: content-y;
+            width: center-w;
+            height: top-h;
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                min-width: 0px;
+                spacing: 0;
+                if preview: Rectangle {
+                    // data-genie-panel="preview" (Scene + CropModal, N5/N11)
+                    width: preview-w;
+                    background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel scene
+                    border-radius: 16px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-top: 8px;
+                        alignment: start;
+                        Text { text: "Preview"; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+                    }
+                }
+                if preview && keyframe-panel: Rectangle { width: 8px; }
+                if keyframe-panel: Rectangle {
+                    // data-genie-panel="keyframePanel" (SidePanel=TransitionPanel, N7)
+                    width: side-w;
+                    background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+                    border-radius: 16px;
+                    Text { text: "Transition"; color: AppTheme.dark.text; font-size: 12px; }
+                }
+            }
+        }
+        if timeline: Rectangle {
+            // data-genie-panel="timeline"
+            x: center-x;
+            y: timeline-y;
+            width: center-w;
+            height: timeline-h;
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            TimelineView {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+            }
+        }
+        // ---- effect-controls (RightSidebar tabs) ----
+        if effect-controls: Rectangle {
+            // data-genie-panel="effectControls"
+            min-width: 0px; // allow shrink (N1-F8)
+            x: right-x;
+            y: content-y;
+            width: right-w;
+            height: region-h;
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            border-radius: 16px;
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                min-width: 0px;
+                min-height: 0px;
+                spacing: 0;
+                Rectangle {
+                    height: 36px; // studio-tabbar h-9
+                    background: @linear-gradient(180deg, AppTheme.dark.tabbar-top 0%, AppTheme.dark.tabbar-bottom 100%);
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        min-width: 0px;
+                        spacing: 0;
+                        Text { text: "Effect Controls"; color: AppTheme.dark.text; font-size: 11px; }
+                        Text { text: "Text"; color: AppTheme.dark.text-muted; font-size: 11px; }
+                        Text { text: "Subtitle"; color: AppTheme.dark.text-muted; font-size: 11px; }
+                    }
+                }
+                if !has-clip-selected && right-tab == "effects": Rectangle {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        min-width: 0px;
+                        alignment: center;
+                        spacing: 8px;
+                        Text { text: "Effect Controls Panel"; color: AppTheme.dark.text; font-size: 17px; horizontal-alignment: center; }
+                        Text {
+                            text: "Here you can edit or control the effects.";
+                            color: AppTheme.dark.text-muted;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+        // ---- ai-chat column ----
+        if ai-chat: Rectangle {
+            // data-genie-panel="aiChat" (not genie-animated per ANIMATED set)
+            min-width: 0px; // allow shrink (N1-F8)
+            x: ai-x;
+            y: content-y;
+            width: ai-w;
+            height: region-h;
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            border-radius: 16px;
+            Text { text: "Agent X"; color: AppTheme.dark.text; font-size: 12px; }
+        }
+    }
+    // compact branch (<1024px): SceneContainer (scene 65 / media 35) +
+    // ControlItemHorizontal bottom sheet max-h-64 (N1-F8 live switch).
+    if compact: Rectangle {
+        x: 0px;
+        y: content-y;
+        width: 100%;
+        height: region-h;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 65%; // scene (65/100 of content col)
+            background: AppTheme.dark.background;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-top: 8px;
+                alignment: start;
+                Text { text: "Preview"; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+            }
+        }
+        Rectangle {
+            x: 0px;
+            y: root.region-h * 0.65; // 65%
+            width: 100%;
+            height: 25%; // media-toolbar row (35%)
+            background: AppTheme.dark.background;
+            Text { text: "Media"; color: AppTheme.dark.text; font-size: 12px; }
+        }
+        Rectangle {
+            x: 0px;
+            y: root.region-h * 0.90; // 65+25
+            width: 100%;
+            height: 10%; // ControlItemHorizontal bottom sheet (max-h-64)
+            background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+            Text { text: "Controls"; color: AppTheme.dark.text; font-size: 12px; }
+        }
+    }
+    // overlays (TS z: DragOverlay 9999 < EditorNoticeHost 10070)
+    EditorNoticeHost { kind: notice-kind; title: notice-title; }
+    DragOverlay { name: drag-name; drag_type: drag_type; over_timeline: drag-over_timeline; }
+}
+
+export component ColorPickerPreview inherits Window {
+    width: 288px;
+    height: 304px;
+    background: AppTheme.dark.background;
+    ColorPickerPopover {
+        x: 0px;
+        y: 0px;
+        gradient: true;
+        saturation: 0.75;
+        brightness: 0.85;
+        hue: 280.0;
+        alpha-value: 65.0;
+        alpha-text: "65";
+        hue-color: #C5AEFF;
+        selected-color: #C5AEFF;
+    }
+}
