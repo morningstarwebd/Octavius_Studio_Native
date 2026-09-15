@@ -73,8 +73,7 @@ fn any_distinct(
     false
 }
 
-fn render_shell()
- -> (slint::SharedPixelBuffer<Rgba8Pixel>, ShellGeometry) {
+fn render_shell() -> (slint::SharedPixelBuffer<Rgba8Pixel>, ShellGeometry) {
     BACKEND.call_once(|| {
         slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
             i_slint_backend_testing::TestingBackendOptions {
@@ -131,7 +130,15 @@ fn navbar_rail_and_media_icons_rasterize() {
     let rail_x = g.center_x as usize;
     let rail_y = (g.timeline_y + 48.0 + 2.0 + 16.0) as usize;
     assert!(
-        any_near(pixels, 1600, rail_x + 16, rail_y - 6, rail_x + 28, rail_y + 6, (154, 154, 163)),
+        any_near(
+            pixels,
+            1600,
+            rail_x + 16,
+            rail_y - 6,
+            rail_x + 28,
+            rail_y + 6,
+            (154, 154, 163)
+        ),
         "first editing-rail icon did not rasterize"
     );
 
@@ -142,7 +149,15 @@ fn navbar_rail_and_media_icons_rasterize() {
     for idx in 0..9usize {
         let x = media_start + idx * 40 + 9;
         assert!(
-            any_distinct(pixels, 1600, x, media_y - 7, x + 14, media_y + 7, (27, 27, 34)),
+            any_distinct(
+                pixels,
+                1600,
+                x,
+                media_y - 7,
+                x + 14,
+                media_y + 7,
+                (27, 27, 34)
+            ),
             "media-toolbar icon {} did not rasterize at x {}",
             idx + 1,
             x
