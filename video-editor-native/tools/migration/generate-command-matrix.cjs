@@ -4,35 +4,35 @@ const path = require("path");
 const ROOT = "D:/Octavius_Studio_Native/video-editor-native";
 const inventoryPath = path.join(ROOT, "docs/native/COMMAND_INVENTORY.json");
 const outPath = path.join(ROOT, "docs/native/COMMAND_PARITY_MATRIX.md");
+const auditPath = path.join(ROOT, "docs/native/PARTIAL_COMMAND_AUDIT.json");
 const inventory = JSON.parse(fs.readFileSync(inventoryPath, "utf8"));
+const audit = JSON.parse(fs.readFileSync(auditPath, "utf8"));
+const auditByCommand = Object.fromEntries(audit.commands.map((a) => [a.command, a]));
 
 const overrides = {
   RIPPLE_DELETE: {
     status: "COMPLETE",
-    reason: "command contract, canonical planner/applier, edit-mutation classification, undo behavior and focused TS parity tests verified",
-  },
-  LOAD_PROJECT: {
-    status: "PARTIAL",
-    reason: "wire variant exists; TS reducer returns the supplied project while native project replacement is loader-owned and needs a dedicated N4 audit",
-  },
-  MERGE_CLIPS: {
-    status: "PARTIAL",
-    reason: "wire variant exists but native reducer intentionally returns false until TS `mappers.ts` merge math is ported",
+    classification: "COMMAND_CONTRACT_VERIFIED",
+    reason: "command contract, canonical planner/applier, edit-mutation classification, undo behavior and focused TS parity tests verified; UI dispatch remains separate",
   },
   UNDO: {
     status: "DIVERGENT",
-    reason: "native history owner replaces the TS reducer case and retains the plan-mandated 120-step depth instead of TS 10",
+    classification: "BEHAVIORAL_DIVERGENCE",
+    reason: "native History owns undo behavior with a plan-mandated 120-step snapshot stack; TS reducer dispatch UNDO/REDO are no-ops and browser UI calls store.undo()/redo() directly",
   },
   REDO: {
     status: "DIVERGENT",
-    reason: "native history owner replaces the TS reducer case and retains the plan-mandated 120-step depth instead of TS 10",
+    classification: "BEHAVIORAL_DIVERGENCE",
+    reason: "native History owns redo with a plan-mandated 120-step snapshot stack; TS reducer dispatch UNDO/REDO are no-ops and browser UI calls store.undo()/redo() directly",
   },
   SET_PLAYER_REF: {
     status: "BLOCKED_BY_NATIVE_BOUNDARY",
+    classification: "NATIVE_BOUNDARY_REQUIRED",
     reason: "see docs/native/RUNTIME_REF_BOUNDARIES.md; requires a native playback controller handle, not a serializable Project field",
   },
   SET_SCENE_MOVEABLE_REF: {
     status: "BLOCKED_BY_NATIVE_BOUNDARY",
+    classification: "NATIVE_BOUNDARY_REQUIRED",
     reason: "see docs/native/RUNTIME_REF_BOUNDARIES.md; requires a native scene selection/Moveable controller, not a serializable Project field",
   },
 };
@@ -40,20 +40,28 @@ const overrides = {
 function statusFor(cmd) {
   const o = overrides[cmd.command];
   if (o) return o;
-  if (!cmd.rust_variant || !cmd.rust_reducer) {
-    return { status: "PARTIAL", reason: "command representation is incomplete" };
+  const a = auditByCommand[cmd.command];
+  if (a) {
+    return {
+      status: "PARTIAL",
+      classification: a.category,
+      reason: a.reason_for_partial,
+    };
   }
   return {
     status: "PARTIAL",
-    reason: "wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete",
+    classification: "OTHER",
+    reason: "no second-level audit entry",
   };
 }
 
 const commands = inventory.commands;
 const byStatus = {};
+const byClassification = {};
 for (const cmd of commands) {
-  const s = statusFor(cmd).status;
-  byStatus[s] = (byStatus[s] || 0) + 1;
+  const s = statusFor(cmd);
+  byStatus[s.status] = (byStatus[s.status] || 0) + 1;
+  byClassification[s.classification] = (byClassification[s.classification] || 0) + 1;
 }
 
 let md = `# Command parity matrix
@@ -73,6 +81,12 @@ Status distribution:
 
 ${Object.entries(byStatus).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
 
+Second-level classification:
+
+${Object.entries(byClassification).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
+
+Detailed PARTIAL evidence is stored in \`docs/native/PARTIAL_COMMAND_AUDIT.json\`.
+
 ## Classification rule
 
 \`COMPLETE\` means the command contract and reducer behavior for that command have
@@ -81,8 +95,8 @@ the native runtime reference boundary are wired.
 
 ## Matrix
 
-| Web command | TS payload fields | Factory | Rust variant | Status | Reason / gate |
-|---|---:|---:|---:|---|---|
+| Web command | TS payload fields | Factory | Rust variant | Status | Layer / classification | Reason / gate |
+|---|---:|---:|---:|---|---|---|
 `;
 
 for (const cmd of commands) {
@@ -90,7 +104,7 @@ for (const cmd of commands) {
   const factories = (cmd.factories || []).map((f) => f.name).join(", ") || "-";
   const rust = cmd.rust_variant || "-";
   const s = statusFor(cmd);
-  md += `| ${cmd.command} | ${fields} | ${factories} | ${rust} | ${s.status} | ${s.reason} |\n`;
+  md += `| ${cmd.command} | ${fields} | ${factories} | ${rust} | ${s.status} | ${s.classification} | ${s.reason} |\n`;
 }
 
 md += `
