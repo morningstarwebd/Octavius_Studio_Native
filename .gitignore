@@ -193,3 +193,11 @@ target/
  /dist/
 # Local cargo shared target (used for faster cargo test with CARGO_TARGET_DIR)
 _qtarget/
+
+# ============================================
+# Not product source — keep off GitHub
+# ============================================
+# typescript-to-rust: vendored @hoodiecollin/pm-playbook dev-workflow scaffold
+typescript-to-rust/.pm-playbook/
+# throwaway stderr dumps from the native verify harness
+verify/*-stderr.txt
