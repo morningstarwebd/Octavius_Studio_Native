@@ -1,0 +1,1006 @@
+//! Project model — TS-EXACT port of `engine/engine-core.ts` interfaces.
+//!
+//! TS source: `video-editor/src/features/editor/engine/engine-core.ts`
+//! (2710 lines). Field names, types, and defaults below mirror the TS
+//! interfaces 1:1 so project JSON round-trips byte-identically (N4
+//! acceptance). Divergences from the TS runtime are documented with
+//! `DIVERGENCE:` markers and never silent.
+//!
+//! Key TS facts encoded here:
+//! - Clip time = `display {from,to}` (timeline) + `trim {from,to}` (source);
+//!   there are NO `start_ms/duration_ms` fields (audit corrected N0 seed).
+//! - Clip identity = `trackId`, `type` unions, `linkGroupId` (linking is a
+//!   shared group id, not a sibling-id vec).
+//! - Volume canonical = percent in `details.volume`, 100 = unity, 0–200
+//!   (legacy 0–2 multipliers migrated on load; editor.tsx `loadProjectFromStorage`).
+//! - Opacity canonical = `transform.opacity` 0–1 (never details.opacity).
+//! - Transform = {x,y,scaleX,scaleY,rotate,opacity,flipX,flipY,anchorX,anchorY}.
+//! - UI state (selection/playhead/tool/layout/crop/export/scopes/workspace)
+//!   lives in `UiState`; `activeTool` is the exact 8-union from editing-toolbar.
+//! - Transitions are top-level records with placement/align/easing/handles.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+// ---------------------------------------------------------------------------
+// Clip / Track / Sequence
+// ---------------------------------------------------------------------------
+
+/// TS `Clip["type"]` union (engine-core.ts:191).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClipType {
+    #[default]
+    Video,
+    Audio,
+    Image,
+    Text,
+    Caption,
+    Transition,
+    Shape,
+    Overlay,
+    #[serde(rename = "colormatte")]
+    ColorMatte,
+    Adjustment,
+    #[serde(rename = "motion-graphic")]
+    MotionGraphic,
+}
+
+/// TS `Transform` (engine-core.ts:240). Opacity 0–1 canonical.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transform {
+    pub x: f64,
+    pub y: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    pub rotate: f64,
+    pub opacity: f64,
+    pub flip_x: bool,
+    pub flip_y: bool,
+    pub anchor_x: f64,
+    pub anchor_y: f64,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
+        }
+    }
+}
+
+/// TS `AppliedEffect` — {id, kind, params, enabled} (engine-core.ts:408).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AppliedEffect {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub params: serde_json::Value,
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
+/// TS `Clip` (engine-core.ts:189). `details` is an open record; volume
+/// percent + text/caption fields ride there (see `volume_percent()`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Clip {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub clip_type: ClipType,
+    pub track_id: String,
+    #[serde(default)]
+    pub asset_id: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    pub display: TimeRange,
+    pub trim: TimeRange,
+    #[serde(default)]
+    pub transform: Transform,
+    #[serde(default)]
+    pub details: serde_json::Value,
+    #[serde(default)]
+    pub applied_effects: Vec<AppliedEffect>,
+    #[serde(default)]
+    pub effect_ids: Vec<String>,
+    #[serde(default)]
+    pub keyframe_ids: Vec<String>,
+    #[serde(default)]
+    pub metadata: Option<serde_json::Value>,
+    #[serde(default)]
+    pub link_group_id: Option<String>,
+    #[serde(default)]
+    pub is_rotoscope_subject: bool,
+    #[serde(default)]
+    pub rotoscope_source_track_id: Option<String>,
+    #[serde(default)]
+    pub rotoscope_matte_set_id: Option<String>,
+    #[serde(default)]
+    pub rotoscope_matte_version: Option<u64>,
+    #[serde(default)]
+    pub rotoscope_matte_quality: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub is_merged: bool,
+    #[serde(default)]
+    pub merged_clip_data: Option<Vec<Clip>>,
+    #[serde(default)]
+    pub source_fps: Option<f64>,
+    #[serde(default)]
+    pub source_duration: Option<f64>,
+    #[serde(default)]
+    pub insertion_in: Option<f64>,
+    #[serde(default)]
+    pub insertion_out: Option<f64>,
+}
+
+/// TS `{ from, to }` millisecond range (display + trim).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+pub struct TimeRange {
+    pub from: f64,
+    pub to: f64,
+}
+
+impl Clip {
+    /// Timeline start = `display.from` (ms).
+    pub fn start_ms(&self) -> f64 {
+        self.display.from
+    }
+    /// Timeline end = `display.to` (ms).
+    pub fn end_ms(&self) -> f64 {
+        self.display.to
+    }
+    /// Timeline duration = `display.to - display.from` (ms).
+    pub fn duration_ms(&self) -> f64 {
+        (self.display.to - self.display.from).max(0.0)
+    }
+    /// TS percent-canonical volume: `details.volume`, 100 = unity, 0–200.
+    /// Missing → 100 (audible default; extraction-muted videos carry 0).
+    pub fn volume_percent(&self) -> f64 {
+        self.details
+            .get("volume")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(100.0)
+    }
+}
+
+/// TS `Track["type"]` union (engine-core.ts:160).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrackType {
+    #[default]
+    Video,
+    Audio,
+    Text,
+    Caption,
+    Overlay,
+    #[serde(rename = "motion-graphic")]
+    MotionGraphic,
+}
+
+/// TS `Track["group"]` union.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackGroup {
+    #[default]
+    Video,
+    Audio,
+    Text,
+    Subtitle,
+}
+
+/// TS `Track` (engine-core.ts:158). `clipIds` is authoritative membership;
+/// `pairedTrackId` pairs V↔A (never derived from names).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub track_type: TrackType,
+    pub group: TrackGroup,
+    pub name: String,
+    pub order: i32,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub clip_ids: Vec<String>,
+    #[serde(default)]
+    pub paired_track_id: Option<String>,
+}
+
+/// TS `Sequence` (engine-core.ts:146).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sequence {
+    pub id: String,
+    pub name: String,
+    /// Total timeline duration in ms.
+    pub duration: f64,
+    /// Timeline fps — all clips conform to this.
+    pub fps: f64,
+    pub canvas: CanvasSize,
+    pub track_ids: Vec<String>,
+    pub background: Background,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+pub struct CanvasSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub struct Background {
+    #[serde(rename = "type")]
+    pub bg_type: String,
+    pub value: String,
+}
+
+// ---------------------------------------------------------------------------
+// Transitions / markers
+// ---------------------------------------------------------------------------
+
+/// TS `TransitionPlacement` = IN | OUT | BETWEEN.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum TransitionPlacement {
+    #[default]
+    #[serde(rename = "IN")]
+    In,
+    #[serde(rename = "OUT")]
+    Out,
+    #[serde(rename = "BETWEEN")]
+    Between,
+}
+
+/// TS `Transition` (engine-core.ts:260). Stored top-level in
+/// `project.transitions`, keyed by id (NOT on the clip).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transition {
+    pub id: String,
+    pub kind: String,
+    pub outgoing_clip_id: String,
+    #[serde(default)]
+    pub incoming_clip_id: Option<String>,
+    pub placement: TransitionPlacement,
+    pub duration_ms: f64,
+    pub alignment: TransitionAlignment,
+    pub easing: TransitionEasing,
+    #[serde(default)]
+    pub params: HashMap<String, f64>,
+    #[serde(default)]
+    pub reverse: bool,
+    pub handles: TransitionHandles,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TransitionAlignment {
+    #[default]
+    Center,
+    Start,
+    End,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum TransitionEasing {
+    #[default]
+    #[serde(rename = "linear")]
+    Linear,
+    #[serde(rename = "ease-in")]
+    EaseIn,
+    #[serde(rename = "ease-out")]
+    EaseOut,
+    #[serde(rename = "ease-in-out")]
+    EaseInOut,
+    #[serde(rename = "ease-in-out-cubic")]
+    EaseInOutCubic,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionHandles {
+    pub left_available_ms: f64,
+    pub right_available_ms: f64,
+    pub warning: bool,
+}
+
+/// Single mapping of placement+alignment → timeline interval (TS
+/// `transitionIntervalMs`, engine-core.ts:299). Renderer + overlap
+/// validation share this (N7).
+pub fn transition_interval_ms(
+    placement: TransitionPlacement,
+    alignment: TransitionAlignment,
+    duration_ms: f64,
+    outgoing: &Clip,
+    incoming: Option<&Clip>,
+) -> (f64, f64) {
+    match placement {
+        TransitionPlacement::In => (
+            outgoing.display.from,
+            outgoing.display.from + duration_ms,
+        ),
+        TransitionPlacement::Out => (
+            outgoing.display.to - duration_ms,
+            outgoing.display.to,
+        ),
+        TransitionPlacement::Between => {
+            let cut = outgoing.display.to;
+            let _ = incoming;
+            match alignment {
+                TransitionAlignment::Start => (cut, cut + duration_ms),
+                TransitionAlignment::End => (cut - duration_ms, cut),
+                TransitionAlignment::Center => {
+                    let half = duration_ms / 2.0;
+                    (cut - half, cut + half)
+                }
+            }
+        }
+    }
+}
+
+/// TS `MarkerColor` — 10 named colors (timeline-markers.tsx, N4).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkerColor {
+    #[default]
+    #[serde(rename = "color1")]
+    Color1,
+    #[serde(rename = "color2")]
+    Color2,
+    #[serde(rename = "color3")]
+    Color3,
+    #[serde(rename = "color4")]
+    Color4,
+    #[serde(rename = "color5")]
+    Color5,
+    #[serde(rename = "color6")]
+    Color6,
+    #[serde(rename = "color7")]
+    Color7,
+    #[serde(rename = "color8")]
+    Color8,
+    #[serde(rename = "color9")]
+    Color9,
+    #[serde(rename = "color10")]
+    Color10,
+}
+
+/// TS `TimelineMarker` (engine-core.ts:328).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineMarker {
+    pub id: String,
+    pub time_ms: f64,
+    #[serde(default)]
+    pub end_time_ms: Option<f64>,
+    #[serde(default)]
+    pub label: String,
+    pub color: MarkerColor,
+    #[serde(rename = "type")]
+    pub marker_type: String,
+    #[serde(default)]
+    pub clip_id: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// UI state (shell + layout + tool + crop + export + scopes + workspace)
+// ---------------------------------------------------------------------------
+
+/// TS `UIState["activeTool"]` 8-union (engine-core.ts:392). Matches
+/// editing-toolbar `EditorTool` ids exactly (select/trackSelect/rippleEdit/
+/// razor/pen/rectangle/hand/text). NOTE: timeline-toolbar uses local `cut`
+/// + `slip` ids — those are toolbar-local, NOT engine tools (N14).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ActiveTool {
+    #[default]
+    Select,
+    TrackSelect,
+    RippleEdit,
+    Razor,
+    Pen,
+    Rectangle,
+    Hand,
+    Text,
+}
+
+/// TS `UIState` (engine-core.ts:339). Layout/crop/export/folder/scope/
+/// workspace/rotoscope/audio-graph fields transcribed 1:1; guides +
+/// keyframe-adjacent blobs stay JSON until their nodes (N5/N11).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UiState {
+    #[serde(default)]
+    pub selection: Vec<String>,
+    #[serde(default)]
+    pub active_track_id: Option<String>,
+    #[serde(default)]
+    pub playhead_time: f64,
+    #[serde(default)]
+    pub is_playing: bool,
+    #[serde(default = "default_playback_rate")]
+    pub playback_rate: f64,
+    #[serde(default)]
+    pub mark_in: Option<f64>,
+    #[serde(default)]
+    pub mark_out: Option<f64>,
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
+    #[serde(default)]
+    pub scroll_x: f64,
+    #[serde(default)]
+    pub scroll_y: f64,
+    #[serde(default = "default_true")]
+    pub timeline_visible: bool,
+    // Layout (use-layout-store setters map here 1:1)
+    #[serde(default)]
+    pub active_menu_item: Option<String>,
+    #[serde(default)]
+    pub show_menu_item: bool,
+    #[serde(default)]
+    pub show_control_item: bool,
+    #[serde(default)]
+    pub show_toolbox_item: bool,
+    #[serde(default)]
+    pub active_toolbox_item: Option<String>,
+    #[serde(default)]
+    pub floating_control: Option<String>,
+    #[serde(default)]
+    pub drawer_open: bool,
+    #[serde(default)]
+    pub contro_item_drawer_open: bool,
+    #[serde(default)]
+    pub type_control_item: String,
+    #[serde(default)]
+    pub label_control_item: String,
+    // Crop (crop-modal/, N11)
+    #[serde(default)]
+    pub crop_target: Option<String>,
+    #[serde(default = "default_crop_area")]
+    pub crop_area: [f64; 4],
+    #[serde(default)]
+    pub crop_src: String,
+    #[serde(default)]
+    pub crop_element: Option<String>,
+    #[serde(default)]
+    pub crop_file_loading: bool,
+    #[serde(default)]
+    pub crop_step: i32,
+    #[serde(default = "default_crop_scale")]
+    pub crop_scale: f64,
+    #[serde(default = "default_crop_size")]
+    pub crop_size: CropSize,
+    // Export/download (use-download-state + N13)
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub exporting: bool,
+    #[serde(default)]
+    pub export_type: String,
+    #[serde(default)]
+    pub export_progress: f64,
+    #[serde(default)]
+    pub export_output: Option<serde_json::Value>,
+    #[serde(default)]
+    pub display_progress_modal: bool,
+    #[serde(default)]
+    pub export_stage: String,
+    #[serde(default)]
+    pub export_detail: String,
+    #[serde(default)]
+    pub export_elapsed_ms: u64,
+    #[serde(default)]
+    pub export_estimated_ms: u64,
+    #[serde(default)]
+    pub export_total_frames: u64,
+    #[serde(default)]
+    pub export_current_frame: u64,
+    // Folders
+    #[serde(default)]
+    pub value_folder: String,
+    #[serde(default)]
+    pub folder_videos: Vec<serde_json::Value>,
+    // Tool
+    #[serde(default)]
+    pub active_tool: ActiveTool,
+    // Scopes / workspace / rotoscope / audio-graph
+    #[serde(default)]
+    pub show_video_scopes: bool,
+    #[serde(default = "default_workspace")]
+    pub workspace: String,
+    #[serde(default)]
+    pub rotoscope_panel_open: bool,
+    #[serde(default)]
+    pub send_text_behind_rotoscope_subject: bool,
+    #[serde(default)]
+    pub rotoscope_panel_position: Option<Position>,
+    #[serde(default)]
+    pub audio_graph_panel_open: bool,
+    #[serde(default)]
+    pub audio_graph_panel_position: Option<Position>,
+    /// Preview guide overlays (composition/aspect/safe/custom) — N5.
+    #[serde(default)]
+    pub guides: serde_json::Value,
+}
+
+fn default_playback_rate() -> f64 {
+    1.0
+}
+fn default_zoom() -> f64 {
+    1.0
+}
+fn default_true() -> bool {
+    true
+}
+fn default_crop_area() -> [f64; 4] {
+    [0.0, 0.0, 100.0, 100.0]
+}
+fn default_crop_scale() -> f64 {
+    1.0
+}
+fn default_crop_size() -> CropSize {
+    CropSize {
+        width: 1920,
+        height: 1080,
+    }
+}
+fn default_workspace() -> String {
+    "edit".to_string()
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        serde_json::from_value(serde_json::Value::Object(Default::default()))
+            .unwrap_or_else(|_| UiState {
+                selection: Vec::new(),
+                active_track_id: None,
+                playhead_time: 0.0,
+                is_playing: false,
+                playback_rate: 1.0,
+                mark_in: None,
+                mark_out: None,
+                zoom: 1.0,
+                scroll_x: 0.0,
+                scroll_y: 0.0,
+                timeline_visible: true,
+                active_menu_item: None,
+                show_menu_item: false,
+                show_control_item: false,
+                show_toolbox_item: false,
+                active_toolbox_item: None,
+                floating_control: None,
+                drawer_open: false,
+                contro_item_drawer_open: false,
+                type_control_item: String::new(),
+                label_control_item: String::new(),
+                crop_target: None,
+                crop_area: [0.0, 0.0, 100.0, 100.0],
+                crop_src: String::new(),
+                crop_element: None,
+                crop_file_loading: false,
+                crop_step: 0,
+                crop_scale: 1.0,
+                crop_size: CropSize { width: 1920, height: 1080 },
+                project_id: String::new(),
+                exporting: false,
+                export_type: "mp4".to_string(),
+                export_progress: 0.0,
+                export_output: None,
+                display_progress_modal: false,
+                export_stage: String::new(),
+                export_detail: String::new(),
+                export_elapsed_ms: 0,
+                export_estimated_ms: 0,
+                export_total_frames: 0,
+                export_current_frame: 0,
+                value_folder: String::new(),
+                folder_videos: Vec::new(),
+                active_tool: ActiveTool::Select,
+                show_video_scopes: false,
+                workspace: "edit".to_string(),
+                rotoscope_panel_open: false,
+                send_text_behind_rotoscope_subject: false,
+                rotoscope_panel_position: None,
+                audio_graph_panel_open: false,
+                audio_graph_panel_position: None,
+                guides: serde_json::Value::Null,
+            })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+pub struct CropSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+}
+
+// ---------------------------------------------------------------------------
+// Uploads / folders / media assets / fonts / grading
+// ---------------------------------------------------------------------------
+
+/// TS `UploadedFile["type"]` union.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UploadType {
+    #[default]
+    Video,
+    Image,
+    Audio,
+    Adjustment,
+    #[serde(rename = "colormatte")]
+    ColorMatte,
+}
+
+/// TS `UploadedFile` (engine-core.ts:75). Probe/persist/assetRef/decode
+/// fields ride here; browser-only `File` handle is `#[serde(skip)]` None
+/// natively (N12 replaces object URLs with FS paths + rfd).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadedFile {
+    pub id: String,
+    pub file_name: String,
+    pub file_path: String,
+    pub file_size: u64,
+    pub content_type: String,
+    #[serde(rename = "type")]
+    pub upload_type: UploadType,
+    /// Natively: FS path (TS: blob objectUrl; replaced per plan §2).
+    pub object_url: String,
+    pub status: String,
+    #[serde(default)]
+    pub progress: f64,
+    pub created_at: i64,
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub fps: Option<f64>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub folder_id: Option<String>,
+    #[serde(default)]
+    pub probe: Option<serde_json::Value>,
+    #[serde(default)]
+    pub persist_status: Option<String>,
+    #[serde(default)]
+    pub asset_ref: Option<String>,
+    #[serde(default)]
+    pub decode_strategy: Option<String>,
+    #[serde(default)]
+    pub native_path: Option<String>,
+    #[serde(default)]
+    pub source_url: Option<String>,
+}
+
+/// TS `ProjectFolder` (engine-core.ts:105).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFolder {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+}
+
+/// TS `MediaAsset` (engine-core.ts:111).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaAsset {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub fps: Option<f64>,
+    #[serde(default)]
+    pub probe: Option<serde_json::Value>,
+    #[serde(default)]
+    pub persist_status: Option<String>,
+    #[serde(default)]
+    pub asset_ref: Option<String>,
+    #[serde(default)]
+    pub decode_strategy: Option<String>,
+    #[serde(default)]
+    pub native_path: Option<String>,
+    #[serde(default)]
+    pub source_url: Option<String>,
+}
+
+/// TS `FontData` (engine-core.ts:131). Canonical family in `name`; snapshot
+/// writer strips UI-only `preview` (N8).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FontData {
+    pub name: String,
+    pub post_script_name: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub preview: Option<String>,
+}
+
+/// TS `GlobalGradingState` (engine-core.ts:70). Params transcribed in N9.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GlobalGradingState {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub params: serde_json::Value,
+}
+
+// ---------------------------------------------------------------------------
+// Project root
+// ---------------------------------------------------------------------------
+
+/// TS `Project` (engine-core.ts:35). `playerRef/sceneMoveableRef` are
+/// non-serializable runtime refs — natively owned by the playback/wgpu
+/// layer (N5), never serialized.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub version: u32,
+    pub root_sequence_id: String,
+    #[serde(default)]
+    pub sequences: HashMap<String, Sequence>,
+    #[serde(default)]
+    pub tracks: HashMap<String, Track>,
+    #[serde(default)]
+    pub clips: HashMap<String, Clip>,
+    #[serde(default)]
+    pub assets: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub effects: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub transitions: HashMap<String, Transition>,
+    #[serde(default)]
+    pub captions: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub keyframes: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub markers: HashMap<String, serde_json::Value>,
+    pub ui: UiState,
+    #[serde(default)]
+    pub uploads: Vec<UploadedFile>,
+    #[serde(default)]
+    pub folders: Vec<ProjectFolder>,
+    #[serde(default)]
+    pub media_assets: Vec<MediaAsset>,
+    #[serde(default)]
+    pub show_upload_modal: bool,
+    #[serde(default)]
+    pub fonts: Vec<FontData>,
+    #[serde(default)]
+    pub keyframes_by_clip: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub background: Background,
+    #[serde(default = "default_true")]
+    pub view_timeline: bool,
+    #[serde(default)]
+    pub timeline_markers: Vec<TimelineMarker>,
+    #[serde(default)]
+    pub global_grading: GlobalGradingState,
+}
+
+/// Mirrors TS `createEmptyProject()` defaults (engine-core.ts).
+pub fn create_empty_project(name: &str) -> Project {
+    let seq_id = uuid::Uuid::new_v4().to_string();
+    Project {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: name.to_string(),
+        version: 1,
+        root_sequence_id: seq_id.clone(),
+        sequences: HashMap::from([(
+            seq_id.clone(),
+            Sequence {
+                id: seq_id,
+                name: "Sequence 1".to_string(),
+                duration: 0.0,
+                fps: 30.0,
+                canvas: CanvasSize {
+                    width: 1920,
+                    height: 1080,
+                },
+                track_ids: Vec::new(),
+                background: Background {
+                    bg_type: "color".to_string(),
+                    value: "#000000".to_string(),
+                },
+            },
+        )]),
+        tracks: HashMap::new(),
+        clips: HashMap::new(),
+        assets: HashMap::new(),
+        effects: HashMap::new(),
+        transitions: HashMap::new(),
+        captions: HashMap::new(),
+        keyframes: HashMap::new(),
+        markers: HashMap::new(),
+        ui: UiState::default(),
+        uploads: Vec::new(),
+        folders: Vec::new(),
+        media_assets: Vec::new(),
+        show_upload_modal: false,
+        fonts: Vec::new(),
+        keyframes_by_clip: HashMap::new(),
+        background: Background {
+            bg_type: "color".to_string(),
+            value: "#000000".to_string(),
+        },
+        view_timeline: true,
+        timeline_markers: Vec::new(),
+        global_grading: GlobalGradingState::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// N1/N3 parity: empty project matches TS `createEmptyProject` shape.
+    #[test]
+    fn empty_project_matches_ts_shape() {
+        let p = create_empty_project("Untitled");
+        assert_eq!(p.sequences.len(), 1);
+        assert_eq!(p.root_sequence_id, p.sequences.keys().next().unwrap().as_str());
+        let seq = &p.sequences[&p.root_sequence_id];
+        assert_eq!((seq.canvas.width, seq.canvas.height), (1920, 1080));
+        assert_eq!(seq.fps, 30.0);
+        assert_eq!(p.ui.active_tool, ActiveTool::Select);
+        assert_eq!(p.ui.workspace, "edit");
+        assert!(p.ui.timeline_visible);
+        // JSON keys must be TS camelCase (byte-parity for N4 project-JSON test).
+        let v = serde_json::to_value(&p).unwrap();
+        assert!(v.get("rootSequenceId").is_some());
+        assert!(v.get("timelineMarkers").is_some());
+        let clip = serde_json::to_value(&Clip {
+            id: "c".into(),
+            clip_type: ClipType::Video,
+            track_id: "t".into(),
+            asset_id: None,
+            name: "c".into(),
+            display: TimeRange { from: 0.0, to: 1000.0 },
+            trim: TimeRange { from: 0.0, to: 1000.0 },
+            transform: Transform::default(),
+            details: serde_json::json!({"volume": 100}),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        })
+        .unwrap();
+        assert_eq!(clip["trackId"], "t");
+        assert_eq!(clip["display"]["to"], 1000.0);
+        assert_eq!(clip["type"], "video");
+    }
+
+    #[test]
+    fn volume_percent_defaults_to_100_unity() {
+        let mut c = Clip {
+            id: "c".into(),
+            clip_type: ClipType::Audio,
+            track_id: "t".into(),
+            asset_id: None,
+            name: "c".into(),
+            display: TimeRange { from: 0.0, to: 500.0 },
+            trim: TimeRange { from: 0.0, to: 500.0 },
+            transform: Transform::default(),
+            details: serde_json::Value::Object(Default::default()),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        };
+        assert_eq!(c.volume_percent(), 100.0);
+        c.details = serde_json::json!({"volume": 0});
+        assert_eq!(c.volume_percent(), 0.0);
+    }
+
+    #[test]
+    fn between_center_transition_interval_is_symmetric() {
+        let mk = |from: f64, to: f64| Clip {
+            id: "x".into(),
+            clip_type: ClipType::Video,
+            track_id: "t".into(),
+            asset_id: None,
+            name: "x".into(),
+            display: TimeRange { from, to },
+            trim: TimeRange { from: 0.0, to: to - from },
+            transform: Transform::default(),
+            details: serde_json::Value::Null,
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        };
+        let out = mk(0.0, 2000.0);
+        let (s, e) = transition_interval_ms(
+            TransitionPlacement::Between,
+            TransitionAlignment::Center,
+            500.0,
+            &out,
+            None,
+        );
+        assert_eq!((s, e), (1750.0, 2250.0));
+    }
+}
