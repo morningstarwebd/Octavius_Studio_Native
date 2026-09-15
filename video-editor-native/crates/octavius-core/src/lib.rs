@@ -1,0 +1,20 @@
+//! octavius-core — TS-EXACT conversion of `engine/engine-core.ts`.
+//!
+//! TS source: `video-editor/src/features/editor/engine/engine-core.ts`
+//! (2710 lines). Model = `model`; wire commands = `commands`; reducer =
+//! `reducer`; selectors = `selectors`; history = `history`; frame/time
+//! utils = `time`. Reducer/time/snap/trim helpers from sibling engine files
+//! land in N3/N4; this crate owns state mutation + query only.
+
+pub mod commands;
+pub mod history;
+pub mod model;
+pub mod reducer;
+pub mod ripple_delete;
+pub mod selectors;
+pub mod silence_types;
+pub mod time;
+
+pub use history::History;
+pub use model::{create_empty_project, Clip, Project, Track};
+pub use reducer::{is_undoable, reduce};
