@@ -64,7 +64,11 @@ pub fn compute_layout(content_w: f64, client_h: f64, app: &AppState) -> RegionPx
     // Outer row: shares 25/55/20/24 over visible; handles 8px per boundary.
     let mut shares: Vec<(&str, f64, f64)> = Vec::new(); // (id, default, min_pct)
     if left_vis {
-        shares.push(("left", OUTER_LEFT_DEFAULT, crate::app_state::min_size_pct(300.0, content_w)));
+        shares.push((
+            "left",
+            OUTER_LEFT_DEFAULT,
+            crate::app_state::min_size_pct(300.0, content_w),
+        ));
     }
     shares.push(("center", OUTER_CENTER_DEFAULT, OUTER_CENTER_MIN));
     if right_vis {
@@ -110,7 +114,14 @@ pub fn compute_layout(content_w: f64, client_h: f64, app: &AppState) -> RegionPx
     // Left column: source 59 / project 41 + handle iff both.
     let (source_h, project_h, project_y) = if p.source_monitor && p.project_panel {
         let avail = (avail_h - HANDLE_PX).max(0.0);
-        let (a, b) = split_pair(avail, avail_h, LEFT_SOURCE_DEFAULT, LEFT_PROJECT_DEFAULT, LEFT_MIN, LEFT_MIN);
+        let (a, b) = split_pair(
+            avail,
+            avail_h,
+            LEFT_SOURCE_DEFAULT,
+            LEFT_PROJECT_DEFAULT,
+            LEFT_MIN,
+            LEFT_MIN,
+        );
         (a, b, LAYOUT_PT_PX + NAVBAR_H_PX + a + HANDLE_PX)
     } else if p.source_monitor {
         (avail_h, 0.0, 0.0)
@@ -124,7 +135,14 @@ pub fn compute_layout(content_w: f64, client_h: f64, app: &AppState) -> RegionPx
     let show_top = p.preview || p.keyframe_panel;
     let (top_h, timeline_h) = if show_top && p.timeline {
         let avail = (avail_h - HANDLE_PX).max(0.0);
-        split_pair(avail, avail_h, CENTER_TOP_DEFAULT, CENTER_TIMELINE_DEFAULT, CENTER_MIN, CENTER_MIN)
+        split_pair(
+            avail,
+            avail_h,
+            CENTER_TOP_DEFAULT,
+            CENTER_TIMELINE_DEFAULT,
+            CENTER_MIN,
+            CENTER_MIN,
+        )
     } else if show_top {
         (avail_h, 0.0)
     } else {
@@ -139,13 +157,26 @@ pub fn compute_layout(content_w: f64, client_h: f64, app: &AppState) -> RegionPx
     // Top row: preview 70 / side 30 + handle iff both (else solo 100).
     let (preview_w, side_w) = if p.preview && p.keyframe_panel {
         let avail = (center_w - HANDLE_PX).max(0.0);
-        split_pair(avail, center_w, CENTER_PREVIEW_DEFAULT, CENTER_SIDE_DEFAULT, CENTER_PREVIEW_MIN, CENTER_SIDE_MIN)
+        split_pair(
+            avail,
+            center_w,
+            CENTER_PREVIEW_DEFAULT,
+            CENTER_SIDE_DEFAULT,
+            CENTER_PREVIEW_MIN,
+            CENTER_SIDE_MIN,
+        )
     } else if p.preview {
         (center_w, 0.0)
     } else {
         (0.0, center_w)
     };
-    let side_x = center_x + preview_w + if p.preview && p.keyframe_panel { HANDLE_PX } else { 0.0 };
+    let side_x = center_x
+        + preview_w
+        + if p.preview && p.keyframe_panel {
+            HANDLE_PX
+        } else {
+            0.0
+        };
 
     RegionPx {
         navbar_h: NAVBAR_H_PX,
@@ -174,7 +205,11 @@ pub fn compute_layout(content_w: f64, client_h: f64, app: &AppState) -> RegionPx
 /// Splits `avail` px across (id, default_share, min_pct) entries: proportional
 /// shares, then min clamps (deficit absorbed by the largest entry, mirroring
 /// react-resizable-panels clamping). Returns id → px.
-fn split_row(avail: f64, shares: &[(&str, f64, f64)], content_w: f64) -> std::collections::HashMap<String, f64> {
+fn split_row(
+    avail: f64,
+    shares: &[(&str, f64, f64)],
+    content_w: f64,
+) -> std::collections::HashMap<String, f64> {
     let mut out = std::collections::HashMap::new();
     let total: f64 = shares.iter().map(|(_, s, _)| s).sum();
     if total <= 0.0 || avail <= 0.0 {
@@ -194,7 +229,11 @@ fn split_row(avail: f64, shares: &[(&str, f64, f64)], content_w: f64) -> std::co
             let id = vals[i].0.clone();
             let deficit = vals[i].2 - vals[i].1;
             vals[i].1 = vals[i].2;
-            if let Some(big) = vals.iter_mut().filter(|v| v.0 != id).max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()) {
+            if let Some(big) = vals
+                .iter_mut()
+                .filter(|v| v.0 != id)
+                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            {
                 big.1 = (big.1 - deficit).max(0.0);
             }
         }
@@ -207,7 +246,14 @@ fn split_row(avail: f64, shares: &[(&str, f64, f64)], content_w: f64) -> std::co
 
 /// Splits `avail` px across two entries with default-share ratio + min clamps.
 /// Mins are % of the group `axis` (avail + handle), matching TS minSize.
-fn split_pair(avail: f64, axis: f64, def_a: f64, def_b: f64, min_a_pct: f64, min_b_pct: f64) -> (f64, f64) {
+fn split_pair(
+    avail: f64,
+    axis: f64,
+    def_a: f64,
+    def_b: f64,
+    min_a_pct: f64,
+    min_b_pct: f64,
+) -> (f64, f64) {
     let total = def_a + def_b;
     let mut a = avail * def_a / total;
     let mut b = avail * def_b / total;
@@ -226,7 +272,14 @@ fn split_pair(avail: f64, axis: f64, def_a: f64, def_b: f64, min_a_pct: f64, min
 
 /// Alt branch (compact <1024px): scene 65 / media 35 of full height.
 pub fn compute_compact(content_h: f64) -> (f64, f64) {
-    split_pair(content_h, content_h, ALT_SCENE_DEFAULT, ALT_MEDIA_TOOLBAR_DEFAULT, ALT_MIN, ALT_MIN)
+    split_pair(
+        content_h,
+        content_h,
+        ALT_SCENE_DEFAULT,
+        ALT_MEDIA_TOOLBAR_DEFAULT,
+        ALT_MIN,
+        ALT_MIN,
+    )
 }
 
 /// Applies a panel toggle callback id (Slint `toggle-panel(string)`) to state.
@@ -303,7 +356,13 @@ mod tests {
     /// N1 gate: default bindings == TS initial render.
     #[test]
     fn default_bindings_match_ts_initial_render() {
-        let b = bind_shell(&AppState::default(), "Untitled video", "edit", "select", false);
+        let b = bind_shell(
+            &AppState::default(),
+            "Untitled video",
+            "edit",
+            "select",
+            false,
+        );
         assert_eq!(b.project_name, "Untitled video");
         assert!(b.left_visible && b.top_row_visible);
         assert_eq!((b.preview_share, b.sidepanel_share), (70.0, 30.0));
