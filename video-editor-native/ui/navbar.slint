@@ -1,0 +1,177 @@
+// navbar.slint — TS-EXACT port of navbar.tsx (479 lines).
+//
+// Contracts: 3-col grid 320px/1fr/320px (large) else 3×1fr; h-12 (48px);
+// px-3; z-200; border-b rgba(255,255,255,0.05).
+// Left: LogoIcons.editor 24px + "Octavius Studio" 14px medium + undo/redo ghost
+//   icon buttons 36×36, custom 20px icons, 2xl-only (hidden < 1536px), disabled
+//   opacity-40. Undo calls engineStore.undo() directly (NOT dispatch).
+// Center: MenuBar + Edit workspace pill (rounded-lg border p-0.5; Edit
+//   px-3 py-1.5 text-xs + Pencil 14px, primary tint). Color workspace is
+//   entered via menu/scopes affordances (N9/N14), not a navbar toggle.
+// Right: Agent X pill (h-8, rounded-full, uppercase, tracking 0.12em,
+//   toggles aiChat) + Download trigger (h-9, rounded-full, gradient, 13px,
+//   no trigger icon; ChevronDown belongs to the export-type popover in N13).
+// NOTE: projectName prop is accepted but NOT rendered in the TS navbar JSX
+// (brand literal only); rename flows through menus (N14). Window title
+// carries the project name natively.
+
+import { AppTheme } from "theme.slint";
+import { MenuBar } from "menubar.slint";
+import { AppIcon, EditorLogo, IconUndo, IconRedo } from "icons.slint";
+
+export component Navbar inherits Rectangle {
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> wide; // 2xl: show undo/redo icon buttons
+    in property <float> nav-width: 1600.0; // main.slint feeds the Rust client width
+    callback undo;
+    callback redo;
+    callback agent-x;
+    callback export;
+    min-width: 0px;
+    background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
+
+    // The TS navbar is a CSS grid: 320px | 1fr | 320px (large) with the outer
+    // box padding px-3. Slint 1.17's HorizontalLayout alignment does not push
+    // a trailing `width:320px` child to the right edge, so I use explicit
+    // absolute positioned rectangles instead. TS grid column widths are the
+    // source of truth (navbar.tsx line 172-175).
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 320px;
+        height: 100%;
+        HorizontalLayout {
+            x: 12px; // px-3 left
+            y: 0px;
+            width: 308px; // 320 - 12 (right side sits inside the next cell)
+            height: 100%;
+            spacing: 8px; // gap-2
+            alignment: start;
+            Rectangle {
+                width: 32px;
+                height: 40px;
+                EditorLogo {
+                    x: (parent.width - self.icon-size) / 2;
+                    y: (parent.height - self.icon-size) / 2;
+                    icon-size: 24px;
+                    tint: AppTheme.dark.text;
+                }
+            }
+            Text {
+                text: "Octavius Studio";
+                color: AppTheme.dark.text;
+                font-size: 14px;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+            if wide: Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 8px;
+                opacity: can-undo ? 1.0 : 0.4;
+                TouchArea { enabled: can-undo; clicked => { root.undo(); } }
+                IconUndo {
+                    x: (parent.width - self.icon-size) / 2;
+                    y: (parent.height - self.icon-size) / 2;
+                    icon-size: 20px;
+                    tint: AppTheme.dark.text-muted;
+                }
+            }
+            if wide: Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 8px;
+                opacity: can-redo ? 1.0 : 0.4;
+                TouchArea { enabled: can-redo; clicked => { root.redo(); } }
+                IconRedo {
+                    x: (parent.width - self.icon-size) / 2;
+                    y: (parent.height - self.icon-size) / 2;
+                    icon-size: 20px;
+                    tint: AppTheme.dark.text-muted;
+                }
+            }
+        }
+    }
+    // center 1fr: menus + Edit pill
+    Rectangle {
+        x: 320px;
+        y: 0px;
+        width: root.nav-width * 1px - 640px;
+        height: 100%;
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            spacing: 8px;
+            alignment: start;
+            MenuBar {
+                horizontal-stretch: 0;
+                menus: ["File", "Edit", "Clip", "Sequence", "Markers", "Graphics", "View", "Window", "Help"];
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                width: 76px; // measured React golden Edit pill
+                background: AppTheme.dark.surface-raised;
+                border-radius: 8px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 6px;
+                    AppIcon {
+                        icon: "pencil";
+                        icon-size: 14px;
+                        tint: AppTheme.dark.accent;
+                    }
+                    edit_text := Text { text: "Edit"; color: AppTheme.dark.accent; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    // right 320px: Agent X + Download (grid cell is last 320px of the bar)
+    Rectangle {
+        x: root.nav-width * 1px - 320px;
+        y: 0px;
+        width: 320px;
+        height: 100%;
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: 308px; // 320 - 12 (right padding)
+            height: 100%;
+            spacing: 8px;
+            alignment: end;
+            Rectangle {
+                horizontal-stretch: 0;
+                width: 85px; // measured React golden Agent X pill
+                height: 32px;
+                background: transparent;
+                border-radius: 16px;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    agent_text := Text { text: "AGENT X"; color: AppTheme.dark.text-muted; font-size: 12px; vertical-alignment: center; }
+                }
+                TouchArea { clicked => { root.agent-x(); } }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                width: 113px; // measured React golden Download button
+                height: 36px; // large/default Button h-9
+                border-radius: 999px; // rounded-full
+                border-color: #b496ff66;
+                border-width: 1px;
+                background: @linear-gradient(180deg, #CDB9FF 0%, #B9A3FF 50%, #A48BF0 100%);
+                HorizontalLayout {
+                    padding-left: 24px; // px-6
+                    padding-right: 24px;
+                    download_text := Text { text: "Download"; color: #1A1330; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                }
+                TouchArea { clicked => { root.export(); } }
+            }
+        }
+    }
+}
