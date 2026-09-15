@@ -1,0 +1,908 @@
+// primitives.slint — native UI kit (N2), 1:1 with `components/ui/*`.
+//
+// Rule (plan N2): after this kit, NO ad-hoc control is drawn outside it.
+// Every geometry below cites its TS source (shadcn Tailwind classes +
+// globals.css `[data-slot=…]` overrides, extracted 2026-09-15):
+//   Button   button.tsx cva: h-9(36)/sm h-8(32)/lg h-10(40)/icon 36×36,
+//            px-4(16), rounded 8 (globals override), font 14/500, gap-2(8),
+//            disabled opacity-50, hover tint; variants default #C5AEFF/#1A1330,
+//            destructive #e5484d, outline border+bg #0B0B0E, secondary #1D1D23,
+//            ghost transparent→accent hover, link primary.
+//   Input    input.tsx: h-9 rounded-md border px-3 py-1 bg-input/30,
+//            placeholder muted, disabled 50%.
+//   Checkbox checkbox.tsx: 16×16 rounded-sm border primary; checked fill +
+//            Check 16 sw3 primary-foreground.
+//   Switch   switch.tsx: w-8 h-~18 rounded-full; unchecked bg-input/80,
+//            checked primary; thumb 16 (background / primary-foreground),
+//            travel 14px (calc(100%-2px)).
+//   Slider   slider.tsx: track h-2 muted rounded-full, range primary,
+//            thumb 20 border-2 primary bg-background.
+//   Tabs     tabs.tsx studio-tabbar: list h-9 border-b, gradient
+//            #1A1A1F→#141418; trigger 11px px-4; active foreground+tint.
+//   Tooltip  tooltip.tsx: bg popover #1B1B22, text 14, rounded 6, px-3 py-1.5.
+//   Dialog   dialog.tsx: overlay #000/50; content popover border rounded-lg
+//            p-6 max-w-lg(512) centered.
+//   Separator/Kbd/Label/Badge follow their files.
+// NOTE: TouchArea must be the sole direct child for click routing; focus
+// keyboard routing arrives with N14 (global shortcut map).
+
+import { AppTheme } from "theme.slint";
+
+export enum ButtonVariant { default, destructive, outline, secondary, ghost, link }
+export enum ButtonSize { sm, default, lg, icon }
+
+// ---------------------------------------------------------------- Button ---
+export component AppButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <ButtonVariant> variant: ButtonVariant.default;
+    in property <ButtonSize> size: ButtonSize.default;
+    callback clicked;
+    height: size == ButtonSize.sm ? 32px : size == ButtonSize.lg ? 40px : 36px;
+    min-width: size == ButtonSize.icon ? 36px : 0px;
+    opacity: enabled ? 1.0 : 0.5;
+    private property <length> pad_x:
+        size == ButtonSize.icon ? 0px : size == ButtonSize.lg ? 24px : size == ButtonSize.sm ? 12px : 16px;
+    private property <brush> base-bg:
+        variant == ButtonVariant.default ? #C5AEFF :
+        variant == ButtonVariant.destructive ? #e5484d :
+        variant == ButtonVariant.secondary ? #1D1D23 :
+        variant == ButtonVariant.outline ? #0B0B0E :
+        transparent;
+    Rectangle {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        background: ta.has-hover && root.enabled ? AppTheme.dark.accent : root.base-bg;
+        border-color: variant == ButtonVariant.outline ? AppTheme.dark.border : transparent;
+        border-width: variant == ButtonVariant.outline ? 1px : 0px;
+        border-radius: 8px;
+    }
+    HorizontalLayout {
+        padding-left: root.pad_x;
+        padding-right: root.pad_x;
+        spacing: 8px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: variant == ButtonVariant.default ? #1A1330 : variant == ButtonVariant.link ? #C5AEFF : AppTheme.dark.text;
+            font-size: 14px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ----------------------------------------------------------------- Input ---
+export component AppInput inherits Rectangle {
+    in-out property <string> text_value;
+    in property <string> placeholder_text;
+    in property <bool> enabled: true;
+    callback edited(string);
+    height: 36px; // h-9
+    border-radius: 8px;
+    border-color: AppTheme.dark.border;
+    border-width: 1px;
+    background: #2a2a314d; // bg-input/30
+    opacity: enabled ? 1.0 : 0.5;
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: root.placeholder_text;
+        color: AppTheme.dark.text-muted;
+        font-size: 14px;
+        vertical-alignment: center;
+        visible: root.text_value == "" && root.placeholder_text != "";
+    }
+    TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        vertical-alignment: center;
+        color: AppTheme.dark.text;
+        font-size: 14px;
+        text: root.text_value;
+        accepted => { root.edited(root.text_value); }
+        // TS onBlur commit: react to focus loss (no lost-focus callback in
+        // TextInput; `has-focus` transitions instead).
+        edited => { root.edited(root.text_value); }
+    }
+}
+
+// -------------------------------------------------------------- Checkbox ---
+export component AppCheckbox inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 16px;  // h-4 w-4
+    height: 16px;
+    border-radius: 2px; // rounded-sm
+    border-color: #C5AEFF;
+    border-width: 1px;
+    background: checked ? #C5AEFF : transparent;
+    opacity: enabled ? 1.0 : 0.5;
+    Text {
+        visible: root.checked;
+        text: "✓";
+        color: #1A1330;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
+// ---------------------------------------------------------------- Switch ---
+export component AppSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 32px; // w-8, h-[1.15rem]≈18.4
+    height: 18px;
+    border-radius: 999px;
+    background: checked ? #C5AEFF : #2a2a31cc;
+    opacity: enabled ? 1.0 : 0.5;
+    Rectangle {
+        // thumb size-4(16): translate 0 → calc(100%-2px)=14px
+        x: checked ? 14px : 2px;
+        y: 1px;
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: checked ? #1A1330 : #EAEAEA;
+        animate x { duration: 180ms; easing: ease-in-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
+// ---------------------------------------------------------------- Slider ---
+export component AppSlider inherits Rectangle {
+    in-out property <float> value: 0.5;
+    in property <float> minimum: 0.0;
+    in property <float> maximum: 1.0;
+    in property <bool> enabled: true;
+    callback changed(float);
+    height: 20px; // thumb 20 over track 8
+    opacity: enabled ? 1.0 : 0.5;
+    private property <float> frac: (value - minimum) / max(0.0001, maximum - minimum);
+    Rectangle {
+        y: 6px;
+        height: 8px; // h-2
+        width: 100%;
+        border-radius: 999px;
+        background: #18181D; // muted
+        Rectangle {
+            width: parent.width * clamp(0, root.frac, 1);
+            height: 100%;
+            border-radius: 999px;
+            background: #C5AEFF; // range
+        }
+    }
+    Rectangle {
+        x: parent.width * root.frac - 10px;
+        width: 20px;
+        height: 20px;
+        border-radius: 999px;
+        border-width: 2px;
+        border-color: #C5AEFF;
+        background: #0B0B0E;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        moved => {
+            let f = clamp(0, self.mouse-x / parent.width, 1);
+            root.value = root.minimum + f * (root.maximum - root.minimum);
+            root.changed(root.value);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Tabs ---
+export component AppTabsList inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> current: 0;
+    callback switched(int);
+    height: 36px; // studio-tabbar h-9
+    background: @linear-gradient(180deg, #1A1A1F 0%, #141418 100%);
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: 100%;
+        background: AppTheme.dark.border; // border-b
+    }
+    HorizontalLayout {
+        spacing: 0;
+        for label[idx] in tabs: Rectangle {
+            horizontal-stretch: 1;
+            background: idx == root.current ? #C5AEFF1a : transparent;
+            Text {
+                text: label;
+                color: idx == root.current ? AppTheme.dark.text : AppTheme.dark.text-muted;
+                font-size: 11px; // text-[11px]
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea { clicked => { root.current = idx; root.switched(idx); } }
+        }
+    }
+}
+
+// --------------------------------------------------------------- Tooltip ---
+export component AppTooltip inherits Rectangle {
+    in property <string> tip;
+    border-radius: 6px;
+    background: #1B1B22; // popover
+    tip_text := Text {
+        x: 12px; // px-3
+        y: 6px;  // py-1.5
+        text: root.tip;
+        color: #EAEAEA;
+        font-size: 14px;
+    }
+    width: tip_text.width + 24px;
+    height: tip_text.height + 12px;
+}
+
+// ---------------------------------------------------------------- Dialog ---
+export component AppDialog inherits Rectangle {
+    in property <string> title;
+    callback closed;
+    background: #00000080; // overlay black/50
+    Rectangle {
+        width: min(512px, root.width - 48px); // max-w-lg
+        height: 280px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 8px; // rounded-lg
+        background: #1B1B22; // popover
+        border-color: AppTheme.dark.border;
+        border-width: 1px;
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            padding: 24px; // p-6
+            spacing: 12px;
+            Text { text: root.title; color: AppTheme.dark.text; font-size: 16px; font-weight: 600; }
+            Rectangle { vertical-stretch: 1; } // content slot host
+        }
+    }
+    TouchArea { clicked => { root.closed(); } }
+}
+
+// ------------------------------------------------------------- Separator ---
+export component AppSeparator inherits Rectangle {
+    // shadcn separator.tsx renders a 1px rule; orientation selects the axis.
+    in property <bool> horizontal: true;
+    background: AppTheme.dark.border;
+    height: root.horizontal ? 1px : 20px; // vertical variant sized by host
+    width: root.horizontal ? 20px : 1px; // horizontal fills via layout
+}
+
+// ------------------------------------------------------------------- Kbd ---
+export component AppKbd inherits Rectangle {
+    in property <string> key;
+    height: 18px;
+    border-radius: 4px;
+    border-color: AppTheme.dark.border;
+    border-width: 1px;
+    background: #121216;
+    Text {
+        text: root.key;
+        color: AppTheme.dark.text-muted;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ----------------------------------------------------------------- Label ---
+export component AppLabel inherits Rectangle {
+    in property <string> label;
+    height: 20px;
+    Text {
+        text: root.label;
+        color: AppTheme.dark.text;
+        font-size: 14px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+}
+
+// ----------------------------------------------------------------- Badge ---
+export component AppBadge inherits Rectangle {
+    in property <string> text;
+    height: 18px;
+    width: b_text.width + 12px;
+    border-radius: 999px; // rounded-full
+    border-color: AppTheme.dark.border;
+    border-width: 1px;
+    background: transparent;
+    b_text := Text {
+        text: root.text;
+        color: AppTheme.dark.text;
+        font-size: 11px;
+        x: 6px; // px equivalent
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ============================================================== BATCH 2 ===
+// DropdownMenu / Popover / Select / ScrollArea / Accordion / Textarea /
+// Toggle / ToggleGroup / Card / Avatar / Drawer. Every geometry below cites
+// its TS source class in comments; tests (apps/desktop/tests/kit.rs) enforce
+// parity against crates/octavius-app/src/ui_tokens.rs (same numbers).
+
+// ------------------------------------------------------- Dropdown menu ---
+// dropdown-menu.tsx: content `min-w-[8rem] rounded-md border p-1 shadow-md`,
+// item `px-2 py-1.5 gap-2 rounded-sm text-sm`, disabled `opacity-50`;
+// checkbox/radio `pl-8 pr-2 py-1.5` with indicator `left-2 size-3.5`;
+// separator `h-px -mx-1 my-1`; shortcut `ml-auto text-xs`.
+export enum DropdownKind { item, checkbox, radio, separator, label, sub }
+export enum DropdownVariant { default, destructive }
+
+export struct DropdownEntry {
+    text: string,
+    shortcut: string,
+    kind: DropdownKind,
+    variant: DropdownVariant,
+    icon: string,
+    inset: bool,
+    enabled: bool,
+    checked: bool,
+}
+
+export component AppDropdownMenuContent inherits Rectangle {
+    in property <[DropdownEntry]> entries;
+    in property <length> min-w: 128px; // min-w-[8rem]
+    callback activated(int);
+    min-width: root.min-w;
+    border-radius: 6px; // rounded-md (globals)
+    border-width: 1px;
+    border-color: AppTheme.dark.border;
+    background: AppTheme.dark.popover;
+    VerticalLayout {
+        padding: 4px; // p-1
+        spacing: 0;
+        for entry[idx] in entries: Rectangle {
+            // Item row: 32px, separator: 9px (my-1 + h-px)
+            height: entry.kind == DropdownKind.separator ? 9px : 32px;
+            visible: true;
+            // Item row background (hover/active) — skipped for separators.
+            Rectangle {
+                visible: entry.kind != DropdownKind.separator;
+                x: 0px; y: 0px;
+                width: 100%; height: 100%;
+                border-radius: 4px; // rounded-sm (items)
+                background: ta.has-hover && entry.enabled
+                    && entry.kind != DropdownKind.label
+                    ? (entry.variant == DropdownVariant.destructive
+                        ? #e5484d33 : AppTheme.dark.accent)
+                    : transparent;
+            }
+            // Separator line (bg-border h-px, my-1 → parent row 9px, line 1px).
+            Rectangle {
+                visible: entry.kind == DropdownKind.separator;
+                x: 0px; y: 4px;
+                width: 100%; height: 1px;
+                background: AppTheme.dark.border;
+            }
+            HorizontalLayout {
+                x: (entry.inset || entry.kind == DropdownKind.checkbox
+                        || entry.kind == DropdownKind.radio) ? 32px : 8px; // pl-8 vs px-2
+                width: parent.width - self.x - 8px; // pr-2
+                height: 100%;
+                spacing: 8px; // gap-2
+                alignment: entry.kind == DropdownKind.label ? start : center;
+                Text {
+                    text: entry.text;
+                    color: entry.variant == DropdownVariant.destructive
+                        ? AppTheme.dark.danger
+                        : ta.has-hover && entry.enabled
+                            ? AppTheme.dark.text
+                            : AppTheme.dark.text;
+                    font-size: 14px; // text-sm
+                    font-weight: entry.kind == DropdownKind.label ? 500 : 400;
+                    opacity: entry.enabled ? 1.0 : 0.5; // disabled
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; } // ml-auto for shortcut
+                Text {
+                    visible: entry.shortcut != "";
+                    text: entry.shortcut;
+                    color: AppTheme.dark.text-muted;
+                    font-size: 12px; // text-xs
+                    letter-spacing: 1px; // tracking-widest
+                    vertical-alignment: center;
+                }
+            }
+            // checkbox/radio indicator absolute left-2 size-3.5 (14)
+            Rectangle {
+                visible: (entry.kind == DropdownKind.checkbox && entry.checked)
+                    || (entry.kind == DropdownKind.radio && entry.checked);
+                x: 8px; y: (parent.height - 14px) / 2;
+                width: 14px; height: 14px;
+                Text {
+                    visible: entry.kind == DropdownKind.checkbox;
+                    text: "✓";
+                    color: AppTheme.dark.text;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    visible: entry.kind == DropdownKind.radio;
+                    x: 3px; y: 3px; width: 8px; height: 8px;
+                    border-radius: 999px;
+                    background: AppTheme.dark.text;
+                }
+            }
+            ta := TouchArea {
+                enabled: entry.enabled
+                    && entry.kind != DropdownKind.separator
+                    && entry.kind != DropdownKind.label;
+                clicked => { root.activated(idx); }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------- Popover ---
+// popover.tsx: `w-72 rounded-md border p-4 shadow-md z-50` sideOffset 4.
+// Content is projected via @children.
+export component AppPopoverContent inherits Rectangle {
+    in property <length> w: 288px; // w-72
+    width: root.w;
+    border-radius: 6px; // rounded-md
+    border-width: 1px;
+    border-color: AppTheme.dark.border;
+    background: AppTheme.dark.popover;
+    VerticalLayout {
+        padding: 16px; // p-4
+        spacing: 0;
+        @children
+    }
+}
+
+// ---------------------------------------------------------- Select combo ---
+// select.tsx trigger `h-9 px-3 py-2 gap-2 rounded-md border justify-between`
+// with trailing ChevronDown size-4 opacity-50. Content `min-w-[8rem]
+// rounded-md border shadow-md` z-[400], viewport p-1. Item `py-1.5 pr-8
+// pl-2 rounded-sm gap-2`; indicator `right-2 size-3.5` with Check size-4.
+export component AppSelectTrigger inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <bool> open: false;
+    in property <bool> enabled: true;
+    in property <bool> small: false; // data-[size=sm] → h-8
+    callback clicked;
+    height: root.small ? 32px : 36px; // h-8 / h-9
+    min-width: 128px; // w-fit; dropdown min-w-[8rem]
+    border-radius: 6px; // rounded-md
+    border-width: 1px;
+    border-color: AppTheme.dark.border;
+    background: #2a2a314d; // bg-input/30 dark
+    opacity: root.enabled ? 1.0 : 0.5;
+    HorizontalLayout {
+        x: 12px; // px-3
+        width: parent.width - 24px - 16px - 8px; // gap-2 + chevron size-4
+        height: 100%;
+        Text {
+            text: root.value == "" ? root.placeholder : root.value;
+            color: root.value == "" ? AppTheme.dark.text-muted : AppTheme.dark.text;
+            font-size: 14px; // text-sm
+            vertical-alignment: center;
+        }
+    }
+    // trailing chevron
+    Rectangle {
+        x: parent.width - 12px - 16px; // px-3 + size-4
+        y: (parent.height - 16px) / 2;
+        width: 16px; height: 16px;
+        opacity: 0.5; // opacity-50
+        Text {
+            text: "▾"; // chevron-down glyph fallback until vector mounts
+            color: AppTheme.dark.text-muted;
+            font-size: 16px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppSelectContent inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    callback chosen(int);
+    min-width: 128px; // min-w-[8rem]
+    border-radius: 6px; // rounded-md
+    border-width: 1px;
+    border-color: AppTheme.dark.border;
+    background: AppTheme.dark.popover;
+    VerticalLayout {
+        padding: 4px; // viewport p-1
+        spacing: 0;
+        for option[idx] in options: Rectangle {
+            height: 32px; // py-1.5 + text-sm line
+            Rectangle {
+                width: 100%; height: 100%;
+                border-radius: 4px; // rounded-sm
+                background: ta.has-hover ? AppTheme.dark.accent : transparent;
+            }
+            Text {
+                x: 8px; // pl-2
+                width: parent.width - 8px - 32px; // pr-8
+                height: 100%;
+                text: option;
+                color: AppTheme.dark.text;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            // indicator right-2 size-3.5 (14), Check 16
+            Rectangle {
+                visible: idx == root.selected;
+                x: parent.width - 8px - 14px;
+                y: (parent.height - 14px) / 2;
+                width: 14px; height: 14px;
+                Text {
+                    text: "✓";
+                    color: AppTheme.dark.text;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            ta := TouchArea {
+                clicked => { root.chosen(idx); }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ ScrollArea ---
+// scroll-area.tsx: relative root; viewport rounded-inherit;
+// scrollbar vertical `w-2.5 border-l border-l-transparent p-px` (10 outer,
+// 1 pad); thumb `bg-border rounded-full flex-1`. Slint's `Flickable` is the
+// viewport equivalent; the visual scrollbar is drawn by consumers (see
+// ui/timeline.slint) because Radix's own thumb geometry is data-dependent.
+export component AppScrollArea inherits Rectangle {
+    in property <length> scrollbar-w: 10px; // w-2.5
+    in property <length> scrollbar-pad: 1px; // p-px
+    in property <bool> show-h: true;
+    in property <bool> show-v: true;
+    // Consumers place a Flickable inside this Rectangle and drive
+    // viewport-x/viewport-y themselves. The @children slot is the viewport
+    // content host.
+    VerticalLayout {
+        padding: 0;
+        spacing: 0;
+        @children
+    }
+}
+
+// -------------------------------------------------------------- Accordion ---
+// accordion.tsx: item border-b last:border-b-0; trigger `flex-1 py-4
+// justify-between gap-4 rounded-md text-sm font-medium`, ChevronsUpDown
+// `size-4 translate-y-0.5 rotate-180` on open; content `pb-4 text-sm`.
+export component AppAccordionItem inherits Rectangle {
+    in property <string> title;
+    in-out property <bool> open: false;
+    callback toggled(bool);
+    VerticalLayout {
+        spacing: 0;
+        padding: 0;
+        // trigger row
+        Rectangle {
+            height: 52px; // py-4 (16) + line-height (20)
+            HorizontalLayout {
+                x: 0px; width: 100%; height: 100%;
+                padding-top: 16px; padding-bottom: 16px; // py-4
+                spacing: 16px; // gap-4
+                Text {
+                    text: root.title;
+                    color: AppTheme.dark.text;
+                    font-size: 14px; // text-sm
+                    font-weight: 500; // font-medium
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 16px; height: 16px; // size-4
+                    y: 2px; // translate-y-0.5
+                    Text {
+                        text: "↕"; // ChevronsUpDown placeholder
+                        color: AppTheme.dark.text-muted;
+                        font-size: 16px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        // Radix `data-state=open > svg { rotate(180deg) }` —
+                        // a ↕ glyph is symmetric so no visual change; wire
+                        // rotation-angle on Text with N14 vector icons.
+                    }
+                }
+            }
+            ta := TouchArea { clicked => {
+                root.open = !root.open;
+                root.toggled(root.open);
+            } }
+        }
+        // content row (visible only when open)
+        Rectangle {
+            visible: root.open;
+            min-height: 40px;
+            VerticalLayout {
+                x: 0px; y: 0px; width: 100%; height: 100%;
+                padding-bottom: 16px; // pb-4
+                @children
+            }
+        }
+        // separator (border-b)
+        Rectangle {
+            height: 1px;
+            background: AppTheme.dark.border;
+        }
+    }
+}
+
+// -------------------------------------------------------------- Textarea ---
+// textarea.tsx: min-h-[80px] rounded-md border bg-background px-3 py-2
+// text-sm, placeholder muted.
+export component AppTextarea inherits Rectangle {
+    in-out property <string> text_value;
+    in property <string> placeholder_text;
+    in property <bool> enabled: true;
+    callback edited(string);
+    min-height: 80px;
+    border-radius: 6px; // rounded-md
+    border-width: 1px;
+    border-color: AppTheme.dark.border;
+    background: AppTheme.dark.background;
+    opacity: enabled ? 1.0 : 0.5;
+    Text {
+        x: 12px; y: 8px;
+        width: parent.width - 24px;
+        text: root.placeholder_text;
+        color: AppTheme.dark.text-muted;
+        font-size: 14px;
+        wrap: word-wrap;
+        visible: root.text_value == "" && root.placeholder_text != "";
+    }
+    TextInput {
+        x: 12px; y: 8px;
+        width: parent.width - 24px;
+        height: parent.height - 16px;
+        color: AppTheme.dark.text;
+        font-size: 14px;
+        wrap: word-wrap;
+        text: root.text_value;
+        edited => { root.edited(self.text); }
+    }
+}
+
+// ---------------------------------------------------------- Toggle group ---
+// toggle.tsx cva: `h-9 px-2 min-w-9` default; `h-8 px-1.5 min-w-8` sm;
+// `h-10 px-2.5 min-w-10` lg; rounded-md text-sm. data-state=on bg-accent
+// text-accent-foreground.
+export enum ToggleVariant { default, outline }
+export enum ToggleSize { sm, default, lg }
+
+export component AppToggle inherits Rectangle {
+    in-out property <bool> pressed: false;
+    in property <ToggleVariant> variant: ToggleVariant.default;
+    in property <ToggleSize> size: ToggleSize.default;
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    height: size == ToggleSize.sm ? 32px : size == ToggleSize.lg ? 40px : 36px;
+    min-width: size == ToggleSize.sm ? 32px : size == ToggleSize.lg ? 40px : 36px;
+    opacity: enabled ? 1.0 : 0.5;
+    Rectangle {
+        width: 100%; height: 100%;
+        border-radius: 6px; // rounded-md
+        background: pressed ? AppTheme.dark.accent : (
+            ta.has-hover && enabled ? AppTheme.dark.muted : transparent);
+        border-color: variant == ToggleVariant.outline ? AppTheme.dark.border : transparent;
+        border-width: variant == ToggleVariant.outline ? 1px : 0px;
+    }
+    HorizontalLayout {
+        x: 0px;
+        width: 100%;
+        padding-left: size == ToggleSize.sm ? 6px : size == ToggleSize.lg ? 10px : 8px;
+        padding-right: size == ToggleSize.sm ? 6px : size == ToggleSize.lg ? 10px : 8px;
+        height: 100%;
+        spacing: 8px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: pressed ? AppTheme.dark.text : AppTheme.dark.text-muted;
+            font-size: 14px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.pressed = !root.pressed; root.toggled(root.pressed); }
+    }
+}
+
+export struct ToggleGroupEntry { text: string, pressed: bool }
+
+export component AppToggleGroup inherits Rectangle {
+    in property <[ToggleGroupEntry]> entries;
+    in property <ToggleVariant> variant: ToggleVariant.default;
+    in property <ToggleSize> size: ToggleSize.default;
+    callback clicked(int);
+    height: size == ToggleSize.sm ? 32px : size == ToggleSize.lg ? 40px : 36px;
+    Rectangle {
+        width: 100%; height: 100%;
+        border-radius: 6px;
+        background: variant == ToggleVariant.outline ? transparent : transparent;
+    }
+    HorizontalLayout {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        spacing: 0;
+        for entry[idx] in entries: Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            height: 100%;
+            Rectangle {
+                width: 100%; height: 100%;
+                // first:rounded-l-md last:rounded-r-md
+                border-top-left-radius: idx == 0 ? 6px : 0px;
+                border-bottom-left-radius: idx == 0 ? 6px : 0px;
+                border-top-right-radius: idx == entries.length - 1 ? 6px : 0px;
+                border-bottom-right-radius: idx == entries.length - 1 ? 6px : 0px;
+                background: entry.pressed ? AppTheme.dark.accent : (
+                    ta.has-hover ? AppTheme.dark.muted : transparent);
+                border-color: variant == ToggleVariant.outline && idx == 0
+                    ? AppTheme.dark.border : transparent;
+                border-width: variant == ToggleVariant.outline && idx == 0 ? 1px : 0px;
+            }
+            Text {
+                width: 100%; height: 100%;
+                text: entry.text;
+                color: entry.pressed ? AppTheme.dark.text : AppTheme.dark.text-muted;
+                font-size: 14px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ta := TouchArea { clicked => { root.clicked(idx); } }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Card ---
+// card.tsx: `rounded-lg border bg-card p-6`; header `flex-col space-y-1.5
+// p-6`; title `text-2xl semibold`; description `text-sm muted`; content
+// `p-6 pt-0`.
+export component AppCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    border-radius: 8px; // rounded-lg
+    border-width: 1px;
+    border-color: AppTheme.dark.border;
+    background: AppTheme.dark.surface;
+    VerticalLayout {
+        padding: 24px; // p-6
+        spacing: 6px; // space-y-1.5 for header
+        if root.title != "" : Text {
+            text: root.title;
+            color: AppTheme.dark.text;
+            font-size: 24px; // text-2xl
+            font-weight: 600; // font-semibold
+        }
+        if root.description != "" : Text {
+            text: root.description;
+            color: AppTheme.dark.text-muted;
+            font-size: 14px; // text-sm
+        }
+        @children
+    }
+}
+
+// ---------------------------------------------------------------- Avatar ---
+// avatar.tsx: `size-8 shrink-0 overflow-hidden rounded-full`; fallback
+// `bg-muted flex center rounded-full`.
+export component AppAvatar inherits Rectangle {
+    in property <string> name; // fallback text
+    in property <image> source;
+    in property <bool> has-image: false;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px; // rounded-full
+    clip: true;
+    background: AppTheme.dark.muted; // fallback bg
+    if root.has-image : Image {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+    Text {
+        visible: !root.has-image;
+        text: root.name;
+        color: AppTheme.dark.text;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ---------------------------------------------------------------- Drawer ---
+// drawer.tsx (vaul): overlay black/50; content flex-col max-h-[80vh];
+// bottom `mt-24(96) rounded-t-lg border-t` with handle 8×100 rounded-full
+// bg-muted (visible for bottom only); side `w-3/4 sm:max-w-sm(384)`.
+export enum DrawerDirection { bottom, top, left, right }
+
+export component AppDrawer inherits Rectangle {
+    in-out property <bool> open: false;
+    in property <DrawerDirection> direction: DrawerDirection.bottom;
+    in property <string> title;
+    callback closed;
+    width: 100%; height: 100%;
+    visible: root.open;
+    // overlay
+    Rectangle {
+        width: 100%; height: 100%;
+        background: #00000080; // bg-black/50
+        ta-overlay := TouchArea { clicked => { root.open = false; root.closed(); } }
+    }
+    // content panel
+    Rectangle {
+        x: root.direction == DrawerDirection.right ? root.width - min(root.width * 0.75, 384px) : 0px;
+        y: root.direction == DrawerDirection.top ? 0px
+            : root.direction == DrawerDirection.bottom ? 96px
+            : 0px;
+        width: (root.direction == DrawerDirection.left || root.direction == DrawerDirection.right)
+            ? min(root.width * 0.75, 384px) : root.width;
+        height: (root.direction == DrawerDirection.top || root.direction == DrawerDirection.bottom)
+            ? max(root.height - 192px, 0px) : root.height; // max-h-[80vh] via margins
+        border-top-left-radius: root.direction == DrawerDirection.bottom ? 8px : 0px;
+        border-top-right-radius: root.direction == DrawerDirection.bottom ? 8px : 0px;
+        border-bottom-left-radius: root.direction == DrawerDirection.top ? 8px : 0px;
+        border-bottom-right-radius: root.direction == DrawerDirection.top ? 8px : 0px;
+        background: AppTheme.dark.background; // bg-background
+        VerticalLayout {
+            padding: 16px; // p-4 header
+            spacing: 6px; // gap-1.5
+            // handle bar (bottom only)
+            Rectangle {
+                visible: root.direction == DrawerDirection.bottom;
+                height: 8px; // h-2
+                width: 100px; // w-[100px]
+                x: (parent.width - self.width) / 2;
+                border-radius: 999px;
+                background: AppTheme.dark.muted; // bg-muted
+            }
+            Text {
+                visible: root.title != "";
+                text: root.title;
+                color: AppTheme.dark.text;
+                font-size: 16px;
+                font-weight: 600;
+            }
+            @children
+        }
+    }
+}
