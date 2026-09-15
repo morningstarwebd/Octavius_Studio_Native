@@ -1,0 +1,86 @@
+// timeline.slint — TS-EXACT timeline panel structure (N4 owns behavior).
+//
+// editor.tsx CenterArea timeline ResizablePanel: Vertical [MediaToolbar top
+// (~48px: h-8 ToolButtons + py-2) + Horizontal row [EditingRail w-11
+// flex-none + optional VerticalMeter w-8 + lanes flex-1 border-r + w-1.5
+// resize handle]]. data-genie-panel="timeline" on the panel root.
+// Ruler 28px + lanes/playhead/cache-bar coordinate sharing (scroll-sync)
+// and all edit behavior land in N4; this file pins the N1 structure.
+// Sizing model: fills via 100% (never px layout children), px only on the
+// true fixed bars (toolbar 48, ruler 28, rail 44, meter 32, handle 6).
+
+import { AppTheme } from "theme.slint";
+import { EditingRail, MediaToolbar, VerticalMeter } from "toolbars.slint";
+
+export component TimelineView inherits Rectangle {
+    in-out property <float> zoom: 1.0;
+    in-out property <float> scroll-x: 0.0;
+    in-out property <float> playhead-ms: 0.0;
+    in property <bool> meter-visible: false;
+    callback seek(float);
+    callback clips-changed;
+    callback tool-opened(string);
+    callback tool-changed(string);
+    background: transparent;
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 0px;
+        spacing: 0;
+        MediaToolbar {
+            height: 48px;
+            tools: ["upload", "text", "videos", "captions", "images", "audios", "snapshot", "volume", "waveform"];
+            tool-opened(id) => { root.tool-opened(id); }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                min-width: 0px;
+                min-height: 0px;
+                spacing: 0;
+                EditingRail {
+                    tools: ["select", "trackSelect", "rippleEdit", "razor", "pen", "rectangle", "hand", "text"];
+                    tool-changed(id) => { root.tool-changed(id); }
+                }
+                if meter-visible: VerticalMeter { }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        min-height: 0px;
+                        spacing: 0;
+                        Rectangle {
+                            height: 28px;
+                            background: @linear-gradient(180deg, #111114 0%, #0E0E12 100%); // studio-panel-muted
+                            Text {
+                                text: "ruler (N4: canvas redraw on scrollLeft)";
+                                color: AppTheme.dark.text-muted;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: @linear-gradient(180deg, #111114 0%, #0E0E12 100%); // studio-panel-muted
+                            Text {
+                                text: "lanes (N4: tracks/clips/snap/drag/waveforms/fades)";
+                                color: AppTheme.dark.text-muted;
+                                font-size: 10px;
+                            }
+                        }
+                    }
+                }
+                Rectangle { width: 6px; background: transparent; }
+            }
+        }
+    }
+}
