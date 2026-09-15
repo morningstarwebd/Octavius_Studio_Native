@@ -92,10 +92,17 @@ fn read_slint() -> String {
 #[test]
 fn dropdown_menu_matches_ts_source() {
     let src = read_ts(&[
-        "video-editor", "src", "components", "ui", "dropdown-menu.tsx",
+        "video-editor",
+        "src",
+        "components",
+        "ui",
+        "dropdown-menu.tsx",
     ]);
     // content: min-w-[8rem] rounded-md border p-1 shadow-md
-    assert!(src.contains("min-w-[8rem]"), "dropdown content min-w-[8rem]");
+    assert!(
+        src.contains("min-w-[8rem]"),
+        "dropdown content min-w-[8rem]"
+    );
     assert!(src.contains("p-1"), "dropdown content p-1");
     assert!(src.contains("rounded-md"), "dropdown content rounded-md");
     // item: px-2 py-1.5 gap-2 rounded-sm text-sm
@@ -147,11 +154,17 @@ fn popover_matches_ts_source() {
 fn select_matches_ts_source() {
     let src = read_ts(&["video-editor", "src", "components", "ui", "select.tsx"]);
     // Trigger: h-9 h-8 px-3 py-2 gap-2 rounded-md justify-between
-    assert!(src.contains("data-[size=default]:h-9"), "trigger default h-9");
+    assert!(
+        src.contains("data-[size=default]:h-9"),
+        "trigger default h-9"
+    );
     assert!(src.contains("data-[size=sm]:h-8"), "trigger sm h-8");
     assert!(src.contains("px-3 py-2"), "trigger px-3 py-2");
     // ChevronDown size-4 opacity-50
-    assert!(src.contains("size-4 opacity-50"), "chevron size-4 opacity-50");
+    assert!(
+        src.contains("size-4 opacity-50"),
+        "chevron size-4 opacity-50"
+    );
     // Content: min-w-[8rem] rounded-md border shadow-md z-[400] viewport p-1
     assert!(src.contains("z-[400]"), "content z-[400]");
     assert!(src.contains("min-w-[8rem]"), "content min-w-[8rem]");
@@ -210,9 +223,18 @@ fn textarea_matches_ts_source() {
 #[test]
 fn toggle_variants_match_ts_cva() {
     let src = read_ts(&["video-editor", "src", "components", "ui", "toggle.tsx"]);
-    assert!(src.contains("h-9 px-2 min-w-9"), "toggle default h-9 px-2 min-w-9");
-    assert!(src.contains("h-8 px-1.5 min-w-8"), "toggle sm h-8 px-1.5 min-w-8");
-    assert!(src.contains("h-10 px-2.5 min-w-10"), "toggle lg h-10 px-2.5 min-w-10");
+    assert!(
+        src.contains("h-9 px-2 min-w-9"),
+        "toggle default h-9 px-2 min-w-9"
+    );
+    assert!(
+        src.contains("h-8 px-1.5 min-w-8"),
+        "toggle sm h-8 px-1.5 min-w-8"
+    );
+    assert!(
+        src.contains("h-10 px-2.5 min-w-10"),
+        "toggle lg h-10 px-2.5 min-w-10"
+    );
     assert_eq!(TOGGLE_H_DEFAULT, 36.0);
     assert_eq!(TOGGLE_H_SM, 32.0);
     assert_eq!(TOGGLE_H_LG, 40.0);
@@ -224,8 +246,17 @@ fn toggle_variants_match_ts_cva() {
 
 #[test]
 fn toggle_group_matches_ts_source() {
-    let src = read_ts(&["video-editor", "src", "components", "ui", "toggle-group.tsx"]);
-    assert!(src.contains("flex w-fit items-center rounded-md"), "root rounded-md");
+    let src = read_ts(&[
+        "video-editor",
+        "src",
+        "components",
+        "ui",
+        "toggle-group.tsx",
+    ]);
+    assert!(
+        src.contains("flex w-fit items-center rounded-md"),
+        "root rounded-md"
+    );
     assert!(src.contains("rounded-none"), "item rounded-none");
     assert!(src.contains("first:rounded-l-md"), "first left radius");
     assert!(src.contains("last:rounded-r-md"), "last right radius");
@@ -235,10 +266,16 @@ fn toggle_group_matches_ts_source() {
 #[test]
 fn card_matches_ts_source() {
     let src = read_ts(&["video-editor", "src", "components", "ui", "card.tsx"]);
-    assert!(src.contains("rounded-lg border bg-card"), "card rounded-lg border");
+    assert!(
+        src.contains("rounded-lg border bg-card"),
+        "card rounded-lg border"
+    );
     assert!(src.contains("p-6"), "card p-6");
     assert!(src.contains("space-y-1.5"), "card header space-y-1.5");
-    assert!(src.contains("text-2xl font-semibold"), "card title text-2xl");
+    assert!(
+        src.contains("text-2xl font-semibold"),
+        "card title text-2xl"
+    );
     assert!(src.contains("text-sm text-muted-foreground"), "desc");
     assert_eq!(CARD_RADIUS, 8.0);
     assert_eq!(CARD_P, 24.0);
@@ -250,7 +287,10 @@ fn card_matches_ts_source() {
 fn avatar_matches_ts_source() {
     let src = read_ts(&["video-editor", "src", "components", "ui", "avatar.tsx"]);
     assert!(src.contains("relative flex size-8"), "avatar size-8");
-    assert!(src.contains("overflow-hidden rounded-full"), "avatar rounded-full");
+    assert!(
+        src.contains("overflow-hidden rounded-full"),
+        "avatar rounded-full"
+    );
     assert!(src.contains("bg-muted"), "fallback bg-muted");
     assert_eq!(AVATAR_SIZE, 32.0);
 }
