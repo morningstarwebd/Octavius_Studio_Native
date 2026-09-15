@@ -1,0 +1,943 @@
+{
+  "root": "D:\\Octavius_Studio_Native\\video-editor",
+  "total": 155,
+  "pass": 5,
+  "fail": 150,
+  "results": [
+    {
+      "source": "scripts/w1-metric-provenance.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/app/api/ai-proxy/route.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/app/api/research/download/route.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/components/color-picker/constants.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/components/color-picker/helpers.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/components/color-picker/types.ts",
+      "ok": false,
+      "errorKind": "any_type",
+      "message": "`any` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/components/color-picker/utils/hexToRgba.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported capture of 'isNaN' in a closure is not a threadable container (only Set/Map/Array/String captures thread; a captured scalar stays fail-loud) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/components/color-picker/utils/isValidHex.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported capture of 'RegExp' in a closure is not a threadable container (only Set/Map/Array/String captures thread; a captured scalar stays fail-loud) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/components/color-picker/utils/rgbaToArray.ts",
+      "ok": false,
+      "errorKind": "any_type",
+      "message": "`any` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/components/color-picker/utils/rgbaToHex.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported capture of 'Array' in a closure is not a threadable container (only Set/Map/Array/String captures thread; a captured scalar stays fail-loud) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/components/shared/drag-data.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/constants/api.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/ai/capability-map.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/ai/export-bridge.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/ai/file-picker-bridge.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/ai/runtime/model-capabilities.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/ai/security/credentials.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/automation/types.ts",
+      "ok": false,
+      "errorKind": "tuple",
+      "message": "Unsupported TSTupleType (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/diagnostics.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/dsp/math.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeLiteral (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/dsp/processors.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/graph/types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/measure/analyze.ts",
+      "ok": false,
+      "errorKind": "tuple",
+      "message": "Unsupported TSTupleType (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/measure/fixtures.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/audio/time-stretch/wsola.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeReference (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/constants/constants.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/constants/events.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/constants/font.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/control-item/common/aliases.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/control-item/presets.tsx",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './src/features/editor/control-item/presets' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/control-item/presets.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/control-item/presets/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/control-item/presets) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/control-item/smart.tsx",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './src/features/editor/control-item/smart' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/control-item/smart.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/control-item/smart/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/control-item/smart) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/curves/curve-math.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/curves/easing-catalog.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/audio-presets.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/caption-template-types.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeLiteral (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/font-definitions.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/fonts.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/language.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/transitions.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/uploads.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/video-effects.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/data/video-transitions.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/keyframe-engine.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/lumetri-types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/ripple-delete/intervals.ts",
+      "ok": false,
+      "errorKind": "as_expression",
+      "message": "Unsupported TSAsExpression (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/shallow-equal.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/silence-types.ts",
+      "ok": true,
+      "isCrate": true,
+      "files": 6,
+      "warnings": []
+    },
+    {
+      "source": "src/features/editor/engine/snap-engine.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/texture-state-machine.ts",
+      "ok": false,
+      "errorKind": "type_query",
+      "message": "Unsupported TSTypeQuery (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/time-scale.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/engine/transition-overlap.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/features/editor/hooks/player-bus.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/interfaces/captions.ts",
+      "ok": true,
+      "isCrate": true,
+      "files": 6,
+      "warnings": []
+    },
+    {
+      "source": "src/features/editor/interfaces/editor.ts",
+      "ok": false,
+      "errorKind": "tuple",
+      "message": "Unsupported TSTupleType (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/media/mediainfo-runtime.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/media/storage/asset-ref.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypePredicate (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/media/storage/background-jobs.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/media/storage/hashing.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/media/storage/opfs-media-store.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/media/types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/mock.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/ai-benchmark/data.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/ai-benchmark/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/bar-chart/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/benchmark-bars/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/colored-bar-chart/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/counter-stats/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/created-for/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/diamond-counter/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/dvd-bounce/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/gold-price-histogram/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/hello-world/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/hello-world/verify.ts",
+      "ok": true,
+      "isCrate": true,
+      "files": 8,
+      "warnings": []
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/living-silhouette/figure.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/living-silhouette/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/progress-bar/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/text-vanishing-wall/data.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/text-vanishing-wall/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/typewriter-highlight/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/presets/word-rotation/meta.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/motion-presets/primitives/noise.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/native-export/config.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/color-workspace/blend-modes.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/components/audio-fx/tokens.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/components/audio-readout-provenance.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/genie-animation.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/utils/caption-text.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/utils/per-word-effects.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/panels/video-scopes/compute-scopes.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/player/animated/css-keyframes.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/player/animated/types.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSQualifiedName (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/player/items/audio-bars/audio-utils.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/player/media-background.tsx",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './src/features/editor/player/media-background' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/player/media-background.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/player/media-background/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/player/media-background) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/player/merge-boundaries.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/player/playback-resource-counters.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/export-v2/render-target.ts",
+      "ok": false,
+      "errorKind": "as_expression",
+      "message": "Unsupported TSAsExpression (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/export/types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/gpu-pipeline/shaders.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/grading/color-utils.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeLiteral (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/grading/hsl-secondary.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeLiteral (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/grading/opponent-wheel.ts",
+      "ok": false,
+      "errorKind": "tuple",
+      "message": "Unsupported TSTupleType (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/grading/tonal-masks.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported object literal without a Record type (struct literals: series 011) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/grading/vignette.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeLiteral (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/local-render.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/mask-geometry.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/preview-cache/playback-coordinator.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/preview-cache/preview-tiers.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/render-types.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSIndexSignature (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/render.worker.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/canonical.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/capability-report.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/caption-feature-registry.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/debug-config.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/encoder-interface.ts",
+      "ok": false,
+      "errorKind": "type_operator",
+      "message": "Unsupported TSTypeOperator (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/parity-dashboard.ts",
+      "ok": false,
+      "errorKind": "type_operator",
+      "message": "Unsupported TSTypeOperator (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/protocol.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/render-context.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/features/editor/render/shared/render-statistics.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported object literal without a Record type (struct literals: series 011) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/revision-token.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeReference (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/shared/scene-ir.ts",
+      "ok": false,
+      "errorKind": "type_operator",
+      "message": "Unsupported TSTypeOperator (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/transition-debug.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/render/transition-shaders.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/rotoscope/browser/composite.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/rotoscope/browser/frame-capture.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeReference (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/rotoscope/browser/types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/scene/board.tsx",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './src/features/editor/scene/board' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/scene/board.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/scene/board/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/scene/board) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/scene/guides/types.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeReference (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/scene/scene.types.ts",
+      "ok": true,
+      "isCrate": true,
+      "files": 6,
+      "warnings": []
+    },
+    {
+      "source": "src/features/editor/timeline/controls/draw.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/timeline/fade-curve.tsx",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported cannot resolve module './src/features/editor/timeline/fade-curve' (looked for D:/Octavius_Studio_Native/video-editor/src/features/editor/timeline/fade-curve.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/timeline/fade-curve/index.ts, D:/Octavius_Studio_Native/video-editor/src/features/editor/timeline/fade-curve) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/timeline/new-track-drop-resolver.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/timeline/scroll-sync.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/timeline/types.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/transitions/parity-verified.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/types/index.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/features/editor/utils/cursors.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/debug-logger.ts",
+      "ok": false,
+      "errorKind": "top_level_statement",
+      "message": "Unsupported top-level statement in an imported module (declarations only) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/effect-apply-target.ts",
+      "ok": false,
+      "errorKind": "as_expression",
+      "message": "Unsupported TSAsExpression (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/file.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/format.ts",
+      "ok": false,
+      "errorKind": "missing_annotation",
+      "message": "Unsupported default param 'includeFrames' without a type annotation (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/frames.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/local-timeline.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/math.ts",
+      "ok": false,
+      "errorKind": "missing_return_annotation",
+      "message": "Unsupported function 'clamp' without a return type annotation (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/scene.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/search.ts",
+      "ok": false,
+      "errorKind": "union",
+      "message": "Unsupported type alias 'BinarySearchPredicate' with a non-union right-hand side (only literal-union aliases are modeled so far) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/target.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/text.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/features/editor/utils/thumbnail-cache.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSIndexSignature (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/lib/curves/monotone-cubic.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeLiteral (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/lib/media-search/types.ts",
+      "ok": false,
+      "errorKind": "unknown_type",
+      "message": "`unknown` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/lib/types.ts",
+      "ok": false,
+      "errorKind": "any_type",
+      "message": "`any` type (forbidden by the dialect — see dialect.md)"
+    },
+    {
+      "source": "src/utils/download.ts",
+      "ok": false,
+      "errorKind": "export_form",
+      "message": "Unsupported unsupported `export` form (VariableDeclaration) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "src/utils/id.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported `Math.random` is not accepted — import `rng` from \"@ttr/std\" and call `rng(seed)` (an explicit seed makes the stream differential-stable) (the dialect does not implement this yet)"
+    },
+    {
+      "source": "tests/helpers/audio-automation-helpers.ts",
+      "ok": true,
+      "isCrate": true,
+      "files": 4,
+      "warnings": []
+    },
+    {
+      "source": "tests/helpers/audio-diagnostics.ts",
+      "ok": false,
+      "errorKind": "other",
+      "message": "Unsupported TSTypeReference (the dialect does not implement this yet)"
+    }
+  ]
+}
