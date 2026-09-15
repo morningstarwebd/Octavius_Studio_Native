@@ -269,8 +269,18 @@ mod tests {
     #[test]
     fn tokens_used_by_slint_kit_are_nonzero() {
         for v in [
-            BTN_H_DEFAULT, INPUT_H, CHECKBOX_SIZE, SWITCH_W, SLIDER_TRACK_H, TABS_H,
-            DIALOG_MAX_W, NOTICE_CARD_W, RAIL_W, TOOL_BTN, NAVBAR_H, METER_W,
+            BTN_H_DEFAULT,
+            INPUT_H,
+            CHECKBOX_SIZE,
+            SWITCH_W,
+            SLIDER_TRACK_H,
+            TABS_H,
+            DIALOG_MAX_W,
+            NOTICE_CARD_W,
+            RAIL_W,
+            TOOL_BTN,
+            NAVBAR_H,
+            METER_W,
         ] {
             assert!(v > 0.0);
         }
