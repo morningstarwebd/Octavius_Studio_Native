@@ -337,14 +337,8 @@ pub fn transition_interval_ms(
     incoming: Option<&Clip>,
 ) -> (f64, f64) {
     match placement {
-        TransitionPlacement::In => (
-            outgoing.display.from,
-            outgoing.display.from + duration_ms,
-        ),
-        TransitionPlacement::Out => (
-            outgoing.display.to - duration_ms,
-            outgoing.display.to,
-        ),
+        TransitionPlacement::In => (outgoing.display.from, outgoing.display.from + duration_ms),
+        TransitionPlacement::Out => (outgoing.display.to - duration_ms, outgoing.display.to),
         TransitionPlacement::Between => {
             let cut = outgoing.display.to;
             let _ = incoming;
@@ -574,8 +568,8 @@ fn default_workspace() -> String {
 
 impl Default for UiState {
     fn default() -> Self {
-        serde_json::from_value(serde_json::Value::Object(Default::default()))
-            .unwrap_or_else(|_| UiState {
+        serde_json::from_value(serde_json::Value::Object(Default::default())).unwrap_or_else(|_| {
+            UiState {
                 selection: Vec::new(),
                 active_track_id: None,
                 playhead_time: 0.0,
@@ -604,7 +598,10 @@ impl Default for UiState {
                 crop_file_loading: false,
                 crop_step: 0,
                 crop_scale: 1.0,
-                crop_size: CropSize { width: 1920, height: 1080 },
+                crop_size: CropSize {
+                    width: 1920,
+                    height: 1080,
+                },
                 project_id: String::new(),
                 exporting: false,
                 export_type: "mp4".to_string(),
@@ -628,7 +625,8 @@ impl Default for UiState {
                 audio_graph_panel_open: false,
                 audio_graph_panel_position: None,
                 guides: serde_json::Value::Null,
-            })
+            }
+        })
     }
 }
 
@@ -837,7 +835,7 @@ pub fn create_empty_project(name: &str) -> Project {
             Sequence {
                 id: seq_id,
                 name: "Sequence 1".to_string(),
-                duration: 0.0,
+                duration: 10_000.0,
                 fps: 30.0,
                 canvas: CanvasSize {
                     width: 1920,
@@ -883,7 +881,10 @@ mod tests {
     fn empty_project_matches_ts_shape() {
         let p = create_empty_project("Untitled");
         assert_eq!(p.sequences.len(), 1);
-        assert_eq!(p.root_sequence_id, p.sequences.keys().next().unwrap().as_str());
+        assert_eq!(
+            p.root_sequence_id,
+            p.sequences.keys().next().unwrap().as_str()
+        );
         let seq = &p.sequences[&p.root_sequence_id];
         assert_eq!((seq.canvas.width, seq.canvas.height), (1920, 1080));
         assert_eq!(seq.fps, 30.0);
@@ -900,8 +901,14 @@ mod tests {
             track_id: "t".into(),
             asset_id: None,
             name: "c".into(),
-            display: TimeRange { from: 0.0, to: 1000.0 },
-            trim: TimeRange { from: 0.0, to: 1000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: Transform::default(),
             details: serde_json::json!({"volume": 100}),
             applied_effects: vec![],
@@ -936,8 +943,14 @@ mod tests {
             track_id: "t".into(),
             asset_id: None,
             name: "c".into(),
-            display: TimeRange { from: 0.0, to: 500.0 },
-            trim: TimeRange { from: 0.0, to: 500.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 500.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 500.0,
+            },
             transform: Transform::default(),
             details: serde_json::Value::Object(Default::default()),
             applied_effects: vec![],
@@ -972,7 +985,10 @@ mod tests {
             asset_id: None,
             name: "x".into(),
             display: TimeRange { from, to },
-            trim: TimeRange { from: 0.0, to: to - from },
+            trim: TimeRange {
+                from: 0.0,
+                to: to - from,
+            },
             transform: Transform::default(),
             details: serde_json::Value::Null,
             applied_effects: vec![],
