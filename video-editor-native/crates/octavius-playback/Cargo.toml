@@ -1,0 +1,11 @@
+[package]
+name = "octavius-playback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+octavius-core = { path = "../octavius-core" }
+thiserror.workspace = true
+parking_lot.workspace = true
