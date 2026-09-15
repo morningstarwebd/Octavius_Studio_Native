@@ -40,7 +40,12 @@ impl Color {
     pub fn parse(input: &str) -> Option<Color> {
         let s = input.trim().to_lowercase();
         if s == "transparent" {
-            return Some(Color { r: 0, g: 0, b: 0, a: 0.0 });
+            return Some(Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 0.0,
+            });
         }
         if let Some(hex) = s.strip_prefix('#') {
             return parse_hex(hex);
@@ -61,7 +66,13 @@ impl Color {
 
     /// tinycolor toHex8: always 8 hex digits including alpha byte.
     pub fn to_hex8(&self) -> String {
-        format!("#{:02x}{:02x}{:02x}{:02x}", self.r, self.g, self.b, (self.a * 255.0).round() as u8)
+        format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            self.r,
+            self.g,
+            self.b,
+            (self.a * 255.0).round() as u8
+        )
     }
 
     /// tinycolor toRgbString: `rgb(r, g, b)` at a≥1 else `rgba(r, g, b, a)`.
@@ -69,7 +80,13 @@ impl Color {
         if self.a >= 1.0 {
             format!("rgb({}, {}, {})", self.r, self.g, self.b)
         } else {
-            format!("rgba({}, {}, {}, {})", self.r, self.g, self.b, fmt_alpha(self.a))
+            format!(
+                "rgba({}, {}, {}, {})",
+                self.r,
+                self.g,
+                self.b,
+                fmt_alpha(self.a)
+            )
         }
     }
 
@@ -118,17 +135,37 @@ fn parse_hex(hex: &str) -> Option<Color> {
     match hex.len() {
         3 => {
             let (r, g, b) = (v(&hex[0..1])?, v(&hex[1..2])?, v(&hex[2..3])?);
-            Some(Color { r: r * 17, g: g * 17, b: b * 17, a: 1.0 })
+            Some(Color {
+                r: r * 17,
+                g: g * 17,
+                b: b * 17,
+                a: 1.0,
+            })
         }
         4 => {
             let (r, g, b) = (v(&hex[0..1])?, v(&hex[1..2])?, v(&hex[2..3])?);
             let a = v(&hex[3..4])? * 17;
-            Some(Color { r: r * 17, g: g * 17, b: b * 17, a: a as f64 / 255.0 })
+            Some(Color {
+                r: r * 17,
+                g: g * 17,
+                b: b * 17,
+                a: a as f64 / 255.0,
+            })
         }
-        6 => Some(Color { r: v(&hex[0..2])?, g: v(&hex[2..4])?, b: v(&hex[4..6])?, a: 1.0 }),
+        6 => Some(Color {
+            r: v(&hex[0..2])?,
+            g: v(&hex[2..4])?,
+            b: v(&hex[4..6])?,
+            a: 1.0,
+        }),
         8 => {
             let a = v(&hex[6..8])?;
-            Some(Color { r: v(&hex[0..2])?, g: v(&hex[2..4])?, b: v(&hex[4..6])?, a: a as f64 / 255.0 })
+            Some(Color {
+                r: v(&hex[0..2])?,
+                g: v(&hex[2..4])?,
+                b: v(&hex[4..6])?,
+                a: a as f64 / 255.0,
+            })
         }
         _ => None,
     }
@@ -153,7 +190,12 @@ fn parse_fn_color(s: &str) -> Option<Color> {
     }
     let c = |x: f64| x.clamp(0.0, 255.0).round() as u8;
     let a = nums.get(3).copied().unwrap_or(1.0);
-    Some(Color { r: c(nums[0]), g: c(nums[1]), b: c(nums[2]), a })
+    Some(Color {
+        r: c(nums[0]),
+        g: c(nums[1]),
+        b: c(nums[2]),
+        a,
+    })
 }
 
 /// Extract numeric runs like `color.match(/[\.\d]+/g)` (percent signs drop
@@ -193,7 +235,11 @@ fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
         return (0.0, 0.0, l * 100.0);
     }
     let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
     let h = if max == rf {
         (gf - bf) / d + if gf < bf { 6.0 } else { 0.0 }
     } else if max == gf {
@@ -206,7 +252,11 @@ fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
 
 fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
     let h = h / 360.0;
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
     let p = 2.0 * l - q;
     let f = |t: f64| {
         let mut t = t;
@@ -297,7 +347,11 @@ fn named(name: &str) -> Option<(u8, u8, u8)> {
 
 /// TS `hexToRgba(hexVal, opacityVal)`.
 pub fn hex_to_rgba(hex_val: &str, opacity_val: f64) -> String {
-    let opacity = if opacity_val.is_nan() { 100.0 } else { opacity_val };
+    let opacity = if opacity_val.is_nan() {
+        100.0
+    } else {
+        opacity_val
+    };
     let hex = hex_val.replace('#', "");
     let (r, g, b) = if hex.len() == 6 {
         (
@@ -362,15 +416,29 @@ pub fn rgba_to_array(color: &str) -> Option<[f64; 4]> {
             let dup = |i: usize| -> char { b.get(i).copied().unwrap_or(b'0') as char };
             c = format!(
                 "#{}{}{}{}{}{}{}",
-                dup(1), dup(1), dup(2), dup(2), dup(3), dup(3),
-                if b.len() > 4 { format!("{}{}", dup(4), dup(4)) } else { String::new() }
+                dup(1),
+                dup(1),
+                dup(2),
+                dup(2),
+                dup(3),
+                dup(3),
+                if b.len() > 4 {
+                    format!("{}{}", dup(4), dup(4))
+                } else {
+                    String::new()
+                }
             );
         }
         let hex: String = c.chars().skip(1).collect();
         let p = |a: usize, len: usize| -> f64 {
             u32::from_str_radix(&hex[a..a + len], 16).unwrap_or(0) as f64
         };
-        return Some([p(0, 2), p(2, 2), p(4, 2), if hex.len() > 6 { p(6, 2) / 255.0 } else { 1.0 }]);
+        return Some([
+            p(0, 2),
+            p(2, 2),
+            p(4, 2),
+            if hex.len() > 6 { p(6, 2) / 255.0 } else { 1.0 },
+        ]);
     }
     if color.starts_with("rgb") {
         let s = format!("{color},1");
@@ -388,8 +456,7 @@ pub fn is_valid_hex(hex: &str) -> bool {
     let body = hex.strip_prefix('#');
     let Some(body) = body else { return false };
     let n = body.len();
-    (n == 3 || n == 4 || n == 6 || n == 8)
-        && body.chars().all(|c| c.is_ascii_hexdigit())
+    (n == 3 || n == 4 || n == 6 || n == 8) && body.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// TS `getHexAlpha(value)` → { hex, alpha } (defaults #ffffff/100).
@@ -521,18 +588,24 @@ pub struct ParsedGradient {
 /// Extracts the bracket-enclosed gradient + stops. Returns Err("Failed to
 /// find gradient") / Err("Not correct position") mirroring the TS strings.
 pub fn valid_gradient(input: &str) -> Result<ParsedGradient, String> {
-    let start = input.find("gradient").ok_or_else(|| "Failed to find gradient".to_string())?;
+    let start = input
+        .find("gradient")
+        .ok_or_else(|| "Failed to find gradient".to_string())?;
     let open = input[start..]
         .find('(')
         .ok_or_else(|| "Failed to find gradient".to_string())?;
     let rest = &input[start + open + 1..];
-    let close = rest.rfind(')').ok_or_else(|| "Failed to find gradient".to_string())?;
+    let close = rest
+        .rfind(')')
+        .ok_or_else(|| "Failed to find gradient".to_string())?;
     let body = &rest[..close];
     // line (before first comma outside parens) + stops
-    let split = body
-        .find(", ")
-        .or_else(|| body.find(','))
-        .map(|i| (body[..i].trim().to_string(), body[i + 1..].trim().to_string()));
+    let split = body.find(", ").or_else(|| body.find(',')).map(|i| {
+        (
+            body[..i].trim().to_string(),
+            body[i + 1..].trim().to_string(),
+        )
+    });
     let (line, stops_src) = split.unwrap_or_else(|| (String::new(), body.to_string()));
     let mut result = ParsedGradient {
         stops: Vec::new(),
@@ -580,7 +653,10 @@ pub fn valid_gradient(input: &str) -> Result<ParsedGradient, String> {
             }
         }
         let c = Color::parse(val).ok_or("Not correct position")?;
-        result.stops.push(GradientStop { color: c.to_rgb_string(), position: pos });
+        result.stops.push(GradientStop {
+            color: c.to_rgb_string(),
+            position: pos,
+        });
     }
     if result.stops.iter().any(|s| s.position.is_none()) {
         return Err("Not correct position".to_string());
@@ -619,7 +695,10 @@ mod tests {
     fn default_colors_count_exact_24() {
         assert_eq!(default_colors().len(), 24);
         assert_eq!(default_colors()[0], "#FF6900");
-        assert_eq!(default_colors()[23], "radial-gradient(circle at center, yellow 0%, #009966 50%, purple 100%)");
+        assert_eq!(
+            default_colors()[23],
+            "radial-gradient(circle at center, yellow 0%, #009966 50%, purple 100%)"
+        );
     }
     #[test]
     fn radials_pos_count_9_and_active_center() {
@@ -647,7 +726,10 @@ mod tests {
     fn rgba_to_array_transparent_and_shorthand() {
         assert_eq!(rgba_to_array("transparent"), Some([0.0, 0.0, 0.0, 0.0]));
         assert_eq!(rgba_to_array("#f00"), Some([255.0, 0.0, 0.0, 1.0]));
-        assert_eq!(rgba_to_array("rgba(10, 20, 30, 0.5)"), Some([10.0, 20.0, 30.0, 0.5]));
+        assert_eq!(
+            rgba_to_array("rgba(10, 20, 30, 0.5)"),
+            Some([10.0, 20.0, 30.0, 0.5])
+        );
     }
     #[test]
     fn is_valid_hex_shapes() {
@@ -663,7 +745,10 @@ mod tests {
         assert_eq!(get_hex_alpha(""), ("#ffffff".to_string(), 100.0));
         assert_eq!(get_hex_alpha("#ff6900"), ("#ff6900".to_string(), 100.0));
         // gradient strings stay default
-        assert_eq!(get_hex_alpha("linear-gradient(0deg, red 0%, blue 100%)"), ("#ffffff".to_string(), 100.0));
+        assert_eq!(
+            get_hex_alpha("linear-gradient(0deg, red 0%, blue 100%)"),
+            ("#ffffff".to_string(), 100.0)
+        );
     }
     #[test]
     fn check_format_variants() {
@@ -679,7 +764,8 @@ mod tests {
         // TS substring(0,3) FIRST, then strip non-digits: "12a" → "12"
         assert_eq!(only_digits("12ab3"), "12");
         // TS substring(0,7) of "#abcdef123" is 7 chars: "#abcdef"
-        assert_eq!(only_latins("#abcdef123"), "#abcdef");    }
+        assert_eq!(only_latins("#abcdef123"), "#abcdef");
+    }
     #[test]
     fn hsl_roundtrip_sanity() {
         let red = Color::parse("#ff0000").unwrap();
@@ -705,6 +791,9 @@ mod tests {
     fn index_active_tag_solid_vs_gradient() {
         assert_eq!(index_active_tag("transparent"), "solid");
         assert_eq!(index_active_tag("#f00"), "solid");
-        assert_eq!(index_active_tag("linear-gradient(0deg, red 0%, blue 100%)"), "gradient");
+        assert_eq!(
+            index_active_tag("linear-gradient(0deg, red 0%, blue 100%)"),
+            "gradient"
+        );
     }
 }
