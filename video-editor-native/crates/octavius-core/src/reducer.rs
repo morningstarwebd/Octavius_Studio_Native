@@ -3,12 +3,30 @@
 //! TS source: `video-editor/src/features/editor/engine/engine-core.ts`
 //! reducer switch. Semantics preserved:
 //! - Time = `display{from,to}` + `trim{from,to}` (absolute, NOT deltas).
-//! - `ADD_CLIP` registers id in track `clipIds` + sequence duration update.
-//! - `REMOVE_TRACK` drops its clips; `DELETE_*` prune track `clipIds` +
-//!   selection + transitions touching the clip.
-//! - Linking = shared `linkGroupId`; `MOVE_CLIP` shifts same-group siblings
-//!   by the same delta (media-toolbar/linked-group behavior).
-//! - `SPLIT_CLIP` no-ops outside (from,to); halves share trim proportionally.
+//! - `ADD_CLIP` requires an existing track, appends the clip id, defaults
+//!   missing `appliedEffects`, and performs no sequence-duration side effect.
+//! - `ADD_TRACK` requires the root sequence and appends the track id.
+//! - `REMOVE_TRACK` deletes exactly `track.clipIds` and the root sequence
+//!   membership; it does not perform the broader clip/track cleanup used by
+//!   `DELETE_CLIP`.
+//! - Linking = shared `linkGroupId`; `LINK_CLIPS` requires at least two ids.
+//! - `MOVE_CLIP` moves only the named clip and validates compatible target
+//!   track groups; it does not shift linked siblings or clamp negatives.
+//! - `SPLIT_CLIP` splits the whole linked group at the same point, creates
+//!   left/right group ids for multi-clip groups, computes trim linearly,
+//!   renames `(1)`/`(2)`, partitions clip-local keyframes, appends halves to
+//!   the source track, and selects all halves.
+//! - `CLONE_CLIP`/`CLONE_CLIP_TO_NEW_LANE` create type-numbered lanes,
+//!   `(copy)` clips, cloned keyframes, and clone selection.
+//! - `MERGE_CLIPS` requires two adjacent same-track/same-type clips and
+//!   builds the TS compound clip; `CLEAR_ALL` resets the TS project fields.
+//! - `APPLY_EFFECT` duplicate ids are no-ops; effect `effectIds` are not
+//!   maintained by effect commands.
+//! - `APPLY_TRANSITION` validates clips/track/duplicate/overlap, infers
+//!   explicit placement, clamps duration, generates id/handles/telemetry.
+//! - `REMOVE_TRANSITION` also clears outgoing `details.transition`.
+//! - Playhead writes use `clampPlayheadToContent`; zoom/scroll/marks/canvas/
+//!   label/layout/grading preserve TS guards, bounds, and null semantics.
 //! - `SET_SELECTION`/playhead-only changes never touch history (the store
 //!   skips them; see `history.rs` + `is_undoable()`).
 //! - Volume/opacity canonical locations (details.volume % / transform.opacity).
@@ -18,56 +36,85 @@
 
 #![allow(non_snake_case)]
 
-use crate::commands::{
-    EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery,
-};
+use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
 use crate::model::{
     Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionPlacement, UploadedFile,
+    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
+    UploadedFile,
 };
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
+
+fn clamp_playhead_to_content(project: &Project, time_ms: f64) -> f64 {
+    let seq_duration = project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| s.duration)
+        .unwrap_or(10_000.0);
+    let mut natural_end: f64 = 0.0;
+    let mut has_clips = false;
+    for clip in project.clips.values() {
+        has_clips = true;
+        natural_end = natural_end.max(clip.display.to);
+    }
+    if !has_clips || natural_end == 0.0 {
+        return time_ms.max(0.0);
+    }
+    time_ms.max(0.0).min(seq_duration.min(natural_end))
+}
 
 /// Applies one command. Returns true if state changed.
 pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
     match cmd {
         EditorCommand::LoadProject(_) => false, // full replace handled by loader
         EditorCommand::AddTrack(track) => {
-            if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
-                if !seq.track_ids.contains(&track.id) {
-                    seq.track_ids.push(track.id.clone());
-                }
-            }
+            let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
+                return false;
+            };
+            seq.track_ids.push(track.id.clone());
             project.tracks.insert(track.id.clone(), track);
             true
         }
         EditorCommand::RemoveTrack { trackId } => {
-            let removed = project.tracks.remove(&trackId);
-            if removed.is_none() {
+            let Some(track) = project.tracks.remove(&trackId) else {
                 return false;
+            };
+            for cid in track.clip_ids {
+                project.clips.remove(&cid);
             }
-            let doomed: Vec<String> = project
-                .clips
-                .values()
-                .filter(|c| c.track_id == trackId)
-                .map(|c| c.id.clone())
-                .collect();
-            for id in doomed {
-                remove_clip_everywhere(project, &id);
-            }
-            for seq in project.sequences.values_mut() {
+            if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
                 seq.track_ids.retain(|t| t != &trackId);
             }
             true
         }
-        EditorCommand::UpdateTrack { trackId, locked, muted, hidden, name, order, pairedTrackId } => {
+        EditorCommand::UpdateTrack {
+            trackId,
+            locked,
+            muted,
+            hidden,
+            name,
+            order,
+            pairedTrackId,
+        } => {
             if let Some(t) = project.tracks.get_mut(&trackId) {
-                if let Some(v) = locked { t.locked = v; }
-                if let Some(v) = muted { t.muted = v; }
-                if let Some(v) = hidden { t.hidden = v; }
-                if let Some(v) = name { t.name = v; }
-                if let Some(v) = order { t.order = v; }
-                if let Some(v) = pairedTrackId { t.paired_track_id = Some(v); }
+                if let Some(v) = locked {
+                    t.locked = v;
+                }
+                if let Some(v) = muted {
+                    t.muted = v;
+                }
+                if let Some(v) = hidden {
+                    t.hidden = v;
+                }
+                if let Some(v) = name {
+                    t.name = v;
+                }
+                if let Some(v) = order {
+                    t.order = v;
+                }
+                if let Some(v) = pairedTrackId {
+                    t.paired_track_id = Some(v);
+                }
                 true
             } else {
                 false
@@ -84,30 +131,40 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
         }
         EditorCommand::AddClip { clip, trackId } => {
             let tid = trackId.unwrap_or_else(|| clip.track_id.clone());
-            if let Some(t) = project.tracks.get_mut(&tid) {
-                if !t.clip_ids.contains(&clip.id) {
-                    t.clip_ids.push(clip.id.clone());
-                }
-            }
+            let Some(t) = project.tracks.get_mut(&tid) else {
+                return false;
+            };
             let mut clip = clip;
-            clip.track_id = tid;
-            project.clips.insert(clip.id.clone(), clip);
-            refresh_sequence_duration(project);
+            if clip.applied_effects.is_empty() && clip.details.get("appliedEffects").is_none() {
+                clip.applied_effects = Vec::new();
+            }
+            clip.track_id = tid.clone();
+            let id = clip.id.clone();
+            project.clips.insert(id.clone(), clip);
+            t.clip_ids.push(id);
             true
         }
         EditorCommand::DeleteClip { clipIds } => delete_clips_linked(project, clipIds),
         EditorCommand::ClearAll => {
-            let had = !project.clips.is_empty();
-            let ids: Vec<String> = project.clips.keys().cloned().collect();
-            for id in ids {
-                remove_clip_everywhere(project, &id);
-            }
+            project.clips.clear();
+            project.tracks.clear();
+            project.sequences.clear();
+            project.transitions.clear();
+            project.timeline_markers.clear();
             project.ui.selection.clear();
-            had
+            project.ui.playhead_time = 0.0;
+            project.ui.is_playing = false;
+            true
         }
-        EditorCommand::SplitClip { clipId, splitTimeMs } => split_clip(project, &clipId, splitTimeMs),
+        EditorCommand::SplitClip {
+            clipId,
+            splitTimeMs,
+        } => split_clip(project, &clipId, splitTimeMs),
         EditorCommand::CloneClip { clipId } => clone_clip(project, &clipId),
         EditorCommand::LinkClips { clipIds } => {
+            if clipIds.len() < 2 {
+                return false;
+            }
             let group = format!("link-{}", uuid::Uuid::new_v4());
             for id in &clipIds {
                 if let Some(c) = project.clips.get_mut(id) {
@@ -124,11 +181,13 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             }
             true
         }
-        EditorCommand::MergeClips { .. } => false, // N4: merge math from mappers.ts
+        EditorCommand::MergeClips { clipIds } => merge_clips(project, clipIds),
         EditorCommand::UnmergeClip { clipId } => unmerge_clip(project, &clipId),
-        EditorCommand::MoveClip { clipId, newStart, newTrackId } => {
-            move_clip(project, &clipId, newStart, newTrackId.as_deref())
-        }
+        EditorCommand::MoveClip {
+            clipId,
+            newStart,
+            newTrackId,
+        } => move_clip(project, &clipId, newStart, newTrackId.as_deref()),
         EditorCommand::UpdateClip {
             clipId,
             details,
@@ -148,19 +207,27 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             appliedEffects.as_ref(),
         ),
         // TS TRIM_CLIP: absolute display (+optional trim) replace.
-        EditorCommand::TrimClip { clipId, display, trim } => {
-            if let Some(c) = project.clips.get_mut(&clipId) {
-                c.display = display;
-                if let Some(t) = trim {
-                    c.trim = t;
-                }
-                refresh_sequence_duration(project);
-                true
-            } else {
-                false
+        EditorCommand::TrimClip {
+            clipId,
+            display,
+            trim,
+        } => {
+            let Some(c) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            c.display = display;
+            if let Some(t) = trim {
+                c.trim = t;
             }
+            true
         }
-        EditorCommand::TrimClipEdge { clipId, edge, newTrim, ripple, recovery } => {
+        EditorCommand::TrimClipEdge {
+            clipId,
+            edge,
+            newTrim,
+            ripple,
+            recovery,
+        } => {
             let (next_clips, next_transitions, removed) =
                 compute_trim_edge(project, &clipId, edge, newTrim, ripple, recovery);
             if next_clips.is_empty() && removed.is_empty() {
@@ -178,31 +245,27 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::ApplyEffect { clipId, effect } => {
-            if let Some(c) = project.clips.get_mut(&clipId) {
-                if let Some(e) = c.applied_effects.iter_mut().find(|e| e.id == effect.id) {
-                    *e = effect;
-                } else {
-                    c.applied_effects.push(effect.clone());
-                    if !c.effect_ids.contains(&effect.id) {
-                        c.effect_ids.push(effect.id);
-                    }
-                }
-                true
-            } else {
-                false
+            let Some(c) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            if c.applied_effects.iter().any(|e| e.id == effect.id) {
+                return false;
             }
+            c.applied_effects.push(effect);
+            true
         }
         EditorCommand::RemoveEffect { clipId, effectId } => {
-            if let Some(c) = project.clips.get_mut(&clipId) {
-                let n = c.applied_effects.len();
-                c.applied_effects.retain(|e| e.id != effectId);
-                c.effect_ids.retain(|id| id != &effectId);
-                n != c.applied_effects.len()
-            } else {
-                false
-            }
+            let Some(c) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            c.applied_effects.retain(|e| e.id != effectId);
+            true
         }
-        EditorCommand::UpdateEffect { clipId, effectId, params } => {
+        EditorCommand::UpdateEffect {
+            clipId,
+            effectId,
+            params,
+        } => {
             if let Some(c) = project.clips.get_mut(&clipId) {
                 if let Some(e) = c.applied_effects.iter_mut().find(|e| e.id == effectId) {
                     e.params = deep_merge_value(&e.params, &params);
@@ -214,7 +277,11 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
                 false
             }
         }
-        EditorCommand::ToggleEffect { clipId, effectId, enabled } => {
+        EditorCommand::ToggleEffect {
+            clipId,
+            effectId,
+            enabled,
+        } => {
             if let Some(c) = project.clips.get_mut(&clipId) {
                 if let Some(e) = c.applied_effects.iter_mut().find(|e| e.id == effectId) {
                     e.enabled = enabled;
@@ -226,17 +293,53 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
                 false
             }
         }
-        // Transitions are top-level records (TS `state.transitions`).
-        EditorCommand::ApplyTransition { transition } => {
-            project.transitions.insert(transition.id.clone(), transition);
+        EditorCommand::ApplyTransition {
+            outgoingClipId,
+            incomingClipId,
+            kind,
+            durationMs,
+            alignment,
+            easing,
+            params,
+            reverse,
+            placement,
+        } => apply_transition(
+            project,
+            &outgoingClipId,
+            incomingClipId.as_deref(),
+            &kind,
+            durationMs,
+            alignment,
+            easing,
+            params.as_ref(),
+            reverse,
+            placement,
+        ),
+        EditorCommand::RemoveTransition { transitionId } => {
+            let Some(transition) = project.transitions.remove(&transitionId) else {
+                return false;
+            };
+            if let Some(outgoing) = project.clips.get_mut(&transition.outgoing_clip_id) {
+                if outgoing.details.get("transition").is_some() {
+                    if !outgoing.details.is_object() {
+                        outgoing.details = Value::Object(Map::new());
+                    }
+                    if let Some(obj) = outgoing.details.as_object_mut() {
+                        obj.remove("transition");
+                    }
+                }
+            }
             true
         }
-        EditorCommand::RemoveTransition { transitionId } => {
-            project.transitions.remove(&transitionId).is_some()
-        }
-        EditorCommand::UpdateTransition { transitionId, changes } => {
+        EditorCommand::UpdateTransition {
+            transitionId,
+            changes,
+        } => {
             if let Some(t) = project.transitions.get_mut(&transitionId) {
-                let merged = shallow_merge_value(&serde_json::to_value(&*t).unwrap_or(Value::Null), &changes);
+                let merged = shallow_merge_value(
+                    &serde_json::to_value(&*t).unwrap_or(Value::Null),
+                    &changes,
+                );
                 if let Ok(next) = serde_json::from_value(merged) {
                     *t = next;
                     true
@@ -252,7 +355,7 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetPlayhead { timeMs } => {
-            project.ui.playhead_time = timeMs.max(0.0);
+            project.ui.playhead_time = clamp_playhead_to_content(project, timeMs);
             true
         }
         EditorCommand::SetPlaying { playing } => {
@@ -264,11 +367,11 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetMarkIn { timeMs } => {
-            project.ui.mark_in = timeMs;
+            project.ui.mark_in = timeMs.map(|t| t.max(0.0));
             true
         }
         EditorCommand::SetMarkOut { timeMs } => {
-            project.ui.mark_out = timeMs;
+            project.ui.mark_out = timeMs.map(|t| t.max(0.0));
             true
         }
         EditorCommand::ClearMarks => {
@@ -277,15 +380,15 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetZoom { zoom } => {
-            project.ui.zoom = zoom.clamp(0.1, 32.0);
+            project.ui.zoom = zoom.max(0.00005);
             true
         }
         EditorCommand::SetScroll { scrollX, scrollY } => {
             if let Some(x) = scrollX {
-                project.ui.scroll_x = x.max(0.0);
+                project.ui.scroll_x = x;
             }
             if let Some(y) = scrollY {
-                project.ui.scroll_y = y.max(0.0);
+                project.ui.scroll_y = y;
             }
             true
         }
@@ -294,10 +397,11 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetCanvas { width, height } => {
-            if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
-                seq.canvas.width = width;
-                seq.canvas.height = height;
-            }
+            let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
+                return false;
+            };
+            seq.canvas.width = width;
+            seq.canvas.height = height;
             true
         }
         EditorCommand::SetFps { fps } => {
@@ -307,20 +411,26 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::SetClipLabel { clipId, label } => {
-            if let Some(c) = project.clips.get_mut(&clipId) {
-                c.label = label;
-                true
-            } else {
-                false
-            }
+            let Some(c) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            c.label = label.filter(|s| !s.is_empty());
+            true
         }
         EditorCommand::SetLayout(patch) => {
             apply_layout_patch(project, &patch);
             true
         }
         EditorCommand::SetGlobalGrading { enabled, params } => {
-            if let Some(v) = enabled { project.global_grading.enabled = v; }
-            if let Some(p) = params { project.global_grading.params = deep_merge_value(&project.global_grading.params, &p); }
+            if let Some(v) = enabled {
+                project.global_grading.enabled = v;
+            }
+            if let Some(p) = params {
+                if !p.is_null() {
+                    project.global_grading.params =
+                        deep_merge_value(&project.global_grading.params, &p);
+                }
+            }
             true
         }
         EditorCommand::SetRotoscopePanelOpen { open } => {
@@ -343,7 +453,9 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             rotoscopeMatteVersion,
             rotoscopeMatteQuality,
         } => {
-            let Some(clip) = project.clips.get_mut(&clipId) else { return false };
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
             if let Some(v) = isRotoscopeSubject {
                 clip.is_rotoscope_subject = v.as_bool().unwrap_or(false);
             }
@@ -385,11 +497,24 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.ui.crop_element = element;
             true
         }
-        EditorCommand::SetCropState { fileLoading, step, scale, size } => {
-            if let Some(v) = fileLoading { project.ui.crop_file_loading = v; }
-            if let Some(v) = step { project.ui.crop_step = v; }
-            if let Some(v) = scale { project.ui.crop_scale = v; }
-            if let Some(v) = size { project.ui.crop_size = v; }
+        EditorCommand::SetCropState {
+            fileLoading,
+            step,
+            scale,
+            size,
+        } => {
+            if let Some(v) = fileLoading {
+                project.ui.crop_file_loading = v;
+            }
+            if let Some(v) = step {
+                project.ui.crop_step = v;
+            }
+            if let Some(v) = scale {
+                project.ui.crop_scale = v;
+            }
+            if let Some(v) = size {
+                project.ui.crop_size = v;
+            }
             true
         }
         EditorCommand::ClearCrop => {
@@ -400,7 +525,10 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.ui.crop_file_loading = false;
             project.ui.crop_step = 0;
             project.ui.crop_scale = 1.0;
-            project.ui.crop_size = CropSize { width: 0, height: 0 };
+            project.ui.crop_size = CropSize {
+                width: 0,
+                height: 0,
+            };
             true
         }
         EditorCommand::SetExportState {
@@ -417,25 +545,54 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             exportTotalFrames,
             exportCurrentFrame,
         } => {
-            if let Some(v) = projectId { project.ui.project_id = v; }
-            if let Some(v) = exporting { project.ui.exporting = v; }
-            if let Some(v) = exportType { project.ui.export_type = v; }
-            if let Some(v) = exportProgress { project.ui.export_progress = v; }
+            if let Some(v) = projectId {
+                project.ui.project_id = v;
+            }
+            if let Some(v) = exporting {
+                project.ui.exporting = v;
+            }
+            if let Some(v) = exportType {
+                project.ui.export_type = v;
+            }
+            if let Some(v) = exportProgress {
+                project.ui.export_progress = v;
+            }
             if let Some(v) = exportOutput {
                 project.ui.export_output = if v.is_null() { None } else { Some(v) };
             }
-            if let Some(v) = displayProgressModal { project.ui.display_progress_modal = v; }
-            if let Some(v) = exportStage { project.ui.export_stage = v; }
-            if let Some(v) = exportDetail { project.ui.export_detail = v; }
-            if let Some(v) = exportElapsedMs { project.ui.export_elapsed_ms = v as u64; }
-            if let Some(v) = exportEstimatedMs { project.ui.export_estimated_ms = v as u64; }
-            if let Some(v) = exportTotalFrames { project.ui.export_total_frames = v as u64; }
-            if let Some(v) = exportCurrentFrame { project.ui.export_current_frame = v as u64; }
+            if let Some(v) = displayProgressModal {
+                project.ui.display_progress_modal = v;
+            }
+            if let Some(v) = exportStage {
+                project.ui.export_stage = v;
+            }
+            if let Some(v) = exportDetail {
+                project.ui.export_detail = v;
+            }
+            if let Some(v) = exportElapsedMs {
+                project.ui.export_elapsed_ms = v as u64;
+            }
+            if let Some(v) = exportEstimatedMs {
+                project.ui.export_estimated_ms = v as u64;
+            }
+            if let Some(v) = exportTotalFrames {
+                project.ui.export_total_frames = v as u64;
+            }
+            if let Some(v) = exportCurrentFrame {
+                project.ui.export_current_frame = v as u64;
+            }
             true
         }
-        EditorCommand::SetFolderState { valueFolder, folderVideos } => {
-            if let Some(v) = valueFolder { project.ui.value_folder = v; }
-            if let Some(v) = folderVideos { project.ui.folder_videos = v; }
+        EditorCommand::SetFolderState {
+            valueFolder,
+            folderVideos,
+        } => {
+            if let Some(v) = valueFolder {
+                project.ui.value_folder = v;
+            }
+            if let Some(v) = folderVideos {
+                project.ui.folder_videos = v;
+            }
             true
         }
         EditorCommand::AddUpload { upload } => {
@@ -444,7 +601,8 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
         }
         EditorCommand::UpdateUpload { id, patch } => {
             if let Some(u) = project.uploads.iter_mut().find(|u| u.id == id) {
-                let merged = shallow_merge_value(&serde_json::to_value(&*u).unwrap_or(Value::Null), &patch);
+                let merged =
+                    shallow_merge_value(&serde_json::to_value(&*u).unwrap_or(Value::Null), &patch);
                 if let Ok(next) = serde_json::from_value::<UploadedFile>(merged) {
                     *u = next;
                 }
@@ -499,10 +657,21 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.fonts = fonts;
             true
         }
-        EditorCommand::SetKeyframeTrack { clipId, property, track } => {
-            let clip_entry = project.keyframes_by_clip.entry(clipId).or_insert(Value::Object(Map::new()));
-            if !clip_entry.is_object() { *clip_entry = Value::Object(Map::new()); }
-            if let Some(obj) = clip_entry.as_object_mut() { obj.insert(property, track); }
+        EditorCommand::SetKeyframeTrack {
+            clipId,
+            property,
+            track,
+        } => {
+            let clip_entry = project
+                .keyframes_by_clip
+                .entry(clipId)
+                .or_insert(Value::Object(Map::new()));
+            if !clip_entry.is_object() {
+                *clip_entry = Value::Object(Map::new());
+            }
+            if let Some(obj) = clip_entry.as_object_mut() {
+                obj.insert(property, track);
+            }
             true
         }
         EditorCommand::RemoveKeyframeTrack { clipId, property } => {
@@ -537,7 +706,9 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
         EditorCommand::UpdateMarker { id, updates } => {
             if let Some(m) = project.timeline_markers.iter_mut().find(|m| m.id == id) {
                 if let (Some(current), Some(patch)) = (
-                    serde_json::to_value(&*m).ok().and_then(|v| v.as_object().cloned()),
+                    serde_json::to_value(&*m)
+                        .ok()
+                        .and_then(|v| v.as_object().cloned()),
                     updates.as_object().cloned(),
                 ) {
                     let mut next = current;
@@ -561,7 +732,11 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.timeline_markers.clear();
             true
         }
-        EditorCommand::ApplySegmentCache { clipIds, cacheId, compositionHash } => {
+        EditorCommand::ApplySegmentCache {
+            clipIds,
+            cacheId,
+            compositionHash,
+        } => {
             for clip_id in clipIds {
                 if let Some(c) = project.clips.get_mut(&clip_id) {
                     set_clip_detail(c, "previewCacheId", Value::String(cacheId.clone()));
@@ -579,18 +754,34 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             }
             true
         }
-        EditorCommand::SetGuides { visible, composition, aspectRatio, safeZone, customOverlay } => {
+        EditorCommand::SetGuides {
+            visible,
+            composition,
+            aspectRatio,
+            safeZone,
+            customOverlay,
+        } => {
             let mut next = project.ui.guides.as_object().cloned().unwrap_or_default();
-            if let Some(v) = visible { next.insert("visible".into(), Value::Bool(v)); }
+            if let Some(v) = visible {
+                next.insert("visible".into(), Value::Bool(v));
+            }
             merge_partial_object(&mut next, "composition", composition);
             merge_partial_object(&mut next, "aspectRatio", aspectRatio);
             if let Some(safe) = safeZone {
-                let mut current_safe = next.get("safeZone").and_then(Value::as_object).cloned().unwrap_or_default();
+                let mut current_safe = next
+                    .get("safeZone")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
                 for (k, v) in safe.as_object().cloned().unwrap_or_default() {
                     if k != "visibleKinds" {
                         current_safe.insert(k, v);
                     } else {
-                        let mut kinds = current_safe.get("visibleKinds").and_then(Value::as_object).cloned().unwrap_or_default();
+                        let mut kinds = current_safe
+                            .get("visibleKinds")
+                            .and_then(Value::as_object)
+                            .cloned()
+                            .unwrap_or_default();
                         for (kk, vv) in v.as_object().cloned().unwrap_or_default() {
                             kinds.insert(kk, vv);
                         }
@@ -603,16 +794,18 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.ui.guides = Value::Object(next);
             true
         }
-        EditorCommand::RippleDelete { regions, scope, preserveLinkedSync } => {
-            crate::ripple_delete::apply_ripple_delete(
-                project,
-                crate::ripple_delete::RippleOperation {
-                    regions,
-                    scope,
-                    preserve_linked_sync: preserveLinkedSync,
-                },
-            )
-        }
+        EditorCommand::RippleDelete {
+            regions,
+            scope,
+            preserveLinkedSync,
+        } => crate::ripple_delete::apply_ripple_delete(
+            project,
+            crate::ripple_delete::RippleOperation {
+                regions,
+                scope,
+                preserve_linked_sync: preserveLinkedSync,
+            },
+        ),
         EditorCommand::Undo | EditorCommand::Redo => false, // history.rs owns these
     }
 }
@@ -642,7 +835,11 @@ fn set_clip_detail(clip: &mut Clip, key: &str, value: Value) {
 
 fn merge_partial_object(target: &mut Map<String, Value>, key: &str, value: Option<Value>) {
     let Some(value) = value else { return };
-    let mut current = target.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut current = target
+        .get(key)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     for (k, v) in value.as_object().cloned().unwrap_or_default() {
         current.insert(k, v);
     }
@@ -712,12 +909,22 @@ fn unmerge_clip(project: &mut Project, clip_id: &str) -> bool {
         _ => return false,
     };
 
-    let mut new_clip_ids: Vec<String> =
-        track.clip_ids.iter().filter(|id| id.as_str() != clip_id).cloned().collect();
+    let mut new_clip_ids: Vec<String> = track
+        .clip_ids
+        .iter()
+        .filter(|id| id.as_str() != clip_id)
+        .cloned()
+        .collect();
     let first_child = &children[0];
     let insert_idx = new_clip_ids
         .iter()
-        .position(|id| project.clips.get(id).map(|c| c.display.from > first_child.display.from).unwrap_or(false))
+        .position(|id| {
+            project
+                .clips
+                .get(id)
+                .map(|c| c.display.from > first_child.display.from)
+                .unwrap_or(false)
+        })
         .unwrap_or(new_clip_ids.len());
 
     project.clips.remove(clip_id);
@@ -750,7 +957,10 @@ fn hard_bounds_ms(clip: &Clip) -> (f64, f64) {
 
 fn soft_bounds_ms(clip: &Clip) -> (f64, f64) {
     if is_synthetic_clip(clip) && clip.insertion_out.is_none() {
-        return (clip.insertion_in.unwrap_or(f64::NEG_INFINITY), f64::INFINITY);
+        return (
+            clip.insertion_in.unwrap_or(f64::NEG_INFINITY),
+            f64::INFINITY,
+        );
     }
     let hi = clip.insertion_out.unwrap_or_else(|| hard_bounds_ms(clip).1);
     let lo = clip.insertion_in.unwrap_or(0.0);
@@ -760,7 +970,10 @@ fn soft_bounds_ms(clip: &Clip) -> (f64, f64) {
 fn clamp_trim_value(trim: TimeRange, lo: f64, hi: f64) -> TimeRange {
     let to = trim.to.max(trim.from + MIN_CLIP_MS).min(hi);
     let from = trim.from.max(lo).min(to - MIN_CLIP_MS);
-    TimeRange { from, to: to.max(from + MIN_CLIP_MS) }
+    TimeRange {
+        from,
+        to: to.max(from + MIN_CLIP_MS),
+    }
 }
 
 fn clip_playback_rate(clip: &Clip) -> f64 {
@@ -772,10 +985,121 @@ fn clip_playback_rate(clip: &Clip) -> f64 {
     value.max(0.0625)
 }
 
+fn apply_transition(
+    project: &mut Project,
+    outgoing_clip_id: &str,
+    incoming_clip_id: Option<&str>,
+    kind: &str,
+    duration_ms: f64,
+    alignment: Option<TransitionAlignment>,
+    easing: Option<TransitionEasing>,
+    params: Option<&HashMap<String, f64>>,
+    reverse: Option<bool>,
+    placement: Option<TransitionPlacement>,
+) -> bool {
+    let incoming_clip_id = incoming_clip_id.filter(|s| !s.is_empty());
+    let Some(outgoing) = project.clips.get(outgoing_clip_id).cloned() else {
+        return false;
+    };
+    let incoming = incoming_clip_id.and_then(|id| project.clips.get(id).cloned());
+    if let (Some(_), Some(next)) = (incoming_clip_id, incoming.as_ref()) {
+        if outgoing.track_id != next.track_id {
+            return false;
+        }
+    }
+    let effective_placement = placement.unwrap_or_else(|| {
+        if incoming_clip_id.is_some() {
+            TransitionPlacement::Between
+        } else {
+            TransitionPlacement::Out
+        }
+    });
+    if project.transitions.values().any(|t| {
+        t.outgoing_clip_id == outgoing_clip_id
+            && t.incoming_clip_id.as_deref() == incoming_clip_id
+            && t.placement == effective_placement
+    }) {
+        return false;
+    }
+    let align = alignment.unwrap_or(TransitionAlignment::Center);
+    let new_interval = crate::model::transition_interval_ms(
+        effective_placement,
+        align,
+        duration_ms,
+        &outgoing,
+        incoming.as_ref(),
+    );
+    for t in project.transitions.values() {
+        let shares = t.outgoing_clip_id == outgoing_clip_id
+            || t.incoming_clip_id.as_deref() == Some(outgoing_clip_id)
+            || incoming_clip_id.is_some_and(|id| {
+                t.outgoing_clip_id == id || t.incoming_clip_id.as_deref() == Some(id)
+            });
+        if !shares {
+            continue;
+        }
+        let Some(other_outgoing) = project.clips.get(&t.outgoing_clip_id).cloned() else {
+            continue;
+        };
+        let other_incoming = t
+            .incoming_clip_id
+            .as_deref()
+            .and_then(|id| project.clips.get(id).cloned());
+        let (start, end) = crate::model::transition_interval_ms(
+            t.placement,
+            t.alignment,
+            t.duration_ms,
+            &other_outgoing,
+            other_incoming.as_ref(),
+        );
+        if new_interval.0 < end && start < new_interval.1 {
+            return false;
+        }
+    }
+    let left = available_outgoing_handle(&outgoing);
+    let right = incoming
+        .as_ref()
+        .map(available_incoming_handle)
+        .unwrap_or(0.0);
+    let clip_duration = outgoing.display.to - outgoing.display.from;
+    let effective = clamp_transition_duration(
+        duration_ms,
+        effective_placement,
+        align,
+        left,
+        right,
+        clip_duration,
+    );
+    if effective <= 0.0 {
+        return false;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    project.transitions.insert(
+        id.clone(),
+        Transition {
+            id,
+            kind: kind.to_string(),
+            outgoing_clip_id: outgoing_clip_id.to_string(),
+            incoming_clip_id: incoming_clip_id.map(|s| s.to_string()),
+            placement: effective_placement,
+            duration_ms: effective,
+            alignment: align,
+            easing: easing.unwrap_or(TransitionEasing::EaseInOut),
+            params: params.cloned().unwrap_or_default(),
+            reverse: reverse.unwrap_or(false),
+            handles: TransitionHandles {
+                left_available_ms: left,
+                right_available_ms: right,
+                warning: duration_ms > effective,
+            },
+        },
+    );
+    true
+}
+
 fn available_outgoing_handle(clip: &Clip) -> f64 {
     let rate = clip_playback_rate(clip);
-    let source_visible_end =
-        clip.trim.from + (clip.display.to - clip.display.from) * rate;
+    let source_visible_end = clip.trim.from + (clip.display.to - clip.display.from) * rate;
     (clip.trim.to - source_visible_end).max(0.0) / rate
 }
 
@@ -791,7 +1115,10 @@ fn effective_transition_sources(
     right: f64,
     clip_duration: f64,
 ) -> (f64, f64) {
-    if matches!(placement, TransitionPlacement::In | TransitionPlacement::Out) {
+    if matches!(
+        placement,
+        TransitionPlacement::In | TransitionPlacement::Out
+    ) {
         return (clip_duration, clip_duration);
     }
     match alignment {
@@ -812,13 +1139,17 @@ fn clamp_transition_duration(
     right: f64,
     clip_duration: f64,
 ) -> f64 {
-    if matches!(placement, TransitionPlacement::In | TransitionPlacement::Out) {
+    if matches!(
+        placement,
+        TransitionPlacement::In | TransitionPlacement::Out
+    ) {
         if clip_duration <= 0.0 {
             return 0.0;
         }
         return requested.min(clip_duration).max(0.0);
     }
-    let (left, right) = effective_transition_sources(placement, alignment, left, right, clip_duration);
+    let (left, right) =
+        effective_transition_sources(placement, alignment, left, right, clip_duration);
     match alignment {
         TransitionAlignment::Center => requested.min(2.0 * left.min(right)).max(0.0),
         TransitionAlignment::Start => requested.min(right).max(0.0),
@@ -827,7 +1158,11 @@ fn clamp_transition_duration(
 }
 
 fn clone_with_time(clip: &Clip, trim: TimeRange, display: TimeRange) -> Clip {
-    Clip { trim, display, ..clip.clone() }
+    Clip {
+        trim,
+        display,
+        ..clip.clone()
+    }
 }
 
 fn compute_trim_edge(
@@ -837,7 +1172,11 @@ fn compute_trim_edge(
     new_trim: TimeRange,
     ripple: bool,
     recovery: Option<TrimRecovery>,
-) -> (HashMap<String, Clip>, HashMap<String, Transition>, Vec<String>) {
+) -> (
+    HashMap<String, Clip>,
+    HashMap<String, Transition>,
+    Vec<String>,
+) {
     let Some(primary) = project.clips.get(clip_id).cloned() else {
         return (HashMap::new(), HashMap::new(), Vec::new());
     };
@@ -849,29 +1188,61 @@ fn compute_trim_edge(
     let mut from;
     let mut to;
     if matches!(edge, TrimEdge::Left) {
-        from = clamp_trim_value(TimeRange { from: new_trim.from, to: primary.trim.to }, bounds.0, bounds.1).from;
+        from = clamp_trim_value(
+            TimeRange {
+                from: new_trim.from,
+                to: primary.trim.to,
+            },
+            bounds.0,
+            bounds.1,
+        )
+        .from;
         to = primary.trim.to;
     } else {
-        to = clamp_trim_value(TimeRange { from: primary.trim.from, to: new_trim.to }, bounds.0, bounds.1).to;
+        to = clamp_trim_value(
+            TimeRange {
+                from: primary.trim.from,
+                to: new_trim.to,
+            },
+            bounds.0,
+            bounds.1,
+        )
+        .to;
         from = primary.trim.from;
     }
     let mut new_duration = (to - from).max(MIN_CLIP_MS);
     let new_display = if anchor_left {
-        TimeRange { from: primary.display.from, to: primary.display.from + new_duration }
+        TimeRange {
+            from: primary.display.from,
+            to: primary.display.from + new_duration,
+        }
     } else {
         let max_window = primary.display.to;
         if new_duration > max_window {
             new_duration = max_window.max(MIN_CLIP_MS);
-            let re = clamp_trim_value(TimeRange { from: to - new_duration, to }, bounds.0, bounds.1);
+            let re = clamp_trim_value(
+                TimeRange {
+                    from: to - new_duration,
+                    to,
+                },
+                bounds.0,
+                bounds.1,
+            );
             from = re.from;
             to = re.to;
             new_duration = to - from;
         }
-        TimeRange { from: primary.display.to - new_duration, to: primary.display.to }
+        TimeRange {
+            from: primary.display.to - new_duration,
+            to: primary.display.to,
+        }
     };
 
     let mut updated = HashMap::new();
-    updated.insert(primary.id.clone(), clone_with_time(&primary, TimeRange { from, to }, new_display));
+    updated.insert(
+        primary.id.clone(),
+        clone_with_time(&primary, TimeRange { from, to }, new_display),
+    );
     let delta = new_display.to - primary.display.to;
 
     if let Some(group) = &primary.link_group_id {
@@ -885,33 +1256,76 @@ fn compute_trim_edge(
             };
             let (mut ofrom, mut oto);
             if matches!(edge, TrimEdge::Left) {
-                ofrom = clamp_trim_value(TimeRange { from: other.trim.from + delta, to: other.trim.to }, b.0, b.1).from;
+                ofrom = clamp_trim_value(
+                    TimeRange {
+                        from: other.trim.from + delta,
+                        to: other.trim.to,
+                    },
+                    b.0,
+                    b.1,
+                )
+                .from;
                 oto = other.trim.to;
             } else {
-                oto = clamp_trim_value(TimeRange { from: other.trim.from, to: other.trim.to + delta }, b.0, b.1).to;
+                oto = clamp_trim_value(
+                    TimeRange {
+                        from: other.trim.from,
+                        to: other.trim.to + delta,
+                    },
+                    b.0,
+                    b.1,
+                )
+                .to;
                 ofrom = other.trim.from;
             }
             let mut owin = (oto - ofrom).max(MIN_CLIP_MS);
             let odisplay = if anchor_left {
-                TimeRange { from: other.display.from, to: other.display.from + owin }
+                TimeRange {
+                    from: other.display.from,
+                    to: other.display.from + owin,
+                }
             } else {
                 let max_w = other.display.to;
                 if owin > max_w {
                     owin = max_w.max(MIN_CLIP_MS);
-                    let re = clamp_trim_value(TimeRange { from: oto - owin, to: oto }, b.0, b.1);
+                    let re = clamp_trim_value(
+                        TimeRange {
+                            from: oto - owin,
+                            to: oto,
+                        },
+                        b.0,
+                        b.1,
+                    );
                     ofrom = re.from;
                     oto = re.to;
                     owin = oto - ofrom;
                 }
-                TimeRange { from: other.display.to - owin, to: other.display.to }
+                TimeRange {
+                    from: other.display.to - owin,
+                    to: other.display.to,
+                }
             };
-            updated.insert(id.clone(), clone_with_time(other, TimeRange { from: ofrom, to: oto }, odisplay));
+            updated.insert(
+                id.clone(),
+                clone_with_time(
+                    other,
+                    TimeRange {
+                        from: ofrom,
+                        to: oto,
+                    },
+                    odisplay,
+                ),
+            );
         }
     }
 
     if ripple && delta != 0.0 {
         let anchor = primary.display.to;
-        let snapshot: Vec<(String, Clip)> = project.clips.iter().map(|(id,c)| (id.clone(), c.clone())).collect();
+        let snapshot: Vec<(String, Clip)> = project
+            .clips
+            .iter()
+            .map(|(id, c)| (id.clone(), c.clone()))
+            .collect();
         for (id, other) in snapshot {
             if updated.contains_key(&id) || other.display.from < anchor {
                 continue;
@@ -919,7 +1333,17 @@ fn compute_trim_edge(
             let duration = other.display.to - other.display.from;
             let display_from = (other.display.from + delta).max(0.0);
             let display_to = display_from + duration;
-            updated.insert(id, clone_with_time(&other, other.trim, TimeRange { from: display_from, to: display_to }));
+            updated.insert(
+                id,
+                clone_with_time(
+                    &other,
+                    other.trim,
+                    TimeRange {
+                        from: display_from,
+                        to: display_to,
+                    },
+                ),
+            );
         }
     }
 
@@ -928,7 +1352,10 @@ fn compute_trim_edge(
     let mut removed = Vec::new();
     for transition in project.transitions.values() {
         let involves = touched.contains(&transition.outgoing_clip_id)
-            || transition.incoming_clip_id.as_ref().is_some_and(|id| touched.contains(id));
+            || transition
+                .incoming_clip_id
+                .as_ref()
+                .is_some_and(|id| touched.contains(id));
         if !involves {
             continue;
         }
@@ -937,14 +1364,18 @@ fn compute_trim_edge(
             None => project.clips.get(&transition.outgoing_clip_id).cloned(),
         };
         let Some(outgoing) = outgoing else { continue };
-        let incoming = transition.incoming_clip_id.as_ref().and_then(|id| {
-            match updated.get(id) {
+        let incoming = transition
+            .incoming_clip_id
+            .as_ref()
+            .and_then(|id| match updated.get(id) {
                 Some(c) => Some(c.clone()),
                 None => project.clips.get(id).cloned(),
-            }
-        });
+            });
         let left = available_outgoing_handle(&outgoing);
-        let right = incoming.as_ref().map(available_incoming_handle).unwrap_or(0.0);
+        let right = incoming
+            .as_ref()
+            .map(available_incoming_handle)
+            .unwrap_or(0.0);
         let clip_duration = outgoing.display.to - outgoing.display.from;
         let clamped = clamp_transition_duration(
             transition.duration_ms,
@@ -993,27 +1424,59 @@ fn update_clip(
     let Some(c) = project.clips.get_mut(clip_id) else {
         return false;
     };
-    if let Some(v) = name { c.name = v.to_string(); }
-    if let Some(v) = applied_effects { c.applied_effects = v.clone(); }
+    if let Some(v) = name {
+        c.name = v.to_string();
+    }
+    if let Some(v) = applied_effects {
+        c.applied_effects = v.clone();
+    }
     if let Some(d) = display {
-        if let Some(from) = d.from { c.display.from = from; }
-        if let Some(to) = d.to { c.display.to = to; }
+        if let Some(from) = d.from {
+            c.display.from = from;
+        }
+        if let Some(to) = d.to {
+            c.display.to = to;
+        }
     }
     if let Some(t) = trim {
-        if let Some(from) = t.from { c.trim.from = from; }
-        if let Some(to) = t.to { c.trim.to = to; }
+        if let Some(from) = t.from {
+            c.trim.from = from;
+        }
+        if let Some(to) = t.to {
+            c.trim.to = to;
+        }
     }
     if let Some(t) = transform {
-        if let Some(v) = t.x { c.transform.x = v; }
-        if let Some(v) = t.y { c.transform.y = v; }
-        if let Some(v) = t.scale_x { c.transform.scale_x = v; }
-        if let Some(v) = t.scale_y { c.transform.scale_y = v; }
-        if let Some(v) = t.rotate { c.transform.rotate = v; }
-        if let Some(v) = t.opacity { c.transform.opacity = v; }
-        if let Some(v) = t.flip_x { c.transform.flip_x = v; }
-        if let Some(v) = t.flip_y { c.transform.flip_y = v; }
-        if let Some(v) = t.anchor_x { c.transform.anchor_x = v; }
-        if let Some(v) = t.anchor_y { c.transform.anchor_y = v; }
+        if let Some(v) = t.x {
+            c.transform.x = v;
+        }
+        if let Some(v) = t.y {
+            c.transform.y = v;
+        }
+        if let Some(v) = t.scale_x {
+            c.transform.scale_x = v;
+        }
+        if let Some(v) = t.scale_y {
+            c.transform.scale_y = v;
+        }
+        if let Some(v) = t.rotate {
+            c.transform.rotate = v;
+        }
+        if let Some(v) = t.opacity {
+            c.transform.opacity = v;
+        }
+        if let Some(v) = t.flip_x {
+            c.transform.flip_x = v;
+        }
+        if let Some(v) = t.flip_y {
+            c.transform.flip_y = v;
+        }
+        if let Some(v) = t.anchor_x {
+            c.transform.anchor_x = v;
+        }
+        if let Some(v) = t.anchor_y {
+            c.transform.anchor_y = v;
+        }
     }
     if let Some(d) = details {
         c.details = shallow_merge_value(&c.details, d);
@@ -1021,7 +1484,6 @@ fn update_clip(
             obj.remove("appliedEffects");
         }
     }
-    refresh_sequence_duration(project);
     true
 }
 
@@ -1038,7 +1500,9 @@ fn remove_clip_everywhere(project: &mut Project, clip_id: &str) -> bool {
     let dead: Vec<String> = project
         .transitions
         .values()
-        .filter(|tr| tr.outgoing_clip_id == clip_id || tr.incoming_clip_id.as_deref() == Some(clip_id))
+        .filter(|tr| {
+            tr.outgoing_clip_id == clip_id || tr.incoming_clip_id.as_deref() == Some(clip_id)
+        })
         .map(|tr| tr.id.clone())
         .collect();
     for id in dead {
@@ -1062,26 +1526,31 @@ fn refresh_sequence_duration(project: &mut Project) {
 
 fn apply_layout_patch(project: &mut Project, patch: &serde_json::Value) {
     let ui = &mut project.ui;
-    if let Some(v) = patch.get("activeMenuItem") {
-        ui.active_menu_item = v.as_str().map(|s| s.to_string());
+    if let Some(s) = patch.get("activeMenuItem").and_then(|v| v.as_str()) {
+        ui.active_menu_item = Some(s.to_string());
     }
     for (key, slot) in [
         ("showMenuItem", &mut ui.show_menu_item as *mut bool),
         ("showControlItem", &mut ui.show_control_item as *mut bool),
         ("showToolboxItem", &mut ui.show_toolbox_item as *mut bool),
         ("drawerOpen", &mut ui.drawer_open as *mut bool),
-        ("controItemDrawerOpen", &mut ui.contro_item_drawer_open as *mut bool),
+        (
+            "controItemDrawerOpen",
+            &mut ui.contro_item_drawer_open as *mut bool,
+        ),
         ("showVideoScopes", &mut ui.show_video_scopes as *mut bool),
     ] {
         if let Some(v) = patch.get(key).and_then(|v| v.as_bool()) {
-            unsafe { *slot = v; }
+            unsafe {
+                *slot = v;
+            }
         }
     }
-    if let Some(v) = patch.get("activeToolboxItem") {
-        ui.active_toolbox_item = v.as_str().map(|s| s.to_string());
+    if let Some(s) = patch.get("activeToolboxItem").and_then(|v| v.as_str()) {
+        ui.active_toolbox_item = Some(s.to_string());
     }
-    if let Some(v) = patch.get("floatingControl") {
-        ui.floating_control = v.as_str().map(|s| s.to_string());
+    if let Some(s) = patch.get("floatingControl").and_then(|v| v.as_str()) {
+        ui.floating_control = Some(s.to_string());
     }
     if let Some(v) = patch.get("typeControlItem").and_then(|v| v.as_str()) {
         ui.type_control_item = v.to_string();
@@ -1096,71 +1565,254 @@ fn apply_layout_patch(project: &mut Project, patch: &serde_json::Value) {
     }
 }
 
+fn clip_required_track_group(clip_type: &ClipType) -> TrackGroup {
+    match clip_type {
+        ClipType::Audio => TrackGroup::Audio,
+        ClipType::Text => TrackGroup::Text,
+        ClipType::Caption => TrackGroup::Subtitle,
+        _ => TrackGroup::Video,
+    }
+}
+
+fn validate_clip_move_to_track(clip_type: &ClipType, target_group: &TrackGroup) -> bool {
+    &clip_required_track_group(clip_type) == target_group
+}
+
+fn track_type_prefix(track_type: &TrackType) -> &'static str {
+    match track_type {
+        TrackType::Video | TrackType::Overlay => "V",
+        TrackType::Text => "T",
+        TrackType::Caption => "S",
+        _ => "A",
+    }
+}
+
+fn track_number_suffix(name: &str, prefix: &str) -> i64 {
+    name.strip_prefix(prefix)
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<i64>()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
+}
+
+fn max_track_number(project: &Project, prefix: &str) -> i64 {
+    project
+        .tracks
+        .values()
+        .map(|t| track_number_suffix(&t.name, prefix))
+        .fold(0, i64::max)
+}
+
+fn partition_keyframe_value(source: &Value, local_split: f64) -> (Option<Value>, Option<Value>) {
+    let Some(obj) = source.as_object() else {
+        return (None, None);
+    };
+    let mut left = Map::new();
+    let mut right = Map::new();
+    for (prop, track) in obj {
+        let Some(track_obj) = track.as_object() else {
+            continue;
+        };
+        let Some(keyframes) = track_obj.get("keyframes").and_then(Value::as_array) else {
+            continue;
+        };
+        let mut left_kfs = Vec::new();
+        let mut right_kfs = Vec::new();
+        for k in keyframes {
+            let Some(t) = k.get("time").and_then(Value::as_f64) else {
+                continue;
+            };
+            if t <= local_split {
+                left_kfs.push(k.clone());
+            } else {
+                let mut moved = k.clone();
+                if let Some(o) = moved.as_object_mut() {
+                    o.insert("time".to_string(), Value::from(t - local_split));
+                }
+                right_kfs.push(moved);
+            }
+        }
+        if !left_kfs.is_empty() {
+            let mut next = track_obj.clone();
+            next.insert("keyframes".to_string(), Value::Array(left_kfs));
+            left.insert(prop.clone(), Value::Object(next));
+        }
+        if !right_kfs.is_empty() {
+            let mut next = track_obj.clone();
+            next.insert("keyframes".to_string(), Value::Array(right_kfs));
+            right.insert(prop.clone(), Value::Object(next));
+        }
+    }
+    (
+        if left.is_empty() {
+            None
+        } else {
+            Some(Value::Object(left))
+        },
+        if right.is_empty() {
+            None
+        } else {
+            Some(Value::Object(right))
+        },
+    )
+}
+
+fn clone_keyframe_value(source: &Value) -> Option<Value> {
+    let obj = source.as_object()?;
+    let mut copied = Map::new();
+    for (prop, track) in obj {
+        let Some(track_obj) = track.as_object() else {
+            continue;
+        };
+        let Some(keyframes) = track_obj.get("keyframes").and_then(Value::as_array) else {
+            continue;
+        };
+        let mut next_kfs = Vec::with_capacity(keyframes.len());
+        for k in keyframes {
+            let mut next = k.clone();
+            if let Some(o) = next.as_object_mut() {
+                o.insert(
+                    "id".to_string(),
+                    Value::String(uuid::Uuid::new_v4().to_string()),
+                );
+            }
+            next_kfs.push(next);
+        }
+        let mut next_track = track_obj.clone();
+        next_track.insert("keyframes".to_string(), Value::Array(next_kfs));
+        copied.insert(prop.clone(), Value::Object(next_track));
+    }
+    if copied.is_empty() {
+        None
+    } else {
+        Some(Value::Object(copied))
+    }
+}
+
+fn clone_keyframes_for_clip(project: &mut Project, source_id: &str, clone_id: &str) {
+    let Some(source) = project.keyframes_by_clip.get(source_id).cloned() else {
+        return;
+    };
+    if let Some(copied) = clone_keyframe_value(&source) {
+        project
+            .keyframes_by_clip
+            .insert(clone_id.to_string(), copied);
+    }
+}
+
 fn insert_track_at(project: &mut Project, source_track_id: &str, delta: i32) -> bool {
     let src = match project.tracks.get(source_track_id) {
         Some(t) => t.clone(),
         None => return false,
     };
+    let root = project.root_sequence_id.clone();
+    let Some(seq) = project.sequences.get_mut(&root) else {
+        return false;
+    };
+    let source_index = seq.track_ids.iter().position(|id| id == source_track_id);
+    let insert_index = if delta < 0 {
+        source_index.unwrap_or_else(|| seq.track_ids.len().saturating_sub(1))
+    } else {
+        source_index.map(|i| i + 1).unwrap_or(0)
+    };
+    let new_order = src.order + delta;
     let id = uuid::Uuid::new_v4().to_string();
     let track = Track {
         id: id.clone(),
         track_type: src.track_type.clone(),
         group: src.group.clone(),
-        name: format!("{} (copy)", src.name),
-        order: src.order + delta,
+        name: format!("{}{}", track_type_prefix(&src.track_type), new_order),
+        order: new_order,
         locked: false,
         muted: false,
         hidden: false,
         clip_ids: Vec::new(),
         paired_track_id: None,
     };
-    if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
+    if insert_index >= seq.track_ids.len() {
         seq.track_ids.push(id.clone());
+    } else {
+        seq.track_ids.insert(insert_index, id.clone());
     }
     project.tracks.insert(id, track);
     true
 }
 
-fn clone_clip_to_new_lane(project: &mut Project, clip_id: &str, position: &str) -> bool {
+fn clone_clip_into_lane(project: &mut Project, clip_id: &str, position: &str) -> bool {
     let src = match project.clips.get(clip_id) {
         Some(c) => c.clone(),
         None => return false,
     };
-    let _ = position;
-    let mut copy = src;
-    copy.id = uuid::Uuid::new_v4().to_string();
-    copy.link_group_id = None;
-    let tid = copy.track_id.clone();
-    if let Some(t) = project.tracks.get_mut(&tid) {
-        t.clip_ids.push(copy.id.clone());
+    let source_track = match project.tracks.get(&src.track_id) {
+        Some(t) => t.clone(),
+        None => return false,
+    };
+    let root = project.root_sequence_id.clone();
+    let prefix = track_type_prefix(&source_track.track_type);
+    let next_number = max_track_number(project, prefix) + 1;
+    let Some(seq) = project.sequences.get_mut(&root) else {
+        return false;
+    };
+    let source_index = seq.track_ids.iter().position(|id| id == &source_track.id);
+    let above = position == "above";
+    let insert_index = if above {
+        source_index.unwrap_or_else(|| seq.track_ids.len().saturating_sub(1))
+    } else {
+        source_index.map(|i| i + 1).unwrap_or(0)
+    };
+    let new_track_id = uuid::Uuid::new_v4().to_string();
+    let mut new_track = Track {
+        id: new_track_id.clone(),
+        track_type: source_track.track_type.clone(),
+        group: source_track.group.clone(),
+        name: format!("{}{}", prefix, next_number),
+        order: if above {
+            source_track.order - 1
+        } else {
+            source_track.order + 1
+        },
+        locked: false,
+        muted: false,
+        hidden: false,
+        clip_ids: Vec::new(),
+        paired_track_id: None,
+    };
+    let clone_id = uuid::Uuid::new_v4().to_string();
+    let cloned = Clip {
+        id: clone_id.clone(),
+        name: format!("{} (copy)", src.name),
+        track_id: new_track_id.clone(),
+        display: TimeRange {
+            from: src.display.from,
+            to: src.display.to,
+        },
+        ..src
+    };
+    new_track.clip_ids.push(clone_id.clone());
+    if insert_index >= seq.track_ids.len() {
+        seq.track_ids.push(new_track_id.clone());
+    } else {
+        seq.track_ids.insert(insert_index, new_track_id.clone());
     }
-    project.clips.insert(copy.id.clone(), copy);
-    refresh_sequence_duration(project);
+    project.tracks.insert(new_track_id, new_track);
+    project.clips.insert(clone_id.clone(), cloned);
+    clone_keyframes_for_clip(project, clip_id, &clone_id);
+    project.ui.selection = vec![clone_id];
     true
+}
+
+fn clone_clip_to_new_lane(project: &mut Project, clip_id: &str, position: &str) -> bool {
+    clone_clip_into_lane(project, clip_id, position)
 }
 
 fn clone_clip(project: &mut Project, clip_id: &str) -> bool {
-    let src = match project.clips.get(clip_id) {
-        Some(c) => c.clone(),
-        None => return false,
-    };
-    let mut copy = src;
-    copy.id = uuid::Uuid::new_v4().to_string();
-    let dur = copy.duration_ms();
-    copy.display.from += dur;
-    copy.display.to += dur;
-    copy.link_group_id = None;
-    let tid = copy.track_id.clone();
-    if let Some(t) = project.tracks.get_mut(&tid) {
-        t.clip_ids.push(copy.id.clone());
-    }
-    project.clips.insert(copy.id.clone(), copy);
-    refresh_sequence_duration(project);
-    true
+    clone_clip_into_lane(project, clip_id, "below")
 }
 
-/// TS SPLIT_CLIP: left keeps [from,split), right [split,to); trim splits
-/// proportionally; right offset shifts; guard no-ops outside the clip.
 fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f64) -> bool {
     let src = match project.clips.get(clip_id) {
         Some(c) => c.clone(),
@@ -1169,27 +1821,199 @@ fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f64) -> bool 
     if split_time_ms <= src.display.from || split_time_ms >= src.display.to {
         return false;
     }
-    let frac = (split_time_ms - src.display.from) / src.duration_ms();
-    let trim_mid = src.trim.from + (src.trim.to - src.trim.from) * frac;
-    let mut left = src.clone();
-    left.display.to = split_time_ms;
-    left.trim.to = trim_mid;
-    let mut right = src;
-    right.id = uuid::Uuid::new_v4().to_string();
-    right.display.from = split_time_ms;
-    right.trim.from = trim_mid;
-    right.link_group_id = None;
-    let tid = right.track_id.clone();
-    if let Some(t) = project.tracks.get_mut(&tid) {
-        t.clip_ids.push(right.id.clone());
+    let group_ids = get_linked_clip_ids(project, clip_id);
+    let mut group_clips = Vec::new();
+    for id in group_ids {
+        if let Some(c) = project.clips.get(&id) {
+            if split_time_ms > c.display.from && split_time_ms < c.display.to {
+                group_clips.push(c.clone());
+            }
+        }
     }
-    project.clips.insert(left.id.clone(), left);
-    project.clips.insert(right.id.clone(), right);
-    refresh_sequence_duration(project);
+    if group_clips.is_empty() {
+        return false;
+    }
+    let is_multi = group_clips.len() > 1;
+    let left_group = is_multi.then(|| uuid::Uuid::new_v4().to_string());
+    let right_group = is_multi.then(|| uuid::Uuid::new_v4().to_string());
+    let mut selection = Vec::new();
+    for c in group_clips {
+        let Some(original) = project.clips.remove(&c.id) else {
+            continue;
+        };
+        let delta = split_time_ms - original.display.from;
+        let first_id = uuid::Uuid::new_v4().to_string();
+        let second_id = uuid::Uuid::new_v4().to_string();
+        let first = Clip {
+            id: first_id.clone(),
+            display: TimeRange {
+                from: original.display.from,
+                to: split_time_ms,
+            },
+            trim: TimeRange {
+                from: original.trim.from,
+                to: original.trim.from + delta,
+            },
+            name: format!("{} (1)", original.name),
+            link_group_id: left_group.clone().or(original.link_group_id.clone()),
+            ..original.clone()
+        };
+        let second = Clip {
+            id: second_id.clone(),
+            display: TimeRange {
+                from: split_time_ms,
+                to: original.display.to,
+            },
+            trim: TimeRange {
+                from: original.trim.from + delta,
+                to: original.trim.to,
+            },
+            name: format!("{} (2)", original.name),
+            link_group_id: right_group.clone().or(original.link_group_id),
+            ..original
+        };
+        project.clips.insert(first_id.clone(), first);
+        project.clips.insert(second_id.clone(), second);
+        let source_keyframes = project.keyframes_by_clip.remove(&c.id);
+        if let Some(source) = source_keyframes {
+            let (left, right) = partition_keyframe_value(&source, delta);
+            if let Some(v) = left {
+                project.keyframes_by_clip.insert(first_id.clone(), v);
+            }
+            if let Some(v) = right {
+                project.keyframes_by_clip.insert(second_id.clone(), v);
+            }
+        }
+        if let Some(track) = project.tracks.get_mut(&c.track_id) {
+            track.clip_ids.retain(|id| id != &c.id);
+            track.clip_ids.push(first_id.clone());
+            track.clip_ids.push(second_id.clone());
+        }
+        selection.push(first_id);
+        selection.push(second_id);
+    }
+    project.ui.selection = selection;
     true
 }
 
-/// TS MOVE_CLIP: linked siblings (same linkGroupId) shift by the same delta.
+fn merge_clips(project: &mut Project, clip_ids: Vec<String>) -> bool {
+    if clip_ids.len() != 2 {
+        return false;
+    }
+    let (Some(a), Some(b)) = (
+        project.clips.get(&clip_ids[0]).cloned(),
+        project.clips.get(&clip_ids[1]).cloned(),
+    ) else {
+        return false;
+    };
+    if a.track_id != b.track_id || a.clip_type != b.clip_type {
+        return false;
+    }
+    let (first, second) = if a.display.from <= b.display.from {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    if first.display.to != second.display.from {
+        return false;
+    }
+    if matches!(first.clip_type, ClipType::Video | ClipType::Audio)
+        && (!first.applied_effects.is_empty() || !second.applied_effects.is_empty())
+    {
+        return false;
+    }
+    let Some(track) = project.tracks.get(&first.track_id).cloned() else {
+        return false;
+    };
+    let mut originals = Vec::new();
+    if first.is_merged {
+        if let Some(data) = first.merged_clip_data.clone() {
+            originals.extend(data);
+        } else {
+            originals.push(first.clone());
+        }
+    } else {
+        originals.push(first.clone());
+    }
+    if second.is_merged {
+        if let Some(data) = second.merged_clip_data.clone() {
+            originals.extend(data);
+        } else {
+            originals.push(second.clone());
+        }
+    } else {
+        originals.push(second.clone());
+    }
+    originals.sort_by(|a, b| {
+        a.display
+            .from
+            .partial_cmp(&b.display.from)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let merged_id = uuid::Uuid::new_v4().to_string();
+    let merged = Clip {
+        id: merged_id.clone(),
+        clip_type: first.clip_type.clone(),
+        track_id: first.track_id.clone(),
+        asset_id: first.asset_id.clone(),
+        name: format!("{} + {}", first.name, second.name),
+        display: TimeRange {
+            from: first.display.from,
+            to: second.display.to,
+        },
+        trim: TimeRange {
+            from: first.trim.from,
+            to: second.trim.to,
+        },
+        transform: first.transform.clone(),
+        details: first.details.clone(),
+        applied_effects: Vec::new(),
+        effect_ids: Vec::new(),
+        keyframe_ids: Vec::new(),
+        metadata: first.metadata.clone(),
+        link_group_id: first.link_group_id.clone(),
+        is_rotoscope_subject: first.is_rotoscope_subject,
+        rotoscope_source_track_id: first.rotoscope_source_track_id.clone(),
+        rotoscope_matte_set_id: first.rotoscope_matte_set_id.clone(),
+        rotoscope_matte_version: first.rotoscope_matte_version,
+        rotoscope_matte_quality: first.rotoscope_matte_quality.clone(),
+        label: Some("merged".to_string()),
+        is_merged: true,
+        merged_clip_data: Some(originals),
+        source_fps: first.source_fps,
+        source_duration: first.source_duration,
+        insertion_in: first.insertion_in,
+        insertion_out: first.insertion_out,
+    };
+    project.clips.remove(&first.id);
+    project.clips.remove(&second.id);
+    let mut new_clip_ids: Vec<String> = track
+        .clip_ids
+        .iter()
+        .filter(|id| id.as_str() != first.id && id.as_str() != second.id)
+        .cloned()
+        .collect();
+    let insert_idx = new_clip_ids
+        .iter()
+        .position(|id| {
+            project
+                .clips
+                .get(id)
+                .map(|c| c.display.from > merged.display.from)
+                .unwrap_or(false)
+        })
+        .unwrap_or(new_clip_ids.len());
+    new_clip_ids.insert(insert_idx, merged_id.clone());
+    project.clips.insert(merged_id.clone(), merged);
+    if let Some(t) = project.tracks.get_mut(&first.track_id) {
+        t.clip_ids = new_clip_ids;
+    }
+    project.ui.selection = vec![merged_id];
+    true
+}
+
+/// TS MOVE_CLIP moves only the named clip. Linked siblings are handled by
+/// split/delete/trim paths, not by a same-delta move here.
 fn move_clip(
     project: &mut Project,
     clip_id: &str,
@@ -1200,44 +2024,45 @@ fn move_clip(
         Some(c) => c.clone(),
         None => return false,
     };
-    let delta = new_start - src.display.from;
-    let dur = src.duration_ms();
-    let group = src.link_group_id.clone();
-    // Primary.
+    if let Some(target_id) = new_track_id {
+        if target_id != src.track_id {
+            if let Some(target) = project.tracks.get(target_id) {
+                if !validate_clip_move_to_track(&src.clip_type, &target.group) {
+                    return false;
+                }
+            }
+        }
+    }
+    let duration = src.display.to - src.display.from;
+    let next_track_id = new_track_id.unwrap_or(src.track_id.as_str()).to_string();
+    if let (Some(target_id), true) = (
+        new_track_id,
+        target_id_different(&src.track_id, new_track_id),
+    ) {
+        if let (Some(old), Some(new)) = (
+            project.tracks.get(&src.track_id).cloned(),
+            project.tracks.get(target_id).cloned(),
+        ) {
+            if let Some(t) = project.tracks.get_mut(&old.id) {
+                t.clip_ids.retain(|id| id != clip_id);
+            }
+            if let Some(t) = project.tracks.get_mut(&new.id) {
+                t.clip_ids.push(clip_id.to_string());
+            }
+        }
+    }
     if let Some(c) = project.clips.get_mut(clip_id) {
-        let ns = new_start.max(0.0);
-        c.display.from = ns;
-        c.display.to = ns + dur;
-        if let Some(t) = new_track_id {
-            // Re-home clipIds membership.
-            for tr in project.tracks.values_mut() {
-                tr.clip_ids.retain(|id| id != clip_id);
-            }
-            if let Some(tr) = project.tracks.get_mut(t) {
-                tr.clip_ids.push(clip_id.to_string());
-            }
-            c.track_id = t.to_string();
-        }
+        c.display.from = new_start;
+        c.display.to = new_start + duration;
+        c.track_id = next_track_id;
+        true
+    } else {
+        false
     }
-    // Siblings share the delta (TS linked-group move).
-    if let Some(g) = group {
-        let ids: Vec<String> = project
-            .clips
-            .values()
-            .filter(|c| c.link_group_id.as_deref() == Some(g.as_str()) && c.id != clip_id)
-            .map(|c| c.id.clone())
-            .collect();
-        for id in ids {
-            if let Some(c) = project.clips.get_mut(&id) {
-                let d = c.duration_ms();
-                let ns = (c.display.from + delta).max(0.0);
-                c.display.from = ns;
-                c.display.to = ns + d;
-            }
-        }
-    }
-    refresh_sequence_duration(project);
-    true
+}
+
+fn target_id_different(current: &str, next: Option<&str>) -> bool {
+    matches!(next, Some(id) if id != current)
 }
 
 /// Creates a text track lane (TS `createTrack("text")` default in toolbars).
@@ -1270,8 +2095,14 @@ pub fn make_text_clip(track_id: &str, start_ms: f64, caption: bool) -> Clip {
         track_id: track_id.to_string(),
         asset_id: None,
         name: name.to_string(),
-        display: TimeRange { from: start_ms, to: start_ms + 5000.0 },
-        trim: TimeRange { from: 0.0, to: 5000.0 },
+        display: TimeRange {
+            from: start_ms,
+            to: start_ms + 5000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 5000.0,
+        },
         transform: Default::default(),
         details: serde_json::json!({
             "text": if caption { "Caption" } else { "New Text" },
@@ -1328,7 +2159,10 @@ mod tests {
             asset_id: None,
             name: id.into(),
             display: TimeRange { from, to },
-            trim: TimeRange { from: 0.0, to: to - from },
+            trim: TimeRange {
+                from: 0.0,
+                to: to - from,
+            },
             transform: Default::default(),
             details: serde_json::json!({"volume": 100}),
             applied_effects: vec![],
@@ -1356,80 +2190,209 @@ mod tests {
     fn scripted_edit_sequence_matches_ts_semantics() {
         let mut p = create_empty_project("t");
         reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
-        assert!(reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 0.0, 2000.0), trackId: Some("t1".into()) }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 2000.0),
+                trackId: Some("t1".into())
+            }
+        ));
         assert_eq!(p.tracks["t1"].clip_ids, vec!["a"]);
-        assert!(reduce(&mut p, EditorCommand::MoveClip { clipId: "a".into(), newStart: 500.0, newTrackId: None }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::MoveClip {
+                clipId: "a".into(),
+                newStart: 500.0,
+                newTrackId: None
+            }
+        ));
         assert_eq!(p.clips["a"].display.from, 500.0);
-        assert!(reduce(&mut p, EditorCommand::SplitClip { clipId: "a".into(), splitTimeMs: 1000.0 }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SplitClip {
+                clipId: "a".into(),
+                splitTimeMs: 1000.0
+            }
+        ));
         assert_eq!(p.clips.len(), 2);
+        assert_eq!(p.ui.selection.len(), 2);
+        assert!(!p.clips.contains_key("a"));
         let total: f64 = p.clips.values().map(|c| c.duration_ms()).sum();
         assert!((total - 2000.0).abs() < 1e-6);
-        assert!(reduce(&mut p, EditorCommand::DeleteClip { clipIds: vec!["a".into()] }));
-        assert_eq!(p.clips.len(), 1);
-        assert!(p.tracks["t1"].clip_ids.iter().all(|id| id != "a"));
+        let doomed = p.ui.selection.clone();
+        assert!(reduce(
+            &mut p,
+            EditorCommand::DeleteClip { clipIds: doomed }
+        ));
+        assert!(p.clips.is_empty());
+        assert!(p.tracks["t1"].clip_ids.is_empty());
     }
 
     #[test]
     fn split_outside_clip_is_noop_like_ts_guard() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 0.0, 1000.0), trackId: None });
-        assert!(!reduce(&mut p, EditorCommand::SplitClip { clipId: "a".into(), splitTimeMs: 5000.0 }));
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 1000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::SplitClip {
+                clipId: "a".into(),
+                splitTimeMs: 5000.0
+            }
+        ));
     }
 
     #[test]
-    fn link_group_moves_by_same_delta() {
+    fn move_clip_moves_only_the_named_clip_and_validates_track_group() {
         let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(
+            &mut p,
+            EditorCommand::AddTrack(Track {
+                id: "audio1".into(),
+                track_type: TrackType::Audio,
+                group: TrackGroup::Audio,
+                name: "A0".into(),
+                order: 1,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+            }),
+        );
         let mut a = clip("a", 0.0, 1000.0);
         a.link_group_id = Some("g".into());
         let mut b = clip("b", 100.0, 1100.0);
         b.link_group_id = Some("g".into());
-        reduce(&mut p, EditorCommand::AddClip { clip: a, trackId: None });
-        reduce(&mut p, EditorCommand::AddClip { clip: b, trackId: None });
-        reduce(&mut p, EditorCommand::MoveClip { clipId: "a".into(), newStart: 250.0, newTrackId: None });
-        assert_eq!(p.clips["b"].display.from, 350.0);
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: a,
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: b,
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::MoveClip {
+                clipId: "a".into(),
+                newStart: 250.0,
+                newTrackId: None
+            }
+        ));
+        assert_eq!(p.clips["a"].display.from, 250.0);
+        assert_eq!(p.clips["b"].display.from, 100.0);
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::MoveClip {
+                clipId: "a".into(),
+                newStart: 400.0,
+                newTrackId: Some("audio1".into()),
+            }
+        ));
+        assert_eq!(p.clips["a"].track_id, "t1");
+        assert_eq!(p.clips["a"].display.from, 250.0);
     }
 
     #[test]
     fn selection_and_playhead_are_not_undoable() {
-        assert!(!is_undoable(&EditorCommand::SetSelection { clipIds: vec![] }));
+        assert!(!is_undoable(&EditorCommand::SetSelection {
+            clipIds: vec![]
+        }));
         assert!(!is_undoable(&EditorCommand::SetPlayhead { timeMs: 0.0 }));
-        assert!(is_undoable(&EditorCommand::DeleteClip { clipIds: vec!["x".into()] }));
+        assert!(is_undoable(&EditorCommand::DeleteClip {
+            clipIds: vec!["x".into()]
+        }));
     }
 
     #[test]
     fn remove_track_drops_its_clips() {
         let mut p = create_empty_project("t");
         reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 0.0, 500.0), trackId: Some("t1".into()) });
-        assert!(reduce(&mut p, EditorCommand::RemoveTrack { trackId: "t1".into() }));
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 500.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveTrack {
+                trackId: "t1".into()
+            }
+        ));
         assert!(p.clips.is_empty());
     }
 
     #[test]
     fn delete_clip_command_expands_to_whole_link_group() {
         let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
         let mut a = clip("a", 0.0, 1000.0);
         a.link_group_id = Some("g".into());
         let mut b = clip("b", 100.0, 1100.0);
         b.link_group_id = Some("g".into());
-        reduce(&mut p, EditorCommand::AddClip { clip: a, trackId: None });
-        reduce(&mut p, EditorCommand::AddClip { clip: b, trackId: None });
-        assert!(reduce(&mut p, EditorCommand::DeleteClip { clipIds: vec!["a".into()] }));
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: a,
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: b,
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::DeleteClip {
+                clipIds: vec!["a".into()]
+            }
+        ));
         assert!(p.clips.is_empty());
     }
 
     #[test]
     fn command_state_updates_match_ts_fields_and_defaults() {
         let mut p = create_empty_project("t");
-        assert!(reduce(&mut p, EditorCommand::SetPlaybackRate { rate: 12.0 }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetPlaybackRate { rate: 12.0 }
+        ));
         assert_eq!(p.ui.playback_rate, 4.0);
-        assert!(reduce(&mut p, EditorCommand::SetScroll { scrollX: Some(50.0), scrollY: Some(20.0) }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetScroll {
+                scrollX: Some(50.0),
+                scrollY: Some(20.0)
+            }
+        ));
         assert_eq!(p.ui.scroll_x, 50.0);
         assert_eq!(p.ui.scroll_y, 20.0);
         assert!(reduce(&mut p, EditorCommand::ClearMarks));
         assert!(p.ui.mark_in.is_none());
         assert!(p.ui.mark_out.is_none());
-        assert!(reduce(&mut p, EditorCommand::SetViewTimeline { visible: false }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetViewTimeline { visible: false }
+        ));
         assert!(!p.view_timeline);
     }
 
@@ -1466,19 +2429,64 @@ mod tests {
             created_at: 0,
         };
 
-        assert!(reduce(&mut p, EditorCommand::AddUpload { upload: upload("new") }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddUpload {
+                upload: upload("new")
+            }
+        ));
         assert_eq!(p.uploads[0].id, "new");
-        assert!(reduce(&mut p, EditorCommand::AddUpload { upload: upload("older") }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddUpload {
+                upload: upload("older")
+            }
+        ));
         assert_eq!(p.uploads[0].id, "older");
 
-        assert!(reduce(&mut p, EditorCommand::AddFolder { folder: folder("f1", "Media") }));
-        assert!(reduce(&mut p, EditorCommand::RenameFolder { id: "f1".into(), name: "Renamed".into() }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddFolder {
+                folder: folder("f1", "Media")
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RenameFolder {
+                id: "f1".into(),
+                name: "Renamed".into()
+            }
+        ));
         assert_eq!(p.folders[0].name, "Renamed");
 
-        assert!(reduce(&mut p, EditorCommand::MoveFileToFolder { fileId: "older".into(), folderId: Some("f1".into()) }));
-        assert_eq!(p.uploads.iter().find(|u| u.id == "older").unwrap().folder_id.as_deref(), Some("f1"));
-        assert!(reduce(&mut p, EditorCommand::RemoveFolder { id: "f1".into() }));
-        assert_eq!(p.uploads.iter().find(|u| u.id == "older").unwrap().folder_id, None);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::MoveFileToFolder {
+                fileId: "older".into(),
+                folderId: Some("f1".into())
+            }
+        ));
+        assert_eq!(
+            p.uploads
+                .iter()
+                .find(|u| u.id == "older")
+                .unwrap()
+                .folder_id
+                .as_deref(),
+            Some("f1")
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveFolder { id: "f1".into() }
+        ));
+        assert_eq!(
+            p.uploads
+                .iter()
+                .find(|u| u.id == "older")
+                .unwrap()
+                .folder_id,
+            None
+        );
 
         let marker = crate::model::TimelineMarker {
             id: "m1".into(),
@@ -1491,60 +2499,96 @@ mod tests {
             notes: None,
         };
         assert!(reduce(&mut p, EditorCommand::AddMarker { marker }));
-        assert!(reduce(&mut p, EditorCommand::MoveMarker { id: "m1".into(), timeMs: 900.0 }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::MoveMarker {
+                id: "m1".into(),
+                timeMs: 900.0
+            }
+        ));
         assert_eq!(p.timeline_markers[0].time_ms, 900.0);
-        assert!(reduce(&mut p, EditorCommand::UpdateMarker {
-            id: "m1".into(),
-            updates: serde_json::json!({"label":"Cue"}),
-        }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateMarker {
+                id: "m1".into(),
+                updates: serde_json::json!({"label":"Cue"}),
+            }
+        ));
         assert_eq!(p.timeline_markers[0].label, "Cue");
-        assert!(reduce(&mut p, EditorCommand::RemoveMarker { id: "m1".into() }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveMarker { id: "m1".into() }
+        ));
         assert!(p.timeline_markers.is_empty());
 
-        assert!(reduce(&mut p, EditorCommand::SetFonts { fonts: vec![crate::model::FontData {
-            name: "Inter".into(),
-            post_script_name: "Inter-Regular".into(),
-            url: None,
-            category: None,
-            preview: None,
-        }] }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetFonts {
+                fonts: vec![crate::model::FontData {
+                    name: "Inter".into(),
+                    post_script_name: "Inter-Regular".into(),
+                    url: None,
+                    category: None,
+                    preview: None,
+                }]
+            }
+        ));
         assert_eq!(p.fonts[0].name, "Inter");
     }
 
     #[test]
     fn optional_export_and_crop_state_fields_follow_ts_undefined_semantics() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::SetCropTarget { target: Some("clip".into()) });
-        reduce(&mut p, EditorCommand::SetCropState { fileLoading: Some(false), step: Some(2), scale: Some(1.5), size: None });
-        reduce(&mut p, EditorCommand::SetExportState {
-            projectId: Some("p1".into()),
-            exporting: Some(true),
-            exportType: Some("mp4".into()),
-            exportProgress: Some(0.5),
-            exportOutput: Some(serde_json::json!({"url":"out.mp4","type":"mp4"})),
-            displayProgressModal: Some(true),
-            exportStage: Some("encoding".into()),
-            exportDetail: Some("frame".into()),
-            exportElapsedMs: Some(1000.0),
-            exportEstimatedMs: Some(2000.0),
-            exportTotalFrames: Some(30.0),
-            exportCurrentFrame: Some(10.0),
-        });
+        reduce(
+            &mut p,
+            EditorCommand::SetCropTarget {
+                target: Some("clip".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::SetCropState {
+                fileLoading: Some(false),
+                step: Some(2),
+                scale: Some(1.5),
+                size: None,
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::SetExportState {
+                projectId: Some("p1".into()),
+                exporting: Some(true),
+                exportType: Some("mp4".into()),
+                exportProgress: Some(0.5),
+                exportOutput: Some(serde_json::json!({"url":"out.mp4","type":"mp4"})),
+                displayProgressModal: Some(true),
+                exportStage: Some("encoding".into()),
+                exportDetail: Some("frame".into()),
+                exportElapsedMs: Some(1000.0),
+                exportEstimatedMs: Some(2000.0),
+                exportTotalFrames: Some(30.0),
+                exportCurrentFrame: Some(10.0),
+            },
+        );
 
-        reduce(&mut p, EditorCommand::SetExportState {
-            projectId: None,
-            exporting: Some(false),
-            exportType: None,
-            exportProgress: None,
-            exportOutput: Some(Value::Null),
-            displayProgressModal: None,
-            exportStage: None,
-            exportDetail: None,
-            exportElapsedMs: None,
-            exportEstimatedMs: None,
-            exportTotalFrames: None,
-            exportCurrentFrame: None,
-        });
+        reduce(
+            &mut p,
+            EditorCommand::SetExportState {
+                projectId: None,
+                exporting: Some(false),
+                exportType: None,
+                exportProgress: None,
+                exportOutput: Some(Value::Null),
+                displayProgressModal: None,
+                exportStage: None,
+                exportDetail: None,
+                exportElapsedMs: None,
+                exportEstimatedMs: None,
+                exportTotalFrames: None,
+                exportCurrentFrame: None,
+            },
+        );
         assert_eq!(p.ui.project_id, "p1");
         assert_eq!(p.ui.export_type, "mp4");
         assert!(!p.ui.exporting);
@@ -1561,24 +2605,50 @@ mod tests {
     fn keyframe_segment_cache_and_guides_mutate_state_like_ts() {
         let mut p = create_empty_project("t");
         reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 0.0, 1000.0), trackId: Some("t1".into()) });
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 1000.0),
+                trackId: Some("t1".into()),
+            },
+        );
 
-        assert!(reduce(&mut p, EditorCommand::SetKeyframeTrack {
-            clipId: "a".into(),
-            property: "opacity".into(),
-            track: serde_json::json!({"keyframes":[{"time":100,"value":0.5}]}),
-        }));
-        assert_eq!(p.keyframes_by_clip["a"]["opacity"]["keyframes"][0]["time"], 100.0);
-        assert!(reduce(&mut p, EditorCommand::RemoveKeyframeTrack { clipId: "a".into(), property: "opacity".into() }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetKeyframeTrack {
+                clipId: "a".into(),
+                property: "opacity".into(),
+                track: serde_json::json!({"keyframes":[{"time":100,"value":0.5}]}),
+            }
+        ));
+        assert_eq!(
+            p.keyframes_by_clip["a"]["opacity"]["keyframes"][0]["time"],
+            100.0
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveKeyframeTrack {
+                clipId: "a".into(),
+                property: "opacity".into()
+            }
+        ));
         assert_eq!(p.keyframes_by_clip["a"], serde_json::json!({}));
 
-        assert!(reduce(&mut p, EditorCommand::ApplySegmentCache {
-            clipIds: vec!["a".into()],
-            cacheId: "seg1".into(),
-            compositionHash: "h1".into(),
-        }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::ApplySegmentCache {
+                clipIds: vec!["a".into()],
+                cacheId: "seg1".into(),
+                compositionHash: "h1".into(),
+            }
+        ));
         assert_eq!(p.clips["a"].details["previewCacheId"], "seg1");
-        assert!(reduce(&mut p, EditorCommand::InvalidateSegmentCache { clipIds: vec!["a".into()] }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::InvalidateSegmentCache {
+                clipIds: vec!["a".into()]
+            }
+        ));
         assert_eq!(p.clips["a"].details["previewCacheId"], Value::Null);
 
         p.ui.guides = serde_json::json!({
@@ -1586,16 +2656,19 @@ mod tests {
             "composition": {"thirds": false, "golden": false},
             "safeZone": {"enabled": false, "visibleKinds": {"action": true, "title": false}},
         });
-        assert!(reduce(&mut p, EditorCommand::SetGuides {
-            visible: Some(true),
-            composition: Some(serde_json::json!({"thirds": true})),
-            aspectRatio: None,
-            safeZone: Some(serde_json::json!({
-                "enabled": true,
-                "visibleKinds": {"title": true, "centerCut": false},
-            })),
-            customOverlay: None,
-        }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetGuides {
+                visible: Some(true),
+                composition: Some(serde_json::json!({"thirds": true})),
+                aspectRatio: None,
+                safeZone: Some(serde_json::json!({
+                    "enabled": true,
+                    "visibleKinds": {"title": true, "centerCut": false},
+                })),
+                customOverlay: None,
+            }
+        ));
         assert_eq!(p.ui.guides["visible"], true);
         assert_eq!(p.ui.guides["composition"]["thirds"], true);
         assert_eq!(p.ui.guides["composition"]["golden"], false);
@@ -1607,21 +2680,33 @@ mod tests {
     fn update_effect_params_deep_merge_like_ts() {
         let mut p = create_empty_project("t");
         reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 0.0, 1000.0), trackId: Some("t1".into()) });
-        reduce(&mut p, EditorCommand::ApplyEffect {
-            clipId: "a".into(),
-            effect: crate::model::AppliedEffect {
-                id: "e1".into(),
-                kind: "brightness".into(),
-                params: serde_json::json!({"nested":{"x":1,"y":2}}),
-                enabled: true,
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 1000.0),
+                trackId: Some("t1".into()),
             },
-        });
-        assert!(reduce(&mut p, EditorCommand::UpdateEffect {
-            clipId: "a".into(),
-            effectId: "e1".into(),
-            params: serde_json::json!({"nested":{"y":20,"z":30},"keep":true}),
-        }));
+        );
+        reduce(
+            &mut p,
+            EditorCommand::ApplyEffect {
+                clipId: "a".into(),
+                effect: crate::model::AppliedEffect {
+                    id: "e1".into(),
+                    kind: "brightness".into(),
+                    params: serde_json::json!({"nested":{"x":1,"y":2}}),
+                    enabled: true,
+                },
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateEffect {
+                clipId: "a".into(),
+                effectId: "e1".into(),
+                params: serde_json::json!({"nested":{"y":20,"z":30},"keep":true}),
+            }
+        ));
         let effect = &p.clips["a"].applied_effects[0];
         assert_eq!(effect.params["nested"]["x"], 1);
         assert_eq!(effect.params["nested"]["y"], 20);
@@ -1646,10 +2731,13 @@ mod tests {
             handles: crate::model::TransitionHandles::default(),
         };
         p.transitions.insert("tr1".into(), t);
-        assert!(reduce(&mut p, EditorCommand::UpdateTransition {
-            transitionId: "tr1".into(),
-            changes: serde_json::json!({"durationMs":2500.0,"easing":"ease-in"}),
-        }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateTransition {
+                transitionId: "tr1".into(),
+                changes: serde_json::json!({"durationMs":2500.0,"easing":"ease-in"}),
+            }
+        ));
         let t = &p.transitions["tr1"];
         assert_eq!(t.duration_ms, 2500.0);
         assert_eq!(t.easing, crate::model::TransitionEasing::EaseIn);
@@ -1667,10 +2755,21 @@ mod tests {
         merged.name = "first + second".into();
         merged.merged_clip_data = Some(vec![first.clone(), second.clone()]);
         reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
-        reduce(&mut p, EditorCommand::AddClip { clip: merged, trackId: Some("t1".into()) });
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: merged,
+                trackId: Some("t1".into()),
+            },
+        );
         assert_eq!(p.tracks["t1"].clip_ids, vec!["merged"]);
 
-        assert!(reduce(&mut p, EditorCommand::UnmergeClip { clipId: "merged".into() }));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UnmergeClip {
+                clipId: "merged".into()
+            }
+        ));
         assert!(!p.clips.contains_key("merged"));
         assert_eq!(p.clips["first"].id, "first");
         assert_eq!(p.clips["second"].id, "second");
@@ -1680,7 +2779,10 @@ mod tests {
 
     fn trim_clip(id: &str, display: (f64, f64), trim: (f64, f64)) -> Clip {
         let mut c = clip(id, display.0, display.1);
-        c.trim = TimeRange { from: trim.0, to: trim.1 };
+        c.trim = TimeRange {
+            from: trim.0,
+            to: trim.1,
+        };
         c.source_duration = Some(60.0);
         c
     }
@@ -1696,7 +2798,10 @@ mod tests {
             &p,
             "A",
             TrimEdge::Right,
-            TimeRange { from: 10000.0, to: 60000.0 },
+            TimeRange {
+                from: 10000.0,
+                to: 60000.0,
+            },
             false,
             Some(TrimRecovery::Soft),
         );
@@ -1717,7 +2822,10 @@ mod tests {
             &p,
             "A",
             TrimEdge::Right,
-            TimeRange { from: 10000.0, to: 60000.0 },
+            TimeRange {
+                from: 10000.0,
+                to: 60000.0,
+            },
             false,
             Some(TrimRecovery::Full),
         );
@@ -1728,8 +2836,12 @@ mod tests {
     #[test]
     fn trim_edge_left_ripple_moves_head_and_keeps_downstream_anchored() {
         let mut p = create_empty_project("t");
-        p.clips.insert("A".into(), trim_clip("A", (0.0, 10000.0), (0.0, 10000.0)));
-        p.clips.insert("B".into(), trim_clip("B", (10000.0, 20000.0), (0.0, 10000.0)));
+        p.clips
+            .insert("A".into(), trim_clip("A", (0.0, 10000.0), (0.0, 10000.0)));
+        p.clips.insert(
+            "B".into(),
+            trim_clip("B", (10000.0, 20000.0), (0.0, 10000.0)),
+        );
         let mut cap = trim_clip("Cap", (10000.0, 15000.0), (0.0, 5000.0));
         cap.clip_type = ClipType::Caption;
         p.clips.insert("Cap".into(), cap);
@@ -1737,7 +2849,10 @@ mod tests {
             &p,
             "A",
             TrimEdge::Left,
-            TimeRange { from: 2000.0, to: 10000.0 },
+            TimeRange {
+                from: 2000.0,
+                to: 10000.0,
+            },
             true,
             None,
         );
@@ -1750,8 +2865,12 @@ mod tests {
     #[test]
     fn trim_edge_right_ripple_shifts_all_downstream_clips_across_tracks() {
         let mut p = create_empty_project("t");
-        p.clips.insert("A".into(), trim_clip("A", (0.0, 10000.0), (0.0, 10000.0)));
-        p.clips.insert("B".into(), trim_clip("B", (10000.0, 20000.0), (0.0, 10000.0)));
+        p.clips
+            .insert("A".into(), trim_clip("A", (0.0, 10000.0), (0.0, 10000.0)));
+        p.clips.insert(
+            "B".into(),
+            trim_clip("B", (10000.0, 20000.0), (0.0, 10000.0)),
+        );
         let mut cap = trim_clip("Cap", (10000.0, 15000.0), (0.0, 5000.0));
         cap.clip_type = ClipType::Caption;
         p.clips.insert("Cap".into(), cap);
@@ -1759,7 +2878,10 @@ mod tests {
             &p,
             "A",
             TrimEdge::Right,
-            TimeRange { from: 0.0, to: 12000.0 },
+            TimeRange {
+                from: 0.0,
+                to: 12000.0,
+            },
             true,
             None,
         );
@@ -1783,7 +2905,10 @@ mod tests {
             &p,
             "V",
             TrimEdge::Right,
-            TimeRange { from: 0.0, to: 8000.0 },
+            TimeRange {
+                from: 0.0,
+                to: 8000.0,
+            },
             false,
             None,
         );
@@ -1795,26 +2920,34 @@ mod tests {
     #[test]
     fn trim_edge_shrinks_touching_transition_but_never_grows_it() {
         let mut p = create_empty_project("t");
-        p.clips.insert("A".into(), trim_clip("A", (0.0, 500.0), (0.0, 12000.0)));
-        p.clips.insert("B".into(), trim_clip("B", (500.0, 10500.0), (0.0, 10000.0)));
-        p.transitions.insert("T1".into(), crate::model::Transition {
-            id: "T1".into(),
-            kind: "fade".into(),
-            outgoing_clip_id: "A".into(),
-            incoming_clip_id: Some("B".into()),
-            placement: crate::model::TransitionPlacement::Between,
-            duration_ms: 2000.0,
-            alignment: crate::model::TransitionAlignment::Center,
-            easing: crate::model::TransitionEasing::Linear,
-            params: HashMap::new(),
-            reverse: false,
-            handles: crate::model::TransitionHandles::default(),
-        });
+        p.clips
+            .insert("A".into(), trim_clip("A", (0.0, 500.0), (0.0, 12000.0)));
+        p.clips
+            .insert("B".into(), trim_clip("B", (500.0, 10500.0), (0.0, 10000.0)));
+        p.transitions.insert(
+            "T1".into(),
+            crate::model::Transition {
+                id: "T1".into(),
+                kind: "fade".into(),
+                outgoing_clip_id: "A".into(),
+                incoming_clip_id: Some("B".into()),
+                placement: crate::model::TransitionPlacement::Between,
+                duration_ms: 2000.0,
+                alignment: crate::model::TransitionAlignment::Center,
+                easing: crate::model::TransitionEasing::Linear,
+                params: HashMap::new(),
+                reverse: false,
+                handles: crate::model::TransitionHandles::default(),
+            },
+        );
         let (_, transitions, _) = compute_trim_edge(
             &p,
             "A",
             TrimEdge::Right,
-            TimeRange { from: 0.0, to: 500.0 },
+            TimeRange {
+                from: 0.0,
+                to: 500.0,
+            },
             false,
             None,
         );
@@ -1824,16 +2957,1011 @@ mod tests {
     #[test]
     fn trim_edge_left_reveal_never_produces_negative_display() {
         let mut p = create_empty_project("t");
-        p.clips.insert("A".into(), trim_clip("A", (0.0, 3000.0), (0.0, 12000.0)));
+        p.clips
+            .insert("A".into(), trim_clip("A", (0.0, 3000.0), (0.0, 12000.0)));
         let (clips, _, _) = compute_trim_edge(
             &p,
             "A",
             TrimEdge::Left,
-            TimeRange { from: -5000.0, to: 12000.0 },
+            TimeRange {
+                from: -5000.0,
+                to: 12000.0,
+            },
             false,
             Some(TrimRecovery::Full),
         );
         assert!(clips["A"].display.from >= 0.0);
         assert!(clips["A"].display.to > clips["A"].display.from);
+    }
+
+    #[test]
+    fn project_state_exactness_matches_ts_guards_and_clamps() {
+        let mut missing_seq = create_empty_project("t");
+        missing_seq.sequences.clear();
+        assert!(!reduce(
+            &mut missing_seq,
+            EditorCommand::AddTrack(track("t1", 0))
+        ));
+        assert!(!reduce(
+            &mut missing_seq,
+            EditorCommand::SetCanvas {
+                width: 640,
+                height: 480
+            }
+        ));
+
+        let mut p = create_empty_project("t");
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("orphan", 0.0, 500.0),
+                trackId: Some("missing".into())
+            }
+        ));
+        assert!(!p.clips.contains_key("orphan"));
+
+        assert!(reduce(&mut p, EditorCommand::SetZoom { zoom: 0.0 }));
+        assert_eq!(p.ui.zoom, 0.00005);
+        assert!(reduce(&mut p, EditorCommand::SetZoom { zoom: 100.0 }));
+        assert_eq!(p.ui.zoom, 100.0);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetScroll {
+                scrollX: Some(-12.0),
+                scrollY: Some(-8.0)
+            }
+        ));
+        assert_eq!((p.ui.scroll_x, p.ui.scroll_y), (-12.0, -8.0));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetMarkIn { timeMs: Some(-5.0) }
+        ));
+        assert_eq!(p.ui.mark_in, Some(0.0));
+        assert!(reduce(&mut p, EditorCommand::SetMarkOut { timeMs: None }));
+        assert!(p.ui.mark_out.is_none());
+
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 500.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetClipLabel {
+                clipId: "a".into(),
+                label: Some("".into())
+            }
+        ));
+        assert!(p.clips["a"].label.is_none());
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetClipLabel {
+                clipId: "a".into(),
+                label: Some("red".into())
+            }
+        ));
+        assert_eq!(p.clips["a"].label.as_deref(), Some("red"));
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetLayout(serde_json::json!({"activeMenuItem": "media"}))
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetLayout(
+                serde_json::json!({"activeMenuItem": null, "drawerOpen": true})
+            )
+        ));
+        assert_eq!(p.ui.active_menu_item.as_deref(), Some("media"));
+        assert!(p.ui.drawer_open);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetGlobalGrading {
+                enabled: Some(true),
+                params: Some(serde_json::json!({"kept": 1})),
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetGlobalGrading {
+                enabled: None,
+                params: Some(Value::Null)
+            }
+        ));
+        assert!(p.global_grading.enabled);
+        assert_eq!(p.global_grading.params["kept"], 1);
+
+        let EditorCommand::SetFps { fps } = crate::commands::set_fps(500.0) else {
+            panic!("wrong factory")
+        };
+        assert_eq!(fps, 120.0);
+        assert!(reduce(&mut p, EditorCommand::SetFps { fps }));
+        assert_eq!(p.sequences[&p.root_sequence_id].fps, 120.0);
+    }
+
+    #[test]
+    fn split_partitions_keyframes_names_selection_and_track_membership_like_ts() {
+        let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        let mut a = clip("a", 0.0, 2000.0);
+        a.trim = TimeRange {
+            from: 0.0,
+            to: 2000.0,
+        };
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: a,
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetKeyframeTrack {
+                clipId: "a".into(),
+                property: "x".into(),
+                track: serde_json::json!({
+                    "keyframes": [
+                        {"id": "k1", "time": 500.0},
+                        {"id": "k2", "time": 1500.0},
+                    ]
+                }),
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SplitClip {
+                clipId: "a".into(),
+                splitTimeMs: 1000.0
+            }
+        ));
+        assert!(!p.clips.contains_key("a"));
+        assert_eq!(p.ui.selection.len(), 2);
+        let first_id = p.ui.selection[0].clone();
+        let second_id = p.ui.selection[1].clone();
+        assert_eq!(p.clips[&first_id].name, "a (1)");
+        assert_eq!(p.clips[&second_id].name, "a (2)");
+        assert_eq!(
+            (
+                p.clips[&first_id].display.from,
+                p.clips[&first_id].display.to
+            ),
+            (0.0, 1000.0)
+        );
+        assert_eq!(
+            (p.clips[&first_id].trim.from, p.clips[&first_id].trim.to),
+            (0.0, 1000.0)
+        );
+        assert_eq!(
+            (
+                p.clips[&second_id].display.from,
+                p.clips[&second_id].display.to
+            ),
+            (1000.0, 2000.0)
+        );
+        assert_eq!(
+            (p.clips[&second_id].trim.from, p.clips[&second_id].trim.to),
+            (1000.0, 2000.0)
+        );
+        assert_eq!(
+            p.tracks["t1"].clip_ids,
+            vec![first_id.clone(), second_id.clone()]
+        );
+        assert_eq!(
+            p.keyframes_by_clip[&first_id]["x"]["keyframes"][0]["time"],
+            500.0
+        );
+        assert_eq!(
+            p.keyframes_by_clip[&second_id]["x"]["keyframes"][0]["time"],
+            500.0
+        );
+    }
+
+    #[test]
+    fn clone_commands_create_numbered_lanes_copies_and_selection_like_ts() {
+        let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 100.0, 600.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::CloneClip { clipId: "a".into() }
+        ));
+        let seq = p.sequences[&p.root_sequence_id].clone();
+        assert_eq!(seq.track_ids.len(), 2);
+        let lane_id = seq.track_ids[1].clone();
+        assert_eq!(p.tracks[&lane_id].name, "V1");
+        assert_eq!(p.tracks[&lane_id].order, 1);
+        assert_eq!(p.ui.selection.len(), 1);
+        let clone_id = p.ui.selection[0].clone();
+        assert_eq!(p.clips[&clone_id].name, "a (copy)");
+        assert_eq!(
+            (
+                p.clips[&clone_id].display.from,
+                p.clips[&clone_id].display.to
+            ),
+            (100.0, 600.0)
+        );
+        assert_eq!(p.tracks[&lane_id].clip_ids, vec![clone_id.clone()]);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::CloneClipToNewLane {
+                clipId: "a".into(),
+                position: "above".into()
+            }
+        ));
+        let seq = p.sequences[&p.root_sequence_id].clone();
+        assert_eq!(seq.track_ids.len(), 3);
+        let upper_lane = seq.track_ids[0].clone();
+        assert_eq!(p.tracks[&upper_lane].name, "V2");
+        assert_eq!(p.tracks[&upper_lane].order, -1);
+        assert_eq!(p.ui.selection.len(), 1);
+        assert_ne!(p.ui.selection[0], clone_id);
+    }
+
+    #[test]
+    fn merge_clips_builds_compound_clip_and_rejects_gaps_like_ts() {
+        let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        let mut m1 = clip("m1", 0.0, 1000.0);
+        m1.trim = TimeRange {
+            from: 0.0,
+            to: 1000.0,
+        };
+        let mut m2 = clip("m2", 1000.0, 2000.0);
+        m2.trim = TimeRange {
+            from: 1000.0,
+            to: 2000.0,
+        };
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: m1,
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: m2,
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::MergeClips {
+                clipIds: vec!["m1".into(), "m2".into()]
+            }
+        ));
+        assert_eq!(p.ui.selection.len(), 1);
+        let merged_id = p.ui.selection[0].clone();
+        assert_eq!(p.clips[&merged_id].name, "m1 + m2");
+        assert_eq!(
+            (
+                p.clips[&merged_id].display.from,
+                p.clips[&merged_id].display.to
+            ),
+            (0.0, 2000.0)
+        );
+        assert_eq!(
+            (p.clips[&merged_id].trim.from, p.clips[&merged_id].trim.to),
+            (0.0, 2000.0)
+        );
+        assert_eq!(p.clips[&merged_id].label.as_deref(), Some("merged"));
+        assert_eq!(p.tracks["t1"].clip_ids, vec![merged_id]);
+
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("n1", 0.0, 500.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("n2", 600.0, 1100.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::MergeClips {
+                clipIds: vec!["n1".into(), "n2".into()]
+            }
+        ));
+    }
+
+    #[test]
+    fn apply_transition_validates_duplicates_overlaps_and_clamps_like_ts() {
+        let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(
+            &mut p,
+            EditorCommand::AddTrack(Track {
+                id: "t2".into(),
+                track_type: TrackType::Video,
+                group: TrackGroup::Video,
+                name: "V9".into(),
+                order: 1,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+            }),
+        );
+        let mut a = clip("a", 0.0, 2000.0);
+        a.trim = TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        };
+        let mut b = clip("b", 2000.0, 4000.0);
+        b.trim = TimeRange {
+            from: 1000.0,
+            to: 3000.0,
+        };
+        let mut c = clip("c", 0.0, 1000.0);
+        c.track_id = "t2".into();
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: a,
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: b,
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: c,
+                trackId: Some("t2".into()),
+            },
+        );
+
+        assert!(reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                Some("b".into()),
+                "crossfade",
+                500.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )
+        ));
+        assert_eq!(p.transitions.len(), 1);
+        let t = p.transitions.values().next().unwrap();
+        assert_eq!(t.placement, crate::model::TransitionPlacement::Between);
+        assert_eq!(t.duration_ms, 500.0);
+        assert_eq!(
+            (t.handles.left_available_ms, t.handles.right_available_ms),
+            (1000.0, 1000.0)
+        );
+        assert!(!t.handles.warning);
+        assert!(!reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                Some("b".into()),
+                "fade",
+                200.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )
+        ));
+        assert!(!reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                Some("c".into()),
+                "crossfade",
+                200.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )
+        ));
+        assert!(!reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                None,
+                "fade",
+                1500.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )
+        ));
+
+        let mut e = clip("e", 0.0, 100.0);
+        e.trim = TimeRange {
+            from: 0.0,
+            to: 1000.0,
+        };
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: e,
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "e",
+                None,
+                "fade",
+                500.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )
+        ));
+        let clamped = p
+            .transitions
+            .values()
+            .find(|t| t.outgoing_clip_id == "e")
+            .unwrap();
+        assert_eq!(clamped.placement, crate::model::TransitionPlacement::Out);
+        assert_eq!(clamped.duration_ms, 100.0);
+        assert!(clamped.handles.warning);
+    }
+
+    #[test]
+    fn command_factories_emit_ts_payload_shapes() {
+        let EditorCommand::SetPlayhead { timeMs } = crate::commands::set_playhead(-5.0) else {
+            panic!("wrong factory")
+        };
+        assert_eq!(timeMs, 0.0);
+        let EditorCommand::ApplyEffect { effect, .. } =
+            crate::commands::apply_effect("a", "blur", serde_json::json!({}), None)
+        else {
+            panic!("wrong factory")
+        };
+        assert_eq!((effect.kind.as_str(), effect.enabled), ("blur", true));
+        assert!(!effect.id.is_empty());
+        let v = serde_json::to_value(crate::commands::apply_transition(
+            "a",
+            Some("b".into()),
+            "crossfade",
+            250.0,
+            HashMap::new(),
+            Some(crate::model::TransitionAlignment::Start),
+            None,
+            Some(true),
+            None,
+        ))
+        .unwrap();
+        assert_eq!(v["type"], "APPLY_TRANSITION");
+        assert_eq!(v["payload"]["outgoingClipId"], "a");
+        assert_eq!(v["payload"]["alignment"], "start");
+        assert_eq!(v["payload"]["reverse"], true);
+        let v = serde_json::to_value(crate::commands::set_active_menu_item(None)).unwrap();
+        assert_eq!(v["type"], "SET_LAYOUT");
+        assert!(v["payload"]["activeMenuItem"].is_null());
+    }
+
+    #[test]
+    fn simple_state_commands_have_observable_parity_evidence() {
+        let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        let mut a = clip("a", 0.0, 1000.0);
+        a.link_group_id = Some("g".into());
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: a,
+                trackId: Some("t1".into()),
+            },
+        );
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetSelection {
+                clipIds: vec!["a".into()]
+            }
+        ));
+        assert_eq!(p.ui.selection, vec!["a"]);
+        assert!(reduce(&mut p, EditorCommand::SetPlaying { playing: true }));
+        assert!(p.ui.is_playing);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetTool {
+                tool: crate::model::ActiveTool::Razor
+            }
+        ));
+        assert_eq!(p.ui.active_tool, crate::model::ActiveTool::Razor);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetBackground {
+                background: crate::model::Background {
+                    bg_type: "color".into(),
+                    value: "#112233".into(),
+                },
+            }
+        ));
+        assert_eq!(p.background.value, "#112233");
+        assert!(reduce(&mut p, EditorCommand::SetUploadModal { show: true }));
+        assert!(p.show_upload_modal);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetFolderState {
+                valueFolder: Some("media".into()),
+                folderVideos: Some(vec![serde_json::json!({"id": "v1"})]),
+            }
+        ));
+        assert_eq!(p.ui.value_folder, "media");
+        assert_eq!(p.ui.folder_videos.len(), 1);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetAudioGraphPanelOpen { open: true }
+        ));
+        assert!(p.ui.audio_graph_panel_open);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetAudioGraphPanelPosition { x: 3.0, y: 4.0 }
+        ));
+        assert_eq!(
+            p.ui.audio_graph_panel_position,
+            Some(crate::model::Position { x: 3.0, y: 4.0 })
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetRotoscopePanelOpen { open: true }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetRotoscopePanelPosition { x: 1.0, y: 2.0 }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetTextBehindRotoscope { enabled: true }
+        ));
+        assert!(p.ui.rotoscope_panel_open);
+        assert!(p.ui.send_text_behind_rotoscope_subject);
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetClipRotoscopeFlags {
+                clipId: "a".into(),
+                isRotoscopeSubject: Some(Value::Bool(true)),
+                rotoscopeSourceTrackId: Some(Value::Null),
+                rotoscopeMatteSetId: None,
+                rotoscopeMatteVersion: None,
+                rotoscopeMatteQuality: None,
+            }
+        ));
+        assert!(p.clips["a"].is_rotoscope_subject);
+        assert!(p.clips["a"].rotoscope_source_track_id.is_none());
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetCropTarget {
+                target: Some("a".into())
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetCropArea {
+                area: [1.0, 2.0, 3.0, 4.0]
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetCropSrc { src: "src".into() }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetCropElement {
+                element: Some("el".into())
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetCropState {
+                fileLoading: Some(true),
+                step: None,
+                scale: Some(2.0),
+                size: None,
+            }
+        ));
+        assert_eq!(p.ui.crop_target.as_deref(), Some("a"));
+        assert_eq!(p.ui.crop_area, [1.0, 2.0, 3.0, 4.0]);
+        assert!(p.ui.crop_file_loading);
+        assert_eq!(p.ui.crop_scale, 2.0);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetKeyframeTrack {
+                clipId: "a".into(),
+                property: "x".into(),
+                track: serde_json::json!({"keyframes": []}),
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::ClearKeyframesForClip { clipId: "a".into() }
+        ));
+        assert!(!p.keyframes_by_clip.contains_key("a"));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddMarker {
+                marker: crate::model::TimelineMarker {
+                    id: "m".into(),
+                    time_ms: 10.0,
+                    end_time_ms: None,
+                    label: "m".into(),
+                    color: crate::model::MarkerColor::Color1,
+                    marker_type: "sequence".into(),
+                    clip_id: None,
+                    notes: None,
+                },
+            }
+        ));
+        assert!(reduce(&mut p, EditorCommand::ClearMarkers));
+        assert!(p.timeline_markers.is_empty());
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::ApplyEffect {
+                clipId: "a".into(),
+                effect: crate::model::AppliedEffect {
+                    id: "e".into(),
+                    kind: "blur".into(),
+                    params: serde_json::json!({}),
+                    enabled: false,
+                },
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::ToggleEffect {
+                clipId: "a".into(),
+                effectId: "e".into(),
+                enabled: true
+            }
+        ));
+        assert!(p.clips["a"].applied_effects[0].enabled);
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::ToggleEffect {
+                clipId: "a".into(),
+                effectId: "missing".into(),
+                enabled: true
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveEffect {
+                clipId: "a".into(),
+                effectId: "e".into()
+            }
+        ));
+        assert!(p.clips["a"].applied_effects.is_empty());
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UnlinkClips {
+                clipIds: vec!["a".into()]
+            }
+        ));
+        assert!(p.clips["a"].link_group_id.is_none());
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateTrack {
+                trackId: "t1".into(),
+                locked: Some(true),
+                muted: None,
+                hidden: None,
+                name: Some("Main".into()),
+                order: None,
+                pairedTrackId: None,
+            }
+        ));
+        assert!(p.tracks["t1"].locked);
+        assert_eq!(p.tracks["t1"].name, "Main");
+
+        p.uploads.push(crate::model::UploadedFile {
+            id: "u".into(),
+            file_name: "u.mp4".into(),
+            file_path: "C:/u.mp4".into(),
+            file_size: 1,
+            content_type: "video/mp4".into(),
+            upload_type: crate::model::UploadType::Video,
+            object_url: "file:///u.mp4".into(),
+            status: "ready".into(),
+            progress: 100.0,
+            created_at: 0,
+            duration: None,
+            width: None,
+            height: None,
+            fps: None,
+            color: None,
+            folder_id: None,
+            probe: None,
+            persist_status: None,
+            asset_ref: None,
+            decode_strategy: None,
+            native_path: None,
+            source_url: None,
+        });
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateUpload {
+                id: "u".into(),
+                patch: serde_json::json!({"status": "done"}),
+            }
+        ));
+        assert_eq!(p.uploads[0].status, "done");
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveUpload { id: "u".into() }
+        ));
+        assert!(p.uploads.is_empty());
+        p.folders.push(crate::model::ProjectFolder {
+            id: "f".into(),
+            name: "f".into(),
+            created_at: 0,
+        });
+        p.media_assets.push(crate::model::MediaAsset {
+            id: "m".into(),
+            name: "m".into(),
+            kind: "video".into(),
+            duration: None,
+            width: None,
+            height: None,
+            fps: None,
+            probe: None,
+            persist_status: None,
+            asset_ref: None,
+            decode_strategy: None,
+            native_path: None,
+            source_url: None,
+        });
+        assert!(reduce(&mut p, EditorCommand::ClearUploads));
+        assert!(p.uploads.is_empty() && p.folders.is_empty() && p.media_assets.is_empty());
+    }
+
+    #[test]
+    fn remaining_n36_gaps_have_direct_parity_evidence() {
+        let mut p = create_empty_project("t");
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddMediaAsset {
+                asset: crate::model::MediaAsset {
+                    id: "new".into(),
+                    name: "new".into(),
+                    kind: "video".into(),
+                    duration: None,
+                    width: None,
+                    height: None,
+                    fps: None,
+                    probe: None,
+                    persist_status: None,
+                    asset_ref: None,
+                    decode_strategy: None,
+                    native_path: None,
+                    source_url: None,
+                },
+            }
+        ));
+        assert_eq!(p.media_assets[0].id, "new");
+
+        reduce(&mut p, EditorCommand::AddTrack(track("src", 5)));
+        p.tracks.get_mut("src").unwrap().name = "V5".into();
+        assert!(reduce(
+            &mut p,
+            EditorCommand::InsertTrackAbove {
+                sourceTrackId: "src".into()
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::InsertTrackBelow {
+                sourceTrackId: "src".into()
+            }
+        ));
+        let seq = p.sequences[&p.root_sequence_id].clone();
+        assert_eq!(seq.track_ids.len(), 3);
+        assert_eq!(p.tracks[&seq.track_ids[0]].name, "V4");
+        assert_eq!(p.tracks[&seq.track_ids[2]].name, "V6");
+        assert_eq!(seq.track_ids[1], "src");
+
+        reduce(&mut p, EditorCommand::AddTrack(track("t1", 10)));
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 1000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("b", 0.0, 1000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::LinkClips {
+                clipIds: vec!["a".into()]
+            }
+        ));
+        assert!(p.clips["a"].link_group_id.is_none());
+        assert!(reduce(
+            &mut p,
+            EditorCommand::LinkClips {
+                clipIds: vec!["a".into(), "b".into()]
+            }
+        ));
+        assert_eq!(p.clips["a"].link_group_id, p.clips["b"].link_group_id);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::ApplyEffect {
+                clipId: "a".into(),
+                effect: crate::model::AppliedEffect {
+                    id: "e1".into(),
+                    kind: "blur".into(),
+                    params: serde_json::json!({"v": 1}),
+                    enabled: true,
+                },
+            }
+        ));
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::ApplyEffect {
+                clipId: "a".into(),
+                effect: crate::model::AppliedEffect {
+                    id: "e1".into(),
+                    kind: "blur".into(),
+                    params: serde_json::json!({"v": 2}),
+                    enabled: true,
+                },
+            }
+        ));
+        assert_eq!(p.clips["a"].applied_effects[0].params["v"], 1);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetCanvas {
+                width: 640,
+                height: 480
+            }
+        ));
+        assert_eq!(
+            (
+                p.sequences[&p.root_sequence_id].canvas.width,
+                p.sequences[&p.root_sequence_id].canvas.height
+            ),
+            (640, 480)
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetPlayhead { timeMs: 5000.0 }
+        ));
+        assert_eq!(p.ui.playhead_time, 1000.0);
+
+        let before_duration = p.sequences[&p.root_sequence_id].duration;
+        assert!(reduce(
+            &mut p,
+            EditorCommand::TrimClip {
+                clipId: "a".into(),
+                display: TimeRange {
+                    from: 100.0,
+                    to: 900.0
+                },
+                trim: None,
+            }
+        ));
+        assert_eq!(
+            (p.clips["a"].display.from, p.clips["a"].display.to),
+            (100.0, 900.0)
+        );
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateClip {
+                clipId: "a".into(),
+                details: Some(serde_json::json!({"note": "x"})),
+                transform: None,
+                display: None,
+                trim: None,
+                name: Some("renamed".into()),
+                appliedEffects: None,
+            }
+        ));
+        assert_eq!(p.clips["a"].name, "renamed");
+        assert_eq!(p.sequences[&p.root_sequence_id].duration, before_duration);
+
+        p.transitions.insert(
+            "tr1".into(),
+            crate::model::Transition {
+                id: "tr1".into(),
+                kind: "fade".into(),
+                outgoing_clip_id: "a".into(),
+                incoming_clip_id: None,
+                placement: crate::model::TransitionPlacement::Out,
+                duration_ms: 100.0,
+                alignment: crate::model::TransitionAlignment::Center,
+                easing: crate::model::TransitionEasing::Linear,
+                params: HashMap::new(),
+                reverse: false,
+                handles: crate::model::TransitionHandles::default(),
+            },
+        );
+        p.clips.get_mut("a").unwrap().details =
+            serde_json::json!({"volume": 100, "transition": {"id": "tr1"}});
+        assert!(reduce(
+            &mut p,
+            EditorCommand::RemoveTransition {
+                transitionId: "tr1".into()
+            }
+        ));
+        assert!(!p.transitions.contains_key("tr1"));
+        assert!(p.clips["a"].details.get("transition").is_none());
+        assert_eq!(p.clips["a"].details["volume"], 100);
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddMarker {
+                marker: crate::model::TimelineMarker {
+                    id: "m".into(),
+                    time_ms: 5.0,
+                    end_time_ms: None,
+                    label: "m".into(),
+                    color: crate::model::MarkerColor::Color2,
+                    marker_type: "sequence".into(),
+                    clip_id: None,
+                    notes: None,
+                },
+            }
+        ));
+        assert!(reduce(
+            &mut p,
+            EditorCommand::SetSelection {
+                clipIds: vec!["a".into()]
+            }
+        ));
+        assert!(reduce(&mut p, EditorCommand::SetPlaying { playing: true }));
+        assert!(reduce(&mut p, EditorCommand::SetPlayhead { timeMs: 10.0 }));
+        assert!(reduce(&mut p, EditorCommand::ClearAll));
+        assert!(p.clips.is_empty());
+        assert!(p.tracks.is_empty());
+        assert!(p.sequences.is_empty());
+        assert!(p.transitions.is_empty());
+        assert!(p.timeline_markers.is_empty());
+        assert!(p.ui.selection.is_empty());
+        assert_eq!(p.ui.playhead_time, 0.0);
+        assert!(!p.ui.is_playing);
     }
 }
