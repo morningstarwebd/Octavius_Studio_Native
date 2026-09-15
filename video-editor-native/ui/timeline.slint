@@ -1,26 +1,109 @@
-// timeline.slint — TS-EXACT timeline panel structure (N4 owns behavior).
+// timeline.slint — N4 timeline panel: lanes, ruler, headers, emitters.
 //
-// editor.tsx CenterArea timeline ResizablePanel: Vertical [MediaToolbar top
-// (~48px: h-8 ToolButtons + py-2) + Horizontal row [EditingRail w-11
-// flex-none + optional VerticalMeter w-8 + lanes flex-1 border-r + w-1.5
-// resize handle]]. data-genie-panel="timeline" on the panel root.
-// Ruler 28px + lanes/playhead/cache-bar coordinate sharing (scroll-sync)
-// and all edit behavior land in N4; this file pins the N1 structure.
-// Sizing model: fills via 100% (never px layout children), px only on the
-// true fixed bars (toolbar 48, ruler 28, rail 44, meter 32, handle 6).
+// TS authorities: timeline.tsx (lane stack, drag/trim/batch, snap guideline,
+// drop errors, new-track preview), ruler.tsx (ticks + scrub), playhead.tsx,
+// track-headers.tsx (label column: lock/mute/hide/add/remove), timeline/
+// scroll-sync.ts (coordinate sharing).
+//
+// COORDINATE CONTRACT: every emitter payload is lanes-content px (0 = lanes
+// left/top, shared by ruler ticks, clip blocks, playhead, snap guide, and
+// pointer math). Per-block TouchArea coordinates are rebased with the
+// block origin (`b.x + mouse`) because TouchAreas report block-local px.
+// Rust converts px → ms via TimelineMetrics only — never duplicated here.
 
 import { AppTheme } from "theme.slint";
 import { EditingRail, MediaToolbar, VerticalMeter } from "toolbars.slint";
+
+// N4 projection structs: Rust `timeline_view` owns every number; Slint only
+// renders. `kind` selects the block tint; `group` gates header controls.
+export struct ClipBlock {
+    id: string,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    selected: bool,
+    label: string,
+    kind: string,
+}
+
+export struct LaneRow {
+    id: string,
+    y: length,
+    h: length,
+    label: string,
+    group: string,
+}
+
+export struct RulerTick {
+    x: length,
+    label: string,
+}
+
+export struct MarkerPin {
+    id: string,
+    x: length,
+}
 
 export component TimelineView inherits Rectangle {
     in-out property <float> zoom: 1.0;
     in-out property <float> scroll-x: 0.0;
     in-out property <float> playhead-ms: 0.0;
     in property <bool> meter-visible: false;
+    // N4 wired projection (Rust pushes after every dispatch).
+    in property <[ClipBlock]> clip-blocks;
+    in property <[LaneRow]> lane-rows;
+    in property <[RulerTick]> ruler-ticks;
+    in property <[MarkerPin]> marker-pins;
+    in property <length> playhead-x: 0px;
+    in property <length> snap-guide-x: 0px;
+    in property <bool> snap-guide-visible: false;
+    in property <bool> preview-lane-visible: false;
+    in property <length> preview-lane-y: 0px;
+    in property <string> preview-lane-label: "";
+    in property <string> active-tool: "select";
+    // N3.5 wired path: ruler-local px; Rust maps px → ms via TimelineMetrics.
     callback seek(float);
+    callback ruler-pressed(float);
+    callback ruler-moved(float);
+    callback ruler-released();
     callback clips-changed;
     callback tool-opened(string);
     callback tool-changed(string);
+    // N4 emitters (lanes-content px; see contract above).
+    callback clip-clicked(string);
+    callback razor-cut(string, float);
+    callback clip-pressed(string, float, float);
+    callback clip-moved(string, float, float);
+    callback clip-released(string, float, float);
+    callback clip-cancelled();
+    callback trim-pressed(string, string, float);
+    callback trim-moved(string, float, bool);
+    callback trim-released();
+    callback empty-clicked(float);
+    callback empty-pressed(float);
+    callback empty-moved(float);
+    callback empty-released();
+    callback lane-lock(string);
+    callback lane-mute(string);
+    callback lane-hide(string);
+    callback add-track();
+    callback delete-track(string);
+    // Marker pin drag (TS pin drag; pins capture the pointer so grabs never
+    // seek — the Rust seek path ignores presses within 5px of a pin).
+    callback marker-pressed(string, float);
+    callback marker-moved(string, float);
+    callback marker-released();
+    // Keyboard/menu command paths (N14 owns the menu UI; the engine paths
+    // below are N4 and shared with future menu items).
+    callback select-all();
+    callback clipboard-copy();
+    callback clipboard-paste();
+    callback clipboard-cut();
+    callback mark-in();
+    callback mark-out();
+    callback clear-marks();
+    callback marker-next();
     background: transparent;
     VerticalLayout {
         x: 0;
@@ -29,11 +112,6 @@ export component TimelineView inherits Rectangle {
         height: 100%;
         min-height: 0px;
         spacing: 0;
-        MediaToolbar {
-            height: 48px;
-            tools: ["upload", "text", "videos", "captions", "images", "audios", "snapshot", "volume", "waveform"];
-            tool-opened(id) => { root.tool-opened(id); }
-        }
         Rectangle {
             vertical-stretch: 1;
             HorizontalLayout {
@@ -49,6 +127,90 @@ export component TimelineView inherits Rectangle {
                     tool-changed(id) => { root.tool-changed(id); }
                 }
                 if meter-visible: VerticalMeter { }
+                // Track-header column (TS track-headers.tsx): 140px label
+                // column; corner block spans toolbar(48) + ruler(28).
+                Rectangle {
+                    width: 140px;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 48px;
+                    }
+                    Rectangle {
+                        x: 0px;
+                        y: 48px;
+                        width: 100%;
+                        height: 28px;
+                        background: @linear-gradient(180deg, #111114 0%, #0E0E12 100%);
+                        Text {
+                            text: "+ track";
+                            color: AppTheme.dark.text-muted;
+                            font-size: 10px;
+                            x: 8px;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.add-track(); }
+                        }
+                    }
+                    for row in lane-rows: Rectangle {
+                        x: 0px;
+                        y: 76px + row.y;
+                        width: 100%;
+                        height: row.h;
+                        background: @linear-gradient(180deg, #141418 0%, #101014 100%);
+                        Text {
+                            text: row.label;
+                            color: AppTheme.dark.text;
+                            font-size: 10px;
+                            x: 8px;
+                            y: 2px;
+                            width: 132px;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            x: 8px;
+                            y: 18px;
+                            width: 124px;
+                            height: 14px;
+                            spacing: 6px;
+                            Text {
+                                text: "L";
+                                color: #8a8a96;
+                                font-size: 9px;
+                                TouchArea {
+                                    clicked => { root.lane-lock(row.id); }
+                                }
+                            }
+                            Text {
+                                text: "H";
+                                color: #8a8a96;
+                                font-size: 9px;
+                                TouchArea {
+                                    clicked => { root.lane-hide(row.id); }
+                                }
+                            }
+                            if row.group == "audio": Text {
+                                text: "M";
+                                color: #8a8a96;
+                                font-size: 9px;
+                                TouchArea {
+                                    clicked => { root.lane-mute(row.id); }
+                                }
+                            }
+                            Text {
+                                text: "×";
+                                color: #8a8a96;
+                                font-size: 10px;
+                                TouchArea {
+                                    clicked => { root.delete-track(row.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Lanes column: toolbar + ruler + lanes share the x frame.
                 Rectangle {
                     horizontal-stretch: 1;
                     VerticalLayout {
@@ -58,23 +220,225 @@ export component TimelineView inherits Rectangle {
                         height: 100%;
                         min-height: 0px;
                         spacing: 0;
+                        MediaToolbar {
+                            height: 48px;
+                            tools: ["upload", "text", "videos", "captions", "images", "audios", "snapshot", "volume", "waveform"];
+                            tool-opened(id) => { root.tool-opened(id); }
+                        }
                         Rectangle {
                             height: 28px;
                             background: @linear-gradient(180deg, #111114 0%, #0E0E12 100%); // studio-panel-muted
-                            Text {
-                                text: "ruler (N4: canvas redraw on scrollLeft)";
-                                color: AppTheme.dark.text-muted;
-                                font-size: 10px;
-                                vertical-alignment: center;
+                            for tick in ruler-ticks: Rectangle {
+                                x: tick.x;
+                                y: 0px;
+                                width: 1px;
+                                height: 8px;
+                                background: #3a3a44;
+                                Text {
+                                    text: tick.label;
+                                    color: #6b6b76;
+                                    font-size: 8px;
+                                    x: 3px;
+                                    y: 8px;
+                                }
+                            }
+                            // Click/drag scrub (TS ruler pointer capture: press
+                            // seeks + arms scrub, moves scrub, up ends it).
+                            // Behind the pins so grabs hit pins first.
+                            TouchArea {
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down) {
+                                        root.ruler-pressed(self.mouse-x / 1px);
+                                    }
+                                    if (event.kind == PointerEventKind.move) {
+                                        root.ruler-moved(self.mouse-x / 1px);
+                                    }
+                                    if (event.kind == PointerEventKind.up) {
+                                        root.ruler-released();
+                                    }
+                                }
+                                clicked => { root.seek(self.mouse-x / 1px); }
+                            }
+                            // Marker pins above the scrub layer: a grab drags
+                            // the marker (Rust seek guard ignores pin grabs).
+                            for pin in marker-pins: Rectangle {
+                                x: pin.x - 3px;
+                                y: 14px;
+                                width: 7px;
+                                height: 12px;
+                                background: #C5AEFF;
+                                border-radius: 2px;
+                                TouchArea {
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down) {
+                                            root.marker-pressed(pin.id, self.mouse-x / 1px + pin.x / 1px - 3);
+                                        }
+                                        if (event.kind == PointerEventKind.move) {
+                                            root.marker-moved(pin.id, self.mouse-x / 1px + pin.x / 1px - 3);
+                                        }
+                                        if (event.kind == PointerEventKind.up) {
+                                            root.marker-released();
+                                        }
+                                    }
+                                }
                             }
                         }
                         Rectangle {
                             vertical-stretch: 1;
                             background: @linear-gradient(180deg, #111114 0%, #0E0E12 100%); // studio-panel-muted
-                            Text {
-                                text: "lanes (N4: tracks/clips/snap/drag/waveforms/fades)";
-                                color: AppTheme.dark.text-muted;
-                                font-size: 10px;
+                            // Empty-lane press/move for hand pan + click.
+                            // Behind clip blocks so clips win.
+                            TouchArea {
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down) {
+                                        root.empty-pressed(self.mouse-x / 1px);
+                                    }
+                                    if (event.kind == PointerEventKind.move) {
+                                        root.empty-moved(self.mouse-x / 1px);
+                                    }
+                                    if (event.kind == PointerEventKind.up) {
+                                        root.empty-released();
+                                    }
+                                }
+                                clicked => { root.empty-clicked(self.mouse-x / 1px); }
+                            }
+                            for row in lane-rows: Rectangle {
+                                x: 0px;
+                                y: row.y;
+                                width: 100%;
+                                height: row.h;
+                                border-width: 0px;
+                                border-radius: 0px;
+                                Rectangle {
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 1px;
+                                    background: #232329;
+                                }
+                            }
+                            // Virtual new-track ghost (presentation-only
+                            // until release commits; TS trackPreviewManager).
+                            if preview-lane-visible: Rectangle {
+                                x: 0px;
+                                y: preview-lane-y;
+                                width: 100%;
+                                height: 36px;
+                                background: #1a2038;
+                                border-width: 1px;
+                                border-color: #4d5a86;
+                                border-radius: 3px;
+                                Text {
+                                    text: preview-lane-label;
+                                    color: #8a96b8;
+                                    font-size: 9px;
+                                    x: 4px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            for b in clip-blocks: Rectangle {
+                                x: b.x;
+                                y: b.y;
+                                width: max(b.w, 2px);
+                                height: b.h;
+                                background: b.selected ? #4d3a86 : (b.kind == "audio" ? #1f4d3a : #2c3a5e);
+                                border-width: b.selected ? 1px : 0px;
+                                border-color: #C5AEFF;
+                                border-radius: 3px;
+                                Text {
+                                    text: b.label;
+                                    color: #e8e8ef;
+                                    font-size: 9px;
+                                    x: 4px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                TouchArea {
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down) {
+                                            root.clip-pressed(b.id, b.x / 1px + self.mouse-x / 1px, self.mouse-y / 1px);
+                                        }
+                                        if (event.kind == PointerEventKind.move) {
+                                            root.clip-moved(b.id, b.x / 1px + self.mouse-x / 1px, self.mouse-y / 1px);
+                                        }
+                                        if (event.kind == PointerEventKind.up) {
+                                            root.clip-released(b.id, b.x / 1px + self.mouse-x / 1px, self.mouse-y / 1px);
+                                        }
+                                        if (event.kind == PointerEventKind.cancel) {
+                                            root.clip-cancelled();
+                                        }
+                                    }
+                                    clicked => {
+                                        if (root.active-tool == "razor") {
+                                            root.razor-cut(b.id, b.x / 1px + self.mouse-x / 1px);
+                                        } else {
+                                            root.clip-clicked(b.id);
+                                        }
+                                    }
+                                }
+                                // Edge trim handles AFTER the clip TouchArea so a
+                                // handle press hits the handle first (TS
+                                // stopPropagation equivalent): shown when width
+                                // ≥ 8px on selected blocks; press opens the
+                                // batch, moves dispatch off the fixed origin,
+                                // release closes it; shift = full recovery.
+                                if b.selected && b.w >= 8px: Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 6px;
+                                    height: 100%;
+                                    background: #C5AEFF;
+                                    border-radius: 3px;
+                                    TouchArea {
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down) {
+                                                root.trim-pressed(b.id, "left", b.x / 1px + self.mouse-x / 1px);
+                                            }
+                                            if (event.kind == PointerEventKind.move) {
+                                                root.trim-moved(b.id, b.x / 1px + self.mouse-x / 1px, event.modifiers.shift);
+                                            }
+                                            if (event.kind == PointerEventKind.up) {
+                                                root.trim-released();
+                                            }
+                                        }
+                                    }
+                                }
+                                if b.selected && b.w >= 8px: Rectangle {
+                                    x: b.w - 6px;
+                                    y: 0px;
+                                    width: 6px;
+                                    height: 100%;
+                                    background: #C5AEFF;
+                                    border-radius: 3px;
+                                    TouchArea {
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down) {
+                                                root.trim-pressed(b.id, "right", b.x / 1px + b.w / 1px - 6 + self.mouse-x / 1px);
+                                            }
+                                            if (event.kind == PointerEventKind.move) {
+                                                root.trim-moved(b.id, b.x / 1px + b.w / 1px - 6 + self.mouse-x / 1px, event.modifiers.shift);
+                                            }
+                                            if (event.kind == PointerEventKind.up) {
+                                                root.trim-released();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // Snap guideline (TS snapGuideline overlay).
+                            if snap-guide-visible: Rectangle {
+                                x: root.snap-guide-x - 1px;
+                                y: 0px;
+                                width: 2px;
+                                height: 100%;
+                                background: #C5AEFF;
+                            }
+                            // Playhead line across the lane stack.
+                            Rectangle {
+                                x: root.playhead-x - 1px;
+                                y: 0px;
+                                width: 2px;
+                                height: 100%;
+                                background: #ff5d5d;
                             }
                         }
                     }
