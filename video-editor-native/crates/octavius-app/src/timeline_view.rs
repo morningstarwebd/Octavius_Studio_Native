@@ -1,0 +1,367 @@
+//! N4 lane/clip projection — engine state → Slint timeline geometry.
+//!
+//! TS authorities: `timeline/timeline.tsx` lane stack (group order, segment
+//! heights, `TRACK_LABEL_WIDTH`), `timeline/ruler.tsx` + `playhead.tsx`
+//! (`x = timeMs * pxPerMs - scrollLeft`), `timeline/new-track-drop-resolver.ts`
+//! group walk. Single metrics authority stays [`TimelineMetrics`]; this module
+//! only maps state through it. Coordinates are lanes-local px (0 = lanes left
+//! top); the Slint lanes/ruler column shares that frame.
+
+use crate::timeline::TimelineMetrics;
+use crate::timeline_ops::ordered_lanes;
+use octavius_core::model::{ClipType, Project, TrackGroup};
+
+/// Default lane height (TS `segmentHeights[group] ?? 36`).
+pub const LANE_H: f64 = 36.0;
+/// Group separator strip (TS `GROUP_SEPARATOR_HEIGHT = 4`).
+pub const GROUP_SEP_H: f64 = 4.0;
+/// Clip block inset inside its lane.
+pub const CLIP_PAD: f64 = 3.0;
+/// Track header/label width (TS `TRACK_LABEL_WIDTH = 140`).
+pub const LABEL_W: f64 = 140.0;
+/// Ruler strip height (TS ruler 28px).
+pub const RULER_H: f64 = 28.0;
+
+/// One lane row for separators/labels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaneRow {
+    pub id: String,
+    pub y: f64,
+    pub h: f64,
+    pub label: String,
+    pub group: String,
+}
+
+/// One clip block for the Slint repeater.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipBlock {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub selected: bool,
+    pub label: String,
+    pub kind: String,
+}
+
+pub fn clip_kind(clip_type: &ClipType) -> &'static str {
+    match clip_type {
+        ClipType::Video => "video",
+        ClipType::Audio => "audio",
+        ClipType::Image => "image",
+        ClipType::Text => "text",
+        ClipType::Caption => "caption",
+        ClipType::Transition => "transition",
+        ClipType::Shape => "shape",
+        ClipType::Overlay => "overlay",
+        ClipType::ColorMatte => "colormatte",
+        ClipType::Adjustment => "adjustment",
+        ClipType::MotionGraphic => "motion-graphic",
+    }
+}
+
+/// One ruler marker pin for the Slint repeater.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkerPin {
+    pub id: String,
+    pub x: f64,
+}
+
+/// Marker pins over the visible lanes window (TS markers layer).
+pub fn project_markers(project: &Project) -> Vec<MarkerPin> {
+    let metrics = TimelineMetrics::new(project.ui.zoom, project.ui.scroll_x);
+    project
+        .timeline_markers
+        .iter()
+        .map(|m| MarkerPin {
+            id: m.id.clone(),
+            x: metrics.ms_to_screen_x(m.time_ms),
+        })
+        .collect()
+}
+
+/// Engine tool → editing-rail id (inverse of `parse_tool_id`).
+pub fn tool_id(tool: &octavius_core::model::ActiveTool) -> &'static str {
+    use octavius_core::model::ActiveTool::*;
+    match tool {
+        Select => "select",
+        TrackSelect => "trackSelect",
+        RippleEdit => "rippleEdit",
+        Razor => "razor",
+        Pen => "pen",
+        Rectangle => "rectangle",
+        Hand => "hand",
+        Text => "text",
+    }
+}
+
+/// Shared lane layout: (track id, lanes-local top y). One math authority
+/// for rendering (projection), pointer hit-testing (drag lane detect), and
+/// the new-track preview zone. Separators sit between groups.
+pub fn lane_layout_ids(lanes: &[(String, TrackGroup)]) -> Vec<(String, f64)> {
+    let mut out = Vec::new();
+    let mut y = 0.0;
+    let mut last_group: Option<TrackGroup> = None;
+    for (id, group) in lanes {
+        if last_group.as_ref() != Some(group) {
+            if last_group.is_some() {
+                y += GROUP_SEP_H;
+            }
+            last_group = Some(match group {
+                TrackGroup::Subtitle => TrackGroup::Subtitle,
+                TrackGroup::Text => TrackGroup::Text,
+                TrackGroup::Video => TrackGroup::Video,
+                TrackGroup::Audio => TrackGroup::Audio,
+            });
+        }
+        out.push((id.clone(), y));
+        y += LANE_H;
+    }
+    out
+}
+
+/// Total lane-stack height (separators included).
+pub fn lane_stack_height(lanes: &[(String, TrackGroup)]) -> f64 {
+    let layout = lane_layout_ids(lanes);
+    layout.last().map(|(_, y)| y + LANE_H).unwrap_or(0.0)
+}
+
+/// Pointer lane hit-test (TS `data-track-id` rect walk): topmost lane whose
+/// [y, y+h) contains the lanes-local pointer y.
+pub fn lane_at_y(project: &Project, y: f64) -> Option<String> {
+    let lanes = ordered_lanes(project);
+    lane_layout_ids(&lanes)
+        .into_iter()
+        .find(|(_, top)| y >= *top && y < *top + LANE_H)
+        .map(|(id, _)| id)
+}
+
+fn lane_group_name(track: &octavius_core::model::Track) -> String {
+    match track.track_type {
+        octavius_core::model::TrackType::Audio => "audio".to_string(),
+        octavius_core::model::TrackType::Caption => "subtitle".to_string(),
+        octavius_core::model::TrackType::Text => "text".to_string(),
+        _ => "video".to_string(),
+    }
+}
+
+/// One ruler tick for the Slint repeater.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RulerTick {
+    pub x: f64,
+    pub label: String,
+}
+
+/// Ruler ticks over the visible lanes window (TS ruler canvas redraw on
+/// scrollLeft; legacy grid `frameMs * 5`, widened to keep ~70px spacing).
+/// `lanes_w_px` is the Rust-owned lanes width (layout math, not Slint).
+pub fn project_ruler(project: &Project, lanes_w_px: f64) -> Vec<RulerTick> {
+    use octavius_core::selectors::select_fps;
+    let metrics = TimelineMetrics::new(project.ui.zoom, project.ui.scroll_x);
+    let fps = select_fps(project).max(1.0);
+    let mut step = (1000.0 / fps) * 5.0;
+    while step * metrics.px_per_ms() < 70.0 && step < 60_000.0 {
+        step *= 2.0;
+    }
+    let start_ms = (metrics.screen_x_to_ms(0.0) / step).floor().max(0.0) * step;
+    let end_ms = metrics.screen_x_to_ms(lanes_w_px.max(0.0)).max(0.0);
+    let mut out = Vec::new();
+    let mut t = start_ms;
+    while t <= end_ms && out.len() < 500 {
+        out.push(RulerTick {
+            x: metrics.ms_to_screen_x(t),
+            label: crate::timeline::format_timecode(t, fps),
+        });
+        t += step;
+    }
+    out
+}
+
+/// Project the full lane stack: rows, clip blocks, playhead x.
+pub fn project_timeline(project: &Project) -> (Vec<LaneRow>, Vec<ClipBlock>, f64) {
+    let metrics = TimelineMetrics::new(project.ui.zoom, project.ui.scroll_x);
+    let lanes = ordered_lanes(project);
+    let layout = lane_layout_ids(&lanes);
+    let mut rows = Vec::new();
+    let mut lane_y: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    for (id, y) in &layout {
+        let track = project.tracks.get(id);
+        rows.push(LaneRow {
+            id: id.clone(),
+            y: *y,
+            h: LANE_H,
+            label: track.map(|t| t.name.clone()).unwrap_or_default(),
+            group: track
+                .map(|t| lane_group_name(t))
+                .unwrap_or_else(|| "video".to_string()),
+        });
+        lane_y.insert(id.clone(), *y);
+    }
+    let mut blocks = Vec::new();
+    let mut clips: Vec<&octavius_core::model::Clip> = project.clips.values().collect();
+    clips.sort_by(|a, b| {
+        a.track_id
+            .cmp(&b.track_id)
+            .then_with(|| a.display.from.partial_cmp(&b.display.from).unwrap())
+    });
+    for clip in clips {
+        let Some(top) = lane_y.get(&clip.track_id) else {
+            continue;
+        };
+        let x = metrics.ms_to_screen_x(clip.display.from);
+        let w = (clip.display.to - clip.display.from).max(0.0) * metrics.px_per_ms();
+        blocks.push(ClipBlock {
+            id: clip.id.clone(),
+            x,
+            y: top + CLIP_PAD,
+            w,
+            h: LANE_H - CLIP_PAD * 2.0,
+            selected: project.ui.selection.contains(&clip.id),
+            label: clip.name.clone(),
+            kind: clip_kind(&clip.clip_type).to_string(),
+        });
+    }
+    let playhead_x = metrics.ms_to_screen_x(project.ui.playhead_time);
+    (rows, blocks, playhead_x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dispatch::Store;
+    use octavius_core::commands::{add_clip, add_track, set_selection};
+    use octavius_core::model::{Clip, TimeRange, Track, TrackType};
+
+    fn mk_track(id: &str, order: i32) -> Track {
+        Track {
+            id: id.to_string(),
+            track_type: TrackType::Video,
+            group: TrackGroup::Video,
+            name: format!("V{id}"),
+            order,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+        }
+    }
+
+    fn mk_clip(id: &str, track: &str, from: f64, to: f64) -> Clip {
+        Clip {
+            id: id.to_string(),
+            clip_type: octavius_core::model::ClipType::Video,
+            track_id: track.to_string(),
+            asset_id: None,
+            name: id.to_string(),
+            display: TimeRange { from, to },
+            trim: TimeRange { from, to },
+            transform: Default::default(),
+            details: serde_json::Value::Null,
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        }
+    }
+
+    #[test]
+    fn projection_maps_clips_through_metrics_with_selection() {
+        let mut s = Store::new("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        s.dispatch(add_clip(
+            mk_clip("a", "v1", 1000.0, 2000.0),
+            Some("v1".to_string()),
+        ));
+        s.dispatch(set_selection(vec!["a".to_string()]));
+        // zoom 1 → 0.1px/ms: x = 100, w = 100, lane 0 selected.
+        let (rows, blocks, px) = project_timeline(&s.project);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(blocks.len(), 1);
+        assert!((blocks[0].x - 100.0).abs() < 1e-9);
+        assert!((blocks[0].w - 100.0).abs() < 1e-9);
+        assert!((blocks[0].y - CLIP_PAD).abs() < 1e-9);
+        assert!(blocks[0].selected);
+        assert_eq!(blocks[0].label, "a");
+        assert!((px - 0.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn projection_orders_groups_and_offsets_lanes() {
+        let mut s = Store::new("t");
+        let mut audio = mk_track("a1", 0);
+        audio.track_type = TrackType::Audio;
+        audio.group = TrackGroup::Audio;
+        audio.name = "A1".to_string();
+        s.dispatch(add_track(mk_track("v1", 0)));
+        s.dispatch(add_track(audio));
+        let (rows, _, _) = project_timeline(&s.project);
+        assert_eq!(rows.len(), 2);
+        // Video group first, audio after separator.
+        assert_eq!(rows[0].id, "v1");
+        assert_eq!(rows[1].id, "a1");
+        assert!((rows[1].y - (LANE_H + GROUP_SEP_H)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tool_ids_roundtrip_with_parse() {
+        use crate::timeline_ops::parse_tool_id;
+        for id in [
+            "select",
+            "trackSelect",
+            "rippleEdit",
+            "razor",
+            "pen",
+            "rectangle",
+            "hand",
+            "text",
+        ] {
+            assert_eq!(tool_id(&parse_tool_id(id).unwrap()), id);
+        }
+    }
+
+    #[test]
+    fn lane_hit_test_matches_projected_rows() {
+        let mut s = Store::new("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        // y 0..36 → v1; below the lane → none.
+        assert_eq!(lane_at_y(&s.project, 10.0), Some("v1".to_string()));
+        assert_eq!(lane_at_y(&s.project, 35.9), Some("v1".to_string()));
+        assert_eq!(lane_at_y(&s.project, 36.0), None);
+        assert_eq!(lane_at_y(&s.project, -1.0), None);
+    }
+
+    #[test]
+    fn ruler_ticks_cover_visible_window_on_grid() {
+        let mut s = Store::new("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        // zoom 1 → 0.1px/ms; 1000px window → 0..10000ms; grid 5 frames
+        // (166.7ms) widened to ≥70px → step 1333ms; first tick at 0.
+        let ticks = project_ruler(&s.project, 1000.0);
+        assert!(!ticks.is_empty());
+        assert!((ticks[0].x - 0.0).abs() < 1e-9);
+        assert_eq!(ticks[0].label, crate::timeline::format_timecode(0.0, 30.0));
+        for w in ticks.windows(2) {
+            assert!(w[1].x > w[0].x);
+        }
+        // Scrolled window starts at the scroll offset.
+        s.dispatch(octavius_core::commands::set_scroll(Some(500.0), None));
+        let ticks = project_ruler(&s.project, 1000.0);
+        assert!(!ticks.is_empty());
+        assert!(ticks[0].x <= 1e-9);
+    }
+}
