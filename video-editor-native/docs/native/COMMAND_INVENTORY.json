@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T16:42:25.845Z",
+  "generatedAt": "2026-09-15T18:03:28.131Z",
   "tsSources": {
     "engineCore": "D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/engine-core.ts",
     "commands": "D:/Octavius_Studio_Native/video-editor/src/features/editor/engine/commands.ts"
@@ -334,7 +334,7 @@
       "in_edit_mutation_commands": true,
       "reducer_line": 2051,
       "rust_variant": "ApplyTransition",
-      "rust_payload": "transition=crate::model::Transition",
+      "rust_payload": "outgoingClipId=String;incomingClipId=Option<String>;kind=String;durationMs=f64;alignment=Option<TransitionAlignment>;easing=Option<TransitionEasing>;params=Option<std::collections::HashMap<String, f64>>;reverse=Option<bool>;placement=Option<TransitionPlacement>",
       "rust_reducer": true
     },
     {
@@ -3252,415 +3252,415 @@
     {
       "name": "ApplyTransition",
       "wire": "APPLY_TRANSITION",
-      "payload": "transition=crate::model::Transition",
+      "payload": "outgoingClipId=String;incomingClipId=Option<String>;kind=String;durationMs=f64;alignment=Option<TransitionAlignment>;easing=Option<TransitionEasing>;params=Option<std::collections::HashMap<String, f64>>;reverse=Option<bool>;placement=Option<TransitionPlacement>",
       "kind": "record",
-      "line": 112
+      "line": 128
     },
     {
       "name": "RemoveTransition",
       "wire": "REMOVE_TRANSITION",
       "payload": "transitionId=String",
       "kind": "record",
-      "line": 114
+      "line": 130
     },
     {
       "name": "UpdateTransition",
       "wire": "UPDATE_TRANSITION",
       "payload": "transitionId=String, changes: Value",
       "kind": "record",
-      "line": 116
+      "line": 132
     },
     {
       "name": "SetSelection",
       "wire": "SET_SELECTION",
       "payload": "clipIds=Vec<String>",
       "kind": "record",
-      "line": 118
+      "line": 134
     },
     {
       "name": "SetPlayhead",
       "wire": "SET_PLAYHEAD",
       "payload": "timeMs=f64",
       "kind": "record",
-      "line": 120
+      "line": 136
     },
     {
       "name": "SetPlaying",
       "wire": "SET_PLAYING",
       "payload": "playing=bool",
       "kind": "record",
-      "line": 122
+      "line": 138
     },
     {
       "name": "SetPlaybackRate",
       "wire": "SET_PLAYBACK_RATE",
       "payload": "rate=f64",
       "kind": "record",
-      "line": 124
+      "line": 140
     },
     {
       "name": "SetMarkIn",
       "wire": "SET_MARK_IN",
       "payload": "timeMs=Option<f64>",
       "kind": "record",
-      "line": 126
+      "line": 142
     },
     {
       "name": "SetMarkOut",
       "wire": "SET_MARK_OUT",
       "payload": "timeMs=Option<f64>",
       "kind": "record",
-      "line": 128
+      "line": 144
     },
     {
       "name": "ClearMarks",
       "wire": "CLEAR_MARKS",
       "payload": "",
       "kind": "unit",
-      "line": 130
+      "line": 146
     },
     {
       "name": "SetZoom",
       "wire": "SET_ZOOM",
       "payload": "zoom=f64",
       "kind": "record",
-      "line": 132
+      "line": 148
     },
     {
       "name": "SetScroll",
       "wire": "SET_SCROLL",
       "payload": "scrollX=Option<f64>;scrollY=Option<f64>",
       "kind": "record",
-      "line": 139
+      "line": 155
     },
     {
       "name": "SetCanvas",
       "wire": "SET_CANVAS",
       "payload": "width=u32, height: u32",
       "kind": "record",
-      "line": 141
+      "line": 157
     },
     {
       "name": "SetFps",
       "wire": "SET_FPS",
       "payload": "fps=f64",
       "kind": "record",
-      "line": 143
+      "line": 159
     },
     {
       "name": "Undo",
       "wire": "UNDO",
       "payload": "",
       "kind": "unit",
-      "line": 145
+      "line": 161
     },
     {
       "name": "Redo",
       "wire": "REDO",
       "payload": "",
       "kind": "unit",
-      "line": 147
+      "line": 163
     },
     {
       "name": "SetClipLabel",
       "wire": "SET_CLIP_LABEL",
       "payload": "clipId=String;label=Option<String>",
       "kind": "record",
-      "line": 152
+      "line": 168
     },
     {
       "name": "SetLayout",
       "wire": "SET_LAYOUT",
       "payload": "serde_json::Value",
       "kind": "tuple",
-      "line": 154
+      "line": 170
     },
     {
       "name": "SetGlobalGrading",
       "wire": "SET_GLOBAL_GRADING",
       "payload": "enabled=Option<bool>;params=Option<serde_json::Value>",
       "kind": "record",
-      "line": 161
+      "line": 177
     },
     {
       "name": "SetRotoscopePanelOpen",
       "wire": "SET_ROTOSCOPE_PANEL_OPEN",
       "payload": "open=bool",
       "kind": "record",
-      "line": 163
+      "line": 179
     },
     {
       "name": "SetRotoscopePanelPosition",
       "wire": "SET_ROTOSCOPE_PANEL_POSITION",
       "payload": "x=f64, y: f64",
       "kind": "record",
-      "line": 165
+      "line": 181
     },
     {
       "name": "SetTextBehindRotoscope",
       "wire": "SET_TEXT_BEHIND_ROTOSCOPE",
       "payload": "enabled=bool",
       "kind": "record",
-      "line": 167
+      "line": 183
     },
     {
       "name": "SetClipRotoscopeFlags",
       "wire": "SET_CLIP_ROTOSCOPE_FLAGS",
       "payload": "clipId=String;isRotoscopeSubject=Option<Value>;rotoscopeSourceTrackId=Option<Value>;rotoscopeMatteSetId=Option<Value>;rotoscopeMatteVersion=Option<Value>;rotoscopeMatteQuality=Option<Value>",
       "kind": "record",
-      "line": 181
+      "line": 197
     },
     {
       "name": "SetAudioGraphPanelOpen",
       "wire": "SET_AUDIO_GRAPH_PANEL_OPEN",
       "payload": "open=bool",
       "kind": "record",
-      "line": 183
+      "line": 199
     },
     {
       "name": "SetAudioGraphPanelPosition",
       "wire": "SET_AUDIO_GRAPH_PANEL_POSITION",
       "payload": "x=f64, y: f64",
       "kind": "record",
-      "line": 185
+      "line": 201
     },
     {
       "name": "SetCropTarget",
       "wire": "SET_CROP_TARGET",
       "payload": "target=Option<String>",
       "kind": "record",
-      "line": 187
+      "line": 203
     },
     {
       "name": "SetCropArea",
       "wire": "SET_CROP_AREA",
       "payload": "area=[f64; 4]",
       "kind": "record",
-      "line": 189
+      "line": 205
     },
     {
       "name": "SetCropSrc",
       "wire": "SET_CROP_SRC",
       "payload": "src=String",
       "kind": "record",
-      "line": 191
+      "line": 207
     },
     {
       "name": "SetCropElement",
       "wire": "SET_CROP_ELEMENT",
       "payload": "element=Option<String>",
       "kind": "record",
-      "line": 193
+      "line": 209
     },
     {
       "name": "SetCropState",
       "wire": "SET_CROP_STATE",
       "payload": "fileLoading=Option<bool>;step=Option<i32>;scale=Option<f64>;size=Option<CropSize>",
       "kind": "record",
-      "line": 204
+      "line": 220
     },
     {
       "name": "ClearCrop",
       "wire": "CLEAR_CROP",
       "payload": "",
       "kind": "unit",
-      "line": 206
+      "line": 222
     },
     {
       "name": "SetExportState",
       "wire": "SET_EXPORT_STATE",
       "payload": "projectId=Option<String>;exporting=Option<bool>;exportType=Option<String>;exportProgress=Option<f64>;exportOutput=Option<Value>;displayProgressModal=Option<bool>;exportStage=Option<String>;exportDetail=Option<String>;exportElapsedMs=Option<f64>;exportEstimatedMs=Option<f64>;exportTotalFrames=Option<f64>;exportCurrentFrame=Option<f64>",
       "kind": "record",
-      "line": 233
+      "line": 249
     },
     {
       "name": "SetFolderState",
       "wire": "SET_FOLDER_STATE",
       "payload": "valueFolder=Option<String>;folderVideos=Option<Vec<Value>>",
       "kind": "record",
-      "line": 240
+      "line": 256
     },
     {
       "name": "SetTool",
       "wire": "SET_TOOL",
       "payload": "tool=crate::model::ActiveTool",
       "kind": "record",
-      "line": 242
+      "line": 258
     },
     {
       "name": "AddUpload",
       "wire": "ADD_UPLOAD",
       "payload": "upload=UploadedFile",
       "kind": "record",
-      "line": 244
+      "line": 260
     },
     {
       "name": "UpdateUpload",
       "wire": "UPDATE_UPLOAD",
       "payload": "id=String, patch: Value",
       "kind": "record",
-      "line": 246
+      "line": 262
     },
     {
       "name": "RemoveUpload",
       "wire": "REMOVE_UPLOAD",
       "payload": "id=String",
       "kind": "record",
-      "line": 248
+      "line": 264
     },
     {
       "name": "ClearUploads",
       "wire": "CLEAR_UPLOADS",
       "payload": "",
       "kind": "unit",
-      "line": 250
+      "line": 266
     },
     {
       "name": "AddFolder",
       "wire": "ADD_FOLDER",
       "payload": "folder=ProjectFolder",
       "kind": "record",
-      "line": 252
+      "line": 268
     },
     {
       "name": "RemoveFolder",
       "wire": "REMOVE_FOLDER",
       "payload": "id=String",
       "kind": "record",
-      "line": 254
+      "line": 270
     },
     {
       "name": "RenameFolder",
       "wire": "RENAME_FOLDER",
       "payload": "id=String, name: String",
       "kind": "record",
-      "line": 256
+      "line": 272
     },
     {
       "name": "MoveFileToFolder",
       "wire": "MOVE_FILE_TO_FOLDER",
       "payload": "fileId=String, folderId: Option<String>",
       "kind": "record",
-      "line": 258
+      "line": 274
     },
     {
       "name": "AddMediaAsset",
       "wire": "ADD_MEDIA_ASSET",
       "payload": "asset=MediaAsset",
       "kind": "record",
-      "line": 260
+      "line": 276
     },
     {
       "name": "SetUploadModal",
       "wire": "SET_UPLOAD_MODAL",
       "payload": "show=bool",
       "kind": "record",
-      "line": 262
+      "line": 278
     },
     {
       "name": "SetFonts",
       "wire": "SET_FONTS",
       "payload": "fonts=Vec<FontData>",
       "kind": "record",
-      "line": 264
+      "line": 280
     },
     {
       "name": "SetKeyframeTrack",
       "wire": "SET_KEYFRAME_TRACK",
       "payload": "clipId=String;property=String;track=Value",
       "kind": "record",
-      "line": 270
+      "line": 286
     },
     {
       "name": "RemoveKeyframeTrack",
       "wire": "REMOVE_KEYFRAME_TRACK",
       "payload": "clipId=String, property: String",
       "kind": "record",
-      "line": 272
+      "line": 288
     },
     {
       "name": "ClearKeyframesForClip",
       "wire": "CLEAR_KEYFRAMES_FOR_CLIP",
       "payload": "clipId=String",
       "kind": "record",
-      "line": 274
+      "line": 290
     },
     {
       "name": "SetBackground",
       "wire": "SET_BACKGROUND",
       "payload": "background=Background",
       "kind": "record",
-      "line": 276
+      "line": 292
     },
     {
       "name": "SetViewTimeline",
       "wire": "SET_VIEW_TIMELINE",
       "payload": "visible=bool",
       "kind": "record",
-      "line": 278
+      "line": 294
     },
     {
       "name": "AddMarker",
       "wire": "ADD_MARKER",
       "payload": "marker=TimelineMarker",
       "kind": "record",
-      "line": 280
+      "line": 296
     },
     {
       "name": "RemoveMarker",
       "wire": "REMOVE_MARKER",
       "payload": "id=String",
       "kind": "record",
-      "line": 282
+      "line": 298
     },
     {
       "name": "UpdateMarker",
       "wire": "UPDATE_MARKER",
       "payload": "id=String, updates: Value",
       "kind": "record",
-      "line": 284
+      "line": 300
     },
     {
       "name": "MoveMarker",
       "wire": "MOVE_MARKER",
       "payload": "id=String, timeMs: f64",
       "kind": "record",
-      "line": 286
+      "line": 302
     },
     {
       "name": "ClearMarkers",
       "wire": "CLEAR_MARKERS",
       "payload": "",
       "kind": "unit",
-      "line": 288
+      "line": 304
     },
     {
       "name": "ApplySegmentCache",
       "wire": "APPLY_SEGMENT_CACHE",
       "payload": "clipIds=Vec<String>;cacheId=String;compositionHash=String",
       "kind": "record",
-      "line": 294
+      "line": 310
     },
     {
       "name": "InvalidateSegmentCache",
       "wire": "INVALIDATE_SEGMENT_CACHE",
       "payload": "clipIds=Vec<String>",
       "kind": "record",
-      "line": 296
+      "line": 312
     },
     {
       "name": "SetGuides",
       "wire": "SET_GUIDES",
       "payload": "visible=Option<bool>;composition=Option<Value>;aspectRatio=Option<Value>;safeZone=Option<Value>;customOverlay=Option<Value>",
       "kind": "record",
-      "line": 309
+      "line": 325
     },
     {
       "name": "RippleDelete",
       "wire": "RIPPLE_DELETE",
       "payload": "regions=Vec<TimeRange>;scope=RippleScope;preserveLinkedSync=bool",
       "kind": "record",
-      "line": 316
+      "line": 332
     }
   ],
   "rust_reducer": [
