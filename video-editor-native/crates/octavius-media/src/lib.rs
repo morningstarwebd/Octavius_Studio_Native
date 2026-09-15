@@ -1,0 +1,16 @@
+//! octavius-media — native import pipeline identity (N12).
+//!
+//! TS sources:
+//! - `media/storage/asset-ref.ts`, `asset-resolver.ts`, `hashing.ts`
+//! - `media/probe/*` (browser-probe replaced by native probe at the edge;
+//!   `mediainfo-mapper`, `probe-manager` logic transcribed)
+//! - `media/kinds.ts`, `media/types.ts`
+//! Browser-only modules (`browser-decoding.ts`, `decode-session.ts`,
+//! `browser-probe.ts`, `opfs-media-store.ts`) get native shims here with
+//! behavior tests (plan §6 N12 acceptance: mp4/webm/mp3/wav/ogg/jpg/png/svg/gif/webp).
+
+pub mod asset_id;
+pub mod registry;
+
+pub use asset_id::AssetId;
+pub use registry::{AssetKind, AssetRecord, AssetRegistry};
