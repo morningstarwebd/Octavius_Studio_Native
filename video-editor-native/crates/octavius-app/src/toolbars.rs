@@ -23,14 +23,46 @@ pub struct EngineTool {
 }
 
 pub const ENGINE_TOOLS: [EngineTool; 8] = [
-    EngineTool { id: "select", label: "Selection Tool", shortcut: "V" },
-    EngineTool { id: "trackSelect", label: "Track Select Forward", shortcut: "A" },
-    EngineTool { id: "rippleEdit", label: "Ripple Edit Tool", shortcut: "B" },
-    EngineTool { id: "razor", label: "Razor Tool", shortcut: "C" },
-    EngineTool { id: "pen", label: "Pen Tool", shortcut: "P" },
-    EngineTool { id: "rectangle", label: "Rectangle Tool", shortcut: "R" },
-    EngineTool { id: "hand", label: "Hand Tool", shortcut: "H" },
-    EngineTool { id: "text", label: "Text Tool", shortcut: "T" },
+    EngineTool {
+        id: "select",
+        label: "Selection Tool",
+        shortcut: "V",
+    },
+    EngineTool {
+        id: "trackSelect",
+        label: "Track Select Forward",
+        shortcut: "A",
+    },
+    EngineTool {
+        id: "rippleEdit",
+        label: "Ripple Edit Tool",
+        shortcut: "B",
+    },
+    EngineTool {
+        id: "razor",
+        label: "Razor Tool",
+        shortcut: "C",
+    },
+    EngineTool {
+        id: "pen",
+        label: "Pen Tool",
+        shortcut: "P",
+    },
+    EngineTool {
+        id: "rectangle",
+        label: "Rectangle Tool",
+        shortcut: "R",
+    },
+    EngineTool {
+        id: "hand",
+        label: "Hand Tool",
+        shortcut: "H",
+    },
+    EngineTool {
+        id: "text",
+        label: "Text Tool",
+        shortcut: "T",
+    },
 ];
 
 /// Timeline-toolbar local tool ids (NOT engine tools; N14 owns behavior).
@@ -58,8 +90,7 @@ pub fn clamp_volume(v: f64) -> f64 {
 
 /// Media-toolbar tool order (left→right in the scroll row).
 pub const MEDIA_TOOLS: [&str; 9] = [
-    "upload", "text", "videos", "captions", "images", "audios", "snapshot", "volume",
-    "waveform",
+    "upload", "text", "videos", "captions", "images", "audios", "snapshot", "volume", "waveform",
 ];
 
 #[cfg(test)]
@@ -71,7 +102,16 @@ mod tests {
         let ids: Vec<&str> = ENGINE_TOOLS.iter().map(|t| t.id).collect();
         assert_eq!(
             ids,
-            vec!["select", "trackSelect", "rippleEdit", "razor", "pen", "rectangle", "hand", "text"]
+            vec![
+                "select",
+                "trackSelect",
+                "rippleEdit",
+                "razor",
+                "pen",
+                "rectangle",
+                "hand",
+                "text"
+            ]
         );
         assert_eq!(ENGINE_TOOLS[3].shortcut, "C");
     }
