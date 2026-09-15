@@ -15,9 +15,13 @@ fn quoted_values(src: &str, key: &str, quote: char) -> Vec<String> {
     let mut start = 0usize;
     while let Some(found) = src[start..].find(key) {
         let after = start + found + key.len();
-        let Some(open) = src[after..].find(quote) else { break };
+        let Some(open) = src[after..].find(quote) else {
+            break;
+        };
         let value_start = after + open + quote.len_utf8();
-        let Some(close) = src[value_start..].find(quote) else { break };
+        let Some(close) = src[value_start..].find(quote) else {
+            break;
+        };
         let value_end = value_start + close;
         out.push(src[value_start..value_end].to_string());
         start = value_end + quote.len_utf8();
@@ -68,8 +72,7 @@ fn rounded_rect(x: i32, y: i32, w: i32, h: i32, r: i32) -> String {
     )
 }
 
-fn circle
-(cx: i32, cy: i32, r: i32) -> String {
+fn circle(cx: i32, cy: i32, r: i32) -> String {
     format!(
         "M {} {cy} A {r} {r} 0 1 0 {} 0 A {r} {r} 0 1 0 -{} 0",
         cx - r,
@@ -81,7 +84,11 @@ fn circle
 #[test]
 fn editing_tool_icons_match_ts_order_and_lucide_data() {
     let ts = read(&[
-        "video-editor", "src", "features", "editor", "editing-toolbar.tsx",
+        "video-editor",
+        "src",
+        "features",
+        "editor",
+        "editing-toolbar.tsx",
     ]);
     ordered_contains(
         &ts,
@@ -109,10 +116,7 @@ fn editing_tool_icons_match_ts_order_and_lucide_data() {
     ] {
         let src = read(&[lucide_dir, file]);
         for d in quoted_values(&src, "d: ", '"') {
-            assert!(
-                slint.contains(&d),
-                "Lucide {needle} path not ported: {d}"
-            );
+            assert!(slint.contains(&d), "Lucide {needle} path not ported: {d}");
         }
     }
 
@@ -124,7 +128,11 @@ fn editing_tool_icons_match_ts_order_and_lucide_data() {
 #[test]
 fn media_toolbar_icons_match_ts_order_and_lucide_data() {
     let ts = read(&[
-        "video-editor", "src", "features", "editor", "media-toolbar.tsx",
+        "video-editor",
+        "src",
+        "features",
+        "editor",
+        "media-toolbar.tsx",
     ]);
     ordered_contains(
         &ts,
@@ -170,9 +178,7 @@ fn media_toolbar_icons_match_ts_order_and_lucide_data() {
 
 #[test]
 fn navbar_and_logo_icons_match_ts_vector_data() {
-    let icons = read(&[
-        "video-editor", "src", "components", "shared", "icons.tsx",
-    ]);
+    let icons = read(&["video-editor", "src", "components", "shared", "icons.tsx"]);
     let slint = read(&["video-editor-native", "ui", "icons.slint"]);
     let redo = quoted_values_between(&icons, "redo: (", "shapes: ", "d=", '"');
     let undo = quoted_values_between(&icons, "undo: (", "warning: ", "d=", '"');
@@ -187,9 +193,7 @@ fn navbar_and_logo_icons_match_ts_vector_data() {
     );
     assert!(slint.contains(&undo[0]), "undo path not ported");
 
-    let logos = read(&[
-        "video-editor", "src", "components", "shared", "logos.tsx",
-    ]);
+    let logos = read(&["video-editor", "src", "components", "shared", "logos.tsx"]);
     let logo_paths = quoted_values_between(&logos, "editor: (", "user: User", "d=", '"');
     assert_eq!(logo_paths.len(), 1);
     assert!(slint.contains(&logo_paths[0]));
