@@ -31,10 +31,17 @@
   records, sequences, uploads/fonts/grading, UiState), wire tags, core ops
   (add/move/split/trim/effects/selection/history). Acceptance: every TS
   `case "<X>"` has a named test against TS-observed output.
-- [ ] **N4 Timeline** — `timeline/*` rulers/lanes/snap/drag/razor/ripple/
+- [x] **N4 Timeline** — `timeline/*` rulers/lanes/snap/drag/razor/ripple/
   trim/zoom/markers/waveforms/fades + `use-timeline-events` + genie flights
   (N1-F9) wired to interaction. Acceptance: scripted edits → project JSON
   identical to TS engine output + undo depth parity.
+  - CLOSED cycle-12 (evidence: `docs/native/CHECKPOINTS/cycle-12-n4-closure.md`,
+    `MIGRATION_AUDIT.md` N4 closure section): live batched drag, trim
+    handles, track controls, ruler scrub/ticks/pins, pan, trackSelect,
+    clipboard/marks keys, snap+guideline, preview-lane, batch undo parity.
+    Preserved out-of-node boundaries: transition visuals N7, menus/dialogs
+    N14, waveform peaks N12/N10, text creation N8, transport N5,
+    keyframes/curves N11, persistence N12, motion N1.
 - [ ] **N5 Scene+Player** — `scene/*` + `player/*` → wgpu program monitor +
   source monitor + playback frame path + N1-F6 center empty band.
 - [ ] **N6 Effects** — transcribe `data/video-effects.ts` registry EXACTLY
@@ -114,13 +121,24 @@ Blocked runtime-boundary commands: 2
 COMPLETE command-contract behaviors: 1
   - RIPPLE_DELETE
 PARTIAL command-contract behaviors: 80
+  - IMPLEMENTATION_INCOMPLETE: 39
+  - TEST_INCOMPLETE: 26
+  - WIRING_INCOMPLETE: 14
+  - DEPENDENCY_NOT_MIGRATED: 1
 DIVERGENT command-contract behaviors: 2
   - UNDO
   - REDO
-Tests: octavius-core 47 passed
+Tests: octavius-core 55 passed; octavius-app 90 passed (incl. 46 timeline_ops
++ 5 timeline_view tests); desktop timeline_wiring 19/19 headless Slint scenarios
 N3 status: PARTIAL
-UI dispatch status: NOT_WIRED
+UI dispatch status: BRIDGE LIVE — Store dispatch authority (now with TS batch
+parity) + TimelineController (single Slint wiring authority). LOAD_PROJECT
+stays N12; player/scene refs stay N5.
 ```
+
+`docs/native/PARTIAL_COMMAND_AUDIT.json` is the second-level evidence map for all
+80 PARTIAL commands. `docs/native/N3_PARTIAL_DEPENDENCY_MAP.md` gives the actual
+behavioral dependency ordering and next chunk.
 
 `docs/native/COMMAND_PARITY_MATRIX.md` is the authoritative command-level
 status map. `COMPLETE` now means the command contract/reducer behavior has been
