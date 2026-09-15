@@ -52,7 +52,11 @@ pub fn select_selected_clips(project: &Project) -> Vec<&Clip> {
 
 /// TS `selectActiveClip` — first selected clip, if any.
 pub fn select_active_clip(project: &Project) -> Option<&Clip> {
-    project.ui.selection.first().and_then(|id| project.clips.get(id))
+    project
+        .ui
+        .selection
+        .first()
+        .and_then(|id| project.clips.get(id))
 }
 
 /// TS `selectTrackClips` — clips on a track ordered by `display.from`.
@@ -124,9 +128,9 @@ pub fn select_fps(project: &Project) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::EditorCommand;
     use crate::model::{create_empty_project, TimeRange};
     use crate::reducer::reduce;
-    use crate::commands::EditorCommand;
 
     fn clip(id: &str, from: f64, to: f64) -> Clip {
         Clip {
@@ -136,7 +140,10 @@ mod tests {
             asset_id: None,
             name: id.into(),
             display: TimeRange { from, to },
-            trim: TimeRange { from: 0.0, to: to - from },
+            trim: TimeRange {
+                from: 0.0,
+                to: to - from,
+            },
             transform: Default::default(),
             details: serde_json::json!({"volume": 100}),
             applied_effects: vec![],
@@ -162,15 +169,63 @@ mod tests {
     #[test]
     fn duration_is_max_display_to() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 100.0, 1000.0), trackId: None });
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("b", 500.0, 2500.0), trackId: None });
+        reduce(
+            &mut p,
+            EditorCommand::AddTrack(crate::model::Track {
+                id: "t".into(),
+                track_type: crate::model::TrackType::Video,
+                group: crate::model::TrackGroup::Video,
+                name: "V0".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+            }),
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 100.0, 1000.0),
+                trackId: Some("t".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("b", 500.0, 2500.0),
+                trackId: Some("t".into()),
+            },
+        );
         assert_eq!(select_duration(&p), 2500.0);
     }
 
     #[test]
     fn clip_at_playhead_hit_tests_display() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddClip { clip: clip("a", 0.0, 1000.0), trackId: None });
+        reduce(
+            &mut p,
+            EditorCommand::AddTrack(crate::model::Track {
+                id: "t".into(),
+                track_type: crate::model::TrackType::Video,
+                group: crate::model::TrackGroup::Video,
+                name: "V0".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+            }),
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 1000.0),
+                trackId: Some("t".into()),
+            },
+        );
         reduce(&mut p, EditorCommand::SetPlayhead { timeMs: 500.0 });
         assert_eq!(select_clip_at_playhead(&p).unwrap().id, "a");
         reduce(&mut p, EditorCommand::SetPlayhead { timeMs: 1500.0 });
