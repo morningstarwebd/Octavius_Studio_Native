@@ -40,7 +40,8 @@ impl PlaybackEngine {
             return;
         }
         let mut t = self.transport.playhead_ms + dt_ms * self.transport.playback_rate;
-        if self.transport.loop_enabled && self.transport.loop_out_ms > self.transport.loop_in_ms
+        if self.transport.loop_enabled
+            && self.transport.loop_out_ms > self.transport.loop_in_ms
             && t >= self.transport.loop_out_ms
         {
             t = self.transport.loop_in_ms + (t - self.transport.loop_out_ms);
