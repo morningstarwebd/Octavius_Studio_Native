@@ -47,9 +47,27 @@ Factory-count reconciliation:
 - All remaining 81 factory-bearing commands have exactly 1 factory.
 - Total factories: `0 + 8 + 4 + 5 + 81 = 98`.
 
+Second-level PARTIAL audit (`docs/native/PARTIAL_COMMAND_AUDIT.json`):
+
+- Cycle-08 baseline: `IMPLEMENTATION_INCOMPLETE`: **39**, `TEST_INCOMPLETE`: **26**,
+  `WIRING_INCOMPLETE`: **14**, `DEPENDENCY_NOT_MIGRATED`: **1** (`LOAD_PROJECT`).
+- N3.6 execution closed all 39 implementation gaps and all 26 test gaps against
+  the frozen TS source with source-derived tests.
+- Current wait state: `WIRING_INCOMPLETE`: **79** (behavior and command-level
+  tests exist; no native action layer dispatches `EditorCommand` yet),
+  `DEPENDENCY_NOT_MIGRATED`: **1** (`LOAD_PROJECT`).
+- The two history commands are separately classified `BEHAVIORAL_DIVERGENCE`.
+- The two runtime-reference commands are separately classified
+  `NATIVE_BOUNDARY_REQUIRED`.
+
+Command behavioral dependency map:
+
+- `docs/native/N3_PARTIAL_DEPENDENCY_MAP.md`
+
 ## N3 execution state
 
-N3 is **INCOMPLETE**, not merely awaiting UI panels.
+N3 core behavior is implemented and tested; N3 remains **INCOMPLETE** only
+because no native action/UI layer dispatches the command system yet.
 
 The N3 closure pass established a real command-contract baseline:
 
@@ -57,11 +75,10 @@ The N3 closure pass established a real command-contract baseline:
 - `RIPPLE_DELETE` command behavior is complete and tested.
 - 2/85 command families are deliberately not serializable and are classified
   `BLOCKED_BY_NATIVE_BOUNDARY`.
-- 2/85 (`UNDO`/`REDO`) carry an explicit native history-depth divergence from
-  the approved native architecture.
-- 80/85 remain `PARTIAL`: their wire/reducer surface exists, but per-command
-  source, payload, reducer behavior, history, side-effect and factory-level
-  audit is not yet individually verified.
+- 2/85 (`UNDO`/`REDO`) carry an explicit native history-depth and future-stack
+  architecture divergence from the approved native architecture.
+- 80/85 remain `PARTIAL`, but the reason is now explicitly classified rather
+  than hidden in a generic status.
 
 Subchunks from the actual dependency graph:
 
@@ -76,13 +93,151 @@ Subchunks from the actual dependency graph:
 3. **N3.3 — compound timeline primitives**
    - `TRIM_CLIP_EDGE` and `UNMERGE_CLIP` are implemented
    - `RIPPLE_DELETE` command contract is COMPLETE
-   - status: PARTIAL overall while remaining command behavior audit continues
+   - status: PARTIAL; `CLONE_CLIP`, `CLONE_CLIP_TO_NEW_LANE`, `SPLIT_CLIP`,
+     `MERGE_CLIPS`, linked `MOVE_CLIP` semantics and transition apply validation
+     remain implementation gaps
 4. **N3.4 — runtime-ref native replacement boundary**
    - player/scene commands documented in
      `docs/native/RUNTIME_REF_BOUNDARIES.md`
    - status: BLOCKED_BY_NATIVE_BOUNDARY
 5. **N3.5 — action dispatch/history/invalidation wiring**
-   - status: NOT_STARTED
+    - status: IN_PROGRESS — bridge implemented, first end-to-end path wired
+    - `crates/octavius-app/src/dispatch.rs` `Store`: single dispatch authority
+      (`history.push_cmd` honoring `is_undoable`, then `reduce`); undo/redo go
+      through the store directly, never as dispatched commands (TS
+      `engineStore.undo()`/`redo()` parity)
+    - `SET_PLAYHEAD` wired end-to-end: ruler `TouchArea` click (lanes-local px)
+      → `TimelineView.seek` → `MainWindow.seek` → `on_seek` maps px→ms via
+      `TimelineMetrics` (project `ui.zoom`/`scroll_x`) → `Store::dispatch` →
+      `apply_state` re-projects `ui.playhead_time` → `playhead-ms` Slint
+      property → `TimelineView`. Seeks stay out of history (TS exclusion).
+    - remaining engine commands still `WIRING_INCOMPLETE`; `LOAD_PROJECT`
+      stays `DEPENDENCY_NOT_MIGRATED` (N12); player/scene refs stay
+      `NATIVE_BOUNDARY_REQUIRED` (N5); exact ruler↔lane coordinate sharing is
+      N4's scope and is documented at the Slint emitter, not faked here
+6. **N3.6 — second-level PARTIAL closure**
+    - all 39 implementation exactness gaps closed (track/clip/split/clone/merge,
+      transition apply/remove, effect duplicate semantics, project/UI
+      guard/clamp semantics, command factory surface)
+    - all 26 missing command-level tests closed with source-derived tests
+    - status: CORE BEHAVIOR CLOSED; wiring is the remaining N3 work
+7. **N3.7 — project/load and native subsystem assignment**
+    - `LOAD_PROJECT` is assigned to persistence/loader work, not faked here
+    - preview-cache/transport/factory surfaces are assigned to later native
+      subsystem chunks
+
+## N4 execution state (in progress, first wired slice live)
+
+N4 acceptance per the graph (scripted edits → TS-identical project JSON +
+undo parity) is not yet fully met; the interaction core is implemented and
+wired end-to-end through the N3.5 `Store` bridge (not redesigned, not
+duplicated — `TimelineController` in `apps/desktop` is the single Slint
+wiring authority, `bind_timeline` shared by `main.rs` and the headless test).
+
+Implemented against frozen source (`timeline/*`, `hooks/use-shortcuts.ts`,
+`editing-toolbar.tsx`, `timeline-toolbar.tsx`, `panels/timeline-markers.tsx`):
+
+- selection incl. link-group expansion + shift-toggle (`select_clip`,
+  `clear_selection`); empty-lane click seeks + clears (pen/rectangle seek
+  only) — `timeline.tsx` handleClipClick/handleTimelineClick parity
+- razor frame-snap split + split-at-playhead (selection first, then
+  `select_clip_at_playhead` fallback, reducer bound guard honored)
+- delete-selection partitioned clips/transitions (`DELETE_CLIP` +
+  `REMOVE_TRANSITION`); press records origin + selects, release commits a
+  snapped `MOVE_CLIP` fan-out over linked siblings (1px click threshold so
+  clicks burn no history — reducer end state identical to TS either way)
+- frame-quantized edge-trim commits (shift = full recovery, ripple flag);
+  copy/paste (`offset = playhead - minFrom`, fresh ids, links stripped,
+  same lanes, select new) + cut; clone/link/unlink/unmerge ops
+- markers at playhead, ±0.5ms next/prev seek, remove; `+/-` zoom steps
+  (×1.5/×0.75 within the native metrics range); ripple from marks-or-
+  selection guarded by `plan.valid` + change; `SnapEngine` port (magnetic,
+  lock, hysteresis, collision, legacy snap/grid)
+- lane projection (`timeline_view`: group order, separators, clip blocks,
+  playhead x, tool ids) rendered by Slint repeaters with selection tint,
+  lane labels, playhead line; keyboard Delete/C/V/M/+/- routed like TS
+  shortcuts; toolbar-local `cut`/`slip` rejected from `SET_TOOL` (N14)
+
+Wired UI→command paths (each verified Slint→controller→dispatch→reduce→
+projection): ruler seek + drag-scrub, clip click, razor cut, live
+press/move/release drag (snapped, linked, lane-switching, preview-lane),
+drag cancel (Esc), trim press/move/release (both edges, shift recovery),
+hand pan, tool change, delete, split-at-playhead, marker add/drag/seek,
+zoom in/out, select-all, copy/paste/cut, mark in/out/clear, track
+lock/mute/hide/add/remove, toggle, undo, redo.
+
+## N4 closure (cycle-12)
+
+N4 is **CLOSED**: every N4-owned source-defined interaction from the frozen
+timeline inventory has an accountable native implementation on the real
+command path; the graph acceptance (scripted edits → TS-identical project
+JSON + undo parity) holds via N3 reducer parity plus batched single-entry
+gestures. Deliberately deferred items below belong to their graph nodes
+and were not faked.
+
+Closed in cycle-12:
+
+- `Store` batch API (`begin/end/cancel+restore`, no-change skip) = TS
+  `EngineStore` batch parity; gestures undo in one step; pure clicks and
+  no-change batches burn no history
+- live drag: press selects + opens batch (select/rippleEdit only, like TS
+  `handleClipMouseDown`); moves dispatch origin-absolute snapped
+  `MOVE_CLIP` + linked fan-out for real each event; lane hit-test through
+  the shared lane layout; group-validated switches with the TS drop-error
+  message projected to the notice host; snap guideline overlay; new-track
+  preview zone (ghost lane) with same-batch create+move commit on release;
+  Esc cancels with restore; stale-gesture guard closes orphan batches
+- trim handles on selected blocks ≥8px: batch + fixed-trim-origin dispatch
+  (TS `origTrim`: repeated moves idempotent), frame quantization,
+  shift = full recovery, rippleEdit = ripple, linked/transition handling
+  in the proven reducer
+- track-header column: lock/mute(audio-only gating like TS)/hide/add
+  (`V{max+1}` quick-add)/delete with TS descending renumber; lane labels
+- ruler: tick projection over the Rust-owned lanes window (frame-grid
+  base), click + drag-scrub with pointer-capture semantics, marker pins
+  with drag (3px threshold) that capture the pointer (seek guard ±5px)
+- hand pan (`setScroll(max(0, …))`), `trackSelect` forward select
+  (anchor/empty/all-tracks + linked), select-all (no transitions),
+  copy/paste/cut keys, I/O/P marks, frame step op, shift+M next marker
+- shared `lane_layout_ids` math for rendering, hit-testing, preview zone;
+  single lanes-content coordinate frame for emitters and rendering
+
+Preserved boundaries (not N4, not implemented):
+
+- transition bridge visuals + resize handles → N7 (engine op exists)
+- context/clip/menubar menus + dialogs (add/delete modals) → N14 (all
+  engine ops ready and tested)
+- waveform peaks (need `@remotion/media-utils`-style decode = N12 media
+  pipeline; presentation slot stays clean, nothing faked) → N12/N10
+- text-tool clip creation → N8 (playhead follows on click until then)
+- transport/playing/player seek → N5; audio fades/meters → N10/N11;
+  keyframe/curve/mask/crop UI → N11; persistence → N12
+- shift+click multi-select, arrow keys (Slint `KeyEvent` carries text
+  only, no key codes), vertical scroll, zoom anchor → N14 input/scroll
+  layer refinements
+- genie/expand flights (N1-F9) need a motion runtime → N1 motion scope
+
+Verification seams (documented, not hidden):
+
+- pointer/key SYNTHESIS is unavailable: Slint's `internal` test feature
+  requires a full Slint repo checkout (fonts-dir include) and fails here.
+  Real coverage = generated-window `invoke_*` for every callback +
+  mathematical geometry proof (projection ↔ layout). Bare-key text codes
+  (Delete `\u{7f}` etc.) are best-effort Slint-side; their engine paths
+  are fully tested.
+- slint-build 1.10 infinitely recurses (build-script stack overflow)
+  instead of erroring when cross-file Slint references dangle mid-edit.
+  Keep `.slint` files cross-consistent at every check; `--verbose`
+  surfaces the real diagnostic when the cache masks it.
+- headless Slint windows are thread-pinned ("platform was initialized in
+  another thread"): the wiring test stays a single `#[test]`.
+
+Deliberately deferred to their nodes (not faked): per-frame live drag
+preview (commit end state identical), exact ruler↔lane rail offsets (N4
+refinement noted at emitter), scroll container + hand pan, track-header
+buttons, context menus + menubar items (N14), transport/playing (N5),
+waveforms/fades/curves (N4/N11 refinement), text-tool creation (N8),
+preview-cache bar (N5), persistence (N12).
 
 Command completion rule:
 
@@ -92,15 +247,51 @@ Command completion rule:
 - `PARTIAL` means the Rust command/reducer surface exists but the command has
   not yet passed the full N3 per-command closure checklist.
 - A Rust enum variant alone is explicitly insufficient for `COMPLETE`.
+- Every PARTIAL command now carries one second-level classification from
+  `PARTIAL_COMMAND_AUDIT.json`; missing UI wiring is not treated as a reducer
+  implementation failure.
+
+UNDO/REDO classification:
+
+- TS `UNDO`/`REDO` commands are reducer no-ops. The browser UI calls
+  `engineStore.undo()`/`redo()` directly.
+- Native commands are also reducer no-ops and native desktop uses `History`
+  directly.
+- TS history:
+  - `MAX_HISTORY = 10`
+  - future stack stores commands and re-runs the reducer
+- Native history:
+  - plan-mandated `MAX_DEPTH = 120`
+  - future stack stores serialized post/previous snapshots
+- Observable consequence:
+  - native supports deeper undo/redo
+  - native redo is a snapshot restore, while TS replay can regenerate new
+    nondeterministic clip/keyframe ids through a reducer command
+- Classification: **BEHAVIORAL_DIVERGENCE / intentional native architecture**.
+  It is not an accidental missing handler and must not be silently normalized.
 
 ## Current verification
 
-- `cargo test -p octavius-core`: `47 passed; 0 failed`
+- `cargo test -p octavius-core`: `55 passed; 0 failed`
+- `cargo test -p octavius-app`: `90 passed; 0 failed` (42 existing + 5
+  `dispatch` bridge tests + 40 `timeline_ops` N4 tests + 3 `timeline_view`
+  projection tests, incl. all six cycle-11 mismatch regressions)
+- `cargo test -p octavius-desktop --test timeline_wiring`: `1 passed`
+  (19 headless scenarios through the real generated `MainWindow`: projection,
+  click-select, razor-cut, empty-click seek+clear, delete+undo, live drag
+  with single-undo, drag-cancel restore, trim session, track controls,
+  trackSelect+pan, ticks+guide, preview-lane commit, drop-error notice,
+  marks/clipboard/marker-drag, pointer geometry, split/marker/zoom)
 - `cargo test --workspace`: currently fails in
   `octavius-desktop::render::navbar_rail_and_media_icons_rasterize`
   because the software-render snapshot height is `145` instead of `900`.
   This failure is unrelated to the command contract changes and must not be
   hidden; it remains an open native shell integration issue.
+- `octavius-desktop` shell/kit/icon/color tests pass; the render failure is
+  separate from N3 and uses no command reducer path.
+- TTR compatibility was rechecked for RIPPLE_DELETE modules; actual source still
+  fails the strict dialect, so behavior was ported manually after adaptation
+  analysis. No command behavior was inferred from a placeholder.
 
 ## Chunk 001 status
 
