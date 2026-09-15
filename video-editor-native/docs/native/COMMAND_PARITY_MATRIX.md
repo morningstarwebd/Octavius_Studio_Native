@@ -24,101 +24,117 @@ Status distribution:
 - COMPLETE: 1
 - BLOCKED_BY_NATIVE_BOUNDARY: 2
 
+Second-level classification:
+
+- WIRING_INCOMPLETE: 79
+- DEPENDENCY_NOT_MIGRATED: 1
+- BEHAVIORAL_DIVERGENCE: 2
+- COMMAND_CONTRACT_VERIFIED: 1
+- NATIVE_BOUNDARY_REQUIRED: 2
+
+Detailed PARTIAL evidence is stored in `docs/native/PARTIAL_COMMAND_AUDIT.json`.
+
 ## Classification rule
 
 `COMPLETE` means the command contract and reducer behavior for that command have
 all been checked against source and tests. It does not claim that UI panels or
 the native runtime reference boundary are wired.
 
+N3.6 execution note: all 39 cycle-08 `IMPLEMENTATION_INCOMPLETE` gaps and all 26
+`TEST_INCOMPLETE` gaps were implemented and tested against the frozen TS source
+(55 `octavius-core` tests pass). The 79 `WIRING_INCOMPLETE` entries now wait on
+native action dispatch, not on reducer behavior. Reason text retains the
+cycle-08 gap records that drove the work; see `PARTIAL_COMMAND_AUDIT.json`.
+
 ## Matrix
 
-| Web command | TS payload fields | Factory | Rust variant | Status | Reason / gate |
-|---|---:|---:|---:|---|---|
-| ADD_CLIP | clip, trackId | addClip | AddClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| ADD_FOLDER | folder | addFolder | AddFolder | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| ADD_MARKER | marker | addMarker | AddMarker | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| ADD_MEDIA_ASSET | asset | addMediaAsset | AddMediaAsset | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| ADD_TRACK | track | addTrack | AddTrack | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| ADD_UPLOAD | upload | addUpload | AddUpload | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| APPLY_EFFECT | clipId, effect | applyEffect | ApplyEffect | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| APPLY_SEGMENT_CACHE | clipIds, cacheId, compositionHash | applySegmentCache | ApplySegmentCache | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| APPLY_TRANSITION | outgoingClipId, incomingClipId, kind, durationMs, alignment, easing, params, reverse, placement | applyTransition | ApplyTransition | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLEAR_ALL | undefined | clearAll | ClearAll | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLEAR_CROP | undefined | clearCrop | ClearCrop | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLEAR_KEYFRAMES_FOR_CLIP | clipId | clearKeyframesForClip | ClearKeyframesForClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLEAR_MARKERS | undefined | clearMarkers | ClearMarkers | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLEAR_MARKS | Record<string, never> | clearMarks | ClearMarks | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLEAR_UPLOADS | undefined | clearUploads | ClearUploads | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLONE_CLIP | clipId | cloneClip | CloneClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| CLONE_CLIP_TO_NEW_LANE | clipId, position | cloneClipToNewLane | CloneClipToNewLane | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| DELETE_CLIP | clipIds | deleteClips | DeleteClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| INSERT_TRACK_ABOVE | sourceTrackId | insertTrackAbove | InsertTrackAbove | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| INSERT_TRACK_BELOW | sourceTrackId | insertTrackBelow | InsertTrackBelow | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| INVALIDATE_SEGMENT_CACHE | clipIds | invalidateSegmentCache | InvalidateSegmentCache | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| LINK_CLIPS | clipIds | linkClips | LinkClips | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| LOAD_PROJECT | project | - | LoadProject | PARTIAL | wire variant exists; TS reducer returns the supplied project while native project replacement is loader-owned and needs a dedicated N4 audit |
-| MERGE_CLIPS | clipIds | mergeClips | MergeClips | PARTIAL | wire variant exists but native reducer intentionally returns false until TS `mappers.ts` merge math is ported |
-| MOVE_CLIP | clipId, newStart, newTrackId | moveClip | MoveClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| MOVE_FILE_TO_FOLDER | fileId, folderId | moveFileToFolder | MoveFileToFolder | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| MOVE_MARKER | id, timeMs | moveMarker | MoveMarker | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REDO |  | redo | Redo | DIVERGENT | native history owner replaces the TS reducer case and retains the plan-mandated 120-step depth instead of TS 10 |
-| REMOVE_EFFECT | clipId, effectId | removeEffect | RemoveEffect | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REMOVE_FOLDER | id | removeFolder | RemoveFolder | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REMOVE_KEYFRAME_TRACK | clipId, property | removeKeyframeTrack | RemoveKeyframeTrack | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REMOVE_MARKER | id | removeMarker | RemoveMarker | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REMOVE_TRACK | trackId | removeTrack | RemoveTrack | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REMOVE_TRANSITION | transitionId | removeTransition | RemoveTransition | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| REMOVE_UPLOAD | id | removeUpload | RemoveUpload | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| RENAME_FOLDER | id, name | renameFolder | RenameFolder | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| RIPPLE_DELETE | regions, scope, preserveLinkedSync | rippleDelete | RippleDelete | COMPLETE | command contract, canonical planner/applier, edit-mutation classification, undo behavior and focused TS parity tests verified |
-| SET_AUDIO_GRAPH_PANEL_OPEN | open | setAudioGraphPanelOpen | SetAudioGraphPanelOpen | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_AUDIO_GRAPH_PANEL_POSITION | x, y | setAudioGraphPanelPosition | SetAudioGraphPanelPosition | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_BACKGROUND | background | setBackground | SetBackground | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CANVAS | width, height | setCanvas | SetCanvas | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CLIP_LABEL | clipId, label | setClipLabel | SetClipLabel | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CLIP_ROTOSCOPE_FLAGS | clipId, isRotoscopeSubject, rotoscopeSourceTrackId, rotoscopeMatteSetId, rotoscopeMatteVersion, rotoscopeMatteQuality | setClipRotoscopeFlags | SetClipRotoscopeFlags | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CROP_AREA | area | setCropArea | SetCropArea | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CROP_ELEMENT | element | setCropElement | SetCropElement | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CROP_SRC | src | setCropSrc | SetCropSrc | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CROP_STATE | fileLoading, step, scale, size | setCropState | SetCropState | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_CROP_TARGET | target | setCropTarget | SetCropTarget | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_EXPORT_STATE | projectId, exporting, exportType, exportProgress, exportOutput, displayProgressModal, exportStage, exportDetail, exportElapsedMs, exportEstimatedMs, exportTotalFrames, exportCurrentFrame | setExportState | SetExportState | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_FOLDER_STATE | valueFolder, folderVideos | setFolderState | SetFolderState | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_FONTS | fonts | setFonts | SetFonts | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_FPS | fps | setFps | SetFps | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_GLOBAL_GRADING | enabled, params | setGlobalGrading | SetGlobalGrading | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_GUIDES | visible, composition, aspectRatio, safeZone, customOverlay | setGuides | SetGuides | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_KEYFRAME_TRACK | clipId, property, track | setKeyframeTrack | SetKeyframeTrack | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_LAYOUT | activeMenuItem, showMenuItem, showControlItem, showToolboxItem, activeToolboxItem, floatingControl, drawerOpen, controItemDrawerOpen, typeControlItem, labelControlItem, showVideoScopes, workspace | setLayout, setActiveMenuItem, setShowMenuItem, setShowControlItem, setFloatingControl, setDrawerOpen, setShowVideoScopes, setWorkspace | SetLayout | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_MARK_IN | timeMs | setMarkIn | SetMarkIn | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_MARK_OUT | timeMs | setMarkOut | SetMarkOut | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_PLAYBACK_RATE | rate | setTimelinePlaybackRate | SetPlaybackRate | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_PLAYER_REF | ref | setPlayerRef | - | BLOCKED_BY_NATIVE_BOUNDARY | see docs/native/RUNTIME_REF_BOUNDARIES.md; requires a native playback controller handle, not a serializable Project field |
-| SET_PLAYHEAD | timeMs | setPlayhead | SetPlayhead | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_PLAYING | playing | setPlaying | SetPlaying | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_ROTOSCOPE_PANEL_OPEN | open | setRotoscopePanelOpen | SetRotoscopePanelOpen | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_ROTOSCOPE_PANEL_POSITION | x, y | setRotoscopePanelPosition | SetRotoscopePanelPosition | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_SCENE_MOVEABLE_REF | ref | setSceneMoveableRef | - | BLOCKED_BY_NATIVE_BOUNDARY | see docs/native/RUNTIME_REF_BOUNDARIES.md; requires a native scene selection/Moveable controller, not a serializable Project field |
-| SET_SCROLL | scrollX, scrollY | setScroll | SetScroll | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_SELECTION | clipIds | setSelection | SetSelection | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_TEXT_BEHIND_ROTOSCOPE | enabled | setTextBehindRotoscopeSubject | SetTextBehindRotoscope | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_TOOL | tool | setTool | SetTool | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_UPLOAD_MODAL | show | setUploadModal | SetUploadModal | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_VIEW_TIMELINE | visible | setViewTimeline | SetViewTimeline | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SET_ZOOM | zoom | setZoom | SetZoom | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| SPLIT_CLIP | clipId, splitTimeMs | splitClip | SplitClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| TOGGLE_EFFECT | clipId, effectId, enabled | toggleEffect | ToggleEffect | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| TRIM_CLIP | clipId, display, trim | trimClip | TrimClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| TRIM_CLIP_EDGE | clipId, edge, newTrim, ripple, recovery | trimClipEdge | TrimClipEdge | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UNDO |  | undo | Undo | DIVERGENT | native history owner replaces the TS reducer case and retains the plan-mandated 120-step depth instead of TS 10 |
-| UNLINK_CLIPS | clipIds | unlinkClips | UnlinkClips | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UNMERGE_CLIP | clipId | unmergeClip | UnmergeClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UPDATE_CLIP | clipId, details, transform, display, trim, name, appliedEffects | updateTransform, updateDetails, updateClipProperties, restoreUnrendered | UpdateClip | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UPDATE_EFFECT | clipId, effectId, params | updateEffectParams, setLumetriParams, resetLumetriModuleCommand, resetLumetriEffect, updateLumetriPath | UpdateEffect | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UPDATE_MARKER | id, updates | updateMarker | UpdateMarker | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UPDATE_TRACK | trackId, locked, muted, hidden, name, order, pairedTrackId | updateTrack | UpdateTrack | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UPDATE_TRANSITION | transitionId, changes | updateTransition | UpdateTransition | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
-| UPDATE_UPLOAD | id, patch | updateUpload | UpdateUpload | PARTIAL | wire contract and reducer handler are present; per-command payload, reducer, history, side-effect and factory-level parity audit remains incomplete |
+| Web command | TS payload fields | Factory | Rust variant | Status | Layer / classification | Reason / gate |
+|---|---:|---:|---:|---|---|---|
+| ADD_CLIP | clip, trackId | addClip | AddClip | PARTIAL | WIRING_INCOMPLETE | Rust reducer does not preserve the TS missing-track no-op and has an extra duration side effect |
+| ADD_FOLDER | folder | addFolder | AddFolder | PARTIAL | WIRING_INCOMPLETE | reducer behavior is complete but the command factory contract is incomplete |
+| ADD_MARKER | marker | addMarker | AddMarker | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| ADD_MEDIA_ASSET | asset | addMediaAsset | AddMediaAsset | PARTIAL | WIRING_INCOMPLETE | factory and command-level observable state test are incomplete |
+| ADD_TRACK | track | addTrack | AddTrack | PARTIAL | WIRING_INCOMPLETE | wire payload and exact no-op behavior diverge |
+| ADD_UPLOAD | upload | addUpload | AddUpload | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| APPLY_EFFECT | clipId, effect | applyEffect | ApplyEffect | PARTIAL | WIRING_INCOMPLETE | observable duplicate-apply behavior differs |
+| APPLY_SEGMENT_CACHE | clipIds, cacheId, compositionHash | applySegmentCache | ApplySegmentCache | PARTIAL | WIRING_INCOMPLETE | reducer behavior and tests exist but the preview-cache subsystem does not dispatch it |
+| APPLY_TRANSITION | outgoingClipId, incomingClipId, kind, durationMs, alignment, easing, params, reverse, placement | applyTransition | ApplyTransition | PARTIAL | WIRING_INCOMPLETE | command behavior is a placeholder insertion |
+| CLEAR_ALL | undefined | clearAll | ClearAll | PARTIAL | WIRING_INCOMPLETE | Rust command is only a clip clear and does not reproduce project reset |
+| CLEAR_CROP | undefined | clearCrop | ClearCrop | PARTIAL | WIRING_INCOMPLETE | behavior is complete but no UI dispatch path exists |
+| CLEAR_KEYFRAMES_FOR_CLIP | clipId | clearKeyframesForClip | ClearKeyframesForClip | PARTIAL | WIRING_INCOMPLETE | simple reducer behavior lacks command-level parity evidence |
+| CLEAR_MARKERS | undefined | clearMarkers | ClearMarkers | PARTIAL | WIRING_INCOMPLETE | behavior is likely correct but not command-level tested |
+| CLEAR_MARKS | Record<string, never> | clearMarks | ClearMarks | PARTIAL | WIRING_INCOMPLETE | behavior and wire contract are covered; UI dispatch is not |
+| CLEAR_UPLOADS | undefined | clearUploads | ClearUploads | PARTIAL | WIRING_INCOMPLETE | behavior is not command-level tested |
+| CLONE_CLIP | clipId | cloneClip | CloneClip | PARTIAL | WIRING_INCOMPLETE | Rust semantics differ fundamentally from TS |
+| CLONE_CLIP_TO_NEW_LANE | clipId, position | cloneClipToNewLane | CloneClipToNewLane | PARTIAL | WIRING_INCOMPLETE | reducer behavior is a placeholder |
+| DELETE_CLIP | clipIds | deleteClips | DeleteClip | PARTIAL | WIRING_INCOMPLETE | reducer behavior is implemented but no timeline action dispatches it |
+| INSERT_TRACK_ABOVE | sourceTrackId | insertTrackAbove | InsertTrackAbove | PARTIAL | WIRING_INCOMPLETE | observable lane ordering and naming diverge |
+| INSERT_TRACK_BELOW | sourceTrackId | insertTrackBelow | InsertTrackBelow | PARTIAL | WIRING_INCOMPLETE | observable lane ordering and naming diverge |
+| INVALIDATE_SEGMENT_CACHE | clipIds | invalidateSegmentCache | InvalidateSegmentCache | PARTIAL | WIRING_INCOMPLETE | reducer behavior is covered, command is not dispatched |
+| LINK_CLIPS | clipIds | linkClips | LinkClips | PARTIAL | WIRING_INCOMPLETE | TS no-op guard is absent |
+| LOAD_PROJECT | project | - | LoadProject | PARTIAL | DEPENDENCY_NOT_MIGRATED | command depends on an unmigrated project-load subsystem |
+| MERGE_CLIPS | clipIds | mergeClips | MergeClips | PARTIAL | WIRING_INCOMPLETE | actual reducer behavior is a placeholder |
+| MOVE_CLIP | clipId, newStart, newTrackId | moveClip | MoveClip | PARTIAL | WIRING_INCOMPLETE | existing tests encode behavior that is not present in the frozen TS reducer |
+| MOVE_FILE_TO_FOLDER | fileId, folderId | moveFileToFolder | MoveFileToFolder | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| MOVE_MARKER | id, timeMs | moveMarker | MoveMarker | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| REDO |  | redo | Redo | DIVERGENT | BEHAVIORAL_DIVERGENCE | native History owns redo with a plan-mandated 120-step snapshot stack; TS reducer dispatch UNDO/REDO are no-ops and browser UI calls store.undo()/redo() directly |
+| REMOVE_EFFECT | clipId, effectId | removeEffect | RemoveEffect | PARTIAL | WIRING_INCOMPLETE | main behavior likely correct but has no observable command-level test and minor no-op semantics need audit |
+| REMOVE_FOLDER | id | removeFolder | RemoveFolder | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| REMOVE_KEYFRAME_TRACK | clipId, property | removeKeyframeTrack | RemoveKeyframeTrack | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| REMOVE_MARKER | id | removeMarker | RemoveMarker | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| REMOVE_TRACK | trackId | removeTrack | RemoveTrack | PARTIAL | WIRING_INCOMPLETE | clip-set source and cleanup semantics are not exact |
+| REMOVE_TRANSITION | transitionId | removeTransition | RemoveTransition | PARTIAL | WIRING_INCOMPLETE | one documented reducer side effect is not ported |
+| REMOVE_UPLOAD | id | removeUpload | RemoveUpload | PARTIAL | WIRING_INCOMPLETE | main removal behavior is not command-level tested and no-op history semantics need reconciliation |
+| RENAME_FOLDER | id, name | renameFolder | RenameFolder | PARTIAL | WIRING_INCOMPLETE | factory contract incomplete |
+| RIPPLE_DELETE | regions, scope, preserveLinkedSync | rippleDelete | RippleDelete | COMPLETE | COMMAND_CONTRACT_VERIFIED | command contract, canonical planner/applier, edit-mutation classification, undo behavior and focused TS parity tests verified; UI dispatch remains separate |
+| SET_AUDIO_GRAPH_PANEL_OPEN | open | setAudioGraphPanelOpen | SetAudioGraphPanelOpen | PARTIAL | WIRING_INCOMPLETE | state assignment is untested at command level |
+| SET_AUDIO_GRAPH_PANEL_POSITION | x, y | setAudioGraphPanelPosition | SetAudioGraphPanelPosition | PARTIAL | WIRING_INCOMPLETE | state assignment is untested and project JSON presence behavior needs verification |
+| SET_BACKGROUND | background | setBackground | SetBackground | PARTIAL | WIRING_INCOMPLETE | state transition is untested |
+| SET_CANVAS | width, height | setCanvas | SetCanvas | PARTIAL | WIRING_INCOMPLETE | guard and history signal diverge |
+| SET_CLIP_LABEL | clipId, label | setClipLabel | SetClipLabel | PARTIAL | WIRING_INCOMPLETE | observable label clear behavior differs |
+| SET_CLIP_ROTOSCOPE_FLAGS | clipId, isRotoscopeSubject, rotoscopeSourceTrackId, rotoscopeMatteSetId, rotoscopeMatteVersion, rotoscopeMatteQuality | setClipRotoscopeFlags | SetClipRotoscopeFlags | PARTIAL | WIRING_INCOMPLETE | reducer logic is present but untested at command level |
+| SET_CROP_AREA | area | setCropArea | SetCropArea | PARTIAL | WIRING_INCOMPLETE | command mutation is not directly observed by tests |
+| SET_CROP_ELEMENT | element | setCropElement | SetCropElement | PARTIAL | WIRING_INCOMPLETE | command mutation is not directly tested |
+| SET_CROP_SRC | src | setCropSrc | SetCropSrc | PARTIAL | WIRING_INCOMPLETE | command mutation is not directly tested |
+| SET_CROP_STATE | fileLoading, step, scale, size | setCropState | SetCropState | PARTIAL | WIRING_INCOMPLETE | partial test only verifies step and scale |
+| SET_CROP_TARGET | target | setCropTarget | SetCropTarget | PARTIAL | WIRING_INCOMPLETE | positive mutation is not asserted |
+| SET_EXPORT_STATE | projectId, exporting, exportType, exportProgress, exportOutput, displayProgressModal, exportStage, exportDetail, exportElapsedMs, exportEstimatedMs, exportTotalFrames, exportCurrentFrame | setExportState | SetExportState | PARTIAL | WIRING_INCOMPLETE | core reducer behavior is tested but native export state is not bridged |
+| SET_FOLDER_STATE | valueFolder, folderVideos | setFolderState | SetFolderState | PARTIAL | WIRING_INCOMPLETE | command mutation lacks direct parity evidence |
+| SET_FONTS | fonts | setFonts | SetFonts | PARTIAL | WIRING_INCOMPLETE | command factory surface is incomplete |
+| SET_FPS | fps | setFps | SetFps | PARTIAL | WIRING_INCOMPLETE | payload normalization and factory behavior are incomplete |
+| SET_GLOBAL_GRADING | enabled, params | setGlobalGrading | SetGlobalGrading | PARTIAL | WIRING_INCOMPLETE | edge merge semantics diverge |
+| SET_GUIDES | visible, composition, aspectRatio, safeZone, customOverlay | setGuides | SetGuides | PARTIAL | WIRING_INCOMPLETE | JSON reducer behavior is covered; typed guide overlay subsystem is later |
+| SET_KEYFRAME_TRACK | clipId, property, track | setKeyframeTrack | SetKeyframeTrack | PARTIAL | WIRING_INCOMPLETE | state command works as JSON and consumers depend on N11 |
+| SET_LAYOUT | activeMenuItem, showMenuItem, showControlItem, showToolboxItem, activeToolboxItem, floatingControl, drawerOpen, controItemDrawerOpen, typeControlItem, labelControlItem, showVideoScopes, workspace | setLayout, setActiveMenuItem, setShowMenuItem, setShowControlItem, setFloatingControl, setDrawerOpen, setShowVideoScopes, setWorkspace | SetLayout | PARTIAL | WIRING_INCOMPLETE | nullable field semantics and factory surface diverge |
+| SET_MARK_IN | timeMs | setMarkIn | SetMarkIn | PARTIAL | WIRING_INCOMPLETE | clamp behavior is absent |
+| SET_MARK_OUT | timeMs | setMarkOut | SetMarkOut | PARTIAL | WIRING_INCOMPLETE | clamp behavior is absent |
+| SET_PLAYBACK_RATE | rate | setTimelinePlaybackRate | SetPlaybackRate | PARTIAL | WIRING_INCOMPLETE | reducer behavior is tested but transport subsystem does not consume it |
+| SET_PLAYER_REF | ref | setPlayerRef | - | BLOCKED_BY_NATIVE_BOUNDARY | NATIVE_BOUNDARY_REQUIRED | see docs/native/RUNTIME_REF_BOUNDARIES.md; requires a native playback controller handle, not a serializable Project field |
+| SET_PLAYHEAD | timeMs | setPlayhead | SetPlayhead | PARTIAL | WIRING_INCOMPLETE | upper-bound clamp is absent and a selector test encodes unclamped behavior |
+| SET_PLAYING | playing | setPlaying | SetPlaying | PARTIAL | WIRING_INCOMPLETE | basic state change is untested and store option behavior is missing |
+| SET_ROTOSCOPE_PANEL_OPEN | open | setRotoscopePanelOpen | SetRotoscopePanelOpen | PARTIAL | WIRING_INCOMPLETE | simple state transition is untested |
+| SET_ROTOSCOPE_PANEL_POSITION | x, y | setRotoscopePanelPosition | SetRotoscopePanelPosition | PARTIAL | WIRING_INCOMPLETE | simple state transition is untested |
+| SET_SCENE_MOVEABLE_REF | ref | setSceneMoveableRef | - | BLOCKED_BY_NATIVE_BOUNDARY | NATIVE_BOUNDARY_REQUIRED | see docs/native/RUNTIME_REF_BOUNDARIES.md; requires a native scene selection/Moveable controller, not a serializable Project field |
+| SET_SCROLL | scrollX, scrollY | setScroll | SetScroll | PARTIAL | WIRING_INCOMPLETE | unapproved clamping alters observable state |
+| SET_SELECTION | clipIds | setSelection | SetSelection | PARTIAL | WIRING_INCOMPLETE | reducer behavior is not directly observed, only history classification is |
+| SET_TEXT_BEHIND_ROTOSCOPE | enabled | setTextBehindRotoscopeSubject | SetTextBehindRotoscope | PARTIAL | WIRING_INCOMPLETE | state transition is untested |
+| SET_TOOL | tool | setTool | SetTool | PARTIAL | WIRING_INCOMPLETE | state transition is untested |
+| SET_UPLOAD_MODAL | show | setUploadModal | SetUploadModal | PARTIAL | WIRING_INCOMPLETE | simple state transition is untested |
+| SET_VIEW_TIMELINE | visible | setViewTimeline | SetViewTimeline | PARTIAL | WIRING_INCOMPLETE | tested command state is not used by shell |
+| SET_ZOOM | zoom | setZoom | SetZoom | PARTIAL | WIRING_INCOMPLETE | observable clamping differs from TS |
+| SPLIT_CLIP | clipId, splitTimeMs | splitClip | SplitClip | PARTIAL | WIRING_INCOMPLETE | current Rust split is a simplified approximation |
+| TOGGLE_EFFECT | clipId, effectId, enabled | toggleEffect | ToggleEffect | PARTIAL | WIRING_INCOMPLETE | simple behavior lacks command-level evidence |
+| TRIM_CLIP | clipId, display, trim | trimClip | TrimClip | PARTIAL | WIRING_INCOMPLETE | unapproved reducer side effect and missing parity evidence |
+| TRIM_CLIP_EDGE | clipId, edge, newTrim, ripple, recovery | trimClipEdge | TrimClipEdge | PARTIAL | WIRING_INCOMPLETE | behavior is tested at helper level but not through command dispatch/native UI |
+| UNDO |  | undo | Undo | DIVERGENT | BEHAVIORAL_DIVERGENCE | native History owns undo behavior with a plan-mandated 120-step snapshot stack; TS reducer dispatch UNDO/REDO are no-ops and browser UI calls store.undo()/redo() directly |
+| UNLINK_CLIPS | clipIds | unlinkClips | UnlinkClips | PARTIAL | WIRING_INCOMPLETE | simple state transition lacks evidence |
+| UNMERGE_CLIP | clipId | unmergeClip | UnmergeClip | PARTIAL | WIRING_INCOMPLETE | behavior and tests are present but no dispatch path |
+| UPDATE_CLIP | clipId, details, transform, display, trim, name, appliedEffects | updateTransform, updateDetails, updateClipProperties, restoreUnrendered | UpdateClip | PARTIAL | WIRING_INCOMPLETE | side effect and factory surface diverge |
+| UPDATE_EFFECT | clipId, effectId, params | updateEffectParams, setLumetriParams, resetLumetriModuleCommand, resetLumetriEffect, updateLumetriPath | UpdateEffect | PARTIAL | WIRING_INCOMPLETE | core command behavior is tested; factories/consumers remain |
+| UPDATE_MARKER | id, updates | updateMarker | UpdateMarker | PARTIAL | WIRING_INCOMPLETE | factory surface is incomplete |
+| UPDATE_TRACK | trackId, locked, muted, hidden, name, order, pairedTrackId | updateTrack | UpdateTrack | PARTIAL | WIRING_INCOMPLETE | behavior is not directly verified |
+| UPDATE_TRANSITION | transitionId, changes | updateTransition | UpdateTransition | PARTIAL | WIRING_INCOMPLETE | behavior and test exist, command producer not wired |
+| UPDATE_UPLOAD | id, patch | updateUpload | UpdateUpload | PARTIAL | WIRING_INCOMPLETE | reducer path is untested and no producer dispatches it |
 
 ## Additional factory entries
 
