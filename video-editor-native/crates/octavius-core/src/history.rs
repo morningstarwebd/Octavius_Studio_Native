@@ -108,8 +108,14 @@ mod tests {
     fn selection_never_enters_history_like_ts() {
         let mut h = History::new();
         let p = create_empty_project("t");
-        h.push_cmd(&crate::commands::EditorCommand::SetSelection { clipIds: vec![] }, &p);
-        h.push_cmd(&crate::commands::EditorCommand::SetPlayhead { timeMs: 5.0 }, &p);
+        h.push_cmd(
+            &crate::commands::EditorCommand::SetSelection { clipIds: vec![] },
+            &p,
+        );
+        h.push_cmd(
+            &crate::commands::EditorCommand::SetPlayhead { timeMs: 5.0 },
+            &p,
+        );
         assert_eq!(h.depth(), 0);
         h.push_cmd(&crate::commands::delete_clip("x"), &p);
         assert_eq!(h.depth(), 1);
