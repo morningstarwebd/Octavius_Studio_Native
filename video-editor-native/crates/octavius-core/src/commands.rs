@@ -17,7 +17,8 @@ use serde_json::Value;
 
 use crate::model::{
     AppliedEffect, Background, Clip, CropSize, FontData, MediaAsset, ProjectFolder, TimeRange,
-    TimelineMarker, Track, UploadedFile,
+    TimelineMarker, Track, TransitionAlignment, TransitionEasing, TransitionPlacement,
+    UploadedFile,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,11 +194,30 @@ pub enum EditorCommand {
         enabled: bool,
     },
     #[serde(rename = "APPLY_TRANSITION")]
-    ApplyTransition { transition: crate::model::Transition },
+    ApplyTransition {
+        outgoingClipId: String,
+        #[serde(default)]
+        incomingClipId: Option<String>,
+        kind: String,
+        durationMs: f64,
+        #[serde(default)]
+        alignment: Option<TransitionAlignment>,
+        #[serde(default)]
+        easing: Option<TransitionEasing>,
+        #[serde(default)]
+        params: Option<std::collections::HashMap<String, f64>>,
+        #[serde(default)]
+        reverse: Option<bool>,
+        #[serde(default)]
+        placement: Option<TransitionPlacement>,
+    },
     #[serde(rename = "REMOVE_TRANSITION")]
     RemoveTransition { transitionId: String },
     #[serde(rename = "UPDATE_TRANSITION")]
-    UpdateTransition { transitionId: String, changes: Value },
+    UpdateTransition {
+        transitionId: String,
+        changes: Value,
+    },
     #[serde(rename = "SET_SELECTION")]
     SetSelection { clipIds: Vec<String> },
     #[serde(rename = "SET_PLAYHEAD")]
@@ -339,7 +359,10 @@ pub enum EditorCommand {
     #[serde(rename = "RENAME_FOLDER")]
     RenameFolder { id: String, name: String },
     #[serde(rename = "MOVE_FILE_TO_FOLDER")]
-    MoveFileToFolder { fileId: String, folderId: Option<String> },
+    MoveFileToFolder {
+        fileId: String,
+        folderId: Option<String>,
+    },
     #[serde(rename = "ADD_MEDIA_ASSET")]
     AddMediaAsset { asset: MediaAsset },
     #[serde(rename = "SET_UPLOAD_MODAL")]
@@ -404,7 +427,10 @@ pub enum EditorCommand {
 
 /// TS: `addClip(clip, trackId?)`.
 pub fn add_clip(clip: Clip, track_id: Option<String>) -> EditorCommand {
-    EditorCommand::AddClip { clip, trackId: track_id }
+    EditorCommand::AddClip {
+        clip,
+        trackId: track_id,
+    }
 }
 /// TS: `deleteClip(clipId)` delegates to `deleteClips([clipId])`.
 pub fn delete_clip(clip_id: &str) -> EditorCommand {
@@ -457,27 +483,73 @@ pub fn set_volume(clip_id: &str, percent_0_200: f64) -> EditorCommand {
 pub fn set_opacity(clip_id: &str, value_percent: f64) -> EditorCommand {
     update_transform(
         clip_id,
-        TransformPatch { opacity: Some((value_percent / 100.0).max(0.0).min(1.0)), ..Default::default() },
+        TransformPatch {
+            opacity: Some((value_percent / 100.0).max(0.0).min(1.0)),
+            ..Default::default()
+        },
     )
 }
 /// TS: `setOpacityRaw(clipId, value01)` — already engine units.
 pub fn set_opacity_raw(clip_id: &str, value_0_1: f64) -> EditorCommand {
     update_transform(
         clip_id,
-        TransformPatch { opacity: Some(value_0_1.max(0.0).min(1.0)), ..Default::default() },
+        TransformPatch {
+            opacity: Some(value_0_1.max(0.0).min(1.0)),
+            ..Default::default()
+        },
     )
 }
-/// TS: `applyEffect(clipId, effect)`.
-pub fn apply_effect(clip_id: &str, effect: AppliedEffect) -> EditorCommand {
-    EditorCommand::ApplyEffect { clipId: clip_id.to_string(), effect }
+/// TS: `applyEffect(clipId, kind, params, effectId?)`.
+pub fn apply_effect(
+    clip_id: &str,
+    kind: &str,
+    params: serde_json::Value,
+    effect_id: Option<String>,
+) -> EditorCommand {
+    EditorCommand::ApplyEffect {
+        clipId: clip_id.to_string(),
+        effect: AppliedEffect {
+            id: effect_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+            kind: kind.to_string(),
+            params,
+            enabled: true,
+        },
+    }
+}
+/// TS: `applyTransition(outgoingClipId, incomingClipId, kind, durationMs, params, options?)`.
+pub fn apply_transition(
+    outgoing_clip_id: &str,
+    incoming_clip_id: Option<String>,
+    kind: &str,
+    duration_ms: f64,
+    params: std::collections::HashMap<String, f64>,
+    alignment: Option<TransitionAlignment>,
+    easing: Option<TransitionEasing>,
+    reverse: Option<bool>,
+    placement: Option<TransitionPlacement>,
+) -> EditorCommand {
+    EditorCommand::ApplyTransition {
+        outgoingClipId: outgoing_clip_id.to_string(),
+        incomingClipId: incoming_clip_id,
+        kind: kind.to_string(),
+        durationMs: duration_ms,
+        alignment,
+        easing,
+        params: Some(params),
+        reverse,
+        placement,
+    }
 }
 /// TS: `setSelection(clipIds)` — never undoable (engine skips history).
 pub fn set_selection(clip_ids: Vec<String>) -> EditorCommand {
     EditorCommand::SetSelection { clipIds: clip_ids }
 }
-/// TS: `setPlayhead(timeMs)` — playhead-only, never undoable.
+/// TS: `setPlayhead(timeMs)` — factory floors at zero; the reducer then
+/// applies `clampPlayheadToContent`. Playhead-only, never undoable.
 pub fn set_playhead(time_ms: f64) -> EditorCommand {
-    EditorCommand::SetPlayhead { timeMs: time_ms }
+    EditorCommand::SetPlayhead {
+        timeMs: time_ms.max(0.0),
+    }
 }
 /// TS: `setZoom(zoom)`.
 pub fn set_zoom(zoom: f64) -> EditorCommand {
@@ -485,11 +557,17 @@ pub fn set_zoom(zoom: f64) -> EditorCommand {
 }
 /// TS: `splitClip(clipId, splitTimeMs)`.
 pub fn split_clip(clip_id: &str, split_time_ms: f64) -> EditorCommand {
-    EditorCommand::SplitClip { clipId: clip_id.to_string(), splitTimeMs: split_time_ms }
+    EditorCommand::SplitClip {
+        clipId: clip_id.to_string(),
+        splitTimeMs: split_time_ms,
+    }
 }
 /// TS: `setClipLabel(clipId, label?)` — label color key or undefined.
 pub fn set_clip_label(clip_id: &str, label: Option<String>) -> EditorCommand {
-    EditorCommand::SetClipLabel { clipId: clip_id.to_string(), label }
+    EditorCommand::SetClipLabel {
+        clipId: clip_id.to_string(),
+        label,
+    }
 }
 /// TS: `linkClips(clipIds)` — assigns shared linkGroupId.
 pub fn link_clips(clip_ids: Vec<String>) -> EditorCommand {
@@ -498,6 +576,384 @@ pub fn link_clips(clip_ids: Vec<String>) -> EditorCommand {
 /// TS: `setTool(tool)` — engine tool union (editing-toolbar ids).
 pub fn set_tool(tool: crate::model::ActiveTool) -> EditorCommand {
     EditorCommand::SetTool { tool }
+}
+/// TS: `selectClip(clipId)`.
+pub fn select_clip(clip_id: &str) -> EditorCommand {
+    set_selection(vec![clip_id.to_string()])
+}
+/// TS: `clearSelection()`.
+pub fn clear_selection() -> EditorCommand {
+    set_selection(Vec::new())
+}
+/// TS: `setScroll(scrollX?, scrollY?)`.
+pub fn set_scroll(scroll_x: Option<f64>, scroll_y: Option<f64>) -> EditorCommand {
+    EditorCommand::SetScroll {
+        scrollX: scroll_x,
+        scrollY: scroll_y,
+    }
+}
+/// TS: `addTrack(track)`.
+pub fn add_track(track: Track) -> EditorCommand {
+    EditorCommand::AddTrack(track)
+}
+/// TS: `updateTrack(trackId, patch)` — no `pairedTrackId` convenience path.
+pub fn update_track(
+    track_id: &str,
+    locked: Option<bool>,
+    muted: Option<bool>,
+    hidden: Option<bool>,
+    name: Option<String>,
+    order: Option<i32>,
+) -> EditorCommand {
+    EditorCommand::UpdateTrack {
+        trackId: track_id.to_string(),
+        locked,
+        muted,
+        hidden,
+        name,
+        order,
+        pairedTrackId: None,
+    }
+}
+/// TS: `setCanvas(width, height)`.
+pub fn set_canvas(width: u32, height: u32) -> EditorCommand {
+    EditorCommand::SetCanvas { width, height }
+}
+/// TS: `setFps(fps)` — factory clamps to 1..120; the reducer writes the value.
+pub fn set_fps(fps: f64) -> EditorCommand {
+    EditorCommand::SetFps {
+        fps: fps.max(1.0).min(120.0),
+    }
+}
+/// TS: `cloneClip(clipId)`.
+pub fn clone_clip(clip_id: &str) -> EditorCommand {
+    EditorCommand::CloneClip {
+        clipId: clip_id.to_string(),
+    }
+}
+/// TS: `insertTrackAbove(sourceTrackId)`.
+pub fn insert_track_above(source_track_id: &str) -> EditorCommand {
+    EditorCommand::InsertTrackAbove {
+        sourceTrackId: source_track_id.to_string(),
+    }
+}
+/// TS: `insertTrackBelow(sourceTrackId)`.
+pub fn insert_track_below(source_track_id: &str) -> EditorCommand {
+    EditorCommand::InsertTrackBelow {
+        sourceTrackId: source_track_id.to_string(),
+    }
+}
+/// TS: `cloneClipToNewLane(clipId, position)`.
+pub fn clone_clip_to_new_lane(clip_id: &str, position: &str) -> EditorCommand {
+    EditorCommand::CloneClipToNewLane {
+        clipId: clip_id.to_string(),
+        position: position.to_string(),
+    }
+}
+/// TS: `unlinkClips(clipIds)`.
+pub fn unlink_clips(clip_ids: Vec<String>) -> EditorCommand {
+    EditorCommand::UnlinkClips { clipIds: clip_ids }
+}
+/// TS: `mergeClips(clipIds)`.
+pub fn merge_clips(clip_ids: Vec<String>) -> EditorCommand {
+    EditorCommand::MergeClips { clipIds: clip_ids }
+}
+/// TS: `unmergeClip(clipId)`.
+pub fn unmerge_clip(clip_id: &str) -> EditorCommand {
+    EditorCommand::UnmergeClip {
+        clipId: clip_id.to_string(),
+    }
+}
+/// TS: `trimClip(clipId, display, trim?)`.
+pub fn trim_clip(clip_id: &str, display: TimeRange, trim: Option<TimeRange>) -> EditorCommand {
+    EditorCommand::TrimClip {
+        clipId: clip_id.to_string(),
+        display,
+        trim,
+    }
+}
+/// TS: `trimClipEdge(clipId, edge, newTrim, opts?)` — defaults to no ripple
+/// with soft recovery.
+pub fn trim_clip_edge(
+    clip_id: &str,
+    edge: TrimEdge,
+    new_trim: TimeRange,
+    ripple: Option<bool>,
+    recovery: Option<TrimRecovery>,
+) -> EditorCommand {
+    EditorCommand::TrimClipEdge {
+        clipId: clip_id.to_string(),
+        edge,
+        newTrim: new_trim,
+        ripple: ripple.unwrap_or(false),
+        recovery: Some(recovery.unwrap_or(TrimRecovery::Soft)),
+    }
+}
+/// TS: `removeEffect(clipId, effectId)`.
+pub fn remove_effect(clip_id: &str, effect_id: &str) -> EditorCommand {
+    EditorCommand::RemoveEffect {
+        clipId: clip_id.to_string(),
+        effectId: effect_id.to_string(),
+    }
+}
+/// TS: `updateEffectParams(clipId, effectId, params)`.
+pub fn update_effect_params(
+    clip_id: &str,
+    effect_id: &str,
+    params: serde_json::Value,
+) -> EditorCommand {
+    EditorCommand::UpdateEffect {
+        clipId: clip_id.to_string(),
+        effectId: effect_id.to_string(),
+        params,
+    }
+}
+/// TS: `toggleEffect(clipId, effectId, enabled)`.
+pub fn toggle_effect(clip_id: &str, effect_id: &str, enabled: bool) -> EditorCommand {
+    EditorCommand::ToggleEffect {
+        clipId: clip_id.to_string(),
+        effectId: effect_id.to_string(),
+        enabled,
+    }
+}
+/// TS: `removeTransition(transitionId)`.
+pub fn remove_transition(transition_id: &str) -> EditorCommand {
+    EditorCommand::RemoveTransition {
+        transitionId: transition_id.to_string(),
+    }
+}
+/// TS: `updateTransition(transitionId, changes)`.
+pub fn update_transition(transition_id: &str, changes: serde_json::Value) -> EditorCommand {
+    EditorCommand::UpdateTransition {
+        transitionId: transition_id.to_string(),
+        changes,
+    }
+}
+/// TS: `setLayout(payload)` — JSON patch with `??` null-preserving semantics.
+pub fn set_layout(patch: serde_json::Value) -> EditorCommand {
+    EditorCommand::SetLayout(patch)
+}
+/// TS layout convenience factories; each emits `SET_LAYOUT`.
+pub fn set_active_menu_item(menu_item: Option<String>) -> EditorCommand {
+    set_layout(serde_json::json!({"activeMenuItem": menu_item}))
+}
+pub fn set_show_menu_item(show: bool) -> EditorCommand {
+    set_layout(serde_json::json!({"showMenuItem": show}))
+}
+pub fn set_show_control_item(show: bool) -> EditorCommand {
+    set_layout(serde_json::json!({"showControlItem": show}))
+}
+pub fn set_floating_control(control: Option<String>) -> EditorCommand {
+    set_layout(serde_json::json!({"floatingControl": control}))
+}
+pub fn set_drawer_open(open: bool) -> EditorCommand {
+    set_layout(serde_json::json!({"drawerOpen": open}))
+}
+pub fn set_show_video_scopes(show: bool) -> EditorCommand {
+    set_layout(serde_json::json!({"showVideoScopes": show}))
+}
+pub fn set_workspace(workspace: &str) -> EditorCommand {
+    set_layout(serde_json::json!({"workspace": workspace}))
+}
+/// TS: `updateClipProperties(clipId, patch)` — full display/trim ranges.
+pub fn update_clip_properties(
+    clip_id: &str,
+    transform: Option<TransformPatch>,
+    details: Option<serde_json::Value>,
+    display: Option<TimeRange>,
+    trim: Option<TimeRange>,
+    name: Option<String>,
+) -> EditorCommand {
+    EditorCommand::UpdateClip {
+        clipId: clip_id.to_string(),
+        details,
+        transform,
+        display: display.map(|r| PartialTimeRange {
+            from: Some(r.from),
+            to: Some(r.to),
+        }),
+        trim: trim.map(|r| PartialTimeRange {
+            from: Some(r.from),
+            to: Some(r.to),
+        }),
+        name,
+        appliedEffects: None,
+    }
+}
+/// TS transform convenience builders.
+pub fn set_rotation(clip_id: &str, degrees: f64) -> EditorCommand {
+    update_transform(
+        clip_id,
+        TransformPatch {
+            rotate: Some(degrees),
+            ..Default::default()
+        },
+    )
+}
+pub fn set_position(clip_id: &str, x: f64, y: f64) -> EditorCommand {
+    update_transform(
+        clip_id,
+        TransformPatch {
+            x: Some(x),
+            y: Some(y),
+            ..Default::default()
+        },
+    )
+}
+pub fn set_scale(clip_id: &str, scale_x: f64, scale_y: f64) -> EditorCommand {
+    update_transform(
+        clip_id,
+        TransformPatch {
+            scale_x: Some(scale_x),
+            scale_y: Some(scale_y),
+            ..Default::default()
+        },
+    )
+}
+pub fn set_flip(clip_id: &str, flip_x: bool, flip_y: bool) -> EditorCommand {
+    update_transform(
+        clip_id,
+        TransformPatch {
+            flip_x: Some(flip_x),
+            flip_y: Some(flip_y),
+            ..Default::default()
+        },
+    )
+}
+/// TS details convenience builders.
+pub fn set_clip_playback_rate(clip_id: &str, rate: f64) -> EditorCommand {
+    update_details(
+        clip_id,
+        serde_json::json!({"playbackRate": rate.max(0.1).min(4.0)}),
+    )
+}
+pub fn set_blur(clip_id: &str, value: f64) -> EditorCommand {
+    update_details(clip_id, serde_json::json!({"blur": value}))
+}
+pub fn set_brightness(clip_id: &str, value: f64) -> EditorCommand {
+    update_details(clip_id, serde_json::json!({"brightness": value}))
+}
+/// TS upload/folder/media/font factories.
+pub fn add_upload(upload: UploadedFile) -> EditorCommand {
+    EditorCommand::AddUpload { upload }
+}
+pub fn update_upload(id: &str, patch: serde_json::Value) -> EditorCommand {
+    EditorCommand::UpdateUpload {
+        id: id.to_string(),
+        patch,
+    }
+}
+pub fn remove_upload(id: &str) -> EditorCommand {
+    EditorCommand::RemoveUpload { id: id.to_string() }
+}
+pub fn clear_uploads() -> EditorCommand {
+    EditorCommand::ClearUploads
+}
+pub fn add_folder(folder: ProjectFolder) -> EditorCommand {
+    EditorCommand::AddFolder { folder }
+}
+pub fn remove_folder(id: &str) -> EditorCommand {
+    EditorCommand::RemoveFolder { id: id.to_string() }
+}
+/// TS: `removeTrack(trackId)`.
+pub fn remove_track(track_id: &str) -> EditorCommand {
+    EditorCommand::RemoveTrack {
+        trackId: track_id.to_string(),
+    }
+}
+pub fn rename_folder(id: &str, name: &str) -> EditorCommand {
+    EditorCommand::RenameFolder {
+        id: id.to_string(),
+        name: name.to_string(),
+    }
+}
+pub fn move_file_to_folder(file_id: &str, folder_id: Option<String>) -> EditorCommand {
+    EditorCommand::MoveFileToFolder {
+        fileId: file_id.to_string(),
+        folderId: folder_id,
+    }
+}
+pub fn add_media_asset(asset: MediaAsset) -> EditorCommand {
+    EditorCommand::AddMediaAsset { asset }
+}
+pub fn set_upload_modal(show: bool) -> EditorCommand {
+    EditorCommand::SetUploadModal { show }
+}
+pub fn set_fonts(fonts: Vec<FontData>) -> EditorCommand {
+    EditorCommand::SetFonts { fonts }
+}
+/// TS marker factories.
+pub fn add_marker(marker: TimelineMarker) -> EditorCommand {
+    EditorCommand::AddMarker { marker }
+}
+pub fn remove_marker(id: &str) -> EditorCommand {
+    EditorCommand::RemoveMarker { id: id.to_string() }
+}
+pub fn update_marker(id: &str, updates: serde_json::Value) -> EditorCommand {
+    EditorCommand::UpdateMarker {
+        id: id.to_string(),
+        updates,
+    }
+}
+pub fn move_marker(id: &str, time_ms: f64) -> EditorCommand {
+    EditorCommand::MoveMarker {
+        id: id.to_string(),
+        timeMs: time_ms,
+    }
+}
+pub fn clear_markers() -> EditorCommand {
+    EditorCommand::ClearMarkers
+}
+/// TS keyframe factories.
+pub fn set_keyframe_track(
+    clip_id: &str,
+    property: &str,
+    track: serde_json::Value,
+) -> EditorCommand {
+    EditorCommand::SetKeyframeTrack {
+        clipId: clip_id.to_string(),
+        property: property.to_string(),
+        track,
+    }
+}
+pub fn remove_keyframe_track(clip_id: &str, property: &str) -> EditorCommand {
+    EditorCommand::RemoveKeyframeTrack {
+        clipId: clip_id.to_string(),
+        property: property.to_string(),
+    }
+}
+pub fn clear_keyframes_for_clip(clip_id: &str) -> EditorCommand {
+    EditorCommand::ClearKeyframesForClip {
+        clipId: clip_id.to_string(),
+    }
+}
+/// TS playback factories.
+pub fn set_playing(playing: bool) -> EditorCommand {
+    EditorCommand::SetPlaying { playing }
+}
+pub fn set_mark_in(time_ms: Option<f64>) -> EditorCommand {
+    EditorCommand::SetMarkIn { timeMs: time_ms }
+}
+pub fn set_mark_out(time_ms: Option<f64>) -> EditorCommand {
+    EditorCommand::SetMarkOut { timeMs: time_ms }
+}
+pub fn clear_marks() -> EditorCommand {
+    EditorCommand::ClearMarks
+}
+pub fn set_timeline_playback_rate(rate: f64) -> EditorCommand {
+    EditorCommand::SetPlaybackRate { rate }
+}
+/// TS: `clearAll()`.
+pub fn clear_all() -> EditorCommand {
+    EditorCommand::ClearAll
+}
+/// TS: `setBackground(background)`.
+pub fn set_background(background: Background) -> EditorCommand {
+    EditorCommand::SetBackground { background }
+}
+/// TS: `setViewTimeline(visible)`.
+pub fn set_view_timeline(visible: bool) -> EditorCommand {
+    EditorCommand::SetViewTimeline { visible }
 }
 
 /// TS: `rippleDelete(regions, scope, opts)` — canonical timeline primitive.
@@ -558,7 +1014,10 @@ mod tests {
     use super::*;
 
     fn wire_tag(cmd: EditorCommand) -> String {
-        serde_json::to_value(&cmd).unwrap()["type"].as_str().unwrap().to_string()
+        serde_json::to_value(&cmd).unwrap()["type"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     /// Wire tags must equal TS action strings byte-for-byte.
@@ -571,16 +1030,40 @@ mod tests {
             (set_zoom(2.0), "SET_ZOOM"),
             (EditorCommand::Undo, "UNDO"),
             (EditorCommand::Redo, "REDO"),
-            (EditorCommand::SetPlaybackRate { rate: 1.5 }, "SET_PLAYBACK_RATE"),
+            (
+                EditorCommand::SetPlaybackRate { rate: 1.5 },
+                "SET_PLAYBACK_RATE",
+            ),
             (EditorCommand::ClearMarks, "CLEAR_MARKS"),
-            (EditorCommand::AddFolder { folder: ProjectFolder { id: "f".into(), name: "F".into(), created_at: 0 } }, "ADD_FOLDER"),
-            (EditorCommand::SetGuides { visible: Some(true), composition: None, aspectRatio: None, safeZone: None, customOverlay: None }, "SET_GUIDES"),
+            (
+                EditorCommand::AddFolder {
+                    folder: ProjectFolder {
+                        id: "f".into(),
+                        name: "F".into(),
+                        created_at: 0,
+                    },
+                },
+                "ADD_FOLDER",
+            ),
+            (
+                EditorCommand::SetGuides {
+                    visible: Some(true),
+                    composition: None,
+                    aspectRatio: None,
+                    safeZone: None,
+                    customOverlay: None,
+                },
+                "SET_GUIDES",
+            ),
         ];
         for (cmd, tag) in cases {
             assert_eq!(wire_tag(cmd), tag, "wire tag for {tag}");
         }
         let v = serde_json::to_value(EditorCommand::RippleDelete {
-            regions: vec![crate::model::TimeRange { from: 1000.0, to: 2000.0 }],
+            regions: vec![crate::model::TimeRange {
+                from: 1000.0,
+                to: 2000.0,
+            }],
             scope: RippleScope::AllUnlocked,
             preserveLinkedSync: true,
         })
@@ -592,7 +1075,11 @@ mod tests {
         let v = serde_json::to_value(move_clip("c", 500.0, None)).unwrap();
         assert!(v["payload"]["newStart"].is_number());
         assert!(v["payload"]["clipId"].is_string());
-        let v = serde_json::to_value(EditorCommand::SetScroll { scrollX: Some(10.0), scrollY: Some(20.0) }).unwrap();
+        let v = serde_json::to_value(EditorCommand::SetScroll {
+            scrollX: Some(10.0),
+            scrollY: Some(20.0),
+        })
+        .unwrap();
         assert_eq!(v["payload"]["scrollX"], 10.0);
         assert_eq!(v["payload"]["scrollY"], 20.0);
     }
@@ -605,7 +1092,11 @@ mod tests {
 
     #[test]
     fn set_volume_writes_percent_details() {
-        let EditorCommand::UpdateClip { details: Some(patch), .. } = set_volume("c", 150.0) else {
+        let EditorCommand::UpdateClip {
+            details: Some(patch),
+            ..
+        } = set_volume("c", 150.0)
+        else {
             panic!("wrong variant")
         };
         assert_eq!(patch["volume"], 150.0);
