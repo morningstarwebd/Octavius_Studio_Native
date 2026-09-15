@@ -339,7 +339,8 @@ pub fn plan_ripple_delete(project: &Project, operation: &RippleOperation) -> Rip
     }
 
     let deleted_set: HashSet<String> = deletes.iter().cloned().collect();
-    let new_clips_map: HashMap<String, Clip> = creates.iter().map(|c| (c.id.clone(), c.clone())).collect();
+    let new_clips_map: HashMap<String, Clip> =
+        creates.iter().map(|c| (c.id.clone(), c.clone())).collect();
     let transition_plan = plan_transitions(
         &project.transitions,
         &project.clips,
@@ -402,7 +403,9 @@ pub fn plan_ripple_delete(project: &Project, operation: &RippleOperation) -> Rip
         let Some(clip_id) = &block.clip_id else {
             continue;
         };
-        if deleted_set.contains(clip_id) || updates.contains_key(clip_id) || moves.contains_key(clip_id)
+        if deleted_set.contains(clip_id)
+            || updates.contains_key(clip_id)
+            || moves.contains_key(clip_id)
         {
             validation_errors.push(format!("Blocked clip {clip_id} would be modified"));
         }
@@ -608,7 +611,13 @@ pub fn apply_ripple_delete_plan(state: &Project, plan: &RipplePlan) -> Option<Pr
                 .then_with(|| a.cmp(b))
         });
         new_ids.dedup();
-        new_tracks.insert(tid, Track { clip_ids: new_ids, ..track });
+        new_tracks.insert(
+            tid,
+            Track {
+                clip_ids: new_ids,
+                ..track
+            },
+        );
     }
 
     let mut new_keyframes = state.keyframes_by_clip.clone();
@@ -873,7 +882,11 @@ fn get_retained_segments(clip_from: f64, clip_to: f64, intervals: &[TimeRange]) 
     result
 }
 
-fn resolve_scope(project: &Project, scope: &RippleScope, preserve_linked_sync: bool) -> ScopeResolution {
+fn resolve_scope(
+    project: &Project,
+    scope: &RippleScope,
+    preserve_linked_sync: bool,
+) -> ScopeResolution {
     let tracks = sorted_tracks(project);
     let mut explicit_track_ids = Vec::new();
     let mut blocked_track_ids = Vec::new();
@@ -903,7 +916,10 @@ fn resolve_scope(project: &Project, scope: &RippleScope, preserve_linked_sync: b
                         if !blocked_track_ids.contains(&tid) {
                             blocked_track_ids.push(tid.clone());
                         }
-                        warnings.push(format!("Track {} is locked and will not be modified.", track.name));
+                        warnings.push(format!(
+                            "Track {} is locked and will not be modified.",
+                            track.name
+                        ));
                     }
                     Some(_) => explicit_track_ids.push(tid),
                 }
@@ -989,11 +1005,7 @@ fn resolve_scope(project: &Project, scope: &RippleScope, preserve_linked_sync: b
 
 fn sorted_tracks(project: &Project) -> Vec<&Track> {
     let mut tracks: Vec<&Track> = project.tracks.values().collect();
-    tracks.sort_by(|a, b| {
-        a.order
-            .cmp(&b.order)
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    tracks.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
     tracks
 }
 
@@ -1002,8 +1014,7 @@ fn sort_track_ids(project: &Project, ids: impl IntoIterator<Item = String>) -> V
     result.sort_by(|a, b| {
         let oa = project.tracks.get(a).map(|t| t.order);
         let ob = project.tracks.get(b).map(|t| t.order);
-        oa.cmp(&ob)
-            .then_with(|| a.cmp(b))
+        oa.cmp(&ob).then_with(|| a.cmp(b))
     });
     result
 }
@@ -1080,10 +1091,7 @@ fn plan_transitions(
             removed_ids.push(tr.id.clone());
             continue;
         };
-        let incoming_original = tr
-            .incoming_clip_id
-            .as_ref()
-            .and_then(|id| clips.get(id));
+        let incoming_original = tr.incoming_clip_id.as_ref().and_then(|id| clips.get(id));
         let (start, end) = transition_interval_ms(
             tr.placement,
             tr.alignment,
@@ -1100,9 +1108,10 @@ fn plan_transitions(
         let incoming_post = tr.incoming_clip_id.as_ref().and_then(|id| post_clip(id));
         let outgoing_is_split_original = deleted_clip_ids.contains(&tr.outgoing_clip_id)
             && !updated_clips.contains_key(&tr.outgoing_clip_id);
-        let incoming_is_split_original = tr.incoming_clip_id.as_ref().is_some_and(|id| {
-            deleted_clip_ids.contains(id) && !updated_clips.contains_key(id)
-        });
+        let incoming_is_split_original = tr
+            .incoming_clip_id
+            .as_ref()
+            .is_some_and(|id| deleted_clip_ids.contains(id) && !updated_clips.contains_key(id));
         if outgoing_is_split_original || incoming_is_split_original {
             removed_ids.push(tr.id.clone());
             continue;
@@ -1137,7 +1146,13 @@ fn plan_transitions(
         if clamped < MIN_CLIP_MS {
             removed_ids.push(tr.id.clone());
         } else if clamped < tr.duration_ms {
-            updated.insert(tr.id.clone(), Transition { duration_ms: clamped, ..tr.clone() });
+            updated.insert(
+                tr.id.clone(),
+                Transition {
+                    duration_ms: clamped,
+                    ..tr.clone()
+                },
+            );
         }
     }
     (removed_ids, updated)
@@ -1178,7 +1193,10 @@ fn effective_transition_sources(
     right: f64,
     clip_duration: f64,
 ) -> (f64, f64) {
-    if matches!(placement, TransitionPlacement::In | TransitionPlacement::Out) {
+    if matches!(
+        placement,
+        TransitionPlacement::In | TransitionPlacement::Out
+    ) {
         return (clip_duration, clip_duration);
     }
     match alignment {
@@ -1199,13 +1217,17 @@ fn clamp_transition_duration(
     right: f64,
     clip_duration: f64,
 ) -> f64 {
-    if matches!(placement, TransitionPlacement::In | TransitionPlacement::Out) {
+    if matches!(
+        placement,
+        TransitionPlacement::In | TransitionPlacement::Out
+    ) {
         if clip_duration <= 0.0 {
             return 0.0;
         }
         return requested.min(clip_duration).max(0.0);
     }
-    let (left, right) = effective_transition_sources(placement, alignment, left, right, clip_duration);
+    let (left, right) =
+        effective_transition_sources(placement, alignment, left, right, clip_duration);
     match alignment {
         TransitionAlignment::Center => requested.min(2.0 * left.min(right)).max(0.0),
         TransitionAlignment::Start => requested.min(right).max(0.0),
@@ -1260,12 +1282,14 @@ fn compute_marker_deltas(
         };
         let mut new_end = None;
         if let Some(end) = marker.end_time_ms {
-            new_end = Some(if let Some(inside) = find_containing_interval(end, intervals) {
-                let disp = displacement_at(inside.from, intervals);
-                (inside.from - disp).max(new_time)
-            } else {
-                (end - displacement_at(end, intervals)).max(new_time)
-            });
+            new_end = Some(
+                if let Some(inside) = find_containing_interval(end, intervals) {
+                    let disp = displacement_at(inside.from, intervals);
+                    (inside.from - disp).max(new_time)
+                } else {
+                    (end - displacement_at(end, intervals)).max(new_time)
+                },
+            );
             if new_end.is_some_and(|v| v <= new_time) {
                 new_end = None;
             }
@@ -1338,7 +1362,11 @@ fn re_link_split_groups(
     result
 }
 
-fn partition_keyframe_tracks(source: &Map<String, Value>, offset: f64, duration: f64) -> Map<String, Value> {
+fn partition_keyframe_tracks(
+    source: &Map<String, Value>,
+    offset: f64,
+    duration: f64,
+) -> Map<String, Value> {
     let mut result = Map::new();
     for (property, track) in source {
         let Some(track_obj) = track.as_object() else {
@@ -1380,9 +1408,7 @@ fn clamp_playhead_to_content(state: &Project, clips: &HashMap<String, Clip>, tim
     if clips.is_empty() || natural_end == 0.0 {
         return time_ms.max(0.0);
     }
-    time_ms
-        .max(0.0)
-        .min(sequence_duration.min(natural_end))
+    time_ms.max(0.0).min(sequence_duration.min(natural_end))
 }
 
 fn nanoid() -> String {
@@ -1520,37 +1546,77 @@ mod tests {
     fn intervals_match_ts_normalization_and_retained_segments() {
         let merged = normalize_intervals(
             &[
-                TimeRange { from: 20.0, to: 30.0 },
-                TimeRange { from: 5.0, to: 10.0 },
-                TimeRange { from: 8.0, to: 15.0 },
+                TimeRange {
+                    from: 20.0,
+                    to: 30.0,
+                },
+                TimeRange {
+                    from: 5.0,
+                    to: 10.0,
+                },
+                TimeRange {
+                    from: 8.0,
+                    to: 15.0,
+                },
             ],
             0.0,
         );
         assert_eq!(
             merged,
             vec![
-                TimeRange { from: 5.0, to: 15.0 },
-                TimeRange { from: 20.0, to: 30.0 }
+                TimeRange {
+                    from: 5.0,
+                    to: 15.0
+                },
+                TimeRange {
+                    from: 20.0,
+                    to: 30.0
+                }
             ]
         );
         assert_eq!(
             normalize_intervals(
                 &[
-                    TimeRange { from: 5.0, to: 10.0 },
-                    TimeRange { from: 10.0, to: 20.0 }
+                    TimeRange {
+                        from: 5.0,
+                        to: 10.0
+                    },
+                    TimeRange {
+                        from: 10.0,
+                        to: 20.0
+                    }
                 ],
                 0.0
             ),
-            vec![TimeRange { from: 5.0, to: 20.0 }]
+            vec![TimeRange {
+                from: 5.0,
+                to: 20.0
+            }]
         );
         assert_eq!(
-            get_retained_segments(0.0, 10.0, &[TimeRange { from: 10.0, to: 20.0 }]),
-            vec![TimeRange { from: 0.0, to: 10.0 }]
+            get_retained_segments(
+                0.0,
+                10.0,
+                &[TimeRange {
+                    from: 10.0,
+                    to: 20.0
+                }]
+            ),
+            vec![TimeRange {
+                from: 0.0,
+                to: 10.0
+            }]
         );
         let intervals = normalize_intervals(
             &[
-                TimeRange { from: 5.0, to: 10.0 },
-                TimeRange { from: 20.0, to: 30.0 },
+                TimeRange {
+                    from: 5.0,
+                    to: 10.0,
+                },
+                TimeRange {
+                    from: 20.0,
+                    to: 30.0,
+                },
             ],
             0.0,
         );
@@ -1583,7 +1649,13 @@ mod tests {
         ));
         assert!(!project.clips.contains_key("b"));
         assert_eq!(project.clips["a"].display.from, 0.0);
-        assert_eq!(project.clips["c"].display, TimeRange { from: 10_000.0, to: 20_000.0 });
+        assert_eq!(
+            project.clips["c"].display,
+            TimeRange {
+                from: 10_000.0,
+                to: 20_000.0
+            }
+        );
     }
 
     #[test]
@@ -1607,9 +1679,21 @@ mod tests {
                 true,
             )
         ));
-        assert_eq!(project.clips["right"].display, TimeRange { from: 5_000.0, to: 10_000.0 });
+        assert_eq!(
+            project.clips["right"].display,
+            TimeRange {
+                from: 5_000.0,
+                to: 10_000.0
+            }
+        );
         assert_eq!(project.clips["right"].trim.to, 5_000.0);
-        assert_eq!(project.clips["left"].display, TimeRange { from: 10_000.0, to: 15_000.0 });
+        assert_eq!(
+            project.clips["left"].display,
+            TimeRange {
+                from: 10_000.0,
+                to: 15_000.0
+            }
+        );
         assert_eq!(project.clips["left"].trim.from, 5_000.0);
         let spans = sorted_track_clips(&project, "t1")
             .into_iter()
@@ -1638,7 +1722,13 @@ mod tests {
                 true,
             )
         ));
-        assert_eq!(gap.clips["b"].display, TimeRange { from: 5_000.0, to: 15_000.0 });
+        assert_eq!(
+            gap.clips["b"].display,
+            TimeRange {
+                from: 5_000.0,
+                to: 15_000.0
+            }
+        );
 
         let mut overlap = project_with(
             vec![track("t1", "V1", 0, false)],
@@ -1659,7 +1749,13 @@ mod tests {
             )
         ));
         assert!(!overlap.clips.contains_key("del"));
-        assert_eq!(overlap.clips["overlap"].display, TimeRange { from: 10_000.0, to: 15_000.0 });
+        assert_eq!(
+            overlap.clips["overlap"].display,
+            TimeRange {
+                from: 10_000.0,
+                to: 15_000.0
+            }
+        );
     }
 
     #[test]
@@ -1696,7 +1792,10 @@ mod tests {
                 true,
             )
         ));
-        assert!(all.clips.values().all(|c| !["vc", "ac", "cc"].contains(&c.id.as_str())));
+        assert!(all
+            .clips
+            .values()
+            .all(|c| !["vc", "ac", "cc"].contains(&c.id.as_str())));
         assert_eq!(all.clips["later"].display.from, 10_000.0);
 
         let mut selected = project_with(
@@ -1950,7 +2049,10 @@ mod tests {
         assert!(reduce(&mut project, cmd));
         assert!(!project.clips.contains_key("a"));
         assert!(history.undo(&mut project));
-        assert_eq!(project.clips.keys().cloned().collect::<BTreeSet<_>>(), before);
+        assert_eq!(
+            project.clips.keys().cloned().collect::<BTreeSet<_>>(),
+            before
+        );
         assert!(history.redo(&mut project));
         assert!(!project.clips.contains_key("a"));
     }
@@ -2024,7 +2126,10 @@ mod tests {
             },
         );
         assert!(plan.valid);
-        assert!(should_confirm_ripple_delete(&plan, &DEFAULT_RIPPLE_IMPACT_POLICY));
+        assert!(should_confirm_ripple_delete(
+            &plan,
+            &DEFAULT_RIPPLE_IMPACT_POLICY
+        ));
 
         let project = project_with(
             vec![track("t1", "V1", 0, false)],
@@ -2042,7 +2147,10 @@ mod tests {
             },
         );
         assert!(plan.valid);
-        assert!(!should_confirm_ripple_delete(&plan, &DEFAULT_RIPPLE_IMPACT_POLICY));
+        assert!(!should_confirm_ripple_delete(
+            &plan,
+            &DEFAULT_RIPPLE_IMPACT_POLICY
+        ));
     }
 
     #[test]
