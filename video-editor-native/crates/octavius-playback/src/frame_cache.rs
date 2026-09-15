@@ -23,7 +23,11 @@ impl FrameCache {
     pub fn tier_at(&self, t_ms: f64) -> CacheTier {
         if t_ms <= self.baked_up_to_ms {
             CacheTier::Baked
-        } else if self.cached_ranges.iter().any(|(a, b)| t_ms >= *a && t_ms < *b) {
+        } else if self
+            .cached_ranges
+            .iter()
+            .any(|(a, b)| t_ms >= *a && t_ms < *b)
+        {
             CacheTier::Cached
         } else {
             CacheTier::Uncached
