@@ -25,7 +25,7 @@ import {
     ButtonVariant, ButtonSize
 } from "primitives.slint";
 import { Navbar } from "navbar.slint";
-import { TimelineView } from "timeline.slint";
+import { TimelineView, ClipBlock, LaneRow, RulerTick, MarkerPin } from "timeline.slint";
 import { EditorNoticeHost, DragOverlay } from "notices.slint";
 import {
     ColorPickerPanel, ColorPickerInputs, ColorPickerPopover, ColorPickerGradient
@@ -58,6 +58,24 @@ export component MainWindow inherits Window {
     in property <bool> wide: true; // 2xl: navbar undo/redo icons
     in property <bool> can-undo: false;
     in property <bool> can-redo: false;
+    // N3.5 wired projection: engine playhead_ms (SET_PLAYHEAD reduces into
+    // Project.playhead_time; Rust pushes it here after every dispatch).
+    in property <float> playhead-ms: 0.0;
+    // N4 wired projection: engine active tool id + playhead lane-x (Rust
+    // pushes both after every dispatch; tool routes clip clicks).
+    in property <string> active-tool: "select";
+    in property <length> playhead-x: 0px;
+    // N4 lane projection (Rust pushes after every dispatch; forwarded to
+    // TimelineView below — MainWindow owns the models, one refresh point).
+    in property <[ClipBlock]> clip-blocks;
+    in property <[LaneRow]> lane-rows;
+    in property <[RulerTick]> ruler-ticks;
+    in property <[MarkerPin]> marker-pins;
+    in property <length> snap-guide-x: 0px;
+    in property <bool> snap-guide-visible: false;
+    in property <bool> preview-lane-visible: false;
+    in property <length> preview-lane-y: 0px;
+    in property <string> preview-lane-label: "";
 
     // Rust-owned absolute region geometry (logical px, origin = client top-left).
     in property <length> navbar-h: 48px;
@@ -83,6 +101,50 @@ export component MainWindow inherits Window {
 
     callback toggle-panel(string);
     callback right-tab-changed(string);
+    // N3.5 wired path: TimelineView ruler click (lanes-local px) → Rust
+    // metrics → SET_PLAYHEAD → reduce → playhead-ms re-projection above.
+    callback seek(float);
+    callback ruler-pressed(float);
+    callback ruler-moved(float);
+    callback ruler-released();
+    // N4 emitters: Slint event → controller → Store.dispatch → reduce →
+    // apply_state + apply_timeline. Payloads convert in Rust only.
+    callback clip-clicked(string);
+    callback razor-cut(string, float);
+    callback clip-pressed(string, float, float);
+    callback clip-moved(string, float, float);
+    callback clip-released(string, float, float);
+    callback clip-cancelled();
+    callback trim-pressed(string, string, float);
+    callback trim-moved(string, float, bool);
+    callback trim-released();
+    callback empty-clicked(float);
+    callback empty-pressed(float);
+    callback empty-moved(float);
+    callback empty-released();
+    callback lane-lock(string);
+    callback lane-mute(string);
+    callback lane-hide(string);
+    callback add-track();
+    callback delete-track(string);
+    callback drag-cancelled();
+    callback marker-pressed(string, float);
+    callback marker-moved(string, float);
+    callback marker-released();
+    callback select-all();
+    callback clipboard-copy();
+    callback clipboard-paste();
+    callback clipboard-cut();
+    callback mark-in();
+    callback mark-out();
+    callback clear-marks();
+    callback marker-next();
+    callback tool-changed(string);
+    callback delete-selection();
+    callback split-at-playhead();
+    callback add-marker();
+    callback zoom-in();
+    callback zoom-out();
     // TS mod+z / mod+shift+z / mod+y (use-shortcuts.ts + navbar handleUndo/
     // handleRedo: engineStore.undo()/redo(), NOT dispatch(UNDO)).
     callback undo();
@@ -296,6 +358,52 @@ export component MainWindow inherits Window {
                 y: 0px;
                 width: 100%;
                 height: 100%;
+                playhead-ms: root.playhead-ms;
+                playhead-x: root.playhead-x;
+                active-tool: root.active-tool;
+                clip-blocks: root.clip-blocks;
+                lane-rows: root.lane-rows;
+                ruler-ticks: root.ruler-ticks;
+                marker-pins: root.marker-pins;
+                snap-guide-x: root.snap-guide-x;
+                snap-guide-visible: root.snap-guide-visible;
+                preview-lane-visible: root.preview-lane-visible;
+                preview-lane-y: root.preview-lane-y;
+                preview-lane-label: root.preview-lane-label;
+                seek(ms) => { root.seek(ms); }
+                ruler-pressed(x) => { root.ruler-pressed(x); }
+                ruler-moved(x) => { root.ruler-moved(x); }
+                ruler-released() => { root.ruler-released(); }
+                tool-changed(id) => { root.tool-changed(id); }
+                clip-clicked(id) => { root.clip-clicked(id); }
+                razor-cut(id, x) => { root.razor-cut(id, x); }
+                clip-pressed(id, x, y) => { root.clip-pressed(id, x, y); }
+                clip-moved(id, x, y) => { root.clip-moved(id, x, y); }
+                clip-released(id, x, y) => { root.clip-released(id, x, y); }
+                clip-cancelled() => { root.clip-cancelled(); }
+                trim-pressed(id, edge, x) => { root.trim-pressed(id, edge, x); }
+                trim-moved(id, x, shift) => { root.trim-moved(id, x, shift); }
+                trim-released() => { root.trim-released(); }
+                empty-clicked(x) => { root.empty-clicked(x); }
+                empty-pressed(x) => { root.empty-pressed(x); }
+                empty-moved(x) => { root.empty-moved(x); }
+                empty-released() => { root.empty-released(); }
+                lane-lock(id) => { root.lane-lock(id); }
+                lane-mute(id) => { root.lane-mute(id); }
+                lane-hide(id) => { root.lane-hide(id); }
+                add-track() => { root.add-track(); }
+                delete-track(id) => { root.delete-track(id); }
+                marker-pressed(id, x) => { root.marker-pressed(id, x); }
+                marker-moved(id, x) => { root.marker-moved(id, x); }
+                marker-released() => { root.marker-released(); }
+                select-all() => { root.select-all(); }
+                clipboard-copy() => { root.clipboard-copy(); }
+                clipboard-paste() => { root.clipboard-paste(); }
+                clipboard-cut() => { root.clipboard-cut(); }
+                mark-in() => { root.mark-in(); }
+                mark-out() => { root.mark-out(); }
+                clear-marks() => { root.clear-marks(); }
+                marker-next() => { root.marker-next(); }
             }
         }
         // ---- effect-controls (RightSidebar tabs) ----
