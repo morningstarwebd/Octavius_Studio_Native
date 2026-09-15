@@ -15,7 +15,11 @@ fn read(parts: &[&str]) -> String {
 #[test]
 fn color_picker_css_and_component_sizes_are_exact() {
     let css = read(&[
-        "video-editor", "src", "components", "color-picker", "colorpicker.css",
+        "video-editor",
+        "src",
+        "components",
+        "color-picker",
+        "colorpicker.css",
     ]);
     let panel = read(&[
         "video-editor",
@@ -50,13 +54,26 @@ fn color_picker_css_and_component_sizes_are_exact() {
         "ribbon.tsx",
     ]);
     let popover = read(&[
-        "video-editor", "src", "components", "color-picker", "popover.tsx",
+        "video-editor",
+        "src",
+        "components",
+        "color-picker",
+        "popover.tsx",
     ]);
     let solid = read(&[
-        "video-editor", "src", "components", "color-picker", "solid", "index.tsx",
+        "video-editor",
+        "src",
+        "components",
+        "color-picker",
+        "solid",
+        "index.tsx",
     ]);
     let tabs = read(&[
-        "video-editor", "src", "components", "color-picker", "tabs.tsx",
+        "video-editor",
+        "src",
+        "components",
+        "color-picker",
+        "tabs.tsx",
     ]);
 
     assert!(css.contains("height: 74px")); // gradient-result
@@ -103,15 +120,7 @@ fn slint_color_picker_mirrors_exact_token_constants() {
 
     let slint = read(&["video-editor-native", "ui", "color-picker.slint"]);
     for literal in [
-        "154px",
-        "14px",
-        "10px",
-        "4px",
-        "16px",
-        "6px",
-        "288px",
-        "40px",
-        "36px",
+        "154px", "14px", "10px", "4px", "16px", "6px", "288px", "40px", "36px",
     ] {
         assert!(slint.contains(literal), "missing size literal {literal}");
     }
@@ -126,7 +135,11 @@ fn slint_color_picker_mirrors_exact_token_constants() {
 fn gradient_panel_css_and_markers_are_exact() {
     use octavius_app::color_picker_tokens as t;
     let css = read(&[
-        "video-editor", "src", "components", "color-picker", "colorpicker.css",
+        "video-editor",
+        "src",
+        "components",
+        "color-picker",
+        "colorpicker.css",
     ]);
     let markers = read(&[
         "video-editor",
@@ -216,8 +229,8 @@ fn gradient_panel_css_and_markers_are_exact() {
     // Slint file contains the same literals.
     let slint = read(&["video-editor-native", "ui", "color-picker.slint"]);
     for literal in [
-        "74px", "6px", "32px", "20px", "16px", "2px", "2.4px",
-        "5.6px", "80px", "15px", "10px", "14px",
+        "74px", "6px", "32px", "20px", "16px", "2px", "2.4px", "5.6px", "80px", "15px", "10px",
+        "14px",
     ] {
         assert!(
             slint.contains(literal),
