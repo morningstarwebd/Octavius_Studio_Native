@@ -70,7 +70,9 @@ mod tests {
     /// N12 acceptance seed: import→probe→timeline drop for all TS extensions.
     #[test]
     fn kind_mapping_covers_ts_detect_extension() {
-        for ext in ["mp4", "webm", "mp3", "wav", "ogg", "jpg", "png", "svg", "gif", "webp"] {
+        for ext in [
+            "mp4", "webm", "mp3", "wav", "ogg", "jpg", "png", "svg", "gif", "webp",
+        ] {
             assert_ne!(
                 AssetKind::from_extension(ext),
                 AssetKind::Other,
