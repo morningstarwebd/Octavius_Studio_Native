@@ -299,7 +299,14 @@ mod tests {
     }
     #[test]
     fn outer_and_center_splits_match_editor_tsx() {
-        assert_eq!((OUTER_LEFT_DEFAULT, OUTER_CENTER_DEFAULT, OUTER_RIGHT_DEFAULT), (25.0, 55.0, 20.0));
+        assert_eq!(
+            (
+                OUTER_LEFT_DEFAULT,
+                OUTER_CENTER_DEFAULT,
+                OUTER_RIGHT_DEFAULT
+            ),
+            (25.0, 55.0, 20.0)
+        );
         assert_eq!(OUTER_AI_DEFAULT, 24.0);
         assert_eq!((CENTER_TOP_DEFAULT, CENTER_TIMELINE_DEFAULT), (60.0, 40.0));
         assert_eq!(DEFAULT_PROJECT_NAME, "Untitled video");
