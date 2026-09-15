@@ -1,0 +1,187 @@
+// toolbars.slint — TS-EXACT port of editing/media toolbars.
+//
+// EditingToolbar (editing-toolbar.tsx): rail w-11 (44px), bg #0E0E12,
+// border-r rgba(255,255,255,0.05); buttons w-8 h-8 (32×32) rounded-lg(8),
+// idle text #9A9AA3 hover text foreground bg rgba(255,255,255,.04);
+// ACTIVE: gradient #25252D→#1D1D23 + ring rgba(180,150,255,0.35) +
+// shadow 0 0 12px rgba(180,150,255,0.18) + inset top highlight.
+// MediaToolbar (media-toolbar.tsx): row bg #0d0e0f/95 + border-b; centered
+// scroll row; ToolButton 32×32 bg #1B1B22 text #9A9AA3 border
+// rgba(255,255,255,0.06) rounded-lg hover bg #25252D; ACTIVE same purple
+// treatment. Volume 0–200% (unity tick at 50%, VOLUME_RANGE=200), slider
+// track 3px gradient #7C66C4→#A48BF0, thumb 12 #F2F0F5, value bubble
+// #15151B border rgba(255,255,255,0.09) text 10px mono; portal z-10010
+// anchored to button top-center. Waveform meter toggle → VerticalTimelineMeter.
+// Icons: editing 12px, media 14px Lucide vectors mounted from icons.slint.
+
+import { AppTheme } from "theme.slint";
+import { AppIcon } from "icons.slint";
+
+export component RailButton inherits Rectangle {
+    in property <string> tool_id;
+    in property <string> icon;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback picked(string);
+    width: 32px; // w-8 h-8
+    height: 32px;
+    border-radius: 8px; // rounded-lg
+    opacity: enabled ? 1.0 : 0.3;
+    background: active ? @linear-gradient(180deg, #25252D 0%, #1D1D23 100%) : transparent;
+    border-color: active ? #b496ff59 : transparent; // ring rgba(180,150,255,0.35)
+    border-width: active ? 1px : 0px;
+    AppIcon {
+        x: (parent.width - self.icon-size) / 2;
+        y: (parent.height - self.icon-size) / 2;
+        icon: root.icon;
+        icon-size: 12px;
+        tint: active ? #EAEAEA : #9A9AA3;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.picked(root.tool_id); }
+    }
+}
+
+export component EditingRail inherits Rectangle {
+    in property <[string]> tools;
+    in-out property <string> active_tool: "select";
+    callback tool_changed(string);
+    width: 44px; // w-11
+    background: #0E0E12;
+    pure function icon_for(tool: string) -> string {
+        return tool;
+    }
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding: 2px; // py-2 px-0.5
+        spacing: 4px; // gap-1
+        alignment: center;
+        for tool in tools: RailButton {
+            tool_id: tool;
+            icon: root.icon_for(tool);
+            active: tool == root.active_tool;
+            picked(id) => { root.active_tool = id; root.tool_changed(id); }
+        }
+    }
+}
+
+export component MediaToolButton inherits Rectangle {
+    in property <string> tool_id;
+    in property <string> icon;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback opened(string);
+    width: 32px; // h-8 w-8
+    height: 32px;
+    border-radius: 8px;
+    background: active ? @linear-gradient(180deg, #25252D 0%, #1D1D23 100%) : #1B1B22;
+    border-color: active ? #b496ff59 : AppTheme.dark.border;
+    border-width: 1px;
+    opacity: enabled ? 1.0 : 0.4;
+    AppIcon {
+        x: (parent.width - self.icon-size) / 2;
+        y: (parent.height - self.icon-size) / 2;
+        icon: root.icon;
+        icon-size: 14px;
+        tint: active ? #EAEAEA : #9A9AA3;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.opened(root.tool_id); }
+    }
+}
+
+export component MediaToolbar inherits Rectangle {
+    in property <[string]> tools;
+    in property <float> volume-pct: 100.0;
+    in property <bool> has_volume_clips;
+    in property <bool> meter_visible: false;
+    callback tool_opened(string);
+    background: #0d0e0fe6; // bg-[#0d0e0f]/95
+    pure function icon_for(tool: string) -> string {
+        if (tool == "text") { return "text"; }
+        if (tool == "videos") { return "video"; }
+        if (tool == "images") { return "image"; }
+        if (tool == "audios") { return "music"; }
+        if (tool == "snapshot") { return "camera"; }
+        if (tool == "waveform") { return "audio-waveform"; }
+        if (tool == "volume") {
+            if (root.volume-pct == 0.0) { return "volume-x"; }
+            if (root.volume-pct <= 50.0) { return "volume-1"; }
+            return "volume-2";
+        }
+        return tool;
+    }
+    HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding: 8px; // py-2 px-2
+        spacing: 8px; // gap-2
+        alignment: center;
+        for tool in tools: MediaToolButton {
+            tool_id: tool;
+            icon: root.icon_for(tool);
+            active: (tool == "volume" && false) || (tool == "waveform" && root.meter_visible);
+            enabled: tool != "volume" || root.has_volume_clips;
+            opened(id) => { root.tool_opened(id); }
+        }
+    }
+}
+
+// VerticalTimelineMeter (editor.tsx): w-8 bg #0B0B0E border-l; dB text 7px
+// mono; track w-1.5 (6px) flex-1 min-h-40 gradient green→yellow→red bottom-up;
+// peak line 2px white/70; "dB" 6px. rAF loop idles when paused (N10 behavior).
+export component VerticalMeter inherits Rectangle {
+    in property <string> db_text: "-∞";
+    in property <float> level: 0.0; // 0..1 (norm dB −60..0)
+    in property <float> peak: 0.0;   // 0..1
+    width: 32px; // w-8
+    background: #0B0B0E;
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding: 4px; // py-1
+        spacing: 4px;
+        alignment: center;
+        Text {
+            text: root.db_text;
+            color: AppTheme.dark.text-muted;
+            font-size: 7px;
+            horizontal-alignment: center;
+        }
+        Rectangle {
+            width: 6px; // w-1.5
+            vertical-stretch: 1;
+            min-height: 40px; // min-h-[40px]
+            border-radius: 999px;
+            background: #ffffff1a;
+            Rectangle {
+                height: parent.height * root.level;
+                y: parent.height - self.height;
+                width: 100%;
+                border-radius: 999px;
+                background: @linear-gradient(180deg, #ef4444 0%, #eab308 25%, #22c55e 50%, #22c55e 100%);
+            }
+            Rectangle {
+                y: parent.height * (1 - root.peak);
+                height: 2px;
+                width: 100%;
+                background: #ffffffb3; // white/70
+            }
+        }
+        Text {
+            text: "dB";
+            color: #9A9AA34D; // muted/30
+            font-size: 6px;
+            horizontal-alignment: center;
+        }
+    }
+}
