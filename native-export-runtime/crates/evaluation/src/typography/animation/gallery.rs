@@ -12,7 +12,7 @@
 //! table â€” the transition-family lesson. A new gallery preset is a new
 //! table row, not a new implementation.
 
-use crate::types::{TypographyDynamicState, WordRenderState, EvaluatedTypography};
+use crate::types::{EvaluatedTypography, TypographyDynamicState, WordRenderState};
 
 // â”€â”€â”€ Easings (exact ports) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -91,8 +91,13 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
     Fade,
-    Slide { up: bool, horizontal: bool },
-    Pop { from_below: bool },
+    Slide {
+        up: bool,
+        horizontal: bool,
+    },
+    Pop {
+        from_below: bool,
+    },
     Zoom,
     Typewriter,
     Rotation,
@@ -105,7 +110,9 @@ pub enum Mode {
     PulseLoop,
     WaveLoop,
     HeartbeatLoop,
-    Shake { horizontal: bool },
+    Shake {
+        horizontal: bool,
+    },
 }
 
 impl Mode {
@@ -133,16 +140,28 @@ pub struct ModeCapability {
 /// they render a fade fallback and MUST stay `parity_verified: false` so the
 /// capability surface never advertises true 3D support.
 pub fn capability_for_mode(mode: Mode) -> ModeCapability {
-    let c = |implemented: bool, renderable: bool, parity_verified: bool, behavior: &'static str| ModeCapability {
-        implemented,
-        renderable,
-        parity_verified,
-        behavior,
+    let c = |implemented: bool, renderable: bool, parity_verified: bool, behavior: &'static str| {
+        ModeCapability {
+            implemented,
+            renderable,
+            parity_verified,
+            behavior,
+        }
     };
     match mode {
         // DEGRADED — never advertise as verified:
-        Mode::FlipEntry => c(true, true, false, "DEGRADED: 3D rotateY → fade fallback + warning"),
-        Mode::Flip => c(true, true, false, "DEGRADED: 3D rotateY loop → no transform + warning"),
+        Mode::FlipEntry => c(
+            true,
+            true,
+            false,
+            "DEGRADED: 3D rotateY → fade fallback + warning",
+        ),
+        Mode::Flip => c(
+            true,
+            true,
+            false,
+            "DEGRADED: 3D rotateY loop → no transform + warning",
+        ),
         // Spin is plain Z-rotation `rotate(t * 360)` in TS (raw t, no easing)
         // — fully portable to 2D. Verified by the TS golden grid.
         Mode::Spin => c(true, true, true, "exact (Z-rotation loop, raw-t)"),
@@ -326,7 +345,9 @@ struct ClipAnimations<'a> {
     loop_name: Option<String>,
 }
 
-fn parse_animations(details: &std::collections::HashMap<String, serde_json::Value>) -> ClipAnimations<'_> {
+fn parse_animations(
+    details: &std::collections::HashMap<String, serde_json::Value>,
+) -> ClipAnimations<'_> {
     let anims = details.get("animations").and_then(|v| v.as_object());
     let read = |key: &str| -> Option<(String, bool)> {
         anims?
@@ -356,7 +377,10 @@ fn parse_animations(details: &std::collections::HashMap<String, serde_json::Valu
     }
 }
 
-fn detail_f64(details: &std::collections::HashMap<String, serde_json::Value>, key: &str) -> Option<f64> {
+fn detail_f64(
+    details: &std::collections::HashMap<String, serde_json::Value>,
+    key: &str,
+) -> Option<f64> {
     details.get(key).and_then(|v| v.as_f64())
 }
 
@@ -378,7 +402,11 @@ pub fn evaluate_dynamic(
         .and_then(|v| v.as_array())
         .map(|a| !a.is_empty())
         .unwrap_or(false);
-    if anims.in_name.is_none() && anims.out_name.is_none() && anims.loop_name.is_none() && !has_word_entry {
+    if anims.in_name.is_none()
+        && anims.out_name.is_none()
+        && anims.loop_name.is_none()
+        && !has_word_entry
+    {
         return;
     }
 
@@ -408,7 +436,10 @@ pub fn evaluate_dynamic(
                         impact_level,
                         motion_variability,
                     );
-                    break 'phase Some((style, m.is_degraded_3d().then(|| format!("gallery-3d:{name}"))));
+                    break 'phase Some((
+                        style,
+                        m.is_degraded_3d().then(|| format!("gallery-3d:{name}")),
+                    ));
                 }
             }
         }
@@ -417,7 +448,13 @@ pub fn evaluate_dynamic(
                 let loop_dur = effective_duration.unwrap_or(1200.0).max(1.0);
                 let loop_progress = (rel % loop_dur) / loop_dur;
                 break 'phase Some((
-                    compute_frame_based_style(m, loop_progress, false, impact_level, motion_variability),
+                    compute_frame_based_style(
+                        m,
+                        loop_progress,
+                        false,
+                        impact_level,
+                        motion_variability,
+                    ),
                     m.is_degraded_3d().then(|| format!("gallery-3d:{name}")),
                 ));
             }
@@ -429,7 +466,13 @@ pub fn evaluate_dynamic(
                     let out_dur = default_in_out_dur(effective_duration).max(remaining);
                     let progress = (1.0 - remaining / out_dur.max(1e-9)).max(0.0);
                     break 'phase Some((
-                        compute_frame_based_style(m, progress, true, impact_level, motion_variability),
+                        compute_frame_based_style(
+                            m,
+                            progress,
+                            true,
+                            impact_level,
+                            motion_variability,
+                        ),
                         m.is_degraded_3d().then(|| format!("gallery-3d:{name}")),
                     ));
                 }
@@ -480,12 +523,18 @@ pub fn evaluate_dynamic(
         let indices: Vec<u32> = details
             .get("animatedWordIndices")
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as u32)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_u64().map(|n| n as u32))
+                    .collect()
+            })
             .unwrap_or_default();
         let anim_name = anims.in_name.clone().or_else(|| anims.out_name.clone());
         if let Some(mode) = anim_name.as_deref().and_then(resolve_gallery) {
             let eff_dur = 120.0f64.max(effective_duration.unwrap_or(280.0));
-            let stagger = detail_f64(details, "perWordStaggerMs").unwrap_or(40.0).max(0.0);
+            let stagger = detail_f64(details, "perWordStaggerMs")
+                .unwrap_or(40.0)
+                .max(0.0);
             let is_out = anims.out_name.is_some() && anims.in_name.is_none();
             let out_remaining = clip_duration - rel;
             let out_dur = eff_dur.max(out_remaining);
@@ -496,7 +545,13 @@ pub fn evaluate_dynamic(
                 } else {
                     ((rel - delay).max(0.0) / eff_dur).min(1.0)
                 };
-                let style = compute_frame_based_style(mode, progress, is_out, impact_level, motion_variability);
+                let style = compute_frame_based_style(
+                    mode,
+                    progress,
+                    is_out,
+                    impact_level,
+                    motion_variability,
+                );
                 if let Some(ws) = state.words.get_mut(idx as usize) {
                     if let Some(o) = style.opacity {
                         ws.opacity *= o;
@@ -537,7 +592,11 @@ mod tests {
     use super::*;
 
     fn details(v: serde_json::Value) -> std::collections::HashMap<String, serde_json::Value> {
-        v.as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        v.as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 
     // ─── Easing ports ───────────────────────────────────────────────────────
@@ -565,8 +624,7 @@ mod tests {
 
     #[test]
     fn fade_halfway_uses_impact_of_variable_motion() {
-        let style =
-            compute_frame_based_style(Mode::Fade, 0.5, false, 0.5, 0.5);
+        let style = compute_frame_based_style(Mode::Fade, 0.5, false, 0.5, 0.5);
         let expected = impact(variable_motion(0.5, 0.5), 0.5);
         assert_eq!(style.opacity, Some(expected));
         assert!(expected > 0.8 && expected < 0.9);
@@ -578,21 +636,48 @@ mod tests {
     fn alias_table_matches_resolve_gallery_animation() {
         // Spot-check every alias family from resolveGalleryAnimation.
         for name in [
-            "fadeIn", "fadeOut", "slideUp", "slideDown", "slideLeft",
-            "slideRight", "popUp", "popDown", "zoomIn", "zoomOut",
-            "typewriter", "rotation", "flipEntry", "spin", "flip",
-            "scaleIn", "scaleOut", "slideInRight", "slideOutRight",
-            "slideInLeft", "slideOutLeft", "slideInTop", "slideOutTop",
-            "slideInBottom", "slideOutBottom", "typeWriterIn",
-            "typeWriterOut", "popIn", "popOut", "rotateIn", "rotateOut",
-            "flipIn", "flipOut", "pulseAnimationLoop", "waveAnimationLoop",
-            "heartbeatAnimationLoop", "shakeHorizontalIn",
-            "shakeHorizontalOut", "shakeVerticalIn", "shakeVerticalOut",
+            "fadeIn",
+            "fadeOut",
+            "slideUp",
+            "slideDown",
+            "slideLeft",
+            "slideRight",
+            "popUp",
+            "popDown",
+            "zoomIn",
+            "zoomOut",
+            "typewriter",
+            "rotation",
+            "flipEntry",
+            "spin",
+            "flip",
+            "scaleIn",
+            "scaleOut",
+            "slideInRight",
+            "slideOutRight",
+            "slideInLeft",
+            "slideOutLeft",
+            "slideInTop",
+            "slideOutTop",
+            "slideInBottom",
+            "slideOutBottom",
+            "typeWriterIn",
+            "typeWriterOut",
+            "popIn",
+            "popOut",
+            "rotateIn",
+            "rotateOut",
+            "flipIn",
+            "flipOut",
+            "pulseAnimationLoop",
+            "waveAnimationLoop",
+            "heartbeatAnimationLoop",
+            "shakeHorizontalIn",
+            "shakeHorizontalOut",
+            "shakeVerticalIn",
+            "shakeVerticalOut",
         ] {
-            assert!(
-                resolve_gallery(name).is_some(),
-                "{name} must resolve"
-            );
+            assert!(resolve_gallery(name).is_some(), "{name} must resolve");
         }
         assert_eq!(resolve_gallery("not-an-animation"), None);
     }
@@ -620,7 +705,10 @@ mod tests {
                 !cap.parity_verified,
                 "{name} is a degraded 3D fallback and must never read parity-verified"
             );
-            assert!(cap.behavior.starts_with("DEGRADED"), "{name} must be labeled");
+            assert!(
+                cap.behavior.starts_with("DEGRADED"),
+                "{name} must be labeled"
+            );
         }
     }
 
@@ -716,7 +804,7 @@ mod tests {
             stroke_layers: vec![],
             glow_layers: vec![],
             shadow_layers: vec![],
-        glyph_shadow_layers: vec![],
+            glyph_shadow_layers: vec![],
             outline_layers: vec![],
             background_gradient: None,
             words,
@@ -725,7 +813,12 @@ mod tests {
                 box_width: 0.0,
                 box_height: 0.0,
                 baseline: 0.0,
-                content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                content_bounds: Bounds4 {
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: 0.0,
+                    y1: 0.0,
+                },
                 pivot: Point2D { x: 0.0, y: 0.0 },
                 line_metrics: vec![],
                 line_count: 1,
@@ -747,7 +840,10 @@ mod tests {
             "fontSize": 48.0,
         }));
         evaluate_dynamic(&d, 500.0, 0.0, 1000.0, &mut typo);
-        assert!(typo.dynamic.is_none(), "no animations configured → no dynamic state");
+        assert!(
+            typo.dynamic.is_none(),
+            "no animations configured → no dynamic state"
+        );
     }
 
     #[test]
@@ -767,7 +863,10 @@ mod tests {
 
         evaluate_dynamic(&details(anims), 9000.0, 0.0, 1000.0, &mut typo);
         let settled = typo.dynamic.as_ref().unwrap();
-        assert!((settled.container_opacity - 1.0).abs() < 1e-9, "in-phase clamps at 1");
+        assert!(
+            (settled.container_opacity - 1.0).abs() < 1e-9,
+            "in-phase clamps at 1"
+        );
     }
 
     #[test]
