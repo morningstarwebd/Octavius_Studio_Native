@@ -576,43 +576,59 @@ pub fn get_adjusted_trim_from(clip: &ner_snapshot::Clip, project: &ProjectState)
     clip.trim.from
 }
 
+/// Transition progress easing — an exact port of the frozen TypeScript
+/// polynomial set.
+///
+/// TS authority: `engine/transition-overlap.ts:67-82` (`applyEasing`), which is
+/// byte-identical to `engine/transition-context.ts:81-96` and
+/// `render/render-graph.ts:243-247`:
+/// ```ts
+/// case "ease-in":          return raw * raw;
+/// case "ease-out":         return 1 - (1 - raw) * (1 - raw);
+/// case "ease-in-out":      return 3*raw*raw - 2*raw*raw*raw;      // smoothstep
+/// case "ease-in-out-cubic":return raw < 0.5
+///                                 ? 4*raw*raw*raw
+///                                 : 1 - Math.pow(-2*raw + 2, 3) / 2;
+/// default:                 return raw;
+/// ```
+///
+/// The previous implementation used CSS `cubic-bezier()` approximations
+/// (`cubic-bezier(0.42,0,1,1)` etc.), which are NOT the same curves — e.g. at
+/// `t = 0.5` the TS `ease-in` gives exactly `0.25` while the bezier gives
+/// ≈`0.3154`. Every eased transition therefore rendered at the wrong progress.
+///
+/// `spring` is taken from `render/transition-engine.ts:38-39`, the only TS file
+/// that defines it (and the value the transition easing picker offers):
+/// ```ts
+/// case "spring": return 1 - Math.cos(p * Math.PI * 2.5) * Math.exp(-p * 4);
+/// ```
+///
+/// `t` is expected to be pre-clamped to `[0,1]` by the caller
+/// (`compute_transition_progress`), matching TS `evaluateProgress`.
 pub fn apply_easing(t: f64, easing: &str) -> f64 {
     match easing {
         "linear" => t,
-        "ease" => cubic_bezier(t, 0.25, 0.1, 0.25, 1.0),
-        "ease-in" => cubic_bezier(t, 0.42, 0.0, 1.0, 1.0),
-        "ease-out" => cubic_bezier(t, 0.0, 0.0, 0.58, 1.0),
-        "ease-in-out" => cubic_bezier(t, 0.42, 0.0, 0.58, 1.0),
+        "ease-in" => t * t,
+        "ease-out" => 1.0 - (1.0 - t) * (1.0 - t),
+        "ease-in-out" => 3.0 * t * t - 2.0 * t * t * t,
+        "ease-in-out-cubic" => {
+            if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            }
+        }
+        "spring" => 1.0 - (t * std::f64::consts::PI * 2.5).cos() * (-t * 4.0).exp(),
+        // Unknown/absent easing falls through unchanged (TS `default: return raw`).
         _ => t,
     }
 }
 
-fn cubic_bezier(t: f64, p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> f64 {
-    let mut x = t;
-    for _ in 0..8 {
-        let bx = bezier_x(x, p1x, p2x) - t;
-        let dbx = bezier_dx(x, p1x, p2x);
-        if dbx.abs() < 1e-6 {
-            break;
-        }
-        x -= bx / dbx;
-    }
-    bezier_y(x, p1y, p2y)
-}
-
-fn bezier_x(t: f64, p1x: f64, p2x: f64) -> f64 {
-    3.0 * (1.0 - t).powi(2) * t * p1x + 3.0 * (1.0 - t) * t.powi(2) * p2x + t.powi(3)
-}
-
-fn bezier_y(t: f64, p1y: f64, p2y: f64) -> f64 {
-    3.0 * (1.0 - t).powi(2) * t * p1y + 3.0 * (1.0 - t) * t.powi(2) * p2y + t.powi(3)
-}
-
-fn bezier_dx(t: f64, p1x: f64, p2x: f64) -> f64 {
-    3.0 * (1.0 - t).powi(2) * p1x
-        + 6.0 * (1.0 - t) * t * (p2x - p1x)
-        + 3.0 * t.powi(2) * (1.0 - p2x)
-}
+// NOTE: the `cubic_bezier` helper that used to live here was removed together
+// with the bezier-based transition easing. Keyframe *segment* easing still uses
+// cubic-bezier (see `easing_catalog::segment_progress`), because TS keyframe
+// interpolation genuinely is `cubicBezierLocal` there — only transition
+// progress uses the polynomial set above.
 
 // ─── Deprecated, kept for API compatibility ───────────────────────────────────
 // These are replaced by compute_transition_overlap(). Keep the existing
