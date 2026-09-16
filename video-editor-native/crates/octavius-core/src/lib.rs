@@ -6,15 +6,23 @@
 //! utils = `time`. Reducer/time/snap/trim helpers from sibling engine files
 //! land in N3/N4; this crate owns state mutation + query only.
 
+pub mod audio;
+pub mod caption_templates;
 pub mod commands;
 pub mod effects;
 pub mod effects_registry;
+pub mod fonts;
 pub mod history;
+pub mod keyframes;
+pub mod lumetri;
+pub mod masks;
 pub mod model;
 pub mod reducer;
 pub mod ripple_delete;
+pub mod scopes;
 pub mod selectors;
 pub mod silence_types;
+pub mod text;
 pub mod time;
 pub mod transitions;
 pub mod transitions_registry;
