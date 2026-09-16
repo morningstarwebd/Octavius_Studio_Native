@@ -88,7 +88,10 @@ pub fn build_clip_from_fixture(fixture: &Value) -> Clip {
 
 /// Build a Clip from a template-suite entry: `details` plus display/trim.
 pub fn build_clip_from_suite_entry(entry: &Value) -> Clip {
-    let clip_obj = entry.get("details").cloned().unwrap_or(Value::Object(Default::default()));
+    let clip_obj = entry
+        .get("details")
+        .cloned()
+        .unwrap_or(Value::Object(Default::default()));
     let display = entry.get("display").and_then(|v| v.as_object());
     let display_from = display
         .and_then(|d| d.get("from"))
@@ -172,7 +175,9 @@ pub fn build_rust_canonical(
     // 2. Build the immutable layout: measure into the content box, then place
     //    the box at the object position (TRANSFORM_CONTRACT.md A5).
     let measurer = HeuristicTextMeasurer;
-    let built = build_layout(clip, canvas_w, canvas_h, &transform, &measurer, time_ms, fps);
+    let built = build_layout(
+        clip, canvas_w, canvas_h, &transform, &measurer, time_ms, fps,
+    );
 
     // 3. Resolve canonical words from the final canvas-absolute words
     let canonical_words = resolve_canonical_words(clip, &style, &built.words, time_ms, fps);
@@ -196,9 +201,18 @@ pub fn build_rust_canonical(
 /// Fixture-based canonical build (parity gate).
 pub fn build_rust_canonical_from_fixture(fixture: &Value) -> Option<CanonicalTextFrame> {
     let clip = build_clip_from_fixture(fixture);
-    let canvas_w = fixture.get("canvasWidth").and_then(|v| v.as_f64()).unwrap_or(1920.0);
-    let canvas_h = fixture.get("canvasHeight").and_then(|v| v.as_f64()).unwrap_or(1080.0);
-    let time_ms = fixture.get("timeMs").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let canvas_w = fixture
+        .get("canvasWidth")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1920.0);
+    let canvas_h = fixture
+        .get("canvasHeight")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1080.0);
+    let time_ms = fixture
+        .get("timeMs")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
     let fps = fixture.get("fps").and_then(|v| v.as_f64()).unwrap_or(30.0);
     build_rust_canonical(&clip, canvas_w, canvas_h, time_ms, fps)
 }
@@ -216,7 +230,13 @@ pub fn deep_eq(a: &Value, b: &Value, path: &str, diffs: &mut Vec<String>) {
             let av = a.as_f64().unwrap_or(0.0);
             let bv = b.as_f64().unwrap_or(0.0);
             if (av - bv).abs() > 1e-6 {
-                diffs.push(format!("{}: {} != {} (delta={})", path, av, bv, (av - bv).abs()));
+                diffs.push(format!(
+                    "{}: {} != {} (delta={})",
+                    path,
+                    av,
+                    bv,
+                    (av - bv).abs()
+                ));
             }
         }
         (Value::String(a), Value::String(b)) => {
@@ -234,7 +254,8 @@ pub fn deep_eq(a: &Value, b: &Value, path: &str, diffs: &mut Vec<String>) {
             }
         }
         (Value::Object(a), Value::Object(b)) => {
-            let mut all_keys: Vec<String> = a.keys().chain(b.keys()).map(|k| k.to_string()).collect();
+            let mut all_keys: Vec<String> =
+                a.keys().chain(b.keys()).map(|k| k.to_string()).collect();
             all_keys.sort();
             all_keys.dedup();
             for key in all_keys {
