@@ -411,8 +411,14 @@ mod tests {
                 clip_type: "colormatte".to_string(),
                 track_id: "track-1".to_string(),
                 name: "Red".to_string(),
-                display: TimeRange { from: 0.0, to: 1000.0 },
-                trim: TimeRange { from: 0.0, to: 1000.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 1000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 1000.0,
+                },
                 transform: Transform {
                     x: 0.0,
                     y: 0.0,
@@ -504,4 +510,3 @@ mod tests {
         assert_eq!(t.anchor_y, 0.5);
     }
 }
-
