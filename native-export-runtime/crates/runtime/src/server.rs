@@ -35,7 +35,9 @@ pub async fn run(
         let runtime = runtime.clone();
         let allowed_origins = allowed_origins.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_connection(stream, peer, lifecycle, runtime, allowed_origins).await {
+            if let Err(e) =
+                handle_connection(stream, peer, lifecycle, runtime, allowed_origins).await
+            {
                 tracing::error!("Connection error from {}: {}", peer, e);
             }
         });
@@ -65,11 +67,13 @@ fn is_allowed_origin(origin: &str, allowed: &[String]) -> bool {
         };
 
         let allowed_host = allowed_url.host_str().unwrap_or("");
-        let allowed_port = allowed_url.port().unwrap_or_else(|| match allowed_url.scheme() {
-            "https" => 443,
-            "http" => 80,
-            _ => 0,
-        });
+        let allowed_port = allowed_url
+            .port()
+            .unwrap_or_else(|| match allowed_url.scheme() {
+                "https" => 443,
+                "http" => 80,
+                _ => 0,
+            });
 
         url.scheme() == allowed_url.scheme()
             && (host == allowed_host
@@ -87,8 +91,11 @@ async fn handle_connection(
 ) -> Result<()> {
     // For v1 (LocalTrusted mode), we accept all localhost connections
     // Origin validation will be enforced at the application level in the browser
-    tracing::debug!("Accepting connection from {} (origin validation deferred to browser)", peer);
-    
+    tracing::debug!(
+        "Accepting connection from {} (origin validation deferred to browser)",
+        peer
+    );
+
     let ws_stream = tokio_tungstenite::accept_async(stream).await?;
     let (mut tx, mut rx) = ws_stream.split();
 
