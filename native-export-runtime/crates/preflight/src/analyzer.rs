@@ -159,11 +159,15 @@ pub fn analyze_project_requirements(
         }
     }
 
-    // 5. Transitions — never block a backend. Both backends degrade an
-    //    unsupported transition kind to cross-dissolve with timing preserved
-    //    (render-graph builder normalizes the kind; the CPU `_` arm falls
-    //    back), so a transition can never make a project unrenderable.
-    //    Kinds are still recorded as requirements for informational reports.
+    // 5. Transitions — recorded as requirements for backend selection.
+    //    NOTE: transitions are NOT treated as "never blocking". The preflight
+    //    gate blocks an unrenderable kind rather than silently substituting
+    //    cross-dissolve (NO-FAKE-PARITY). What IS guaranteed is coverage:
+    //    every kind in the TS registry — including the 15 categories the TS
+    //    panel greys out, which TS keeps rendering for old projects — is
+    //    present in the native SUPPORTED and VERIFIED lists, so a real
+    //    project never hits that gate. The analyzer's job is only to record
+    //    which kinds the project needs.
     for transition in &snapshot.transitions {
         if let Some(trans_cap) =
             TransitionKind::from_str(&transition.kind).map(|k| Capability::Transition(k))
