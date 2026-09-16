@@ -44,7 +44,10 @@ impl Session {
                     instance_id,
                     runtime_version: env!("CARGO_PKG_VERSION").to_string(),
                     protocol_version: PROTOCOL_VERSION.to_string(),
-                    capabilities: capabilities.iter().map(|c| c.as_str().to_string()).collect(),
+                    capabilities: capabilities
+                        .iter()
+                        .map(|c| c.as_str().to_string())
+                        .collect(),
                     supported_schemas: vec![SCHEMA_VERSION],
                     status,
                     build_id: env!("NER_BUILD_GIT").to_string(),
@@ -64,7 +67,10 @@ impl Session {
                     }
                 }
 
-                self.active_job.lock().unwrap().replace(submit.job_id.clone());
+                self.active_job
+                    .lock()
+                    .unwrap()
+                    .replace(submit.job_id.clone());
                 info!("Export job submitted: {}", submit.job_id);
 
                 let job_id = submit.job_id.clone();
@@ -127,14 +133,18 @@ impl Session {
                 let cmd_tx_pkg = cmd_tx.clone();
                 let lifecycle_pkg = lifecycle.clone();
                 tokio::spawn(async move {
-                    crate::package_job::run_package_job(*submit_box, cmd_tx_pkg, lifecycle_pkg).await;
+                    crate::package_job::run_package_job(*submit_box, cmd_tx_pkg, lifecycle_pkg)
+                        .await;
                 });
                 return Some(accepted);
             }
             ClientMessage::ConnectorBakeSubmit(submit) => {
                 let job_id = submit.job_id.clone();
                 let bake_id = submit.bake_settings.bake_id.clone();
-                info!("Connector bake job submitted: {} bake_id={}", job_id, bake_id);
+                info!(
+                    "Connector bake job submitted: {} bake_id={}",
+                    job_id, bake_id
+                );
                 let accepted = ServerMessage::ConnectorBakeAccepted(ConnectorBakeAccepted {
                     job_id: job_id.clone(),
                     status: "accepted".into(),
