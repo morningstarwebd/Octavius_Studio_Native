@@ -1,15 +1,15 @@
 use ner_evaluation::types::{
-    AnimationKind, BlendMode, BoxShadow, Bounds4, ClipType, EffectParams, EvaluatedClip, EvaluatedCompositing,
-    EvaluatedEffect, EvaluatedFrame, EvaluatedTransform, EvaluatedTypography,
-    Glow, LAYOUT_VERSION, LayoutResult, LineMetric, MediaRef, PipelineStage, Point2D, Stroke, TechnologyFamily,
-    TextGradient, WordAnimation, WordBox, WordLayout,
+    AnimationKind, BlendMode, Bounds4, BoxShadow, ClipType, EffectParams, EvaluatedClip,
+    EvaluatedCompositing, EvaluatedEffect, EvaluatedFrame, EvaluatedTransform, EvaluatedTypography,
+    Glow, LayoutResult, LineMetric, MediaRef, PipelineStage, Point2D, Stroke, TechnologyFamily,
+    TextGradient, WordAnimation, WordBox, WordLayout, LAYOUT_VERSION,
 };
-use std::collections::HashMap;
 use ner_render_graph::*;
+use std::collections::HashMap;
 
 /// Helper: create a minimal EvaluatedFrame with a single video clip.
 fn simple_video_frame() -> EvaluatedFrame {
-EvaluatedFrame {
+    EvaluatedFrame {
         global_grading: Default::default(),
         time_ms: 1000.0,
         frame_index: 30,
@@ -31,18 +31,23 @@ EvaluatedFrame {
                 flip_x: false,
                 flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
-            effects: vec![
-                EvaluatedEffect {
-                    effect_id: "fx_1".to_string(),
-                    kind: "brightness".to_string(),
-                    params: EffectParams { brightness: 0.2, ..Default::default() },
-                    order: 0,
-                    technology_family: TechnologyFamily::CssFilter,
-                    pipeline_stage: PipelineStage::PreCrop,
-                    masks: Vec::new(),
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
+            effects: vec![EvaluatedEffect {
+                effect_id: "fx_1".to_string(),
+                kind: "brightness".to_string(),
+                params: EffectParams {
+                    brightness: 0.2,
+                    ..Default::default()
                 },
-            ],
+                order: 0,
+                technology_family: TechnologyFamily::CssFilter,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+            }],
             crop: None,
             typography: None,
             shape: None,
@@ -64,7 +69,8 @@ EvaluatedFrame {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
@@ -73,10 +79,15 @@ EvaluatedFrame {
 #[test]
 fn test_builder_produces_valid_graph() {
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
     // Should have: Media + Transform + EffectStack + Composite + Output = 5 nodes
-    assert_eq!(graph.nodes.len(), 5, "Expected 5 nodes for simple video clip");
+    assert_eq!(
+        graph.nodes.len(),
+        5,
+        "Expected 5 nodes for simple video clip"
+    );
     assert_eq!(graph.frame_width, 1920);
     assert_eq!(graph.frame_height, 1080);
     assert_eq!(graph.output_node, "__node_5");
@@ -88,14 +99,24 @@ fn test_builder_produces_valid_graph() {
 #[test]
 fn test_builder_media_node_fields() {
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
     // Find Media node
-    let media_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Media { .. }))
+    let media_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Media { .. }))
         .expect("Should have a Media node");
 
     match media_node {
-        RenderNode::Media { src, local_time_ms, width, height, .. } => {
+        RenderNode::Media {
+            src,
+            local_time_ms,
+            width,
+            height,
+            ..
+        } => {
             assert_eq!(src, "runtime://sha256:abcdef");
             assert!((*local_time_ms - 500.0).abs() < 0.001);
             assert!((*width - 1920.0).abs() < 0.001);
@@ -108,13 +129,28 @@ fn test_builder_media_node_fields() {
 #[test]
 fn test_builder_transform_node_fields() {
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let transform_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Transform { .. }))
+    let transform_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Transform { .. }))
         .expect("Should have a Transform node");
 
     match transform_node {
-        RenderNode::Transform { x, y, scale_x, scale_y, rotate, anchor_x, anchor_y, flip_x, flip_y, .. } => {
+        RenderNode::Transform {
+            x,
+            y,
+            scale_x,
+            scale_y,
+            rotate,
+            anchor_x,
+            anchor_y,
+            flip_x,
+            flip_y,
+            ..
+        } => {
             assert!((*x - 960.0).abs() < 0.001);
             assert!((*y - 540.0).abs() < 0.001);
             assert!((*scale_x - 1.0).abs() < 0.001);
@@ -132,9 +168,13 @@ fn test_builder_transform_node_fields() {
 #[test]
 fn test_builder_effect_stack_fields() {
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let effect_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::EffectStack { .. }))
+    let effect_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::EffectStack { .. }))
         .expect("Should have an EffectStack node");
 
     match effect_node {
@@ -151,9 +191,13 @@ fn test_builder_effect_stack_fields() {
 #[test]
 fn test_builder_composite_has_layers() {
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let composite_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Composite { .. }))
+    let composite_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Composite { .. }))
         .expect("Should have a Composite node");
 
     match composite_node {
@@ -170,9 +214,13 @@ fn test_builder_composite_has_layers() {
 #[test]
 fn test_builder_output_node() {
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let output_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Output { .. }))
+    let output_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Output { .. }))
         .expect("Should have an Output node");
 
     match output_node {
@@ -187,7 +235,7 @@ fn test_builder_output_node() {
 #[test]
 fn test_builder_text_clip_preserves_words() {
     let frame = EvaluatedFrame {
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         time_ms: 1000.0,
         frame_index: 30,
         clips: vec![EvaluatedClip {
@@ -196,14 +244,23 @@ fn test_builder_text_clip_preserves_words() {
             visible: true,
             z_index: 2000,
             transform: EvaluatedTransform {
-                x: 960.0, y: 540.0,
-                scale_x: 1.0, scale_y: 1.0,
+                x: 960.0,
+                y: 540.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 rotate: 0.0,
-                anchor_x: 0.5, anchor_y: 0.5,
-                width: 0.0, height: 0.0,
-                flip_x: false, flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 0.0,
+                height: 0.0,
+                flip_x: false,
+                flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
             effects: vec![],
             crop: None,
             typography: Some(EvaluatedTypography {
@@ -235,81 +292,81 @@ fn test_builder_text_clip_preserves_words() {
                 glyph_shadow_layers: vec![],
                 outline_layers: vec![],
                 background_gradient: None,
-                words: vec![
-                    WordLayout {
-                        text: "Hello".to_string(),
-                        x: 100.0, y: 200.0,
-                        width: 120.0, height: 60.0,
-                        is_active: true,
-                        color: "#ffffff".to_string(),
-                        opacity: 1.0,
-                        font_size: 48.0,
-                        font_weight: 700.0,
-                        font_family: "Arial".to_string(),
-                        background_color: Some("#000000".to_string()),
-                        background_opacity: 0.5,
-                        color_override: None,
-                        opacity_override: None,
-                        font_size_override: None,
-                        font_weight_override: None,
-                        font_family_override: None,
-                        background_color_override: None,
-                        background_opacity_override: None,
-                        animation: None,
-                        anim_opacity: 1.0,
-                        anim_offset_x: 0.0,
-                        anim_offset_y: 0.0,
-                        anim_scale: 1.0,
-                        anim_rotation: 0.0,
-                        font_style: "normal".to_string(),
-                        rotation: 0.0,
-                        scale: 1.0,
-                        offset_x: 0.0,
-                        offset_y: 0.0,
-                        skew_x_deg: 0.0,
-                        skew_y_deg: 0.0,
-                        anchor_x: 0.5,
-                        anchor_y: 0.5,
+                words: vec![WordLayout {
+                    text: "Hello".to_string(),
+                    x: 100.0,
+                    y: 200.0,
+                    width: 120.0,
+                    height: 60.0,
+                    is_active: true,
+                    color: "#ffffff".to_string(),
+                    opacity: 1.0,
+                    font_size: 48.0,
+                    font_weight: 700.0,
+                    font_family: "Arial".to_string(),
+                    background_color: Some("#000000".to_string()),
+                    background_opacity: 0.5,
+                    color_override: None,
+                    opacity_override: None,
+                    font_size_override: None,
+                    font_weight_override: None,
+                    font_family_override: None,
+                    background_color_override: None,
+                    background_opacity_override: None,
+                    animation: None,
+                    anim_opacity: 1.0,
+                    anim_offset_x: 0.0,
+                    anim_offset_y: 0.0,
+                    anim_scale: 1.0,
+                    anim_rotation: 0.0,
+                    font_style: "normal".to_string(),
+                    rotation: 0.0,
+                    scale: 1.0,
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    skew_x_deg: 0.0,
+                    skew_y_deg: 0.0,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    blur: 0.0,
+                    // Resolved box-model mirror of the background, exactly as
+                    // a real evaluated word would carry (resolve_word_box
+                    // forces a WordBox whenever a background is present).
+                    word_box: Some(WordBox {
+                        enabled: true,
+                        color: [0, 0, 0, 255],
+                        opacity: 0.5,
+                        padding_x: 8.0,
+                        padding_y: 8.0,
+                        radius_tl: 4.0,
+                        radius_tr: 4.0,
+                        radius_bl: 4.0,
+                        radius_br: 4.0,
                         blur: 0.0,
-                        // Resolved box-model mirror of the background, exactly as
-                        // a real evaluated word would carry (resolve_word_box
-                        // forces a WordBox whenever a background is present).
-                        word_box: Some(WordBox {
-                            enabled: true,
-                            color: [0, 0, 0, 255],
-                            opacity: 0.5,
-                            padding_x: 8.0,
-                            padding_y: 8.0,
-                            radius_tl: 4.0,
-                            radius_tr: 4.0,
-                            radius_bl: 4.0,
-                            radius_br: 4.0,
-                            blur: 0.0,
-                            border: None,
-                            shadow: None,
-                            gradient: None,
-                        }),
-                        underline: false,
-                        strikethrough: false,
-                        word_shadow: None,
-                        word_glow: None,
-                        word_stroke: None,
-                        outline: None,
-                        word_gradient: None,
-                        decoration_override: None,
-                        index: 0,
-                        line_index: 0,
-                        position_in_line: 0,
-                        line_word_count: 1,
-                        start_ms: 0.0,
-                        end_ms: f64::MAX,
-                        is_appeared: true,
-                        is_keyword: false,
-                        is_power: false,
-                        text_align: "center".to_string(),
-                        anim_blur: 0.0,
-                    },
-                ],
+                        border: None,
+                        shadow: None,
+                        gradient: None,
+                    }),
+                    underline: false,
+                    strikethrough: false,
+                    word_shadow: None,
+                    word_glow: None,
+                    word_stroke: None,
+                    outline: None,
+                    word_gradient: None,
+                    decoration_override: None,
+                    index: 0,
+                    line_index: 0,
+                    position_in_line: 0,
+                    line_word_count: 1,
+                    start_ms: 0.0,
+                    end_ms: f64::MAX,
+                    is_appeared: true,
+                    is_keyword: false,
+                    is_power: false,
+                    text_align: "center".to_string(),
+                    anim_blur: 0.0,
+                }],
                 canonical_words: None,
                 dynamic: None,
                 layout: LayoutResult {
@@ -317,7 +374,12 @@ fn test_builder_text_clip_preserves_words() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: vec![LineMetric {
                         line_index: 0,
@@ -332,8 +394,9 @@ fn test_builder_text_clip_preserves_words() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -348,17 +411,22 @@ fn test_builder_text_clip_preserves_words() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
     // Should have: Text + Composite + Output = 3 nodes
     assert_eq!(graph.nodes.len(), 3);
 
-    let text_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Text { .. }))
+    let text_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Text { .. }))
         .expect("Should have a Text node");
 
     match text_node {
@@ -391,14 +459,23 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
             visible: true,
             z_index: 2000,
             transform: EvaluatedTransform {
-                x: 960.0, y: 540.0,
-                scale_x: 1.0, scale_y: 1.0,
+                x: 960.0,
+                y: 540.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 rotate: 0.0,
-                anchor_x: 0.5, anchor_y: 0.5,
-                width: 0.0, height: 0.0,
-                flip_x: false, flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 0.0,
+                height: 0.0,
+                flip_x: false,
+                flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
             effects: vec![],
             crop: None,
             typography: Some(EvaluatedTypography {
@@ -432,8 +509,10 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
                 background_gradient: None,
                 words: vec![WordLayout {
                     text: "Hello".to_string(),
-                    x: 100.0, y: 200.0,
-                    width: 120.0, height: 60.0,
+                    x: 100.0,
+                    y: 200.0,
+                    width: 120.0,
+                    height: 60.0,
                     is_active: true,
                     color: "#ffffff".to_string(),
                     opacity: 1.0,
@@ -493,7 +572,12 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: vec![LineMetric {
                         line_index: 0,
@@ -508,8 +592,9 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -524,24 +609,33 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let text_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Text { .. }))
+    let text_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Text { .. }))
         .expect("text clip must produce a RenderNode::Text");
     let bounds = match text_node {
         RenderNode::Text { bounds, .. } => *bounds,
         _ => unreachable!(),
     };
 
-    let composite = graph.nodes.iter().find_map(|n| match n {
-        RenderNode::Composite { layers, .. } => Some(layers),
-        _ => None,
-    }).expect("graph must contain a Composite node");
+    let composite = graph
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            RenderNode::Composite { layers, .. } => Some(layers),
+            _ => None,
+        })
+        .expect("graph must contain a Composite node");
 
     assert_eq!(composite.len(), 1, "single text clip â†’ single layer");
     let layer = &composite[0];
@@ -549,10 +643,30 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
 
     // dest_rect must equal the canonical bbox the executor rasterizes into
     // (bounds from the renderer's per-word block bounds, clamped to canvas).
-    assert!((dest.x - bounds.0).abs() < 1e-9, "dest.x {} != bounds.0 {}", dest.x, bounds.0);
-    assert!((dest.y - bounds.1).abs() < 1e-9, "dest.y {} != bounds.1 {}", dest.y, bounds.1);
-    assert!((dest.width - (bounds.2 - bounds.0)).abs() < 1e-9, "dest.width {} != bounds width {}", dest.width, bounds.2 - bounds.0);
-    assert!((dest.height - (bounds.3 - bounds.1)).abs() < 1e-9, "dest.height {} != bounds height {}", dest.height, bounds.3 - bounds.1);
+    assert!(
+        (dest.x - bounds.0).abs() < 1e-9,
+        "dest.x {} != bounds.0 {}",
+        dest.x,
+        bounds.0
+    );
+    assert!(
+        (dest.y - bounds.1).abs() < 1e-9,
+        "dest.y {} != bounds.1 {}",
+        dest.y,
+        bounds.1
+    );
+    assert!(
+        (dest.width - (bounds.2 - bounds.0)).abs() < 1e-9,
+        "dest.width {} != bounds width {}",
+        dest.width,
+        bounds.2 - bounds.0
+    );
+    assert!(
+        (dest.height - (bounds.3 - bounds.1)).abs() < 1e-9,
+        "dest.height {} != bounds height {}",
+        dest.height,
+        bounds.3 - bounds.1
+    );
 
     // Sanity: the word is CENTERED at (100,200) with size 120x60 and
     // font_size 48 (no box, no effects). The canonical block bounds expand
@@ -585,14 +699,23 @@ fn test_builder_transformed_text_emits_transform_node() {
             visible: true,
             z_index: 2000,
             transform: EvaluatedTransform {
-                x: 960.0, y: 540.0,
-                scale_x: 2.0, scale_y: 1.0,
+                x: 960.0,
+                y: 540.0,
+                scale_x: 2.0,
+                scale_y: 1.0,
                 rotate: 0.0,
-                anchor_x: 0.5, anchor_y: 0.5,
-                width: 0.0, height: 0.0,
-                flip_x: false, flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 0.0,
+                height: 0.0,
+                flip_x: false,
+                flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
             effects: vec![],
             crop: None,
             typography: Some(EvaluatedTypography {
@@ -626,8 +749,10 @@ fn test_builder_transformed_text_emits_transform_node() {
                 background_gradient: None,
                 words: vec![WordLayout {
                     text: "Hello".to_string(),
-                    x: 100.0, y: 200.0,
-                    width: 120.0, height: 60.0,
+                    x: 100.0,
+                    y: 200.0,
+                    width: 120.0,
+                    height: 60.0,
                     is_active: true,
                     color: "#ffffff".to_string(),
                     opacity: 1.0,
@@ -687,7 +812,12 @@ fn test_builder_transformed_text_emits_transform_node() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: vec![LineMetric {
                         line_index: 0,
@@ -702,8 +832,9 @@ fn test_builder_transformed_text_emits_transform_node() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -718,30 +849,61 @@ fn test_builder_transformed_text_emits_transform_node() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
     // Text + Transform + Composite + Output = 4 nodes.
-    assert_eq!(graph.nodes.len(), 4, "transformed text clip must add a Transform node");
+    assert_eq!(
+        graph.nodes.len(),
+        4,
+        "transformed text clip must add a Transform node"
+    );
 
-    let text_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Text { .. }))
+    let text_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Text { .. }))
         .expect("text clip must produce a RenderNode::Text");
     let (text_id, bounds) = match text_node {
-        RenderNode::Text { node_id, bounds, .. } => (node_id.clone(), *bounds),
+        RenderNode::Text {
+            node_id, bounds, ..
+        } => (node_id.clone(), *bounds),
         _ => unreachable!(),
     };
     let bw = bounds.2 - bounds.0;
     let bh = bounds.3 - bounds.1;
 
-    let transform_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Transform { .. }))
+    let transform_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Transform { .. }))
         .expect("transformed text clip must emit a RenderNode::Transform");
     match transform_node {
-        RenderNode::Transform { node_id, input, x, y, scale_x, scale_y, rotate, anchor_x, anchor_y, flip_x, flip_y, source_width, source_height } => {
-            assert_eq!(input.node_id, text_id, "Transform must consume the Text node");
+        RenderNode::Transform {
+            node_id,
+            input,
+            x,
+            y,
+            scale_x,
+            scale_y,
+            rotate,
+            anchor_x,
+            anchor_y,
+            flip_x,
+            flip_y,
+            source_width,
+            source_height,
+        } => {
+            assert_eq!(
+                input.node_id, text_id,
+                "Transform must consume the Text node"
+            );
             // Output-window = content-corner AABB (DOM parity, mirrors the CPU
             // composite_block_transform). scale_x=2 about the centered pivot:
             // min_x = (0 − bw/2)·2 = −bw, so the pivot inside the window =
@@ -749,15 +911,28 @@ fn test_builder_transformed_text_emits_transform_node() {
             // the fixed point `anchor × bbox` in CONTENT space; expressed in
             // output pixel space it sits at −min_x. scale_y=1 with centered
             // anchor: min_y = 0 → pivot y unchanged (0.5·bh).
-            assert!((*x - bw).abs() < 1e-6, "pivot x {} != bw (window center at scale_x=2, centered anchor), bw={}", x, bw);
-            assert!((*y - 0.5 * bh).abs() < 1e-6, "pivot y {} != 0.5×bh (min_y=0 at scale_y=1, centered anchor), bh={}", y, bh);
+            assert!(
+                (*x - bw).abs() < 1e-6,
+                "pivot x {} != bw (window center at scale_x=2, centered anchor), bw={}",
+                x,
+                bw
+            );
+            assert!(
+                (*y - 0.5 * bh).abs() < 1e-6,
+                "pivot y {} != 0.5×bh (min_y=0 at scale_y=1, centered anchor), bh={}",
+                y,
+                bh
+            );
             assert!((*scale_x - 2.0).abs() < 1e-9);
             assert!((*scale_y - 1.0).abs() < 1e-9);
             assert!((*rotate - 0.0).abs() < 1e-9);
             assert!((*anchor_x - 0.5).abs() < 1e-9);
             assert!((*anchor_y - 0.5).abs() < 1e-9);
             assert!(!flip_x && !flip_y);
-            assert!((*source_width as f64 - bw).abs() < 1e-6, "source_width must be the raster bbox width");
+            assert!(
+                (*source_width as f64 - bw).abs() < 1e-6,
+                "source_width must be the raster bbox width"
+            );
             assert!((*source_height as f64 - bh).abs() < 1e-6);
             let _ = node_id;
         }
@@ -767,15 +942,26 @@ fn test_builder_transformed_text_emits_transform_node() {
     // Composite layer dest = the transformed content's AABB on the canvas:
     // top-left = bounds.0 + min_x (scale expansion about the centered pivot
     // extends bw/2 to the left) and size = bbox × scale.
-    let composite = graph.nodes.iter().find_map(|n| match n {
-        RenderNode::Composite { layers, .. } => Some(layers),
-        _ => None,
-    }).expect("graph must contain a Composite node");
+    let composite = graph
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            RenderNode::Composite { layers, .. } => Some(layers),
+            _ => None,
+        })
+        .expect("graph must contain a Composite node");
     let layer = &composite[0];
     let dest = layer.dest_rect.expect("text layer must carry a dest_rect");
-    assert!((dest.x - (bounds.0 - bw * 0.5)).abs() < 1e-9, "dest.x {} != bounds.0 - min_x offset", dest.x);
+    assert!(
+        (dest.x - (bounds.0 - bw * 0.5)).abs() < 1e-9,
+        "dest.x {} != bounds.0 - min_x offset",
+        dest.x
+    );
     assert!((dest.y - bounds.1).abs() < 1e-9);
-    assert!((dest.width - bw * 2.0).abs() < 1e-9, "dest.width must be bbox × scale");
+    assert!(
+        (dest.width - bw * 2.0).abs() < 1e-9,
+        "dest.width must be bbox × scale"
+    );
     assert!((dest.height - bh).abs() < 1e-9);
 
     validate::validate(&graph).expect("Graph should be valid");
@@ -793,14 +979,23 @@ fn test_builder_colormatte_clip() {
             visible: true,
             z_index: 500,
             transform: EvaluatedTransform {
-                x: 0.0, y: 0.0,
-                scale_x: 1.0, scale_y: 1.0,
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 rotate: 0.0,
-                anchor_x: 0.5, anchor_y: 0.5,
-                width: 0.0, height: 0.0,
-                flip_x: false, flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 0.0,
+                height: 0.0,
+                flip_x: false,
+                flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 0.8, blend_mode: BlendMode::Normal, blend_mode_param: None },
+            compositing: EvaluatedCompositing {
+                opacity: 0.8,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
             effects: vec![],
             crop: None,
             typography: None,
@@ -818,14 +1013,19 @@ fn test_builder_colormatte_clip() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let matte_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::SolidColor { .. }))
+    let matte_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::SolidColor { .. }))
         .expect("Should have a SolidColor node");
 
     match matte_node {
@@ -844,7 +1044,7 @@ fn test_builder_colormatte_clip() {
 #[test]
 fn test_builder_invisible_clip_skipped() {
     let frame = EvaluatedFrame {
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         time_ms: 1000.0,
         frame_index: 30,
         clips: vec![
@@ -855,28 +1055,47 @@ fn test_builder_invisible_clip_skipped() {
                 visible: true,
                 z_index: 1000,
                 transform: EvaluatedTransform {
-                    x: 0.0, y: 0.0,
-                    scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, anchor_x: 0.5, anchor_y: 0.5,
-                    width: 1920.0, height: 1080.0,
-                    flip_x: false, flip_y: false,
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    width: 1920.0,
+                    height: 1080.0,
+                    flip_x: false,
+                    flip_y: false,
                 },
-                compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+                compositing: EvaluatedCompositing {
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    blend_mode_param: None,
+                },
                 effects: vec![],
-                crop: None, typography: None, shape: None,
+                crop: None,
+                typography: None,
+                shape: None,
                 media: Some(MediaRef {
                     src: "vid.mp4".to_string(),
-                    local_time_ms: 0.0, width: 1920.0, height: 1080.0,
+                    local_time_ms: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
                 }),
-                transition_opacity: 1.0, additive_blend: false,
-                is_adjustment: false, is_colormatte: false,
-                colormatte_color: None, merged_clip_data: None,
-                track_type: "video".to_string(), track_order: 0,
+                transition_opacity: 1.0,
+                additive_blend: false,
+                is_adjustment: false,
+                is_colormatte: false,
+                colormatte_color: None,
+                merged_clip_data: None,
+                track_type: "video".to_string(),
+                track_order: 0,
                 masks: vec![],
                 transition_kind: None,
                 transition_params: HashMap::new(),
                 transition_pair_clip_id: None,
-                transition_progress: 0.0, transition_is_incoming: false,
+                transition_progress: 0.0,
+                transition_is_incoming: false,
             },
             // Invisible clip should be skipped
             EvaluatedClip {
@@ -885,38 +1104,65 @@ fn test_builder_invisible_clip_skipped() {
                 visible: false,
                 z_index: 1000,
                 transform: EvaluatedTransform {
-                    x: 0.0, y: 0.0,
-                    scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, anchor_x: 0.5, anchor_y: 0.5,
-                    width: 1920.0, height: 1080.0,
-                    flip_x: false, flip_y: false,
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    width: 1920.0,
+                    height: 1080.0,
+                    flip_x: false,
+                    flip_y: false,
                 },
-                compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+                compositing: EvaluatedCompositing {
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    blend_mode_param: None,
+                },
                 effects: vec![],
-                crop: None, typography: None, shape: None,
+                crop: None,
+                typography: None,
+                shape: None,
                 media: Some(MediaRef {
                     src: "vid2.mp4".to_string(),
-                    local_time_ms: 0.0, width: 1920.0, height: 1080.0,
+                    local_time_ms: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
                 }),
-                transition_opacity: 1.0, additive_blend: false,
-                is_adjustment: false, is_colormatte: false,
-                colormatte_color: None, merged_clip_data: None,
-                track_type: "video".to_string(), track_order: 0,
+                transition_opacity: 1.0,
+                additive_blend: false,
+                is_adjustment: false,
+                is_colormatte: false,
+                colormatte_color: None,
+                merged_clip_data: None,
+                track_type: "video".to_string(),
+                track_order: 0,
                 masks: vec![],
                 transition_kind: None,
                 transition_params: HashMap::new(),
                 transition_pair_clip_id: None,
-                transition_progress: 0.0, transition_is_incoming: false,
+                transition_progress: 0.0,
+                transition_is_incoming: false,
             },
-],
+        ],
         background_color: Some([0, 0, 0, 255]),
     };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
     // Should only have 1 clip's worth of nodes + Composite + Output
-    let media_count = graph.nodes.iter().filter(|n| matches!(n, RenderNode::Media { .. })).count();
-    assert_eq!(media_count, 1, "Only one visible clip should produce a Media node");
+    let media_count = graph
+        .nodes
+        .iter()
+        .filter(|n| matches!(n, RenderNode::Media { .. }))
+        .count();
+    assert_eq!(
+        media_count, 1,
+        "Only one visible clip should produce a Media node"
+    );
 
     validate::validate(&graph).expect("Graph should be valid");
 }
@@ -924,15 +1170,13 @@ fn test_builder_invisible_clip_skipped() {
 #[test]
 fn test_validator_rejects_missing_output() {
     let graph = RenderGraph {
-        nodes: vec![
-            RenderNode::Media {
-                node_id: "media_1".to_string(),
-                src: "test.mp4".to_string(),
-                local_time_ms: 0.0,
-                width: 1920.0,
-                height: 1080.0,
-            },
-        ],
+        nodes: vec![RenderNode::Media {
+            node_id: "media_1".to_string(),
+            src: "test.mp4".to_string(),
+            local_time_ms: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        }],
         output_node: "nonexistent".to_string(),
         frame_width: 1920,
         frame_height: 1080,
@@ -942,7 +1186,10 @@ fn test_validator_rejects_missing_output() {
     };
 
     let result = validate::validate(&graph);
-    assert!(result.is_err(), "Should reject graph with missing output node");
+    assert!(
+        result.is_err(),
+        "Should reject graph with missing output node"
+    );
 }
 
 #[test]
@@ -1005,7 +1252,10 @@ fn test_validator_rejects_duplicate_id() {
     };
 
     let result = validate::validate(&graph);
-    assert!(result.is_err(), "Should reject graph with duplicate node ID");
+    assert!(
+        result.is_err(),
+        "Should reject graph with duplicate node ID"
+    );
 }
 
 #[test]
@@ -1017,13 +1267,29 @@ fn test_builder_caption_clip_preserves_every_field() {
     // per-word animation. Every value must survive EvaluatedTypography â†’
     // RenderNode::Text verbatim â€” the diagnostics (Phase 2) compare against
     // exactly this carrier, so a drop here would show up as a loss.
-    let shadow = BoxShadow { x: 3.0, y: 4.0, blur: 8.0, color: [0, 0, 0, 128] };
-    let stroke = Stroke { width: 2.5, color: [255, 0, 0, 255] };
-    let gradient = TextGradient { kind: "linear".to_string(), angle: 45.0, stops: vec![(-1.0, [0, 255, 0, 255]), (1.0, [255, 0, 255, 255])] };
-    let glow = Glow { amount: 0.8, radius: 12.0, color: [255, 255, 0, 255] };
+    let shadow = BoxShadow {
+        x: 3.0,
+        y: 4.0,
+        blur: 8.0,
+        color: [0, 0, 0, 128],
+    };
+    let stroke = Stroke {
+        width: 2.5,
+        color: [255, 0, 0, 255],
+    };
+    let gradient = TextGradient {
+        kind: "linear".to_string(),
+        angle: 45.0,
+        stops: vec![(-1.0, [0, 255, 0, 255]), (1.0, [255, 0, 255, 255])],
+    };
+    let glow = Glow {
+        amount: 0.8,
+        radius: 12.0,
+        color: [255, 255, 0, 255],
+    };
 
     let frame = EvaluatedFrame {
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         time_ms: 1000.0,
         frame_index: 30,
         clips: vec![EvaluatedClip {
@@ -1032,14 +1298,23 @@ fn test_builder_caption_clip_preserves_every_field() {
             visible: true,
             z_index: 3000,
             transform: EvaluatedTransform {
-                x: 960.0, y: 900.0,
-                scale_x: 1.0, scale_y: 1.0,
+                x: 960.0,
+                y: 900.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 rotate: 0.0,
-                anchor_x: 0.5, anchor_y: 0.5,
-                width: 0.0, height: 0.0,
-                flip_x: false, flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 0.0,
+                height: 0.0,
+                flip_x: false,
+                flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 0.9, blend_mode: BlendMode::Normal, blend_mode_param: None },
+            compositing: EvaluatedCompositing {
+                opacity: 0.9,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
             effects: vec![],
             crop: None,
             typography: Some(EvaluatedTypography {
@@ -1071,80 +1346,85 @@ fn test_builder_caption_clip_preserves_every_field() {
                 glyph_shadow_layers: vec![],
                 outline_layers: vec![],
                 background_gradient: None,
-                words: vec![
-                    WordLayout {
-                        text: "Hello".to_string(),
-                        x: 100.0, y: 880.0,
-                        width: 140.0, height: 64.0,
-                        is_active: true,
-                        color: "#ffee00".to_string(),
-                        opacity: 1.0,
-                        font_size: 56.0,
-                        font_weight: 700.0,
-                        font_family: "Kalam".to_string(),
-                        background_color: Some("#101418".to_string()),
-                        background_opacity: 0.85,
-                        color_override: Some([255, 0, 255, 255]),
-                        opacity_override: Some(0.5),
-                        font_size_override: Some(72.0),
-                        font_weight_override: Some(300.0),
-                        font_family_override: Some("Inter".to_string()),
-                        background_color_override: Some("#0000ff".to_string()),
-                        background_opacity_override: Some(0.25),
-                        animation: Some(WordAnimation { kind: AnimationKind::Karaoke, delay_ms: 100.0, duration_ms: 500.0, order: 2 }),
-                        anim_opacity: 0.6,
-                        anim_offset_x: 10.0,
-                        anim_offset_y: -5.0,
-                        anim_scale: 1.1,
-                        anim_rotation: 0.0,
-                        font_style: "normal".to_string(),
-                        rotation: 0.0,
-                        scale: 1.0,
-                        offset_x: 0.0,
-                        offset_y: 0.0,
-                        skew_x_deg: 0.0,
-                        skew_y_deg: 0.0,
-                        anchor_x: 0.5,
-                        anchor_y: 0.5,
+                words: vec![WordLayout {
+                    text: "Hello".to_string(),
+                    x: 100.0,
+                    y: 880.0,
+                    width: 140.0,
+                    height: 64.0,
+                    is_active: true,
+                    color: "#ffee00".to_string(),
+                    opacity: 1.0,
+                    font_size: 56.0,
+                    font_weight: 700.0,
+                    font_family: "Kalam".to_string(),
+                    background_color: Some("#101418".to_string()),
+                    background_opacity: 0.85,
+                    color_override: Some([255, 0, 255, 255]),
+                    opacity_override: Some(0.5),
+                    font_size_override: Some(72.0),
+                    font_weight_override: Some(300.0),
+                    font_family_override: Some("Inter".to_string()),
+                    background_color_override: Some("#0000ff".to_string()),
+                    background_opacity_override: Some(0.25),
+                    animation: Some(WordAnimation {
+                        kind: AnimationKind::Karaoke,
+                        delay_ms: 100.0,
+                        duration_ms: 500.0,
+                        order: 2,
+                    }),
+                    anim_opacity: 0.6,
+                    anim_offset_x: 10.0,
+                    anim_offset_y: -5.0,
+                    anim_scale: 1.1,
+                    anim_rotation: 0.0,
+                    font_style: "normal".to_string(),
+                    rotation: 0.0,
+                    scale: 1.0,
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    skew_x_deg: 0.0,
+                    skew_y_deg: 0.0,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    blur: 0.0,
+                    // Resolved box-model mirror of the background (see the
+                    // Text fixture above): evaluated words always carry a box.
+                    word_box: Some(WordBox {
+                        enabled: true,
+                        color: [16, 20, 24, 255],
+                        opacity: 0.85,
+                        padding_x: 0.0,
+                        padding_y: 0.0,
+                        radius_tl: 0.0,
+                        radius_tr: 0.0,
+                        radius_bl: 0.0,
+                        radius_br: 0.0,
                         blur: 0.0,
-                        // Resolved box-model mirror of the background (see the
-                        // Text fixture above): evaluated words always carry a box.
-                        word_box: Some(WordBox {
-                            enabled: true,
-                            color: [16, 20, 24, 255],
-                            opacity: 0.85,
-                            padding_x: 0.0,
-                            padding_y: 0.0,
-                            radius_tl: 0.0,
-                            radius_tr: 0.0,
-                            radius_bl: 0.0,
-                            radius_br: 0.0,
-                            blur: 0.0,
-                            border: None,
-                            shadow: None,
-                            gradient: None,
-                        }),
-                        underline: false,
-                        strikethrough: false,
-                        word_shadow: None,
-                        word_glow: None,
-                        word_stroke: None,
-                        outline: None,
-                        word_gradient: None,
-                        decoration_override: None,
-                        index: 0,
-                        line_index: 0,
-                        position_in_line: 0,
-                        line_word_count: 1,
-                        start_ms: 0.0,
-                        end_ms: f64::MAX,
-                        is_appeared: true,
-                        is_keyword: false,
-                        is_power: false,
-                        text_align: "center".to_string(),
-                        anim_blur: 0.0,
-                    },
-                ],
+                        border: None,
+                        shadow: None,
+                        gradient: None,
+                    }),
+                    underline: false,
+                    strikethrough: false,
+                    word_shadow: None,
+                    word_glow: None,
+                    word_stroke: None,
+                    outline: None,
+                    word_gradient: None,
+                    decoration_override: None,
+                    index: 0,
+                    line_index: 0,
+                    position_in_line: 0,
+                    line_word_count: 1,
+                    start_ms: 0.0,
+                    end_ms: f64::MAX,
+                    is_appeared: true,
+                    is_keyword: false,
+                    is_power: false,
+                    text_align: "center".to_string(),
+                    anim_blur: 0.0,
+                }],
                 canonical_words: None,
                 dynamic: None,
                 layout: LayoutResult {
@@ -1152,7 +1432,12 @@ fn test_builder_caption_clip_preserves_every_field() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: vec![LineMetric {
                         line_index: 0,
@@ -1167,8 +1452,9 @@ fn test_builder_caption_clip_preserves_every_field() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -1183,18 +1469,31 @@ fn test_builder_caption_clip_preserves_every_field() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
-    let text_node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Text { .. }))
+    let text_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n, RenderNode::Text { .. }))
         .expect("caption clip must produce a RenderNode::Text");
 
     match text_node {
-        RenderNode::Text { node_id, typography, position_x, position_y, opacity, bounds, .. } => {
+        RenderNode::Text {
+            node_id,
+            typography,
+            position_x,
+            position_y,
+            opacity,
+            bounds,
+            ..
+        } => {
             assert!(!node_id.is_empty(), "text node must have an id");
 
             // Style extras must survive verbatim (on the EvaluatedTypography).
@@ -1220,7 +1519,15 @@ fn test_builder_caption_clip_preserves_every_field() {
             assert_eq!(w.font_family_override, Some("Inter".to_string()));
             assert_eq!(w.background_color_override, Some("#0000ff".to_string()));
             assert_eq!(w.background_opacity_override, Some(0.25));
-            assert_eq!(w.animation, Some(WordAnimation { kind: AnimationKind::Karaoke, delay_ms: 100.0, duration_ms: 500.0, order: 2 }));
+            assert_eq!(
+                w.animation,
+                Some(WordAnimation {
+                    kind: AnimationKind::Karaoke,
+                    delay_ms: 100.0,
+                    duration_ms: 500.0,
+                    order: 2
+                })
+            );
             assert!((w.anim_opacity - 0.6).abs() < 1e-9);
             assert!((w.anim_offset_x - 10.0).abs() < 1e-9);
             assert!((w.anim_offset_y - (-5.0)).abs() < 1e-9);
@@ -1248,19 +1555,37 @@ fn test_builder_caption_clip_preserves_every_field() {
 fn test_builder_inserts_grading_node_only_when_enabled() {
     // Disabled (default): no GlobalGrading node, graph shape stays 5 nodes.
     let frame = simple_video_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
     assert!(
-        !graph.nodes.iter().any(|n| matches!(n, RenderNode::GlobalGrading { .. })),
+        !graph
+            .nodes
+            .iter()
+            .any(|n| matches!(n, RenderNode::GlobalGrading { .. })),
         "disabled grading must not add a node to the graph"
     );
-    assert_eq!(graph.nodes.len(), 5, "disabled grading leaves the graph shape unchanged");
+    assert_eq!(
+        graph.nodes.len(),
+        5,
+        "disabled grading leaves the graph shape unchanged"
+    );
 
     // Enabled: a GlobalGrading node is inserted between Composite and Output.
     let mut enabled_frame = simple_video_frame();
     enabled_frame.global_grading.enabled = true;
     enabled_frame.global_grading.exposure = 0.5;
-    let graph = RenderGraphBuilder::build(&enabled_frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
-    assert_eq!(graph.nodes.len(), 6, "enabled grading adds exactly one node");
+    let graph = RenderGraphBuilder::build(
+        &enabled_frame,
+        1920,
+        1080,
+        [0.0, 0.0, 0.0, 1.0],
+        ColorSpace::Srgb,
+    );
+    assert_eq!(
+        graph.nodes.len(),
+        6,
+        "enabled grading adds exactly one node"
+    );
 
     let output = graph
         .nodes
@@ -1274,8 +1599,15 @@ fn test_builder_inserts_grading_node_only_when_enabled() {
         .nodes
         .iter()
         .find_map(|n| match n {
-            RenderNode::GlobalGrading { node_id, input, params } => {
-                assert!(params.enabled, "inserted grading node must carry enabled params");
+            RenderNode::GlobalGrading {
+                node_id,
+                input,
+                params,
+            } => {
+                assert!(
+                    params.enabled,
+                    "inserted grading node must carry enabled params"
+                );
                 Some((node_id.clone(), input.node_id.clone()))
             }
             _ => None,
@@ -1292,7 +1624,10 @@ fn test_builder_inserts_grading_node_only_when_enabled() {
             _ => None,
         })
         .expect("graph must contain a Composite node");
-    assert_eq!(grading_input, composite_id, "GlobalGrading must consume the Composite node");
+    assert_eq!(
+        grading_input, composite_id,
+        "GlobalGrading must consume the Composite node"
+    );
 }
 
 #[test]
@@ -1327,14 +1662,23 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
                 visible: true,
                 z_index: 2000,
                 transform: EvaluatedTransform {
-                    x: 960.0, y: 540.0,
-                    scale_x: 0.8, scale_y: 0.8,
+                    x: 960.0,
+                    y: 540.0,
+                    scale_x: 0.8,
+                    scale_y: 0.8,
                     rotate: 0.0,
-                    anchor_x: 0.5, anchor_y: 0.5,
-                    width: 0.0, height: 0.0,
-                    flip_x: false, flip_y: false,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    width: 0.0,
+                    height: 0.0,
+                    flip_x: false,
+                    flip_y: false,
                 },
-                compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+                compositing: EvaluatedCompositing {
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    blend_mode_param: None,
+                },
                 effects: vec![],
                 crop: None,
                 typography: Some(EvaluatedTypography {
@@ -1368,8 +1712,10 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
                     background_gradient: None,
                     words: vec![WordLayout {
                         text: "Hi".to_string(),
-                        x: 100.0, y: 200.0,
-                        width: 120.0, height: 60.0,
+                        x: 100.0,
+                        y: 200.0,
+                        width: 120.0,
+                        height: 60.0,
                         is_active: true,
                         color: "#ffffff".to_string(),
                         opacity: 1.0,
@@ -1423,13 +1769,18 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
                         anim_blur: 0.0,
                     }],
                     canonical_words: None,
-                dynamic: None,
+                    dynamic: None,
                     layout: LayoutResult {
                         version: LAYOUT_VERSION,
                         box_width: 0.0,
                         box_height: 0.0,
                         baseline: 0.0,
-                        content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                        content_bounds: Bounds4 {
+                            x0: 0.0,
+                            y0: 0.0,
+                            x1: 0.0,
+                            y1: 0.0,
+                        },
                         pivot: Point2D { x: 0.0, y: 0.0 },
                         line_metrics: vec![LineMetric {
                             line_index: 0,
@@ -1460,14 +1811,18 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
                 transition_kind: None,
                 transition_params: HashMap::new(),
                 transition_pair_clip_id: None,
-                transition_progress: 0.0, transition_is_incoming: false,
-    },
-],
-        background_color: Some([0, 0, 0, 255]),
-    };
+                transition_progress: 0.0,
+                transition_is_incoming: false,
+            }],
+            background_color: Some([0, 0, 0, 255]),
+        };
 
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
-        let node = graph.nodes.iter().find(|n| matches!(n, RenderNode::Text { .. }))
+        let graph =
+            RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| matches!(n, RenderNode::Text { .. }))
             .expect("text node present");
         if let RenderNode::Text { bounds, .. } = node {
             *bounds
@@ -1498,14 +1853,23 @@ fn d4_text_frame() -> EvaluatedFrame {
             visible: true,
             z_index: 2000,
             transform: EvaluatedTransform {
-                x: 960.0, y: 540.0,
-                scale_x: 1.0, scale_y: 1.0,
+                x: 960.0,
+                y: 540.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 rotate: 0.0,
-                anchor_x: 0.5, anchor_y: 0.5,
-                width: 0.0, height: 0.0,
-                flip_x: false, flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 0.0,
+                height: 0.0,
+                flip_x: false,
+                flip_y: false,
             },
-            compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
             effects: vec![],
             crop: None,
             typography: Some(EvaluatedTypography {
@@ -1539,8 +1903,10 @@ fn d4_text_frame() -> EvaluatedFrame {
                 background_gradient: None,
                 words: vec![WordLayout {
                     text: "Hello".to_string(),
-                    x: 100.0, y: 200.0,
-                    width: 120.0, height: 60.0,
+                    x: 100.0,
+                    y: 200.0,
+                    width: 120.0,
+                    height: 60.0,
                     is_active: true,
                     color: "#ffffff".to_string(),
                     opacity: 1.0,
@@ -1600,7 +1966,12 @@ fn d4_text_frame() -> EvaluatedFrame {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: vec![],
                     line_count: 0,
@@ -1624,14 +1995,20 @@ fn d4_text_frame() -> EvaluatedFrame {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
 }
 
-fn d4_drift_node(mut nodes: Vec<RenderNode>, mutate: impl FnOnce(&mut RenderNode)) -> Vec<RenderNode> {
-    let idx = nodes.iter().position(|n| matches!(n, RenderNode::Text { .. }))
+fn d4_drift_node(
+    mut nodes: Vec<RenderNode>,
+    mutate: impl FnOnce(&mut RenderNode),
+) -> Vec<RenderNode> {
+    let idx = nodes
+        .iter()
+        .position(|n| matches!(n, RenderNode::Text { .. }))
         .expect("text node present");
     mutate(&mut nodes[idx]);
     nodes
@@ -1642,7 +2019,8 @@ fn test_renderer_input_invariant_passes_for_verbatim_graph() {
     // The graph the builder produced (which already self-asserts in build())
     // must match the evaluated frame verbatim — the invariant's positive path.
     let frame = d4_text_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
     validate::validate_renderer_input(&graph.nodes, &frame)
         .expect("verbatim graph must not drift from the evaluated IR");
     ner_render_graph::builder::assert_renderer_input_matches_ir(&graph.nodes, &frame);
@@ -1654,7 +2032,8 @@ fn test_renderer_input_invariant_panics_on_field_drift() {
     // If anything edits/re-synthesises a typography field on the Text node,
     // the assert must fail with the [RENDERER_INPUT] diagnostic.
     let frame = d4_text_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
     let nodes = d4_drift_node(graph.nodes.clone(), |node| {
         if let RenderNode::Text { typography, .. } = node {
             typography.font_size = 999.0;
@@ -1668,19 +2047,27 @@ fn test_renderer_input_invariant_reports_drifted_field_and_node() {
     // The structured error must name the node, the clip and the diverging field
     // so drift points straight at the culprit (renderer=edited value).
     let frame = d4_text_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
     let nodes = d4_drift_node(graph.nodes.clone(), |node| {
         if let RenderNode::Text { typography, .. } = node {
             typography.color = "#112233".to_string();
         }
     });
     match validate::validate_renderer_input(&nodes, &frame) {
-        Err(validate::RenderGraphValidationError::RendererInputDrift { node_id, clip_id, drifted_fields, missing_source_clip }) => {
+        Err(validate::RenderGraphValidationError::RendererInputDrift {
+            node_id,
+            clip_id,
+            drifted_fields,
+            missing_source_clip,
+        }) => {
             assert!(!node_id.is_empty());
             assert_eq!(clip_id, "text_d4");
             assert!(!missing_source_clip);
             assert!(
-                drifted_fields.iter().any(|f| f.starts_with("color:") && f.contains("#112233")),
+                drifted_fields
+                    .iter()
+                    .any(|f| f.starts_with("color:") && f.contains("#112233")),
                 "drift report must name the color field: {:?}",
                 drifted_fields
             );
@@ -1694,16 +2081,26 @@ fn test_renderer_input_invariant_reports_orphaned_text_node() {
     // A Text node whose clip_id no longer matches any evaluated clip is an
     // orphaned renderer input — must be reported with missing_source_clip.
     let frame = d4_text_frame();
-    let graph = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
     let nodes = d4_drift_node(graph.nodes.clone(), |node| {
         if let RenderNode::Text { clip_id, .. } = node {
             *clip_id = "no_such_clip".to_string();
         }
     });
     match validate::validate_renderer_input(&nodes, &frame) {
-        Err(validate::RenderGraphValidationError::RendererInputDrift { missing_source_clip, .. }) => {
-            assert!(missing_source_clip, "orphaned node must be flagged as missing source clip");
+        Err(validate::RenderGraphValidationError::RendererInputDrift {
+            missing_source_clip,
+            ..
+        }) => {
+            assert!(
+                missing_source_clip,
+                "orphaned node must be flagged as missing source clip"
+            );
         }
-        other => panic!("expected RendererInputDrift (missing source), got {:?}", other),
+        other => panic!(
+            "expected RendererInputDrift (missing source), got {:?}",
+            other
+        ),
     }
 }
