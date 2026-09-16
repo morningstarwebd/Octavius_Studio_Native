@@ -15,10 +15,13 @@
 //! fragmentary types are downstream consumers of this contract — they are NOT
 //! the source of truth.
 
-use crate::types::{BoxShadow, EvaluatedTransform, EvaluatedTypography, Glow, Stroke, TextGradient, TypographyStyle};
-use ner_snapshot::{Clip, ClipType};use serde::Serialize;
-use serde_json::Map;
 use super::typography_eval::parse_css_color;
+use crate::types::{
+    BoxShadow, EvaluatedTransform, EvaluatedTypography, Glow, Stroke, TextGradient, TypographyStyle,
+};
+use ner_snapshot::{Clip, ClipType};
+use serde::Serialize;
+use serde_json::Map;
 
 pub type Details = Map<String, serde_json::Value>;
 
@@ -438,16 +441,26 @@ fn resolve_fill(d: &Details) -> Option<FillIR> {
     // `gradient?.enabled` before applying the gradient fill (styles.ts:325);
     // the editor keeps the {colorA,colorB,angle} object alive after toggling
     // the switch OFF, so presence of colors alone is not enough.
-    let grad = get(d, &["textGradient", "text_gradient", "fillGradient", "fill_gradient"]);
+    let grad = get(
+        d,
+        &[
+            "textGradient",
+            "text_gradient",
+            "fillGradient",
+            "fill_gradient",
+        ],
+    );
     if let Some(g) = grad.and_then(|v| v.as_object()) {
         let enabled = g.get("enabled").and_then(|e| e.as_bool()).unwrap_or(true);
         if enabled {
             let color_a = get(g, &["colorA", "color_a", "from"])
                 .and_then(|v| v.as_str())
-                .as_deref().and_then(parse_color);
+                .as_deref()
+                .and_then(parse_color);
             let color_b = get(g, &["colorB", "color_b", "to"])
                 .and_then(|v| v.as_str())
-                .as_deref().and_then(parse_color);
+                .as_deref()
+                .and_then(parse_color);
             if let (Some(a), Some(b)) = (color_a, color_b) {
                 let angle = get_f64(g, &["angle"]).unwrap_or(90.0);
                 let kind = get_str(g, &["type", "kind"]).unwrap_or_else(|| "linear".to_string());
@@ -461,10 +474,20 @@ fn resolve_fill(d: &Details) -> Option<FillIR> {
             }
         }
     }
-    get(d, &["color", "fillColor", "fill_color", "textColor", "text_color"])
-        .and_then(|v| v.as_str())
-        .as_deref().and_then(parse_color)
-        .map(FillIR::Solid)
+    get(
+        d,
+        &[
+            "color",
+            "fillColor",
+            "fill_color",
+            "textColor",
+            "text_color",
+        ],
+    )
+    .and_then(|v| v.as_str())
+    .as_deref()
+    .and_then(parse_color)
+    .map(FillIR::Solid)
 }
 
 /// Single authority for "does this clip have a visible box background".
@@ -521,13 +544,17 @@ fn resolve_box(d: &Details) -> BoxIR {
             shadow: None,
         };
     }
-    let fill = get_str(d, &["boxColor", "box_color"]).as_deref().and_then(parse_color).map(FillIR::Solid);
+    let fill = get_str(d, &["boxColor", "box_color"])
+        .as_deref()
+        .and_then(parse_color)
+        .map(FillIR::Solid);
     let border = {
         let bw = get_f64(d, &["boxBorderWidth", "box_border_width"]).unwrap_or(0.0);
         (bw > 0.0).then(|| BorderIR {
             width: bw,
             color: get_str(d, &["boxBorderColor", "box_border_color"])
-                .as_deref().and_then(parse_color)
+                .as_deref()
+                .and_then(parse_color)
                 .unwrap_or(RgbaIR(255, 255, 255, 255)),
         })
     };
@@ -548,7 +575,10 @@ fn resolve_box(d: &Details) -> BoxIR {
                     y: get_f64(o, &["y"]).unwrap_or(0.0),
                     blur: get_f64(o, &["blur"]).unwrap_or(0.0),
                     color: fold_layer_rgba(
-                        get_str(o, &["color"]).as_deref().and_then(parse_color).unwrap_or(RgbaIR(0, 0, 0, 255)),
+                        get_str(o, &["color"])
+                            .as_deref()
+                            .and_then(parse_color)
+                            .unwrap_or(RgbaIR(0, 0, 0, 255)),
                         get_f64(o, &["opacity"]).unwrap_or(1.0),
                     ),
                 })
@@ -596,10 +626,18 @@ fn resolve_transform(clip: &Clip) -> TransformIR {
 
 /// Read the enabled `layers[]` of an `effects.<key>` entry (single source for
 /// stroke/glow/shadow multi-layer resolution).
-fn read_effect_layers(fx: Option<&Map<String, serde_json::Value>>, key: &str) -> Vec<serde_json::Value> {
+fn read_effect_layers(
+    fx: Option<&Map<String, serde_json::Value>>,
+    key: &str,
+) -> Vec<serde_json::Value> {
     fx.and_then(|o| o.get(key))
         .and_then(|v| v.as_object())
-        .and_then(|o| o.get("enabled").and_then(|e| e.as_bool()).unwrap_or(false).then_some(()))
+        .and_then(|o| {
+            o.get("enabled")
+                .and_then(|e| e.as_bool())
+                .unwrap_or(false)
+                .then_some(())
+        })
         .and_then(|_| {
             let obj = fx.and_then(|o| o.get(key)).and_then(|v| v.as_object())?;
             obj.get("layers").and_then(|l| l.as_array()).cloned()
@@ -613,7 +651,11 @@ fn read_effect_layers(fx: Option<&Map<String, serde_json::Value>>, key: &str) ->
 pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     // `clip.details` is a `HashMap`; nested objects from `as_object()` are a
     // `Map`. Normalize to `Map` once so every helper call is uniform.
-    let d: Details = clip.details.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let d: Details = clip
+        .details
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     let d = &d;
     let text = get_str(d, &["text"]).unwrap_or_default();
 
@@ -623,9 +665,13 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     // `fontStyle:"normal"` from adapter injection. The face *is* italic, so
     // `fontStyle:"normal"` must not suppress it (matches browser). Explicit
     // `italic`/`oblique` always wins; face-identity wins over absent/normal.
-    let raw_ps = get_str(d, &["postScriptName", "postscript_name", "fontPostScriptName"]);
+    let raw_ps = get_str(
+        d,
+        &["postScriptName", "postscript_name", "fontPostScriptName"],
+    );
     let raw_family = get_str(d, &["fontFamily", "font_family"]);
-    let explicit_style = get_str(d, &["fontStyle", "font_style"]).and_then(|s| parse_font_style(&s));
+    let explicit_style =
+        get_str(d, &["fontStyle", "font_style"]).and_then(|s| parse_font_style(&s));
     let inferred_italic = face_encodes_italic(raw_ps.as_deref(), raw_family.as_deref());
     let resolved_style = match explicit_style {
         Some(FontStyleIR::Italic) | Some(FontStyleIR::Oblique) => explicit_style,
@@ -652,7 +698,16 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     };
 
     let fill = resolve_fill(d);
-    let color_raw = get_str(d, &["color", "fillColor", "fill_color", "textColor", "text_color"]);
+    let color_raw = get_str(
+        d,
+        &[
+            "color",
+            "fillColor",
+            "fill_color",
+            "textColor",
+            "text_color",
+        ],
+    );
 
     let decorations = DecorationsIR {
         underline: get_str(d, &["textDecoration", "text_decoration", "decoration"])
@@ -664,17 +719,26 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     };
 
     let stroke = {
-        let w = get_f64(d, &["strokeWidth", "stroke_width", "borderWidth", "border_width"]).unwrap_or(0.0);
-        get_str(d, &["strokeColor", "stroke_color", "borderColor", "border_color"])
-            .as_deref().and_then(parse_color)
-            .or_else(|| {
-                get(d, &["stroke", "strokes", "effects"])
-                    .and_then(|v| v.as_object())
-                    .and_then(|o| get_str(o, &["color"]))
-                    .as_deref().and_then(parse_color)
-            })
-            .map(|c| StrokeIR { width: w, color: c })
-            .filter(|s| s.width > 0.0)
+        let w = get_f64(
+            d,
+            &["strokeWidth", "stroke_width", "borderWidth", "border_width"],
+        )
+        .unwrap_or(0.0);
+        get_str(
+            d,
+            &["strokeColor", "stroke_color", "borderColor", "border_color"],
+        )
+        .as_deref()
+        .and_then(parse_color)
+        .or_else(|| {
+            get(d, &["stroke", "strokes", "effects"])
+                .and_then(|v| v.as_object())
+                .and_then(|o| get_str(o, &["color"]))
+                .as_deref()
+                .and_then(parse_color)
+        })
+        .map(|c| StrokeIR { width: w, color: c })
+        .filter(|s| s.width > 0.0)
     };
 
     let shadow = {
@@ -685,14 +749,20 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
         // them here too would double-apply.
         get(d, &["textShadow", "text_shadow", "shadow", "shadows"])
             .and_then(|v| {
-                effect_entry(&v)
-                    .or_else(|| v.as_array().and_then(|a| a.first()).and_then(|e| e.as_object()))
+                effect_entry(&v).or_else(|| {
+                    v.as_array()
+                        .and_then(|a| a.first())
+                        .and_then(|e| e.as_object())
+                })
             })
             .map(|o| ShadowIR {
                 x: get_f64(o, &["x"]).unwrap_or(0.0),
                 y: get_f64(o, &["y"]).unwrap_or(0.0),
                 blur: get_f64(o, &["blur"]).unwrap_or(0.0),
-                color: get_str(o, &["color"]).as_deref().and_then(parse_color).unwrap_or(RgbaIR(0, 0, 0, 255)),
+                color: get_str(o, &["color"])
+                    .as_deref()
+                    .and_then(parse_color)
+                    .unwrap_or(RgbaIR(0, 0, 0, 255)),
             })
     };
 
@@ -706,24 +776,25 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
         //     × intensity, + spread.
         //   • plain text (styles.ts legacy branch): raw blur only — intensity
         //     and spread are not consumed there.
-        let legacy_is_caption = matches!(clip.clip_type, ClipType::Caption)
-            || d.contains_key("wordBehavior");
-        get(d, &["glow", "glows"])
-            .and_then(effect_entry)
-            .map(|o| {
-                let intensity = get_f64(o, &["intensity"]).unwrap_or(1.0).max(0.0);
-                let radius = get_f64(o, &["radius", "blur"]).unwrap_or(0.0).max(0.0);
-                let spread = get_f64(o, &["spread"]).unwrap_or(0.0).max(0.0);
-                GlowIR {
-                    amount: get_f64(o, &["amount", "opacity"]).unwrap_or(1.0),
-                    radius: if legacy_is_caption {
-                        radius.min(14.0) * intensity + spread
-                    } else {
-                        radius
-                    },
-                    color: get_str(o, &["color"]).as_deref().and_then(parse_color).unwrap_or(RgbaIR(255, 255, 255, 255)),
-                }
-            })
+        let legacy_is_caption =
+            matches!(clip.clip_type, ClipType::Caption) || d.contains_key("wordBehavior");
+        get(d, &["glow", "glows"]).and_then(effect_entry).map(|o| {
+            let intensity = get_f64(o, &["intensity"]).unwrap_or(1.0).max(0.0);
+            let radius = get_f64(o, &["radius", "blur"]).unwrap_or(0.0).max(0.0);
+            let spread = get_f64(o, &["spread"]).unwrap_or(0.0).max(0.0);
+            GlowIR {
+                amount: get_f64(o, &["amount", "opacity"]).unwrap_or(1.0),
+                radius: if legacy_is_caption {
+                    radius.min(14.0) * intensity + spread
+                } else {
+                    radius
+                },
+                color: get_str(o, &["color"])
+                    .as_deref()
+                    .and_then(parse_color)
+                    .unwrap_or(RgbaIR(255, 255, 255, 255)),
+            }
+        })
     };
 
     let words = parse_words(d);
@@ -741,53 +812,71 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     // exactly the removed-background resurrection fixed by
     // `box_background_visible`.
     let background_color = if box_background_visible(d) {
-        let c = get_str(d, &["boxColor", "box_color"])
-            .or_else(|| get_str(d, &["backgroundColor"]));
+        let c = get_str(d, &["boxColor", "box_color"]).or_else(|| get_str(d, &["backgroundColor"]));
         c.filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("transparent"))
     } else {
         None
     };
-    let background_opacity = get_f64(d, &["backgroundOpacity", "boxOpacity", "box_opacity"]).unwrap_or(0.0);
+    let background_opacity =
+        get_f64(d, &["backgroundOpacity", "boxOpacity", "box_opacity"]).unwrap_or(0.0);
     let border_radius = get_f64(d, &["borderRadius", "boxRadius", "box_radius"]).unwrap_or(0.0);
-    let padding = get_f64(d, &[
-        "padding", "containerPaddingX", "containerPaddingY",
-        "boxPaddingX", "boxPaddingY", "box_padding_x", "box_padding_y",
-    ]).unwrap_or(0.0);
+    let padding = get_f64(
+        d,
+        &[
+            "padding",
+            "containerPaddingX",
+            "containerPaddingY",
+            "boxPaddingX",
+            "boxPaddingY",
+            "box_padding_x",
+            "box_padding_y",
+        ],
+    )
+    .unwrap_or(0.0);
     let box_shadow = get(d, &["boxShadow2", "boxShadow"])
         .and_then(effect_entry)
         .and_then(|o| {
-            o.get("enabled").and_then(|e| e.as_bool()).unwrap_or(true).then(|| BoxShadow {
-                x: get_f64(o, &["x"]).unwrap_or(0.0),
-                y: get_f64(o, &["y"]).unwrap_or(0.0),
-                blur: get_f64(o, &["blur"]).unwrap_or(0.0),
+            o.get("enabled")
+                .and_then(|e| e.as_bool())
+                .unwrap_or(true)
+                .then(|| BoxShadow {
+                    x: get_f64(o, &["x"]).unwrap_or(0.0),
+                    y: get_f64(o, &["y"]).unwrap_or(0.0),
+                    blur: get_f64(o, &["blur"]).unwrap_or(0.0),
+                    color: fold_layer_opacity(
+                        parse_css_color(
+                            o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000"),
+                        ),
+                        get_f64(o, &["opacity"]).unwrap_or(1.0),
+                    ),
+                })
+        });
+    let fx = d.get("effects").and_then(|v| v.as_object());
+    let mut stroke_layers: Vec<Stroke> = read_effect_layers(fx, "stroke")
+        .iter()
+        .filter_map(|l| {
+            l.as_object().map(|o| Stroke {
+                width: get_f64(o, &["width"]).unwrap_or(1.0),
                 color: fold_layer_opacity(
                     parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
                     get_f64(o, &["opacity"]).unwrap_or(1.0),
                 ),
             })
-        });
-    let fx = d.get("effects").and_then(|v| v.as_object());
-    let mut stroke_layers: Vec<Stroke> = read_effect_layers(fx, "stroke")
-        .iter()
-        .filter_map(|l| l.as_object().map(|o| Stroke {
-            width: get_f64(o, &["width"]).unwrap_or(1.0),
-            color: fold_layer_opacity(
-                parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
-                get_f64(o, &["opacity"]).unwrap_or(1.0),
-            ),
-        }))
+        })
         .collect();
     // Effect outline layers (effects.outline.layers[]) — Preview's outer
     // transparent-fill text stroke wrapper. Distinct from centered strokes.
     let outline_layers: Vec<Stroke> = read_effect_layers(fx, "outline")
         .iter()
-        .filter_map(|l| l.as_object().map(|o| Stroke {
-            width: get_f64(o, &["width"]).unwrap_or(2.0),
-            color: fold_layer_opacity(
-                parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
-                get_f64(o, &["opacity"]).unwrap_or(1.0),
-            ),
-        }))
+        .filter_map(|l| {
+            l.as_object().map(|o| Stroke {
+                width: get_f64(o, &["width"]).unwrap_or(2.0),
+                color: fold_layer_opacity(
+                    parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
+                    get_f64(o, &["opacity"]).unwrap_or(1.0),
+                ),
+            })
+        })
         .collect();
     // Glyph text shadows — the editor's Text Shadow control (effects.shadow).
     // Preview renders these as CSS `text-shadow` on the glyphs, NOT as a box
@@ -797,25 +886,37 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     // opacity exported twice as intense as the preview showed.
     let glyph_shadow_layers: Vec<ShadowIR> = read_effect_layers(fx, "shadow")
         .iter()
-        .filter_map(|l| l.as_object().map(|o| ShadowIR {
-            x: get_f64(o, &["x"]).unwrap_or(0.0),
-            y: get_f64(o, &["y"]).unwrap_or(0.0),
-            blur: get_f64(o, &["blur"]).unwrap_or(0.0),
-            color: fold_layer_rgba(
-                get_str(o, &["color"]).as_deref().and_then(parse_color).unwrap_or(RgbaIR(0, 0, 0, 255)),
-                get_f64(o, &["opacity"]).unwrap_or(0.5),
-            ),
-        }))
+        .filter_map(|l| {
+            l.as_object().map(|o| ShadowIR {
+                x: get_f64(o, &["x"]).unwrap_or(0.0),
+                y: get_f64(o, &["y"]).unwrap_or(0.0),
+                blur: get_f64(o, &["blur"]).unwrap_or(0.0),
+                color: fold_layer_rgba(
+                    get_str(o, &["color"])
+                        .as_deref()
+                        .and_then(parse_color)
+                        .unwrap_or(RgbaIR(0, 0, 0, 255)),
+                    get_f64(o, &["opacity"]).unwrap_or(0.5),
+                ),
+            })
+        })
         .collect();
     // A top-level `borderWidth`/`borderColor` (or `strokeWidth`/`strokeColor`)
     // is the editor's single-stroke form and must surface as a stroke layer.
     let border_stroke = {
-        let w = get_f64(d, &["strokeWidth", "stroke_width", "borderWidth", "border_width"]).unwrap_or(0.0);
-        get_str(d, &["strokeColor", "stroke_color", "borderColor", "border_color"])
-            .as_deref()
-            .map(parse_css_color)
-            .map(|c| Stroke { width: w, color: c })
-            .filter(|s| s.width > 0.0)
+        let w = get_f64(
+            d,
+            &["strokeWidth", "stroke_width", "borderWidth", "border_width"],
+        )
+        .unwrap_or(0.0);
+        get_str(
+            d,
+            &["strokeColor", "stroke_color", "borderColor", "border_color"],
+        )
+        .as_deref()
+        .map(parse_css_color)
+        .map(|c| Stroke { width: w, color: c })
+        .filter(|s| s.width > 0.0)
     };
     if let Some(s) = border_stroke {
         stroke_layers.push(s);
@@ -830,8 +931,7 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     // silhouette (sigma = radius/2), so N entries == N CSS shadows. `spread`
     // widens BOTH passes because the DOM folds it into the shared radius R
     // before the ×0.4/×0.5 second pass is derived.
-    let is_caption = matches!(clip.clip_type, ClipType::Caption)
-        || d.contains_key("wordBehavior");
+    let is_caption = matches!(clip.clip_type, ClipType::Caption) || d.contains_key("wordBehavior");
     let glow_layers: Vec<Glow> = read_effect_layers(fx, "glow")
         .iter()
         .flat_map(|l| {
@@ -843,11 +943,20 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
             let blur = get_f64(o, &["blur"]).unwrap_or(18.0).max(0.0);
             let spread = get_f64(o, &["spread"]).unwrap_or(0.0).max(0.0);
             let amount = get_f64(o, &["opacity"]).unwrap_or(1.0).clamp(0.0, 1.0);
-            let color = parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff"));
+            let color =
+                parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff"));
             let r = if is_caption { blur.min(14.0) } else { blur } * intensity + spread;
             vec![
-                Glow { amount, radius: r, color },
-                Glow { amount, radius: r * if is_caption { 0.4 } else { 0.5 }, color },
+                Glow {
+                    amount,
+                    radius: r,
+                    color,
+                },
+                Glow {
+                    amount,
+                    radius: r * if is_caption { 0.4 } else { 0.5 },
+                    color,
+                },
             ]
         })
         .collect();
@@ -873,17 +982,38 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     // dropdown value, mirroring Preview: stale boxGradientType/ColorA keys
     // (left behind by the editor's "Reset to defaults") must NOT resurrect a
     // gradient when boxStyle is back to "solid".
-    let background_gradient = (get_str(d, &["boxStyle", "box_style"]).as_deref() == Some("gradient"))
-        .then(|| d.get("boxGradientType").and_then(|v| v.as_str()).map(|kind| TextGradient {
-            kind: kind.to_string(),
-            angle: get_f64(d, &["boxGradientAngle"]).unwrap_or(90.0),
-            stops: vec![
-                (0.0, parse_css_color(d.get("boxGradientColorA").and_then(|v| v.as_str()).unwrap_or("#000000"))),
-                (1.0, parse_css_color(d.get("boxGradientColorB").and_then(|v| v.as_str()).unwrap_or("#000000"))),
-            ],
-        }))
-        .flatten();
-    let max_width = get_f64(d, &["maxWidth"]).or_else(|| get_f64(d, &["width"])).unwrap_or(0.0);
+    let background_gradient = (get_str(d, &["boxStyle", "box_style"]).as_deref()
+        == Some("gradient"))
+    .then(|| {
+        d.get("boxGradientType")
+            .and_then(|v| v.as_str())
+            .map(|kind| TextGradient {
+                kind: kind.to_string(),
+                angle: get_f64(d, &["boxGradientAngle"]).unwrap_or(90.0),
+                stops: vec![
+                    (
+                        0.0,
+                        parse_css_color(
+                            d.get("boxGradientColorA")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("#000000"),
+                        ),
+                    ),
+                    (
+                        1.0,
+                        parse_css_color(
+                            d.get("boxGradientColorB")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("#000000"),
+                        ),
+                    ),
+                ],
+            })
+    })
+    .flatten();
+    let max_width = get_f64(d, &["maxWidth"])
+        .or_else(|| get_f64(d, &["width"]))
+        .unwrap_or(0.0);
     let word_break = get_str(d, &["wordBreak"]).unwrap_or_else(|| "normal".to_string());
     let writing_mode = get_str(d, &["writingMode"]).unwrap_or_else(|| "horizontal-tb".to_string());
     let text_transform = get_str(d, &["textTransform"]).unwrap_or_else(|| "none".to_string());
@@ -923,7 +1053,11 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
 /// every value derives from the IR. `parse_typography_style` now delegates
 /// here, so `build_text_render_ir` is the sole resolver of editor details.
 pub fn ir_to_typography_style(ir: &TextRenderIR, canvas_width: f64) -> TypographyStyle {
-    let font_family = ir.font.family.clone().unwrap_or_else(|| "Inter".to_string());
+    let font_family = ir
+        .font
+        .family
+        .clone()
+        .unwrap_or_else(|| "Inter".to_string());
     let font_size = ir.font.size.unwrap_or(32.0);
     let font_weight = ir.font.weight.map(|w| w as f64).unwrap_or(400.0);
     let color = ir
@@ -955,14 +1089,23 @@ pub fn ir_to_typography_style(ir: &TextRenderIR, canvas_width: f64) -> Typograph
         // Carry the editor's gradient kind verbatim (linear | radial). The
         // renderer's gradient_color_at already implements radial sampling;
         // hardcoding "linear" here silently flattened every radial gradient.
-        Some(FillIR::Gradient { stops, angle, kind, .. }) => Some(TextGradient {
+        Some(FillIR::Gradient {
+            stops, angle, kind, ..
+        }) => Some(TextGradient {
             kind: kind.clone(),
             angle: *angle,
-            stops: stops.iter().map(|(pos, c)| (*pos, [c.0, c.1, c.2, c.3])).collect(),
+            stops: stops
+                .iter()
+                .map(|(pos, c)| (*pos, [c.0, c.1, c.2, c.3]))
+                .collect(),
         }),
         _ => None,
     };
-    let max_width = if ir.max_width > 0.0 { ir.max_width } else { canvas_width * 0.8 };
+    let max_width = if ir.max_width > 0.0 {
+        ir.max_width
+    } else {
+        canvas_width * 0.8
+    };
     let text_decoration = if ir.decorations.underline && ir.decorations.strikethrough {
         "underline line-through"
     } else if ir.decorations.underline {
@@ -1023,7 +1166,8 @@ fn parse_words(d: &Details) -> Vec<WordIR> {
                     let weight = get(o, &["fontWeight", "font_weight"])
                         .and_then(|v| parse_font_weight_value(&v))
                         .map(|w| w as u16);
-                    let style = get_str(o, &["fontStyle", "font_style"]).and_then(|s| parse_font_style(&s));
+                    let style =
+                        get_str(o, &["fontStyle", "font_style"]).and_then(|s| parse_font_style(&s));
                     if family.is_some() || weight.is_some() || style.is_some() {
                         Some(FontIR {
                             family,
@@ -1040,14 +1184,21 @@ fn parse_words(d: &Details) -> Vec<WordIR> {
                         None
                     }
                 };
-                let fill = get_str(o, &["color", "fillColor", "fill_color"]).as_deref().and_then(parse_color).map(FillIR::Solid);
+                let fill = get_str(o, &["color", "fillColor", "fill_color"])
+                    .as_deref()
+                    .and_then(parse_color)
+                    .map(FillIR::Solid);
                 let box_override = {
-                    let on = get_bool(o, &["boxBackgroundEnabled", "box_background_enabled"]).unwrap_or(false)
+                    let on = get_bool(o, &["boxBackgroundEnabled", "box_background_enabled"])
+                        .unwrap_or(false)
                         || get_str(o, &["boxColor", "box_color"]).is_some();
                     if on {
                         Some(BoxIR {
                             enabled: true,
-                            fill: get_str(o, &["boxColor", "box_color"]).as_deref().and_then(parse_color).map(FillIR::Solid),
+                            fill: get_str(o, &["boxColor", "box_color"])
+                                .as_deref()
+                                .and_then(parse_color)
+                                .map(FillIR::Solid),
                             opacity: get_f64(o, &["boxOpacity", "box_opacity"]).unwrap_or(0.8),
                             padding_x: get_f64(o, &["boxPaddingX", "box_padding_x"]),
                             padding_y: get_f64(o, &["boxPaddingY", "box_padding_y"]),
@@ -1125,7 +1276,18 @@ fn cmp_opt_f64(ir: Option<f64>, dn: Option<f64>, eps: f64) -> ParityStatus {
 /// Build the per-property parity rows for one clip: IR (editor truth) vs the
 /// evaluated typography produced by the native Evaluator. The caller feeds the
 /// result into the export diagnostic, which FAILS on any `Lost`/`Drift`.
-pub fn parity_rows(ir: &TextRenderIR, eval_font_weight: Option<u16>, eval_font_style: Option<FontStyleIR>, eval_has_glow: bool, eval_has_stroke: bool, eval_has_shadow: bool, eval_box_padding_x: Option<f64>, eval_box_padding_y: Option<f64>, eval_box_radius_tl: Option<f64>, eval_box_opacity: Option<f64>) -> Vec<ParityRow> {
+pub fn parity_rows(
+    ir: &TextRenderIR,
+    eval_font_weight: Option<u16>,
+    eval_font_style: Option<FontStyleIR>,
+    eval_has_glow: bool,
+    eval_has_stroke: bool,
+    eval_has_shadow: bool,
+    eval_box_padding_x: Option<f64>,
+    eval_box_padding_y: Option<f64>,
+    eval_box_radius_tl: Option<f64>,
+    eval_box_opacity: Option<f64>,
+) -> Vec<ParityRow> {
     let mut rows = Vec::new();
     rows.push(ParityRow {
         property: "font.weight",
@@ -1159,8 +1321,16 @@ pub fn parity_rows(ir: &TextRenderIR, eval_font_weight: Option<u16>, eval_font_s
     });
     rows.push(ParityRow {
         property: "glow",
-        ir_value: if ir.glow.is_some() { "set".into() } else { "—".into() },
-        downstream_value: if eval_has_glow { "set".into() } else { "—".into() },
+        ir_value: if ir.glow.is_some() {
+            "set".into()
+        } else {
+            "—".into()
+        },
+        downstream_value: if eval_has_glow {
+            "set".into()
+        } else {
+            "—".into()
+        },
         status: match (ir.glow.is_some(), eval_has_glow) {
             (false, _) => ParityStatus::Absent,
             (true, false) => ParityStatus::Lost,
@@ -1169,8 +1339,16 @@ pub fn parity_rows(ir: &TextRenderIR, eval_font_weight: Option<u16>, eval_font_s
     });
     rows.push(ParityRow {
         property: "stroke",
-        ir_value: if ir.stroke.is_some() { "set".into() } else { "—".into() },
-        downstream_value: if eval_has_stroke { "set".into() } else { "—".into() },
+        ir_value: if ir.stroke.is_some() {
+            "set".into()
+        } else {
+            "—".into()
+        },
+        downstream_value: if eval_has_stroke {
+            "set".into()
+        } else {
+            "—".into()
+        },
         status: match (ir.stroke.is_some(), eval_has_stroke) {
             (false, _) => ParityStatus::Absent,
             (true, false) => ParityStatus::Lost,
@@ -1179,8 +1357,16 @@ pub fn parity_rows(ir: &TextRenderIR, eval_font_weight: Option<u16>, eval_font_s
     });
     rows.push(ParityRow {
         property: "shadow",
-        ir_value: if ir.shadow.is_some() { "set".into() } else { "—".into() },
-        downstream_value: if eval_has_shadow { "set".into() } else { "—".into() },
+        ir_value: if ir.shadow.is_some() {
+            "set".into()
+        } else {
+            "—".into()
+        },
+        downstream_value: if eval_has_shadow {
+            "set".into()
+        } else {
+            "—".into()
+        },
         status: match (ir.shadow.is_some(), eval_has_shadow) {
             (false, _) => ParityStatus::Absent,
             (true, false) => ParityStatus::Lost,
@@ -1231,7 +1417,10 @@ pub fn contract_report(clip: &Clip) -> String {
     if errors.is_empty() {
         s.push_str("  [OK] TextRenderIR contract satisfied (no inference)\n");
     } else {
-        s.push_str(&format!("  [FAIL] {} TextRenderIR contract error(s):\n", errors.len()));
+        s.push_str(&format!(
+            "  [FAIL] {} TextRenderIR contract error(s):\n",
+            errors.len()
+        ));
         for e in &errors {
             s.push_str(&format!("    - {}: {}\n", e.property, e.reason));
         }
@@ -1246,7 +1435,11 @@ pub fn contract_report(clip: &Clip) -> String {
         ir.r#box.opacity,
         fmt_opt(ir.r#box.padding_x),
         fmt_opt(ir.r#box.padding_y),
-        ir.r#box.border.as_ref().map(|b| format!("{:.1}px", b.width)).unwrap_or_else(|| "none".into())
+        ir.r#box
+            .border
+            .as_ref()
+            .map(|b| format!("{:.1}px", b.width))
+            .unwrap_or_else(|| "none".into())
     ));
     s.push_str(&format!(
         "  box.radius tl={:?} tr={:?} bl={:?} br={:?} shadow={:?}\n",
@@ -1299,15 +1492,24 @@ pub fn parity_matrix(
 
     let ir_hex = |fill: &Option<FillIR>| -> Option<String> {
         match fill {
-            Some(FillIR::Solid(c)) => Some(format!("#{:02x}{:02x}{:02x}{:02x}", c.0, c.1, c.2, c.3)),
+            Some(FillIR::Solid(c)) => {
+                Some(format!("#{:02x}{:02x}{:02x}{:02x}", c.0, c.1, c.2, c.3))
+            }
             Some(FillIR::Gradient { .. }) => Some("gradient".into()),
             None => None,
         }
     };
 
     let eval_hex = |s: &str| -> Option<String> {
-        parse_color(s).map(|c| format!("#{:02x}{:02x}{:02x}{:02x}", c.0, c.1, c.2, c.3))
-            .or_else(|| if s.is_empty() { None } else { Some(s.to_string()) })
+        parse_color(s)
+            .map(|c| format!("#{:02x}{:02x}{:02x}{:02x}", c.0, c.1, c.2, c.3))
+            .or_else(|| {
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.to_string())
+                }
+            })
     };
     let box_ = eval.caption_group_box.as_ref();
 
@@ -1328,7 +1530,11 @@ pub fn parity_matrix(
     };
 
     // ── Typography ──
-    add("font.family", ir.font.family.clone(), Some(eval.font_family.clone()));
+    add(
+        "font.family",
+        ir.font.family.clone(),
+        Some(eval.font_family.clone()),
+    );
     add(
         "font.weight",
         ir.font.weight.map(|w| w.to_string()),
@@ -1343,7 +1549,11 @@ pub fn parity_matrix(
         }),
         Some(eval.font_style.clone()),
     );
-    add("font.size", ir.font.size.map(|s| format!("{:.1}", s)), Some(format!("{:.1}", eval.font_size)));
+    add(
+        "font.size",
+        ir.font.size.map(|s| format!("{:.1}", s)),
+        Some(format!("{:.1}", eval.font_size)),
+    );
 
     // ── Fill ──
     // When the fill is a gradient, the solid `fill.color` is superseded by
@@ -1365,7 +1575,9 @@ pub fn parity_matrix(
         // the kind catches the hardcoded-"linear" flatten regression.
         match eval.text_gradient.as_ref() {
             Some(g) => Some(format!("gradient:{}", g.kind)),
-            None if eval.background_gradient.is_some() || eval.words.iter().any(|w| w.word_gradient.is_some()) => {
+            None if eval.background_gradient.is_some()
+                || eval.words.iter().any(|w| w.word_gradient.is_some()) =>
+            {
                 Some("gradient".into())
             }
             _ => None,
@@ -1375,13 +1587,29 @@ pub fn parity_matrix(
     // ── Decorations ──
     add(
         "underline",
-        if ir.decorations.underline { Some("set".into()) } else { None },
-        if eval.words.iter().any(|w| w.underline) { Some("set".into()) } else { None },
+        if ir.decorations.underline {
+            Some("set".into())
+        } else {
+            None
+        },
+        if eval.words.iter().any(|w| w.underline) {
+            Some("set".into())
+        } else {
+            None
+        },
     );
     add(
         "strikethrough",
-        if ir.decorations.strikethrough { Some("set".into()) } else { None },
-        if eval.words.iter().any(|w| w.strikethrough) { Some("set".into()) } else { None },
+        if ir.decorations.strikethrough {
+            Some("set".into())
+        } else {
+            None
+        },
+        if eval.words.iter().any(|w| w.strikethrough) {
+            Some("set".into())
+        } else {
+            None
+        },
     );
 
     // ── Glyph effects (clip-level; per-word overrides checked separately) ──
@@ -1391,13 +1619,28 @@ pub fn parity_matrix(
         // `effects.shadow` layers (glyph_shadow_layers) — both feed per-word
         // `word_shadow`. Counting only `ir.shadow` made effects.shadow look
         // like an eval-invented shadow (false INFERRED).
-        if ir.shadow.is_some() || !ir.glyph_shadow_layers.is_empty() { Some("set".into()) } else { None },
-        if eval.words.iter().any(|w| w.word_shadow.is_some()) { Some("set".into()) } else { None },
+        if ir.shadow.is_some() || !ir.glyph_shadow_layers.is_empty() {
+            Some("set".into())
+        } else {
+            None
+        },
+        if eval.words.iter().any(|w| w.word_shadow.is_some()) {
+            Some("set".into())
+        } else {
+            None
+        },
     );
     add(
         "glow",
-        if ir.glow.is_some() || !ir.glow_layers.is_empty() { Some("set".into()) } else { None },
-        if eval.glow.is_some() || !eval.glow_layers.is_empty() || eval.words.iter().any(|w| w.word_glow.is_some()) {
+        if ir.glow.is_some() || !ir.glow_layers.is_empty() {
+            Some("set".into())
+        } else {
+            None
+        },
+        if eval.glow.is_some()
+            || !eval.glow_layers.is_empty()
+            || eval.words.iter().any(|w| w.word_glow.is_some())
+        {
             Some("set".into())
         } else {
             None
@@ -1405,8 +1648,15 @@ pub fn parity_matrix(
     );
     add(
         "stroke",
-        if ir.stroke.is_some() || !ir.stroke_layers.is_empty() { Some("set".into()) } else { None },
-        if eval.stroke.is_some() || !eval.stroke_layers.is_empty() || eval.words.iter().any(|w| w.word_stroke.is_some()) {
+        if ir.stroke.is_some() || !ir.stroke_layers.is_empty() {
+            Some("set".into())
+        } else {
+            None
+        },
+        if eval.stroke.is_some()
+            || !eval.stroke_layers.is_empty()
+            || eval.words.iter().any(|w| w.word_stroke.is_some())
+        {
             Some("set".into())
         } else {
             None
@@ -1414,7 +1664,11 @@ pub fn parity_matrix(
     );
     add(
         "outline",
-        if !ir.outline_layers.is_empty() { Some("set".into()) } else { None },
+        if !ir.outline_layers.is_empty() {
+            Some("set".into())
+        } else {
+            None
+        },
         if !eval.outline_layers.is_empty() || eval.words.iter().any(|w| w.outline.is_some()) {
             Some("set".into())
         } else {
@@ -1425,17 +1679,34 @@ pub fn parity_matrix(
     // ── Group box ──
     add(
         "box.enabled",
-        Some(if ir.r#box.enabled { "true".into() } else { "false".into() }),
-        Some(if box_.is_some() { "true".into() } else { "false".into() }),
+        Some(if ir.r#box.enabled {
+            "true".into()
+        } else {
+            "false".into()
+        }),
+        Some(if box_.is_some() {
+            "true".into()
+        } else {
+            "false".into()
+        }),
     );
     add(
         "box.fill",
         ir_hex(&ir.r#box.fill),
-        box_.map(|b| format!("#{:02x}{:02x}{:02x}{:02x}", b.color[0], b.color[1], b.color[2], b.color[3])),
+        box_.map(|b| {
+            format!(
+                "#{:02x}{:02x}{:02x}{:02x}",
+                b.color[0], b.color[1], b.color[2], b.color[3]
+            )
+        }),
     );
     add(
         "box.opacity",
-        if ir.r#box.enabled { Some(format!("{:.2}", ir.r#box.opacity)) } else { None },
+        if ir.r#box.enabled {
+            Some(format!("{:.2}", ir.r#box.opacity))
+        } else {
+            None
+        },
         box_.map(|b| format!("{:.2}", b.opacity)),
     );
     add(
@@ -1471,12 +1742,21 @@ pub fn parity_matrix(
     add(
         "box.border",
         ir.r#box.border.as_ref().map(|b| format!("{:.1}", b.width)),
-        box_.and_then(|b| b.border.as_ref()).map(|b| format!("{:.1}", b.width)),
+        box_.and_then(|b| b.border.as_ref())
+            .map(|b| format!("{:.1}", b.width)),
     );
     add(
         "box.shadow",
-        if ir.r#box.shadow.is_some() { Some("set".into()) } else { None },
-        if box_.and_then(|b| b.shadow.as_ref()).is_some() { Some("set".into()) } else { None },
+        if ir.r#box.shadow.is_some() {
+            Some("set".into())
+        } else {
+            None
+        },
+        if box_.and_then(|b| b.shadow.as_ref()).is_some() {
+            Some("set".into())
+        } else {
+            None
+        },
     );
 
     // ── Per-word override (word 0) ──
@@ -1484,26 +1764,41 @@ pub fn parity_matrix(
         add(
             "word[0].fill",
             ir_hex(&iw.fill),
-            eval_hex(&ew.color).or_else(|| ew.color_override.map(|c| format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]))),
+            eval_hex(&ew.color).or_else(|| {
+                ew.color_override
+                    .map(|c| format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]))
+            }),
         );
         add(
             "word[0].weight",
-            iw.font.as_ref().and_then(|f| f.weight.map(|w| w.to_string())),
+            iw.font
+                .as_ref()
+                .and_then(|f| f.weight.map(|w| w.to_string())),
             Some(ew.font_weight.to_string()),
         );
         add(
             "word[0].style",
-            iw.font.as_ref().and_then(|f| f.style.map(|s| match s {
-                FontStyleIR::Regular => "regular".into(),
-                FontStyleIR::Italic => "italic".into(),
-                FontStyleIR::Oblique => "oblique".into(),
-            })),
+            iw.font.as_ref().and_then(|f| {
+                f.style.map(|s| match s {
+                    FontStyleIR::Regular => "regular".into(),
+                    FontStyleIR::Italic => "italic".into(),
+                    FontStyleIR::Oblique => "oblique".into(),
+                })
+            }),
             Some(ew.font_style.clone()),
         );
         add(
             "word[0].boxOverride",
-            if iw.box_override.is_some() { Some("set".into()) } else { None },
-            if ew.word_box.is_some() { Some("set".into()) } else { None },
+            if iw.box_override.is_some() {
+                Some("set".into())
+            } else {
+                None
+            },
+            if ew.word_box.is_some() {
+                Some("set".into())
+            } else {
+                None
+            },
         );
     }
 
@@ -1515,14 +1810,46 @@ pub fn parity_matrix(
     // executor applies. Comparing these two surfaces scale/anchor/rotation drift
     // between the requested transform and the geometry that is really built — a
     // prior bug masked this by comparing the IR against itself (always Match).
-    add("transform.x", Some(format!("{:.1}", transform.x)), Some(format!("{:.1}", eval_transform.x)));
-    add("transform.y", Some(format!("{:.1}", transform.y)), Some(format!("{:.1}", eval_transform.y)));
-    add("transform.scale", Some(format!("{:.3}", transform.scale_x)), Some(format!("{:.3}", eval_transform.scale_x)));
-    add("transform.rotation", Some(format!("{:.1}", transform.rotation)), Some(format!("{:.1}", eval_transform.rotate)));
-    add("transform.anchorX", Some(format!("{:.2}", transform.anchor_x)), Some(format!("{:.2}", eval_transform.anchor_x)));
-    add("transform.anchorY", Some(format!("{:.2}", transform.anchor_y)), Some(format!("{:.2}", eval_transform.anchor_y)));
-    add("transform.flipX", Some(transform.flip_x.to_string()), Some(eval_transform.flip_x.to_string()));
-    add("transform.flipY", Some(transform.flip_y.to_string()), Some(eval_transform.flip_y.to_string()));
+    add(
+        "transform.x",
+        Some(format!("{:.1}", transform.x)),
+        Some(format!("{:.1}", eval_transform.x)),
+    );
+    add(
+        "transform.y",
+        Some(format!("{:.1}", transform.y)),
+        Some(format!("{:.1}", eval_transform.y)),
+    );
+    add(
+        "transform.scale",
+        Some(format!("{:.3}", transform.scale_x)),
+        Some(format!("{:.3}", eval_transform.scale_x)),
+    );
+    add(
+        "transform.rotation",
+        Some(format!("{:.1}", transform.rotation)),
+        Some(format!("{:.1}", eval_transform.rotate)),
+    );
+    add(
+        "transform.anchorX",
+        Some(format!("{:.2}", transform.anchor_x)),
+        Some(format!("{:.2}", eval_transform.anchor_x)),
+    );
+    add(
+        "transform.anchorY",
+        Some(format!("{:.2}", transform.anchor_y)),
+        Some(format!("{:.2}", eval_transform.anchor_y)),
+    );
+    add(
+        "transform.flipX",
+        Some(transform.flip_x.to_string()),
+        Some(eval_transform.flip_x.to_string()),
+    );
+    add(
+        "transform.flipY",
+        Some(transform.flip_y.to_string()),
+        Some(eval_transform.flip_y.to_string()),
+    );
 
     // When the fill is a gradient, emit the (benign) superseded solid-color row
     // as Match. The gradient itself is validated by the `fill.gradient` row.
@@ -1663,26 +1990,35 @@ pub fn consumption_matrix(
     // P1 (done): letter_spacing / word_spacing / skew / *_override were dead
     // paths. They are now read by `render_text`, so they are Consumed, not Dead.
     let w0 = eval.words.first();
-    let consumed = |rows: &mut Vec<ConsumptionRow>, prop: &'static str, eval_val: Option<String>| {
-        let present = eval_val.is_some();
-        let v = eval_val.unwrap_or_else(|| "—".into());
-        let status = if present { ParityStatus::Match } else { ParityStatus::Absent };
-        let verdict = ConsumptionVerdict::Consumed;
-        rows.push(ConsumptionRow {
-            property: prop,
-            snapshot: v.clone(),
-            eval: v,
-            status,
-            verdict,
-            renders: true,
-            matches_preview: true,
-            closure: closure_for(&status, verdict),
-        });
-    };
+    let consumed =
+        |rows: &mut Vec<ConsumptionRow>, prop: &'static str, eval_val: Option<String>| {
+            let present = eval_val.is_some();
+            let v = eval_val.unwrap_or_else(|| "—".into());
+            let status = if present {
+                ParityStatus::Match
+            } else {
+                ParityStatus::Absent
+            };
+            let verdict = ConsumptionVerdict::Consumed;
+            rows.push(ConsumptionRow {
+                property: prop,
+                snapshot: v.clone(),
+                eval: v,
+                status,
+                verdict,
+                renders: true,
+                matches_preview: true,
+                closure: closure_for(&status, verdict),
+            });
+        };
     let dead = |rows: &mut Vec<ConsumptionRow>, prop: &'static str, eval_val: Option<String>| {
         let present = eval_val.is_some();
         let v = eval_val.unwrap_or_else(|| "—".into());
-        let status = if present { ParityStatus::Match } else { ParityStatus::Absent };
+        let status = if present {
+            ParityStatus::Match
+        } else {
+            ParityStatus::Absent
+        };
         let verdict = ConsumptionVerdict::Dead;
         rows.push(ConsumptionRow {
             property: prop,
@@ -1695,15 +2031,53 @@ pub fn consumption_matrix(
             closure: closure_for(&status, verdict),
         });
     };
-    consumed(&mut rows, "letter_spacing", Some(format!("{:.1}", eval.letter_spacing)));
-    consumed(&mut rows, "word_spacing", Some(format!("{:.1}", eval.word_spacing)));
-    consumed(&mut rows, "skew_x", w0.map(|w| format!("{:.1}", w.skew_x_deg)));
-    consumed(&mut rows, "skew_y", w0.map(|w| format!("{:.1}", w.skew_y_deg)));
-    consumed(&mut rows, "color_override", w0.and_then(|w| w.color_override).map(|c| format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])));
-    consumed(&mut rows, "font_weight_override", w0.and_then(|w| w.font_weight_override).map(|v| v.to_string()));
-    consumed(&mut rows, "font_size_override", w0.and_then(|w| w.font_size_override).map(|v| v.to_string()));
-    consumed(&mut rows, "font_family_override", w0.and_then(|w| w.font_family_override.clone()));
-    consumed(&mut rows, "background_color_override", w0.and_then(|w| w.background_color_override.clone()));
+    consumed(
+        &mut rows,
+        "letter_spacing",
+        Some(format!("{:.1}", eval.letter_spacing)),
+    );
+    consumed(
+        &mut rows,
+        "word_spacing",
+        Some(format!("{:.1}", eval.word_spacing)),
+    );
+    consumed(
+        &mut rows,
+        "skew_x",
+        w0.map(|w| format!("{:.1}", w.skew_x_deg)),
+    );
+    consumed(
+        &mut rows,
+        "skew_y",
+        w0.map(|w| format!("{:.1}", w.skew_y_deg)),
+    );
+    consumed(
+        &mut rows,
+        "color_override",
+        w0.and_then(|w| w.color_override)
+            .map(|c| format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])),
+    );
+    consumed(
+        &mut rows,
+        "font_weight_override",
+        w0.and_then(|w| w.font_weight_override)
+            .map(|v| v.to_string()),
+    );
+    consumed(
+        &mut rows,
+        "font_size_override",
+        w0.and_then(|w| w.font_size_override).map(|v| v.to_string()),
+    );
+    consumed(
+        &mut rows,
+        "font_family_override",
+        w0.and_then(|w| w.font_family_override.clone()),
+    );
+    consumed(
+        &mut rows,
+        "background_color_override",
+        w0.and_then(|w| w.background_color_override.clone()),
+    );
     let _ = &dead; // retained for any future genuinely-dead feature
 
     rows
@@ -1766,8 +2140,12 @@ fn verdict_for(prop: &str) -> ConsumptionVerdict {
         // rotation/anchor follow TRANSFORM_CONTRACT.md (pivot = anchor ×
         // UNSCALED box, proven by the Phase E geometry suite).
         "box.shadow" => ConsumptionVerdict::Consumed,
-        "box.radiusTL" | "box.radiusTR" | "box.radiusBL" | "box.radiusBR" => ConsumptionVerdict::Consumed,
-        "transform.rotation" | "transform.anchorX" | "transform.anchorY" => ConsumptionVerdict::Consumed,
+        "box.radiusTL" | "box.radiusTR" | "box.radiusBL" | "box.radiusBR" => {
+            ConsumptionVerdict::Consumed
+        }
+        "transform.rotation" | "transform.anchorX" | "transform.anchorY" => {
+            ConsumptionVerdict::Consumed
+        }
         _ => ConsumptionVerdict::Consumed,
     }
 }
@@ -1801,17 +2179,44 @@ pub fn format_consumption_matrix(clip_id: &str, rows: &[ConsumptionRow]) -> Stri
         };
         s.push_str(&format!(
             "  {:<17} {:<18} {:<18} {:<9} {:<10} {:<7} {:<16} {}\n",
-            r.property, ir, ev, format!("{:?}", r.status), propagates, renders, matches, closure
+            r.property,
+            ir,
+            ev,
+            format!("{:?}", r.status),
+            propagates,
+            renders,
+            matches,
+            closure
         ));
     }
-    let pass = rows.iter().filter(|r| r.closure == ClosureStatus::Pass).count();
-    let algorithm = rows.iter().filter(|r| r.closure == ClosureStatus::Algorithm).count();
-    let geometry = rows.iter().filter(|r| r.closure == ClosureStatus::Geometry).count();
-    let fail = rows.iter().filter(|r| r.closure == ClosureStatus::Fail).count();
-    let absent = rows.iter().filter(|r| r.closure == ClosureStatus::NotPresent).count();
+    let pass = rows
+        .iter()
+        .filter(|r| r.closure == ClosureStatus::Pass)
+        .count();
+    let algorithm = rows
+        .iter()
+        .filter(|r| r.closure == ClosureStatus::Algorithm)
+        .count();
+    let geometry = rows
+        .iter()
+        .filter(|r| r.closure == ClosureStatus::Geometry)
+        .count();
+    let fail = rows
+        .iter()
+        .filter(|r| r.closure == ClosureStatus::Fail)
+        .count();
+    let absent = rows
+        .iter()
+        .filter(|r| r.closure == ClosureStatus::NotPresent)
+        .count();
     s.push_str(&format!(
         "  CLOSURE SUMMARY: pass={} algorithm={} geometry={} fail={} absent={} ({} rows)\n",
-        pass, algorithm, geometry, fail, absent, rows.len()
+        pass,
+        algorithm,
+        geometry,
+        fail,
+        absent,
+        rows.len()
     ));
     s.push_str("  >> FAIL = propagation bug (lost/drift) or dead renderer path.\n");
     s.push_str("  >> ALGORITHM = non-Preview approximation (documented). GEOMETRY = wrong coords/pivot/angle.\n");
@@ -1828,12 +2233,27 @@ pub fn format_parity_matrix(clip_id: &str, rows: &[ParityRow]) -> String {
     for r in rows {
         let ir = truncate(&r.ir_value, 18);
         let ev = truncate(&r.downstream_value, 18);
-        s.push_str(&format!("  {:<15} {:<19} {:<19} {:?}\n", r.property, ir, ev, r.status));
+        s.push_str(&format!(
+            "  {:<15} {:<19} {:<19} {:?}\n",
+            r.property, ir, ev, r.status
+        ));
     }
-    let lost = rows.iter().filter(|r| r.status == ParityStatus::Lost).count();
-    let drift = rows.iter().filter(|r| r.status == ParityStatus::Drift).count();
-    let inferred = rows.iter().filter(|r| r.status == ParityStatus::Inferred).count();
-    let matched = rows.iter().filter(|r| r.status == ParityStatus::Match).count();
+    let lost = rows
+        .iter()
+        .filter(|r| r.status == ParityStatus::Lost)
+        .count();
+    let drift = rows
+        .iter()
+        .filter(|r| r.status == ParityStatus::Drift)
+        .count();
+    let inferred = rows
+        .iter()
+        .filter(|r| r.status == ParityStatus::Inferred)
+        .count();
+    let matched = rows
+        .iter()
+        .filter(|r| r.status == ParityStatus::Match)
+        .count();
     s.push_str(&format!(
         "  SUMMARY: match={} lost={} drift={} inferred={}\n",
         matched, lost, drift, inferred
@@ -1843,7 +2263,9 @@ pub fn format_parity_matrix(clip_id: &str, rows: &[ParityRow]) -> String {
     } else {
         s.push_str("  >> LOST=0 DRIFT=0: all critical properties reach the renderer input.\n");
         if inferred > 0 {
-            s.push_str("     (inferred entries are benign — value inherited where IR was silent.)\n");
+            s.push_str(
+                "     (inferred entries are benign — value inherited where IR was silent.)\n",
+            );
         }
         s.push_str("  >> Any remaining wrongness is RENDERER FIDELITY.\n");
     }
@@ -1859,14 +2281,13 @@ fn truncate(s: &str, n: usize) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::clip_eval::evaluate_clip;
     use crate::types::FrameContext;
-    use ner_snapshot::{Clip, ClipType, ProjectState, Track};
     use ner_protocol::snapshot::{TimeRange, Transform as SnapshotTransform};
+    use ner_snapshot::{Clip, ClipType, ProjectState, Track};
     use serde_json::json;
 
     fn clip_with(details: serde_json::Value) -> Clip {
@@ -1874,8 +2295,14 @@ mod tests {
             id: "c1".into(),
             clip_type: ClipType::Text,
             track_id: "t1".into(),
-            display: TimeRange { from: 0.0, to: 1000.0 },
-            trim: TimeRange { from: 0.0, to: 1000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: SnapshotTransform::default(),
             details: details.as_object().unwrap().clone().into_iter().collect(),
             effects: vec![],
@@ -1901,8 +2328,15 @@ mod tests {
         }));
         let ir = build_text_render_ir(&clip);
         assert_eq!(ir.font.weight, Some(700), "Bold weight must be explicit");
-        assert_eq!(ir.font.style, Some(FontStyleIR::Italic), "Italic must be explicit");
-        assert!(validate_text_render_ir(&ir).is_empty(), "fully-specified clip must validate clean");
+        assert_eq!(
+            ir.font.style,
+            Some(FontStyleIR::Italic),
+            "Italic must be explicit"
+        );
+        assert!(
+            validate_text_render_ir(&ir).is_empty(),
+            "fully-specified clip must validate clean"
+        );
     }
 
     #[test]
@@ -1916,9 +2350,15 @@ mod tests {
             "fontStyle": "regular"
         }));
         let ir = build_text_render_ir(&clip);
-        assert_eq!(ir.font.weight, None, "absent weight must be None, never 400");
+        assert_eq!(
+            ir.font.weight, None,
+            "absent weight must be None, never 400"
+        );
         let errs = validate_text_render_ir(&ir);
-        assert!(errs.iter().any(|e| e.property == "font.weight"), "missing weight must error");
+        assert!(
+            errs.iter().any(|e| e.property == "font.weight"),
+            "missing weight must error"
+        );
     }
 
     #[test]
@@ -1934,7 +2374,10 @@ mod tests {
         let ir = build_text_render_ir(&clip);
         assert!(ir.fill.is_none(), "absent fill must be None");
         let errs = validate_text_render_ir(&ir);
-        assert!(errs.iter().any(|e| e.property == "fill"), "missing fill must error");
+        assert!(
+            errs.iter().any(|e| e.property == "fill"),
+            "missing fill must error"
+        );
     }
 
     #[test]
@@ -1950,9 +2393,15 @@ mod tests {
         }));
         let ir = build_text_render_ir(&clip);
         assert!(ir.r#box.enabled, "box must be enabled");
-        assert!(ir.r#box.padding_x.is_none(), "emitted box without padding must be None");
+        assert!(
+            ir.r#box.padding_x.is_none(),
+            "emitted box without padding must be None"
+        );
         let errs = validate_text_render_ir(&ir);
-        assert!(errs.iter().any(|e| e.property == "box.padding"), "boxed clip without padding must error");
+        assert!(
+            errs.iter().any(|e| e.property == "box.padding"),
+            "boxed clip without padding must error"
+        );
     }
 
     #[test]
@@ -1970,8 +2419,15 @@ mod tests {
         }));
         let ir = build_text_render_ir(&clip);
         assert_eq!(ir.words.len(), 2);
-        assert_eq!(ir.words[0].fill, Some(FillIR::Solid(RgbaIR(255, 0, 0, 255))), "word override must be explicit");
-        assert!(ir.words[1].fill.is_none(), "word without override must NOT carry a reconstructed fill");
+        assert_eq!(
+            ir.words[0].fill,
+            Some(FillIR::Solid(RgbaIR(255, 0, 0, 255))),
+            "word override must be explicit"
+        );
+        assert!(
+            ir.words[1].fill.is_none(),
+            "word without override must NOT carry a reconstructed fill"
+        );
     }
 
     #[test]
@@ -1986,7 +2442,11 @@ mod tests {
         let ir = build_text_render_ir(&clip);
         let rows = parity_rows(&ir, None, None, false, false, false, None, None, None, None);
         let w = rows.iter().find(|r| r.property == "font.weight").unwrap();
-        assert_eq!(w.status, ParityStatus::Lost, "IR weight 700 vs eval None must be Lost (propagation bug)");
+        assert_eq!(
+            w.status,
+            ParityStatus::Lost,
+            "IR weight 700 vs eval None must be Lost (propagation bug)"
+        );
     }
 
     // ── Phase 2.5 harness: run the REAL evaluate_clip pipeline and emit the
@@ -1998,8 +2458,14 @@ mod tests {
             id: "c1".into(),
             clip_type: ClipType::Text,
             track_id: "t1".into(),
-            display: TimeRange { from: 0.0, to: 2000.0 },
-            trim: TimeRange { from: 0.0, to: 2000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 2000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 2000.0,
+            },
             transform: SnapshotTransform {
                 x: 100.0,
                 y: 200.0,
@@ -2099,7 +2565,8 @@ mod tests {
             ]
         }));
         let ir = build_text_render_ir(&clip);
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
         let rows = parity_matrix(&ir, &typo, &ir.transform, &evaluated.transform);
         let report = format_parity_matrix(&clip.id, &rows);
@@ -2108,10 +2575,38 @@ mod tests {
         // Informational verdict for the key "broken feature" properties. The test
         // does NOT hard-fail here on purpose: the matrix is the deliverable, and a
         // non-Match status IS the discovery (propagation bug vs renderer fidelity).
-        let get = |p: &str| rows.iter().find(|r| r.property == p).unwrap().status.clone();
-        eprintln!("font.weight  = {:?}  ({} -> {})", get("font.weight"), rows.iter().find(|r| r.property=="font.weight").unwrap().ir_value, rows.iter().find(|r| r.property=="font.weight").unwrap().downstream_value);
+        let get = |p: &str| {
+            rows.iter()
+                .find(|r| r.property == p)
+                .unwrap()
+                .status
+                .clone()
+        };
+        eprintln!(
+            "font.weight  = {:?}  ({} -> {})",
+            get("font.weight"),
+            rows.iter()
+                .find(|r| r.property == "font.weight")
+                .unwrap()
+                .ir_value,
+            rows.iter()
+                .find(|r| r.property == "font.weight")
+                .unwrap()
+                .downstream_value
+        );
         eprintln!("font.style   = {:?}", get("font.style"));
-        eprintln!("fill.color   = {:?}  ({} -> {})", get("fill.color"), rows.iter().find(|r| r.property=="fill.color").unwrap().ir_value, rows.iter().find(|r| r.property=="fill.color").unwrap().downstream_value);
+        eprintln!(
+            "fill.color   = {:?}  ({} -> {})",
+            get("fill.color"),
+            rows.iter()
+                .find(|r| r.property == "fill.color")
+                .unwrap()
+                .ir_value,
+            rows.iter()
+                .find(|r| r.property == "fill.color")
+                .unwrap()
+                .downstream_value
+        );
         eprintln!("stroke       = {:?}", get("stroke"));
         eprintln!("glow         = {:?}", get("glow"));
         eprintln!("textShadow   = {:?}", get("textShadow"));
@@ -2125,10 +2620,21 @@ mod tests {
 
         // Structural guarantee: the matrix must cover the full feature set.
         let covered = [
-            "font.weight", "font.style", "fill.color", "stroke", "glow", "textShadow",
-            "outline", "fill.gradient",
-            "box.enabled", "box.paddingX", "box.radiusTL", "box.border", "transform.rotation",
-            "word[0].fill", "word[0].weight",
+            "font.weight",
+            "font.style",
+            "fill.color",
+            "stroke",
+            "glow",
+            "textShadow",
+            "outline",
+            "fill.gradient",
+            "box.enabled",
+            "box.paddingX",
+            "box.radiusTL",
+            "box.border",
+            "transform.rotation",
+            "word[0].fill",
+            "word[0].weight",
         ];
         for p in covered {
             assert!(
@@ -2171,16 +2677,23 @@ mod tests {
                 ]}
             }
         }));
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
-        let gb = typo.caption_group_box.as_ref().expect("caption_group_box must be present for a boxed clip");
+        let gb = typo
+            .caption_group_box
+            .as_ref()
+            .expect("caption_group_box must be present for a boxed clip");
 
         assert!(
             (gb.opacity - 1.0).abs() < 1e-6,
             "box opacity must equal editor boxOpacity (got {})",
             gb.opacity
         );
-        let border = gb.border.as_ref().expect("border must be present when boxBorderWidth > 0");
+        let border = gb
+            .border
+            .as_ref()
+            .expect("border must be present when boxBorderWidth > 0");
         assert!(
             (border.width - 3.0).abs() < 1e-6,
             "border width must equal boxBorderWidth (got {})",
@@ -2190,27 +2703,61 @@ mod tests {
         assert_eq!(gb.radius_tr, 24.0, "radiusTR");
         assert_eq!(gb.radius_bl, 36.0, "radiusBL");
         assert_eq!(gb.radius_br, 48.0, "radiusBR");
-        let shadow = gb.shadow.as_ref().expect("box shadow must resolve from boxShadow2");
-        assert!((shadow.blur - 29.0).abs() < 1e-6, "shadow blur (got {})", shadow.blur);
-        assert!((shadow.x - 18.0).abs() < 1e-6, "shadow x (got {})", shadow.x);
+        let shadow = gb
+            .shadow
+            .as_ref()
+            .expect("box shadow must resolve from boxShadow2");
+        assert!(
+            (shadow.blur - 29.0).abs() < 1e-6,
+            "shadow blur (got {})",
+            shadow.blur
+        );
+        assert!(
+            (shadow.x - 18.0).abs() < 1e-6,
+            "shadow x (got {})",
+            shadow.x
+        );
 
         // effects.shadow is the TEXT Shadow control: it must land on the
         // per-word glyph shadow (word_shadow), NOT on the box.
-        let ws = typo.words.first().expect("words").word_shadow
-            .as_ref().expect("effects.shadow must produce a glyph word_shadow");
+        let ws = typo
+            .words
+            .first()
+            .expect("words")
+            .word_shadow
+            .as_ref()
+            .expect("effects.shadow must produce a glyph word_shadow");
         assert!((ws.x - 5.0).abs() < 1e-6, "glyph shadow x (got {})", ws.x);
         assert!((ws.y - 6.0).abs() < 1e-6, "glyph shadow y (got {})", ws.y);
-        assert!((ws.blur - 7.0).abs() < 1e-6, "glyph shadow blur (got {})", ws.blur);
+        assert!(
+            (ws.blur - 7.0).abs() < 1e-6,
+            "glyph shadow blur (got {})",
+            ws.blur
+        );
 
         // The parity matrix must cover every material box field so this can never
         // regress silently (the original blind spot).
         let ir = build_text_render_ir(&clip);
-        let rows = parity_matrix(&ir, &typo, &ir.transform, &eval_transform_from_ir(&ir.transform));
+        let rows = parity_matrix(
+            &ir,
+            &typo,
+            &ir.transform,
+            &eval_transform_from_ir(&ir.transform),
+        );
         for p in [
-            "box.opacity", "box.border", "box.shadow",
-            "box.radiusTL", "box.radiusTR", "box.radiusBL", "box.radiusBR",
+            "box.opacity",
+            "box.border",
+            "box.shadow",
+            "box.radiusTL",
+            "box.radiusTR",
+            "box.radiusBL",
+            "box.radiusBR",
         ] {
-            assert!(rows.iter().any(|r| r.property == p), "matrix must cover {}", p);
+            assert!(
+                rows.iter().any(|r| r.property == p),
+                "matrix must cover {}",
+                p
+            );
         }
     }
 
@@ -2244,62 +2791,153 @@ mod tests {
             "effects": {"shadow": {"enabled": true, "layers": [{"x": 20.0, "y": 20.0, "blur": 12.0, "color": "#000000"}]}},
             "textGradient": {"kind": "linear", "angle": 0.0, "stops": [{"pos": 0.0, "color": "#ff0000"}, {"pos": 1.0, "color": "#0000ff"}]}
         }));
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
         let ir = build_text_render_ir(&clip);
-        let rows = consumption_matrix(&ir, &typo, &ir.transform, &eval_transform_from_ir(&ir.transform));
+        let rows = consumption_matrix(
+            &ir,
+            &typo,
+            &ir.transform,
+            &eval_transform_from_ir(&ir.transform),
+        );
         let verdict = |p: &str| rows.iter().find(|r| r.property == p).expect("row").verdict;
 
         // P1 (done): formerly-dead paths are now read by render_text, so they
         // are Consumed. Proven by the consumption_probe raster-diff tests
         // (OFF/ON now render to DIFFERENT rasters).
-        assert_eq!(verdict("letter_spacing"), ConsumptionVerdict::Consumed, "letter_spacing");
-        assert_eq!(verdict("word_spacing"), ConsumptionVerdict::Consumed, "word_spacing");
+        assert_eq!(
+            verdict("letter_spacing"),
+            ConsumptionVerdict::Consumed,
+            "letter_spacing"
+        );
+        assert_eq!(
+            verdict("word_spacing"),
+            ConsumptionVerdict::Consumed,
+            "word_spacing"
+        );
         assert_eq!(verdict("skew_x"), ConsumptionVerdict::Consumed, "skew_x");
         assert_eq!(verdict("skew_y"), ConsumptionVerdict::Consumed, "skew_y");
-        assert_eq!(verdict("color_override"), ConsumptionVerdict::Consumed, "color_override");
-        assert_eq!(verdict("font_weight_override"), ConsumptionVerdict::Consumed, "font_weight_override");
-        assert_eq!(verdict("font_size_override"), ConsumptionVerdict::Consumed, "font_size_override");
-        assert_eq!(verdict("font_family_override"), ConsumptionVerdict::Consumed, "font_family_override");
-        assert_eq!(verdict("background_color_override"), ConsumptionVerdict::Consumed, "background_color_override");
+        assert_eq!(
+            verdict("color_override"),
+            ConsumptionVerdict::Consumed,
+            "color_override"
+        );
+        assert_eq!(
+            verdict("font_weight_override"),
+            ConsumptionVerdict::Consumed,
+            "font_weight_override"
+        );
+        assert_eq!(
+            verdict("font_size_override"),
+            ConsumptionVerdict::Consumed,
+            "font_size_override"
+        );
+        assert_eq!(
+            verdict("font_family_override"),
+            ConsumptionVerdict::Consumed,
+            "font_family_override"
+        );
+        assert_eq!(
+            verdict("background_color_override"),
+            ConsumptionVerdict::Consumed,
+            "background_color_override"
+        );
 
         // Degraded algorithms — consumed but with a documented non-Preview
         // approximation (Phase H evidence: ring-stamp halo / centered
         // dilation / per-glyph gradient sampling).
         assert_eq!(verdict("stroke"), ConsumptionVerdict::Degraded, "stroke");
         assert_eq!(verdict("glow"), ConsumptionVerdict::Degraded, "glow");
-        assert_eq!(verdict("textShadow"), ConsumptionVerdict::Degraded, "textShadow");
-        assert_eq!(verdict("fill.gradient"), ConsumptionVerdict::Degraded, "gradient");
+        assert_eq!(
+            verdict("textShadow"),
+            ConsumptionVerdict::Degraded,
+            "textShadow"
+        );
+        assert_eq!(
+            verdict("fill.gradient"),
+            ConsumptionVerdict::Degraded,
+            "gradient"
+        );
 
         // Phase H-verified geometry — proven correct (SDF per-corner radius,
         // sigma = blur/2, TRANSFORM_CONTRACT pivot), so these are Consumed,
         // no longer GeometryMismatch.
-        assert_eq!(verdict("box.shadow"), ConsumptionVerdict::Consumed, "box.shadow");
-        assert_eq!(verdict("transform.rotation"), ConsumptionVerdict::Consumed, "rotation");
+        assert_eq!(
+            verdict("box.shadow"),
+            ConsumptionVerdict::Consumed,
+            "box.shadow"
+        );
+        assert_eq!(
+            verdict("transform.rotation"),
+            ConsumptionVerdict::Consumed,
+            "rotation"
+        );
 
         // Plain consumed.
-        assert_eq!(verdict("box.opacity"), ConsumptionVerdict::Consumed, "box.opacity");
-        assert_eq!(verdict("box.border"), ConsumptionVerdict::Consumed, "box.border");
+        assert_eq!(
+            verdict("box.opacity"),
+            ConsumptionVerdict::Consumed,
+            "box.opacity"
+        );
+        assert_eq!(
+            verdict("box.border"),
+            ConsumptionVerdict::Consumed,
+            "box.border"
+        );
 
         // Phase G closure columns: the combined verdict must agree with the
         // propagation + consumption + fidelity probes per row.
         let closure = |p: &str| rows.iter().find(|r| r.property == p).expect("row").closure;
-        assert_eq!(closure("letter_spacing"), ClosureStatus::Pass, "letter_spacing closure");
-        assert_eq!(closure("stroke"), ClosureStatus::Algorithm, "stroke closure (degraded algorithm)");
-        assert_eq!(closure("box.shadow"), ClosureStatus::Pass, "box.shadow closure");
-        let box_shadow = rows.iter().find(|r| r.property == "box.shadow").expect("box.shadow row");
+        assert_eq!(
+            closure("letter_spacing"),
+            ClosureStatus::Pass,
+            "letter_spacing closure"
+        );
+        assert_eq!(
+            closure("stroke"),
+            ClosureStatus::Algorithm,
+            "stroke closure (degraded algorithm)"
+        );
+        assert_eq!(
+            closure("box.shadow"),
+            ClosureStatus::Pass,
+            "box.shadow closure"
+        );
+        let box_shadow = rows
+            .iter()
+            .find(|r| r.property == "box.shadow")
+            .expect("box.shadow row");
         assert!(box_shadow.renders, "box.shadow Renders?");
         assert!(box_shadow.matches_preview, "box.shadow Matches Preview?");
 
         // Formerly-dead features must still appear in the matrix (observability
         // — they cannot silently regress out of view).
-        for p in ["letter_spacing", "word_spacing", "skew_x", "skew_y", "color_override", "font_weight_override", "font_size_override", "font_family_override", "background_color_override"] {
-            assert!(rows.iter().any(|r| r.property == p), "matrix must cover path {}", p);
+        for p in [
+            "letter_spacing",
+            "word_spacing",
+            "skew_x",
+            "skew_y",
+            "color_override",
+            "font_weight_override",
+            "font_size_override",
+            "font_family_override",
+            "background_color_override",
+        ] {
+            assert!(
+                rows.iter().any(|r| r.property == p),
+                "matrix must cover path {}",
+                p
+            );
         }
 
         // Sanity: the rendered table is non-empty and still summarizes verdicts.
         let report = format_consumption_matrix("test", &rows);
-        assert!(report.contains("CLOSURE SUMMARY"), "report must summarize closure verdicts:\n{}", report);
+        assert!(
+            report.contains("CLOSURE SUMMARY"),
+            "report must summarize closure verdicts:\n{}",
+            report
+        );
     }
 
     #[test]
@@ -2322,14 +2960,17 @@ mod tests {
         }));
 
         let ir = build_text_render_ir(&clip);
-        assert!(ir.r#box.enabled, "box must be enabled when boxColor present");
+        assert!(
+            ir.r#box.enabled,
+            "box must be enabled when boxColor present"
+        );
         assert_eq!(
             ir.r#box.opacity, 0.8,
             "IR box opacity default must be 0.8 (editor default), not 1.0"
         );
 
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-            .expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
         let gb = typo
             .caption_group_box
@@ -2348,7 +2989,12 @@ mod tests {
 
         // And the parity matrix must report the two as matching (Consumed), so a
         // future divergence is caught by the existing parity check.
-        let rows = parity_matrix(&ir, &typo, &ir.transform, &eval_transform_from_ir(&ir.transform));
+        let rows = parity_matrix(
+            &ir,
+            &typo,
+            &ir.transform,
+            &eval_transform_from_ir(&ir.transform),
+        );
         let row = rows
             .iter()
             .find(|r| r.property == "box.opacity")
@@ -2376,11 +3022,14 @@ mod tests {
                 "boxOpacity": 1.0, "boxPaddingX": px, "boxPaddingY": 6.0,
                 "boxRadius": 0.0
             }));
-            let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-                .expect("evaluate");
+            let evaluated =
+                evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
             let typo = evaluated.typography.expect("typo");
             let gb = typo.caption_group_box.as_ref().expect("group box");
-            assert_eq!(gb.padding_x, px, "resolved group-box padding_x must equal the editor value");
+            assert_eq!(
+                gb.padding_x, px,
+                "resolved group-box padding_x must equal the editor value"
+            );
             let font_store = FontStore::new();
             let mut canvas = vec![0u8; 640 * 320 * 4];
             let mut typo_r = typo.clone();
@@ -2388,7 +3037,17 @@ mod tests {
                 w.x = 320.0;
                 w.y = 160.0;
             }
-            render_text(&mut canvas, 640, 320, &typo_r, 1.0, &font_store, 0, true, "probe");
+            render_text(
+                &mut canvas,
+                640,
+                320,
+                &typo_r,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "probe",
+            );
             let mut minx = i64::MAX;
             let mut maxx = i64::MIN;
             let mut miny = i64::MAX;
@@ -2419,8 +3078,8 @@ mod tests {
                     {"x": 30.0, "y": 0.0, "blur": 0.0, "color": "#00ff00", "opacity": 1.0}
                 ]}}
             }));
-            let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-                .expect("evaluate");
+            let evaluated =
+                evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
             let typo = evaluated.typography.expect("typo");
             let font_store = FontStore::new();
             let mut canvas = vec![0u8; 640 * 320 * 4];
@@ -2429,7 +3088,17 @@ mod tests {
                 w.x = 260.0;
                 w.y = 160.0;
             }
-            render_text(&mut canvas, 640, 320, &typo_r, 1.0, &font_store, 0, true, "probe");
+            render_text(
+                &mut canvas,
+                640,
+                320,
+                &typo_r,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "probe",
+            );
             let mut g_minx = i64::MAX;
             let mut w_maxx = i64::MIN;
             for yy in 0..320i64 {
@@ -2465,7 +3134,10 @@ mod tests {
             let ir = build_text_render_ir(&clip);
             // Text clip: no clamp, second pass x0.5 → 4 entries from 2 layers.
             assert_eq!(ir.glow_layers.len(), 4);
-            assert_eq!((ir.glow_layers[0].radius, ir.glow_layers[1].radius), (20.0, 10.0));
+            assert_eq!(
+                (ir.glow_layers[0].radius, ir.glow_layers[1].radius),
+                (20.0, 10.0)
+            );
         }
     }
 
@@ -2477,11 +3149,26 @@ mod tests {
         // shaped EXACTLY as applyPreset writes it. Each must resolve its text
         // color through evaluation AND paint glyphs in that hue.
         let presets: Vec<(&str, serde_json::Value)> = vec![
-            ("clean", json!({"backgroundColor":"#000","color":"#fff","borderRadius":20,"borderWidth":0,"borderColor":"transparent"})),
-            ("inverse", json!({"backgroundColor":"#fff","color":"#000","borderRadius":20,"borderWidth":0,"borderColor":"transparent"})),
-            ("black-stroke", json!({"borderWidth":12,"borderColor":"#000","borderRadius":0,"backgroundColor":"transparent","color":"#fff"})),
-            ("mint-block", json!({"backgroundColor":"#000","color":"#6af1af","borderRadius":20,"borderWidth":0,"borderColor":"transparent"})),
-            ("blue-pop", json!({"backgroundColor":"transparent","color":"#5ba2eb","borderRadius":10,"borderWidth":12,"borderColor":"#ffffff"})),
+            (
+                "clean",
+                json!({"backgroundColor":"#000","color":"#fff","borderRadius":20,"borderWidth":0,"borderColor":"transparent"}),
+            ),
+            (
+                "inverse",
+                json!({"backgroundColor":"#fff","color":"#000","borderRadius":20,"borderWidth":0,"borderColor":"transparent"}),
+            ),
+            (
+                "black-stroke",
+                json!({"borderWidth":12,"borderColor":"#000","borderRadius":0,"backgroundColor":"transparent","color":"#fff"}),
+            ),
+            (
+                "mint-block",
+                json!({"backgroundColor":"#000","color":"#6af1af","borderRadius":20,"borderWidth":0,"borderColor":"transparent"}),
+            ),
+            (
+                "blue-pop",
+                json!({"backgroundColor":"transparent","color":"#5ba2eb","borderRadius":10,"borderWidth":12,"borderColor":"#ffffff"}),
+            ),
         ];
         for (name, preset) in presets {
             let mut details = preset.as_object().unwrap().clone();
@@ -2496,28 +3183,41 @@ mod tests {
             details.insert("boxRadiusTR".into(), r.clone());
             details.insert("boxRadiusBL".into(), r.clone());
             details.insert("boxRadiusBR".into(), r);
-            let bw = details.get("borderWidth").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let bc = details.get("borderColor").and_then(|v| v.as_str()).unwrap_or("#000000").to_string();
+            let bw = details
+                .get("borderWidth")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let bc = details
+                .get("borderColor")
+                .and_then(|v| v.as_str())
+                .unwrap_or("#000000")
+                .to_string();
             let stroke_json = if bw > 0.0 {
                 json!({ "enabled": true, "layers": [{ "color": bc, "width": bw, "opacity": 1 }] })
             } else {
                 json!({ "enabled": false, "layers": [] })
             };
-            details.insert("effects".into(), json!({
-                "stroke": stroke_json,
-                "shadow": { "enabled": false, "layers": [] },
-                "glow": { "enabled": false, "layers": [] }
-            }));
+            details.insert(
+                "effects".into(),
+                json!({
+                    "stroke": stroke_json,
+                    "shadow": { "enabled": false, "layers": [] },
+                    "glow": { "enabled": false, "layers": [] }
+                }),
+            );
             details.insert("backgroundColor".into(), json!("transparent"));
             details.insert("borderWidth".into(), json!(0));
             details.insert("borderColor".into(), json!("transparent"));
 
             let clip = text_clip(serde_json::Value::Object(details));
             let want = crate::typography_eval::parse_css_color(
-                clip.details.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff"),
+                clip.details
+                    .get("color")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("#ffffff"),
             );
-            let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-                .expect("evaluate");
+            let evaluated =
+                evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
             let typo = evaluated.typography.expect("typo");
             for w in &typo.words {
                 // Compare PARSED channels: the editor stores preset colors
@@ -2540,7 +3240,17 @@ mod tests {
                 w.x = 320.0;
                 w.y = 160.0;
             }
-            render_text(&mut canvas, 640, 320, &typo_r, 1.0, &font_store, 0, true, "preset");
+            render_text(
+                &mut canvas,
+                640,
+                320,
+                &typo_r,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "preset",
+            );
             // Count pixels within a small distance of the wanted fill hue.
             let mut near = 0usize;
             for i in (0..canvas.len()).step_by(4) {
@@ -2553,7 +3263,12 @@ mod tests {
                     near += 1;
                 }
             }
-            assert!(near > 50, "[{}] preset text color must actually paint ({} near px)", name, near);
+            assert!(
+                near > 50,
+                "[{}] preset text color must actually paint ({} near px)",
+                name,
+                near
+            );
         }
     }
 
@@ -2598,13 +3313,16 @@ mod tests {
             c
         };
 
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-            .expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typo");
 
         // 1. Per-word background override SUPPRESSES the unified group box
         //    (documented contract; Preview keeps the word-highlight instead).
-        assert!(typo.caption_group_box.is_none(), "per-word bg must suppress the group box");
+        assert!(
+            typo.caption_group_box.is_none(),
+            "per-word bg must suppress the group box"
+        );
 
         // 2. Word colors: word 0 = per-word "#f00" (shorthand!), word 1 =
         //    clip-level "#fff" (shorthand) unless the per-word glow override
@@ -2642,24 +3360,34 @@ mod tests {
             "non-overridden words fall back to the clip-level box"
         );
         // 4. Per-word glow lands.
-        assert!(typo.words[1].word_glow.is_some(), "wordGlows entry must land");
+        assert!(
+            typo.words[1].word_glow.is_some(),
+            "wordGlows entry must land"
+        );
 
         // 4b. WITHOUT per-word overrides the same clip resolves a group box
         //     carrying the BackgroundSection values.
         let mut base = clip.clone();
-        let d = base.details.iter().map(|(k, v)| {
-            if k == "wordColors" || k == "wordBackgrounds" || k == "wordGlows" {
-                (k.clone(), serde_json::json!({}))
-            } else {
-                (k.clone(), v.clone())
-            }
-        }).collect();
+        let d = base
+            .details
+            .iter()
+            .map(|(k, v)| {
+                if k == "wordColors" || k == "wordBackgrounds" || k == "wordGlows" {
+                    (k.clone(), serde_json::json!({}))
+                } else {
+                    (k.clone(), v.clone())
+                }
+            })
+            .collect();
         base.details = d;
         let typo_base = evaluate_clip(&test_project(), &base, &frame_ctx(), 0, true)
             .expect("evaluate")
             .typography
             .expect("typo");
-        let gb = typo_base.caption_group_box.as_ref().expect("caption group box");
+        let gb = typo_base
+            .caption_group_box
+            .as_ref()
+            .expect("caption group box");
         assert_eq!(gb.padding_x, 24.0);
         assert_eq!(gb.radius_tl, 12.0);
         assert!(
@@ -2675,7 +3403,17 @@ mod tests {
             w.x = if w.index == 0 { 220.0 } else { 520.0 };
             w.y = 200.0;
         }
-        render_text(&mut canvas, 800, 400, &typo_r, 1.0, &font_store, 0, true, "capfx");
+        render_text(
+            &mut canvas,
+            800,
+            400,
+            &typo_r,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "capfx",
+        );
 
         let near = |r: u8, g: u8, b: u8, tol: i32| -> usize {
             let mut n = 0usize;
@@ -2737,8 +3475,8 @@ mod tests {
             "leftover boxColor must not leak into the inherited word background_color"
         );
 
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-            .expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
         assert!(
             typo.caption_group_box.is_none(),
@@ -2765,7 +3503,10 @@ mod tests {
             "backgroundColor": "#000000"
         }));
         let ir_on = build_text_render_ir(&applied);
-        assert!(ir_on.r#box.enabled, "non-transparent legacy backgroundColor enables the box");
+        assert!(
+            ir_on.r#box.enabled,
+            "non-transparent legacy backgroundColor enables the box"
+        );
         assert_eq!(ir_on.background_color.as_deref(), Some("#000000"));
 
         let removed = text_clip(json!({
@@ -2774,7 +3515,10 @@ mod tests {
             "backgroundColor": "transparent"
         }));
         let ir_off = build_text_render_ir(&removed);
-        assert!(!ir_off.r#box.enabled, "'transparent' legacy backgroundColor is removal");
+        assert!(
+            !ir_off.r#box.enabled,
+            "'transparent' legacy backgroundColor is removal"
+        );
         assert!(ir_off.background_color.is_none());
     }
 
@@ -2790,10 +3534,13 @@ mod tests {
             "wordBackgrounds": { "0": { "boxBackgroundEnabled": true, "boxColor": "#00ff00" } }
         }));
 
-        let evaluated = evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true)
-            .expect("evaluate");
+        let evaluated =
+            evaluate_clip(&test_project(), &clip, &frame_ctx(), 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
-        assert!(typo.words[0].word_box.is_some(), "explicit per-word override stays on");
+        assert!(
+            typo.words[0].word_box.is_some(),
+            "explicit per-word override stays on"
+        );
         assert!(typo.words[1].word_box.is_none(), "other words stay off");
     }
 
@@ -2807,7 +3554,11 @@ mod tests {
             "color": "#ffffff"
         }));
         let ir = build_text_render_ir(&clip);
-        assert_eq!(ir.font.style, Some(FontStyleIR::Italic), "family X-Italic with style normal must resolve italic via face-identity");
+        assert_eq!(
+            ir.font.style,
+            Some(FontStyleIR::Italic),
+            "family X-Italic with style normal must resolve italic via face-identity"
+        );
     }
 
     #[test]
@@ -2819,7 +3570,11 @@ mod tests {
             "color": "#ffffff"
         }));
         let ir = build_text_render_ir(&clip);
-        assert_eq!(ir.font.style, Some(FontStyleIR::Italic), "explicit italic must win even when family says Regular");
+        assert_eq!(
+            ir.font.style,
+            Some(FontStyleIR::Italic),
+            "explicit italic must win even when family says Regular"
+        );
     }
 
     #[test]
@@ -2837,11 +3592,16 @@ mod tests {
             c.clip_type = ClipType::Caption;
             c
         };
-        cclip.details.insert("words".into(), serde_json::json!([{"word":"Hello","start":0,"end":1000}]));
+        cclip.details.insert(
+            "words".into(),
+            serde_json::json!([{"word":"Hello","start":0,"end":1000}]),
+        );
         let tir = build_text_render_ir(&tclip);
         let cir = build_text_render_ir(&cclip);
-        assert_eq!(tir.font.style, cir.font.style, "Text and Caption must resolve identical face identity");
+        assert_eq!(
+            tir.font.style, cir.font.style,
+            "Text and Caption must resolve identical face identity"
+        );
         assert_eq!(tir.font.family, cir.font.family);
     }
-
 }
