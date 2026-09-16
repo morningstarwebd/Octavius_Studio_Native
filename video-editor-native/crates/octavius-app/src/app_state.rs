@@ -112,8 +112,15 @@ pub const EDITING_RAIL_W_PX: f64 = 44.0;
 /// Large-screen breakpoint: `(min-width: 1024px)` (use-media-query.ts).
 /// Below it the shell renders SceneContainer + bottom sheet instead.
 pub const LARGE_SCREEN_MIN_PX: f64 = 1024.0;
-/// Default project name (EditorShell navbarProps).
+/// Navbar project title. TS `editor.tsx:1538-1542` passes a **hardcoded**
+/// `projectName: "Untitled video"` with `setProjectName: () => {}` — the
+/// navbar string is NOT derived from `project.name` and never changes.
 pub const DEFAULT_PROJECT_NAME: &str = "Untitled video";
+/// The name actually stored on the project object by TS `createEmptyProject`
+/// (`engine-core.ts:506`). This is what lands in the saved project JSON, so it
+/// is what the persistence/N12 interchange path must emit. It deliberately
+/// differs from [`DEFAULT_PROJECT_NAME`] (the navbar label).
+pub const DEFAULT_STORED_PROJECT_NAME: &str = "Untitled Project";
 /// RightSidebar tabs (RightSidebar TabsList: h-9, 11px triggers, px-4).
 pub const RIGHT_TABS: [&str; 3] = ["Effect Controls", "Text", "Subtitle"];
 /// EffectControlsEmptyState exact strings (no clip selected).
