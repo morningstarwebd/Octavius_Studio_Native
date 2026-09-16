@@ -127,11 +127,17 @@ pub fn evaluate_clip(
 
     let keyframe_data = project.keyframe_tracks.get(&clip.id);
 
-    let mut clip_time_ms = if in_transition_window && effective_display_from != clip.display.from {
-        ctx.time_ms - effective_display_from + effective_trim_from
-    } else {
-        ctx.time_ms - clip.display.from + clip.trim.from
-    };
+    // ── Keyframe domain (TS authority) ───────────────────────────────────
+    // The frozen editor samples every keyframe track at
+    //   `use-keyframe-playback.ts:169`  const clipTimeMs = timelineMs - clipStart;
+    // with `clipStart = clip.display?.from ?? 0` — i.e. **display-relative**,
+    // deliberately WITHOUT `trim.from`. The panels write at the same domain
+    // (`engine/clip-time.ts:39-44` getClipLocalTimeMs). Adding `trim.from`
+    // here (as this used to) shifts every keyframe on a trimmed clip by the
+    // trim in-point, so a keyframe placed at the playhead would fire at the
+    // wrong frame. `trim.from` remains correct — and is still applied — on the
+    // media-seek path below (`local_time_ms`), which is a different domain.
+    let mut clip_time_ms = ctx.time_ms - clip.display.from;
     // Freeze guard: an incoming clip without a pre-roll handle stays unadjusted
     // through the transition window, so its local time goes negative before its
     // real display.from. Hold it on its first frame (time 0) instead of seeking
