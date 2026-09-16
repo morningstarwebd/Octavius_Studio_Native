@@ -182,9 +182,15 @@ pub struct Transform {
     pub anchor_y: f64,
 }
 
-fn default_scale() -> f64 { 1.0 }
-fn default_opacity() -> f64 { 1.0 }
-fn default_anchor() -> f64 { 0.5 }
+fn default_scale() -> f64 {
+    1.0
+}
+fn default_opacity() -> f64 {
+    1.0
+}
+fn default_anchor() -> f64 {
+    0.5
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Effect {
@@ -250,10 +256,18 @@ pub struct Keyframe {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handles: Option<crate::snapshot::KeyframeHandles>,
     /// Explicit outgoing interpolation for the segment starting here.
-    #[serde(default, alias = "outgoingInterpolation", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "outgoingInterpolation",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub outgoing_interpolation: Option<String>,
     /// Explicit incoming interpolation for the segment ending here.
-    #[serde(default, alias = "incomingInterpolation", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "incomingInterpolation",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub incoming_interpolation: Option<String>,
     /// Per-segment outgoing bezier handle [dx, dy].
     #[serde(default, alias = "outHandle", skip_serializing_if = "Option::is_none")]
@@ -264,7 +278,11 @@ pub struct Keyframe {
     /// Preset-based easing for the segment starting here.
     #[serde(default, alias = "presetId", skip_serializing_if = "Option::is_none")]
     pub preset_id: Option<String>,
-    #[serde(default, alias = "presetParams", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "presetParams",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub preset_params: Option<std::collections::HashMap<String, f64>>,
 }
 
