@@ -4,14 +4,14 @@ use std::sync::Arc;
 use ner_decoder::FrameProvider;
 use ner_evaluation::types::{
     BlendMode, Bounds4, ClipType, EffectParams, EvaluatedClip, EvaluatedCompositing,
-    EvaluatedFrame, EvaluatedTransform, EvaluatedTypography, LAYOUT_VERSION, LayoutResult,
-    PipelineStage, Point2D, WordLayout,
-};
-use ner_render_graph::types::{
-    AlphaMode, ColorSpace, CompositeLayer, MaskParams, MaskShape as GpuMaskShape, Port, RenderGraph,
-    RenderNode,
+    EvaluatedFrame, EvaluatedTransform, EvaluatedTypography, LayoutResult, PipelineStage, Point2D,
+    WordLayout, LAYOUT_VERSION,
 };
 use ner_gpu::{GpuDevice, RenderGraphExecutor};
+use ner_render_graph::types::{
+    AlphaMode, ColorSpace, CompositeLayer, MaskParams, MaskShape as GpuMaskShape, Port,
+    RenderGraph, RenderNode,
+};
 
 /// Compute sRGB byte from linear float (matching wgpu Rgba8UnormSrgb conversion).
 fn linear_to_srgb_byte(c: f32) -> u8 {
@@ -26,8 +26,11 @@ fn linear_to_srgb_byte(c: f32) -> u8 {
 /// Compute the sRGBâ†’linear conversion for a byte value.
 fn srgb_byte_to_linear(b: u8) -> f32 {
     let c = b as f32 / 255.0;
-    if c <= 0.04045 { c / 12.92 }
-    else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 /// Get a GPU device if available, skip test otherwise.
@@ -118,7 +121,13 @@ fn test_effect_gpu(
             assert!(
                 diff <= tolerance as u32,
                 "[{}] pixel[{}] ch{}: got {} expected {} (diff {} > tol {})",
-                label, i, c, chunk[c], expected[c], diff, tolerance
+                label,
+                i,
+                c,
+                chunk[c],
+                expected[c],
+                diff,
+                tolerance
             );
         }
         assert_eq!(chunk[3], 255, "[{}] alpha should be opaque", label);
@@ -131,14 +140,15 @@ fn coverage_brightness() {
     // GPU: output = input * amount (after sRGB round-trip)
     test_effect_gpu(
         "brightness",
-        EffectParams { brightness: 0.5, ..Default::default() },
+        EffectParams {
+            brightness: 0.5,
+            ..Default::default()
+        },
         0.5,
         [0.5, 0.5, 0.5, 1.0],
         |input, amount| {
             let s = amount as f32;
-            simulate_effect_bytes(input, |c| {
-                [c[0] * s, c[1] * s, c[2] * s, c[3]]
-            })
+            simulate_effect_bytes(input, |c| [c[0] * s, c[1] * s, c[2] * s, c[3]])
         },
         3,
         "brightness_0.5_on_gray",
@@ -172,7 +182,10 @@ fn coverage_contrast() {
                     effects: vec![ner_render_graph::types::EffectOp {
                         effect_id: "eff".into(),
                         kind: "contrast".into(),
-                        params: EffectParams { contrast: 2.0, ..Default::default() },
+                        params: EffectParams {
+                            contrast: 2.0,
+                            ..Default::default()
+                        },
                         pipeline_stage: PipelineStage::PreCrop,
                         masks: Vec::new(),
                     }],
@@ -205,8 +218,13 @@ fn coverage_contrast() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected[c] as i32).unsigned_abs();
-            assert!(diff <= 2,
-                "contrast ch{}: got {} expected {}", c, chunk[c], expected[c]);
+            assert!(
+                diff <= 2,
+                "contrast ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected[c]
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -237,7 +255,10 @@ fn coverage_invert() {
                     effects: vec![ner_render_graph::types::EffectOp {
                         effect_id: "eff".into(),
                         kind: "invert".into(),
-                        params: EffectParams { invert: 1.0, ..Default::default() },
+                        params: EffectParams {
+                            invert: 1.0,
+                            ..Default::default()
+                        },
                         pipeline_stage: PipelineStage::PreCrop,
                         masks: Vec::new(),
                     }],
@@ -259,13 +280,17 @@ fn coverage_invert() {
 
     // Invert: output = lerp(input, 1-input, amount) where amount=1.0
     // GPU: output = 1.0 - input, byte-space
-    let expected = simulate_effect_bytes(input, |c| {
-        [1.0 - c[0], 1.0 - c[1], 1.0 - c[2], c[3]]
-    });
+    let expected = simulate_effect_bytes(input, |c| [1.0 - c[0], 1.0 - c[1], 1.0 - c[2], c[3]]);
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected[c] as i32).unsigned_abs();
-            assert!(diff <= 2, "invert ch{}: got {} expected {}", c, chunk[c], expected[c]);
+            assert!(
+                diff <= 2,
+                "invert ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected[c]
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -297,7 +322,10 @@ fn coverage_grayscale() {
                     effects: vec![ner_render_graph::types::EffectOp {
                         effect_id: "eff".into(),
                         kind: "grayscale".into(),
-                        params: EffectParams { grayscale: 1.0, ..Default::default() },
+                        params: EffectParams {
+                            grayscale: 1.0,
+                            ..Default::default()
+                        },
                         pipeline_stage: PipelineStage::PreCrop,
                         masks: Vec::new(),
                     }],
@@ -324,7 +352,13 @@ fn coverage_grayscale() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected_byte as i32).unsigned_abs();
-            assert!(diff <= 3, "grayscale ch{}: got {} expected {}", c, chunk[c], expected_byte);
+            assert!(
+                diff <= 3,
+                "grayscale ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected_byte
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -358,7 +392,10 @@ fn coverage_sepia() {
                     effects: vec![ner_render_graph::types::EffectOp {
                         effect_id: "eff".into(),
                         kind: "sepia".into(),
-                        params: EffectParams { sepia: 1.0, ..Default::default() },
+                        params: EffectParams {
+                            sepia: 1.0,
+                            ..Default::default()
+                        },
                         pipeline_stage: PipelineStage::PreCrop,
                         masks: Vec::new(),
                     }],
@@ -388,7 +425,13 @@ fn coverage_sepia() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected[c] as i32).unsigned_abs();
-            assert!(diff <= 2, "sepia white ch{}: got {} expected {}", c, chunk[c], expected[c]);
+            assert!(
+                diff <= 2,
+                "sepia white ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected[c]
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -421,7 +464,10 @@ fn coverage_saturate() {
                     effects: vec![ner_render_graph::types::EffectOp {
                         effect_id: "eff".into(),
                         kind: "saturate".into(),
-                        params: EffectParams { saturation: 0.0, ..Default::default() },
+                        params: EffectParams {
+                            saturation: 0.0,
+                            ..Default::default()
+                        },
                         pipeline_stage: PipelineStage::PreCrop,
                         masks: Vec::new(),
                     }],
@@ -447,7 +493,13 @@ fn coverage_saturate() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected_byte as i32).unsigned_abs();
-            assert!(diff <= 3, "saturate ch{}: got {} expected {}", c, chunk[c], expected_byte);
+            assert!(
+                diff <= 3,
+                "saturate ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected_byte
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -478,7 +530,10 @@ fn coverage_hue_rotate() {
                     effects: vec![ner_render_graph::types::EffectOp {
                         effect_id: "eff".into(),
                         kind: "hue-rotate".into(),
-                        params: EffectParams { hue_rotate_deg: 180.0, ..Default::default() },
+                        params: EffectParams {
+                            hue_rotate_deg: 180.0,
+                            ..Default::default()
+                        },
                         pipeline_stage: PipelineStage::PreCrop,
                         masks: Vec::new(),
                     }],
@@ -522,7 +577,13 @@ fn coverage_hue_rotate() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected[c] as i32).unsigned_abs();
-            assert!(diff <= 2, "hue-rotate 180 ch{}: got {} expected {}", c, chunk[c], expected[c]);
+            assert!(
+                diff <= 2,
+                "hue-rotate 180 ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected[c]
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -584,7 +645,13 @@ fn coverage_transition_dissolve() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected[c] as i32).unsigned_abs();
-            assert!(diff <= 2, "dissolve ch{}: got {} expected {}", c, chunk[c], expected[c]);
+            assert!(
+                diff <= 2,
+                "dissolve ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected[c]
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -642,7 +709,13 @@ fn coverage_transition_additive_dissolve() {
     for chunk in gpu.chunks(4) {
         for c in 0..3 {
             let diff = (chunk[c] as i32 - expected[c] as i32).unsigned_abs();
-            assert!(diff <= 2, "additive-dissolve ch{}: got {} expected {}", c, chunk[c], expected[c]);
+            assert!(
+                diff <= 2,
+                "additive-dissolve ch{}: got {} expected {}",
+                c,
+                chunk[c],
+                expected[c]
+            );
         }
         assert_eq!(chunk[3], 255);
     }
@@ -700,10 +773,20 @@ fn coverage_transition_push() {
         let col = i % 4;
         let expected_r = if col < 2 { 255u8 } else { 0u8 };
         let expected_b = if col < 2 { 0u8 } else { 255u8 };
-        assert!((chunk[0] as i32 - expected_r as i32).unsigned_abs() <= 2,
-            "push col{} R: got {} expected {}", col, chunk[0], expected_r);
-        assert!((chunk[2] as i32 - expected_b as i32).unsigned_abs() <= 2,
-            "push col{} B: got {} expected {}", col, chunk[2], expected_b);
+        assert!(
+            (chunk[0] as i32 - expected_r as i32).unsigned_abs() <= 2,
+            "push col{} R: got {} expected {}",
+            col,
+            chunk[0],
+            expected_r
+        );
+        assert!(
+            (chunk[2] as i32 - expected_b as i32).unsigned_abs() <= 2,
+            "push col{} B: got {} expected {}",
+            col,
+            chunk[2],
+            expected_b
+        );
         assert_eq!(chunk[3], 255);
     }
     println!("[COVERAGE] transition_push PASS");
@@ -791,7 +874,12 @@ fn test_blend_gpu(
             assert!(
                 diff <= tolerance as u32,
                 "[{}] ch{}: got {} expected {} (diff {} > tol {})",
-                label, c, chunk[c], expected[c], diff, tolerance
+                label,
+                c,
+                chunk[c],
+                expected[c],
+                diff,
+                tolerance
             );
         }
     }
@@ -810,7 +898,9 @@ fn gpu_normal_composite(bg: [f32; 4], fg: [f32; 4], opacity: f64) -> [u8; 4] {
     let src_a = fg[3] * opacity as f32;
     let dst_a = bg[3];
     let out_a = src_a + dst_a * (1.0 - src_a);
-    if out_a <= 0.0 { return [0, 0, 0, 0]; }
+    if out_a <= 0.0 {
+        return [0, 0, 0, 0];
+    }
     let out_r = (fg_r * src_a + bg_r * dst_a * (1.0 - src_a)) / out_a;
     let out_g = (fg_g * src_a + bg_g * dst_a * (1.0 - src_a)) / out_a;
     let out_b = (fg_b * src_a + bg_b * dst_a * (1.0 - src_a)) / out_a;
@@ -940,8 +1030,16 @@ fn coverage_blend_overlay() {
     // dst < 0.5 â†’ blend = 2 * src * dst
     // For green: 2 * 1.0 * srgb_roundtrip(0.5) = 2 * 0.216 = 0.432 â†’ ~176
     let bg_lin = [srgb_roundtrip(0.5); 3];
-    let fg_lin = [srgb_roundtrip(0.0), srgb_roundtrip(1.0), srgb_roundtrip(0.0)];
-    let blend_g = if bg_lin[1] < 0.5 { 2.0 * fg_lin[1] * bg_lin[1] } else { 1.0 - 2.0 * (1.0 - fg_lin[1]) * (1.0 - bg_lin[1]) };
+    let fg_lin = [
+        srgb_roundtrip(0.0),
+        srgb_roundtrip(1.0),
+        srgb_roundtrip(0.0),
+    ];
+    let blend_g = if bg_lin[1] < 0.5 {
+        2.0 * fg_lin[1] * bg_lin[1]
+    } else {
+        1.0 - 2.0 * (1.0 - fg_lin[1]) * (1.0 - bg_lin[1])
+    };
     let out_a = 1.0; // src_a=1, dst_a=1, opacity=1
     let out_g = (blend_g * 1.0 + fg_lin[1] * 0.0 + bg_lin[1] * 0.0) / out_a;
     let expected_g = linear_to_srgb_byte(out_g);
@@ -949,12 +1047,24 @@ fn coverage_blend_overlay() {
     let expected_b = 0u8;
 
     for chunk in gpu.chunks(4) {
-        assert!((chunk[0] as i32 - expected_r as i32).unsigned_abs() <= 2,
-            "overlay R: got {} expected {}", chunk[0], expected_r);
-        assert!((chunk[1] as i32 - expected_g as i32).unsigned_abs() <= 2,
-            "overlay G: got {} expected {}", chunk[1], expected_g);
-        assert!((chunk[2] as i32 - expected_b as i32).unsigned_abs() <= 2,
-            "overlay B: got {} expected {}", chunk[2], expected_b);
+        assert!(
+            (chunk[0] as i32 - expected_r as i32).unsigned_abs() <= 2,
+            "overlay R: got {} expected {}",
+            chunk[0],
+            expected_r
+        );
+        assert!(
+            (chunk[1] as i32 - expected_g as i32).unsigned_abs() <= 2,
+            "overlay G: got {} expected {}",
+            chunk[1],
+            expected_g
+        );
+        assert!(
+            (chunk[2] as i32 - expected_b as i32).unsigned_abs() <= 2,
+            "overlay B: got {} expected {}",
+            chunk[2],
+            expected_b
+        );
         assert_eq!(chunk[3], 255);
     }
     println!("[COVERAGE] blend_overlay PASS");
@@ -1136,9 +1246,9 @@ fn coverage_cpu_text_renders_glyphs() {
     let w = 64u32;
     let h = 64u32;
     let renderer = ner_renderer::TimelineRenderer::new(w, h);
-        let frame = EvaluatedFrame {
+    let frame = EvaluatedFrame {
         background_color: Some([0, 0, 0, 255]),
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         frame_index: 0,
         time_ms: 0.0,
         clips: vec![EvaluatedClip {
@@ -1220,7 +1330,8 @@ fn coverage_cpu_text_renders_glyphs() {
                     anim_opacity: 1.0,
                     anim_offset_x: 0.0,
                     anim_offset_y: 0.0,
-                    anim_scale: 1.0, anim_rotation: 0.0,
+                    anim_scale: 1.0,
+                    anim_rotation: 0.0,
                     font_style: "normal".into(),
                     rotation: 0.0,
                     scale: 1.0,
@@ -1240,17 +1351,17 @@ fn coverage_cpu_text_renders_glyphs() {
                     outline: None,
                     word_gradient: None,
                     decoration_override: None,
-                index: 0,
-                line_index: 0,
-                position_in_line: 0,
-                line_word_count: 1,
-                start_ms: 0.0,
-                end_ms: f64::MAX,
-                is_appeared: true,
-                is_keyword: false,
-                is_power: false,
-                text_align: "center".into(),
-                anim_blur: 0.0,
+                    index: 0,
+                    line_index: 0,
+                    position_in_line: 0,
+                    line_word_count: 1,
+                    start_ms: 0.0,
+                    end_ms: f64::MAX,
+                    is_appeared: true,
+                    is_keyword: false,
+                    is_power: false,
+                    text_align: "center".into(),
+                    anim_blur: 0.0,
                 }],
                 canonical_words: None,
                 dynamic: None,
@@ -1259,7 +1370,12 @@ fn coverage_cpu_text_renders_glyphs() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: Vec::new(),
                     line_count: 0,
@@ -1267,8 +1383,9 @@ fn coverage_cpu_text_renders_glyphs() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -1283,7 +1400,8 @@ fn coverage_cpu_text_renders_glyphs() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -1305,9 +1423,9 @@ fn coverage_cpu_text_with_background() {
     let w = 64u32;
     let h = 64u32;
     let renderer = ner_renderer::TimelineRenderer::new(w, h);
-        let frame = EvaluatedFrame {
+    let frame = EvaluatedFrame {
         background_color: Some([0, 0, 0, 255]),
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         frame_index: 0,
         time_ms: 0.0,
         clips: vec![EvaluatedClip {
@@ -1389,7 +1507,8 @@ fn coverage_cpu_text_with_background() {
                     anim_opacity: 1.0,
                     anim_offset_x: 0.0,
                     anim_offset_y: 0.0,
-                    anim_scale: 1.0, anim_rotation: 0.0,
+                    anim_scale: 1.0,
+                    anim_rotation: 0.0,
                     font_style: "normal".into(),
                     rotation: 0.0,
                     scale: 1.0,
@@ -1409,17 +1528,17 @@ fn coverage_cpu_text_with_background() {
                     outline: None,
                     word_gradient: None,
                     decoration_override: None,
-                index: 0,
-                line_index: 0,
-                position_in_line: 0,
-                line_word_count: 1,
-                start_ms: 0.0,
-                end_ms: f64::MAX,
-                is_appeared: true,
-                is_keyword: false,
-                is_power: false,
-                text_align: "center".into(),
-                anim_blur: 0.0,
+                    index: 0,
+                    line_index: 0,
+                    position_in_line: 0,
+                    line_word_count: 1,
+                    start_ms: 0.0,
+                    end_ms: f64::MAX,
+                    is_appeared: true,
+                    is_keyword: false,
+                    is_power: false,
+                    text_align: "center".into(),
+                    anim_blur: 0.0,
                 }],
                 canonical_words: None,
                 dynamic: None,
@@ -1428,7 +1547,12 @@ fn coverage_cpu_text_with_background() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: Vec::new(),
                     line_count: 0,
@@ -1436,8 +1560,9 @@ fn coverage_cpu_text_with_background() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -1452,7 +1577,8 @@ fn coverage_cpu_text_with_background() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -1465,7 +1591,10 @@ fn coverage_cpu_text_with_background() {
             red_count += 1;
         }
     }
-    assert!(red_count > 0, "CPU text with background should render red background pixels");
+    assert!(
+        red_count > 0,
+        "CPU text with background should render red background pixels"
+    );
     println!("[COVERAGE] cpu_text_with_background PASS");
 }
 
@@ -1474,9 +1603,9 @@ fn coverage_cpu_text_opacity() {
     let w = 64u32;
     let h = 64u32;
     let renderer = ner_renderer::TimelineRenderer::new(w, h);
-        let frame = EvaluatedFrame {
+    let frame = EvaluatedFrame {
         background_color: Some([0, 0, 0, 255]),
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         frame_index: 0,
         time_ms: 0.0,
         clips: vec![EvaluatedClip {
@@ -1558,7 +1687,8 @@ fn coverage_cpu_text_opacity() {
                     anim_opacity: 1.0,
                     anim_offset_x: 0.0,
                     anim_offset_y: 0.0,
-                    anim_scale: 1.0, anim_rotation: 0.0,
+                    anim_scale: 1.0,
+                    anim_rotation: 0.0,
                     font_style: "normal".into(),
                     rotation: 0.0,
                     scale: 1.0,
@@ -1578,17 +1708,17 @@ fn coverage_cpu_text_opacity() {
                     outline: None,
                     word_gradient: None,
                     decoration_override: None,
-                index: 0,
-                line_index: 0,
-                position_in_line: 0,
-                line_word_count: 1,
-                start_ms: 0.0,
-                end_ms: f64::MAX,
-                is_appeared: true,
-                is_keyword: false,
-                is_power: false,
-                text_align: "center".into(),
-                anim_blur: 0.0,
+                    index: 0,
+                    line_index: 0,
+                    position_in_line: 0,
+                    line_word_count: 1,
+                    start_ms: 0.0,
+                    end_ms: f64::MAX,
+                    is_appeared: true,
+                    is_keyword: false,
+                    is_power: false,
+                    text_align: "center".into(),
+                    anim_blur: 0.0,
                 }],
                 canonical_words: None,
                 dynamic: None,
@@ -1597,7 +1727,12 @@ fn coverage_cpu_text_opacity() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: Vec::new(),
                     line_count: 0,
@@ -1605,8 +1740,9 @@ fn coverage_cpu_text_opacity() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -1621,7 +1757,8 @@ fn coverage_cpu_text_opacity() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -1640,7 +1777,11 @@ fn coverage_cpu_text_opacity() {
     // The frame canvas is opaque (alpha=255 by contract), so clip opacity
     // manifests as BLEND luminance, not buffer alpha: white text at opacity
     // 0.5 over the black background composites to RGB ~= 128.
-    assert!(max_luma <= 130, "text luma should be ~128 at opacity 0.5, got {}", max_luma);
+    assert!(
+        max_luma <= 130,
+        "text luma should be ~128 at opacity 0.5, got {}",
+        max_luma
+    );
     println!("[COVERAGE] cpu_text_opacity PASS");
 }
 
@@ -1649,9 +1790,9 @@ fn coverage_cpu_text_multiple_words() {
     let w = 128u32;
     let h = 64u32;
     let renderer = ner_renderer::TimelineRenderer::new(w, h);
-        let frame = EvaluatedFrame {
+    let frame = EvaluatedFrame {
         background_color: Some([0, 0, 0, 255]),
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         frame_index: 0,
         time_ms: 0.0,
         clips: vec![EvaluatedClip {
@@ -1734,7 +1875,8 @@ fn coverage_cpu_text_multiple_words() {
                         anim_opacity: 1.0,
                         anim_offset_x: 0.0,
                         anim_offset_y: 0.0,
-                        anim_scale: 1.0, anim_rotation: 0.0,
+                        anim_scale: 1.0,
+                        anim_rotation: 0.0,
                         font_style: "normal".into(),
                         rotation: 0.0,
                         scale: 1.0,
@@ -1754,17 +1896,17 @@ fn coverage_cpu_text_multiple_words() {
                         outline: None,
                         word_gradient: None,
                         decoration_override: None,
-                    index: 0,
-                    line_index: 0,
-                    position_in_line: 0,
-                    line_word_count: 1,
-                    start_ms: 0.0,
-                    end_ms: f64::MAX,
-                    is_appeared: true,
-                    is_keyword: false,
-                    is_power: false,
-                    text_align: "center".into(),
-                    anim_blur: 0.0,
+                        index: 0,
+                        line_index: 0,
+                        position_in_line: 0,
+                        line_word_count: 1,
+                        start_ms: 0.0,
+                        end_ms: f64::MAX,
+                        is_appeared: true,
+                        is_keyword: false,
+                        is_power: false,
+                        text_align: "center".into(),
+                        anim_blur: 0.0,
                     },
                     WordLayout {
                         text: "World".into(),
@@ -1791,7 +1933,8 @@ fn coverage_cpu_text_multiple_words() {
                         anim_opacity: 1.0,
                         anim_offset_x: 0.0,
                         anim_offset_y: 0.0,
-                        anim_scale: 1.0, anim_rotation: 0.0,
+                        anim_scale: 1.0,
+                        anim_rotation: 0.0,
                         font_style: "normal".into(),
                         rotation: 0.0,
                         scale: 1.0,
@@ -1811,17 +1954,17 @@ fn coverage_cpu_text_multiple_words() {
                         outline: None,
                         word_gradient: None,
                         decoration_override: None,
-                    index: 0,
-                    line_index: 0,
-                    position_in_line: 0,
-                    line_word_count: 1,
-                    start_ms: 0.0,
-                    end_ms: f64::MAX,
-                    is_appeared: true,
-                    is_keyword: false,
-                    is_power: false,
-                    text_align: "center".into(),
-                    anim_blur: 0.0,
+                        index: 0,
+                        line_index: 0,
+                        position_in_line: 0,
+                        line_word_count: 1,
+                        start_ms: 0.0,
+                        end_ms: f64::MAX,
+                        is_appeared: true,
+                        is_keyword: false,
+                        is_power: false,
+                        text_align: "center".into(),
+                        anim_blur: 0.0,
                     },
                 ],
                 canonical_words: None,
@@ -1831,7 +1974,12 @@ fn coverage_cpu_text_multiple_words() {
                     box_width: 0.0,
                     box_height: 0.0,
                     baseline: 0.0,
-                    content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                    content_bounds: Bounds4 {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: 0.0,
+                        y1: 0.0,
+                    },
                     pivot: Point2D { x: 0.0, y: 0.0 },
                     line_metrics: Vec::new(),
                     line_count: 0,
@@ -1839,8 +1987,9 @@ fn coverage_cpu_text_multiple_words() {
                     word_behavior: "plain".to_string(),
                     layout_hash: String::new(),
                 },
-            
-                caption_group_box: None,}),
+
+                caption_group_box: None,
+            }),
             shape: None,
             media: None,
             transition_opacity: 1.0,
@@ -1855,7 +2004,8 @@ fn coverage_cpu_text_multiple_words() {
             transition_kind: None,
             transition_params: HashMap::new(),
             transition_pair_clip_id: None,
-            transition_progress: 0.0, transition_is_incoming: false,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
