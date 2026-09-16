@@ -6,12 +6,10 @@
 //! log groups the export-path audit requires. This is instrumentation only:
 //! nothing is "fixed" here — the output is the evidence.
 
-use ner_evaluation::{
-    text_render_ir, text_renderer, types::FrameContext, EvaluationEngine,
-};
+use ner_evaluation::{text_render_ir, text_renderer, types::FrameContext, EvaluationEngine};
 use ner_forensic::property_trace;
-use ner_render_graph::builder;
 use ner_protocol::snapshot::ExportSnapshot;
+use ner_render_graph::builder;
 use ner_snapshot::{Clip, ProjectState};
 use serde_json::json;
 
@@ -171,10 +169,7 @@ fn torture_text_full_pipeline() {
         .iter()
         .find(|c| c.clip_id == "clip-text")
         .expect("evaluated clip-text");
-    let typo = eval_clip
-        .typography
-        .as_ref()
-        .expect("typography evaluated");
+    let typo = eval_clip.typography.as_ref().expect("typography evaluated");
 
     // ── [EVALUATED_TYPOGRAPHY] ─────────────────────────────────────────────
     banner("EVALUATED_TYPOGRAPHY");
@@ -191,7 +186,10 @@ fn torture_text_full_pipeline() {
     for (k, v) in &eval_map {
         println!("  EVAL {:42} = {}", k, v);
     }
-    println!("\nSNAPSHOT details (editor intent, {} keys):", text_clip.details.len());
+    println!(
+        "\nSNAPSHOT details (editor intent, {} keys):",
+        text_clip.details.len()
+    );
     for (k, v) in &text_clip.details {
         println!("  SNAP {:42} = {}", k, v);
     }
@@ -209,11 +207,21 @@ fn torture_text_full_pipeline() {
         println!("[EXPORT_PROPERTY_LOST] none: every registered editor property resolved into the evaluated carriers.");
     } else {
         for (prop, target) in &lost {
-            println!("[EXPORT_PROPERTY_LOST] property={} target={} stage=Evaluator", prop, target);
+            println!(
+                "[EXPORT_PROPERTY_LOST] property={} target={} stage=Evaluator",
+                prop, target
+            );
         }
     }
-    assert!(registered_ok, "Rule 3 violated: fixture has unmapped editor keys");
-    assert!(lost.is_empty(), "Rule 3 violated: properties silently dropped between Snapshot and Evaluator: {:?}", lost);
+    assert!(
+        registered_ok,
+        "Rule 3 violated: fixture has unmapped editor keys"
+    );
+    assert!(
+        lost.is_empty(),
+        "Rule 3 violated: properties silently dropped between Snapshot and Evaluator: {:?}",
+        lost
+    );
 
     // ── [RENDER_GRAPH_NODE] + [BOUNDS_TRACE] ───────────────────────────────
     let bg = [0.0f32, 0.0, 0.0, 1.0];
@@ -237,7 +245,17 @@ fn torture_text_full_pipeline() {
     let mut canvas = vec![0u8; (w * h * 4) as usize];
     let font_store = text_renderer::FontStore::new();
     banner("CPU_RASTER");
-    text_renderer::render_text(&mut canvas, w, h, typo, 1.0, &font_store, 0, true, &text_clip.id);
+    text_renderer::render_text(
+        &mut canvas,
+        w,
+        h,
+        typo,
+        1.0,
+        &font_store,
+        0,
+        true,
+        &text_clip.id,
+    );
     let rotation = eval_clip.transform.rotate;
     let blur = typo.words.first().map(|x| x.blur).unwrap_or(0.0);
     ner_evaluation::diag::trace_raster(&text_clip.id, rotation, blur);
@@ -367,8 +385,18 @@ fn diff_buffers(a: &[u8], b: &[u8], w: u32, h: u32) -> DiffResult {
         }
     }
     let rms = (sum_sq / (n * 4.0)).sqrt();
-    let bbox = if sig == 0 { [0, 0, 0, 0] } else { [min_x, min_y, max_x, max_y] };
-    DiffResult { rms, exact, sig, frac: sig as f64 / n, bbox }
+    let bbox = if sig == 0 {
+        [0, 0, 0, 0]
+    } else {
+        [min_x, min_y, max_x, max_y]
+    };
+    DiffResult {
+        rms,
+        exact,
+        sig,
+        frac: sig as f64 / n,
+        bbox,
+    }
 }
 
 #[tokio::test]
@@ -440,7 +468,17 @@ async fn torture_gpu_preview_export_parity() {
     // ── CPU_RASTER: raw text raster (no transform compositing) ──────────────
     let mut canvas = vec![0u8; (w * h * 4) as usize];
     let font_store = text_renderer::FontStore::new();
-    text_renderer::render_text(&mut canvas, w, h, typo, 1.0, &font_store, 0, true, &text_clip.id);
+    text_renderer::render_text(
+        &mut canvas,
+        w,
+        h,
+        typo,
+        1.0,
+        &font_store,
+        0,
+        true,
+        &text_clip.id,
+    );
 
     // ── Run the REAL renderer pipeline (GPU-first, CPU fallback) ────────────
     let mut pipeline = ner_renderer::RenderPipeline::with_backend(w, h, None).await;
@@ -452,17 +490,46 @@ async fn torture_gpu_preview_export_parity() {
 
     let f = ner_forensic::forensic().expect("forensic enabled");
     // gpu_upload is a lossless copy of the CPU raster (analytic stage).
-    f.record_rgba("gpu_upload", ner_forensic::StageKind::GpuUpload, 0, "", &canvas, w, h, None);
+    f.record_rgba(
+        "gpu_upload",
+        ner_forensic::StageKind::GpuUpload,
+        0,
+        "",
+        &canvas,
+        w,
+        h,
+        None,
+    );
     // preview = the editor's actual Preview output (GPU readback == final frame).
-    f.record_rgba("preview", ner_forensic::StageKind::GpuReadback, 0, "", &rendered.rgba, w, h, None);
+    f.record_rgba(
+        "preview",
+        ner_forensic::StageKind::GpuReadback,
+        0,
+        "",
+        &rendered.rgba,
+        w,
+        h,
+        None,
+    );
     // cpu_raster stage for the configured pairs.
-    f.record_rgba("cpu_raster", ner_forensic::StageKind::CpuRaster, 0, "", &canvas, w, h, None);
+    f.record_rgba(
+        "cpu_raster",
+        ner_forensic::StageKind::CpuRaster,
+        0,
+        "",
+        &canvas,
+        w,
+        h,
+        None,
+    );
 
     banner("GPU_PREVIEW_EXPORT_PARITY");
     println!("backend={:?} has_gpu={}", backend, has_gpu);
     println!(
         "final frame {}x{} bytes={}",
-        rendered.width, rendered.height, rendered.rgba.len()
+        rendered.width,
+        rendered.height,
+        rendered.rgba.len()
     );
 
     let find = |stage: &str| -> Option<Vec<u8>> {
@@ -508,7 +575,12 @@ async fn torture_gpu_preview_export_parity() {
         let d = diff_buffers(a, b, w, h);
         println!(
             "[DIFF] {:<38} rms={:.2} exact_px={} sig_px={} frac={:.4}% bbox={:?}",
-            name, d.rms, d.exact, d.sig, d.frac * 100.0, d.bbox
+            name,
+            d.rms,
+            d.exact,
+            d.sig,
+            d.frac * 100.0,
+            d.bbox
         );
         if d.sig > 0 && first_div.is_none() {
             first_div = Some((name.to_string(), d));
@@ -519,7 +591,11 @@ async fn torture_gpu_preview_export_parity() {
     if let Some((gc, _, _)) = &gc_info {
         print_diff("COMPOSITE→FINAL_FRAME (gpu)", gc, &final_frame);
     }
-    print_diff("COMPOSITE→FINAL_FRAME (gpu vs cpu)", &final_frame, &cpu_reference);
+    print_diff(
+        "COMPOSITE→FINAL_FRAME (gpu vs cpu)",
+        &final_frame,
+        &cpu_reference,
+    );
     print_diff("PREVIEW→FINAL_FRAME", &preview, &final_frame);
 
     // ── Emit forensic report (stage PNGs + summary.json + HTML) ─────────────
@@ -603,7 +679,10 @@ async fn torture_browser_preview_parity() {
     let project_json = out_dir.join("monster_project.json");
     if let Ok(s) = serde_json::to_string_pretty(&export) {
         let _ = std::fs::write(&project_json, s);
-        println!("[BROWSER_PREVIEW] wrote canonical project -> {}", project_json.display());
+        println!(
+            "[BROWSER_PREVIEW] wrote canonical project -> {}",
+            project_json.display()
+        );
     }
     let project = ProjectState::from_snapshot(export).expect("valid snapshot");
     let ctx = FrameContext {
@@ -630,7 +709,10 @@ async fn torture_browser_preview_parity() {
     let export_png = out_dir.join("final_frame_export.png");
     if let Some(img) = image::RgbaImage::from_raw(ew, eh, rgba.clone()) {
         let _ = img.save(&export_png);
-        println!("[BROWSER_PREVIEW] wrote export FINAL_FRAME -> {}", export_png.display());
+        println!(
+            "[BROWSER_PREVIEW] wrote export FINAL_FRAME -> {}",
+            export_png.display()
+        );
     }
 
     let path = std::env::var("BROWSER_PREVIEW_PNG").unwrap_or_default();
