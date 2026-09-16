@@ -126,14 +126,7 @@ impl EffectDefinition for SepiaEffect {
         [("amount".into(), 1.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [(
-            "amount".into(),
-            ParamRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        )]
-        .into()
+        [("amount".into(), ParamRange::Linear { min: 0.0, max: 1.0 })].into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -149,14 +142,7 @@ impl EffectDefinition for GrayscaleEffect {
         [("amount".into(), 1.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [(
-            "amount".into(),
-            ParamRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        )]
-        .into()
+        [("amount".into(), ParamRange::Linear { min: 0.0, max: 1.0 })].into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -172,14 +158,7 @@ impl EffectDefinition for InvertEffect {
         [("amount".into(), 1.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [(
-            "amount".into(),
-            ParamRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        )]
-        .into()
+        [("amount".into(), ParamRange::Linear { min: 0.0, max: 1.0 })].into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -195,14 +174,7 @@ impl EffectDefinition for SharpenEffect {
         [("amount".into(), 0.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [(
-            "amount".into(),
-            ParamRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        )]
-        .into()
+        [("amount".into(), ParamRange::Linear { min: 0.0, max: 1.0 })].into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_sharpen.wgsl")
@@ -215,7 +187,13 @@ impl EffectDefinition for TintEffect {
         "tint"
     }
     fn default_params(&self) -> HashMap<String, f64> {
-        [("amount".into(), 0.0), ("red".into(), 1.0), ("green".into(), 1.0), ("blue".into(), 1.0)].into()
+        [
+            ("amount".into(), 0.0),
+            ("red".into(), 1.0),
+            ("green".into(), 1.0),
+            ("blue".into(), 1.0),
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
@@ -252,15 +230,69 @@ impl EffectDefinition for ColorBalanceEffect {
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("shadowRed".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("shadowGreen".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("shadowBlue".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("midtoneRed".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("midtoneGreen".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("midtoneBlue".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("highlightRed".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("highlightGreen".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("highlightBlue".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
+            (
+                "shadowRed".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "shadowGreen".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "shadowBlue".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "midtoneRed".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "midtoneGreen".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "midtoneBlue".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "highlightRed".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "highlightGreen".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "highlightBlue".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
         ]
         .into()
     }
@@ -271,55 +303,154 @@ impl EffectDefinition for ColorBalanceEffect {
 
 pub struct LumetriColorEffect;
 impl EffectDefinition for LumetriColorEffect {
-    fn kind(&self) -> &str { "lumetri-color" }
+    fn kind(&self) -> &str {
+        "lumetri-color"
+    }
     fn default_params(&self) -> HashMap<String, f64> {
         [
-            ("exposure".into(), 0.0), ("contrast".into(), 0.0),
-            ("highlights".into(), 0.0), ("shadows".into(), 0.0),
-            ("whites".into(), 0.0), ("blacks".into(), 0.0),
+            ("exposure".into(), 0.0),
+            ("contrast".into(), 0.0),
+            ("highlights".into(), 0.0),
+            ("shadows".into(), 0.0),
+            ("whites".into(), 0.0),
+            ("blacks".into(), 0.0),
             ("saturation".into(), 1.0),
-        ].into()
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("exposure".into(), ParamRange::Linear { min: -5.0, max: 5.0 }),
-            ("contrast".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("highlights".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("shadows".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("whites".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("blacks".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("saturation".into(), ParamRange::Linear { min: 0.0, max: 2.0 }),
-        ].into()
+            (
+                "exposure".into(),
+                ParamRange::Linear {
+                    min: -5.0,
+                    max: 5.0,
+                },
+            ),
+            (
+                "contrast".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "highlights".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "shadows".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "whites".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "blacks".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "saturation".into(),
+                ParamRange::Linear { min: 0.0, max: 2.0 },
+            ),
+        ]
+        .into()
     }
-    fn shader(&self) -> Option<&str> { None }
+    fn shader(&self) -> Option<&str> {
+        None
+    }
 }
 
 pub struct AscCdlEffect;
 impl EffectDefinition for AscCdlEffect {
-    fn kind(&self) -> &str { "asc-cdl" }
+    fn kind(&self) -> &str {
+        "asc-cdl"
+    }
     fn default_params(&self) -> HashMap<String, f64> {
         [
-            ("slopeR".into(), 1.0), ("slopeG".into(), 1.0), ("slopeB".into(), 1.0),
-            ("offsetR".into(), 0.0), ("offsetG".into(), 0.0), ("offsetB".into(), 0.0),
-            ("powerR".into(), 1.0), ("powerG".into(), 1.0), ("powerB".into(), 1.0),
+            ("slopeR".into(), 1.0),
+            ("slopeG".into(), 1.0),
+            ("slopeB".into(), 1.0),
+            ("offsetR".into(), 0.0),
+            ("offsetG".into(), 0.0),
+            ("offsetB".into(), 0.0),
+            ("powerR".into(), 1.0),
+            ("powerG".into(), 1.0),
+            ("powerB".into(), 1.0),
             ("saturation".into(), 1.0),
-        ].into()
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("slopeR".into(), ParamRange::Linear { min: 0.0, max: 10.0 }),
-            ("slopeG".into(), ParamRange::Linear { min: 0.0, max: 10.0 }),
-            ("slopeB".into(), ParamRange::Linear { min: 0.0, max: 10.0 }),
-            ("offsetR".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("offsetG".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
-            ("offsetB".into(), ParamRange::Linear { min: -1.0, max: 1.0 }),
+            (
+                "slopeR".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            ),
+            (
+                "slopeG".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            ),
+            (
+                "slopeB".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            ),
+            (
+                "offsetR".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "offsetG".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
+            (
+                "offsetB".into(),
+                ParamRange::Linear {
+                    min: -1.0,
+                    max: 1.0,
+                },
+            ),
             ("powerR".into(), ParamRange::Linear { min: 0.0, max: 5.0 }),
             ("powerG".into(), ParamRange::Linear { min: 0.0, max: 5.0 }),
             ("powerB".into(), ParamRange::Linear { min: 0.0, max: 5.0 }),
-            ("saturation".into(), ParamRange::Linear { min: 0.0, max: 2.0 }),
-        ].into()
+            (
+                "saturation".into(),
+                ParamRange::Linear { min: 0.0, max: 2.0 },
+            ),
+        ]
+        .into()
     }
-    fn shader(&self) -> Option<&str> { None }
+    fn shader(&self) -> Option<&str> {
+        None
+    }
 }
 
 pub struct ExtractEffect;
@@ -338,9 +469,27 @@ impl EffectDefinition for ExtractEffect {
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("blackInput".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-            ("whiteInput".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-            ("softness".into(), ParamRange::Linear { min: 0.0, max: 100.0 }),
+            (
+                "blackInput".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+            (
+                "whiteInput".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+            (
+                "softness".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 100.0,
+                },
+            ),
             ("invert".into(), ParamRange::Linear { min: 0.0, max: 1.0 }),
         ]
         .into()
@@ -356,16 +505,26 @@ impl EffectDefinition for BrightnessContrastEffect {
         "brightness-contrast"
     }
     fn default_params(&self) -> HashMap<String, f64> {
-        [
-            ("brightness".into(), 100.0),
-            ("contrast".into(), 100.0),
-        ].into()
+        [("brightness".into(), 100.0), ("contrast".into(), 100.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("brightness".into(), ParamRange::Linear { min: 0.0, max: 200.0 }),
-            ("contrast".into(), ParamRange::Linear { min: 0.0, max: 200.0 }),
-        ].into()
+            (
+                "brightness".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 200.0,
+                },
+            ),
+            (
+                "contrast".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 200.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -384,16 +543,42 @@ impl EffectDefinition for LevelsEffect {
             ("gamma".into(), 1.0),
             ("outputBlack".into(), 0.0),
             ("outputWhite".into(), 255.0),
-        ].into()
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("inputBlack".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-            ("inputWhite".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
+            (
+                "inputBlack".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+            (
+                "inputWhite".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
             ("gamma".into(), ParamRange::Linear { min: 0.1, max: 4.0 }),
-            ("outputBlack".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-            ("outputWhite".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-        ].into()
+            (
+                "outputBlack".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+            (
+                "outputWhite".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -411,15 +596,41 @@ impl EffectDefinition for ProcAmpEffect {
             ("contrast".into(), 100.0),
             ("saturation".into(), 100.0),
             ("hue".into(), 0.0),
-        ].into()
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("brightness".into(), ParamRange::Linear { min: 0.0, max: 200.0 }),
-            ("contrast".into(), ParamRange::Linear { min: 0.0, max: 200.0 }),
-            ("saturation".into(), ParamRange::Linear { min: 0.0, max: 200.0 }),
-            ("hue".into(), ParamRange::Linear { min: -180.0, max: 180.0 }),
-        ].into()
+            (
+                "brightness".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 200.0,
+                },
+            ),
+            (
+                "contrast".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 200.0,
+                },
+            ),
+            (
+                "saturation".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 200.0,
+                },
+            ),
+            (
+                "hue".into(),
+                ParamRange::Linear {
+                    min: -180.0,
+                    max: 180.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -435,9 +646,14 @@ impl EffectDefinition for PosterizeEffect {
         [("levels".into(), 6.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [
-            ("levels".into(), ParamRange::Linear { min: 2.0, max: 32.0 }),
-        ].into()
+        [(
+            "levels".into(),
+            ParamRange::Linear {
+                min: 2.0,
+                max: 32.0,
+            },
+        )]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -450,16 +666,26 @@ impl EffectDefinition for VideoLimiterEffect {
         "video-limiter"
     }
     fn default_params(&self) -> HashMap<String, f64> {
-        [
-            ("maxLuma".into(), 100.0),
-            ("minLuma".into(), 0.0),
-        ].into()
+        [("maxLuma".into(), 100.0), ("minLuma".into(), 0.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("maxLuma".into(), ParamRange::Linear { min: 50.0, max: 109.0 }),
-            ("minLuma".into(), ParamRange::Linear { min: -7.0, max: 7.5 }),
-        ].into()
+            (
+                "maxLuma".into(),
+                ParamRange::Linear {
+                    min: 50.0,
+                    max: 109.0,
+                },
+            ),
+            (
+                "minLuma".into(),
+                ParamRange::Linear {
+                    min: -7.0,
+                    max: 7.5,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -479,17 +705,52 @@ impl EffectDefinition for LightingEffectsEffect {
             ("lightColorR".into(), 255.0),
             ("lightColorG".into(), 255.0),
             ("lightColorB".into(), 255.0),
-        ].into()
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("intensity".into(), ParamRange::Linear { min: 0.0, max: 300.0 }),
-            ("ambientLight".into(), ParamRange::Linear { min: 0.0, max: 100.0 }),
-            ("lightType".into(), ParamRange::Linear { min: 0.0, max: 2.0 }),
-            ("lightColorR".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-            ("lightColorG".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-            ("lightColorB".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-        ].into()
+            (
+                "intensity".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 300.0,
+                },
+            ),
+            (
+                "ambientLight".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 100.0,
+                },
+            ),
+            (
+                "lightType".into(),
+                ParamRange::Linear { min: 0.0, max: 2.0 },
+            ),
+            (
+                "lightColorR".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+            (
+                "lightColorG".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+            (
+                "lightColorB".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -502,16 +763,26 @@ impl EffectDefinition for GlowEffect {
         "glow"
     }
     fn default_params(&self) -> HashMap<String, f64> {
-        [
-            ("amount".into(), 20.0),
-            ("radius".into(), 10.0),
-        ].into()
+        [("amount".into(), 20.0), ("radius".into(), 10.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("amount".into(), ParamRange::Linear { min: 0.0, max: 100.0 }),
-            ("radius".into(), ParamRange::Linear { min: 0.0, max: 100.0 }),
-        ].into()
+            (
+                "amount".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 100.0,
+                },
+            ),
+            (
+                "radius".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 100.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_color_matrix.wgsl")
@@ -527,9 +798,14 @@ impl EffectDefinition for CameraBlurEffect {
         [("blurPercent".into(), 0.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [
-            ("blurPercent".into(), ParamRange::Linear { min: 0.0, max: 100.0 }),
-        ].into()
+        [(
+            "blurPercent".into(),
+            ParamRange::Linear {
+                min: 0.0,
+                max: 100.0,
+            },
+        )]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_blur.wgsl")
@@ -542,16 +818,26 @@ impl EffectDefinition for DirectionalBlurEffect {
         "directional-blur"
     }
     fn default_params(&self) -> HashMap<String, f64> {
-        [
-            ("angle".into(), 0.0),
-            ("blurLength".into(), 10.0),
-        ].into()
+        [("angle".into(), 0.0), ("blurLength".into(), 10.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("angle".into(), ParamRange::Linear { min: 0.0, max: 360.0 }),
-            ("blurLength".into(), ParamRange::Linear { min: 0.0, max: 200.0 }),
-        ].into()
+            (
+                "angle".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 360.0,
+                },
+            ),
+            (
+                "blurLength".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 200.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_blur.wgsl")
@@ -568,14 +854,34 @@ impl EffectDefinition for UnsharpMaskEffect {
             ("amount".into(), 0.0),
             ("radius".into(), 1.0),
             ("threshold".into(), 0.0),
-        ].into()
+        ]
+        .into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
         [
-            ("amount".into(), ParamRange::Linear { min: 0.0, max: 500.0 }),
-            ("radius".into(), ParamRange::Linear { min: 0.1, max: 64.0 }),
-            ("threshold".into(), ParamRange::Linear { min: 0.0, max: 255.0 }),
-        ].into()
+            (
+                "amount".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 500.0,
+                },
+            ),
+            (
+                "radius".into(),
+                ParamRange::Linear {
+                    min: 0.1,
+                    max: 64.0,
+                },
+            ),
+            (
+                "threshold".into(),
+                ParamRange::Linear {
+                    min: 0.0,
+                    max: 255.0,
+                },
+            ),
+        ]
+        .into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_sharpen.wgsl")
@@ -591,9 +897,7 @@ impl EffectDefinition for ReduceInterlaceFlickerEffect {
         [("softness".into(), 0.0)].into()
     }
     fn param_ranges(&self) -> HashMap<String, ParamRange> {
-        [
-            ("softness".into(), ParamRange::Linear { min: 0.0, max: 1.0 }),
-        ].into()
+        [("softness".into(), ParamRange::Linear { min: 0.0, max: 1.0 })].into()
     }
     fn shader(&self) -> Option<&str> {
         Some("shaders/effect_blur.wgsl")
