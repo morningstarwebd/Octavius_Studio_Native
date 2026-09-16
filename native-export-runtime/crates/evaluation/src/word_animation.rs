@@ -64,7 +64,11 @@ pub fn clamp_interpolate(
     let (i0, i1) = input_range;
     let (o0, o1) = output_range;
     let span = i1 - i0;
-    let mut t = if span == 0.0 { 0.0 } else { (input - i0) / span };
+    let mut t = if span == 0.0 {
+        0.0
+    } else {
+        (input - i0) / span
+    };
     if input <= i0 {
         t = 0.0;
     } else if input >= i1 {
@@ -94,7 +98,9 @@ impl InterpolationHelpers {
             current_frame,
             start_at_frame,
             end_at_frame,
-            safe: start_at_frame.is_finite() && end_at_frame.is_finite() && end_at_frame > start_at_frame,
+            safe: start_at_frame.is_finite()
+                && end_at_frame.is_finite()
+                && end_at_frame > start_at_frame,
         }
     }
 
@@ -214,7 +220,12 @@ impl<'a> AnimationFunctions<'a> {
         s
     }
 
-    fn translate_y_anim(&self, from: f64, to: f64, easing: Option<fn(f64) -> f64>) -> AnimationState {
+    fn translate_y_anim(
+        &self,
+        from: f64,
+        to: f64,
+        easing: Option<fn(f64) -> f64>,
+    ) -> AnimationState {
         let mut s = AnimationState::default();
         s.translate_y = if !self.helpers.safe {
             to
@@ -306,12 +317,16 @@ pub fn apply_animation_functions(key: &str, fns: &AnimationFunctions) -> Animati
         }
         "slideUpImpact" => {
             state.opacity = fns.fade_in(0.0, 1.0).opacity;
-            state.translate_y = fns.translate_y_anim(30.0, 0.0, Some(ease_out_back)).translate_y;
+            state.translate_y = fns
+                .translate_y_anim(30.0, 0.0, Some(ease_out_back))
+                .translate_y;
             state.scale = fns.scale_anim(0.85, 1.0, Some(ease_out_back)).scale;
         }
         "bounce" => {
             state.opacity = fns.fade_in(0.0, 1.0).opacity;
-            state.translate_y = fns.translate_y_anim(-40.0, 0.0, Some(ease_out_bounce)).translate_y;
+            state.translate_y = fns
+                .translate_y_anim(-40.0, 0.0, Some(ease_out_bounce))
+                .translate_y;
         }
         "pulseGlow" => {
             state.opacity = fns.fade_in(0.0, 1.0).opacity;
@@ -537,11 +552,20 @@ mod tests {
     #[test]
     fn clamp_interpolate_matches_ts_semantics() {
         // Below range → first output.
-        assert_eq!(clamp_interpolate(0.0, (10.0, 20.0), (0.0, 100.0), None), 0.0);
+        assert_eq!(
+            clamp_interpolate(0.0, (10.0, 20.0), (0.0, 100.0), None),
+            0.0
+        );
         // Above range → last output.
-        assert_eq!(clamp_interpolate(999.0, (10.0, 20.0), (0.0, 100.0), None), 100.0);
+        assert_eq!(
+            clamp_interpolate(999.0, (10.0, 20.0), (0.0, 100.0), None),
+            100.0
+        );
         // Mid → linear.
-        assert_eq!(clamp_interpolate(15.0, (10.0, 20.0), (0.0, 100.0), None), 50.0);
+        assert_eq!(
+            clamp_interpolate(15.0, (10.0, 20.0), (0.0, 100.0), None),
+            50.0
+        );
         // Zero span → t = 0 → first output.
         assert_eq!(clamp_interpolate(5.0, (10.0, 10.0), (1.0, 2.0), None), 1.0);
         // Zero span with input == i0: the first branch (`<=`) fires, so the
@@ -553,9 +577,7 @@ mod tests {
     fn settled_fast_path_returns_frozen_state() {
         // Word window [0, 2000ms] = frames [0, 60]; animation ends frame 6;
         // frame 30 is past the entry animation but inside the word window.
-        let r = evaluate_word_animation_at_frame(
-            0.0, 2000.0, 0, 30.0, 30.0, "fadeIn", 0.0, 0.2,
-        );
+        let r = evaluate_word_animation_at_frame(0.0, 2000.0, 0, 30.0, 30.0, "fadeIn", 0.0, 0.2);
         assert!(near(r.opacity, 1.0));
         assert!(near(r.scale, 1.0));
         assert!(near(r.blur, 0.0));
@@ -567,9 +589,7 @@ mod tests {
     #[test]
     fn fade_in_partial_progress_between_bounds() {
         // start 1000ms @30fps = frame 30; duration 200ms = 6 frames.
-        let r = evaluate_word_animation_at_frame(
-            1000.0, 2000.0, 0, 33.0, 30.0, "fadeIn", 0.0, 0.2,
-        );
+        let r = evaluate_word_animation_at_frame(1000.0, 2000.0, 0, 33.0, 30.0, "fadeIn", 0.0, 0.2);
         assert!(r.opacity > 0.0 && r.opacity < 1.0);
         assert!(near(r.progress, 0.5));
         assert!(r.is_active);
@@ -577,14 +597,12 @@ mod tests {
 
     #[test]
     fn word_reveal_blurs_then_clears() {
-        let mid = evaluate_word_animation_at_frame(
-            0.0, 2000.0, 0, 3.0, 30.0, "wordReveal", 0.0, 0.2,
-        );
+        let mid =
+            evaluate_word_animation_at_frame(0.0, 2000.0, 0, 3.0, 30.0, "wordReveal", 0.0, 0.2);
         assert!(mid.blur > 0.0);
         assert!(mid.opacity < 1.0);
-        let settled = evaluate_word_animation_at_frame(
-            0.0, 2000.0, 0, 10.0, 30.0, "wordReveal", 0.0, 0.2,
-        );
+        let settled =
+            evaluate_word_animation_at_frame(0.0, 2000.0, 0, 10.0, 30.0, "wordReveal", 0.0, 0.2);
         assert_eq!(settled.blur, 0.0);
         assert_eq!(settled.opacity, 1.0);
     }
@@ -592,21 +610,21 @@ mod tests {
     #[test]
     fn scale_pop_back_ease_overshoots_mid() {
         // At frame 5 of a 6-frame entry, the back ease has overshot past 1.
-        let r = evaluate_word_animation_at_frame(
-            0.0, 2000.0, 0, 5.0, 30.0, "scalePop", 0.0, 0.2,
+        let r = evaluate_word_animation_at_frame(0.0, 2000.0, 0, 5.0, 30.0, "scalePop", 0.0, 0.2);
+        assert!(
+            r.scale > 1.0,
+            "back ease overshoots past 1 near the end: {}",
+            r.scale
         );
-        assert!(r.scale > 1.0, "back ease overshoots past 1 near the end: {}", r.scale);
         assert!(r.opacity < 1.0);
     }
 
     #[test]
     fn stagger_delays_later_words() {
-        let first = evaluate_word_animation_at_frame(
-            0.0, 2000.0, 0, 2.0, 30.0, "fadeIn", 50.0, 0.2,
-        );
-        let second = evaluate_word_animation_at_frame(
-            0.0, 2000.0, 1, 2.0, 30.0, "fadeIn", 50.0, 0.2,
-        );
+        let first =
+            evaluate_word_animation_at_frame(0.0, 2000.0, 0, 2.0, 30.0, "fadeIn", 50.0, 0.2);
+        let second =
+            evaluate_word_animation_at_frame(0.0, 2000.0, 1, 2.0, 30.0, "fadeIn", 50.0, 0.2);
         assert!(
             second.anim_start_frame > first.anim_start_frame,
             "word 1 starts {} frames later",
@@ -618,7 +636,14 @@ mod tests {
     #[test]
     fn unknown_animation_key_is_settled_with_progress() {
         let r = evaluate_word_animation_at_frame(
-            1000.0, 2000.0, 0, 33.0, 30.0, "some-unknown-preset", 0.0, 0.2,
+            1000.0,
+            2000.0,
+            0,
+            33.0,
+            30.0,
+            "some-unknown-preset",
+            0.0,
+            0.2,
         );
         assert_eq!(r.opacity, 1.0);
         assert_eq!(r.scale, 1.0);
@@ -628,21 +653,17 @@ mod tests {
     #[test]
     fn is_active_appeared_use_per_word_window() {
         // Word window [1s, 2s]. At frame 50 (1.667s) active+appeared.
-        let r = evaluate_word_animation_at_frame(
-            1000.0, 2000.0, 0, 50.0, 30.0, "none", 0.0, 0.2,
-        );
+        let r = evaluate_word_animation_at_frame(1000.0, 2000.0, 0, 50.0, 30.0, "none", 0.0, 0.2);
         assert!(r.is_active);
         assert!(r.is_appeared);
         // Before window.
-        let before = evaluate_word_animation_at_frame(
-            1000.0, 2000.0, 0, 20.0, 30.0, "none", 0.0, 0.2,
-        );
+        let before =
+            evaluate_word_animation_at_frame(1000.0, 2000.0, 0, 20.0, 30.0, "none", 0.0, 0.2);
         assert!(!before.is_active);
         assert!(!before.is_appeared);
         // Exactly on start frame → appeared requires frame > startFrame.
-        let on_start = evaluate_word_animation_at_frame(
-            1000.0, 2000.0, 0, 30.0, 30.0, "none", 0.0, 0.2,
-        );
+        let on_start =
+            evaluate_word_animation_at_frame(1000.0, 2000.0, 0, 30.0, 30.0, "none", 0.0, 0.2);
         assert!(on_start.is_active);
         assert!(!on_start.is_appeared);
     }
@@ -660,7 +681,10 @@ mod tests {
         assert_eq!(animation_kind_for("pulseGlow"), "pulse-glow");
         assert_eq!(animation_kind_for("slideUp"), "slide-up");
         assert_eq!(animation_kind_for("slideUpImpact"), "slide-up-impact");
-        assert_eq!(animation_kind_for("staggeredLineReveal"), "staggered-line-reveal");
+        assert_eq!(
+            animation_kind_for("staggeredLineReveal"),
+            "staggered-line-reveal"
+        );
         assert_eq!(animation_kind_for("typeIn"), "type-in");
         assert_eq!(animation_kind_for("bounce"), "bounce");
         assert_eq!(animation_kind_for("fade-in-partial-07"), "fade-in");
@@ -670,11 +694,28 @@ mod tests {
     fn known_key_set_matches_ts_function_table() {
         let expected = 22;
         let keys = [
-            "none", "fade-in-full", "fade-in-partial-05", "fade-in-partial-07",
-            "scale-up-0", "scale-up-08", "scale-down-12", "scale-down-14",
-            "translate-x", "translate-y", "jump", "pulse", "fadeIn", "slideUp",
-            "scalePop", "slideUpImpact", "bounce", "pulseGlow", "wordReveal",
-            "karaoke", "typeIn", "staggeredLineReveal",
+            "none",
+            "fade-in-full",
+            "fade-in-partial-05",
+            "fade-in-partial-07",
+            "scale-up-0",
+            "scale-up-08",
+            "scale-down-12",
+            "scale-down-14",
+            "translate-x",
+            "translate-y",
+            "jump",
+            "pulse",
+            "fadeIn",
+            "slideUp",
+            "scalePop",
+            "slideUpImpact",
+            "bounce",
+            "pulseGlow",
+            "wordReveal",
+            "karaoke",
+            "typeIn",
+            "staggeredLineReveal",
         ];
         assert_eq!(keys.len(), expected);
         for k in keys {
