@@ -1,4 +1,4 @@
-use ner_decoder::{AssetStore, ImageProvider, VideoProvider, FrameProvider, find_ffmpeg};
+use ner_decoder::{find_ffmpeg, AssetStore, FrameProvider, ImageProvider, VideoProvider};
 use std::path::PathBuf;
 
 fn test_image_path() -> PathBuf {
@@ -69,16 +69,16 @@ fn test_image_provider_decodes_frame() {
 
     // Verify top-left pixel is red
     let idx = 0;
-    assert_eq!(frame.data[idx], 255);     // R
-    assert_eq!(frame.data[idx + 1], 0);   // G
-    assert_eq!(frame.data[idx + 2], 0);   // B
+    assert_eq!(frame.data[idx], 255); // R
+    assert_eq!(frame.data[idx + 1], 0); // G
+    assert_eq!(frame.data[idx + 2], 0); // B
     assert_eq!(frame.data[idx + 3], 255); // A
 
     // Verify bottom-right pixel is yellow
     let idx = (63 * 64 + 63) * 4;
-    assert_eq!(frame.data[idx], 255);     // R
+    assert_eq!(frame.data[idx], 255); // R
     assert_eq!(frame.data[idx + 1], 255); // G
-    assert_eq!(frame.data[idx + 2], 0);   // B
+    assert_eq!(frame.data[idx + 2], 0); // B
     assert_eq!(frame.data[idx + 3], 255); // A
 
     println!("PASS: ImageProvider decoded 64x64 image correctly");
@@ -104,7 +104,9 @@ fn test_video_provider_decodes_frame() {
     let path = test_video_path();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let provider = rt.block_on(async {
-        VideoProvider::open(&path).await.expect("Failed to open video")
+        VideoProvider::open(&path)
+            .await
+            .expect("Failed to open video")
     });
 
     let (w, h) = provider.dimensions();
@@ -117,7 +119,9 @@ fn test_video_provider_decodes_frame() {
     let frame = {
         let _guard = rt.enter();
         tokio::task::block_in_place(|| {
-            provider.get_frame(0.0).expect("Failed to decode frame at 0ms")
+            provider
+                .get_frame(0.0)
+                .expect("Failed to decode frame at 0ms")
         })
     };
     assert_eq!(frame.width, 32);
@@ -126,10 +130,18 @@ fn test_video_provider_decodes_frame() {
 
     // Frame should not be all black (red video)
     let non_zero = frame.data.iter().filter(|&&b| b > 0).count();
-    assert!(non_zero > 100, "Frame appears mostly black, got {} non-zero bytes", non_zero);
+    assert!(
+        non_zero > 100,
+        "Frame appears mostly black, got {} non-zero bytes",
+        non_zero
+    );
 
     println!("PASS: VideoProvider decoded 32x32 frame via ffmpeg CLI");
-    println!("  duration_ms={:.1}, fps={:.1}", provider.duration_ms(), provider.fps());
+    println!(
+        "  duration_ms={:.1}, fps={:.1}",
+        provider.duration_ms(),
+        provider.fps()
+    );
 }
 
 #[test]
@@ -180,12 +192,17 @@ async fn test_asset_store_creates_providers() {
     let mut store = AssetStore::new(dir);
     let runtime_id = format!("runtime://sha256:{}", hash);
 
-    let provider = store.get_provider(&runtime_id).await.expect("Failed to get provider");
+    let provider = store
+        .get_provider(&runtime_id)
+        .await
+        .expect("Failed to get provider");
     let (w, h) = provider.dimensions();
     assert_eq!(w, 64);
     assert_eq!(h, 64);
 
-    let frame = provider.get_frame(0.0).expect("Failed to get frame from provider");
+    let frame = provider
+        .get_frame(0.0)
+        .expect("Failed to get frame from provider");
     assert_eq!(frame.width, 64);
 
     println!("PASS: AssetStore creates ImageProvider from runtime:// URI");
