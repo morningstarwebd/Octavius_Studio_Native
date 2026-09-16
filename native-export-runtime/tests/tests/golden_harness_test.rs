@@ -2,16 +2,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ner_decoder::{FrameProvider, VideoFrame};
-use ner_evaluation::{EvaluationEngine, FrameContext, CancellationToken};
+use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
 use ner_protocol::snapshot::{
-    ExportSnapshot, ExportClip, ExportTransition, Effect, TimeRange, Transform,
-    Background, ExportTrack, GlobalGrading,
+    Background, Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform,
 };
+use ner_renderer::{Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
-use ner_renderer::{RenderPipeline, Backend};
 
 use integration_tests::golden_capture::{
-    GoldenManifest, GoldenManifestEntry, compute_snapshot_hash, fnv1a_hex, native_dump_path,
+    compute_snapshot_hash, fnv1a_hex, native_dump_path, GoldenManifest, GoldenManifestEntry,
 };
 
 const W: u32 = 64;
@@ -19,10 +19,16 @@ const H: u32 = 64;
 
 fn default_transform() -> Transform {
     Transform {
-        x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-        rotate: 0.0, opacity: 1.0,
-        flip_x: false, flip_y: false,
-        anchor_x: 0.5, anchor_y: 0.5,
+        x: 0.0,
+        y: 0.0,
+        scale_x: 1.0,
+        scale_y: 1.0,
+        rotate: 0.0,
+        opacity: 1.0,
+        flip_x: false,
+        flip_y: false,
+        anchor_x: 0.5,
+        anchor_y: 0.5,
     }
 }
 
@@ -59,20 +65,36 @@ fn feature_snapshot(
         scene_revision: 1,
         id: id.into(),
         name: id.into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 200.0, start_frame: 0, end_frame: 5, total_frames: 6,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 200.0,
+        start_frame: 0,
+        end_frame: 5,
+        total_frames: 6,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec![clip.id.clone()],
         }],
         clips: vec![clip],
         transitions: transition.map(|t| vec![t]).unwrap_or_default(),
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -103,14 +125,8 @@ async fn render_frame_cpu(
 
 /// Render a (feature, frame) sample through the native CPU path and return the
 /// FNV-1a checksum of the RGBA output.
-fn capture_native_checksum(
-    snapshot: &ExportSnapshot,
-    feature: &str,
-    frame_idx: u32,
-) -> String {
-    capture_native_checksum_with_providers(
-        snapshot, feature, frame_idx, HashMap::new(),
-    )
+fn capture_native_checksum(snapshot: &ExportSnapshot, feature: &str, frame_idx: u32) -> String {
+    capture_native_checksum_with_providers(snapshot, feature, frame_idx, HashMap::new())
 }
 
 /// Same as `capture_native_checksum`, but allows supplying media providers
@@ -126,13 +142,23 @@ fn capture_native_checksum_with_providers(
     let hash = fnv1a_hex(&rgba);
     // Optionally dump RGBA so the browser harness can be diffed byte-for-byte.
     if std::env::var("NATIVE_DIAG").is_ok() {
-        std::fs::create_dir_all(native_dump_path(&snapshot.id, feature, frame_idx).parent().unwrap()).ok();
+        std::fs::create_dir_all(
+            native_dump_path(&snapshot.id, feature, frame_idx)
+                .parent()
+                .unwrap(),
+        )
+        .ok();
         std::fs::write(native_dump_path(&snapshot.id, feature, frame_idx), &rgba).ok();
     }
     hash
 }
 
-fn add_entry(manifest: &mut GoldenManifest, snapshot: &ExportSnapshot, feature: &str, frame_idx: u32) {
+fn add_entry(
+    manifest: &mut GoldenManifest,
+    snapshot: &ExportSnapshot,
+    feature: &str,
+    frame_idx: u32,
+) {
     manifest.add(GoldenManifestEntry {
         project: snapshot.id.clone(),
         feature: feature.to_string(),
@@ -152,7 +178,14 @@ fn add_entry(manifest: &mut GoldenManifest, snapshot: &ExportSnapshot, feature: 
 fn golden_harness_colormatte() {
     let snap = feature_snapshot(
         "golden-harness",
-        colormatte_clip("cm1", "#FF0000", TimeRange { from: 0.0, to: 200.0 }),
+        colormatte_clip(
+            "cm1",
+            "#FF0000",
+            TimeRange {
+                from: 0.0,
+                to: 200.0,
+            },
+        ),
         None,
     );
     let mut manifest = GoldenManifest {
@@ -179,14 +212,23 @@ fn golden_harness_colormatte() {
         "static colormatte frames must be identical"
     );
 
-    println!("[HARNESS] colormatte frame0={} frame3={}", 
+    println!(
+        "[HARNESS] colormatte frame0={} frame3={}",
         manifest.entry_for("colormatte", 0).unwrap().fnv1a,
-        manifest.entry_for("colormatte", 3).unwrap().fnv1a);
+        manifest.entry_for("colormatte", 3).unwrap().fnv1a
+    );
 }
 
 #[test]
 fn golden_harness_brightness_effect() {
-    let mut clip = colormatte_clip("cm1", "#808080", TimeRange { from: 0.0, to: 200.0 });
+    let mut clip = colormatte_clip(
+        "cm1",
+        "#808080",
+        TimeRange {
+            from: 0.0,
+            to: 200.0,
+        },
+    );
     clip.applied_effects = vec![Effect {
         id: "eff1".into(),
         kind: "brightness".into(),
@@ -199,7 +241,14 @@ fn golden_harness_brightness_effect() {
     // A brightness shift must change pixels vs the un-effected clip.
     let plain = feature_snapshot(
         "golden-harness-brightness",
-        colormatte_clip("cm1", "#808080", TimeRange { from: 0.0, to: 200.0 }),
+        colormatte_clip(
+            "cm1",
+            "#808080",
+            TimeRange {
+                from: 0.0,
+                to: 200.0,
+            },
+        ),
         None,
     );
     let plain_hash = capture_native_checksum(&plain, "plain", 0);
@@ -228,7 +277,12 @@ impl FrameProvider for SolidProvider {
             chunk[2] = self.b;
             chunk[3] = 255;
         }
-        Ok(VideoFrame { width: self.width, height: self.height, data, pts_ms: 0.0 })
+        Ok(VideoFrame {
+            width: self.width,
+            height: self.height,
+            data,
+            pts_ms: 0.0,
+        })
     }
 }
 
@@ -261,7 +315,13 @@ fn solid_provider_map() -> HashMap<String, Arc<dyn FrameProvider>> {
     let mut m: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
     m.insert(
         "solid".into(),
-        Arc::new(SolidProvider { width: W, height: H, r: 255, g: 255, b: 255 }),
+        Arc::new(SolidProvider {
+            width: W,
+            height: H,
+            r: 255,
+            g: 255,
+            b: 255,
+        }),
     );
     m
 }
@@ -270,23 +330,42 @@ fn solid_provider_map() -> HashMap<String, Arc<dyn FrameProvider>> {
 fn golden_harness_mask_changes_pixels() {
     // Canonical mask shape (matches engine ClipMasks + native parser):
     // details.masks = { "masks": [ { type, x, y, width, height, inverted } ] }
-    let mut clip = video_clip("v1", "solid", TimeRange { from: 0.0, to: 200.0 });
-    clip.details.insert("masks".into(), serde_json::json!({
-        "masks": [{
-            "type": "rectangle",
-            "x": 0.5, "y": 0.5, "width": 0.5, "height": 1.0,
-            "inverted": false,
-        }]
-    }));
+    let mut clip = video_clip(
+        "v1",
+        "solid",
+        TimeRange {
+            from: 0.0,
+            to: 200.0,
+        },
+    );
+    clip.details.insert(
+        "masks".into(),
+        serde_json::json!({
+            "masks": [{
+                "type": "rectangle",
+                "x": 0.5, "y": 0.5, "width": 0.5, "height": 1.0,
+                "inverted": false,
+            }]
+        }),
+    );
     let masked = feature_snapshot("golden-harness-mask", clip, None);
-    let masked_hash = capture_native_checksum_with_providers(&masked, "mask", 0, solid_provider_map());
+    let masked_hash =
+        capture_native_checksum_with_providers(&masked, "mask", 0, solid_provider_map());
 
     let plain = feature_snapshot(
         "golden-harness-mask",
-        video_clip("v1", "solid", TimeRange { from: 0.0, to: 200.0 }),
+        video_clip(
+            "v1",
+            "solid",
+            TimeRange {
+                from: 0.0,
+                to: 200.0,
+            },
+        ),
         None,
     );
-    let plain_hash = capture_native_checksum_with_providers(&plain, "plain", 0, solid_provider_map());
+    let plain_hash =
+        capture_native_checksum_with_providers(&plain, "plain", 0, solid_provider_map());
     assert_ne!(masked_hash, plain_hash, "mask must change output");
     println!("[HARNESS] mask fnv1a={}", masked_hash);
 }
@@ -311,7 +390,10 @@ fn load_fixture(name: &str) -> ExportSnapshot {
 #[test]
 fn golden_harness_regression_project() {
     let snap = load_fixture("regression_project.json");
-    assert_eq!(snap.version, 2, "regression fixture must be a frozen v2 snapshot");
+    assert_eq!(
+        snap.version, 2,
+        "regression fixture must be a frozen v2 snapshot"
+    );
 
     // Preflight gate: the fixture must pass structural validation (no silent drops).
     let validation = ner_preflight::validator::validate_snapshot(&snap);
@@ -326,7 +408,11 @@ fn golden_harness_regression_project() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let frames = [0u32, 30, 60].map(|f| {
         let project = ProjectState::from_snapshot(snap.clone()).unwrap();
-        let mut pipeline = rt.block_on(RenderPipeline::with_backend(snap.width, snap.height, Some(Backend::Cpu)));
+        let mut pipeline = rt.block_on(RenderPipeline::with_backend(
+            snap.width,
+            snap.height,
+            Some(Backend::Cpu),
+        ));
         let eval = EvaluationEngine::new();
         let ctx = FrameContext {
             frame_index: f as u64,
