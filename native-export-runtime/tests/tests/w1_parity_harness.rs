@@ -19,19 +19,25 @@ use std::sync::Arc;
 
 use ner_decoder::FrameProvider;
 use ner_evaluation::text_renderer::FontStore;
-use ner_evaluation::{EvaluationEngine, FrameContext, CancellationToken};
-use ner_protocol::snapshot::{ExportSnapshot, Background, GlobalGrading, ExportTrack as Track, ExportClip as Clip, TimeRange, Transform};
+use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
+use ner_protocol::snapshot::{
+    Background, ExportClip as Clip, ExportSnapshot, ExportTrack as Track, GlobalGrading, TimeRange,
+    Transform,
+};
+use ner_renderer::{Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
-use ner_renderer::{RenderPipeline, Backend};
 
-use integration_tests::golden_capture::{GoldenManifest, GoldenManifestEntry, fnv1a_hex};
+use integration_tests::golden_capture::{fnv1a_hex, GoldenManifest, GoldenManifestEntry};
 
 const OUT_DIR: &str = "out";
 
 /// Bundled Inter matches the font the browser side registers via node-canvas,
 /// so both producers rasterize the SAME font bytes (font mismatch was the
 /// first plain-text divergence found by W-1).
-const INTER_FONT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/evaluation/fonts/Inter-Regular.ttf");
+const INTER_FONT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../crates/evaluation/fonts/Inter-Regular.ttf"
+);
 
 /// Fixture envelope: the native snapshot plus the sample list to render.
 #[derive(serde::Deserialize)]
@@ -60,8 +66,18 @@ fn out_dir() -> PathBuf {
 /// Inter face so both producers rasterize identical font bytes.
 fn build_font_store(snapshot: &ExportSnapshot) -> std::sync::Arc<FontStore> {
     let mut store = FontStore::new();
-    store.load_font("Inter", 400, "normal", std::fs::read(INTER_FONT).expect("read Inter-Regular.ttf"));
-    store.load_font("Inter", 400, "regular", std::fs::read(INTER_FONT).expect("read Inter-Regular.ttf"));
+    store.load_font(
+        "Inter",
+        400,
+        "normal",
+        std::fs::read(INTER_FONT).expect("read Inter-Regular.ttf"),
+    );
+    store.load_font(
+        "Inter",
+        400,
+        "regular",
+        std::fs::read(INTER_FONT).expect("read Inter-Regular.ttf"),
+    );
     let _ = snapshot;
     std::sync::Arc::new(store)
 }
@@ -76,9 +92,10 @@ fn collect_native_metrics(
     font_weight: u16,
     font_style: &str,
 ) -> NativeMetrics {
-    use ab_glyph::{FontRef, Font, PxScale, ScaleFont};
+    use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 
-    let font = font_store.get_font(font_family, font_weight, font_style)
+    let font = font_store
+        .get_font(font_family, font_weight, font_style)
         .expect("font must exist in store");
 
     // Raw font table metrics (unscaled)
@@ -107,7 +124,8 @@ fn collect_native_metrics(
     }
 
     // Text width (sum of advances)
-    let text_width: f64 = text.chars()
+    let text_width: f64 = text
+        .chars()
         .map(|ch| {
             let glyph_id = font.glyph_id(ch);
             scaled_font.h_advance(font.glyph_id(ch)) as f64
@@ -207,18 +225,14 @@ fn w1_native_producer() {
         // Collect native font metrics for the plain fixture
         if snap.id == "parity-01-plain" {
             let font_store = build_font_store(snap);
-            let metrics = collect_native_metrics(
-                &font_store,
-                "Aa",
-                "Inter",
-                36.0,
-                400,
-                "regular",
-            );
+            let metrics = collect_native_metrics(&font_store, "Aa", "Inter", 36.0, 400, "regular");
             let metrics_json = serde_json::to_string_pretty(&metrics).unwrap();
             let metrics_path = out_dir().join("native_metrics.json");
             std::fs::write(&metrics_path, metrics_json).expect("write native metrics");
-            println!("[W1][METRICS] Native font metrics written to {}", metrics_path.display());
+            println!(
+                "[W1][METRICS] Native font metrics written to {}",
+                metrics_path.display()
+            );
         }
 
         for sample in &fx.samples {
@@ -235,9 +249,10 @@ fn w1_native_producer() {
             }
 
             // Dump RGBA for the browser-side MSE/SSIM diff.
-            let dump = out_dir()
-                .join("rgba")
-                .join(format!("{}_native_{}_{}.rgba", snap.id, sample.feature, sample.frame_index));
+            let dump = out_dir().join("rgba").join(format!(
+                "{}_native_{}_{}.rgba",
+                snap.id, sample.feature, sample.frame_index
+            ));
             std::fs::create_dir_all(dump.parent().unwrap()).ok();
             std::fs::write(&dump, &rgba).expect("write native rgba dump");
 
@@ -251,7 +266,10 @@ fn w1_native_producer() {
                 source: "native-cpu".to_string(),
                 fnv1a: hash_c,
             });
-            println!("[W1][NATIVE] {} / {} / frame {} = {hash}", snap.id, sample.feature, sample.frame_index);
+            println!(
+                "[W1][NATIVE] {} / {} / frame {} = {hash}",
+                snap.id, sample.feature, sample.frame_index
+            );
         }
     }
 
@@ -263,8 +281,11 @@ fn w1_native_producer() {
     };
     std::fs::create_dir_all(out_dir()).expect("create out dir");
     let manifest_path = out_dir().join("native.manifest.json");
-    std::fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap())
-        .expect("write native manifest");
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap(),
+    )
+    .expect("write native manifest");
 
     assert!(
         failures.is_empty(),
@@ -293,7 +314,10 @@ fn w1_native_producer() {
             start_frame: 0,
             end_frame: 30,
             total_frames: 30,
-            background: Background { bg_type: "color".into(), value: "#000000".into() },
+            background: Background {
+                bg_type: "color".into(),
+                value: "#000000".into(),
+            },
             tracks: vec![Track {
                 id: "t1".into(),
                 track_type: "video".into(),
@@ -310,22 +334,56 @@ fn w1_native_producer() {
                 clip_type: "caption".into(),
                 track_id: "t1".into(),
                 name: "Txt".into(),
-                display: TimeRange { from: 0.0, to: 1000.0 },
-                trim: TimeRange { from: 0.0, to: 1000.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 1000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 1000.0,
+                },
                 transform: Transform {
-                    x: 32.0, y: 32.0, scale_x: 1.0, scale_y: 1.0, rotate: 0.0,
-                    opacity: 1.0, flip_x: false, flip_y: false,
-                    anchor_x: 0.5, anchor_y: 0.5,
+                    x: 32.0,
+                    y: 32.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    opacity: 1.0,
+                    flip_x: false,
+                    flip_y: false,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
                 },
                 details: {
                     let mut map = std::collections::HashMap::new();
-                    map.insert("text".to_string(), serde_json::Value::String("A".to_string()));
-                    map.insert("color".to_string(), serde_json::Value::String("#ffffff".to_string()));
-                    map.insert("fontFamily".to_string(), serde_json::Value::String("Inter".to_string()));
-                    map.insert("fontWeight".to_string(), serde_json::Value::Number(serde_json::Number::from(400)));
-                    map.insert("fontStyle".to_string(), serde_json::Value::String("regular".to_string()));
-                    map.insert("fontSize".to_string(), serde_json::Value::Number(serde_json::Number::from(24)));
-                    map.insert("words".to_string(), serde_json::json!([{ "word": "A", "start": 0.0, "end": 1000.0 }]));
+                    map.insert(
+                        "text".to_string(),
+                        serde_json::Value::String("A".to_string()),
+                    );
+                    map.insert(
+                        "color".to_string(),
+                        serde_json::Value::String("#ffffff".to_string()),
+                    );
+                    map.insert(
+                        "fontFamily".to_string(),
+                        serde_json::Value::String("Inter".to_string()),
+                    );
+                    map.insert(
+                        "fontWeight".to_string(),
+                        serde_json::Value::Number(serde_json::Number::from(400)),
+                    );
+                    map.insert(
+                        "fontStyle".to_string(),
+                        serde_json::Value::String("regular".to_string()),
+                    );
+                    map.insert(
+                        "fontSize".to_string(),
+                        serde_json::Value::Number(serde_json::Number::from(24)),
+                    );
+                    map.insert(
+                        "words".to_string(),
+                        serde_json::json!([{ "word": "A", "start": 0.0, "end": 1000.0 }]),
+                    );
                     map
                 },
                 applied_effects: vec![],
@@ -338,16 +396,26 @@ fn w1_native_producer() {
             transitions: vec![],
             keyframes_by_clip: HashMap::new(),
             fonts: vec![],
-            global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+            global_grading: GlobalGrading {
+                enabled: false,
+                params: HashMap::new(),
+            },
         };
         let text_rgba = rt.block_on(render_frame_cpu(&text_snap, 0, HashMap::new()));
         // Background should remain opaque black where text doesn't cover
         let bg_pixel = &text_rgba[0..4]; // top-left corner (outside text)
-        assert_eq!(bg_pixel, &[0, 0, 0, 255], "text scene background must be opaque black");
+        assert_eq!(
+            bg_pixel,
+            &[0, 0, 0, 255],
+            "text scene background must be opaque black"
+        );
         // At least some pixels should be non-background (text rendered)
         let has_non_bg = text_rgba.chunks_exact(4).any(|px| px != &[0, 0, 0, 255]);
         assert!(has_non_bg, "text scene must render non-background pixels");
     }
 
-    println!("[W1] native manifest written to {}", manifest_path.display());
+    println!(
+        "[W1] native manifest written to {}",
+        manifest_path.display()
+    );
 }
