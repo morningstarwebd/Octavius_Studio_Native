@@ -121,6 +121,74 @@ pub fn lane_layout_ids(lanes: &[(String, TrackGroup)]) -> Vec<(String, f64)> {
     out
 }
 
+/// One transition bridge for the Slint repeater.
+///
+/// TS authority (`timeline.tsx:2267-2366`): visual width floors at 8px so the
+/// bridge stays clickable at low zoom; anchor derives from the *visual*
+/// width (center: cut − w/2, start: cut, end: cut − w); the cut is the
+/// OUTGOING clip's `display.to` (transitions never modify clip display);
+/// vertical band = 20%..80% of the lane height; label = first two
+/// kind words + duration seconds; amber border, white when selected.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransitionBridge {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub label: String,
+    pub sub: String,
+    pub selected: bool,
+    pub warning: bool,
+}
+
+/// Bridges over the visible lane stack (hidden tracks excluded, like the
+/// TS trackPositions build).
+pub fn project_bridges(project: &Project) -> Vec<TransitionBridge> {
+    let metrics = TimelineMetrics::new(project.ui.zoom, project.ui.scroll_x);
+    let lanes = ordered_lanes(project);
+    let layout = lane_layout_ids(&lanes);
+    let mut out = Vec::new();
+    for t in project.transitions.values() {
+        let Some(outgoing) = project.clips.get(&t.outgoing_clip_id) else {
+            continue;
+        };
+        if project
+            .tracks
+            .get(&outgoing.track_id)
+            .map(|tr| tr.hidden)
+            .unwrap_or(true)
+        {
+            continue;
+        }
+        let Some((_, top)) = layout.iter().find(|(id, _)| *id == outgoing.track_id) else {
+            continue;
+        };
+        let duration_px = t.duration_ms * metrics.px_per_ms();
+        let w = duration_px.max(8.0);
+        let cut_px = metrics.ms_to_screen_x(outgoing.display.to);
+        let x = match t.alignment {
+            octavius_core::model::TransitionAlignment::Center => cut_px - w / 2.0,
+            octavius_core::model::TransitionAlignment::Start => cut_px,
+            octavius_core::model::TransitionAlignment::End => cut_px - w,
+        };
+        let kind_words: Vec<&str> = t.kind.split('-').take(2).collect();
+        out.push(TransitionBridge {
+            id: t.id.clone(),
+            x,
+            y: top + LANE_H * 0.2,
+            w,
+            h: LANE_H * 0.6,
+            label: kind_words.join(" "),
+            sub: format!("{:.1}s", t.duration_ms / 1000.0),
+            selected: project.ui.selection.contains(&t.id),
+            warning: t.handles.warning,
+        });
+    }
+    out.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
 /// Total lane-stack height (separators included).
 pub fn lane_stack_height(lanes: &[(String, TrackGroup)]) -> f64 {
     let layout = lane_layout_ids(lanes);
@@ -363,5 +431,52 @@ mod tests {
         let ticks = project_ruler(&s.project, 1000.0);
         assert!(!ticks.is_empty());
         assert!(ticks[0].x <= 1e-9);
+    }
+
+    #[test]
+    fn bridges_project_with_ts_geometry_and_hidden_gating() {
+        use octavius_core::commands::apply_transition;
+        use octavius_core::model::{TransitionAlignment, TransitionEasing, TransitionPlacement};
+        let mut s = Store::new("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        s.dispatch(add_clip(
+            mk_clip("a", "v1", 0.0, 1000.0),
+            Some("v1".to_string()),
+        ));
+        s.dispatch(add_clip(
+            mk_clip("b", "v1", 1000.0, 2000.0),
+            Some("v1".to_string()),
+        ));
+        assert!(project_bridges(&s.project).is_empty());
+        s.dispatch(apply_transition(
+            "a",
+            Some("b".to_string()),
+            "cross-dissolve",
+            500.0,
+            Default::default(),
+            Some(TransitionAlignment::Center),
+            Some(TransitionEasing::Linear),
+            Some(false),
+            Some(TransitionPlacement::Between),
+        ));
+        let bridges = project_bridges(&s.project);
+        assert_eq!(bridges.len(), 1);
+        let br = &bridges[0];
+        // zoom 1 → 0.1px/ms: 500ms = 50px centered on cut 1000 → x = 75.
+        assert!((br.x - 75.0).abs() < 1e-9);
+        assert!((br.w - 50.0).abs() < 1e-9);
+        assert!((br.y - LANE_H * 0.2).abs() < 1e-9);
+        assert!((br.h - LANE_H * 0.6).abs() < 1e-9);
+        assert_eq!(br.sub, "0.5s");
+        assert!(!br.selected);
+        // Selection by transition id marks the bridge (TS setSelection([id])).
+        s.dispatch(octavius_core::commands::set_selection(vec![br.id.clone()]));
+        assert!(project_bridges(&s.project)[0].selected);
+        // Hidden tracks drop their bridges (TS trackPositions skip).
+        let mut hidden = mk_track("v1", 0);
+        hidden.hidden = true;
+        hidden.clip_ids = s.project.tracks["v1"].clip_ids.clone();
+        s.project.tracks.insert("v1".to_string(), hidden);
+        assert!(project_bridges(&s.project).is_empty());
     }
 }
