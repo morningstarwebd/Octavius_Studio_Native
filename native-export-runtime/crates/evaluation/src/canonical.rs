@@ -334,39 +334,71 @@ pub fn typography_to_canonical(style: &TypographyStyle) -> CanonicalTypography {
         x: s.x,
         y: s.y,
         blur: s.blur,
-        color: CanonicalColor { r: s.color[0], g: s.color[1], b: s.color[2], a: s.color[3] },
+        color: CanonicalColor {
+            r: s.color[0],
+            g: s.color[1],
+            b: s.color[2],
+            a: s.color[3],
+        },
     });
 
     let stroke = style.stroke.as_ref().map(|s| CanonicalStroke {
         width: s.width,
-        color: CanonicalColor { r: s.color[0], g: s.color[1], b: s.color[2], a: s.color[3] },
+        color: CanonicalColor {
+            r: s.color[0],
+            g: s.color[1],
+            b: s.color[2],
+            a: s.color[3],
+        },
     });
 
     let glow = style.glow.as_ref().map(|g| CanonicalGlow {
         amount: g.amount,
         radius: g.radius,
-        color: CanonicalColor { r: g.color[0], g: g.color[1], b: g.color[2], a: g.color[3] },
+        color: CanonicalColor {
+            r: g.color[0],
+            g: g.color[1],
+            b: g.color[2],
+            a: g.color[3],
+        },
     });
 
     let text_gradient = style.text_gradient.as_ref().map(|g| CanonicalGradient {
         angle: g.angle,
-        stops: g.stops.iter().map(|(pos, col)| CanonicalGradientStop {
-            position: *pos,
-            color: CanonicalColor {
-                r: col[0], g: col[1], b: col[2], a: col[3],
-            },
-        }).collect(),
+        stops: g
+            .stops
+            .iter()
+            .map(|(pos, col)| CanonicalGradientStop {
+                position: *pos,
+                color: CanonicalColor {
+                    r: col[0],
+                    g: col[1],
+                    b: col[2],
+                    a: col[3],
+                },
+            })
+            .collect(),
     });
 
-    let background_gradient = style.background_gradient.as_ref().map(|g| CanonicalGradient {
-        angle: g.angle,
-        stops: g.stops.iter().map(|(pos, col)| CanonicalGradientStop {
-            position: *pos,
-            color: CanonicalColor {
-                r: col[0], g: col[1], b: col[2], a: col[3],
-            },
-        }).collect(),
-    });
+    let background_gradient = style
+        .background_gradient
+        .as_ref()
+        .map(|g| CanonicalGradient {
+            angle: g.angle,
+            stops: g
+                .stops
+                .iter()
+                .map(|(pos, col)| CanonicalGradientStop {
+                    position: *pos,
+                    color: CanonicalColor {
+                        r: col[0],
+                        g: col[1],
+                        b: col[2],
+                        a: col[3],
+                    },
+                })
+                .collect(),
+        });
 
     let underline = style.text_decoration.contains("underline");
     let strikethrough = style.text_decoration.contains("line-through");
@@ -404,7 +436,11 @@ pub fn typography_to_canonical(style: &TypographyStyle) -> CanonicalTypography {
         font_size: style.font_size,
         font_weight: style.font_weight,
         font_style,
-        letter_spacing: if style.letter_spacing.is_finite() { style.letter_spacing } else { 0.0 },
+        letter_spacing: if style.letter_spacing.is_finite() {
+            style.letter_spacing
+        } else {
+            0.0
+        },
         line_height: if style.line_height.is_finite() {
             if style.line_height <= 10.0 {
                 style.font_size * style.line_height
@@ -414,7 +450,11 @@ pub fn typography_to_canonical(style: &TypographyStyle) -> CanonicalTypography {
         } else {
             style.font_size * 1.2
         },
-        word_spacing: if style.word_spacing.is_finite() { style.word_spacing } else { 0.0 },
+        word_spacing: if style.word_spacing.is_finite() {
+            style.word_spacing
+        } else {
+            0.0
+        },
         text_align,
         writing_mode,
         text_transform,
@@ -942,7 +982,8 @@ mod tests {
         let actual: BTreeSet<String> = json.as_object().unwrap().keys().cloned().collect();
 
         assert_eq!(
-            actual, expected,
+            actual,
+            expected,
             "CanonicalWord emitted keys must match field-inventory.json wordFields exactly \
              (missing: {:?}, extra: {:?})",
             expected.difference(&actual).collect::<Vec<_>>(),
@@ -1040,7 +1081,9 @@ mod tests {
         assert!(obj.contains_key("layout"));
         assert_eq!(obj["layout"]["version"].as_u64().unwrap(), 1);
         assert_eq!(
-            obj["layout"]["lineMetrics"][0]["lineIndex"].as_u64().unwrap(),
+            obj["layout"]["lineMetrics"][0]["lineIndex"]
+                .as_u64()
+                .unwrap(),
             0
         );
         assert_eq!(
