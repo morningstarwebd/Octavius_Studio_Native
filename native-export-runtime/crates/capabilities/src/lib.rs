@@ -43,9 +43,7 @@ impl Capabilities {
             .await
             .ok_or_else(|| anyhow::anyhow!("No GPU adapter found"))?;
 
-        let (device, _) = adapter
-            .request_device(&Default::default(), None)
-            .await?;
+        let (device, _) = adapter.request_device(&Default::default(), None).await?;
 
         let info = adapter.get_info();
         let gpu = GpuCapabilities {
