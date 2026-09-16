@@ -10,7 +10,7 @@
 //! ↔ clip-local ms = i / sr × 1000 (the trimmed buffer starts at clip start).
 
 pub use crate::automation::{EffectAutomation, ParamAutomation};
-use crate::dsp::{fft, db_to_gain, Biquad, BiquadCoeffs, BiquadType};
+use crate::dsp::{db_to_gain, fft, Biquad, BiquadCoeffs, BiquadType};
 
 pub const BLOCK: usize = 128;
 
@@ -43,7 +43,11 @@ pub trait Stage: Send {
 pub fn pj(params: &std::collections::HashMap<String, serde_json::Value>, k: &str, fb: f64) -> f64 {
     params.get(k).and_then(|v| v.as_f64()).unwrap_or(fb)
 }
-pub fn pb(params: &std::collections::HashMap<String, serde_json::Value>, k: &str, fb: bool) -> bool {
+pub fn pb(
+    params: &std::collections::HashMap<String, serde_json::Value>,
+    k: &str,
+    fb: bool,
+) -> bool {
     params.get(k).and_then(|v| v.as_bool()).unwrap_or(fb)
 }
 pub fn ps(
@@ -166,7 +170,11 @@ pub struct Compressor {
 }
 impl Compressor {
     pub fn new() -> Self {
-        Self { linked: true, env_l: 0.0, env_r: 0.0 }
+        Self {
+            linked: true,
+            env_l: 0.0,
+            env_r: 0.0,
+        }
     }
 }
 impl Default for Compressor {
@@ -203,8 +211,16 @@ impl Stage for Compressor {
                 // Envelope ballistics per channel (contract §8).
                 let al = xl.abs();
                 let ar = xr.abs();
-                self.env_l = if al > self.env_l { al + (self.env_l - al) * atk } else { al + (self.env_l - al) * rel };
-                self.env_r = if ar > self.env_r { ar + (self.env_r - ar) * rel } else { ar + (self.env_r - ar) * rel };
+                self.env_l = if al > self.env_l {
+                    al + (self.env_l - al) * atk
+                } else {
+                    al + (self.env_l - al) * rel
+                };
+                self.env_r = if ar > self.env_r {
+                    ar + (self.env_r - ar) * rel
+                } else {
+                    ar + (self.env_r - ar) * rel
+                };
 
                 let l_db = crate::dsp::amp_to_db(self.env_l);
                 let r_db = crate::dsp::amp_to_db(self.env_r);
@@ -240,7 +256,11 @@ fn gain_reduction(level_db: f64, threshold_db: f64, knee_db: f64, one_minus_inv_
         return -one_minus_inv_ratio * (level_db - t);
     }
     if w <= 1e-6 {
-        return if level_db > t { -one_minus_inv_ratio * (level_db - t) } else { 0.0 };
+        return if level_db > t {
+            -one_minus_inv_ratio * (level_db - t)
+        } else {
+            0.0
+        };
     }
     -one_minus_inv_ratio * ((level_db - t + w / 2.0).powi(2) / (2.0 * w))
 }
@@ -257,7 +277,13 @@ pub struct Limiter {
 impl Limiter {
     pub fn new(lookahead_ms: f64, sr: f64) -> Self {
         let n = ((lookahead_ms / 1000.0) * sr).ceil().max(1.0) as usize;
-        Self { lookahead_ms, delay_l: vec![0.0; n], delay_r: vec![0.0; n], pos: 0, env: 1.0 }
+        Self {
+            lookahead_ms,
+            delay_l: vec![0.0; n],
+            delay_r: vec![0.0; n],
+            pos: 0,
+            env: 1.0,
+        }
     }
 }
 impl Stage for Limiter {
@@ -324,8 +350,16 @@ impl Stage for Limiter {
                 }
                 let mut gl = dl * self.env;
                 let mut gr = dr * self.env;
-                if gl > ceil_lin { gl = ceil_lin; } else if gl < -ceil_lin { gl = -ceil_lin; }
-                if gr > ceil_lin { gr = ceil_lin; } else if gr < -ceil_lin { gr = -ceil_lin; }
+                if gl > ceil_lin {
+                    gl = ceil_lin;
+                } else if gl < -ceil_lin {
+                    gl = -ceil_lin;
+                }
+                if gr > ceil_lin {
+                    gr = ceil_lin;
+                } else if gr < -ceil_lin {
+                    gr = -ceil_lin;
+                }
                 ext.l[i] = gl;
                 ext.r[i] = gr;
             }
@@ -370,7 +404,11 @@ impl Stage for GateExpander {
 
             for i in start..end {
                 let abs = buf.l[i].abs().max(buf.r[i].abs());
-                self.env = if abs > self.env { abs } else { abs + (self.env - abs) * 0.999 };
+                self.env = if abs > self.env {
+                    abs
+                } else {
+                    abs + (self.env - abs) * 0.999
+                };
                 let target: f32 = match self.mode {
                     GateMode::Gate => {
                         if self.open {
@@ -381,7 +419,11 @@ impl Stage for GateExpander {
                             self.open = true;
                             self.hold_frames = 0;
                         }
-                        if self.open { 1.0 } else { floor }
+                        if self.open {
+                            1.0
+                        } else {
+                            floor
+                        }
                     }
                     GateMode::Expander => {
                         // Downward expansion: gain = (env/T)^(ratio−1), floored.
@@ -441,7 +483,11 @@ impl Stage for DeEsser {
                 let y = self.det_l.tick(x);
                 let _ = self.det_r.tick(x); // keep detector states symmetric
                 let abs = y.abs();
-                self.env = if abs > self.env { abs } else { abs + (self.env - abs) * 0.999 };
+                self.env = if abs > self.env {
+                    abs
+                } else {
+                    abs + (self.env - abs) * 0.999
+                };
                 let mut target = 1.0f32;
                 if self.env > th_lin {
                     let excess = self.env / th_lin;
@@ -548,22 +594,44 @@ impl Stage for Delay {
                 last_params = (time_ms, fb_pct, lo_hz, hi_hz, wet as f64);
                 let c_lo = crate::dsp::rbj_coeffs(BiquadType::HighPass, lo_hz, 0.7, 0.0, sr);
                 let c_hi = crate::dsp::rbj_coeffs(BiquadType::LowPass, hi_hz, 0.7, 0.0, sr);
-                lo_l.set_coeffs(c_lo); hi_l.set_coeffs(c_hi);
-                lo_r.set_coeffs(c_lo); hi_r.set_coeffs(c_hi);
+                lo_l.set_coeffs(c_lo);
+                hi_l.set_coeffs(c_hi);
+                lo_r.set_coeffs(c_lo);
+                hi_r.set_coeffs(c_hi);
             }
 
             let xl = buf.l[i];
             let xr = buf.r[i];
             // Read delayed sample (fractional ignored per-block: D quantized —
             // documented smooth-mode approximation for integer ring buffer).
-            let echo_l = if d < dl_l.len() { dl_l[dl_l.len() - 1 - d] } else { 0.0 };
-            let echo_r = if d < dl_r.len() { dl_r[dl_r.len() - 1 - d] } else { 0.0 };
+            let echo_l = if d < dl_l.len() {
+                dl_l[dl_l.len() - 1 - d]
+            } else {
+                0.0
+            };
+            let echo_r = if d < dl_r.len() {
+                dl_r[dl_r.len() - 1 - d]
+            } else {
+                0.0
+            };
 
             let filtered_l = hi_l.tick(lo_l.tick(echo_l));
             let filtered_r = hi_r.tick(lo_r.tick(echo_r));
 
-            dl_l.push(xl + if self.ping_pong { filtered_r * fb } else { filtered_l * fb });
-            dl_r.push(xr + if self.ping_pong { filtered_l * fb } else { filtered_r * fb });
+            dl_l.push(
+                xl + if self.ping_pong {
+                    filtered_r * fb
+                } else {
+                    filtered_l * fb
+                },
+            );
+            dl_r.push(
+                xr + if self.ping_pong {
+                    filtered_l * fb
+                } else {
+                    filtered_r * fb
+                },
+            );
             // Cap history: only the last 2s window matters.
             let max_len = (2.0 * sr) as usize;
             if dl_l.len() > max_len + 4 {
@@ -608,8 +676,12 @@ impl Stage for StereoTools {
                 if swap {
                     std::mem::swap(&mut nl, &mut nr);
                 }
-                if inv_l { nl = -nl; }
-                if inv_r { nr = -nr; }
+                if inv_l {
+                    nl = -nl;
+                }
+                if inv_r {
+                    nr = -nr;
+                }
                 // Equal-power pan law on the recombined stereo.
                 buf.l[i] = nl * pgl;
                 buf.r[i] = nr * pgr;
@@ -712,8 +784,12 @@ impl Stage for NoiseReduction {
                 if freq_amt > 1e-6 {
                     for k in 0..=half {
                         let mut s = raw_gain[k];
-                        if k > 0 { s += raw_gain[k - 1] * 0.5 * freq_amt; }
-                        if k < half { s += raw_gain[k + 1] * 0.5 * freq_amt; }
+                        if k > 0 {
+                            s += raw_gain[k - 1] * 0.5 * freq_amt;
+                        }
+                        if k < half {
+                            s += raw_gain[k + 1] * 0.5 * freq_amt;
+                        }
                         let denom = 1.0 + freq_amt * if k == 0 || k == half { 0.5 } else { 1.0 };
                         freq_gain[k] = s / denom;
                     }
@@ -737,8 +813,8 @@ impl Stage for NoiseReduction {
                 fft(&mut frame, &mut im, true);
                 // WOLA — linear OLA at f*hop (no ring aliasing)
                 let k_corr = 1.0f32; // Hann @ 50% with the linear driver: average COLA ~0.75 → handled by per-frame gain being measured; keep 1.0 and let overlap do the work, then normalize by hop overlap in tests. Use 1.0 to match worklet after COLA fix (worklet uses 1.0 for hop 512).
-                // For Hann 50% the ideal COLA is not perfect; the worklet uses 1.0 (average). Keep parity with worklet — both use 1.0.
-                // Actually use 1.0 here and keep worklet at 1.0 for parity.
+                                     // For Hann 50% the ideal COLA is not perfect; the worklet uses 1.0 (average). Keep parity with worklet — both use 1.0.
+                                     // Actually use 1.0 here and keep worklet at 1.0 for parity.
                 let base = f * hop;
                 for i in 0..n {
                     let idx = base + i;
@@ -926,8 +1002,20 @@ pub struct LoudnessNormalize {
 fn k_weight_48k() -> (BiquadCoeffs, BiquadCoeffs) {
     // Stage 1: high-shelf; Stage 2: high-pass.
     (
-        BiquadCoeffs { b0: 1.53512485958697, b1: -2.69169618940638, b2: 1.19839281085285, a1: -1.69065929318241, a2: 0.73248077421585 },
-        BiquadCoeffs { b0: 1.0, b1: -2.0, b2: 1.0, a1: -1.99004745483398, a2: 0.99007225036621 },
+        BiquadCoeffs {
+            b0: 1.53512485958697,
+            b1: -2.69169618940638,
+            b2: 1.19839281085285,
+            a1: -1.69065929318241,
+            a2: 0.73248077421585,
+        },
+        BiquadCoeffs {
+            b0: 1.0,
+            b1: -2.0,
+            b2: 1.0,
+            a1: -1.99004745483398,
+            a2: 0.99007225036621,
+        },
     )
 }
 
@@ -959,14 +1047,30 @@ pub fn measure_lufs_stereo(l: &[f32], r: &[f32], sr: f64) -> f64 {
         return f64::NEG_INFINITY;
     }
     let ungated: f64 = -0.691
-        + 10.0 * (above_abs.iter().map(|b| 10f64.powf((b + 0.691) / 10.0)).sum::<f64>() / above_abs.len() as f64).log10();
+        + 10.0
+            * (above_abs
+                .iter()
+                .map(|b| 10f64.powf((b + 0.691) / 10.0))
+                .sum::<f64>()
+                / above_abs.len() as f64)
+                .log10();
     let rel_threshold = ungated - 10.0;
-    let gated: Vec<f64> = above_abs.iter().copied().filter(|b| *b > rel_threshold).collect();
+    let gated: Vec<f64> = above_abs
+        .iter()
+        .copied()
+        .filter(|b| *b > rel_threshold)
+        .collect();
     if gated.is_empty() {
         return ungated;
     }
     -0.691
-        + 10.0 * (gated.iter().map(|b| 10f64.powf((b + 0.691) / 10.0)).sum::<f64>() / gated.len() as f64).log10()
+        + 10.0
+            * (gated
+                .iter()
+                .map(|b| 10f64.powf((b + 0.691) / 10.0))
+                .sum::<f64>()
+                / gated.len() as f64)
+                .log10()
 }
 
 impl Stage for LoudnessNormalize {
@@ -976,7 +1080,11 @@ impl Stage for LoudnessNormalize {
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
         let target = auto.value2("targetLufs", -14.0);
         let ceiling = auto.value2("truePeakCeiling", -1.0);
-        let measured = if self.measured_lufs.is_finite() { self.measured_lufs } else { -18.0 };
+        let measured = if self.measured_lufs.is_finite() {
+            self.measured_lufs
+        } else {
+            -18.0
+        };
         let gain = db_to_gain(target - measured);
         for v in buf.l.iter_mut() {
             *v *= gain;
@@ -1043,13 +1151,20 @@ impl Stage for DeClick {
                     .map(|s| err[s..(s + win).min(ch.len())].iter().map(|e| e * e).sum())
                     .collect();
                 energies.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let median = energies.get(energies.len() / 2).copied().unwrap_or(1e-12).max(1e-12);
+                let median = energies
+                    .get(energies.len() / 2)
+                    .copied()
+                    .unwrap_or(1e-12)
+                    .max(1e-12);
                 let rho = local / median;
                 if rho > 316.0 {
                     // Click region: extend forward while above threshold.
                     let mut end = i + win;
                     while end < ch.len().saturating_sub(win) && end - i <= max_len {
-                        let e2: f32 = err[end..(end + win).min(ch.len())].iter().map(|e| e * e).sum();
+                        let e2: f32 = err[end..(end + win).min(ch.len())]
+                            .iter()
+                            .map(|e| e * e)
+                            .sum();
                         if e2 / median <= 316.0 {
                             break;
                         }
@@ -1096,11 +1211,11 @@ pub mod automation_helpers {
         property: &str,
         fallback: f64,
     ) -> Option<crate::automation::ParamAutomation> {
-        let t = snapshot
-            .keyframes_by_clip
-            .get(clip_id)?
-            .get(property)?;
-        Some(crate::automation::ParamAutomation::from_track(Some(t), fallback))
+        let t = snapshot.keyframes_by_clip.get(clip_id)?.get(property)?;
+        Some(crate::automation::ParamAutomation::from_track(
+            Some(t),
+            fallback,
+        ))
     }
 
     /// Keyframed volume track in PERCENT (editor units); None = static.
@@ -1136,9 +1251,7 @@ pub mod automation_helpers {
     /// `playbackRate`. Mirrors the preview's `effectivePlaybackRate` in
     /// `player/items/video.tsx:742` and `audio.tsx:31`:
     /// `max(0.0625, (timeRemap/100) * playbackRate)`.
-    pub fn effective_rate(
-        clip: &ner_protocol::snapshot::ExportClip,
-    ) -> f64 {
+    pub fn effective_rate(clip: &ner_protocol::snapshot::ExportClip) -> f64 {
         let time_remap_pct = clip
             .details
             .get("timeRemap")
@@ -1248,7 +1361,11 @@ pub mod automation_helpers {
         match auto {
             None => {
                 if (static_volume - 1.0).abs() > 1e-9 {
-                    let g = if static_volume > 1.0 { static_volume / 100.0 } else { static_volume };
+                    let g = if static_volume > 1.0 {
+                        static_volume / 100.0
+                    } else {
+                        static_volume
+                    };
                     let g = g as f32;
                     for v in l.iter_mut() {
                         *v *= g;
@@ -1375,18 +1492,39 @@ impl Stage for SpeechFocus {
 
             let mut comp = Compressor::new();
             let mut c_auto = EffectAutomation::default();
-            c_auto.params.insert("thresholdDb".into(), crate::automation::ParamAutomation::constant(comp_thr));
-            c_auto.params.insert("ratio".into(), crate::automation::ParamAutomation::constant(comp_ratio));
-            c_auto.params.insert("attackMs".into(), crate::automation::ParamAutomation::constant(5.0));
-            c_auto.params.insert("releaseMs".into(), crate::automation::ParamAutomation::constant(100.0));
-            c_auto.params.insert("makeupGainDb".into(), crate::automation::ParamAutomation::constant(makeup_db));
-            c_auto.params.insert("mix".into(), crate::automation::ParamAutomation::constant(100.0));
+            c_auto.params.insert(
+                "thresholdDb".into(),
+                crate::automation::ParamAutomation::constant(comp_thr),
+            );
+            c_auto.params.insert(
+                "ratio".into(),
+                crate::automation::ParamAutomation::constant(comp_ratio),
+            );
+            c_auto.params.insert(
+                "attackMs".into(),
+                crate::automation::ParamAutomation::constant(5.0),
+            );
+            c_auto.params.insert(
+                "releaseMs".into(),
+                crate::automation::ParamAutomation::constant(100.0),
+            );
+            c_auto.params.insert(
+                "makeupGainDb".into(),
+                crate::automation::ParamAutomation::constant(makeup_db),
+            );
+            c_auto.params.insert(
+                "mix".into(),
+                crate::automation::ParamAutomation::constant(100.0),
+            );
 
             let mut seg = StereoBuf {
                 l: buf.l[start..end].to_vec(),
                 r: buf.r[start..end].to_vec(),
             };
-            let mut tmp = StereoBuf { l: seg.l.clone(), r: seg.r.clone() };
+            let mut tmp = StereoBuf {
+                l: seg.l.clone(),
+                r: seg.r.clone(),
+            };
             for i in 0..seg.len() {
                 tmp.l[i] = lpf_l.tick(pr_l.tick(lm_l.tick(hpf_l.tick(seg.l[i]))));
                 tmp.r[i] = lpf_r.tick(pr_r.tick(lm_r.tick(hpf_r.tick(seg.r[i]))));
@@ -1415,7 +1553,11 @@ impl Stage for Saturation {
             let xd = (x * d + bias).clamp(-2.0, 2.0);
             match mode.as_str() {
                 "tube" => {
-                    if xd >= 0.0 { xd.tanh() } else { xd.tanh() * 0.72 }
+                    if xd >= 0.0 {
+                        xd.tanh()
+                    } else {
+                        xd.tanh() * 0.72
+                    }
                 }
                 "tape" => (xd * 1.6).atan() / 1.6f32.atan(),
                 "overdrive" => {
@@ -1424,7 +1566,11 @@ impl Stage for Saturation {
                 }
                 "hard-clip" => xd.clamp(-0.9, 0.9),
                 "foldback" => {
-                    let y = if xd.abs() > 0.75 { (xd.abs() - 1.5).abs() * xd.signum() } else { xd };
+                    let y = if xd.abs() > 0.75 {
+                        (xd.abs() - 1.5).abs() * xd.signum()
+                    } else {
+                        xd
+                    };
                     y.clamp(-1.0, 1.0)
                 }
                 "bit-crush" => {
@@ -1489,8 +1635,12 @@ impl Stage for PitchShift {
                     let ph = im[k].atan2(frame[k]);
                     let omega = 2.0 * std::f32::consts::PI * k as f32 * hop as f32 / n as f32;
                     let mut dev = ph - prev_phase[k] - omega;
-                    while dev > std::f32::consts::PI { dev -= 2.0 * std::f32::consts::PI; }
-                    while dev < -std::f32::consts::PI { dev += 2.0 * std::f32::consts::PI; }
+                    while dev > std::f32::consts::PI {
+                        dev -= 2.0 * std::f32::consts::PI;
+                    }
+                    while dev < -std::f32::consts::PI {
+                        dev += 2.0 * std::f32::consts::PI;
+                    }
                     prev_phase[k] = ph;
                     sum_phase[k] += (omega + dev) * r;
                     // keep bounded for float precision
@@ -1531,7 +1681,10 @@ pub struct Rack {
 
 impl Rack {
     pub fn latency_samples(&self, sr: f64) -> usize {
-        self.stages.iter().map(|(s, _, _)| s.latency_samples(sr)).sum()
+        self.stages
+            .iter()
+            .map(|(s, _, _)| s.latency_samples(sr))
+            .sum()
     }
     pub fn tail_seconds(&self, sr: f64) -> f64 {
         self.stages
@@ -1608,12 +1761,28 @@ pub fn build_rack(
             }
             "loudness-normalize" => {
                 let measured = pj(params, "__measuredLufs", -18.0);
-                Box::new(LoudnessNormalize { measured_lufs: measured })
+                Box::new(LoudnessNormalize {
+                    measured_lufs: measured,
+                })
             }
             "bass-treble" => Box::new(EqCascade {
                 bands: vec![
-                    eq_band(BiquadType::LowShelf, "bassFreq", "bassGain", 120.0, pj(params, "bassGain", 0.0), 0.707),
-                    eq_band(BiquadType::HighShelf, "trebleFreq", "trebleGain", 8000.0, pj(params, "trebleGain", 0.0), 0.707),
+                    eq_band(
+                        BiquadType::LowShelf,
+                        "bassFreq",
+                        "bassGain",
+                        120.0,
+                        pj(params, "bassGain", 0.0),
+                        0.707,
+                    ),
+                    eq_band(
+                        BiquadType::HighShelf,
+                        "trebleFreq",
+                        "trebleGain",
+                        8000.0,
+                        pj(params, "trebleGain", 0.0),
+                        0.707,
+                    ),
                 ],
             }),
             "parametric-eq" => {
@@ -1628,12 +1797,22 @@ pub fn build_rack(
                         default_gain: 0.0,
                         default_q: pj(params, "hpfQ", 0.7),
                         gain_is_db_param: false,
-                        filter: Biquad::new(BiquadType::HighPass, pj(params, "hpfFreq", 80.0), pj(params, "hpfQ", 0.7), 0.0, 48000.0),
+                        filter: Biquad::new(
+                            BiquadType::HighPass,
+                            pj(params, "hpfFreq", 80.0),
+                            pj(params, "hpfQ", 0.7),
+                            0.0,
+                            48000.0,
+                        ),
                     });
                 }
                 for (prefix, default_freq) in [
-                    ("lowShelf", 120.0), ("band1", 500.0), ("band2", 1500.0),
-                    ("band3", 4000.0), ("band4", 9000.0), ("highShelf", 12000.0),
+                    ("lowShelf", 120.0),
+                    ("band1", 500.0),
+                    ("band2", 1500.0),
+                    ("band3", 4000.0),
+                    ("band4", 9000.0),
+                    ("highShelf", 12000.0),
                 ] {
                     if !pb(params, &format!("{prefix}Enable"), false) {
                         continue;
@@ -1669,20 +1848,43 @@ pub fn build_rack(
             }
             "compressor" => Box::new(Compressor::new()),
             "limiter" => Box::new(Limiter::new(pj(params, "lookaheadMs", 5.0), 48000.0)),
-            "noise-gate" => Box::new(GateExpander { mode: GateMode::Gate, gain: 0.0, env: 0.0, open: false, hold_frames: 0 }),
+            "noise-gate" => Box::new(GateExpander {
+                mode: GateMode::Gate,
+                gain: 0.0,
+                env: 0.0,
+                open: false,
+                hold_frames: 0,
+            }),
             "expander" | "gate-expander" => {
-                let mode = if effect.kind == "expander"
-                    || ps(params, "mode", "gate") == "expander"
+                let mode = if effect.kind == "expander" || ps(params, "mode", "gate") == "expander"
                 {
                     GateMode::Expander
                 } else {
                     GateMode::Gate
                 };
-                Box::new(GateExpander { mode, gain: 1.0, env: 0.0, open: false, hold_frames: 0 })
+                Box::new(GateExpander {
+                    mode,
+                    gain: 1.0,
+                    env: 0.0,
+                    open: false,
+                    hold_frames: 0,
+                })
             }
             "de-esser" => Box::new(DeEsser {
-                det_l: Biquad::new(BiquadType::HighPass, pj(params, "freqHz", 6500.0), 1.0, 0.0, 48000.0),
-                det_r: Biquad::new(BiquadType::HighPass, pj(params, "freqHz", 6500.0), 1.0, 0.0, 48000.0),
+                det_l: Biquad::new(
+                    BiquadType::HighPass,
+                    pj(params, "freqHz", 6500.0),
+                    1.0,
+                    0.0,
+                    48000.0,
+                ),
+                det_r: Biquad::new(
+                    BiquadType::HighPass,
+                    pj(params, "freqHz", 6500.0),
+                    1.0,
+                    0.0,
+                    48000.0,
+                ),
                 env: 0.0,
                 gr: 1.0,
                 last_freq: f64::NAN,
@@ -1700,9 +1902,15 @@ pub fn build_rack(
             }
             "noise-reduction" => Box::new(NoiseReduction),
             "pitch-shift" => Box::new(PitchShift),
-            "de-click" => Box::new(DeClick { max_click_ms: pj(params, "maxClickMs", 5.0) }),
-            "delay" => Box::new(Delay { ping_pong: pb(params, "pingPong", false) }),
-            "reverb" => Box::new(Reverb { room_size: ps(params, "roomSize", "room") }),
+            "de-click" => Box::new(DeClick {
+                max_click_ms: pj(params, "maxClickMs", 5.0),
+            }),
+            "delay" => Box::new(Delay {
+                ping_pong: pb(params, "pingPong", false),
+            }),
+            "reverb" => Box::new(Reverb {
+                room_size: ps(params, "roomSize", "room"),
+            }),
             "stereo-tools" => Box::new(StereoTools),
             "speech-focus" => Box::new(SpeechFocus),
             "audio-saturation" => Box::new(Saturation),
