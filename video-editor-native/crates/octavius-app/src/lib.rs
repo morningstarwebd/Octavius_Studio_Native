@@ -20,4 +20,5 @@ pub mod timeline;
 pub mod timeline_ops;
 pub mod timeline_view;
 pub mod toolbars;
+pub mod transition_ops;
 pub mod ui_tokens;
