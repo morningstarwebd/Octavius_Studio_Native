@@ -21,9 +21,7 @@ pub mod report;
 pub mod validators;
 
 pub use config::{default_pairs, ForensicConfig, RgbaPair};
-pub use property_trace::{
-    TraceStage, TraceStatus,
-};
+pub use property_trace::{TraceStage, TraceStatus};
 pub use recorder::{
     Divergence, ForensicRecorder, PairResult, RgbaBuffer, StageFiles, StageKind, StageRecord,
     StageStatus,
