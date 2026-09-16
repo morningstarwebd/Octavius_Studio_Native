@@ -1,20 +1,20 @@
+use crate::export_diag;
+use crate::lifecycle::LifecycleManager;
 use ner_audio::AudioMixer;
 use ner_decoder::AssetStore;
 use ner_encoder::VideoEncoder;
-use ner_evaluation::{EvaluationEngine, FrameContext, CancellationToken as EvalCancellationToken};
+use ner_evaluation::{CancellationToken as EvalCancellationToken, EvaluationEngine, FrameContext};
 use ner_muxer::Mp4Muxer;
-use ner_preflight::{PreflightChecker, CapabilityRegistry, analyze_project_requirements};
+use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightChecker};
 use ner_protocol::messages::*;
 use ner_protocol::snapshot::ExportSnapshot;
-use ner_renderer::{RenderPipeline, FontStore, Backend};
+use ner_renderer::{Backend, FontStore, RenderPipeline};
 use ner_snapshot::ProjectState;
-use crate::lifecycle::LifecycleManager;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info};
-use crate::export_diag;
 
 pub struct JobManager {
     active_job: Option<(String, CancellationToken)>,
@@ -22,9 +22,7 @@ pub struct JobManager {
 
 impl JobManager {
     pub fn new() -> Self {
-        Self {
-            active_job: None,
-        }
+        Self { active_job: None }
     }
 
     pub fn submit(
@@ -146,25 +144,58 @@ impl DiagReached {
         tracing::info!("========== DIAGNOSTIC SUMMARY ==========");
         tracing::info!("Job: {}", job_id);
         tracing::info!("ENV        {}", check(self.env));
-        tracing::info!("Runtime    {} {}", check(self.runtime_enter), check(self.runtime_exit));
-        tracing::info!("Evaluation {} {}", check(self.evaluation_enter), check(self.evaluation_exit));
-        tracing::info!("Renderer   {} {}", check(self.renderer_enter), check(self.renderer_exit));
-        tracing::info!("GPU        {} {}", check(self.gpu_enter), check(self.gpu_exit));
-        tracing::info!("Encoder    {} {}", check(self.encoder_enter), check(self.encoder_exit));
+        tracing::info!(
+            "Runtime    {} {}",
+            check(self.runtime_enter),
+            check(self.runtime_exit)
+        );
+        tracing::info!(
+            "Evaluation {} {}",
+            check(self.evaluation_enter),
+            check(self.evaluation_exit)
+        );
+        tracing::info!(
+            "Renderer   {} {}",
+            check(self.renderer_enter),
+            check(self.renderer_exit)
+        );
+        tracing::info!(
+            "GPU        {} {}",
+            check(self.gpu_enter),
+            check(self.gpu_exit)
+        );
+        tracing::info!(
+            "Encoder    {} {}",
+            check(self.encoder_enter),
+            check(self.encoder_exit)
+        );
 
         // Find first failing boundary
-        let first_fail = if !self.env { Some("ENV â†’ Runtime") }
-            else if !self.runtime_enter { Some("Startup â†’ Runtime ENTER") }
-            else if !self.evaluation_enter { Some("Runtime â†’ Evaluation") }
-            else if !self.evaluation_exit { Some("Evaluation (internal)") }
-            else if !self.renderer_enter { Some("Evaluation â†’ Renderer") }
-            else if !self.renderer_exit { Some("Renderer (internal)") }
-            else if !self.gpu_enter { Some("Renderer â†’ GPU") }
-            else if !self.gpu_exit { Some("GPU (internal)") }
-            else if !self.encoder_enter { Some("GPU/Renderer â†’ Encoder") }
-            else if !self.encoder_exit { Some("Encoder (internal)") }
-            else if !self.runtime_exit { Some("Encoder â†’ Runtime EXIT") }
-            else { None };
+        let first_fail = if !self.env {
+            Some("ENV â†’ Runtime")
+        } else if !self.runtime_enter {
+            Some("Startup â†’ Runtime ENTER")
+        } else if !self.evaluation_enter {
+            Some("Runtime â†’ Evaluation")
+        } else if !self.evaluation_exit {
+            Some("Evaluation (internal)")
+        } else if !self.renderer_enter {
+            Some("Evaluation â†’ Renderer")
+        } else if !self.renderer_exit {
+            Some("Renderer (internal)")
+        } else if !self.gpu_enter {
+            Some("Renderer â†’ GPU")
+        } else if !self.gpu_exit {
+            Some("GPU (internal)")
+        } else if !self.encoder_enter {
+            Some("GPU/Renderer â†’ Encoder")
+        } else if !self.encoder_exit {
+            Some("Encoder (internal)")
+        } else if !self.runtime_exit {
+            Some("Encoder â†’ Runtime EXIT")
+        } else {
+            None
+        };
 
         if let Some(boundary) = first_fail {
             tracing::info!("First failing boundary: {}", boundary);
@@ -209,11 +240,15 @@ async fn run_export_pipeline(
                 if let Err(e) = std::fs::create_dir_all(&dir) {
                     tracing::warn!("[FIXTURE] failed to create fixture dir {}: {}", dir, e);
                 } else {
-                    let path = std::path::Path::new(&dir)
-                        .join(format!("raw-snapshot-{}.json", job_id));
+                    let path =
+                        std::path::Path::new(&dir).join(format!("raw-snapshot-{}.json", job_id));
                     match std::fs::write(&path, json) {
-                        Ok(_) => tracing::info!("[FIXTURE] wrote raw snapshot -> {}", path.display()),
-                        Err(e) => tracing::warn!("[FIXTURE] failed to write {}: {}", path.display(), e),
+                        Ok(_) => {
+                            tracing::info!("[FIXTURE] wrote raw snapshot -> {}", path.display())
+                        }
+                        Err(e) => {
+                            tracing::warn!("[FIXTURE] failed to write {}: {}", path.display(), e)
+                        }
                     }
                 }
             }
@@ -235,7 +270,8 @@ async fn run_export_pipeline(
     // â”€â”€â”€ EXPORT JOB TIMELINE â”€â”€â”€
     tracing::info!(
         "[EXPORT_TIMELINE] job={} export_job_started at {:?}",
-        job_id, std::time::Instant::now()
+        job_id,
+        std::time::Instant::now()
     );
     // Check if assets directory exists at job start
     let assets_dir_check = std::env::temp_dir().join("native-export").join("assets");
@@ -265,37 +301,68 @@ async fn run_export_pipeline(
     // Phase 0: Preflight â€” validate snapshot and check capability support before any work
     let preflight_checker = PreflightChecker::new(CapabilityRegistry::with_currently_supported());
     let snapshot_report = preflight_checker.check_snapshot(&snapshot);
-    let project_report = preflight_checker.check_project(&ProjectState::from_snapshot(snapshot.clone())?);
+    let project_report =
+        preflight_checker.check_project(&ProjectState::from_snapshot(snapshot.clone())?);
 
-    let blocking_issues: Vec<String> = snapshot_report.blocking_summary()
+    let blocking_issues: Vec<String> = snapshot_report
+        .blocking_summary()
         .into_iter()
         .chain(project_report.blocking_summary().into_iter())
         .collect();
-    let warnings: Vec<String> = snapshot_report.warning_summary()
+    let warnings: Vec<String> = snapshot_report
+        .warning_summary()
         .into_iter()
         .chain(project_report.warning_summary().into_iter())
         .collect();
 
-    send_log(&log_tx, &job_id, None, "preflight", LogLevel::Info,
-        &format!("[PREFLIGHT] blocking={} warnings={}", blocking_issues.len(), warnings.len()))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "preflight",
+        LogLevel::Info,
+        &format!(
+            "[PREFLIGHT] blocking={} warnings={}",
+            blocking_issues.len(),
+            warnings.len()
+        ),
+    )
     .await;
 
     if !blocking_issues.is_empty() {
-        let msg = format!("Preflight check failed with {} blocking issue(s): {}",
+        let msg = format!(
+            "Preflight check failed with {} blocking issue(s): {}",
             blocking_issues.len(),
-            blocking_issues.join("; "));
+            blocking_issues.join("; ")
+        );
         send_log(&log_tx, &job_id, None, "preflight", LogLevel::Error, &msg).await;
         anyhow::bail!("{}", msg);
     }
 
     if !warnings.is_empty() {
-        send_log(&log_tx, &job_id, None, "preflight", LogLevel::Warning,
-            &format!("[PREFLIGHT-WARN] {} warning(s): {}", warnings.len(), warnings.join("; ")))
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "preflight",
+            LogLevel::Warning,
+            &format!(
+                "[PREFLIGHT-WARN] {} warning(s): {}",
+                warnings.len(),
+                warnings.join("; ")
+            ),
+        )
         .await;
     }
 
-    send_log(&log_tx, &job_id, None, "preflight", LogLevel::Info,
-        "[PREFLIGHT-PASS] Preflight check passed â€” proceeding to export")
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "preflight",
+        LogLevel::Info,
+        "[PREFLIGHT-PASS] Preflight check passed â€” proceeding to export",
+    )
     .await;
 
     // Phase 0b: Transition capability gate.
@@ -329,15 +396,7 @@ async fn run_export_pipeline(
                     t.family.clone()
                 };
                 unsupported.push((t.kind.clone(), family));
-                send_log(
-                    &log_tx,
-                    &job_id,
-                    None,
-                    "capability",
-                    LogLevel::Error,
-                    &msg,
-                )
-                .await;
+                send_log(&log_tx, &job_id, None, "capability", LogLevel::Error, &msg).await;
             }
         }
 
@@ -400,21 +459,22 @@ async fn run_export_pipeline(
         let entries: Vec<String> = std::fs::read_dir(&assets_dir)
             .map(|rd| {
                 rd.filter_map(|e| e.ok())
-                  .take(10)
-                  .map(|e| e.file_name().to_string_lossy().to_string())
-                  .collect()
+                    .take(10)
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect()
             })
             .unwrap_or_default();
-        let total = std::fs::read_dir(&assets_dir).map(|rd| rd.count()).unwrap_or(0);
+        let total = std::fs::read_dir(&assets_dir)
+            .map(|rd| rd.count())
+            .unwrap_or(0);
         tracing::info!(
             "[ASSET_DIR] path={:?} exists=true entries={} sample={:?}",
-            assets_dir, total, entries
+            assets_dir,
+            total,
+            entries
         );
     } else {
-        tracing::info!(
-            "[ASSET_DIR] path={:?} exists=false",
-            assets_dir
-        );
+        tracing::info!("[ASSET_DIR] path={:?} exists=false", assets_dir);
     }
 
     // â”€â”€â”€ STEP 2: Specific Asset Verification â”€â”€â”€
@@ -425,10 +485,17 @@ async fn run_export_pipeline(
                 let hash = src.strip_prefix("runtime://sha256:").unwrap_or("");
                 let file_path = assets_dir.join(hash);
                 let exists = file_path.exists();
-                let size = if exists { std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0) } else { 0 };
+                let size = if exists {
+                    std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0)
+                } else {
+                    0
+                };
                 tracing::info!(
                     "[ASSET_CHECK] uri={} exists={} size={} path={:?}",
-                    src, exists, size, file_path
+                    src,
+                    exists,
+                    size,
+                    file_path
                 );
             }
         }
@@ -436,22 +503,33 @@ async fn run_export_pipeline(
 
     // DIAGNOSTIC: Report asset resolution status
     let total_clips = snapshot.clips.len();
-    let clips_with_src: Vec<_> = snapshot.clips.iter()
-        .filter(|c| c.details.get("src").and_then(|s| s.as_str()).map(|s| !s.is_empty()).unwrap_or(false))
+    let clips_with_src: Vec<_> = snapshot
+        .clips
+        .iter()
+        .filter(|c| {
+            c.details
+                .get("src")
+                .and_then(|s| s.as_str())
+                .map(|s| !s.is_empty())
+                .unwrap_or(false)
+        })
         .collect();
-    let blob_url_count = clips_with_src.iter()
+    let blob_url_count = clips_with_src
+        .iter()
         .filter(|c| {
             let src = c.details.get("src").and_then(|s| s.as_str()).unwrap_or("");
             src.starts_with("blob:")
         })
         .count();
-    let runtime_uri_count = clips_with_src.iter()
+    let runtime_uri_count = clips_with_src
+        .iter()
         .filter(|c| {
             let src = c.details.get("src").and_then(|s| s.as_str()).unwrap_or("");
             src.starts_with("runtime://sha256:")
         })
         .count();
-    let file_path_count = clips_with_src.iter()
+    let file_path_count = clips_with_src
+        .iter()
         .filter(|c| {
             let src = c.details.get("src").and_then(|s| s.as_str()).unwrap_or("");
             !src.starts_with("blob:") && !src.starts_with("runtime://sha256:")
@@ -464,12 +542,27 @@ async fn run_export_pipeline(
     .await;
 
     if blob_url_count > 0 {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            &format!("[VERIFY-1-FAIL] {} clips still have blob: URLs â€” upload/rewrite may have failed", blob_url_count))
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Warning,
+            &format!(
+                "[VERIFY-1-FAIL] {} clips still have blob: URLs â€” upload/rewrite may have failed",
+                blob_url_count
+            ),
+        )
         .await;
     } else if runtime_uri_count > 0 || file_path_count > 0 {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-            "[VERIFY-1-PASS] No blob: URLs in snapshot â€” asset upload/rewrite succeeded")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Info,
+            "[VERIFY-1-PASS] No blob: URLs in snapshot â€” asset upload/rewrite succeeded",
+        )
         .await;
     }
 
@@ -490,15 +583,17 @@ async fn run_export_pipeline(
     .await;
 
     let audio_mixer = AudioMixer::new(48000, 2);
-    let mixed_audio = audio_mixer.render_audio(&snapshot, &assets_dir).unwrap_or_else(|e| {
-        tracing::warn!("Audio mixing warning: {}", e);
-        ner_audio::MixedAudio {
-            sample_rate: 48000,
-            channels: 2,
-            samples: Vec::new(),
-            duration_secs: 0.0,
-        }
-    });
+    let mixed_audio = audio_mixer
+        .render_audio(&snapshot, &assets_dir)
+        .unwrap_or_else(|e| {
+            tracing::warn!("Audio mixing warning: {}", e);
+            ner_audio::MixedAudio {
+                sample_rate: 48000,
+                channels: 2,
+                samples: Vec::new(),
+                duration_secs: 0.0,
+            }
+        });
 
     if cancel_token.is_cancelled() {
         anyhow::bail!("Export cancelled");
@@ -549,7 +644,9 @@ async fn run_export_pipeline(
         match clip.details.get("src").and_then(|s| s.as_str()) {
             Some(src) if src.starts_with("blob:") => blob_count += 1,
             Some(src) if src.starts_with("runtime://sha256:") => runtime_count += 1,
-            Some(src) if src.starts_with("https://") || src.starts_with("http://") => https_count += 1,
+            Some(src) if src.starts_with("https://") || src.starts_with("http://") => {
+                https_count += 1
+            }
             Some(src) if src.starts_with("/") || src.contains(":\\") => file_count += 1,
             Some(_) => other_count += 1,
             None => no_src_count += 1,
@@ -557,11 +654,20 @@ async fn run_export_pipeline(
     }
     tracing::info!(
         "[SNAPSHOT_AUDIT] total_clips={} blob={} runtime={} https={} file={} other={} no_src={}",
-        snapshot.clips.len(), blob_count, runtime_count, https_count, file_count, other_count, no_src_count
+        snapshot.clips.len(),
+        blob_count,
+        runtime_count,
+        https_count,
+        file_count,
+        other_count,
+        no_src_count
     );
     // Log first 5 clip sources for detailed inspection
     for (i, clip) in snapshot.clips.iter().take(5).enumerate() {
-        let src_info = clip.details.get("src").and_then(|s| s.as_str())
+        let src_info = clip
+            .details
+            .get("src")
+            .and_then(|s| s.as_str())
             .map(|s| {
                 let display = if s.len() > 80 { &s[..80] } else { s };
                 format!("src={}", display)
@@ -569,7 +675,10 @@ async fn run_export_pipeline(
             .unwrap_or_else(|| "src=<missing>".to_string());
         tracing::info!(
             "[SNAPSHOT_CLIP] idx={} id={} type={:?} {}",
-            i, clip.id, clip.clip_type, src_info
+            i,
+            clip.id,
+            clip.clip_type,
+            src_info
         );
     }
 
@@ -589,13 +698,51 @@ async fn run_export_pipeline(
             snapshot.total_frames))
     .await;
 
-    let media_clips: Vec<_> = project.clips.iter().filter(|c| matches!(c.clip_type, ner_snapshot::ClipType::Video | ner_snapshot::ClipType::Image)).collect();
-    let text_clips: Vec<_> = project.clips.iter().filter(|c| matches!(c.clip_type, ner_snapshot::ClipType::Text | ner_snapshot::ClipType::Caption)).collect();
-    let adjustment_clips: Vec<_> = project.clips.iter().filter(|c| c.clip_type == ner_snapshot::ClipType::Adjustment).collect();
-    let colormatte_clips: Vec<_> = project.clips.iter().filter(|c| c.clip_type == ner_snapshot::ClipType::ColorMatte).collect();
-    let merged_clips: Vec<_> = project.clips.iter().filter(|c| c.clip_type == ner_snapshot::ClipType::Merged).collect();
-    let has_crop = project.clips.iter().filter(|c| c.details.contains_key("cropTop")).count();
-    let has_effects = project.clips.iter().filter(|c| !c.effects.is_empty()).count();
+    let media_clips: Vec<_> = project
+        .clips
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.clip_type,
+                ner_snapshot::ClipType::Video | ner_snapshot::ClipType::Image
+            )
+        })
+        .collect();
+    let text_clips: Vec<_> = project
+        .clips
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.clip_type,
+                ner_snapshot::ClipType::Text | ner_snapshot::ClipType::Caption
+            )
+        })
+        .collect();
+    let adjustment_clips: Vec<_> = project
+        .clips
+        .iter()
+        .filter(|c| c.clip_type == ner_snapshot::ClipType::Adjustment)
+        .collect();
+    let colormatte_clips: Vec<_> = project
+        .clips
+        .iter()
+        .filter(|c| c.clip_type == ner_snapshot::ClipType::ColorMatte)
+        .collect();
+    let merged_clips: Vec<_> = project
+        .clips
+        .iter()
+        .filter(|c| c.clip_type == ner_snapshot::ClipType::Merged)
+        .collect();
+    let has_crop = project
+        .clips
+        .iter()
+        .filter(|c| c.details.contains_key("cropTop"))
+        .count();
+    let has_effects = project
+        .clips
+        .iter()
+        .filter(|c| !c.effects.is_empty())
+        .count();
 
     send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
         &format!("[PROJECT_STATE] media={} text={} adjustment={} colormatte={} merged={} has_crop={} has_effects={}",
@@ -611,7 +758,9 @@ async fn run_export_pipeline(
     let fonts_clone = project.fonts.clone();
     let font_store = std::sync::Arc::new(
         tokio::task::spawn_blocking(move || {
-            let cache_dir = std::env::temp_dir().join("native-export").join("font-cache");
+            let cache_dir = std::env::temp_dir()
+                .join("native-export")
+                .join("font-cache");
             ner_renderer::fonts::build_font_store(&fonts_clone, &used_families, &cache_dir)
         })
         .await
@@ -621,8 +770,14 @@ async fn run_export_pipeline(
         }),
     );
 
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[FONT_STORE] fonts_loaded={}", font_store.font_count()))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!("[FONT_STORE] fonts_loaded={}", font_store.font_count()),
+    )
     .await;
 
     // Capability-aware backend selection using the authoritative analyzer.
@@ -636,7 +791,10 @@ async fn run_export_pipeline(
         Some("gpu") => None,
         Some("cpu") => Some(Backend::Cpu),
         Some(other) => {
-            tracing::warn!("[BACKEND] Unrecognized preferred backend '{}', falling back to None", other);
+            tracing::warn!(
+                "[BACKEND] Unrecognized preferred backend '{}', falling back to None",
+                other
+            );
             None
         }
         None => {
@@ -668,18 +826,23 @@ async fn run_export_pipeline(
         .await;
     }
 
-    let mut pipeline = RenderPipeline::with_backend(
-        settings.width,
-        settings.height,
-        prefer_backend,
-    )
-    .await
-    .with_font_store(font_store.clone());
+    let mut pipeline =
+        RenderPipeline::with_backend(settings.width, settings.height, prefer_backend)
+            .await
+            .with_font_store(font_store.clone());
 
     let selected_backend = if pipeline.has_gpu() { "GPU" } else { "CPU" };
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[BACKEND] Pipeline initialized: backend={} (gpu_supported={} cpu_supported={})",
-            selected_backend, report.gpu_supported, report.cpu_supported))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!(
+            "[BACKEND] Pipeline initialized: backend={} (gpu_supported={} cpu_supported={})",
+            selected_backend, report.gpu_supported, report.cpu_supported
+        ),
+    )
     .await;
 
     // Parity gate: CPU has no faithful implementation for overlay/distortion/
@@ -714,9 +877,14 @@ async fn run_export_pipeline(
         format!("GPU lacks: {}", report.gpu_reasons.join(", "))
     };
     export_diag::log_export_session(
-        &job_id, &snapshot, &settings, selected_backend,
-        &backend_reason, &output_path,
-    ).await;
+        &job_id,
+        &snapshot,
+        &settings,
+        selected_backend,
+        &backend_reason,
+        &output_path,
+    )
+    .await;
 
     // Stage 4: Capability Report
     export_diag::log_capability_report(&job_id, &report, selected_backend).await;
@@ -732,7 +900,9 @@ async fn run_export_pipeline(
     let mut provider_ok = 0u32;
     let mut provider_fail = 0u32;
     for clip in &project.clips {
-        if clip.clip_type == ner_snapshot::ClipType::Audio { continue; }
+        if clip.clip_type == ner_snapshot::ClipType::Audio {
+            continue;
+        }
         if let Some(src) = clip.details.get("src") {
             if let Some(src_str) = src.as_str() {
                 if !providers.contains_key(src_str) {
@@ -751,24 +921,54 @@ async fn run_export_pipeline(
         }
     }
 
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[VERIFY-2] Providers: {} created, {} failed", provider_ok, provider_fail))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!(
+            "[VERIFY-2] Providers: {} created, {} failed",
+            provider_ok, provider_fail
+        ),
+    )
     .await;
 
     // Stage 3: Asset Validation
     export_diag::log_asset_validation(&job_id, &snapshot, &providers).await;
 
     if provider_fail > 0 {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            &format!("[VERIFY-2-FAIL] {} assets could not be decoded", provider_fail))
-            .await;
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Warning,
+            &format!(
+                "[VERIFY-2-FAIL] {} assets could not be decoded",
+                provider_fail
+            ),
+        )
+        .await;
     } else if provider_ok > 0 {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-            "[VERIFY-2-PASS] All assets decoded successfully")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Info,
+            "[VERIFY-2-PASS] All assets decoded successfully",
+        )
         .await;
     } else {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            "[VERIFY-2-WARN] No providers created â€” export may produce empty frames")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Warning,
+            "[VERIFY-2-WARN] No providers created â€” export may produce empty frames",
+        )
         .await;
     }
 
@@ -872,15 +1072,23 @@ async fn run_export_pipeline(
         // Saves native output frames for visual comparison against the preview.
         // Only active when EXPORT_DIAG=1 or EXPORT_VERIFY=1 to avoid file I/O
         // during normal exports.
-        let verify_enabled = std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false)
-            || std::env::var("EXPORT_VERIFY").map(|v| v == "1").unwrap_or(false);
+        let verify_enabled = std::env::var("EXPORT_DIAG")
+            .map(|v| v == "1")
+            .unwrap_or(false)
+            || std::env::var("EXPORT_VERIFY")
+                .map(|v| v == "1")
+                .unwrap_or(false);
         if verify_enabled && (frame_idx == 0 || frame_idx % 60 == 0) {
-            let diag_dir = std::env::temp_dir().join("native-export").join("diag-frames");
+            let diag_dir = std::env::temp_dir()
+                .join("native-export")
+                .join("diag-frames");
             let _ = std::fs::create_dir_all(&diag_dir);
             let path = diag_dir.join(format!("frame_{}.rgba", frame_idx));
             match std::fs::write(&path, &rendered.rgba) {
                 Ok(()) => tracing::info!("[DIAG_FRAME] wrote frame {} to {:?}", frame_idx, path),
-                Err(e) => tracing::warn!("[DIAG_FRAME] failed to write frame {}: {:?}", frame_idx, e),
+                Err(e) => {
+                    tracing::warn!("[DIAG_FRAME] failed to write frame {}: {:?}", frame_idx, e)
+                }
             }
         }
 
@@ -889,21 +1097,32 @@ async fn run_export_pipeline(
             let expected_bytes = (rendered.width * rendered.height * 4) as usize;
             tracing::info!(
                 "[ENCODER_INPUT] frame=0 width={} height={} bytes={} expected={} match={}",
-                rendered.width, rendered.height, rendered.rgba.len(), expected_bytes,
+                rendered.width,
+                rendered.height,
+                rendered.rgba.len(),
+                expected_bytes,
                 rendered.rgba.len() == expected_bytes
             );
         }
 
         // Stage 13: Frame Finalization
         export_diag::log_frame_final(
-            frame_idx, time_ms, &rendered.rgba,
-            rendered.width, rendered.height, &mut diag,
+            frame_idx,
+            time_ms,
+            &rendered.rgba,
+            rendered.width,
+            rendered.height,
+            &mut diag,
         );
     }
 
     // SUBSYSTEM PROBE: Runtime EXIT
     diag_reached.runtime_exit = true;
-    tracing::info!("[DIAG] job={} RUNTIME EXIT frames={}", job_id, encoder.frame_count());
+    tracing::info!(
+        "[DIAG] job={} RUNTIME EXIT frames={}",
+        job_id,
+        encoder.frame_count()
+    );
 
     // Print DIAGNOSTIC SUMMARY
     diag_reached.print_summary(&job_id);
@@ -920,18 +1139,40 @@ async fn run_export_pipeline(
     )
     .await;
 
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[VERIFY-3] Renderer produced {} frames ({}x{})",
-            encoder.frame_count(), settings.width, settings.height))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!(
+            "[VERIFY-3] Renderer produced {} frames ({}x{})",
+            encoder.frame_count(),
+            settings.width,
+            settings.height
+        ),
+    )
     .await;
 
     if encoder.frame_count() > 0 {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-            "[VERIFY-3-PASS] Frame rendering succeeded")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Info,
+            "[VERIFY-3-PASS] Frame rendering succeeded",
+        )
         .await;
     } else {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            "[VERIFY-3-FAIL] No frames rendered â€” output will be empty")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Warning,
+            "[VERIFY-3-FAIL] No frames rendered â€” output will be empty",
+        )
         .await;
     }
 
@@ -978,14 +1219,32 @@ async fn run_export_pipeline(
 
     let frames = encoder.take_frames();
     let encode_elapsed = encode_start.elapsed().as_millis();
-    let muxer = Mp4Muxer::new(settings.width, settings.height, fps).with_color_range(settings.color_range);
+    let muxer =
+        Mp4Muxer::new(settings.width, settings.height, fps).with_color_range(settings.color_range);
 
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[ENCODE] frames={} encode_time_ms={} size={}x{} fps={}",
-            frames.len(), encode_elapsed, settings.width, settings.height, fps))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!(
+            "[ENCODE] frames={} encode_time_ms={} size={}x{} fps={}",
+            frames.len(),
+            encode_elapsed,
+            settings.width,
+            settings.height,
+            fps
+        ),
+    )
     .await;
 
-    info!("[EXPORT] Writing MP4 to: '{}' ({} frames, audio={} samples)", output_path, frames.len(), mixed_audio.samples.len());
+    info!(
+        "[EXPORT] Writing MP4 to: '{}' ({} frames, audio={} samples)",
+        output_path,
+        frames.len(),
+        mixed_audio.samples.len()
+    );
 
     let mux_start = std::time::Instant::now();
 
@@ -1003,37 +1262,80 @@ async fn run_export_pipeline(
     // DIAGNOSTIC: Verify output file
     let output_exists = std::path::Path::new(&output_path).exists();
     let output_size = if output_exists {
-        std::fs::metadata(&output_path).map(|m| m.len()).unwrap_or(0)
+        std::fs::metadata(&output_path)
+            .map(|m| m.len())
+            .unwrap_or(0)
     } else {
         0
     };
 
     // Stage 16: Mux Summary
     export_diag::log_mux_summary(
-        frames.len(), mixed_audio.samples.len(),
-        &output_path, output_size, mux_elapsed,
+        frames.len(),
+        mixed_audio.samples.len(),
+        &output_path,
+        output_size,
+        mux_elapsed,
     );
 
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[MUX] mux_time_ms={} output_exists={} output_size={}", mux_elapsed, output_exists, output_size))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!(
+            "[MUX] mux_time_ms={} output_exists={} output_size={}",
+            mux_elapsed, output_exists, output_size
+        ),
+    )
     .await;
 
-    send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-        &format!("[VERIFY-4] Muxer output: exists={}, size={} bytes, path={}",
-            output_exists, output_size, output_path))
+    send_log(
+        &log_tx,
+        &job_id,
+        None,
+        "diagnostic",
+        LogLevel::Info,
+        &format!(
+            "[VERIFY-4] Muxer output: exists={}, size={} bytes, path={}",
+            output_exists, output_size, output_path
+        ),
+    )
     .await;
 
     if output_exists && output_size > 1000 {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Info,
-            "[VERIFY-4-PASS] MP4 file created successfully")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Info,
+            "[VERIFY-4-PASS] MP4 file created successfully",
+        )
         .await;
     } else if output_exists {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Warning,
-            &format!("[VERIFY-4-WARN] MP4 file exists but very small ({} bytes) â€” may be invalid", output_size))
-            .await;
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Warning,
+            &format!(
+                "[VERIFY-4-WARN] MP4 file exists but very small ({} bytes) â€” may be invalid",
+                output_size
+            ),
+        )
+        .await;
     } else {
-        send_log(&log_tx, &job_id, None, "diagnostic", LogLevel::Error,
-            "[VERIFY-4-FAIL] MP4 file does not exist after mux")
+        send_log(
+            &log_tx,
+            &job_id,
+            None,
+            "diagnostic",
+            LogLevel::Error,
+            "[VERIFY-4-FAIL] MP4 file does not exist after mux",
+        )
         .await;
     }
 
@@ -1070,21 +1372,41 @@ async fn run_export_pipeline(
 
     // Stage 17: Final Verification Report
     diag.push_stage("Snapshot Summary", export_diag::StageStatus::Pass, None);
-    diag.push_stage("Asset Validation", export_diag::StageStatus::Pass,
-        Some(format!("{}/{} decoded", provider_ok, provider_ok + provider_fail)));
+    diag.push_stage(
+        "Asset Validation",
+        export_diag::StageStatus::Pass,
+        Some(format!(
+            "{}/{} decoded",
+            provider_ok,
+            provider_ok + provider_fail
+        )),
+    );
     diag.push_stage("Capability Analysis", export_diag::StageStatus::Pass, None);
-    diag.push_stage("ProjectState Conversion", export_diag::StageStatus::Pass, None);
+    diag.push_stage(
+        "ProjectState Conversion",
+        export_diag::StageStatus::Pass,
+        None,
+    );
     diag.push_stage("Evaluation", export_diag::StageStatus::Pass, None);
     diag.push_stage("RenderGraph Build", export_diag::StageStatus::Pass, None);
     diag.push_stage("GPU Executor", export_diag::StageStatus::Pass, None);
-    diag.push_stage("Frame Rendering", export_diag::StageStatus::Pass,
-        Some(format!("{} frames", encoder.frame_count())));
+    diag.push_stage(
+        "Frame Rendering",
+        export_diag::StageStatus::Pass,
+        Some(format!("{} frames", encoder.frame_count())),
+    );
     diag.push_stage("Encoding", export_diag::StageStatus::Pass, None);
     diag.push_stage("Mux", export_diag::StageStatus::Pass, None);
     export_diag::log_export_report(
-        &job_id, &settings, total_frames, elapsed,
-        &output_path, output_exists, output_size,
-        selected_backend, &diag,
+        &job_id,
+        &settings,
+        total_frames,
+        elapsed,
+        &output_path,
+        output_exists,
+        output_size,
+        selected_backend,
+        &diag,
     );
 
     // Send ExportCompleted directly to browser via WebSocket
@@ -1106,7 +1428,10 @@ async fn run_export_pipeline(
         let dir = std::env::temp_dir().join("native-export");
         if std::fs::create_dir_all(&dir).is_ok() {
             let path = dir.join(format!("{}.properties.json", job_id));
-            match std::fs::write(&path, serde_json::to_string_pretty(&json).unwrap_or_default()) {
+            match std::fs::write(
+                &path,
+                serde_json::to_string_pretty(&json).unwrap_or_default(),
+            ) {
                 Ok(_) => info!("Property trace written: {}", path.display()),
                 Err(e) => tracing::warn!("Property trace write failed: {}", e),
             }
