@@ -94,8 +94,7 @@ pub fn save_golden_frame(project: &str, frame: &GoldenFrame) {
 
 /// Verify provenance: source must be browser-preview and hash must match.
 pub fn verify_provenance(frame: &GoldenFrame, expected_hash: &str) -> bool {
-    frame.metadata.source == "browser-preview"
-        && frame.metadata.snapshot_hash == expected_hash
+    frame.metadata.source == "browser-preview" && frame.metadata.snapshot_hash == expected_hash
 }
 
 /// Byte-level frame equality via FNV-1a checksums (no pixel tolerance).
@@ -183,11 +182,21 @@ pub struct FrameComparison {
 pub fn compare_frames(a: &[u8], b: &[u8], threshold_mse: f64) -> FrameComparison {
     let n = a.len().min(b.len());
     if n == 0 {
-        return FrameComparison { mse: f64::MAX, ssim: 0.0, max_diff: 255, pass: false };
+        return FrameComparison {
+            mse: f64::MAX,
+            ssim: 0.0,
+            max_diff: 255,
+            pass: false,
+        };
     }
     let pixel_count = n / 4;
     if pixel_count == 0 {
-        return FrameComparison { mse: 0.0, ssim: 1.0, max_diff: 0, pass: true };
+        return FrameComparison {
+            mse: 0.0,
+            ssim: 1.0,
+            max_diff: 0,
+            pass: true,
+        };
     }
 
     let mut sum_sq = 0u64;
@@ -206,8 +215,11 @@ pub fn compare_frames(a: &[u8], b: &[u8], threshold_mse: f64) -> FrameComparison
         }
         let la = (a[i] as f64 * 0.299 + a[i + 1] as f64 * 0.587 + a[i + 2] as f64 * 0.114) as u64;
         let lb = (b[i] as f64 * 0.299 + b[i + 1] as f64 * 0.587 + b[i + 2] as f64 * 0.114) as u64;
-        sum_a += la; sum_b += lb;
-        sum_aa += la * la; sum_bb += lb * lb; sum_ab += la * lb;
+        sum_a += la;
+        sum_b += lb;
+        sum_aa += la * la;
+        sum_bb += lb * lb;
+        sum_ab += la * lb;
     }
 
     let nf = pixel_count as f64;
@@ -222,20 +234,33 @@ pub fn compare_frames(a: &[u8], b: &[u8], threshold_mse: f64) -> FrameComparison
     let c2 = 255.0 * 255.0 * 0.03 * 0.03;
     let numerator = (2.0 * mu_a * mu_b + c1) * (2.0 * cov_ab + c2);
     let denominator = (mu_a * mu_a + mu_b * mu_b + c1) * (var_a + var_b + c2);
-    let ssim = if denominator < 1e-10 { 1.0 } else { numerator / denominator };
+    let ssim = if denominator < 1e-10 {
+        1.0
+    } else {
+        numerator / denominator
+    };
 
-    FrameComparison { mse, ssim, max_diff: max_d, pass: mse <= threshold_mse }
+    FrameComparison {
+        mse,
+        ssim,
+        max_diff: max_d,
+        pass: mse <= threshold_mse,
+    }
 }
 
 /// Serialize/deserialize Vec<u8> as hex string.
 mod hex_serde {
     use serde::Deserialize;
     pub fn serialize<S>(data: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error>
-    where S: serde::Serializer {
+    where
+        S: serde::Serializer,
+    {
         serializer.serialize_str(&hex::encode(data))
     }
     pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
-    where D: serde::Deserializer<'de> {
+    where
+        D: serde::Deserializer<'de>,
+    {
         let s = String::deserialize(deserializer)?;
         hex::decode(&s).map_err(serde::de::Error::custom)
     }
@@ -294,4 +319,3 @@ mod tests {
         assert!(back.entry_for("missing", 9).is_none());
     }
 }
-
