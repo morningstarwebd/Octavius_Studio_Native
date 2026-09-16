@@ -1,0 +1,811 @@
+{
+  "sources": {
+    "gallery": "video-editor/src/features/editor/panels/animation-gallery-panel.tsx",
+    "presets": "video-editor/src/features/editor/player/animated/presets.ts"
+  },
+  "galleryCount": 12,
+  "galleryAnimations": [
+    {
+      "key": "slideUp",
+      "label": "Slide Up",
+      "category": "slide",
+      "keyframe": "anim-slide-bottom",
+      "defaultDurationMs": 250,
+      "defaultStaggerMs": 40
+    },
+    {
+      "key": "slideDown",
+      "label": "Slide Down",
+      "category": "slide",
+      "keyframe": "anim-slide-top",
+      "defaultDurationMs": 250,
+      "defaultStaggerMs": 40,
+      "direction": "reverse"
+    },
+    {
+      "key": "slideLeft",
+      "label": "Slide Left",
+      "category": "slide",
+      "keyframe": "anim-slide-right",
+      "defaultDurationMs": 250,
+      "defaultStaggerMs": 40
+    },
+    {
+      "key": "slideRight",
+      "label": "Slide Right",
+      "category": "slide",
+      "keyframe": "anim-slide-left",
+      "defaultDurationMs": 250,
+      "defaultStaggerMs": 40
+    },
+    {
+      "key": "popUp",
+      "label": "Pop Up",
+      "category": "pop",
+      "keyframe": "anim-pop-bounce",
+      "defaultDurationMs": 250,
+      "defaultStaggerMs": 35
+    },
+    {
+      "key": "popDown",
+      "label": "Pop Down",
+      "category": "pop",
+      "keyframe": "anim-pop-bounce",
+      "defaultDurationMs": 250,
+      "defaultStaggerMs": 35,
+      "direction": "reverse"
+    },
+    {
+      "key": "zoomIn",
+      "label": "Zoom In",
+      "category": "zoom",
+      "keyframe": "anim-pop",
+      "defaultDurationMs": 220,
+      "defaultStaggerMs": 35
+    },
+    {
+      "key": "zoomOut",
+      "label": "Zoom Out",
+      "category": "zoom",
+      "keyframe": "anim-pop",
+      "defaultDurationMs": 220,
+      "defaultStaggerMs": 35,
+      "direction": "reverse"
+    },
+    {
+      "key": "typewriter",
+      "label": "Typewriter",
+      "category": "type",
+      "keyframe": "anim-typewriter",
+      "defaultDurationMs": 400,
+      "defaultStaggerMs": 0
+    },
+    {
+      "key": "spin",
+      "label": "Spin",
+      "category": "spin",
+      "keyframe": "anim-spin-loop",
+      "loop": true,
+      "defaultDurationMs": 1000,
+      "defaultStaggerMs": 0
+    },
+    {
+      "key": "flip",
+      "label": "Flip",
+      "category": "flip",
+      "keyframe": "anim-flip-loop",
+      "loop": true,
+      "defaultDurationMs": 1000,
+      "defaultStaggerMs": 0
+    },
+    {
+      "key": "rotation",
+      "label": "Rotation",
+      "category": "rotate",
+      "keyframe": "anim-rotate",
+      "defaultDurationMs": 300,
+      "defaultStaggerMs": 50
+    }
+  ],
+  "presetNameCount": 61,
+  "presetEntryCount": 61,
+  "presetNames": [
+    "fadeIn",
+    "fadeOut",
+    "scaleIn",
+    "scaleOut",
+    "slideInRight",
+    "slideInLeft",
+    "slideInTop",
+    "slideInBottom",
+    "slideOutRight",
+    "slideOutLeft",
+    "slideOutTop",
+    "slideOutBottom",
+    "rotateIn",
+    "rotateOut",
+    "flipIn",
+    "flipOut",
+    "popIn",
+    "popOut",
+    "handwritingIn",
+    "handwritingOut",
+    "shakeHorizontalIn",
+    "shakeVerticalIn",
+    "shakeHorizontalOut",
+    "shakeVerticalOut",
+    "typeWriterIn",
+    "typeWriterOut",
+    "animatedTextIn",
+    "sunnyMorningsAnimationIn",
+    "dominoDreamsIn",
+    "greatThinkersAnimationIn",
+    "beautifulQuestionsAnimationIn",
+    "madeWithLoveAnimationIn",
+    "realityIsBrokenAnimationIn",
+    "animatedTextOut",
+    "sunnyMorningsAnimationOut",
+    "dominoDreamsAnimationOut",
+    "beautifulQuestionsAnimationOut",
+    "madeWithLoveAnimationOut",
+    "realityIsBrokenAnimationOut",
+    "greatThinkersAnimationOut",
+    "vogueAnimationLoop",
+    "dragonFlyAnimationLoop",
+    "billboardAnimationLoop",
+    "descompressAnimationIn",
+    "dropAnimationIn",
+    "dropAnimationOut",
+    "descompressAnimationOut",
+    "heartbeatAnimationLoop",
+    "spinAnimationLoop",
+    "waveAnimationLoop",
+    "rotate3dAnimationLoop",
+    "shakeTextAnimationLoop",
+    "shakyLettersTextAnimationLoop",
+    "vintageAnimationLoop",
+    "textFontChangeAnimationLoop",
+    "pulseAnimationLoop",
+    "glitchAnimationLoop",
+    "countDownAnimationIn",
+    "soundWaveIn",
+    "backgroundAnimationOut",
+    "backgroundAnimationIn"
+  ],
+  "presetEntries": [
+    {
+      "key": "pulseAnimationLoop",
+      "property": "pulseTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Pulse Animation Loop"
+    },
+    {
+      "key": "glitchAnimationLoop",
+      "property": "glitchTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Glitch Animation Loop"
+    },
+    {
+      "key": "countDownAnimationIn",
+      "property": "countDownTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Count Down Animation In"
+    },
+    {
+      "key": "soundWaveIn",
+      "property": "soundWaveTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Sound Wave Animation In"
+    },
+    {
+      "key": "backgroundAnimationOut",
+      "property": "backgroundTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Background Animation Out"
+    },
+    {
+      "key": "backgroundAnimationIn",
+      "property": "backgroundTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Background Animation In"
+    },
+    {
+      "key": "rotateOut",
+      "property": "rotateOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.ease",
+      "previewUrl": "",
+      "name": "Rotate Out"
+    },
+    {
+      "key": "flipOut",
+      "property": "flipOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.ease",
+      "previewUrl": "",
+      "name": "Flip Out"
+    },
+    {
+      "key": "popIn",
+      "property": "popIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.ease",
+      "previewUrl": "",
+      "name": "Pop In"
+    },
+    {
+      "key": "popOut",
+      "property": "popOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.ease",
+      "previewUrl": "",
+      "name": "Pop Out"
+    },
+    {
+      "key": "handwritingIn",
+      "property": "handwritingIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 60,
+      "ease": "Easing.ease",
+      "previewUrl": "",
+      "name": "Handwriting In"
+    },
+    {
+      "key": "handwritingOut",
+      "property": "handwritingOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 60,
+      "ease": "Easing.ease",
+      "previewUrl": "",
+      "name": "Handwriting Out"
+    },
+    {
+      "key": "textFontChangeAnimationLoop",
+      "property": "textFontChangeAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Font Change Animation Loop",
+      "details": {
+        "fonts": [
+          {
+            "fontFamily": "Bangers-Regular",
+            "url": "https://fonts.gstatic.com/s/bangers/v13/FeVQS0BTqb0h60ACL5la2bxii28.ttf"
+          },
+          {
+            "fontFamily": "AnonymousPro-BoldItalic",
+            "url": "https://fonts.gstatic.com/s/anonymouspro/v14/rP2ap2a15UIB7Un-bOeISG3pHl4OTCzc6IG30KqB9Q.ttf"
+          },
+          {
+            "fontFamily": "Frijole",
+            "url": "https://fonts.gstatic.com/s/frijole/v9/uU9PCBUR8oakM2BQ7xPb3vyHmlI.ttf"
+          },
+          {
+            "fontFamily": "Bangers-Regular",
+            "url": "https://fonts.gstatic.com/s/bangers/v13/FeVQS0BTqb0h60ACL5la2bxii28.ttf"
+          },
+          {
+            "fontFamily": "Allura-Regular",
+            "url": "https://fonts.gstatic.com/s/allura/v15/9oRPNYsQpS4zjuAPjAIXPtrrGA.ttf"
+          }
+        ]
+      }
+    },
+    {
+      "key": "vintageAnimationLoop",
+      "property": "vintageTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Vintage Animation Loop"
+    },
+    {
+      "key": "shakyLettersTextAnimationLoop",
+      "property": "shakyLettersTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Shaky Letters Animation Loop"
+    },
+    {
+      "key": "shakeTextAnimationLoop",
+      "property": "shakeTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Shake Text Animation Loop"
+    },
+    {
+      "key": "rotate3dAnimationLoop",
+      "property": "rotate3dTextAnimationLoop",
+      "from": 0,
+      "to": 360,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Rotate 3D Animation Loop"
+    },
+    {
+      "key": "heartbeatAnimationLoop",
+      "property": "heartbeatTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Heartbeat Animation Loop"
+    },
+    {
+      "key": "spinAnimationLoop",
+      "property": "spinTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Spin Animation Loop"
+    },
+    {
+      "key": "waveAnimationLoop",
+      "property": "waveTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Wave Animation Loop"
+    },
+    {
+      "key": "descompressAnimationIn",
+      "property": "descompressTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Descompress Animation In"
+    },
+    {
+      "key": "dropAnimationIn",
+      "property": "dropTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Drop Animation In"
+    },
+    {
+      "key": "dropAnimationOut",
+      "property": "dropTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Drop Animation Out"
+    },
+    {
+      "key": "descompressAnimationOut",
+      "property": "descompressTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Descompress Animation Out"
+    },
+    {
+      "key": "vogueAnimationLoop",
+      "property": "vogueTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Vogue Animation Loop"
+    },
+    {
+      "key": "dragonFlyAnimationLoop",
+      "property": "dragonFlyTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Dragon Fly Animation Loop"
+    },
+    {
+      "key": "billboardAnimationLoop",
+      "property": "billboardTextAnimationLoop",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Billboard Animation Loop"
+    },
+    {
+      "key": "typeWriterOut",
+      "property": "typeWriterTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Type Writer"
+    },
+    {
+      "key": "greatThinkersAnimationOut",
+      "property": "greatThinkersTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/great-thinker-out.webp",
+      "name": "Great Thinkers"
+    },
+    {
+      "key": "realityIsBrokenAnimationOut",
+      "property": "realityIsBrokenTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/realisty-is-broken-out.webp",
+      "name": "Reality is Broken"
+    },
+    {
+      "key": "madeWithLoveAnimationOut",
+      "property": "madeWithLoveTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/made-with-love-out.webp",
+      "name": "Made With Love"
+    },
+    {
+      "key": "realityIsBrokenAnimationIn",
+      "property": "realityIsBrokenTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/reality-is-broken-in.webp",
+      "name": "Reality is Broken"
+    },
+    {
+      "key": "beautifulQuestionsAnimationOut",
+      "property": "beautifulQuestionsTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/beatiful-question-out.webp",
+      "name": "Beautiful Questions"
+    },
+    {
+      "key": "animatedTextOut",
+      "property": "animatedTextOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/animated-text-out.webp",
+      "name": "Animated Text"
+    },
+    {
+      "key": "sunnyMorningsAnimationOut",
+      "property": "sunnyMorningsTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/sunny-mornings-out.webp",
+      "name": "Sunny Mornings"
+    },
+    {
+      "key": "dominoDreamsAnimationOut",
+      "property": "dominoDreamsTextAnimationOut",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/domino-dreams-out.webp",
+      "name": "Domino Dreams"
+    },
+    {
+      "key": "madeWithLoveAnimationIn",
+      "property": "madeWithLoveTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/made-with-love-in.webp",
+      "name": "Made With Love"
+    },
+    {
+      "key": "beautifulQuestionsAnimationIn",
+      "property": "beautifulQuestionsTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/beautiful-questions-in.webp",
+      "name": "Beatiful Questions"
+    },
+    {
+      "key": "greatThinkersAnimationIn",
+      "property": "greatThinkersTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/great-thinker-in.webp",
+      "name": "Great Thinkers"
+    },
+    {
+      "key": "dominoDreamsIn",
+      "property": "dominoDreamsTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/domino-dreams-in.webp",
+      "name": "Domino Dreams"
+    },
+    {
+      "key": "typeWriterIn",
+      "property": "typeWriterTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Type Writer"
+    },
+    {
+      "key": "animatedTextIn",
+      "property": "animatedTextIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/animated-text-in.webp",
+      "name": "Animated Text"
+    },
+    {
+      "key": "sunnyMorningsAnimationIn",
+      "property": "sunnyMorningsTextAnimationIn",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/sunny-mornings-in.webp",
+      "name": "Sunny Mornings"
+    },
+    {
+      "key": "shakeHorizontalOut",
+      "property": "shakeHorizontalOut",
+      "from": 0,
+      "to": 0,
+      "durationInFrames": 30,
+      "ease": "Easing.elastic"
+    },
+    {
+      "key": "shakeVerticalOut",
+      "property": "shakeVerticalOut",
+      "from": 0,
+      "to": 0,
+      "durationInFrames": 30,
+      "ease": "Easing.elastic"
+    },
+    {
+      "key": "shakeHorizontalIn",
+      "property": "shakeHorizontalIn",
+      "from": 0,
+      "to": 0,
+      "durationInFrames": 30,
+      "ease": "Easing.elastic"
+    },
+    {
+      "key": "shakeVerticalIn",
+      "property": "shakeVerticalIn",
+      "from": 0,
+      "to": 0,
+      "durationInFrames": 30,
+      "ease": "Easing.elastic"
+    },
+    {
+      "key": "rotateIn",
+      "property": "rotate",
+      "from": 0,
+      "to": 360,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/scaleAndRotate.webp",
+      "name": "Rotate"
+    },
+    {
+      "key": "flipIn",
+      "property": "rotateY",
+      "from": -90,
+      "to": 0,
+      "durationInFrames": 30,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/flipIn.webp",
+      "name": "Flip"
+    },
+    {
+      "key": "fadeIn",
+      "property": "opacity",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 15,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/FadeIn.webp",
+      "name": "Fade"
+    },
+    {
+      "key": "fadeOut",
+      "property": "opacity",
+      "from": 1,
+      "to": 0,
+      "durationInFrames": 15,
+      "ease": "Easing.linear",
+      "previewUrl": "https://cdn.designcombo.dev/animations/FadeOut.webp",
+      "name": "Fade"
+    },
+    {
+      "key": "scaleIn",
+      "property": "scale",
+      "from": 0,
+      "to": 1,
+      "durationInFrames": 15,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/ScaleIn.webp",
+      "name": "Scale"
+    },
+    {
+      "key": "scaleOut",
+      "property": "scale",
+      "from": 1,
+      "to": 0,
+      "durationInFrames": 15,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/ScaleOut.webp",
+      "name": "Scale"
+    },
+    {
+      "key": "slideInRight",
+      "property": "translateX",
+      "from": -900,
+      "to": 0,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideInRight.webp",
+      "name": "Slide Right"
+    },
+    {
+      "key": "slideInLeft",
+      "property": "translateX",
+      "from": 900,
+      "to": 0,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideInLeft.webp",
+      "name": "Slide Left"
+    },
+    {
+      "key": "slideInTop",
+      "property": "translateY",
+      "from": 900,
+      "to": 0,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideInTop.webp",
+      "name": "Slide Top"
+    },
+    {
+      "key": "slideInBottom",
+      "property": "translateY",
+      "from": -900,
+      "to": 0,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideInBottom.webp",
+      "name": "Slide Bottom"
+    },
+    {
+      "key": "slideOutRight",
+      "property": "translateX",
+      "from": 0,
+      "to": -50,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideOutRight.webp",
+      "name": "Slide Right"
+    },
+    {
+      "key": "slideOutLeft",
+      "property": "translateX",
+      "from": 0,
+      "to": 50,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideOutLeft.webp",
+      "name": "Slide Left"
+    },
+    {
+      "key": "slideOutTop",
+      "property": "translateY",
+      "from": 0,
+      "to": 50,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/SlideOutUp.webp",
+      "name": "Slide Top"
+    },
+    {
+      "key": "slideOutBottom",
+      "property": "translateY",
+      "from": 0,
+      "to": -50,
+      "durationInFrames": 15,
+      "delay": 0,
+      "ease": "Easing.ease",
+      "previewUrl": "https://cdn.designcombo.dev/animations/slideOutDown.webp",
+      "name": "Slide Bottom"
+    }
+  ]
+}
