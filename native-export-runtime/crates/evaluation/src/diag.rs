@@ -1,4 +1,4 @@
-﻿//! Observational diagnostic utilities for the typography/caption pipeline.
+//! Observational diagnostic utilities for the typography/caption pipeline.
 //!
 //! These helpers are STRICTLY observational. They must never change the values
 //! flowing through the evaluator -> render graph -> executor pipeline, and no
@@ -22,13 +22,17 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::canonical::CanonicalWord;
-use crate::text_render_ir::{build_text_render_ir, eval_transform_from_ir, format_parity_matrix, parity_matrix};
+use crate::text_render_ir::{
+    build_text_render_ir, eval_transform_from_ir, format_parity_matrix, parity_matrix,
+};
 use crate::types::{EvaluatedTypography, LayoutResult, TypographyStyle, WordLayout};
 
 use ner_forensic::property_trace::{self, TraceStage, TraceStatus};
 
 pub fn diag_enabled() -> bool {
-    std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false)
+    std::env::var("EXPORT_DIAG")
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
 
 /// Recursively flatten a `serde_json::Value` into dot-notation leaf rows.
@@ -125,7 +129,10 @@ pub fn text_node_rows_full(typo: &EvaluatedTypography) -> Vec<(String, String)> 
 /// empty when the two are identical. Used by the renderer-input invariant
 /// (Phase D4) to prove nothing re-synthesizes typography between Evaluator and
 /// renderer.
-pub fn typography_field_diff(a: &EvaluatedTypography, b: &EvaluatedTypography) -> Vec<(String, String, String)> {
+pub fn typography_field_diff(
+    a: &EvaluatedTypography,
+    b: &EvaluatedTypography,
+) -> Vec<(String, String, String)> {
     let ma = rows_to_map(&typography_rows(a));
     let mb = rows_to_map(&typography_rows(b));
     let mut keys: Vec<String> = ma.keys().chain(mb.keys()).cloned().collect();
@@ -221,12 +228,14 @@ pub fn log_stage_rows(stage: &str, clip_id: &str, rows: &[(String, String)]) {
         return;
     }
     let map = rows_to_map(rows);
-    let mut parts: Vec<String> = map
-        .iter()
-        .map(|(k, v)| format!("{}={}", k, v))
-        .collect();
+    let mut parts: Vec<String> = map.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
     parts.sort();
-    tracing::info!("[TYPO_TRACE] stage={} clip={} {}", stage, clip_id, parts.join(" "));
+    tracing::info!(
+        "[TYPO_TRACE] stage={} clip={} {}",
+        stage,
+        clip_id,
+        parts.join(" ")
+    );
 }
 
 /// Phase 2.5: emit the full property parity matrix for one text/caption clip.
@@ -237,7 +246,12 @@ pub fn log_parity_matrix(clip: &ner_snapshot::Clip, typography: &EvaluatedTypogr
         return;
     }
     let ir = build_text_render_ir(clip);
-    let rows = parity_matrix(&ir, typography, &ir.transform, &eval_transform_from_ir(&ir.transform));
+    let rows = parity_matrix(
+        &ir,
+        typography,
+        &ir.transform,
+        &eval_transform_from_ir(&ir.transform),
+    );
     eprintln!("[PARITY_MATRIX]\n{}", format_parity_matrix(&clip.id, &rows));
 }
 
@@ -354,11 +368,7 @@ pub fn trace_snapshot(clip_id: &str, clip: &ner_snapshot::Clip) {
 ///                 but the source editor key is absent.
 /// - `Missing`   — the canonical target does not appear in the evaluated
 ///                 output at all.
-pub fn trace_evaluator(
-    clip_id: &str,
-    clip: &ner_snapshot::Clip,
-    typo: &EvaluatedTypography,
-) {
+pub fn trace_evaluator(clip_id: &str, clip: &ner_snapshot::Clip, typo: &EvaluatedTypography) {
     if !property_trace::is_active() {
         return;
     }
@@ -501,10 +511,7 @@ fn record_inherited(clip_id: &str, target: &str) {
 /// re-check every canonical path the evaluator already resolved for this clip
 /// still exists on the node carriers (style/words/canonical/layout) — the
 /// "disappeared" detector. `Resolved` when present, `Missing` otherwise.
-pub fn trace_render_graph(
-    clip_id: &str,
-    typo: &EvaluatedTypography,
-) {
+pub fn trace_render_graph(clip_id: &str, typo: &EvaluatedTypography) {
     if !property_trace::is_active() {
         return;
     }
@@ -556,11 +563,7 @@ fn record_renderer(clip_id: &str, property: &str, detail: &str, executed: bool) 
 /// create a false divergence, because the Evaluator treats resolved defaults
 /// as present. Glyph primitives always execute: `get_font` resolves every
 /// family to a loaded font or the bundled Inter fallback, never `None`.
-pub fn trace_renderer(
-    clip_id: &str,
-    typography: &EvaluatedTypography,
-    clip_opacity: f64,
-) {
+pub fn trace_renderer(clip_id: &str, typography: &EvaluatedTypography, clip_opacity: f64) {
     if !property_trace::is_active() {
         return;
     }
@@ -586,18 +589,32 @@ pub fn trace_renderer(
         let bg_drawn = box_drawn || legacy_bg;
 
         if bg_drawn {
-            record_renderer(clip_id, "canonicalWord.backgroundColor", "box/legacy background drawn", true);
-            record_renderer(clip_id, "canonicalWord.backgroundOpacity", "opacity applied", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.backgroundColor",
+                "box/legacy background drawn",
+                true,
+            );
+            record_renderer(
+                clip_id,
+                "canonicalWord.backgroundOpacity",
+                "opacity applied",
+                true,
+            );
         }
         // borderRadius/padding only apply on the box-model path — the legacy
         // rect ignores them.
         if box_drawn {
             record_renderer(clip_id, "canonicalWord.borderRadius", "rounded rect", true);
-            record_renderer(clip_id, "canonicalWord.padding", "box padding applied", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.padding",
+                "box padding applied",
+                true,
+            );
         }
 
-        let border_drawn = box_drawn
-            && word.word_box.as_ref().and_then(|b| b.border).is_some();
+        let border_drawn = box_drawn && word.word_box.as_ref().and_then(|b| b.border).is_some();
         if border_drawn {
             record_renderer(clip_id, "canonicalWord.border.width", "border drawn", true);
             record_renderer(clip_id, "canonicalWord.border.color", "border drawn", true);
@@ -606,13 +623,23 @@ pub fn trace_renderer(
         let has_shadow = !typography.shadow_layers.is_empty()
             || word.word_box.as_ref().and_then(|b| b.shadow).is_some();
         if has_shadow && bg_drawn {
-            record_renderer(clip_id, "canonicalWord.shadow", "shadow primitive drawn", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.shadow",
+                "shadow primitive drawn",
+                true,
+            );
         }
 
-        let gradient_drawn = box_drawn
-            && word.word_box.as_ref().is_some_and(|b| b.gradient.is_some());
+        let gradient_drawn =
+            box_drawn && word.word_box.as_ref().is_some_and(|b| b.gradient.is_some());
         if gradient_drawn {
-            record_renderer(clip_id, "canonicalWord.backgroundGradient", "box gradient drawn", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.backgroundGradient",
+                "box gradient drawn",
+                true,
+            );
         }
 
         // The text primitive always produces pixels (glyphs via the resolved
@@ -627,8 +654,7 @@ pub fn trace_renderer(
         let glows_present = word.word_glow.is_some()
             || !typography.glow_layers.is_empty()
             || typography.glow.is_some();
-        let text_grad_present = word.word_gradient.is_some()
-            || typography.text_gradient.is_some();
+        let text_grad_present = word.word_gradient.is_some() || typography.text_gradient.is_some();
 
         for (property, detail) in [
             ("canonicalWord.fillColor", "glyph fill drawn"),
@@ -640,13 +666,23 @@ pub fn trace_renderer(
             record_renderer(clip_id, property, detail, true);
         }
         if strokes_present {
-            record_renderer(clip_id, "canonicalWord.stroke", "stroke primitive drawn", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.stroke",
+                "stroke primitive drawn",
+                true,
+            );
         }
         if glows_present {
             record_renderer(clip_id, "canonicalWord.glow", "glow primitive drawn", true);
         }
         if text_grad_present {
-            record_renderer(clip_id, "canonicalWord.fillGradient", "text gradient drawn", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.fillGradient",
+                "text gradient drawn",
+                true,
+            );
         }
 
         // Decorations: per-word flags override the style-level decoration.
@@ -663,7 +699,12 @@ pub fn trace_renderer(
             record_renderer(clip_id, "canonicalWord.underline", "underline drawn", true);
         }
         if decoration.split_whitespace().any(|t| t == "line-through") {
-            record_renderer(clip_id, "canonicalWord.strikethrough", "line-through drawn", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.strikethrough",
+                "line-through drawn",
+                true,
+            );
         }
 
         // Transform primitives mirror the direct-vs-composited branch of
@@ -671,15 +712,29 @@ pub fn trace_renderer(
         // and record nothing.
         let off_x = word.anim_offset_x + word.offset_x;
         let off_y = word.anim_offset_y + word.offset_y;
-        let scale = if word.anim_scale > 0.0 { word.anim_scale } else { 1.0 } * word.scale;
+        let scale = if word.anim_scale > 0.0 {
+            word.anim_scale
+        } else {
+            1.0
+        } * word.scale;
         let rotation = word.rotation + word.anim_rotation;
         let blur = word.blur + word.anim_blur;
 
         if blur > 0.0 {
-            record_renderer(clip_id, "canonicalWord.blur", "blur applied (composited)", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.blur",
+                "blur applied (composited)",
+                true,
+            );
         }
         if rotation != 0.0 {
-            record_renderer(clip_id, "canonicalWord.rotationDeg", "rotated (composited)", true);
+            record_renderer(
+                clip_id,
+                "canonicalWord.rotationDeg",
+                "rotated (composited)",
+                true,
+            );
         }
         if scale != 1.0 {
             record_renderer(clip_id, "canonicalWord.scale", "scaled", true);
