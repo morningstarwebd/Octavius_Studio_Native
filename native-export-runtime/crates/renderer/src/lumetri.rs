@@ -55,7 +55,11 @@ fn hsl2rgb(c: [f32; 3]) -> [f32; 3] {
 
 #[inline]
 fn rgb2hsl(c_in: [f32; 3]) -> [f32; 3] {
-    let c = [c_in[0].clamp(0.0, 1.0), c_in[1].clamp(0.0, 1.0), c_in[2].clamp(0.0, 1.0)];
+    let c = [
+        c_in[0].clamp(0.0, 1.0),
+        c_in[1].clamp(0.0, 1.0),
+        c_in[2].clamp(0.0, 1.0),
+    ];
     let max_c = c[0].max(c[1]).max(c[2]);
     let min_c = c[0].min(c[1]).min(c[2]);
     let l = (max_c + min_c) / 2.0;
@@ -63,7 +67,11 @@ fn rgb2hsl(c_in: [f32; 3]) -> [f32; 3] {
     let mut s = 0.0f32;
     if max_c != min_c {
         let d = max_c - min_c;
-        let denom = if l > 0.5 { 2.0 - max_c - min_c } else { max_c + min_c };
+        let denom = if l > 0.5 {
+            2.0 - max_c - min_c
+        } else {
+            max_c + min_c
+        };
         s = d / denom.max(0.00001);
         if max_c == c[0] {
             h = (c[1] - c[2]) / d + if c[1] < c[2] { 6.0 } else { 0.0 };
@@ -86,12 +94,14 @@ fn eval_rgb_curve(pts: &[f32], count: usize, x: f32) -> f32 {
     }
     let mut ex = [0.0f32; 10];
     let mut ey = [0.0f32; 10];
-    ex[0] = 0.0; ey[0] = 0.0;
+    ex[0] = 0.0;
+    ey[0] = 0.0;
     for i in 0..count {
         ex[i + 1] = pts[i * 2];
         ey[i + 1] = pts[i * 2 + 1];
     }
-    ex[count + 1] = 1.0; ey[count + 1] = 1.0;
+    ex[count + 1] = 1.0;
+    ey[count + 1] = 1.0;
     let m = count + 2;
     let xc = x.clamp(0.0, 1.0);
     for i in 0..(m - 1) {
@@ -277,12 +287,17 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
             .chunks_exact(4)
             .take(w * h)
             .map(|c| {
-                let rgb = [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0];
+                let rgb = [
+                    c[0] as f32 / 255.0,
+                    c[1] as f32 / 255.0,
+                    c[2] as f32 / 255.0,
+                ];
                 hsl_key_mask(&rgb, &p.lumetri_hsl_ranges)
             })
             .collect();
-        let total_r = ((p.lumetri_hsl_denoise * 0.25).floor() + (p.lumetri_hsl_blur * 0.25).floor())
-            .min(25.0);
+        let total_r = ((p.lumetri_hsl_denoise * 0.25).floor()
+            + (p.lumetri_hsl_blur * 0.25).floor())
+        .min(25.0);
         if total_r >= 0.5 {
             m = box_blur_f32(&m, w, h, total_r as usize);
         }
@@ -298,7 +313,11 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
         let sx = x.clamp(0, width as i64 - 1) as usize;
         let sy = y.clamp(0, height as i64 - 1) as usize;
         let o = (sy * w + sx) * 4;
-        [original[o] as f32 / 255.0, original[o + 1] as f32 / 255.0, original[o + 2] as f32 / 255.0]
+        [
+            original[o] as f32 / 255.0,
+            original[o + 1] as f32 / 255.0,
+            original[o + 2] as f32 / 255.0,
+        ]
     };
 
     // Hue/sat curve point slices (per-curve 10-point views into the flat array).
@@ -360,7 +379,11 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
             for ch in 0..3usize {
                 let count = p.lumetri_rgb_curve_counts[ch + 1] as usize;
                 if count > 0 {
-                    rgb[ch] = eval_rgb_curve(&p.lumetri_rgb_curves[(ch + 1) * 16..(ch + 1) * 16 + 16], count, rgb[ch]);
+                    rgb[ch] = eval_rgb_curve(
+                        &p.lumetri_rgb_curves[(ch + 1) * 16..(ch + 1) * 16 + 16],
+                        count,
+                        rgb[ch],
+                    );
                 }
             }
             r = rgb[0];
@@ -575,7 +598,8 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
                         corrected = hsl2rgb([h_new, pix_s, pix_l]);
                     }
                     if p.lumetri_hsl_saturation != 0.0 {
-                        let gray = 0.2126 * corrected[0] + 0.7152 * corrected[1] + 0.0722 * corrected[2];
+                        let gray =
+                            0.2126 * corrected[0] + 0.7152 * corrected[1] + 0.0722 * corrected[2];
                         let k = 1.0 + p.lumetri_hsl_saturation * 0.015;
                         for v in corrected.iter_mut() {
                             *v = gray + (*v - gray) * k;
@@ -619,7 +643,8 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
                         }
                         let amount = p.lumetri_hsl_sharpen * 0.01;
                         for k in 0..3 {
-                            corrected[k] = (corrected[k] + (corrected[k] - blur[k] / 12.0) * amount)
+                            corrected[k] = (corrected[k]
+                                + (corrected[k] - blur[k] / 12.0) * amount)
                                 .clamp(0.0, 1.0);
                         }
                     }
