@@ -7,6 +7,8 @@
 //! land in N3/N4; this crate owns state mutation + query only.
 
 pub mod commands;
+pub mod effects;
+pub mod effects_registry;
 pub mod history;
 pub mod model;
 pub mod reducer;
@@ -14,6 +16,8 @@ pub mod ripple_delete;
 pub mod selectors;
 pub mod silence_types;
 pub mod time;
+pub mod transitions;
+pub mod transitions_registry;
 
 pub use history::History;
 pub use model::{create_empty_project, Clip, Project, Track};
