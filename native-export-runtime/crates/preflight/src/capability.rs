@@ -813,9 +813,13 @@ impl CapabilityReport {
     }
 
     pub fn preferred_backend(&self) -> Option<&'static str> {
-        if self.gpu_supported { Some("gpu") }
-        else if self.cpu_supported { Some("cpu") }
-        else { None }
+        if self.gpu_supported {
+            Some("gpu")
+        } else if self.cpu_supported {
+            Some("cpu")
+        } else {
+            None
+        }
     }
 }
 
