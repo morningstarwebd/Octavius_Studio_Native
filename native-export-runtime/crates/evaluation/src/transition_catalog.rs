@@ -180,7 +180,11 @@ mod tests {
                 "supported kind '{}' must be in the known universe",
                 k
             );
-            assert!(family_of(k).is_some(), "supported kind '{}' must have a family", k);
+            assert!(
+                family_of(k).is_some(),
+                "supported kind '{}' must have a family",
+                k
+            );
             assert!(crate::types::is_rendered_transition_kind(k));
         }
     }
@@ -190,12 +194,11 @@ mod tests {
         let report = capability_report();
         assert_eq!(report.supported, SUPPORTED_TRANSITION_KINDS.len());
         assert_eq!(report.verified, VERIFIED_TRANSITION_KINDS.len());
-        assert_eq!(report.approximated, SUPPORTED_TRANSITION_KINDS.len() - VERIFIED_TRANSITION_KINDS.len());
-        let known_total: usize = report
-            .families
-            .values()
-            .map(|f| f.known)
-            .sum();
+        assert_eq!(
+            report.approximated,
+            SUPPORTED_TRANSITION_KINDS.len() - VERIFIED_TRANSITION_KINDS.len()
+        );
+        let known_total: usize = report.families.values().map(|f| f.known).sum();
         assert_eq!(known_total, KNOWN_TRANSITIONS.len());
         assert_eq!(report.unsupported, known_total - report.supported);
         // Per-family: verified + approximated == supported.
@@ -209,10 +212,16 @@ mod tests {
         // The breakdown the project tracks: supported / verified / approximated / unsupported.
         let report = capability_report();
         assert!(report.verified > 0, "must have verified (faithful) ports");
-        assert!(report.approximated > 0, "must surface approximated (core-mapped) ports");
+        assert!(
+            report.approximated > 0,
+            "must surface approximated (core-mapped) ports"
+        );
         assert_eq!(report.verified + report.approximated, report.supported);
         // "supported" must never be mistaken for "preview-accurate":
-        assert!(report.supported > report.verified, "some supported kinds are approximated, not verified");
+        assert!(
+            report.supported > report.verified,
+            "some supported kinds are approximated, not verified"
+        );
     }
 
     #[test]
