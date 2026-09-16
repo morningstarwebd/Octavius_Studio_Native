@@ -45,6 +45,19 @@ export struct MarkerPin {
     x: length,
 }
 
+// N7 transition bridge (timeline.tsx:2267-2366 geometry, verbatim contract).
+export struct TransitionBridge {
+    id: string,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    label: string,
+    sub: string,
+    selected: bool,
+    warning: bool,
+}
+
 export component TimelineView inherits Rectangle {
     in-out property <float> zoom: 1.0;
     in-out property <float> scroll-x: 0.0;
@@ -55,6 +68,7 @@ export component TimelineView inherits Rectangle {
     in property <[LaneRow]> lane-rows;
     in property <[RulerTick]> ruler-ticks;
     in property <[MarkerPin]> marker-pins;
+    in property <[TransitionBridge]> transition-bridges;
     in property <length> playhead-x: 0px;
     in property <length> snap-guide-x: 0px;
     in property <bool> snap-guide-visible: false;
@@ -94,6 +108,14 @@ export component TimelineView inherits Rectangle {
     callback marker-pressed(string, float);
     callback marker-moved(string, float);
     callback marker-released();
+    // N7 bridge interactions (timeline.tsx:2313-2363): body click selects
+    // the transition id; 4px edge handles resize duration (left: duration
+    // grows dragging right, right: duration shrinks dragging right — TS
+    // sign convention verbatim), floor 100ms, dispatched per move.
+    callback bridge-clicked(string);
+    callback bridge-resize(string, string, float);
+    callback bridge-resize-move(string, string, float);
+    callback bridge-resize-end();
     // Keyboard/menu command paths (N14 owns the menu UI; the engine paths
     // below are N4 and shared with future menu items).
     callback select-all();
@@ -421,6 +443,76 @@ export component TimelineView inherits Rectangle {
                                                 root.trim-released();
                                             }
                                         }
+                                    }
+                                }
+                            }
+                            // N7 transition bridges (z above clips, TS z-10):
+                            // amber border / white selected, kind+duration
+                            // label, 4px edge resize handles — geometry and
+                            // colors per timeline.tsx:2298-2364.
+                            for tb in transition-bridges: Rectangle {
+                                x: tb.x;
+                                y: tb.y;
+                                width: max(tb.w, 8px);
+                                height: tb.h;
+                                border-width: tb.selected ? 2px : 1px;
+                                border-color: tb.selected ? #ffffffe0 : #f59e0b99;
+                                border-radius: 2px;
+                                background: tb.warning ? #6b7280cc : #ffffff99;
+                                Text {
+                                    text: tb.label;
+                                    color: tb.warning ? #0a0a0c : #111114;
+                                    font-size: 7px;
+                                    x: 2px;
+                                    y: 1px;
+                                }
+                                Text {
+                                    text: tb.sub;
+                                    color: tb.warning ? #0a0a0c : #111114;
+                                    font-size: 7px;
+                                    opacity: 0.6;
+                                    x: 2px;
+                                    y: 10px;
+                                }
+                                TouchArea {
+                                    clicked => { root.bridge-clicked(tb.id); }
+                                }
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 4px;
+                                    height: 100%;
+                                    TouchArea {
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down) {
+                                                root.bridge-resize(tb.id, "left", tb.x / 1px + self.mouse-x / 1px);
+                                            }
+                                            if (event.kind == PointerEventKind.move) {
+                                                root.bridge-resize-move(tb.id, "left", tb.x / 1px + self.mouse-x / 1px);
+                                            }
+                                            if (event.kind == PointerEventKind.up) {
+                                                root.bridge-resize-end();
+                                            }
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    x: parent.width - 4px;
+                                    y: 0px;
+                                    width: 4px;
+                                    height: 100%;
+                                    TouchArea {
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down) {
+                                            root.bridge-resize(tb.id, "right", tb.x / 1px + tb.w / 1px - 4 + self.mouse-x / 1px);
+                                        }
+                                        if (event.kind == PointerEventKind.move) {
+                                            root.bridge-resize-move(tb.id, "right", tb.x / 1px + tb.w / 1px - 4 + self.mouse-x / 1px);
+                                        }
+                                        if (event.kind == PointerEventKind.up) {
+                                            root.bridge-resize-end();
+                                        }
+                                    }
                                     }
                                 }
                             }
