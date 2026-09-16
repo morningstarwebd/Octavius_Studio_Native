@@ -1,4 +1,4 @@
-use ab_glyph::{FontRef, Font, PxScale, ScaleFont};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use tracing::{info, warn};
@@ -196,19 +196,33 @@ fn build_word_run(
     let skew_y = (word.skew_y_deg * std::f64::consts::PI / 180.0).tan();
     let cx = word.x + off_x;
     let cy = word.y + off_y;
-    let baseline_y = word.y + off_y + (scaled_font.ascent() as f64 + scaled_font.descent() as f64) * 0.5;
-    let ls = (if letter_spacing.is_finite() { letter_spacing } else { 0.0 }) * scale;
-    let ws = (if word_spacing.is_finite() { word_spacing } else { 0.0 }) * scale;
+    let baseline_y =
+        word.y + off_y + (scaled_font.ascent() as f64 + scaled_font.descent() as f64) * 0.5;
+    let ls = (if letter_spacing.is_finite() {
+        letter_spacing
+    } else {
+        0.0
+    }) * scale;
+    let ws = (if word_spacing.is_finite() {
+        word_spacing
+    } else {
+        0.0
+    }) * scale;
     let n_chars = word.text.chars().count().max(1) as f64;
     let n_spaces = word.text.chars().filter(|c| c.is_whitespace()).count() as f64;
-    let glyph_advance: f64 = word.text.chars().map(|c| scaled_font.h_advance(font.glyph_id(c)) as f64).sum();
+    let glyph_advance: f64 = word
+        .text
+        .chars()
+        .map(|c| scaled_font.h_advance(font.glyph_id(c)) as f64)
+        .sum();
     let total_advance: f64 = glyph_advance + ls * n_chars + ws * n_spaces;
     let mut cursor_x = word.x + off_x - total_advance * 0.5;
     let mut placed: Vec<(ab_glyph::OutlinedGlyph, f64, f64)> = Vec::new();
     for ch in word.text.chars() {
         let glyph_id = font.glyph_id(ch);
         let advance = scaled_font.h_advance(glyph_id);
-        let glyph = glyph_id.with_scale_and_position(PxScale::from(ppem), ab_glyph::point(0.0, 0.0));
+        let glyph =
+            glyph_id.with_scale_and_position(PxScale::from(ppem), ab_glyph::point(0.0, 0.0));
         if let Some(outline) = font.outline_glyph(glyph) {
             let bounds = outline.px_bounds();
             let glyph_x = cursor_x + bounds.min.x as f64;
@@ -247,9 +261,26 @@ fn build_word_run(
     let rh = (ry1 - ry0) as u32;
     let mut base_mask: Vec<f32> = vec![0.0; (rw as usize) * (rh as usize)];
     for (outline, sx, sy) in &placed {
-        stamp_glyph_alpha(&mut base_mask, rw, rh, outline, *sx - rx0 as f64, *sy - ry0 as f64, reveal_cut_x.map(|c| c - rx0 as f64));
+        stamp_glyph_alpha(
+            &mut base_mask,
+            rw,
+            rh,
+            outline,
+            *sx - rx0 as f64,
+            *sy - ry0 as f64,
+            reveal_cut_x.map(|c| c - rx0 as f64),
+        );
     }
-    Some(WordRun { placed, rx0, ry0, rw, rh, base_mask, cx, cy })
+    Some(WordRun {
+        placed,
+        rx0,
+        ry0,
+        rw,
+        rh,
+        base_mask,
+        cx,
+        cy,
+    })
 }
 
 struct CachedDirect {
@@ -298,16 +329,22 @@ impl FontStore {
         let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
         match FontRef::try_from_slice(leaked) {
             Ok(font) => {
-                info!("[FONT] Loaded font: family={} weight={} style={} glyphs={}",
-                    key.family, key.weight, key.style,
-                    font.glyph_count());
+                info!(
+                    "[FONT] Loaded font: family={} weight={} style={} glyphs={}",
+                    key.family,
+                    key.weight,
+                    key.style,
+                    font.glyph_count()
+                );
                 self.parsed.insert(key.clone(), font);
                 // Store the key for reference (actual bytes are leaked)
                 self.fonts.push((key, Vec::new()));
             }
             Err(e) => {
-                warn!("[FONT] Failed to parse font: family={} weight={} style={} error={}",
-                    key.family, key.weight, key.style, e);
+                warn!(
+                    "[FONT] Failed to parse font: family={} weight={} style={} error={}",
+                    key.family, key.weight, key.style, e
+                );
             }
         }
     }
@@ -325,22 +362,24 @@ impl FontStore {
 
         // 1. Normalized exact match (family + weight + style)
         if let Some(f) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm
-                && k.weight == weight
-                && k.style == style_norm
+            normalize_family(&k.family) == norm && k.weight == weight && k.style == style_norm
         }) {
             return Some(f.1);
         }
         // 2. Normalized family + weight (any style)
-        if let Some(f) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm && k.weight == weight
-        }) {
+        if let Some(f) = self
+            .parsed
+            .iter()
+            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == weight)
+        {
             return Some(f.1);
         }
         // 3. Normalized family + regular weight (400)
-        if let Some(f) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm && k.weight == 400
-        }) {
+        if let Some(f) = self
+            .parsed
+            .iter()
+            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == 400)
+        {
             return Some(f.1);
         }
         // 4. Normalized family + closest weight
@@ -359,9 +398,11 @@ impl FontStore {
             return Some(f);
         }
         // 5. Normalized family (any weight/style)
-        if let Some(f) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm
-        }) {
+        if let Some(f) = self
+            .parsed
+            .iter()
+            .find(|(k, _)| normalize_family(&k.family) == norm)
+        {
             return Some(f.1);
         }
         // 6. Bundled fallback font (readable output instead of fallback
@@ -382,14 +423,18 @@ impl FontStore {
         }) {
             return Some(k.clone());
         }
-        if let Some((k, _)) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm && k.weight == weight
-        }) {
+        if let Some((k, _)) = self
+            .parsed
+            .iter()
+            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == weight)
+        {
             return Some(k.clone());
         }
-        if let Some((k, _)) = self.parsed.iter().find(|(k, _)| {
-            normalize_family(&k.family) == norm && k.weight == 400
-        }) {
+        if let Some((k, _)) = self
+            .parsed
+            .iter()
+            .find(|(k, _)| normalize_family(&k.family) == norm && k.weight == 400)
+        {
             return Some(k.clone());
         }
         let mut best: Option<&FontKey> = None;
@@ -406,7 +451,11 @@ impl FontStore {
         if let Some(k) = best {
             return Some(k.clone());
         }
-        if let Some((k, _)) = self.parsed.iter().find(|(k, _)| normalize_family(&k.family) == norm) {
+        if let Some((k, _)) = self
+            .parsed
+            .iter()
+            .find(|(k, _)| normalize_family(&k.family) == norm)
+        {
             return Some(k.clone());
         }
         None
@@ -436,7 +485,14 @@ impl TextMeasurer for FontStore {
     fn measure(&self, text: &str, font_size: f64, weight: u16, family: &str) -> f64 {
         self.measure_styled(text, font_size, weight, "regular", family)
     }
-    fn measure_styled(&self, text: &str, font_size: f64, weight: u16, style: &str, family: &str) -> f64 {
+    fn measure_styled(
+        &self,
+        text: &str,
+        font_size: f64,
+        weight: u16,
+        style: &str,
+        family: &str,
+    ) -> f64 {
         match self.get_font(family, weight, style) {
             Some(font) => {
                 let ppem = font_size as f32;
@@ -570,7 +626,12 @@ pub fn render_text(
     // (per-word backgrounds are suppressed for these modes).
     if let Some(group_box) = &typography.caption_group_box {
         draw_caption_group_background(
-            canvas, canvas_w, canvas_h, typography, group_box, clip_opacity,
+            canvas,
+            canvas_w,
+            canvas_h,
+            typography,
+            group_box,
+            clip_opacity,
         );
     }
 
@@ -592,8 +653,7 @@ pub fn render_text(
             .all(|w| w.decoration_override.is_none());
     // Per word slot: Some((word, off_x, off_y)) when the word took the direct
     // write path, None when skipped (hidden/reveal) or composited.
-    let mut deco_words: Vec<Option<(WordLayout, f64, f64)>> =
-        vec![None; typography.words.len()];
+    let mut deco_words: Vec<Option<(WordLayout, f64, f64)>> = vec![None; typography.words.len()];
     let skip_style_decoration = consolidate_style_deco;
 
     // two-pass clip-wide shadow underlay (R2 fix) - collect prepared words so PASS 1 and PASS 2 share geometry
@@ -612,32 +672,55 @@ pub fn render_text(
     let mut prepared: Vec<Option<Prepared>> = (0..typography.words.len()).map(|_| None).collect();
     for (word_pos, word) in typography.words.iter().enumerate() {
         let mut eff = word.clone();
-        if let Some(c) = word.color_override { eff.color = format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]); }
-        if let Some(w) = word.font_weight_override { eff.font_weight = w; }
-        if let Some(s) = word.font_size_override { eff.font_size = s; }
-        if let Some(f) = &word.font_family_override { eff.font_family = f.clone(); }
-        if let Some(b) = &word.background_color_override { eff.background_color = Some(b.clone()); }
-        if let Some(o) = word.opacity_override { eff.opacity = o; }
+        if let Some(c) = word.color_override {
+            eff.color = format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]);
+        }
+        if let Some(w) = word.font_weight_override {
+            eff.font_weight = w;
+        }
+        if let Some(s) = word.font_size_override {
+            eff.font_size = s;
+        }
+        if let Some(f) = &word.font_family_override {
+            eff.font_family = f.clone();
+        }
+        if let Some(b) = &word.background_color_override {
+            eff.background_color = Some(b.clone());
+        }
+        if let Some(o) = word.opacity_override {
+            eff.opacity = o;
+        }
         let mut opacity = clip_opacity * eff.opacity * eff.anim_opacity;
-        if opacity <= 0.0 { continue; }
+        if opacity <= 0.0 {
+            continue;
+        }
         let mut off_x = eff.anim_offset_x + eff.offset_x;
         let mut off_y = eff.anim_offset_y + eff.offset_y;
-        let mut scale = if eff.anim_scale > 0.0 { eff.anim_scale } else { 1.0 } * eff.scale;
+        let mut scale = if eff.anim_scale > 0.0 {
+            eff.anim_scale
+        } else {
+            1.0
+        } * eff.scale;
         let mut rotation = eff.rotation + eff.anim_rotation;
         let mut blur = eff.blur + eff.anim_blur;
         let mut dyn_reveal_cut: Option<f64> = None;
         let mut visible = true;
         if let Some(dyn_state) = &typography.dynamic {
             let ws = dyn_state.words.get(word_pos).copied().unwrap_or_default();
-            if !ws.visible { visible = false; }
-            else {
+            if !ws.visible {
+                visible = false;
+            } else {
                 let pivot = ((bx0 + bx1) * 0.5, (by0 + by1) * 0.5);
                 let rad = dyn_state.container_rotation_deg.to_radians();
                 let (cos_r, sin_r) = (rad.cos(), rad.sin());
                 let dx = eff.x - pivot.0;
                 let dy = eff.y - pivot.1;
-                let mapped_cx = pivot.0 + (dx * cos_r - dy * sin_r) * dyn_state.container_scale + dyn_state.container_translate_x;
-                let mapped_cy = pivot.1 + (dx * sin_r + dy * cos_r) * dyn_state.container_scale + dyn_state.container_translate_y;
+                let mapped_cx = pivot.0
+                    + (dx * cos_r - dy * sin_r) * dyn_state.container_scale
+                    + dyn_state.container_translate_x;
+                let mapped_cy = pivot.1
+                    + (dx * sin_r + dy * cos_r) * dyn_state.container_scale
+                    + dyn_state.container_translate_y;
                 off_x += mapped_cx - eff.x;
                 off_y += mapped_cy - eff.y;
                 scale *= ws.scale * dyn_state.container_scale;
@@ -646,102 +729,445 @@ pub fn render_text(
                 if let Some(cut) = ws.reveal_x {
                     let left = eff.x - eff.width * 0.5;
                     let right = eff.x + eff.width * 0.5;
-                    if cut <= left { visible = false; } else if cut < right { dyn_reveal_cut = Some(cut); }
+                    if cut <= left {
+                        visible = false;
+                    } else if cut < right {
+                        dyn_reveal_cut = Some(cut);
+                    }
                 }
-                if opacity <= 0.0 { visible = false; }
+                if opacity <= 0.0 {
+                    visible = false;
+                }
             }
         }
-        if !visible { continue; }
+        if !visible {
+            continue;
+        }
         if ner_forensic::glyph_level_enabled() {
             tracing::info!("[RENDERER_WORD] idx={} text=\"{}\" x={:.1} y={:.1} w={:.1} h={:.1} off_x={:.1} off_y={:.1} scale={:.2} opacity={:.2} font_size={:.1}", eff.index, eff.text, eff.x, eff.y, eff.width, eff.height, off_x, off_y, scale, opacity, eff.font_size);
         }
         let is_direct = rotation == 0.0 && blur <= 0.0;
-        prepared[word_pos] = Some(Prepared { word: eff, opacity, off_x, off_y, scale, rotation, blur, reveal: dyn_reveal_cut, is_direct, visible: true });
+        prepared[word_pos] = Some(Prepared {
+            word: eff,
+            opacity,
+            off_x,
+            off_y,
+            scale,
+            rotation,
+            blur,
+            reveal: dyn_reveal_cut,
+            is_direct,
+            visible: true,
+        });
     }
-    let mut direct_cache: Vec<Option<CachedDirect>> = (0..typography.words.len()).map(|_| None).collect();
+    let mut direct_cache: Vec<Option<CachedDirect>> =
+        (0..typography.words.len()).map(|_| None).collect();
     // PASS 1: clip-wide behind - per-word boxes + glow + glyph shadows for all direct words.
     for (word_pos, slot) in prepared.iter().enumerate() {
-        let Some(p) = slot else { continue; };
-        if !p.is_direct { continue; }
-        let box_shadows: Vec<BoxShadow> = typography.shadow_layers.iter().copied().chain(p.word.word_box.as_ref().and_then(|b| b.shadow).iter().copied()).collect();
+        let Some(p) = slot else {
+            continue;
+        };
+        if !p.is_direct {
+            continue;
+        }
+        let box_shadows: Vec<BoxShadow> = typography
+            .shadow_layers
+            .iter()
+            .copied()
+            .chain(
+                p.word
+                    .word_box
+                    .as_ref()
+                    .and_then(|b| b.shadow)
+                    .iter()
+                    .copied(),
+            )
+            .collect();
         if typography.caption_group_box.is_none() {
             if let Some(box_) = &p.word.word_box {
                 if box_.enabled && box_.opacity > 0.0 {
-                    for shadow in &box_shadows { render_word_shadow(canvas, canvas_w, canvas_h, &p.word, *shadow, p.off_x, p.off_y); }
-                    render_word_background(canvas, canvas_w, canvas_h, &p.word, box_, clip_opacity, p.off_x, p.off_y);
+                    for shadow in &box_shadows {
+                        render_word_shadow(
+                            canvas, canvas_w, canvas_h, &p.word, *shadow, p.off_x, p.off_y,
+                        );
+                    }
+                    render_word_background(
+                        canvas,
+                        canvas_w,
+                        canvas_h,
+                        &p.word,
+                        box_,
+                        clip_opacity,
+                        p.off_x,
+                        p.off_y,
+                    );
                 }
-            } else if let Some(ref bg) = p.word.background_color { if p.word.background_opacity > 0.0 { if let Some(color) = parse_color(bg) {
-                let bx = WordBox { enabled: true, color, opacity: p.word.background_opacity, padding_x: 4.0, padding_y: 2.0, radius_tl: 0.0, radius_tr: 0.0, radius_bl: 0.0, radius_br: 0.0, blur: 0.0, border: None, shadow: None, gradient: None };
-                for shadow in &box_shadows { render_word_shadow(canvas, canvas_w, canvas_h, &p.word, *shadow, p.off_x, p.off_y); }
-                ROUTE_WORD_CALLS.with(|c| c.set(c.get() + 1));
-                render_box_at(canvas, canvas_w, canvas_h, &bx, p.word.x + p.off_x + 4.0, p.word.y + p.off_y + 2.0, p.word.width, p.word.height, clip_opacity);
-            }}}
+            } else if let Some(ref bg) = p.word.background_color {
+                if p.word.background_opacity > 0.0 {
+                    if let Some(color) = parse_color(bg) {
+                        let bx = WordBox {
+                            enabled: true,
+                            color,
+                            opacity: p.word.background_opacity,
+                            padding_x: 4.0,
+                            padding_y: 2.0,
+                            radius_tl: 0.0,
+                            radius_tr: 0.0,
+                            radius_bl: 0.0,
+                            radius_br: 0.0,
+                            blur: 0.0,
+                            border: None,
+                            shadow: None,
+                            gradient: None,
+                        };
+                        for shadow in &box_shadows {
+                            render_word_shadow(
+                                canvas, canvas_w, canvas_h, &p.word, *shadow, p.off_x, p.off_y,
+                            );
+                        }
+                        ROUTE_WORD_CALLS.with(|c| c.set(c.get() + 1));
+                        render_box_at(
+                            canvas,
+                            canvas_w,
+                            canvas_h,
+                            &bx,
+                            p.word.x + p.off_x + 4.0,
+                            p.word.y + p.off_y + 2.0,
+                            p.word.width,
+                            p.word.height,
+                            clip_opacity,
+                        );
+                    }
+                }
+            }
         }
         let weight = p.word.font_weight as u16;
-        let font = match font_store.get_font(&p.word.font_family, weight, &p.word.font_style) { Some(f) => f, None => continue };
+        let font = match font_store.get_font(&p.word.font_family, weight, &p.word.font_style) {
+            Some(f) => f,
+            None => continue,
+        };
         let matched = font_store.get_font_key(&p.word.font_family, weight, &p.word.font_style);
         let synthetic_bold = weight >= 700 && matched.as_ref().map(|k| k.weight) < Some(700);
-        let synthetic_italic = p.word.font_style == "italic" && matched.as_ref().map(|k| k.style.as_str()) != Some("italic");
-        let strokes: Vec<Stroke> = match p.word.word_stroke { Some(s) => vec![s], None if !typography.stroke_layers.is_empty() => typography.stroke_layers.clone(), None => typography.stroke.into_iter().collect() };
-        let outlines: Vec<Stroke> = match p.word.outline { Some(o) => vec![o], None if !typography.outline_layers.is_empty() => typography.outline_layers.clone(), None => Vec::new() };
-        let glows: Vec<Glow> = match p.word.word_glow { Some(g) => vec![g, Glow { radius: g.radius * 0.4, ..g }], None if !typography.glow_layers.is_empty() => typography.glow_layers.clone(), None => typography.glow.into_iter().collect() };
+        let synthetic_italic = p.word.font_style == "italic"
+            && matched.as_ref().map(|k| k.style.as_str()) != Some("italic");
+        let strokes: Vec<Stroke> = match p.word.word_stroke {
+            Some(s) => vec![s],
+            None if !typography.stroke_layers.is_empty() => typography.stroke_layers.clone(),
+            None => typography.stroke.into_iter().collect(),
+        };
+        let outlines: Vec<Stroke> = match p.word.outline {
+            Some(o) => vec![o],
+            None if !typography.outline_layers.is_empty() => typography.outline_layers.clone(),
+            None => Vec::new(),
+        };
+        let glows: Vec<Glow> = match p.word.word_glow {
+            Some(g) => vec![
+                g,
+                Glow {
+                    radius: g.radius * 0.4,
+                    ..g
+                },
+            ],
+            None if !typography.glow_layers.is_empty() => typography.glow_layers.clone(),
+            None => typography.glow.into_iter().collect(),
+        };
         let style_first = typography.glyph_shadow_layers.first();
-        let per_word_override = match (&p.word.word_shadow, style_first) { (Some(w), Some(s0)) => (w.x, w.y, w.blur, w.color) != (s0.x, s0.y, s0.blur, s0.color), (Some(_), None) => true, _ => false };
-        let glyph_shadows: Vec<BoxShadow> = if per_word_override { p.word.word_shadow.iter().copied().collect() } else if !typography.glyph_shadow_layers.is_empty() { typography.glyph_shadow_layers.clone() } else { Vec::new() };
-        let gradient = p.word.word_gradient.clone().or_else(|| typography.text_gradient.clone());
-        let max_glow = glows.iter().map(|g| g.radius * p.scale).fold(0.0f64, f64::max);
-        let max_shadow = glyph_shadows.iter().map(|s| s.blur * p.scale * 1.5 + s.x.abs().max(s.y.abs()) * p.scale).fold(0.0f64, f64::max);
+        let per_word_override = match (&p.word.word_shadow, style_first) {
+            (Some(w), Some(s0)) => (w.x, w.y, w.blur, w.color) != (s0.x, s0.y, s0.blur, s0.color),
+            (Some(_), None) => true,
+            _ => false,
+        };
+        let glyph_shadows: Vec<BoxShadow> = if per_word_override {
+            p.word.word_shadow.iter().copied().collect()
+        } else if !typography.glyph_shadow_layers.is_empty() {
+            typography.glyph_shadow_layers.clone()
+        } else {
+            Vec::new()
+        };
+        let gradient = p
+            .word
+            .word_gradient
+            .clone()
+            .or_else(|| typography.text_gradient.clone());
+        let max_glow = glows
+            .iter()
+            .map(|g| g.radius * p.scale)
+            .fold(0.0f64, f64::max);
+        let max_shadow = glyph_shadows
+            .iter()
+            .map(|s| s.blur * p.scale * 1.5 + s.x.abs().max(s.y.abs()) * p.scale)
+            .fold(0.0f64, f64::max);
         let max_stroke = strokes.iter().map(|s| s.width * 0.5).fold(0.0f64, f64::max);
-        let max_outline = outlines.iter().map(|o| o.width * 0.5).fold(0.0f64, f64::max);
+        let max_outline = outlines
+            .iter()
+            .map(|o| o.width * 0.5)
+            .fold(0.0f64, f64::max);
         let pad = (max_glow.max(max_shadow).max(max_stroke).max(max_outline)).ceil() as i64 + 2;
-        let Some(run) = build_word_run(&p.word, font, p.scale, p.off_x, p.off_y, synthetic_italic, typography.letter_spacing, typography.word_spacing, p.reveal, (bx0, by0, bx1, by1), canvas_w, canvas_h, pad) else { continue };
+        let Some(run) = build_word_run(
+            &p.word,
+            font,
+            p.scale,
+            p.off_x,
+            p.off_y,
+            synthetic_italic,
+            typography.letter_spacing,
+            typography.word_spacing,
+            p.reveal,
+            (bx0, by0, bx1, by1),
+            canvas_w,
+            canvas_h,
+            pad,
+        ) else {
+            continue;
+        };
         if !run.placed.is_empty() {
             for gl in &glows {
                 let sigma = (gl.radius * p.scale) / 2.0;
-                if sigma < 0.3 { continue; }
+                if sigma < 0.3 {
+                    continue;
+                }
                 let mut m = run.base_mask.clone();
                 blur_alpha_mask_f32(&mut m, run.rw, run.rh, sigma);
-                composite_colorized_mask_at(canvas, canvas_w, canvas_h, &m, run.rw, run.rh, run.rx0, run.ry0, gl.color, (gl.amount * p.opacity).clamp(0.0, 1.0), p.reveal);
+                composite_colorized_mask_at(
+                    canvas,
+                    canvas_w,
+                    canvas_h,
+                    &m,
+                    run.rw,
+                    run.rh,
+                    run.rx0,
+                    run.ry0,
+                    gl.color,
+                    (gl.amount * p.opacity).clamp(0.0, 1.0),
+                    p.reveal,
+                );
             }
             for sh in &glyph_shadows {
                 let sa = (sh.color[3] as f64 / 255.0) * p.opacity;
-                if sa <= 0.0 { continue; }
+                if sa <= 0.0 {
+                    continue;
+                }
                 let sox = (sh.x * p.scale).round() as i64;
                 let soy = (sh.y * p.scale).round() as i64;
                 let mut m = run.base_mask.clone();
-                if sh.blur > 0.0 { let sigma = (sh.blur * p.scale) / 2.0; if sigma >= 0.3 { blur_alpha_mask_f32(&mut m, run.rw, run.rh, sigma); } }
+                if sh.blur > 0.0 {
+                    let sigma = (sh.blur * p.scale) / 2.0;
+                    if sigma >= 0.3 {
+                        blur_alpha_mask_f32(&mut m, run.rw, run.rh, sigma);
+                    }
+                }
                 let solid = [sh.color[0], sh.color[1], sh.color[2], 255u8];
-                composite_colorized_mask_at(canvas, canvas_w, canvas_h, &m, run.rw, run.rh, run.rx0 + sox, run.ry0 + soy, solid, sa, p.reveal);
+                composite_colorized_mask_at(
+                    canvas,
+                    canvas_w,
+                    canvas_h,
+                    &m,
+                    run.rw,
+                    run.rh,
+                    run.rx0 + sox,
+                    run.ry0 + soy,
+                    solid,
+                    sa,
+                    p.reveal,
+                );
             }
         }
-        direct_cache[word_pos] = Some(CachedDirect { word: p.word.clone(), opacity: p.opacity, off_x: p.off_x, off_y: p.off_y, scale: p.scale, bbox: (bx0, by0, bx1, by1), reveal: p.reveal, skip_deco: skip_style_decoration, strokes, outlines, glows: Vec::new(), shadows: Vec::new(), gradient, synthetic_bold, synthetic_italic, run });
+        direct_cache[word_pos] = Some(CachedDirect {
+            word: p.word.clone(),
+            opacity: p.opacity,
+            off_x: p.off_x,
+            off_y: p.off_y,
+            scale: p.scale,
+            bbox: (bx0, by0, bx1, by1),
+            reveal: p.reveal,
+            skip_deco: skip_style_decoration,
+            strokes,
+            outlines,
+            glows: Vec::new(),
+            shadows: Vec::new(),
+            gradient,
+            synthetic_bold,
+            synthetic_italic,
+            run,
+        });
         crate::diag::trace_raster(clip_id, 0.0, 0.0);
     }
     // PASS 2: clip-wide front - strokes/outlines/fills in original order, composited words atomic.
     for (word_pos, slot) in prepared.iter().enumerate() {
-        let Some(p) = slot else { continue; };
+        let Some(p) = slot else {
+            continue;
+        };
         if p.is_direct {
-            let Some(cached) = direct_cache[word_pos].take() else { continue; };
+            let Some(cached) = direct_cache[word_pos].take() else {
+                continue;
+            };
             let run = &cached.run;
             if !run.placed.is_empty() {
-                for st in &cached.strokes { if st.width > 0.0 { let w = (st.width * cached.scale * 0.5).max(0.5); let mut m = run.base_mask.clone(); stamp_dilated(&mut m, run.rw, run.rh, &run.placed, run.rx0 as f64, run.ry0 as f64, w, cached.reveal); composite_colorized_mask_at(canvas, canvas_w, canvas_h, &m, run.rw, run.rh, run.rx0, run.ry0, st.color, cached.opacity, cached.reveal); } }
-                for ol in &cached.outlines { if ol.width > 0.0 { let w = (ol.width * cached.scale * 0.5).max(0.5); let mut m = run.base_mask.clone(); stamp_dilated(&mut m, run.rw, run.rh, &run.placed, run.rx0 as f64, run.ry0 as f64, w, cached.reveal); composite_colorized_mask_at(canvas, canvas_w, canvas_h, &m, run.rw, run.rh, run.rx0, run.ry0, ol.color, cached.opacity, cached.reveal); } }
+                for st in &cached.strokes {
+                    if st.width > 0.0 {
+                        let w = (st.width * cached.scale * 0.5).max(0.5);
+                        let mut m = run.base_mask.clone();
+                        stamp_dilated(
+                            &mut m,
+                            run.rw,
+                            run.rh,
+                            &run.placed,
+                            run.rx0 as f64,
+                            run.ry0 as f64,
+                            w,
+                            cached.reveal,
+                        );
+                        composite_colorized_mask_at(
+                            canvas,
+                            canvas_w,
+                            canvas_h,
+                            &m,
+                            run.rw,
+                            run.rh,
+                            run.rx0,
+                            run.ry0,
+                            st.color,
+                            cached.opacity,
+                            cached.reveal,
+                        );
+                    }
+                }
+                for ol in &cached.outlines {
+                    if ol.width > 0.0 {
+                        let w = (ol.width * cached.scale * 0.5).max(0.5);
+                        let mut m = run.base_mask.clone();
+                        stamp_dilated(
+                            &mut m,
+                            run.rw,
+                            run.rh,
+                            &run.placed,
+                            run.rx0 as f64,
+                            run.ry0 as f64,
+                            w,
+                            cached.reveal,
+                        );
+                        composite_colorized_mask_at(
+                            canvas,
+                            canvas_w,
+                            canvas_h,
+                            &m,
+                            run.rw,
+                            run.rh,
+                            run.rx0,
+                            run.ry0,
+                            ol.color,
+                            cached.opacity,
+                            cached.reveal,
+                        );
+                    }
+                }
                 for (outline, sx, sy) in &run.placed {
                     let bounds = outline.px_bounds();
-                    let color = match &cached.gradient { Some(g) => { let gc_x2 = run.cx + ((*sx + bounds.width() as f64 * 0.5) - run.cx) * cached.scale; let gc_y2 = run.cy + ((*sy + bounds.height() as f64 * 0.5) - run.cy) * cached.scale; gradient_color_at(g, gc_x2, gc_y2, cached.bbox) }, None => parse_color(&cached.word.color).unwrap_or([255,255,255,255]) };
-                    let bold_off = if cached.synthetic_bold { (cached.word.font_size * 0.04).max(1.0) * cached.scale } else { 0.0 };
-                    composite_glyph(canvas, canvas_w, canvas_h, outline, *sx, *sy, color, cached.opacity, cached.reveal);
-                    if bold_off > 0.0 { composite_glyph(canvas, canvas_w, canvas_h, outline, sx + bold_off, *sy, color, cached.opacity, cached.reveal); composite_glyph(canvas, canvas_w, canvas_h, outline, sx - bold_off, *sy, color, cached.opacity, cached.reveal); }
+                    let color = match &cached.gradient {
+                        Some(g) => {
+                            let gc_x2 = run.cx
+                                + ((*sx + bounds.width() as f64 * 0.5) - run.cx) * cached.scale;
+                            let gc_y2 = run.cy
+                                + ((*sy + bounds.height() as f64 * 0.5) - run.cy) * cached.scale;
+                            gradient_color_at(g, gc_x2, gc_y2, cached.bbox)
+                        }
+                        None => parse_color(&cached.word.color).unwrap_or([255, 255, 255, 255]),
+                    };
+                    let bold_off = if cached.synthetic_bold {
+                        (cached.word.font_size * 0.04).max(1.0) * cached.scale
+                    } else {
+                        0.0
+                    };
+                    composite_glyph(
+                        canvas,
+                        canvas_w,
+                        canvas_h,
+                        outline,
+                        *sx,
+                        *sy,
+                        color,
+                        cached.opacity,
+                        cached.reveal,
+                    );
+                    if bold_off > 0.0 {
+                        composite_glyph(
+                            canvas,
+                            canvas_w,
+                            canvas_h,
+                            outline,
+                            sx + bold_off,
+                            *sy,
+                            color,
+                            cached.opacity,
+                            cached.reveal,
+                        );
+                        composite_glyph(
+                            canvas,
+                            canvas_w,
+                            canvas_h,
+                            outline,
+                            sx - bold_off,
+                            *sy,
+                            color,
+                            cached.opacity,
+                            cached.reveal,
+                        );
+                    }
                 }
             }
             if !cached.skip_deco {
-                let word_deco = cached.word.decoration_override.as_deref().map(str::to_ascii_lowercase).unwrap_or_default();
-                let deco = if !word_deco.is_empty() && word_deco != "none" { word_deco } else if cached.skip_deco { "none".to_string() } else { typography.text_decoration.to_ascii_lowercase() };
-                if deco != "none" { for token in deco.split_whitespace() { render_word_decoration(canvas, canvas_w, canvas_h, &cached.word, cached.opacity, token, &cached.word.color, cached.off_x, cached.off_y, cached.scale); } }
+                let word_deco = cached
+                    .word
+                    .decoration_override
+                    .as_deref()
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
+                let deco = if !word_deco.is_empty() && word_deco != "none" {
+                    word_deco
+                } else if cached.skip_deco {
+                    "none".to_string()
+                } else {
+                    typography.text_decoration.to_ascii_lowercase()
+                };
+                if deco != "none" {
+                    for token in deco.split_whitespace() {
+                        render_word_decoration(
+                            canvas,
+                            canvas_w,
+                            canvas_h,
+                            &cached.word,
+                            cached.opacity,
+                            token,
+                            &cached.word.color,
+                            cached.off_x,
+                            cached.off_y,
+                            cached.scale,
+                        );
+                    }
+                }
             }
             deco_words[word_pos] = Some((cached.word, cached.off_x, cached.off_y));
         } else {
-            render_word_composited(canvas, canvas_w, canvas_h, &p.word, p.opacity, clip_opacity, typography, font_store, frame_idx, is_representative, p.off_x, p.off_y, p.scale, p.rotation, p.blur, (bx0, by0, bx1, by1), p.reveal, false);
+            render_word_composited(
+                canvas,
+                canvas_w,
+                canvas_h,
+                &p.word,
+                p.opacity,
+                clip_opacity,
+                typography,
+                font_store,
+                frame_idx,
+                is_representative,
+                p.off_x,
+                p.off_y,
+                p.scale,
+                p.rotation,
+                p.blur,
+                (bx0, by0, bx1, by1),
+                p.reveal,
+                false,
+            );
             crate::diag::trace_raster(clip_id, p.rotation, p.blur);
         }
     }
@@ -753,17 +1179,38 @@ pub fn render_text(
         let mut run: Vec<(&WordLayout, f64, f64)> = Vec::new();
         for slot in deco_words.iter() {
             let Some((word, off_x, off_y)) = slot else {
-                flush_deco_run(canvas, canvas_w, canvas_h, &mut run, style_deco.as_str(), clip_opacity);
+                flush_deco_run(
+                    canvas,
+                    canvas_w,
+                    canvas_h,
+                    &mut run,
+                    style_deco.as_str(),
+                    clip_opacity,
+                );
                 continue;
             };
             if let Some((prev, _, _)) = run.last() {
                 if prev.line_index != word.line_index {
-                    flush_deco_run(canvas, canvas_w, canvas_h, &mut run, style_deco.as_str(), clip_opacity);
+                    flush_deco_run(
+                        canvas,
+                        canvas_w,
+                        canvas_h,
+                        &mut run,
+                        style_deco.as_str(),
+                        clip_opacity,
+                    );
                 }
             }
             run.push((word, *off_x, *off_y));
         }
-        flush_deco_run(canvas, canvas_w, canvas_h, &mut run, style_deco.as_str(), clip_opacity);
+        flush_deco_run(
+            canvas,
+            canvas_w,
+            canvas_h,
+            &mut run,
+            style_deco.as_str(),
+            clip_opacity,
+        );
     }
     // Composite stage: the rasterized layer is now handed to the compositor
     // (direct canvas write on the CPU path; upload in the GPU executor).
@@ -820,19 +1267,30 @@ fn render_word_block(
         .shadow_layers
         .iter()
         .copied()
-        .chain(word.word_box.as_ref().and_then(|b| b.shadow).iter().copied())
+        .chain(
+            word.word_box
+                .as_ref()
+                .and_then(|b| b.shadow)
+                .iter()
+                .copied(),
+        )
         .collect();
 
     if typography.caption_group_box.is_none() {
         if let Some(box_) = &word.word_box {
             if box_.enabled && box_.opacity > 0.0 {
                 for shadow in &shadows {
-                    render_word_shadow(
-                        canvas, canvas_w, canvas_h, word, *shadow, off_x, off_y,
-                    );
+                    render_word_shadow(canvas, canvas_w, canvas_h, word, *shadow, off_x, off_y);
                 }
                 render_word_background(
-                    canvas, canvas_w, canvas_h, word, box_, clip_opacity, off_x, off_y,
+                    canvas,
+                    canvas_w,
+                    canvas_h,
+                    word,
+                    box_,
+                    clip_opacity,
+                    off_x,
+                    off_y,
                 );
             }
         } else if let Some(ref bg_color) = word.background_color {
@@ -862,15 +1320,19 @@ fn render_word_block(
                         gradient: None,
                     };
                     for shadow in &shadows {
-                        render_word_shadow(
-                            canvas, canvas_w, canvas_h, word, *shadow, off_x, off_y,
-                        );
+                        render_word_shadow(canvas, canvas_w, canvas_h, word, *shadow, off_x, off_y);
                     }
                     ROUTE_WORD_CALLS.with(|c| c.set(c.get() + 1));
                     render_box_at(
-                        canvas, canvas_w, canvas_h, &box_,
-                        word.x + off_x + 4.0, word.y + off_y + 2.0,
-                        word.width, word.height, clip_opacity,
+                        canvas,
+                        canvas_w,
+                        canvas_h,
+                        &box_,
+                        word.x + off_x + 4.0,
+                        word.y + off_y + 2.0,
+                        word.width,
+                        word.height,
+                        clip_opacity,
                     );
                 }
             }
@@ -884,10 +1346,9 @@ fn render_word_block(
     // Detect when the requested weight/style had to fall back to a lighter /
     // upright face so we can synthesize faux-bold / faux-italic.
     let matched = font_store.get_font_key(&word.font_family, weight, &word.font_style);
-    let synthetic_bold = weight >= 700
-        && matched.as_ref().map(|k| k.weight) < Some(700);
-    let synthetic_italic = word.font_style == "italic"
-        && matched.as_ref().map(|k| k.style.as_str()) != Some("italic");
+    let synthetic_bold = weight >= 700 && matched.as_ref().map(|k| k.weight) < Some(700);
+    let synthetic_italic =
+        word.font_style == "italic" && matched.as_ref().map(|k| k.style.as_str()) != Some("italic");
 
     if let Some(font) = font {
         // Resolved effect layers: per-word overrides win over the style arrays.
@@ -912,7 +1373,13 @@ fn render_word_block(
                 // them through the same dual-stack loop as clip-level glows
                 // (full radius + ×0.4 inner pass). The single Glow slot stores
                 // the full-radius entry; derive the second pass here.
-                vec![g, Glow { radius: g.radius * 0.4, ..g }]
+                vec![
+                    g,
+                    Glow {
+                        radius: g.radius * 0.4,
+                        ..g
+                    },
+                ]
             }
             None if !typography.glow_layers.is_empty() => typography.glow_layers.clone(),
             None => typography.glow.into_iter().collect(),
@@ -926,9 +1393,7 @@ fn render_word_block(
         // from style[0] ? it IS a per-word override.
         let style_first = typography.glyph_shadow_layers.first();
         let per_word_override = match (&word.word_shadow, style_first) {
-            (Some(w), Some(s0)) => {
-                (w.x, w.y, w.blur, w.color) != (s0.x, s0.y, s0.blur, s0.color)
-            }
+            (Some(w), Some(s0)) => (w.x, w.y, w.blur, w.color) != (s0.x, s0.y, s0.blur, s0.color),
             (Some(_), None) => true,
             _ => false,
         };
@@ -946,11 +1411,26 @@ fn render_word_block(
 
         // Render with actual font glyphs
         render_word_with_font(
-            canvas, canvas_w, canvas_h, word, font, opacity, font_store,
-            &strokes, &outlines, gradient.as_ref(), &glows,
+            canvas,
+            canvas_w,
+            canvas_h,
+            word,
+            font,
+            opacity,
+            font_store,
+            &strokes,
+            &outlines,
+            gradient.as_ref(),
+            &glows,
             &glyph_shadows,
-            off_x, off_y, scale, bbox, synthetic_bold, synthetic_italic,
-            typography.letter_spacing, typography.word_spacing,
+            off_x,
+            off_y,
+            scale,
+            bbox,
+            synthetic_bold,
+            synthetic_italic,
+            typography.letter_spacing,
+            typography.word_spacing,
             reveal_cut_x,
         );
     } else {
@@ -958,8 +1438,10 @@ fn render_word_block(
         // a loaded font or the bundled Inter fallback. Kept as a defensive
         // last resort (colored rectangles when the store is somehow empty).
         if is_representative {
-            warn!("[TEXT_FALLBACK] frame={} word='{}' no font found for family='{}' weight={}",
-                frame_idx, word.text, word.font_family, weight);
+            warn!(
+                "[TEXT_FALLBACK] frame={} word='{}' no font found for family='{}' weight={}",
+                frame_idx, word.text, word.font_family, weight
+            );
         }
         render_word_fallback(canvas, canvas_w, canvas_h, word, opacity, off_x, off_y);
     }
@@ -987,8 +1469,16 @@ fn render_word_block(
     if decoration != "none" {
         for token in decoration.split_whitespace() {
             render_word_decoration(
-                canvas, canvas_w, canvas_h, word, opacity,
-                token, &word.color, off_x, off_y, scale,
+                canvas,
+                canvas_w,
+                canvas_h,
+                word,
+                opacity,
+                token,
+                &word.color,
+                off_x,
+                off_y,
+                scale,
             );
         }
     }
@@ -1035,8 +1525,19 @@ fn render_word_composited(
     shifted.y -= by;
 
     render_word_block(
-        &mut buffer, lw, lh, &shifted, opacity, clip_opacity, typography,
-        font_store, frame_idx, is_representative, off_x, off_y, scale,
+        &mut buffer,
+        lw,
+        lh,
+        &shifted,
+        opacity,
+        clip_opacity,
+        typography,
+        font_store,
+        frame_idx,
+        is_representative,
+        off_x,
+        off_y,
+        scale,
         (bbox.0 - bx, bbox.1 - by, bbox.2 - bx, bbox.3 - by),
         // The cut is an absolute canvas x; the shifted buffer starts at bx.
         reveal_cut_x.map(|c| c - bx),
@@ -1052,8 +1553,15 @@ fn render_word_composited(
         let center_x = word.x + off_x;
         let center_y = word.y + off_y;
         composite_rotated(
-            canvas, canvas_w, canvas_h, &buffer, lw, lh,
-            center_x, center_y, rotation_deg.to_radians(),
+            canvas,
+            canvas_w,
+            canvas_h,
+            &buffer,
+            lw,
+            lh,
+            center_x,
+            center_y,
+            rotation_deg.to_radians(),
         );
     } else {
         composite_rect(canvas, canvas_w, canvas_h, &buffer, lw, lh, bx, by);
@@ -1088,9 +1596,15 @@ fn composite_rect(
             let dst_a = canvas[idx + 3] as f64 / 255.0;
             let out_a = src_a + dst_a * (1.0 - src_a);
             if out_a > 0.0 {
-                canvas[idx] = ((src[si] as f64 * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                canvas[idx + 1] = ((src[si + 1] as f64 * src_a + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                canvas[idx + 2] = ((src[si + 2] as f64 * src_a + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+                canvas[idx] = ((src[si] as f64 * src_a
+                    + canvas[idx] as f64 * dst_a * (1.0 - src_a))
+                    / out_a) as u8;
+                canvas[idx + 1] = ((src[si + 1] as f64 * src_a
+                    + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a))
+                    / out_a) as u8;
+                canvas[idx + 2] = ((src[si + 2] as f64 * src_a
+                    + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a))
+                    / out_a) as u8;
                 canvas[idx + 3] = (out_a * 255.0) as u8;
             }
         }
@@ -1138,11 +1652,7 @@ fn dynamic_container_xform(
 /// Map one point through the container similarity returned by
 /// [`dynamic_container_xform`] (identical math to the per-word mapping in
 /// `render_text`).
-fn apply_container_xform(
-    x: f64,
-    y: f64,
-    xf: &(f64, f64, f64, f64, f64, f64, f64),
-) -> (f64, f64) {
+fn apply_container_xform(x: f64, y: f64, xf: &(f64, f64, f64, f64, f64, f64, f64)) -> (f64, f64) {
     let (px, py, cos_r, sin_r, scale, tx, ty) = *xf;
     let dx = x - px;
     let dy = y - py;
@@ -1207,10 +1717,13 @@ fn word_block_bounds(
     // box away from Preview, so validate the resolved value in debug builds.
     if let Some(b) = &word.word_box {
         debug_assert!(
-            b.padding_x >= 0.0 && b.padding_y >= 0.0
-                && b.padding_x.is_finite() && b.padding_y.is_finite(),
+            b.padding_x >= 0.0
+                && b.padding_y >= 0.0
+                && b.padding_x.is_finite()
+                && b.padding_y.is_finite(),
             "resolved box padding must be non-negative and finite, got ({}, {})",
-            b.padding_x, b.padding_y
+            b.padding_x,
+            b.padding_y
         );
     }
     let mut x0 = word.x + off_x - word.width * 0.5 - pad_x - border_w;
@@ -1269,25 +1782,41 @@ fn word_block_bounds(
     let stroke_w = word
         .word_stroke
         .map_or_else(
-            || typography.stroke_layers.iter().map(|s| s.width).fold(0.0, f64::max),
+            || {
+                typography
+                    .stroke_layers
+                    .iter()
+                    .map(|s| s.width)
+                    .fold(0.0, f64::max)
+            },
             |s| s.width,
         )
         .max(typography.stroke.map_or(0.0, |s| s.width));
     let glow_r = word
         .word_glow
         .map_or_else(
-            || typography.glow_layers.iter().map(|g| g.radius).fold(0.0, f64::max),
+            || {
+                typography
+                    .glow_layers
+                    .iter()
+                    .map(|g| g.radius)
+                    .fold(0.0, f64::max)
+            },
             |g| g.radius,
         )
         .max(typography.glow.map_or(0.0, |g| g.radius));
     // Outline effect extends a full width OUTSIDE the glyph edge — same
     // override rule as strokes (per-word > style layers).
-    let outline_w = word
-        .outline
-        .map_or_else(
-            || typography.outline_layers.iter().map(|s| s.width).fold(0.0, f64::max),
-            |o| o.width,
-        );
+    let outline_w = word.outline.map_or_else(
+        || {
+            typography
+                .outline_layers
+                .iter()
+                .map(|s| s.width)
+                .fold(0.0, f64::max)
+        },
+        |o| o.width,
+    );
     let pad = spread + stroke_w + glow_r + outline_w + word.font_size * 0.5 + 2.0;
 
     let (bx0, by0, bx1, by1) = (x0 - pad, y0 - pad, x1 + pad, y1 + pad);
@@ -1382,9 +1911,12 @@ fn composite_rotated(
             let dst_a = canvas[idx + 3] as f64 / 255.0;
             let out_a = src_a + dst_a * (1.0 - src_a);
             if out_a > 0.0 {
-                canvas[idx] = ((r * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                canvas[idx + 1] = ((g * src_a + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                canvas[idx + 2] = ((b * src_a + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+                canvas[idx] =
+                    ((r * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+                canvas[idx + 1] =
+                    ((g * src_a + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+                canvas[idx + 2] =
+                    ((b * src_a + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
                 canvas[idx + 3] = (out_a * 255.0) as u8;
             }
         }
@@ -1441,9 +1973,15 @@ fn composite_glyph(
         let dst_a = canvas[idx + 3] as f64 / 255.0;
         let out_a = src_a as f64 + dst_a * (1.0 - src_a as f64);
         if out_a > 0.0 {
-            canvas[idx] = ((color[0] as f64 * src_a as f64 + canvas[idx] as f64 * dst_a * (1.0 - src_a as f64)) / out_a) as u8;
-            canvas[idx + 1] = ((color[1] as f64 * src_a as f64 + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a as f64)) / out_a) as u8;
-            canvas[idx + 2] = ((color[2] as f64 * src_a as f64 + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a as f64)) / out_a) as u8;
+            canvas[idx] = ((color[0] as f64 * src_a as f64
+                + canvas[idx] as f64 * dst_a * (1.0 - src_a as f64))
+                / out_a) as u8;
+            canvas[idx + 1] = ((color[1] as f64 * src_a as f64
+                + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a as f64))
+                / out_a) as u8;
+            canvas[idx + 2] = ((color[2] as f64 * src_a as f64
+                + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a as f64))
+                / out_a) as u8;
             canvas[idx + 3] = (out_a * 255.0) as u8;
         }
     });
@@ -1590,8 +2128,17 @@ fn composite_colorized_mask(
     reveal_cut_x: Option<f64>,
 ) {
     composite_colorized_mask_at(
-        canvas, canvas_w, canvas_h, mask, mask_w, mask_h,
-        ox as i64, oy as i64, color, alpha, reveal_cut_x,
+        canvas,
+        canvas_w,
+        canvas_h,
+        mask,
+        mask_w,
+        mask_h,
+        ox as i64,
+        oy as i64,
+        color,
+        alpha,
+        reveal_cut_x,
     );
 }
 
@@ -1617,8 +2164,8 @@ fn composite_colorized_mask_at(
     // Ordered (Bayer 4x4) dither matrix, range -0.5..0.5 applied to the
     // final 0..255 rounding.
     const BAYER: [f64; 16] = [
-        -0.375, 0.125, -0.25, 0.25, 0.125, -0.125, 0.375, -0.25, -0.25, 0.375,
-        -0.125, 0.125, 0.25, -0.25, 0.125, -0.375,
+        -0.375, 0.125, -0.25, 0.25, 0.125, -0.125, 0.375, -0.25, -0.25, 0.375, -0.125, 0.125, 0.25,
+        -0.25, 0.125, -0.375,
     ];
     for my in 0..mask_h {
         let cy = oy + my as i64;
@@ -1713,7 +2260,11 @@ fn gradient_color_at(
             let cy = (y0 + y1) * 0.5;
             let proj = (x - cx) * dx + (y - cy) * dy;
             let span = span_x * dx.abs() + span_y * dy.abs();
-            if span > 0.0 { (0.5 + proj / span).clamp(0.0, 1.0) } else { 0.5 }
+            if span > 0.0 {
+                (0.5 + proj / span).clamp(0.0, 1.0)
+            } else {
+                0.5
+            }
         }
     };
 
@@ -1722,7 +2273,9 @@ fn gradient_color_at(
         return stops[0].1;
     }
     // Find the two bounding stops and interpolate.
-    let idx = stops.iter().position(|(p, _)| *p >= t)
+    let idx = stops
+        .iter()
+        .position(|(p, _)| *p >= t)
         .unwrap_or(stops.len() - 1)
         .max(1);
     let (p0, c0) = stops[idx - 1];
@@ -1784,15 +2337,24 @@ fn render_word_with_font(
     // textBaseline="middle": place the font's em box (ascent..descent) centered
     // on word.y. ab_glyph ascent() is positive, descent() is negative, so the
     // baseline sits (ascent + descent) / 2 below the center point.
-    let baseline_y = word.y + off_y + (scaled_font.ascent() as f64 + scaled_font.descent() as f64) * 0.5;
+    let baseline_y =
+        word.y + off_y + (scaled_font.ascent() as f64 + scaled_font.descent() as f64) * 0.5;
 
     // Horizontally center the run on word.x (textAlign=center). P1:
     // letter_spacing / word_spacing (formerly dead) are folded into the advance
     // so glyphs are spaced exactly as in Preview. Non-finite values are the
     // "unset" sentinel (Preview `letter-spacing: normal`); treat them as 0 so
     // NaN never leaks into glyph positioning.
-    let ls = (if letter_spacing.is_finite() { letter_spacing } else { 0.0 }) * scale;
-    let ws = (if word_spacing.is_finite() { word_spacing } else { 0.0 }) * scale;
+    let ls = (if letter_spacing.is_finite() {
+        letter_spacing
+    } else {
+        0.0
+    }) * scale;
+    let ws = (if word_spacing.is_finite() {
+        word_spacing
+    } else {
+        0.0
+    }) * scale;
     let n_chars = word.text.chars().count().max(1) as f64;
     let n_spaces = word.text.chars().filter(|c| c.is_whitespace()).count() as f64;
     let glyph_advance: f64 = word
@@ -1811,7 +2373,8 @@ fn render_word_with_font(
         let glyph_id = font.glyph_id(ch);
         let advance = scaled_font.h_advance(glyph_id);
 
-        let glyph = glyph_id.with_scale_and_position(PxScale::from(ppem), ab_glyph::point(0.0, 0.0));
+        let glyph =
+            glyph_id.with_scale_and_position(PxScale::from(ppem), ab_glyph::point(0.0, 0.0));
         if let Some(outline) = font.outline_glyph(glyph) {
             let bounds = outline.px_bounds();
             let glyph_x = cursor_x + bounds.min.x as f64;
@@ -1870,14 +2433,25 @@ fn render_word_with_font(
     // overdrawn per glyph, and multi-layer glow re-blurred an already-blurred
     // shared mask.
     if !placed.is_empty() {
-        let max_glow = glows.iter().map(|g| g.radius * scale).fold(0.0f64, f64::max);
+        let max_glow = glows
+            .iter()
+            .map(|g| g.radius * scale)
+            .fold(0.0f64, f64::max);
         let max_shadow_pad = glyph_shadows
             .iter()
             .map(|s| s.blur * scale * 1.5 + s.x.abs().max(s.y.abs()) * scale)
             .fold(0.0f64, f64::max);
         let max_stroke = strokes.iter().map(|s| s.width * 0.5).fold(0.0f64, f64::max);
-        let max_outline = outlines.iter().map(|o| o.width * 0.5).fold(0.0f64, f64::max);
-        let pad = (max_glow.max(max_shadow_pad).max(max_stroke).max(max_outline)).ceil() as i64 + 2;
+        let max_outline = outlines
+            .iter()
+            .map(|o| o.width * 0.5)
+            .fold(0.0f64, f64::max);
+        let pad = (max_glow
+            .max(max_shadow_pad)
+            .max(max_stroke)
+            .max(max_outline))
+        .ceil() as i64
+            + 2;
 
         // Tight pixel bounds of the run (in canvas coordinates). `placed`
         // positions are ALREADY the glyph-bounds top-left (Pass 1 folded
@@ -1909,9 +2483,12 @@ fn render_word_with_font(
             let mut base_mask: Vec<f32> = vec![0.0; (region_w as usize) * (region_h as usize)];
             for (outline, sx, sy) in &placed {
                 stamp_glyph_alpha(
-                    &mut base_mask, region_w, region_h,
+                    &mut base_mask,
+                    region_w,
+                    region_h,
                     outline,
-                    *sx - rx0 as f64, *sy - ry0 as f64,
+                    *sx - rx0 as f64,
+                    *sy - ry0 as f64,
                     reveal_cut_x.map(|c| c - rx0 as f64),
                 );
             }
@@ -1921,10 +2498,17 @@ fn render_word_with_font(
             macro_rules! paint_layer {
                 ($mask:expr, $color:expr, $alpha:expr, $dx:expr, $dy:expr) => {
                     composite_colorized_mask_at(
-                        canvas, canvas_w, canvas_h,
-                        &$mask, region_w, region_h,
-                        rx0 + $dx, ry0 + $dy,
-                        $color, $alpha, reveal_cut_x,
+                        canvas,
+                        canvas_w,
+                        canvas_h,
+                        &$mask,
+                        region_w,
+                        region_h,
+                        rx0 + $dx,
+                        ry0 + $dy,
+                        $color,
+                        $alpha,
+                        reveal_cut_x,
                     );
                 };
             }
@@ -1940,7 +2524,13 @@ fn render_word_with_font(
                 }
                 let mut m = base_mask.clone();
                 blur_alpha_mask_f32(&mut m, region_w, region_h, sigma);
-                paint_layer!(m, gl.color, (gl.amount * opacity).clamp(0.0, 1.0), 0i64, 0i64);
+                paint_layer!(
+                    m,
+                    gl.color,
+                    (gl.amount * opacity).clamp(0.0, 1.0),
+                    0i64,
+                    0i64
+                );
             }
 
             // 2) Glyph text-shadow layers (`effects.shadow` / wordShadows).
@@ -1970,8 +2560,16 @@ fn render_word_with_font(
                 if st.width > 0.0 {
                     let w = (st.width * scale * 0.5).max(0.5);
                     let mut m = base_mask.clone();
-                    stamp_dilated(&mut m, region_w, region_h, &placed,
-                                  rx0 as f64, ry0 as f64, w, reveal_cut_x);
+                    stamp_dilated(
+                        &mut m,
+                        region_w,
+                        region_h,
+                        &placed,
+                        rx0 as f64,
+                        ry0 as f64,
+                        w,
+                        reveal_cut_x,
+                    );
                     paint_layer!(m, st.color, opacity, 0i64, 0i64);
                 }
             }
@@ -1987,8 +2585,16 @@ fn render_word_with_font(
                 if ol.width > 0.0 {
                     let w = (ol.width * scale * 0.5).max(0.5);
                     let mut m = base_mask.clone();
-                    stamp_dilated(&mut m, region_w, region_h, &placed,
-                                  rx0 as f64, ry0 as f64, w, reveal_cut_x);
+                    stamp_dilated(
+                        &mut m,
+                        region_w,
+                        region_h,
+                        &placed,
+                        rx0 as f64,
+                        ry0 as f64,
+                        w,
+                        reveal_cut_x,
+                    );
                     paint_layer!(m, ol.color, opacity, 0i64, 0i64);
                 }
             }
@@ -2008,12 +2614,42 @@ fn render_word_with_font(
             None => base_color,
         };
 
-        composite_glyph(canvas, canvas_w, canvas_h, outline, *sx, *sy, color, opacity, reveal_cut_x);
+        composite_glyph(
+            canvas,
+            canvas_w,
+            canvas_h,
+            outline,
+            *sx,
+            *sy,
+            color,
+            opacity,
+            reveal_cut_x,
+        );
         // Faux-bold: stamp the glyph a small offset to either side to thicken
         // strokes when no real bold face was loaded.
         if bold_offset > 0.0 {
-            composite_glyph(canvas, canvas_w, canvas_h, outline, sx + bold_offset, *sy, color, opacity, reveal_cut_x);
-            composite_glyph(canvas, canvas_w, canvas_h, outline, sx - bold_offset, *sy, color, opacity, reveal_cut_x);
+            composite_glyph(
+                canvas,
+                canvas_w,
+                canvas_h,
+                outline,
+                sx + bold_offset,
+                *sy,
+                color,
+                opacity,
+                reveal_cut_x,
+            );
+            composite_glyph(
+                canvas,
+                canvas_w,
+                canvas_h,
+                outline,
+                sx - bold_offset,
+                *sy,
+                color,
+                opacity,
+                reveal_cut_x,
+            );
         }
     }
 }
@@ -2038,9 +2674,12 @@ fn stamp_dilated(
         let (dx, dy) = (a.cos() * r, a.sin() * r);
         for (outline, sx, sy) in placed {
             stamp_glyph_alpha(
-                mask, mask_w, mask_h,
+                mask,
+                mask_w,
+                mask_h,
                 outline,
-                sx - rx0 + dx, sy - ry0 + dy,
+                sx - rx0 + dx,
+                sy - ry0 + dy,
                 reveal_cut_x.map(|c| c - rx0),
             );
         }
@@ -2068,13 +2707,19 @@ pub fn word_block_bounds_for_trace(
     // an inherited `background_color` but no per-word `word_box`: the background
     // is drawn once at the run level (see word_block_bounds / draw_caption_group_background).
     debug_assert!(
-        word.word_box.is_some() || word.background_color.is_none() || typography.caption_group_box.is_some(),
+        word.word_box.is_some()
+            || word.background_color.is_none()
+            || typography.caption_group_box.is_some(),
         "legacy box-less padded background for word '{}': evaluated exports must resolve a WordBox",
         word.text
     );
     let off_x = word.anim_offset_x + word.offset_x;
     let off_y = word.anim_offset_y + word.offset_y;
-    let scale = if word.anim_scale > 0.0 { word.anim_scale } else { 1.0 } * word.scale;
+    let scale = if word.anim_scale > 0.0 {
+        word.anim_scale
+    } else {
+        1.0
+    } * word.scale;
     let rotation = word.rotation + word.anim_rotation;
     let blur = word.blur + word.anim_blur;
 
@@ -2155,13 +2800,17 @@ fn render_rect_shadow(
             // Clip to outside the original border-box (outer-only).
             let bx = px as f64 - box_cx;
             let by = py as f64 - box_cy;
-            let box_sdf = rounded_rect_sdf(bx, by, inner_w, inner_h, radius_tl, radius_tr, radius_bl, radius_br);
+            let box_sdf = rounded_rect_sdf(
+                bx, by, inner_w, inner_h, radius_tl, radius_tr, radius_bl, radius_br,
+            );
             if box_sdf <= 0.0 {
                 continue;
             }
             let lx = px as f64 - cx;
             let ly = py as f64 - cy;
-            let sdf = rounded_rect_sdf(lx, ly, inner_w, inner_h, radius_tl, radius_tr, radius_bl, radius_br);
+            let sdf = rounded_rect_sdf(
+                lx, ly, inner_w, inner_h, radius_tl, radius_tr, radius_bl, radius_br,
+            );
             let alpha = if sdf <= 0.0 {
                 base
             } else {
@@ -2178,9 +2827,15 @@ fn render_rect_shadow(
             let dst_a = canvas[idx + 3] as f64 / 255.0;
             let out_a = alpha + dst_a * (1.0 - alpha);
             if out_a > 0.0 {
-                canvas[idx] = ((shadow.color[0] as f64 * alpha + canvas[idx] as f64 * dst_a * (1.0 - alpha)) / out_a) as u8;
-                canvas[idx + 1] = ((shadow.color[1] as f64 * alpha + canvas[idx + 1] as f64 * dst_a * (1.0 - alpha)) / out_a) as u8;
-                canvas[idx + 2] = ((shadow.color[2] as f64 * alpha + canvas[idx + 2] as f64 * dst_a * (1.0 - alpha)) / out_a) as u8;
+                canvas[idx] = ((shadow.color[0] as f64 * alpha
+                    + canvas[idx] as f64 * dst_a * (1.0 - alpha))
+                    / out_a) as u8;
+                canvas[idx + 1] = ((shadow.color[1] as f64 * alpha
+                    + canvas[idx + 1] as f64 * dst_a * (1.0 - alpha))
+                    / out_a) as u8;
+                canvas[idx + 2] = ((shadow.color[2] as f64 * alpha
+                    + canvas[idx + 2] as f64 * dst_a * (1.0 - alpha))
+                    / out_a) as u8;
                 canvas[idx + 3] = (out_a * 255.0) as u8;
             }
         }
@@ -2206,10 +2861,13 @@ fn render_word_shadow(
     // is evaluator-resolved, so it must be non-negative and finite.
     if let Some(b) = &word.word_box {
         debug_assert!(
-            b.padding_x >= 0.0 && b.padding_y >= 0.0
-                && b.padding_x.is_finite() && b.padding_y.is_finite(),
+            b.padding_x >= 0.0
+                && b.padding_y >= 0.0
+                && b.padding_x.is_finite()
+                && b.padding_y.is_finite(),
             "resolved box padding must be non-negative and finite, got ({}, {})",
-            b.padding_x, b.padding_y
+            b.padding_x,
+            b.padding_y
         );
     }
     let (r_tl, r_tr, r_bl, r_br) = match &word.word_box {
@@ -2217,8 +2875,21 @@ fn render_word_shadow(
         None => (0.0, 0.0, 0.0, 0.0),
     };
     render_rect_shadow(
-        canvas, canvas_w, canvas_h, word.x + off_x, word.y + off_y, word.width, word.height,
-        pad_x, pad_y, border_w, r_tl, r_tr, r_bl, r_br, shadow,
+        canvas,
+        canvas_w,
+        canvas_h,
+        word.x + off_x,
+        word.y + off_y,
+        word.width,
+        word.height,
+        pad_x,
+        pad_y,
+        border_w,
+        r_tl,
+        r_tr,
+        r_bl,
+        r_br,
+        shadow,
     );
 }
 
@@ -2301,9 +2972,15 @@ fn render_word_fallback(
                 let dst_a = canvas[idx + 3] as f64 / 255.0;
                 let out_a = src_a + dst_a * (1.0 - src_a);
                 if out_a > 0.0 {
-                    canvas[idx] = ((color[0] as f64 * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                    canvas[idx + 1] = ((color[1] as f64 * src_a + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                    canvas[idx + 2] = ((color[2] as f64 * src_a + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+                    canvas[idx] = ((color[0] as f64 * src_a
+                        + canvas[idx] as f64 * dst_a * (1.0 - src_a))
+                        / out_a) as u8;
+                    canvas[idx + 1] = ((color[1] as f64 * src_a
+                        + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a))
+                        / out_a) as u8;
+                    canvas[idx + 2] = ((color[2] as f64 * src_a
+                        + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a))
+                        / out_a) as u8;
                     canvas[idx + 3] = (out_a * 255.0) as u8;
                 }
             }
@@ -2341,7 +3018,16 @@ fn render_box_at(
     let x1 = (x + w).ceil() as i64;
     let y1 = (y + h).ceil() as i64;
 
-    let radii = css_scaled_radii(w, h, (box_.radius_tl, box_.radius_tr, box_.radius_bl, box_.radius_br));
+    let radii = css_scaled_radii(
+        w,
+        h,
+        (
+            box_.radius_tl,
+            box_.radius_tr,
+            box_.radius_bl,
+            box_.radius_br,
+        ),
+    );
     let bg_a = box_.opacity * clip_opacity;
 
     for py in y0..y1 {
@@ -2389,8 +3075,14 @@ fn render_box_at(
                         let sy = ly + dy;
                         if corner_contains(sx, sy, w, h, radii.0, radii.1, radii.2, radii.3)
                             && !corner_contains(
-                                sx - bw, sy - bw, w - 2.0 * bw, h - 2.0 * bw,
-                                inner_radii.0, inner_radii.1, inner_radii.2, inner_radii.3,
+                                sx - bw,
+                                sy - bw,
+                                w - 2.0 * bw,
+                                h - 2.0 * bw,
+                                inner_radii.0,
+                                inner_radii.1,
+                                inner_radii.2,
+                                inner_radii.3,
                             )
                         {
                             hits += 1;
@@ -2427,8 +3119,15 @@ fn render_word_background(
         );
     }
     render_box_at(
-        canvas, canvas_w, canvas_h, box_,
-        word.x + off_x, word.y + off_y, word.width, word.height, clip_opacity,
+        canvas,
+        canvas_w,
+        canvas_h,
+        box_,
+        word.x + off_x,
+        word.y + off_y,
+        word.width,
+        word.height,
+        clip_opacity,
     );
 }
 
@@ -2470,8 +3169,7 @@ fn draw_caption_group_background(
     if mode == "splitBlocks" || mode == "plain" {
         // One box spanning the entire run (the whole block for multi-line plain
         // text) — matching Preview's "text run background".
-        let (mut x0, mut y0, mut x1, mut y1) =
-            (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for w in &all_words {
             x0 = x0.min(w.x - w.width * 0.5);
             y0 = y0.min(w.y - w.height * 0.5);
@@ -2491,8 +3189,7 @@ fn draw_caption_group_background(
             e.1 = e.1.min(w.y - w.height * 0.5);
             e.2 = e.2.max(w.x + w.width * 0.5);
             e.3 = e.3.max(w.y + w.height * 0.5);
-            *line_visible.entry(w.line_index).or_insert(false) |=
-                w.is_active || w.is_appeared;
+            *line_visible.entry(w.line_index).or_insert(false) |= w.is_active || w.is_appeared;
         }
         for (line_idx, (x0, y0, x1, y1)) in by_line {
             if line_visible.get(&line_idx).copied().unwrap_or(false) {
@@ -2550,9 +3247,20 @@ fn draw_caption_group_background(
         if let Some(sh) = group_box.shadow {
             let border_w = group_box.border.map_or(0.0, |b| b.width);
             render_rect_shadow(
-                canvas, canvas_w, canvas_h, rx + rw * 0.5, ry + rh * 0.5, rw, rh,
-                group_box.padding_x, group_box.padding_y, border_w,
-                group_box.radius_tl, group_box.radius_tr, group_box.radius_bl, group_box.radius_br,
+                canvas,
+                canvas_w,
+                canvas_h,
+                rx + rw * 0.5,
+                ry + rh * 0.5,
+                rw,
+                rh,
+                group_box.padding_x,
+                group_box.padding_y,
+                border_w,
+                group_box.radius_tl,
+                group_box.radius_tr,
+                group_box.radius_bl,
+                group_box.radius_br,
                 sh,
             );
         }
@@ -2649,13 +3357,7 @@ fn css_scaled_radii(w: f64, h: f64, radii: (f64, f64, f64, f64)) -> (f64, f64, f
 /// Standard per-corner rounded-rect interior test matching Preview's
 /// `boxRadius` semantics (CSS `border-radius`). `radii` is (tl, tr, bl, br)
 /// in px.
-fn rounded_rect_contains(
-    lx: f64,
-    ly: f64,
-    w: f64,
-    h: f64,
-    radii: (f64, f64, f64, f64),
-) -> bool {
+fn rounded_rect_contains(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64, f64, f64)) -> bool {
     if lx < 0.0 || ly < 0.0 || lx > w || ly > h {
         return false;
     }
@@ -2668,13 +3370,7 @@ fn rounded_rect_contains(
 /// Binary containment produces staircase curves that survive downscaling as
 /// lumpy arcs; Preview (Chrome) renders analytically anti-aliased borders, so
 /// the native raster must soften the silhouette the same way.
-fn rounded_rect_coverage(
-    lx: f64,
-    ly: f64,
-    w: f64,
-    h: f64,
-    radii: (f64, f64, f64, f64),
-) -> f64 {
+fn rounded_rect_coverage(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64, f64, f64)) -> f64 {
     const OFFSETS: [(f64, f64); 4] = [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)];
     let mut hits = 0u32;
     for (dx, dy) in OFFSETS {
@@ -2702,7 +3398,11 @@ fn box_gradient_at(g: &BoxGradient, x: f64, y: f64, w: f64, h: f64) -> [u8; 4] {
             let (dx, dy) = (rad.cos(), rad.sin());
             let proj = x * dx + y * dy;
             let span = w * dx.abs() + h * dy.abs();
-            if span > 0.0 { (proj / span).clamp(0.0, 1.0) } else { 0.0 }
+            if span > 0.0 {
+                (proj / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
         }
     };
     lerp_color(color_a, color_b, t)
@@ -2728,9 +3428,14 @@ fn composite_src_over(
     let dst_a = canvas[idx + 3] as f64 / 255.0;
     let out_a = src_a + dst_a * (1.0 - src_a);
     if out_a > 0.0 {
-        canvas[idx] = ((color[0] as f64 * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-        canvas[idx + 1] = ((color[1] as f64 * src_a + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-        canvas[idx + 2] = ((color[2] as f64 * src_a + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+        canvas[idx] =
+            ((color[0] as f64 * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+        canvas[idx + 1] = ((color[1] as f64 * src_a
+            + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a))
+            / out_a) as u8;
+        canvas[idx + 2] = ((color[2] as f64 * src_a
+            + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a))
+            / out_a) as u8;
         canvas[idx + 3] = (out_a * 255.0) as u8;
     }
 }
@@ -2762,9 +3467,15 @@ fn draw_decoration_rect(
             let dst_a = canvas[idx + 3] as f64 / 255.0;
             let out_a = src_a + dst_a * (1.0 - src_a);
             if out_a > 0.0 {
-                canvas[idx] = ((color[0] as f64 * src_a + canvas[idx] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                canvas[idx + 1] = ((color[1] as f64 * src_a + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
-                canvas[idx + 2] = ((color[2] as f64 * src_a + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a)) / out_a) as u8;
+                canvas[idx] = ((color[0] as f64 * src_a
+                    + canvas[idx] as f64 * dst_a * (1.0 - src_a))
+                    / out_a) as u8;
+                canvas[idx + 1] = ((color[1] as f64 * src_a
+                    + canvas[idx + 1] as f64 * dst_a * (1.0 - src_a))
+                    / out_a) as u8;
+                canvas[idx + 2] = ((color[2] as f64 * src_a
+                    + canvas[idx + 2] as f64 * dst_a * (1.0 - src_a))
+                    / out_a) as u8;
                 canvas[idx + 3] = (out_a * 255.0) as u8;
             }
         }
@@ -2803,7 +3514,9 @@ fn render_word_decoration(
         _ => return,
     };
 
-    draw_decoration_rect(canvas, canvas_w, canvas_h, x0, x1, y_top, y_bottom, color, opacity);
+    draw_decoration_rect(
+        canvas, canvas_w, canvas_h, x0, x1, y_top, y_bottom, color, opacity,
+    );
 }
 
 /// Draw ONE continuous decoration line spanning `run` — a maximal group of
@@ -2824,8 +3537,12 @@ fn draw_run_decoration(
     decoration: &str,
     clip_opacity: f64,
 ) {
-    let Some((first, off_x0, off_y0)) = run.first().copied() else { return };
-    let Some((last, off_x1, _)) = run.last().copied() else { return };
+    let Some((first, off_x0, off_y0)) = run.first().copied() else {
+        return;
+    };
+    let Some((last, off_x1, _)) = run.last().copied() else {
+        return;
+    };
     // Style-level decoration paints in the word's own color (CSS: the
     // decoration takes the text color of the decorated box).
     let color = parse_color(&first.color).unwrap_or([255, 255, 255, 255]);
@@ -2842,11 +3559,16 @@ fn draw_run_decoration(
             let top = first.y + off_y0 - first.height * 0.45;
             (top as i64, (top + thickness) as i64)
         }
-        "line-through" => ((first.y + off_y0) as i64, (first.y + off_y0 + thickness) as i64),
+        "line-through" => (
+            (first.y + off_y0) as i64,
+            (first.y + off_y0 + thickness) as i64,
+        ),
         _ => return,
     };
 
-    draw_decoration_rect(canvas, canvas_w, canvas_h, x0, x1, y_top, y_bottom, color, opacity);
+    draw_decoration_rect(
+        canvas, canvas_w, canvas_h, x0, x1, y_top, y_bottom, color, opacity,
+    );
 }
 
 /// Flush a decoration run: draw one line per decoration token, then clear.
@@ -2959,11 +3681,11 @@ mod tests {
             max_width: 0.0,
             words,
             canonical_words: None,
-                dynamic: None,
+            dynamic: None,
             stroke_layers: Vec::new(),
             glow_layers: Vec::new(),
             shadow_layers: Vec::new(),
-        glyph_shadow_layers: Vec::new(),
+            glyph_shadow_layers: Vec::new(),
             outline_layers: Vec::new(),
             background_gradient: None,
             layout: LayoutResult {
@@ -2971,7 +3693,12 @@ mod tests {
                 box_width: 0.0,
                 box_height: 0.0,
                 baseline: 0.0,
-                content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                content_bounds: Bounds4 {
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: 0.0,
+                    y1: 0.0,
+                },
                 pivot: Point2D { x: 0.0, y: 0.0 },
                 line_metrics: Vec::new(),
                 line_count: 0,
@@ -3020,16 +3747,35 @@ mod tests {
         let font_store = FontStore::new();
         let (w, h) = (240u32, 80u32);
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "clip-1");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "clip-1",
+        );
 
         // Underline row: base_y = y + height*0.45 = 39, thickness ~1.6 → row 39.
         let deco_y = 39i64;
         // Midpoint of the gap between the two words must be painted.
         let mid_gap = alpha_at(&canvas, w, 105, deco_y);
-        assert!(mid_gap > 200, "underline must span the inter-word gap, got {mid_gap} at x=105");
+        assert!(
+            mid_gap > 200,
+            "underline must span the inter-word gap, got {mid_gap} at x=105"
+        );
         // Edges of each word must be painted (line covers the full run).
-        assert!(alpha_at(&canvas, w, 42, deco_y) > 200, "underline must start at the first word's left edge");
-        assert!(alpha_at(&canvas, w, 168, deco_y) > 200, "underline must end at the last word's right edge");
+        assert!(
+            alpha_at(&canvas, w, 42, deco_y) > 200,
+            "underline must start at the first word's left edge"
+        );
+        assert!(
+            alpha_at(&canvas, w, 168, deco_y) > 200,
+            "underline must end at the last word's right edge"
+        );
     }
 
     #[test]
@@ -3053,12 +3799,25 @@ mod tests {
         let font_store = FontStore::new();
         let (w, h) = (240u32, 90u32);
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "clip-1");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "clip-1",
+        );
 
         // Line-through row: y = word.y = 40, thickness ~1.6 → row 40.
         let deco_y = 40i64;
         let mid_gap = alpha_at(&canvas, w, 105, deco_y);
-        assert!(mid_gap > 200, "strike must span the inter-word gap, got {mid_gap}");
+        assert!(
+            mid_gap > 200,
+            "strike must span the inter-word gap, got {mid_gap}"
+        );
     }
 
     #[test]
@@ -3069,15 +3828,49 @@ mod tests {
 
         // Background rect spans x=10..58, y=10..34 (opaque red).
         let mut sharp = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut sharp, w, h, &typo_with(vec![word_with_blur(0.0)]), 1.0, &font_store, 0, true, "test");
-        assert_eq!(alpha_at(&sharp, w, 59, 11), 0, "sharp edge must be hard (alpha 0 outside rect)");
-        assert!(alpha_at(&sharp, w, 25, 25) > 200, "inside rect must be opaque");
+        render_text(
+            &mut sharp,
+            w,
+            h,
+            &typo_with(vec![word_with_blur(0.0)]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
+        assert_eq!(
+            alpha_at(&sharp, w, 59, 11),
+            0,
+            "sharp edge must be hard (alpha 0 outside rect)"
+        );
+        assert!(
+            alpha_at(&sharp, w, 25, 25) > 200,
+            "inside rect must be opaque"
+        );
 
         let mut soft = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut soft, w, h, &typo_with(vec![word_with_blur(5.0)]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut soft,
+            w,
+            h,
+            &typo_with(vec![word_with_blur(5.0)]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
         let outside = alpha_at(&soft, w, 61, 11);
-        assert!(outside > 0 && outside < 255, "blur must spread a soft edge, got {}", outside);
-        assert!(alpha_at(&soft, w, 25, 25) > 200, "center must stay opaque after blur");
+        assert!(
+            outside > 0 && outside < 255,
+            "blur must spread a soft edge, got {}",
+            outside
+        );
+        assert!(
+            alpha_at(&soft, w, 25, 25) > 200,
+            "center must stay opaque after blur"
+        );
     }
 
     #[test]
@@ -3099,10 +3892,23 @@ mod tests {
         let w = 200u32;
         let h = 60u32;
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo_with(vec![word]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo_with(vec![word]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
 
         let alpha_sum: u32 = canvas.chunks_exact(4).map(|px| px[3] as u32).sum();
-        assert!(alpha_sum > 0, "bundled Inter fallback must paint real glyph pixels");
+        assert!(
+            alpha_sum > 0,
+            "bundled Inter fallback must paint real glyph pixels"
+        );
         let _ = font;
     }
 
@@ -3143,12 +3949,18 @@ mod tests {
         let px = 110i64;
         let py = 20i64;
         let alpha = alpha_at(&canvas, w, px, py);
-        assert!(alpha > 200, "group background should paint between words, got alpha {}", alpha);
+        assert!(
+            alpha > 200,
+            "group background should paint between words, got alpha {}",
+            alpha
+        );
         let idx = ((py as u32 * w + px as u32) * 4) as usize;
         assert!(
             canvas[idx + 2] > 200 && canvas[idx] < 60,
             "group bg should be blue, got rgb=({},{},{})",
-            canvas[idx], canvas[idx + 1], canvas[idx + 2]
+            canvas[idx],
+            canvas[idx + 1],
+            canvas[idx + 2]
         );
     }
 
@@ -3203,7 +4015,17 @@ mod tests {
         let w = 400u32;
         let h = 200u32;
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "path_a");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "path_a",
+        );
         // Glyph pixels pollute a naive alpha bbox; measure only RED box pixels.
         let (mut minx, mut miny, mut maxx, mut maxy) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
         for y in 0..h as i64 {
@@ -3225,39 +4047,90 @@ mod tests {
     fn path_a_rounds_only_the_single_tl_corner() {
         let (canvas, w, bbox) = render_group_box((100.0, 0.0, 0.0, 0.0));
         // TL extreme corner cut away...
-        assert_eq!(alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2), 0,
-            "TL corner must be transparent with radius=100");
+        assert_eq!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2),
+            0,
+            "TL corner must be transparent with radius=100"
+        );
         // ...but the same inset on the other three corners stays filled.
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200, "TR must stay square");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200, "BL must stay square");
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2) > 200, "BR must stay square");
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200,
+            "TR must stay square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200,
+            "BL must stay square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2) > 200,
+            "BR must stay square"
+        );
     }
 
     #[test]
     fn path_a_rounds_only_the_single_tr_corner() {
         let (canvas, w, bbox) = render_group_box((0.0, 100.0, 0.0, 0.0));
-        assert_eq!(alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2), 0, "TR corner cut");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2) > 200, "TL square");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200, "BL square");
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2) > 200, "BR square");
+        assert_eq!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2),
+            0,
+            "TR corner cut"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2) > 200,
+            "TL square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200,
+            "BL square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2) > 200,
+            "BR square"
+        );
     }
 
     #[test]
     fn path_a_rounds_only_the_single_bl_corner() {
         let (canvas, w, bbox) = render_group_box((0.0, 0.0, 100.0, 0.0));
-        assert_eq!(alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2), 0, "BL corner cut");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2) > 200, "TL square");
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200, "TR square");
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2) > 200, "BR square");
+        assert_eq!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2),
+            0,
+            "BL corner cut"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2) > 200,
+            "TL square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200,
+            "TR square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2) > 200,
+            "BR square"
+        );
     }
 
     #[test]
     fn path_a_rounds_only_the_single_br_corner() {
         let (canvas, w, bbox) = render_group_box((0.0, 0.0, 0.0, 100.0));
-        assert_eq!(alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2), 0, "BR corner cut");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2) > 200, "TL square");
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200, "TR square");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200, "BL square");
+        assert_eq!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2),
+            0,
+            "BR corner cut"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2) > 200,
+            "TL square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200,
+            "TR square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200,
+            "BL square"
+        );
     }
 
     #[test]
@@ -3265,10 +4138,24 @@ mod tests {
         // The real export's configuration. TL and BR must be dramatically
         // rounded while TR and BL remain (nearly) square.
         let (canvas, w, bbox) = render_group_box((106.0, 8.0, 8.0, 120.0));
-        assert_eq!(alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2), 0, "TL rounded away");
-        assert_eq!(alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2), 0, "BR rounded away");
-        assert!(alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200, "TR nearly square");
-        assert!(alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200, "BL nearly square");
+        assert_eq!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.1 + 2),
+            0,
+            "TL rounded away"
+        );
+        assert_eq!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.3 - 2),
+            0,
+            "BR rounded away"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.2 - 2, bbox.1 + 2) > 200,
+            "TR nearly square"
+        );
+        assert!(
+            alpha_at(&canvas, w, bbox.0 + 2, bbox.3 - 2) > 200,
+            "BL nearly square"
+        );
     }
 
     #[test]
@@ -3311,7 +4198,17 @@ mod tests {
         let w = 400u32;
         let h = 260u32;
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "path_a_dyn");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "path_a_dyn",
+        );
 
         // Static box would span x[20..140], y[10..150] (center 80,80).
         // With translate (60,40) the transformed box spans [80..220][50..190]
@@ -3319,7 +4216,10 @@ mod tests {
         // the STATIC interior (must be empty now).
         let at = |x: i64, y: i64| alpha_at(&canvas, w, x, y);
         assert_eq!(at(80, 80), 0, "no box may remain at the static position");
-        assert!(at(140, 120) > 200, "box must appear at static position + translate(60,40)");
+        assert!(
+            at(140, 120) > 200,
+            "box must appear at static position + translate(60,40)"
+        );
     }
 
     #[test]
@@ -3349,17 +4249,37 @@ mod tests {
         let h = 60u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo_with(vec![word]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo_with(vec![word]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
 
         // Box spans x = 30-20-4 .. 30-20-4+40+8 = 6..54, y = 20-10-4 .. +28 = 6..34.
         // A corner pixel must be transparent (rounded corner cut).
-        assert_eq!(alpha_at(&canvas, w, 6, 6), 0, "corner pixel is cut by radius");
+        assert_eq!(
+            alpha_at(&canvas, w, 6, 6),
+            0,
+            "corner pixel is cut by radius"
+        );
         // Center of the box is opaque.
-        assert!(alpha_at(&canvas, w, 30, 20) > 200, "box center must be opaque");
+        assert!(
+            alpha_at(&canvas, w, 30, 20) > 200,
+            "box center must be opaque"
+        );
         // Outside the box is transparent.
         assert_eq!(alpha_at(&canvas, w, 56, 20), 0, "outside box right edge");
         // Straight edge (not corner) must be present.
-        assert!(alpha_at(&canvas, w, 30, 8) > 200, "top straight edge must be opaque");
+        assert!(
+            alpha_at(&canvas, w, 30, 8) > 200,
+            "top straight edge must be opaque"
+        );
     }
 
     #[test]
@@ -3397,7 +4317,17 @@ mod tests {
         let h = 120u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo_with(vec![word]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo_with(vec![word]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
 
         // Word center is (30,20), box content spans (10,10)-(50,34). The shadow
         // offset (+40y, hard) lands it at (10,50)-(50,70). TL/BR are rounded
@@ -3459,7 +4389,17 @@ mod tests {
         let h = 60u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo_with(vec![word]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo_with(vec![word]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
 
         // Box spans x=10..50, y=10..30 (no padding).
         let left = canvas[((20 * 80 + 11) * 4) as usize];
@@ -3481,7 +4421,10 @@ mod tests {
             radius_bl: 0.0,
             radius_br: 0.0,
             blur: 0.0,
-            border: Some(Border { width: 2.0, color: [0, 255, 0, 255] }),
+            border: Some(Border {
+                width: 2.0,
+                color: [0, 255, 0, 255],
+            }),
             shadow: None,
             gradient: None,
         };
@@ -3493,14 +4436,30 @@ mod tests {
         let h = 60u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo_with(vec![word]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo_with(vec![word]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
 
         // Box spans x=8..52, y=8..32 (border inset by 2px). The border ring is
         // the outer 2px (lx ∈ [0,2)); interior fill starts at lx=2.
-        assert!(canvas[((20 * 80 + 9) * 4 + 1) as usize] > 200, "border pixel is green");
+        assert!(
+            canvas[((20 * 80 + 9) * 4 + 1) as usize] > 200,
+            "border pixel is green"
+        );
         // Interior (fill) is red, not green.
         assert!(canvas[((20 * 80 + 40) * 4) as usize] > 200, "fill is red");
-        assert!(canvas[((20 * 80 + 40) * 4 + 1) as usize] < 80, "fill is not green");
+        assert!(
+            canvas[((20 * 80 + 40) * 4 + 1) as usize] < 80,
+            "fill is not green"
+        );
     }
 
     #[test]
@@ -3530,11 +4489,27 @@ mod tests {
         let h = 60u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo_with(vec![word]), 1.0, &font_store, 0, true, "test");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo_with(vec![word]),
+            1.0,
+            &font_store,
+            0,
+            true,
+            "test",
+        );
 
         // Box now spans x = 10+10..50+10 = 20..60.
-        assert!(alpha_at(&canvas, w, 15, 20) == 0, "box shifted right — left edge moved");
-        assert!(alpha_at(&canvas, w, 25, 20) > 200, "box shifted right — center present");
+        assert!(
+            alpha_at(&canvas, w, 15, 20) == 0,
+            "box shifted right — left edge moved"
+        );
+        assert!(
+            alpha_at(&canvas, w, 25, 20) > 200,
+            "box shifted right — center present"
+        );
     }
 
     #[test]
@@ -3555,7 +4530,17 @@ mod tests {
 
         // Raster + Composite stages are recorded from inside render_text.
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "clip-1");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "clip-1",
+        );
 
         let json = property_trace::drain_json();
         // Tests run in parallel and other render_text callers can record into
@@ -3650,7 +4635,17 @@ mod tests {
         let h = 60u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "clip-1");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "clip-1",
+        );
 
         // Gap midpoint (x=165) sits between the two words (10..50 and 280..320).
         // Only a unified box spanning 0..330 fills it; per-word boxes leave it empty.
@@ -3660,16 +4655,33 @@ mod tests {
             alpha_at(&canvas, w, 165, 30)
         );
         // Word regions are also filled (by the unified box).
-        assert!(alpha_at(&canvas, w, 30, 30) > 200, "word-1 region filled by unified box");
-        assert!(alpha_at(&canvas, w, 300, 30) > 200, "word-2 region filled by unified box");
+        assert!(
+            alpha_at(&canvas, w, 30, 30) > 200,
+            "word-1 region filled by unified box"
+        );
+        assert!(
+            alpha_at(&canvas, w, 300, 30) > 200,
+            "word-2 region filled by unified box"
+        );
 
         // Control: without a group box, per-word legacy backgrounds leave the gap empty.
         let mut typo_pw = typo.clone();
         typo_pw.caption_group_box = None;
         let mut canvas_pw = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas_pw, w, h, &typo_pw, 1.0, &font_store, 0, true, "clip-1");
+        render_text(
+            &mut canvas_pw,
+            w,
+            h,
+            &typo_pw,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "clip-1",
+        );
         assert_eq!(
-            alpha_at(&canvas_pw, w, 165, 30), 0,
+            alpha_at(&canvas_pw, w, 165, 30),
+            0,
             "without group box, gap between per-word boxes must stay empty"
         );
     }
@@ -3714,7 +4726,17 @@ mod tests {
         let h = 80u32;
         let font_store = FontStore::new();
         let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "clip-1");
+        render_text(
+            &mut canvas,
+            w,
+            h,
+            &typo,
+            1.0,
+            &font_store,
+            0,
+            true,
+            "clip-1",
+        );
 
         // The shadow is offset +8y and blurred, so a few px below the box (y ~ 60)
         // should carry partial shadow alpha even outside the red fill.
@@ -3741,7 +4763,10 @@ mod tests {
         assert_eq!(left[0], 255, "90deg left edge must be red");
         assert_eq!(right[2], 255, "90deg right edge must be blue");
         // 0deg = to top: bottom edge red (0%), top edge blue (100%).
-        let g0 = TextGradient { angle: 0.0, ..g.clone() };
+        let g0 = TextGradient {
+            angle: 0.0,
+            ..g.clone()
+        };
         let bottom = gradient_color_at(&g0, 50.0, 100.0, bbox);
         let top = gradient_color_at(&g0, 50.0, 0.0, bbox);
         assert_eq!(bottom[0], 255, "0deg bottom edge must be red");
@@ -3777,19 +4802,45 @@ mod tests {
                 word.word_box = None;
                 word.anim_opacity = anim_opacity;
                 let mut typo = typo_with(vec![word]);
-                typo.stroke = Some(Stroke { width: 6.0, color: [0, 0, 255, 255] });
-                typo.glow_layers = vec![Glow { amount: 1.0, radius: 12.0, color: [255, 255, 0, 255] }];
+                typo.stroke = Some(Stroke {
+                    width: 6.0,
+                    color: [0, 0, 255, 255],
+                });
+                typo.glow_layers = vec![Glow {
+                    amount: 1.0,
+                    radius: 12.0,
+                    color: [255, 255, 0, 255],
+                }];
                 let font_store = FontStore::new();
                 let mut canvas = vec![0u8; (W * H * 4) as usize];
-                render_text(&mut canvas, W, H, &typo, 1.0, &font_store, 0, true, "opacity");
+                render_text(
+                    &mut canvas,
+                    W,
+                    H,
+                    &typo,
+                    1.0,
+                    &font_store,
+                    0,
+                    true,
+                    "opacity",
+                );
                 canvas.chunks_exact(4).map(|c| c[3] as u64).sum::<u64>()
             };
             let full = total_light(1.0);
             let half = total_light(0.5);
-            eprintln!("[DBG dim] full={} half={} ratio={:.3}", full, half, half as f64 / full as f64);
+            eprintln!(
+                "[DBG dim] full={} half={} ratio={:.3}",
+                full,
+                half,
+                half as f64 / full as f64
+            );
             assert!(half < full, "dimmed word must paint less light");
             let ratio = half as f64 / full as f64;
-            assert!((ratio - 0.5).abs() < 0.15, "half opacity ≈ half light, got {}", ratio);
+            assert!(
+                (ratio - 0.5).abs() < 0.15,
+                "half opacity ≈ half light, got {}",
+                ratio
+            );
         }
 
         /// Render a single-word fixture. `mutate_word` runs before
@@ -3813,7 +4864,17 @@ mod tests {
             mutate_typo(&mut typo);
             let font_store = FontStore::new();
             let mut canvas = vec![0u8; (W * H * 4) as usize];
-            render_text(&mut canvas, W, H, &typo, 1.0, &font_store, 0, true, "phase_h");
+            render_text(
+                &mut canvas,
+                W,
+                H,
+                &typo,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "phase_h",
+            );
             canvas
         }
 
@@ -3823,7 +4884,12 @@ mod tests {
 
         fn pixel_rgba(canvas: &[u8], x: i64, y: i64) -> (u8, u8, u8, u8) {
             let idx = ((y as usize) * W as usize + x as usize) * 4;
-            (canvas[idx], canvas[idx + 1], canvas[idx + 2], canvas[idx + 3])
+            (
+                canvas[idx],
+                canvas[idx + 1],
+                canvas[idx + 2],
+                canvas[idx + 3],
+            )
         }
 
         /// Alpha bbox of non-transparent pixels in a WxH canvas.
@@ -3833,10 +4899,18 @@ mod tests {
             for y in 0..h as i64 {
                 for x in 0..W as i64 {
                     if canvas[((y * W as i64 + x) as usize) * 4 + 3] > 0 {
-                        if x < minx { minx = x; }
-                        if x > maxx { maxx = x; }
-                        if y < miny { miny = y; }
-                        if y > maxy { maxy = y; }
+                        if x < minx {
+                            minx = x;
+                        }
+                        if x > maxx {
+                            maxx = x;
+                        }
+                        if y < miny {
+                            miny = y;
+                        }
+                        if y > maxy {
+                            maxy = y;
+                        }
                     }
                 }
             }
@@ -3856,15 +4930,27 @@ mod tests {
             let (mut prev_blue, mut prev_red) = (-1i16, 256i16);
             for x in [0.0, 25.0, 50.0, 75.0, 100.0] {
                 let c = gradient_color_at(&g, x, 25.0, bbox);
-                assert!((c[2] as i16) > prev_blue, "blue channel must increase along the axis");
-                assert!((c[0] as i16) < prev_red, "red channel must decrease along the axis");
+                assert!(
+                    (c[2] as i16) > prev_blue,
+                    "blue channel must increase along the axis"
+                );
+                assert!(
+                    (c[0] as i16) < prev_red,
+                    "red channel must decrease along the axis"
+                );
                 prev_blue = c[2] as i16;
                 prev_red = c[0] as i16;
             }
             // Values outside the bbox clamp to the end stops (CSS gradient
             // extension), so sampled colors never extrapolate past the stops.
-            assert_eq!(gradient_color_at(&g, 100.0, 25.0, bbox), gradient_color_at(&g, 999.0, 25.0, bbox));
-            assert_eq!(gradient_color_at(&g, 0.0, 25.0, bbox), gradient_color_at(&g, -999.0, 25.0, bbox));
+            assert_eq!(
+                gradient_color_at(&g, 100.0, 25.0, bbox),
+                gradient_color_at(&g, 999.0, 25.0, bbox)
+            );
+            assert_eq!(
+                gradient_color_at(&g, 0.0, 25.0, bbox),
+                gradient_color_at(&g, -999.0, 25.0, bbox)
+            );
         }
 
         #[test]
@@ -3881,8 +4967,16 @@ mod tests {
             let bbox = (0.0, 0.0, 100.0, 10.0);
             // t = 0.25: midway between stop0 (black, pos 0) and stop1 (red, pos 0.5).
             let c = gradient_color_at(&g, 25.0, 5.0, bbox);
-            assert!((c[0] as i16 - 127).unsigned_abs() <= 2, "t=0.25 red ≈ 128, got {}", c[0]);
-            assert!(c[1] < 2 && c[2] < 2, "green/blue stay 0 before the white stop, got {:?}", c);
+            assert!(
+                (c[0] as i16 - 127).unsigned_abs() <= 2,
+                "t=0.25 red ≈ 128, got {}",
+                c[0]
+            );
+            assert!(
+                c[1] < 2 && c[2] < 2,
+                "green/blue stay 0 before the white stop, got {:?}",
+                c
+            );
         }
 
         #[test]
@@ -3894,9 +4988,17 @@ mod tests {
             };
             let bbox = (0.0, 0.0, 100.0, 40.0);
             let center = gradient_color_at(&g, 50.0, 20.0, bbox);
-            assert!(center[0] > 250, "radial center must be the first stop (red), got {:?}", center);
+            assert!(
+                center[0] > 250,
+                "radial center must be the first stop (red), got {:?}",
+                center
+            );
             let edge = gradient_color_at(&g, 100.0, 20.0, bbox);
-            assert!(edge[2] > 200, "radial edge must reach the last stop (blue), got {:?}", edge);
+            assert!(
+                edge[2] > 200,
+                "radial edge must reach the last stop (blue), got {:?}",
+                edge
+            );
         }
 
         // ── H2 box shadow ────────────────────────────────────────────────
@@ -3926,21 +5028,46 @@ mod tests {
                 radius_br: 0.0,
                 blur: 0.0,
                 border: None,
-                shadow: Some(BoxShadow { x: 20.0, y: 30.0, blur: 0.0, color: [0, 0, 0, 255] }),
+                shadow: Some(BoxShadow {
+                    x: 20.0,
+                    y: 30.0,
+                    blur: 0.0,
+                    color: [0, 0, 0, 255],
+                }),
                 gradient: None,
             });
             let typo = typo_with(vec![word]);
             let font_store = FontStore::new();
             let mut canvas = vec![0u8; (W * H * 4) as usize];
-            render_text(&mut canvas, W, H, &typo, 1.0, &font_store, 0, true, "phase_h");
+            render_text(
+                &mut canvas,
+                W,
+                H,
+                &typo,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "phase_h",
+            );
 
             // Shadow silhouette = box shifted (20,30) → (110,100)-(150,120).
             let inside_shadow = alpha_at(&canvas, W, 140, 110);
-            assert!(inside_shadow > 200, "pixel right+down of the box must be the shadow, got {}", inside_shadow);
+            assert!(
+                inside_shadow > 200,
+                "pixel right+down of the box must be the shadow, got {}",
+                inside_shadow
+            );
             let left_up_gap = alpha_at(&canvas, W, 84, 64);
-            assert_eq!(left_up_gap, 0, "pixel left+up of the box must stay transparent (shadow is NOT mirrored)");
+            assert_eq!(
+                left_up_gap, 0,
+                "pixel left+up of the box must stay transparent (shadow is NOT mirrored)"
+            );
             let between = alpha_at(&canvas, W, 100, 95);
-            assert_eq!(between, 0, "gap between box (ends y=90) and shadow (starts y=100) must be empty");
+            assert_eq!(
+                between, 0,
+                "gap between box (ends y=90) and shadow (starts y=100) must be empty"
+            );
         }
 
         #[test]
@@ -3967,23 +5094,47 @@ mod tests {
                 radius_br: 0.0,
                 blur: 0.0,
                 border: None,
-                shadow: Some(BoxShadow { x: 0.0, y: 0.0, blur: 20.0, color: [0, 0, 0, 255] }),
+                shadow: Some(BoxShadow {
+                    x: 0.0,
+                    y: 0.0,
+                    blur: 20.0,
+                    color: [0, 0, 0, 255],
+                }),
                 gradient: None,
             });
             let typo = typo_with(vec![word]);
             let font_store = FontStore::new();
             let mut canvas = vec![0u8; (W * H * 4) as usize];
-            render_text(&mut canvas, W, H, &typo, 1.0, &font_store, 0, true, "phase_h");
+            render_text(
+                &mut canvas,
+                W,
+                H,
+                &typo,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "phase_h",
+            );
 
             // Box bottom edge y=90; walk down the shadow axis below the box.
             let near = alpha_at(&canvas, W, 110, 92);
             let mid = alpha_at(&canvas, W, 110, 100);
             let far = alpha_at(&canvas, W, 110, 112);
-            assert!(near > mid && mid > far && far > 0,
+            assert!(
+                near > mid && mid > far && far > 0,
                 "shadow alpha must decay monotonically with distance: near={} mid={} far={}",
-                near, mid, far);
+                near,
+                mid,
+                far
+            );
             // ~2σ = 20px from the edge: exp(-2) ≈ 0.135 → well below mid.
-            assert!(far < mid / 3, "2σ falloff must be steep: mid={} far={}", mid, far);
+            assert!(
+                far < mid / 3,
+                "2σ falloff must be steep: mid={} far={}",
+                mid,
+                far
+            );
         }
 
         // ── H3 text shadow ───────────────────────────────────────────────
@@ -3992,22 +5143,52 @@ mod tests {
         fn text_shadow_direction_extends_silhouette_right_and_down() {
             // CSS text-shadow: +x right, +y down; painted behind the glyph.
             let base = render_fx(|_| {}, |_| {});
-            let shadowed = render_fx(|w| {
-                w.word_shadow = Some(BoxShadow { x: 12.0, y: 8.0, blur: 0.0, color: [0, 0, 0, 255] });
-            }, |_| {});
+            let shadowed = render_fx(
+                |w| {
+                    w.word_shadow = Some(BoxShadow {
+                        x: 12.0,
+                        y: 8.0,
+                        blur: 0.0,
+                        color: [0, 0, 0, 255],
+                    });
+                },
+                |_| {},
+            );
             assert!(diff(&base, &shadowed) > 0, "word shadow must change pixels");
 
             let (bx0, by0, bx1, by1) = alpha_bbox(&base);
             let (sx0, sy0, sx1, sy1) = alpha_bbox(&shadowed);
-            assert!(sx1 >= bx1 + 4, "shadow must extend the silhouette right ({} >= {})", sx1, bx1 + 4);
-            assert!(sy1 >= by1 + 4, "shadow must extend the silhouette down ({} >= {})", sy1, by1 + 4);
-            assert!(sx0 >= bx0 - 2 && sy0 >= by0 - 2,
+            assert!(
+                sx1 >= bx1 + 4,
+                "shadow must extend the silhouette right ({} >= {})",
+                sx1,
+                bx1 + 4
+            );
+            assert!(
+                sy1 >= by1 + 4,
+                "shadow must extend the silhouette down ({} >= {})",
+                sy1,
+                by1 + 4
+            );
+            assert!(
+                sx0 >= bx0 - 2 && sy0 >= by0 - 2,
                 "shadow must NOT extend the silhouette up/left: ({},{}) vs base ({},{})",
-                sx0, sy0, bx0, by0);
+                sx0,
+                sy0,
+                bx0,
+                by0
+            );
             // The newly-painted fringe is the shadow color (black), not glyph fill.
             let fr = pixel_rgba(&shadowed, bx1 + 2, by1 + 2);
-            assert!(fr.3 > 0, "fringe pixel right+down of the glyph must be painted");
-            assert!(fr.0 + fr.1 + fr.2 < 60, "fringe pixel must be the shadow color (black), got {:?}", fr);
+            assert!(
+                fr.3 > 0,
+                "fringe pixel right+down of the glyph must be painted"
+            );
+            assert!(
+                fr.0 + fr.1 + fr.2 < 60,
+                "fringe pixel must be the shadow color (black), got {:?}",
+                fr
+            );
         }
 
         // ── H4 stroke ────────────────────────────────────────────────────
@@ -4018,7 +5199,15 @@ mod tests {
             // strokeText = centered outline). Expansion must appear on all four
             // sides and never exceed the stroke width.
             let base = render_fx(|_| {}, |t| t.stroke = None);
-            let stroked = render_fx(|_| {}, |t| t.stroke = Some(Stroke { width: 8.0, color: [0, 0, 255, 255] }));
+            let stroked = render_fx(
+                |_| {},
+                |t| {
+                    t.stroke = Some(Stroke {
+                        width: 8.0,
+                        color: [0, 0, 255, 255],
+                    })
+                },
+            );
             assert!(diff(&base, &stroked) > 0, "stroke must change pixels");
 
             let (bx0, by0, bx1, by1) = alpha_bbox(&base);
@@ -4037,15 +5226,29 @@ mod tests {
             // word.word_stroke (per-word) must win over typography.stroke
             // (style-level), matching Preview's per-word override precedence.
             let stroked = render_fx(
-                |w| w.word_stroke = Some(Stroke { width: 8.0, color: [0, 0, 255, 255] }),
-                |t| t.stroke = Some(Stroke { width: 8.0, color: [255, 0, 0, 255] }),
+                |w| {
+                    w.word_stroke = Some(Stroke {
+                        width: 8.0,
+                        color: [0, 0, 255, 255],
+                    })
+                },
+                |t| {
+                    t.stroke = Some(Stroke {
+                        width: 8.0,
+                        color: [255, 0, 0, 255],
+                    })
+                },
             );
             let bbox = alpha_bbox(&stroked);
             // The outermost painted column is the stroke ring (glyph can't reach
             // it), so its color must be the per-word override (blue), not red.
             let ring = pixel_rgba(&stroked, bbox.0, (bbox.1 + bbox.3) / 2);
-            assert_eq!((ring.0, ring.1, ring.2), (0, 0, 255),
-                "ring pixel {:?} must be the per-word stroke color (blue), the override wins", ring);
+            assert_eq!(
+                (ring.0, ring.1, ring.2),
+                (0, 0, 255),
+                "ring pixel {:?} must be the per-word stroke color (blue), the override wins",
+                ring
+            );
         }
 
         // ── H5 glow ──────────────────────────────────────────────────────
@@ -4053,16 +5256,26 @@ mod tests {
         #[test]
         fn glow_halo_extends_beyond_glyphs_with_glow_color() {
             let base = render_fx(|_| {}, |_| {});
-            let glowing = render_fx(|_| {}, |t| {
-                t.glow = Some(Glow { amount: 1.0, radius: 14.0, color: [255, 255, 0, 255] })
-            });
+            let glowing = render_fx(
+                |_| {},
+                |t| {
+                    t.glow = Some(Glow {
+                        amount: 1.0,
+                        radius: 14.0,
+                        color: [255, 255, 0, 255],
+                    })
+                },
+            );
             assert!(diff(&base, &glowing) > 0, "glow must change pixels");
 
             let (bx0, by0, bx1, by1) = alpha_bbox(&base);
             let (gx0, gy0, gx1, gy1) = alpha_bbox(&glowing);
-            assert!(gx0 <= bx0 - 2 && gy0 <= by0 - 2 && gx1 >= bx1 + 2 && gy1 >= by1 + 2,
+            assert!(
+                gx0 <= bx0 - 2 && gy0 <= by0 - 2 && gx1 >= bx1 + 2 && gy1 >= by1 + 2,
                 "glow halo must extend the silhouette on every side: base={:?} glow={:?}",
-                (bx0, by0, bx1, by1), (gx0, gy0, gx1, gy1));
+                (bx0, by0, bx1, by1),
+                (gx0, gy0, gx1, gy1)
+            );
             // The halo fringe carries the glow color (yellow), not glyph white.
             // Gaussian falloff makes the exact reach row-dependent (inter-glyph
             // gaps push the silhouette inward on some rows), so scan the whole
@@ -4077,8 +5290,11 @@ mod tests {
                     fringe = px;
                 }
             }
-            assert!(fringe.0 > 200 && fringe.2 < 60,
-                "halo fringe must be the glow color, got {:?}", fringe);
+            assert!(
+                fringe.0 > 200 && fringe.2 < 60,
+                "halo fringe must be the glow color, got {:?}",
+                fringe
+            );
         }
 
         #[test]
@@ -4090,13 +5306,24 @@ mod tests {
             // SMOOTHLY x adjacent halo pixels differ gently, and points well
             // beyond the glyphs stay far from full alpha.
             let base = render_fx(|_| {}, |_| {});
-            let glowing = render_fx(|_| {}, |t| {
-                t.glow_layers = vec![Glow { amount: 1.0, radius: 60.0, color: [255, 255, 255, 255] }];
-            });
+            let glowing = render_fx(
+                |_| {},
+                |t| {
+                    t.glow_layers = vec![Glow {
+                        amount: 1.0,
+                        radius: 60.0,
+                        color: [255, 255, 255, 255],
+                    }];
+                },
+            );
             let (bx0, by0, bx1, by1) = alpha_bbox(&base);
             let (gx0, gy0, gx1, gy1) = alpha_bbox(&glowing);
-            assert!(gx0 < bx0 && gy0 < by0 && gx1 > bx1 && gy1 > by1,
-                "halo must extend past glyphs: base={:?} glow={:?}", (bx0, by0, bx1, by1), (gx0, gy0, gx1, gy1));
+            assert!(
+                gx0 < bx0 && gy0 < by0 && gx1 > bx1 && gy1 > by1,
+                "halo must extend past glyphs: base={:?} glow={:?}",
+                (bx0, by0, bx1, by1),
+                (gx0, gy0, gx1, gy1)
+            );
 
             // Scanline through the vertical middle of the right halo band
             // (between glyph edge and silhouette edge): no adjacent-pixel
@@ -4105,8 +5332,10 @@ mod tests {
             let mut prev_a = pixel_rgba(&glowing, bx1 + 4, y).3;
             for x in (bx1 + 5)..gx1 {
                 let a = pixel_rgba(&glowing, x, y).3;
-                assert!((i32::from(a) - i32::from(prev_a)).abs() <= 96,
-                    "halo must be smooth at x={x}: alpha {prev_a} -> {a}");
+                assert!(
+                    (i32::from(a) - i32::from(prev_a)).abs() <= 96,
+                    "halo must be smooth at x={x}: alpha {prev_a} -> {a}"
+                );
                 prev_a = a;
             }
         }
@@ -4124,8 +5353,18 @@ mod tests {
                 },
                 |t| {
                     t.glyph_shadow_layers = vec![
-                        BoxShadow { x: 16.0, y: 0.0, blur: 0.0, color: [255, 0, 0, 255] },
-                        BoxShadow { x: -16.0, y: 0.0, blur: 0.0, color: [0, 0, 255, 255] },
+                        BoxShadow {
+                            x: 16.0,
+                            y: 0.0,
+                            blur: 0.0,
+                            color: [255, 0, 0, 255],
+                        },
+                        BoxShadow {
+                            x: -16.0,
+                            y: 0.0,
+                            blur: 0.0,
+                            color: [0, 0, 255, 255],
+                        },
                     ];
                 },
             );
@@ -4145,8 +5384,14 @@ mod tests {
                     }
                 }
             }
-            assert!(red_right > 20, "layer[0] (red, +x) must paint, got {red_right} px");
-            assert!(blue_left > 20, "layer[1] (blue, -x) must paint too, got {blue_left} px");
+            assert!(
+                red_right > 20,
+                "layer[0] (red, +x) must paint, got {red_right} px"
+            );
+            assert!(
+                blue_left > 20,
+                "layer[1] (blue, -x) must paint too, got {blue_left} px"
+            );
         }
 
         #[test]
@@ -4158,12 +5403,27 @@ mod tests {
                     w.color = "#ffffff".to_string();
                     w.background_color = None;
                     w.background_opacity = 0.0;
-                    w.word_shadow = Some(BoxShadow { x: 10.0, y: 0.0, blur: 0.0, color: [0, 255, 0, 255] });
+                    w.word_shadow = Some(BoxShadow {
+                        x: 10.0,
+                        y: 0.0,
+                        blur: 0.0,
+                        color: [0, 255, 0, 255],
+                    });
                 },
                 |t| {
                     t.glyph_shadow_layers = vec![
-                        BoxShadow { x: 16.0, y: 0.0, blur: 0.0, color: [255, 0, 0, 255] },
-                        BoxShadow { x: -16.0, y: 0.0, blur: 0.0, color: [0, 0, 255, 255] },
+                        BoxShadow {
+                            x: 16.0,
+                            y: 0.0,
+                            blur: 0.0,
+                            color: [255, 0, 0, 255],
+                        },
+                        BoxShadow {
+                            x: -16.0,
+                            y: 0.0,
+                            blur: 0.0,
+                            color: [0, 0, 255, 255],
+                        },
                     ];
                 },
             );
@@ -4186,7 +5446,10 @@ mod tests {
                 }
             }
             assert!(green > 20, "per-word override must paint, got {green} px");
-            assert_eq!(stray_style, 0, "style layers must be fully replaced by the override, got {stray_style} px");
+            assert_eq!(
+                stray_style, 0,
+                "style layers must be fully replaced by the override, got {stray_style} px"
+            );
         }
 
         // ── H6 style-level layer wiring (clip → renderer) ───────────────
@@ -4197,52 +5460,84 @@ mod tests {
             // shadow_layers / text_gradient) must reach pixels on their own —
             // per-word carriers stay None. shadow_layers binds to box
             // backgrounds (glyph shadows use the text_shadow path).
-            let plain_word = |w: &mut WordLayout| w.word_box = Some(WordBox {
-                enabled: true,
-                color: [255, 0, 0, 255],
-                opacity: 1.0,
-                padding_x: 4.0,
-                padding_y: 4.0,
-                radius_tl: 0.0,
-                radius_tr: 0.0,
-                radius_bl: 0.0,
-                radius_br: 0.0,
-                blur: 0.0,
-                border: None,
-                shadow: None,
-                gradient: None,
-            });
+            let plain_word = |w: &mut WordLayout| {
+                w.word_box = Some(WordBox {
+                    enabled: true,
+                    color: [255, 0, 0, 255],
+                    opacity: 1.0,
+                    padding_x: 4.0,
+                    padding_y: 4.0,
+                    radius_tl: 0.0,
+                    radius_tr: 0.0,
+                    radius_bl: 0.0,
+                    radius_br: 0.0,
+                    blur: 0.0,
+                    border: None,
+                    shadow: None,
+                    gradient: None,
+                })
+            };
 
             let off = render_fx(|w| w.word_stroke = None, |_| {});
             let on_stroke = render_fx(
                 |w| w.word_stroke = None,
-                |t| t.stroke_layers = vec![Stroke { width: 6.0, color: [0, 0, 255, 255] }],
+                |t| {
+                    t.stroke_layers = vec![Stroke {
+                        width: 6.0,
+                        color: [0, 0, 255, 255],
+                    }]
+                },
             );
-            assert!(diff(&off, &on_stroke) > 0, "style-level stroke_layers must be consumed");
+            assert!(
+                diff(&off, &on_stroke) > 0,
+                "style-level stroke_layers must be consumed"
+            );
 
             let off_glow = render_fx(|w| w.word_glow = None, |_| {});
             let on_glow = render_fx(
                 |w| w.word_glow = None,
-                |t| t.glow_layers = vec![Glow { amount: 1.0, radius: 10.0, color: [255, 255, 0, 255] }],
+                |t| {
+                    t.glow_layers = vec![Glow {
+                        amount: 1.0,
+                        radius: 10.0,
+                        color: [255, 255, 0, 255],
+                    }]
+                },
             );
-            assert!(diff(&off_glow, &on_glow) > 0, "style-level glow_layers must be consumed");
+            assert!(
+                diff(&off_glow, &on_glow) > 0,
+                "style-level glow_layers must be consumed"
+            );
 
             let off_shadow = render_fx(plain_word, |_t| {});
-            let on_shadow = render_fx(
-                plain_word,
-                |t| t.shadow_layers = vec![BoxShadow { x: 8.0, y: 8.0, blur: 6.0, color: [0, 0, 0, 200] }],
+            let on_shadow = render_fx(plain_word, |t| {
+                t.shadow_layers = vec![BoxShadow {
+                    x: 8.0,
+                    y: 8.0,
+                    blur: 6.0,
+                    color: [0, 0, 0, 200],
+                }]
+            });
+            assert!(
+                diff(&off_shadow, &on_shadow) > 0,
+                "style-level shadow_layers must be consumed on boxes"
             );
-            assert!(diff(&off_shadow, &on_shadow) > 0, "style-level shadow_layers must be consumed on boxes");
 
             let off_grad = render_fx(|_| {}, |_| {});
-            let on_grad = render_fx(|_| {}, |t| {
-                t.text_gradient = Some(TextGradient {
-                    kind: "linear".to_string(),
-                    angle: 90.0,
-                    stops: vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 255])],
-                })
-            });
-            assert!(diff(&off_grad, &on_grad) > 0, "style-level text_gradient must be consumed");
+            let on_grad = render_fx(
+                |_| {},
+                |t| {
+                    t.text_gradient = Some(TextGradient {
+                        kind: "linear".to_string(),
+                        angle: 90.0,
+                        stops: vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 255])],
+                    })
+                },
+            );
+            assert!(
+                diff(&off_grad, &on_grad) > 0,
+                "style-level text_gradient must be consumed"
+            );
         }
 
         #[test]
@@ -4274,19 +5569,41 @@ mod tests {
                 radius_br: 10.0,
                 blur: 0.0,
                 border: None,
-                shadow: Some(BoxShadow { x: 0.0, y: 10.0, blur: 8.0, color: [0, 0, 0, 255] }),
+                shadow: Some(BoxShadow {
+                    x: 0.0,
+                    y: 10.0,
+                    blur: 8.0,
+                    color: [0, 0, 0, 255],
+                }),
                 gradient: None,
             });
             let font_store = FontStore::new();
             let mut canvas = vec![0u8; (W * H * 4) as usize];
-            render_text(&mut canvas, W, H, &typo, 1.0, &font_store, 0, true, "phase_h");
+            render_text(
+                &mut canvas,
+                W,
+                H,
+                &typo,
+                1.0,
+                &font_store,
+                0,
+                true,
+                "phase_h",
+            );
 
             // Group run spans x≈45..153; the shadow (y+10, blurred) must be
             // visible beneath the GROUP's gap (x≈92) — one shadow, not two.
             let under_gap = alpha_at(&canvas, W, 95, 82);
-            assert!(under_gap > 40, "shadow must be present under the gap between the two words, got {}", under_gap);
+            assert!(
+                under_gap > 40,
+                "shadow must be present under the gap between the two words, got {}",
+                under_gap
+            );
             let beyond_edge = alpha_at(&canvas, W, 95, 105);
-            assert_eq!(beyond_edge, 0, "far below the blurred shadow tail nothing may be painted");
+            assert_eq!(
+                beyond_edge, 0,
+                "far below the blurred shadow tail nothing may be painted"
+            );
         }
     }
 
@@ -4298,7 +5615,10 @@ mod tests {
     mod consumption_probe {
         use super::*;
 
-        fn render_variant(word: WordLayout, mutate_typo: impl FnOnce(&mut EvaluatedTypography)) -> Vec<u8> {
+        fn render_variant(
+            word: WordLayout,
+            mutate_typo: impl FnOnce(&mut EvaluatedTypography),
+        ) -> Vec<u8> {
             let mut typo = typo_with(vec![word]);
             mutate_typo(&mut typo);
             let w = 220u32;
@@ -4324,14 +5644,27 @@ mod tests {
         fn raster_output_is_nonempty_for_boxed_text() {
             // RasterOutput stage: a boxed caption must yield visible pixels.
             let box_ = WordBox {
-                enabled: true, color: [255, 0, 0, 255], opacity: 1.0,
-                padding_x: 4.0, padding_y: 4.0,
-                radius_tl: 0.0, radius_tr: 0.0, radius_bl: 0.0, radius_br: 0.0,
-                blur: 0.0, border: None, shadow: None, gradient: None,
+                enabled: true,
+                color: [255, 0, 0, 255],
+                opacity: 1.0,
+                padding_x: 4.0,
+                padding_y: 4.0,
+                radius_tl: 0.0,
+                radius_tr: 0.0,
+                radius_bl: 0.0,
+                radius_br: 0.0,
+                blur: 0.0,
+                border: None,
+                shadow: None,
+                gradient: None,
             };
             let canvas = render_variant(word_with_box(box_), |_| {});
             let nonempty = raster_nonempty_count(&canvas);
-            assert!(nonempty > 100, "RasterOutput must contain visible pixels (got {})", nonempty);
+            assert!(
+                nonempty > 100,
+                "RasterOutput must contain visible pixels (got {})",
+                nonempty
+            );
             // GPUTransformOutput (text_<id>_f0_transform.png) is source * |scale|,
             // verified separately from the transform PNG dimensions.
         }
@@ -4344,7 +5677,10 @@ mod tests {
             base.color = "#ffffff".to_string();
             let off = render_variant(base.clone(), |t| t.letter_spacing = 0.0);
             let on = render_variant(base.clone(), |t| t.letter_spacing = 80.0);
-            assert!(diff_count(&off, &on) > 0, "letter_spacing must change pixels (now consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "letter_spacing must change pixels (now consumed)"
+            );
         }
 
         #[test]
@@ -4354,7 +5690,10 @@ mod tests {
             base.text = "a b".to_string(); // word_spacing only affects inter-word gaps
             let off = render_variant(base.clone(), |t| t.word_spacing = 0.0);
             let on = render_variant(base.clone(), |t| t.word_spacing = 80.0);
-            assert!(diff_count(&off, &on) > 0, "word_spacing must change pixels (now consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "word_spacing must change pixels (now consumed)"
+            );
         }
 
         #[test]
@@ -4364,7 +5703,10 @@ mod tests {
             let off = render_variant(base.clone(), |_| {});
             base.color_override = Some([0u8, 255, 0, 255]);
             let on = render_variant(base.clone(), |_| {});
-            assert!(diff_count(&off, &on) > 0, "color_over­ride must change pixels (now consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "color_over­ride must change pixels (now consumed)"
+            );
         }
 
         #[test]
@@ -4375,7 +5717,10 @@ mod tests {
             let off = render_variant(base.clone(), |_| {});
             base.font_weight_override = Some(900.0);
             let on = render_variant(base.clone(), |_| {});
-            assert!(diff_count(&off, &on) > 0, "font_weight_override must change pixels (now consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "font_weight_override must change pixels (now consumed)"
+            );
         }
 
         #[test]
@@ -4388,7 +5733,10 @@ mod tests {
             let off = render_variant(base.clone(), |_| {});
             base.background_color_override = Some("#00ff00".to_string());
             let on = render_variant(base.clone(), |_| {});
-            assert!(diff_count(&off, &on) > 0, "background_color_override must change pixels (now consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "background_color_override must change pixels (now consumed)"
+            );
         }
 
         #[test]
@@ -4398,7 +5746,10 @@ mod tests {
             let off = render_variant(base.clone(), |_| {});
             base.skew_x_deg = 45.0;
             let on = render_variant(base.clone(), |_| {});
-            assert!(diff_count(&off, &on) > 0, "skew_x_deg must change pixels (now consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "skew_x_deg must change pixels (now consumed)"
+            );
         }
 
         // ── CONSUMED paths: feature changes pixels → renderer reads it ──
@@ -4407,55 +5758,99 @@ mod tests {
         fn glow_consumed() {
             let base = word_with_blur(0.0);
             let off = render_variant(base.clone(), |t| t.glow = None);
-            let on = render_variant(base.clone(), |t| t.glow = Some(Glow { amount: 1.0, radius: 14.0, color: [255, 255, 0, 255] }));
-            assert!(diff_count(&off, &on) > 0, "glow must change pixels (consumed)");
+            let on = render_variant(base.clone(), |t| {
+                t.glow = Some(Glow {
+                    amount: 1.0,
+                    radius: 14.0,
+                    color: [255, 255, 0, 255],
+                })
+            });
+            assert!(
+                diff_count(&off, &on) > 0,
+                "glow must change pixels (consumed)"
+            );
         }
 
         #[test]
         fn text_shadow_consumed() {
             let mut base = word_with_blur(0.0);
             let off = render_variant(base.clone(), |_| {});
-            base.word_shadow = Some(BoxShadow { x: 14.0, y: 14.0, blur: 8.0, color: [0, 0, 0, 255] });
+            base.word_shadow = Some(BoxShadow {
+                x: 14.0,
+                y: 14.0,
+                blur: 8.0,
+                color: [0, 0, 0, 255],
+            });
             let on = render_variant(base.clone(), |_| {});
-            assert!(diff_count(&off, &on) > 0, "per-word text shadow must change pixels (consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "per-word text shadow must change pixels (consumed)"
+            );
         }
 
         #[test]
         fn stroke_consumed() {
             let mut base = word_with_blur(0.0);
             let off = render_variant(base.clone(), |_| {});
-            base.word_stroke = Some(Stroke { width: 6.0, color: [0, 0, 255, 255] });
+            base.word_stroke = Some(Stroke {
+                width: 6.0,
+                color: [0, 0, 255, 255],
+            });
             let on = render_variant(base.clone(), |_| {});
-            assert!(diff_count(&off, &on) > 0, "per-word stroke must change pixels (consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "per-word stroke must change pixels (consumed)"
+            );
         }
 
         #[test]
         fn box_shadow_consumed() {
             let box_ = WordBox {
-                enabled: true, color: [255, 0, 0, 255], opacity: 1.0,
-                padding_x: 4.0, padding_y: 4.0,
-                radius_tl: 0.0, radius_tr: 0.0, radius_bl: 0.0, radius_br: 0.0,
-                blur: 0.0, border: None, shadow: None, gradient: None,
+                enabled: true,
+                color: [255, 0, 0, 255],
+                opacity: 1.0,
+                padding_x: 4.0,
+                padding_y: 4.0,
+                radius_tl: 0.0,
+                radius_tr: 0.0,
+                radius_bl: 0.0,
+                radius_br: 0.0,
+                blur: 0.0,
+                border: None,
+                shadow: None,
+                gradient: None,
             };
             let base = word_with_box(box_);
             let off = render_variant(base.clone(), |_| {});
             let mut on_word = base.clone();
-            on_word.word_box.as_mut().unwrap().shadow =
-                Some(BoxShadow { x: 20.0, y: 20.0, blur: 12.0, color: [0, 0, 0, 255] });
+            on_word.word_box.as_mut().unwrap().shadow = Some(BoxShadow {
+                x: 20.0,
+                y: 20.0,
+                blur: 12.0,
+                color: [0, 0, 0, 255],
+            });
             let on = render_variant(on_word, |_| {});
-            assert!(diff_count(&off, &on) > 0, "box shadow must change pixels (consumed)");
+            assert!(
+                diff_count(&off, &on) > 0,
+                "box shadow must change pixels (consumed)"
+            );
         }
 
         #[test]
         fn text_gradient_consumed() {
             let base = word_with_blur(0.0);
             let off = render_variant(base.clone(), |t| t.text_gradient = None);
-            let on = render_variant(base.clone(), |t| t.text_gradient = Some(TextGradient {
-                kind: "linear".to_string(),
-                angle: 0.0,
-                stops: vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 255])],
-            }));
-            assert!(diff_count(&off, &on) > 0, "text gradient must change pixels (consumed)");
+            let on = render_variant(base.clone(), |t| {
+                t.text_gradient = Some(TextGradient {
+                    kind: "linear".to_string(),
+                    angle: 0.0,
+                    stops: vec![(0.0, [255, 0, 0, 255]), (1.0, [0, 0, 255, 255])],
+                })
+            });
+            assert!(
+                diff_count(&off, &on) > 0,
+                "text gradient must change pixels (consumed)"
+            );
         }
 
         /// Run `f` with an in-memory tracing subscriber that captures every
@@ -4477,7 +5872,9 @@ mod tests {
             logs.iter()
                 .find(|l| l.contains("TEXT_RENDER_ROUTE_SUMMARY"))
                 .cloned()
-                .unwrap_or_else(|| panic!("expected a TEXT_RENDER_ROUTE_SUMMARY line, got: {:?}", logs))
+                .unwrap_or_else(|| {
+                    panic!("expected a TEXT_RENDER_ROUTE_SUMMARY line, got: {:?}", logs)
+                })
         }
 
         #[test]
@@ -4508,7 +5905,17 @@ mod tests {
                 });
                 let font_store = FontStore::new();
                 let mut canvas = vec![0u8; 200 * 200 * 4];
-                render_text(&mut canvas, 200, 200, &typo, 1.0, &font_store, 0, true, "test_clip");
+                render_text(
+                    &mut canvas,
+                    200,
+                    200,
+                    &typo,
+                    1.0,
+                    &font_store,
+                    0,
+                    true,
+                    "test_clip",
+                );
             });
             let summary = route_summary(&logs.lock().unwrap());
             assert!(
@@ -4521,7 +5928,11 @@ mod tests {
                 "per-word path must be suppressed: {}",
                 summary
             );
-            assert!(summary.contains("OK:"), "verdict must be OK (unified path): {}", summary);
+            assert!(
+                summary.contains("OK:"),
+                "verdict must be OK (unified path): {}",
+                summary
+            );
         }
 
         #[test]
@@ -4537,7 +5948,17 @@ mod tests {
                 let typo = typo_with(vec![word_with_blur(0.0)]);
                 let font_store = FontStore::new();
                 let mut canvas = vec![0u8; 200 * 200 * 4];
-                render_text(&mut canvas, 200, 200, &typo, 1.0, &font_store, 0, true, "test_clip");
+                render_text(
+                    &mut canvas,
+                    200,
+                    200,
+                    &typo,
+                    1.0,
+                    &font_store,
+                    0,
+                    true,
+                    "test_clip",
+                );
             });
             let summary = route_summary(&logs.lock().unwrap());
             assert!(
@@ -4546,7 +5967,8 @@ mod tests {
                 summary
             );
             assert!(
-                summary.contains("per_word_box_draw_calls=") && !summary.contains("per_word_box_draw_calls=0"),
+                summary.contains("per_word_box_draw_calls=")
+                    && !summary.contains("per_word_box_draw_calls=0"),
                 "per-word (unified) path must fire: {}",
                 summary
             );
@@ -4557,150 +5979,168 @@ mod tests {
             );
         }
 
-    /// Bounding box (in canvas pixels) of all non-transparent alpha. Used to
-    /// prove a raster is glyph-shaped rather than a filled-opaque canvas.
-    fn alpha_bbox(canvas: &[u8], w: u32) -> (i64, i64, i64, i64) {
-        let h = canvas.len() / (w as usize * 4);
-        let mut minx = i64::MAX;
-        let mut miny = i64::MAX;
-        let mut maxx = i64::MIN;
-        let mut maxy = i64::MIN;
-        for y in 0..h as i64 {
-            for x in 0..w as i64 {
-                let a = canvas[((y * w as i64 + x) as usize) * 4 + 3];
-                if a > 0 {
-                    if x < minx { minx = x; }
-                    if x > maxx { maxx = x; }
-                    if y < miny { miny = y; }
-                    if y > maxy { maxy = y; }
+        /// Bounding box (in canvas pixels) of all non-transparent alpha. Used to
+        /// prove a raster is glyph-shaped rather than a filled-opaque canvas.
+        fn alpha_bbox(canvas: &[u8], w: u32) -> (i64, i64, i64, i64) {
+            let h = canvas.len() / (w as usize * 4);
+            let mut minx = i64::MAX;
+            let mut miny = i64::MAX;
+            let mut maxx = i64::MIN;
+            let mut maxy = i64::MIN;
+            for y in 0..h as i64 {
+                for x in 0..w as i64 {
+                    let a = canvas[((y * w as i64 + x) as usize) * 4 + 3];
+                    if a > 0 {
+                        if x < minx {
+                            minx = x;
+                        }
+                        if x > maxx {
+                            maxx = x;
+                        }
+                        if y < miny {
+                            miny = y;
+                        }
+                        if y > maxy {
+                            maxy = y;
+                        }
+                    }
                 }
             }
+            if minx == i64::MAX {
+                (0, 0, -1, -1)
+            } else {
+                (minx, miny, maxx, maxy)
+            }
         }
-        if minx == i64::MAX {
-            (0, 0, -1, -1)
-        } else {
-            (minx, miny, maxx, maxy)
+
+        /// Helper: two plain words with no box, on a transparent canvas.
+        fn plain_words_no_box() -> Vec<WordLayout> {
+            let mut a = word_with_blur(0.0);
+            a.text = "New".to_string();
+            a.x = 50.0;
+            a.y = 40.0;
+            a.width = 60.0;
+            a.height = 30.0;
+            a.background_color = None;
+            a.background_opacity = 0.0;
+            a.word_box = None;
+            let mut b = word_with_blur(0.0);
+            b.text = "Text".to_string();
+            b.x = 170.0;
+            b.y = 40.0;
+            b.index = 1;
+            b.position_in_line = 1;
+            b.width = 60.0;
+            b.height = 30.0;
+            b.background_color = None;
+            b.background_opacity = 0.0;
+            b.word_box = None;
+            vec![a, b]
         }
-    }
 
-    /// Helper: two plain words with no box, on a transparent canvas.
-    fn plain_words_no_box() -> Vec<WordLayout> {
-        let mut a = word_with_blur(0.0);
-        a.text = "New".to_string();
-        a.x = 50.0;
-        a.y = 40.0;
-        a.width = 60.0;
-        a.height = 30.0;
-        a.background_color = None;
-        a.background_opacity = 0.0;
-        a.word_box = None;
-        let mut b = word_with_blur(0.0);
-        b.text = "Text".to_string();
-        b.x = 170.0;
-        b.y = 40.0;
-        b.index = 1;
-        b.position_in_line = 1;
-        b.width = 60.0;
-        b.height = 30.0;
-        b.background_color = None;
-        b.background_opacity = 0.0;
-        b.word_box = None;
-        vec![a, b]
-    }
-
-    #[test]
-    fn text_raster_without_box_is_transparent_with_glyph_alpha() {
-        // Regression for the "near-white / opaque raster" symptom: a plain text
-        // layer with NO box must produce a mostly-transparent raster containing
-        // only glyph pixels — never a filled-opaque canvas.
-        let font_store = FontStore::new();
-        let w = 240u32;
-        let h = 90u32;
-        let typo = typo_with(plain_words_no_box());
-        let mut canvas = vec![0u8; (w * h * 4) as usize];
-        render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "test");
-
-        let total = (w * h) as usize;
-        let transparent = canvas.chunks_exact(4).filter(|px| px[3] == 0).count();
-        let alpha_sum: u32 = canvas.chunks_exact(4).map(|px| px[3] as u32).sum();
-        assert!(alpha_sum > 0, "glyphs must paint non-zero alpha");
-        assert!(
-            transparent as f64 / total as f64 > 0.8,
-            "raster must be mostly transparent, got {}/{} transparent",
-            transparent,
-            total
-        );
-        // Alpha must be glyph-shaped: non-empty and NOT spanning the whole canvas.
-        let (minx, miny, maxx, maxy) = alpha_bbox(&canvas, w);
-        assert!(maxx > minx && maxy > miny, "alpha bbox must be non-empty");
-        assert!(
-            maxx - minx < w as i64 - 4 && maxy - miny < h as i64 - 4,
-            "alpha must not fill the entire canvas (got bbox {:?} in {}x{})",
-            (minx, miny, maxx, maxy),
-            w,
-            h
-        );
-    }
-
-    #[test]
-    fn text_raster_with_group_box_adds_exactly_box_region() {
-        // Plain text + one unified group box (radius=118, the real export's
-        // corner setting). The raster must gain opaque box pixels over the
-        // no-box baseline — proving the box is actually drawn, not skipped.
-        let font_store = FontStore::new();
-        let w = 240u32;
-        let h = 90u32;
-
-        let base = {
+        #[test]
+        fn text_raster_without_box_is_transparent_with_glyph_alpha() {
+            // Regression for the "near-white / opaque raster" symptom: a plain text
+            // layer with NO box must produce a mostly-transparent raster containing
+            // only glyph pixels — never a filled-opaque canvas.
+            let font_store = FontStore::new();
+            let w = 240u32;
+            let h = 90u32;
+            let typo = typo_with(plain_words_no_box());
             let mut canvas = vec![0u8; (w * h * 4) as usize];
+            render_text(&mut canvas, w, h, &typo, 1.0, &font_store, 0, true, "test");
+
+            let total = (w * h) as usize;
+            let transparent = canvas.chunks_exact(4).filter(|px| px[3] == 0).count();
+            let alpha_sum: u32 = canvas.chunks_exact(4).map(|px| px[3] as u32).sum();
+            assert!(alpha_sum > 0, "glyphs must paint non-zero alpha");
+            assert!(
+                transparent as f64 / total as f64 > 0.8,
+                "raster must be mostly transparent, got {}/{} transparent",
+                transparent,
+                total
+            );
+            // Alpha must be glyph-shaped: non-empty and NOT spanning the whole canvas.
+            let (minx, miny, maxx, maxy) = alpha_bbox(&canvas, w);
+            assert!(maxx > minx && maxy > miny, "alpha bbox must be non-empty");
+            assert!(
+                maxx - minx < w as i64 - 4 && maxy - miny < h as i64 - 4,
+                "alpha must not fill the entire canvas (got bbox {:?} in {}x{})",
+                (minx, miny, maxx, maxy),
+                w,
+                h
+            );
+        }
+
+        #[test]
+        fn text_raster_with_group_box_adds_exactly_box_region() {
+            // Plain text + one unified group box (radius=118, the real export's
+            // corner setting). The raster must gain opaque box pixels over the
+            // no-box baseline — proving the box is actually drawn, not skipped.
+            let font_store = FontStore::new();
+            let w = 240u32;
+            let h = 90u32;
+
+            let base = {
+                let mut canvas = vec![0u8; (w * h * 4) as usize];
+                render_text(
+                    &mut canvas,
+                    w,
+                    h,
+                    &typo_with(plain_words_no_box()),
+                    1.0,
+                    &font_store,
+                    0,
+                    true,
+                    "test",
+                );
+                canvas
+            };
+
+            let mut boxed = vec![0u8; (w * h * 4) as usize];
+            let mut typo = typo_with(plain_words_no_box());
+            typo.caption_group_box = Some(WordBox {
+                enabled: true,
+                color: [234, 15, 15, 255],
+                opacity: 0.8,
+                padding_x: 16.0,
+                padding_y: 8.0,
+                radius_tl: 118.0,
+                radius_tr: 118.0,
+                radius_bl: 118.0,
+                radius_br: 118.0,
+                blur: 0.0,
+                border: None,
+                shadow: None,
+                gradient: None,
+            });
             render_text(
-                &mut canvas,
+                &mut boxed,
                 w,
                 h,
-                &typo_with(plain_words_no_box()),
+                &typo,
                 1.0,
                 &font_store,
                 0,
                 true,
-                "test",
+                "test_clip",
             );
-            canvas
-        };
 
-        let mut boxed = vec![0u8; (w * h * 4) as usize];
-        let mut typo = typo_with(plain_words_no_box());
-        typo.caption_group_box = Some(WordBox {
-            enabled: true,
-            color: [234, 15, 15, 255],
-            opacity: 0.8,
-            padding_x: 16.0,
-            padding_y: 8.0,
-            radius_tl: 118.0,
-            radius_tr: 118.0,
-            radius_bl: 118.0,
-            radius_br: 118.0,
-            blur: 0.0,
-            border: None,
-            shadow: None,
-            gradient: None,
-        });
-        render_text(&mut boxed, w, h, &typo, 1.0, &font_store, 0, true, "test_clip");
-
-        // The group box must add opaque box pixels over the no-box baseline.
-        // (Path A firing is independently asserted by
-        // `text_render_route_trace_reports_unified_group_box_path`; here we prove
-        // the box is actually rasterized — including at the real export's
-        // radius=118 corner setting.)
-        let added: u32 = boxed
-            .chunks_exact(4)
-            .zip(base.chunks_exact(4))
-            .map(|(c, b)| (c[3].saturating_sub(b[3])) as u32)
-            .sum();
-        assert!(
-            added > 0,
-            "group box must add opaque box pixels over the no-box baseline"
-        );
-    }
+            // The group box must add opaque box pixels over the no-box baseline.
+            // (Path A firing is independently asserted by
+            // `text_render_route_trace_reports_unified_group_box_path`; here we prove
+            // the box is actually rasterized — including at the real export's
+            // radius=118 corner setting.)
+            let added: u32 = boxed
+                .chunks_exact(4)
+                .zip(base.chunks_exact(4))
+                .map(|(c, b)| (c[3].saturating_sub(b[3])) as u32)
+                .sum();
+            assert!(
+                added > 0,
+                "group box must add opaque box pixels over the no-box baseline"
+            );
+        }
     }
 
     #[test]
@@ -4711,54 +6151,141 @@ mod tests {
         assert_eq!(a, "anonymouspro");
         assert_eq!(b, "anonymouspro");
         assert_eq!(c, "anonymouspro");
-        assert_ne!(crate::text_renderer::canonical_family_key("Proxima Nova"), crate::text_renderer::canonical_family_key("Proxima Nova Condensed"));
-        assert_ne!(crate::text_renderer::canonical_family_key("Inter"), crate::text_renderer::canonical_family_key("Inter Variable"));
-        assert_eq!(crate::text_renderer::canonical_family_key("InstrumentSerifItalic"), "instrumentserif");
-        assert_eq!(crate::text_renderer::canonical_family_key("InstrumentSerif-Italic"), "instrumentserif");
+        assert_ne!(
+            crate::text_renderer::canonical_family_key("Proxima Nova"),
+            crate::text_renderer::canonical_family_key("Proxima Nova Condensed")
+        );
+        assert_ne!(
+            crate::text_renderer::canonical_family_key("Inter"),
+            crate::text_renderer::canonical_family_key("Inter Variable")
+        );
+        assert_eq!(
+            crate::text_renderer::canonical_family_key("InstrumentSerifItalic"),
+            "instrumentserif"
+        );
+        assert_eq!(
+            crate::text_renderer::canonical_family_key("InstrumentSerif-Italic"),
+            "instrumentserif"
+        );
     }
-
 
     #[test]
     fn clip_wide_shadow_does_not_cover_earlier_glyph() {
         // w1 at 80, w2 at 120, w2 shadow -40 lands exactly on w1. With clip-wide, w1 fill must be on top at its center.
         let mut w1 = word_with_blur(0.0);
-        w1.text = "H".into(); w1.x = 80.0; w1.y = 100.0; w1.width = 50.0; w1.height = 40.0;
-        w1.font_family = "Inter".into(); w1.color = "#ffffff".into(); w1.font_size = 60.0; w1.word_shadow = None;
+        w1.text = "H".into();
+        w1.x = 80.0;
+        w1.y = 100.0;
+        w1.width = 50.0;
+        w1.height = 40.0;
+        w1.font_family = "Inter".into();
+        w1.color = "#ffffff".into();
+        w1.font_size = 60.0;
+        w1.word_shadow = None;
         let mut w2 = word_with_blur(0.0);
-        w2.text = "H".into(); w2.x = 120.0; w2.y = 100.0; w2.width = 50.0; w2.height = 40.0;
-        w2.font_family = "Inter".into(); w2.color = "#ffffff".into(); w2.font_size = 60.0;
-        w2.word_shadow = Some(BoxShadow { x: -40.0, y: 0.0, blur: 0.0, color: [255, 0, 0, 255] });
+        w2.text = "H".into();
+        w2.x = 120.0;
+        w2.y = 100.0;
+        w2.width = 50.0;
+        w2.height = 40.0;
+        w2.font_family = "Inter".into();
+        w2.color = "#ffffff".into();
+        w2.font_size = 60.0;
+        w2.word_shadow = Some(BoxShadow {
+            x: -40.0,
+            y: 0.0,
+            blur: 0.0,
+            color: [255, 0, 0, 255],
+        });
         w2.index = 1;
         let mut typo = typo_with(vec![w1, w2]);
         typo.glyph_shadow_layers = Vec::new();
         let store = FontStore::new();
-        let mut canvas = vec![0u8; 300*200*4];
-        render_text(&mut canvas, 300, 200, &typo, 1.0, &store, 0, true, "shadow_test");
+        let mut canvas = vec![0u8; 300 * 200 * 4];
+        render_text(
+            &mut canvas,
+            300,
+            200,
+            &typo,
+            1.0,
+            &store,
+            0,
+            true,
+            "shadow_test",
+        );
         // Center of w1 (80,100) should be white interior, not red. With per-word old order red would be on top.
-        let idx = (100*300+80)*4;
-        let (r,g,b,a) = (canvas[idx], canvas[idx+1], canvas[idx+2], canvas[idx+3]);
+        let idx = (100 * 300 + 80) * 4;
+        let (r, g, b, a) = (
+            canvas[idx],
+            canvas[idx + 1],
+            canvas[idx + 2],
+            canvas[idx + 3],
+        );
         assert!(a > 200, "center of w1 must be opaque, got a={}", a);
         // White fill should dominate; red shadow behind must not make pixel red.
-        assert!(r > 200 && g > 200 && b > 200, "clip-wide: w1 center must be white, got r={} g={} b={}", r,g,b);
+        assert!(
+            r > 200 && g > 200 && b > 200,
+            "clip-wide: w1 center must be white, got r={} g={} b={}",
+            r,
+            g,
+            b
+        );
     }
 
     #[test]
     fn composited_word_keeps_atomic_stacking_between_direct_words() {
         let mut w1 = word_with_blur(0.0);
-        w1.text = "A".into(); w1.x = 60.0; w1.y = 100.0; w1.width = 30.0; w1.height = 30.0; w1.font_family = "Inter".into(); w1.color = "#ffffff".into();
+        w1.text = "A".into();
+        w1.x = 60.0;
+        w1.y = 100.0;
+        w1.width = 30.0;
+        w1.height = 30.0;
+        w1.font_family = "Inter".into();
+        w1.color = "#ffffff".into();
         let mut w2 = word_with_blur(0.0);
-        w2.text = "B".into(); w2.x = 120.0; w2.y = 100.0; w2.width = 30.0; w2.height = 30.0; w2.font_family = "Inter".into(); w2.color = "#ffffff".into();
-        w2.word_shadow = Some(BoxShadow { x: -50.0, y: 0.0, blur: 0.0, color: [0, 255, 0, 255] });
-        w2.rotation = 15.0; w2.index = 1;
+        w2.text = "B".into();
+        w2.x = 120.0;
+        w2.y = 100.0;
+        w2.width = 30.0;
+        w2.height = 30.0;
+        w2.font_family = "Inter".into();
+        w2.color = "#ffffff".into();
+        w2.word_shadow = Some(BoxShadow {
+            x: -50.0,
+            y: 0.0,
+            blur: 0.0,
+            color: [0, 255, 0, 255],
+        });
+        w2.rotation = 15.0;
+        w2.index = 1;
         let mut w3 = word_with_blur(0.0);
-        w3.text = "C".into(); w3.x = 180.0; w3.y = 100.0; w3.width = 30.0; w3.height = 30.0; w3.font_family = "Inter".into(); w3.color = "#ffffff".into(); w3.index = 2;
+        w3.text = "C".into();
+        w3.x = 180.0;
+        w3.y = 100.0;
+        w3.width = 30.0;
+        w3.height = 30.0;
+        w3.font_family = "Inter".into();
+        w3.color = "#ffffff".into();
+        w3.index = 2;
         let mut typo = typo_with(vec![w1, w2, w3]);
         typo.glyph_shadow_layers = Vec::new();
         let store = FontStore::new();
-        let mut canvas = vec![0u8; 300*200*4];
-        render_text(&mut canvas, 300, 200, &typo, 1.0, &store, 0, true, "composited_test");
-        let alpha = |x:usize,y:usize| canvas[(y*300+x)*4+3];
-        assert!(alpha(120,100) > 0 || alpha(115,100) > 0, "composited word B must paint");
+        let mut canvas = vec![0u8; 300 * 200 * 4];
+        render_text(
+            &mut canvas,
+            300,
+            200,
+            &typo,
+            1.0,
+            &store,
+            0,
+            true,
+            "composited_test",
+        );
+        let alpha = |x: usize, y: usize| canvas[(y * 300 + x) * 4 + 3];
+        assert!(
+            alpha(120, 100) > 0 || alpha(115, 100) > 0,
+            "composited word B must paint"
+        );
     }
-
 }
