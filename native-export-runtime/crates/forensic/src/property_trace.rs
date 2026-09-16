@@ -158,13 +158,7 @@ pub fn is_active() -> bool {
 /// Record one (stage, status) observation for a canonical property path of a
 /// clip. Repeated observations of the same stage keep the *worst* status (the
 /// strongest evidence across frames). Before `begin_job` this is a no-op.
-pub fn record(
-    stage: TraceStage,
-    clip_id: &str,
-    property: &str,
-    status: TraceStatus,
-    detail: &str,
-) {
+pub fn record(stage: TraceStage, clip_id: &str, property: &str, status: TraceStatus, detail: &str) {
     let mut guard = match store().lock() {
         Ok(g) => g,
         Err(p) => p.into_inner(),
@@ -173,10 +167,7 @@ pub fn record(
         return;
     };
     let clip = store.clips.entry(clip_id.to_string()).or_default();
-    let entries = clip
-        .properties
-        .entry(property.to_string())
-        .or_default();
+    let entries = clip.properties.entry(property.to_string()).or_default();
     if let Some((_, existing)) = entries.iter_mut().find(|(s, _)| *s == stage) {
         // Worst wins: e.g. a later frame showing Skipped must not be masked by
         // an earlier Executed frame.
@@ -187,7 +178,8 @@ pub fn record(
         entries.push((stage, status));
         entries.sort_by_key(|(s, _)| *s);
     }
-    clip.details.insert(property.to_string(), detail.to_string());
+    clip.details
+        .insert(property.to_string(), detail.to_string());
 }
 
 /// Record a `Renderer`-stage `Degraded` status: the primitive executed but with
@@ -195,7 +187,13 @@ pub fn record(
 /// diverges from the Preview). Used by the coverage audit's fidelity table so
 /// `DEGRADED` is reported distinctly from `MISSING`.
 pub fn mark_degraded(clip_id: &str, property: &str, reason: &str) {
-    record(TraceStage::Renderer, clip_id, property, TraceStatus::Degraded, reason);
+    record(
+        TraceStage::Renderer,
+        clip_id,
+        property,
+        TraceStatus::Degraded,
+        reason,
+    );
 }
 
 /// Read the recorded status for one (property, stage). Used by the audit to
@@ -264,9 +262,7 @@ pub fn recorded_properties(clip_id: &str) -> Vec<String> {
 
 /// Divergence of ONE property: the earliest stage where the property turned
 /// failed after an earlier stage resolved it (or `None`).
-fn property_divergence(
-    entries: &[(TraceStage, TraceStatus)],
-) -> Option<TraceStage> {
+fn property_divergence(entries: &[(TraceStage, TraceStatus)]) -> Option<TraceStage> {
     let mut saw_ok = false;
     for (stage, status) in entries {
         if saw_ok && status.is_failed() {
@@ -297,7 +293,8 @@ pub fn first_divergence(clip_id: &str) -> Option<(String, TraceStage)> {
             match best {
                 None => best = Some((stage, property.as_str())),
                 Some((best_stage, best_prop)) => {
-                    if stage < best_stage || (stage == best_stage && property.as_str() < best_prop) {
+                    if stage < best_stage || (stage == best_stage && property.as_str() < best_prop)
+                    {
                         best = Some((stage, property.as_str()));
                     }
                 }
@@ -393,10 +390,12 @@ pub fn drain_json() -> serde_json::Value {
                     }
                 }
             }
-            best.zip(best_prop).map(|(s, p)| serde_json::json!({
-                "property": p,
-                "stage": s.display(),
-            }))
+            best.zip(best_prop).map(|(s, p)| {
+                serde_json::json!({
+                    "property": p,
+                    "stage": s.display(),
+                })
+            })
         };
         clips_out.push(serde_json::json!({
             "clipId": clip_id,
@@ -540,7 +539,13 @@ mod tests {
             TraceStage::Raster,
             TraceStage::Composite,
         ] {
-            record(stage, "c1", "canonicalWord.padding", TraceStatus::Executed, "ok");
+            record(
+                stage,
+                "c1",
+                "canonicalWord.padding",
+                TraceStatus::Executed,
+                "ok",
+            );
         }
         assert!(first_divergence("c1").is_none());
     }
@@ -551,7 +556,11 @@ mod tests {
         reset();
         begin_job("job-42");
         set_clip_kind("clip-7", "caption");
-        set_source("clip-7", "canonicalWord.border", &["boxBorderWidth", "boxBorderColor"]);
+        set_source(
+            "clip-7",
+            "canonicalWord.border",
+            &["boxBorderWidth", "boxBorderColor"],
+        );
         record(
             TraceStage::Snapshot,
             "clip-7",
