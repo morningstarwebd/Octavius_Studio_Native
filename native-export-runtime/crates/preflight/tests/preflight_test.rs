@@ -1,11 +1,14 @@
 use ner_preflight::{
-    capability::{CapabilityRegistry, EffectKind, BlendModeKind, TransitionKind, MaskType, TypographyFeature, ClipTypeKind, AnimationKind, Capability},
+    capability::{
+        AnimationKind, BlendModeKind, Capability, CapabilityRegistry, ClipTypeKind, EffectKind,
+        MaskType, TransitionKind, TypographyFeature,
+    },
     validator::validate_snapshot,
-    PreflightChecker, PreflightIssue, IssueSeverity,
+    IssueSeverity, PreflightChecker, PreflightIssue,
 };
 use ner_protocol::snapshot::{
-    ExportSnapshot, ExportClip, ExportTransition, Effect, TimeRange, Transform,
-    Background, ExportTrack, GlobalGrading,
+    Background, Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform,
 };
 use std::collections::HashMap;
 
@@ -23,7 +26,10 @@ fn make_sample_snapshot() -> ExportSnapshot {
         start_frame: 0,
         end_frame: 299,
         total_frames: 300,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -35,38 +41,55 @@ fn make_sample_snapshot() -> ExportSnapshot {
             hidden: false,
             clip_ids: vec!["clip-1".into()],
         }],
-        clips: vec![
-            ExportClip {
-                id: "clip-1".into(),
-                clip_type: "video".into(),
-                track_id: "track-1".into(),
-                name: "Video 1".into(),
-                display: TimeRange { from: 0.0, to: 5000.0 },
-                trim: TimeRange { from: 0.0, to: 5000.0 },
-                transform: Transform {
-                    x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-                    anchor_x: 0.5, anchor_y: 0.5,
-                },
-                details: {
-                    let mut m = HashMap::new();
-                    m.insert("src".into(), serde_json::Value::String("runtime://sha256:abc123".into()));
-                    m.insert("width".into(), serde_json::Value::Number(1920.into()));
-                    m.insert("height".into(), serde_json::Value::Number(1080.into()));
-                    m
-                },
-                applied_effects: vec![],
-                keyframe_ids: vec![],
-                source_fps: Some(30.0),
-                source_duration: Some(10000.0),
-                is_merged: Some(false),
-                merged_clip_data: None,
+        clips: vec![ExportClip {
+            id: "clip-1".into(),
+            clip_type: "video".into(),
+            track_id: "track-1".into(),
+            name: "Video 1".into(),
+            display: TimeRange {
+                from: 0.0,
+                to: 5000.0,
             },
-        ],
+            trim: TimeRange {
+                from: 0.0,
+                to: 5000.0,
+            },
+            transform: Transform {
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 0.0,
+                opacity: 1.0,
+                flip_x: false,
+                flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+            },
+            details: {
+                let mut m = HashMap::new();
+                m.insert(
+                    "src".into(),
+                    serde_json::Value::String("runtime://sha256:abc123".into()),
+                );
+                m.insert("width".into(), serde_json::Value::Number(1920.into()));
+                m.insert("height".into(), serde_json::Value::Number(1080.into()));
+                m
+            },
+            applied_effects: vec![],
+            keyframe_ids: vec![],
+            source_fps: Some(30.0),
+            source_duration: Some(10000.0),
+            is_merged: Some(false),
+            merged_clip_data: None,
+        }],
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -74,7 +97,11 @@ fn make_sample_snapshot() -> ExportSnapshot {
 fn test_valid_snapshot_passes() {
     let snapshot = make_sample_snapshot();
     let result = validate_snapshot(&snapshot);
-    assert!(result.valid, "Expected valid snapshot, got errors: {:?}", result.structural_errors);
+    assert!(
+        result.valid,
+        "Expected valid snapshot, got errors: {:?}",
+        result.structural_errors
+    );
     assert!(result.structural_errors.is_empty());
     assert!(result.semantic_warnings.is_empty());
 }
@@ -85,7 +112,10 @@ fn test_invalid_fps_rejected() {
     snapshot.fps = 0.0;
     let result = validate_snapshot(&snapshot);
     assert!(!result.valid);
-    assert!(result.structural_errors.iter().any(|e| e.to_string().contains("fps")));
+    assert!(result
+        .structural_errors
+        .iter()
+        .any(|e| e.to_string().contains("fps")));
 }
 
 #[test]
@@ -102,7 +132,10 @@ fn test_zero_dimensions_rejected() {
     snapshot.width = 0;
     let result = validate_snapshot(&snapshot);
     assert!(!result.valid);
-    assert!(result.structural_errors.iter().any(|e| e.to_string().contains("dimensions")));
+    assert!(result
+        .structural_errors
+        .iter()
+        .any(|e| e.to_string().contains("dimensions")));
 }
 
 #[test]
@@ -111,7 +144,10 @@ fn test_empty_clips_rejected() {
     snapshot.clips.clear();
     let result = validate_snapshot(&snapshot);
     assert!(!result.valid);
-    assert!(result.structural_errors.iter().any(|e| e.to_string().contains("clips")));
+    assert!(result
+        .structural_errors
+        .iter()
+        .any(|e| e.to_string().contains("clips")));
 }
 
 #[test]
@@ -121,7 +157,10 @@ fn test_duplicate_clip_ids_rejected() {
     snapshot.clips.push(clip2);
     let result = validate_snapshot(&snapshot);
     assert!(!result.valid);
-    assert!(result.structural_errors.iter().any(|e| e.to_string().contains("Duplicate")));
+    assert!(result
+        .structural_errors
+        .iter()
+        .any(|e| e.to_string().contains("Duplicate")));
 }
 
 #[test]
@@ -129,20 +168,29 @@ fn test_orphaned_keyframes_rejected() {
     let mut snapshot = make_sample_snapshot();
     let mut keyframes = HashMap::new();
     let mut tracks = HashMap::new();
-    tracks.insert("opacity".into(), ner_protocol::snapshot::ExportKeyframeTrack {
-        property: "opacity".into(),
-        keyframes: vec![ner_protocol::snapshot::Keyframe {
-            id: "kf-1".into(), time: 0.0, value: 1.0, interpolation: "linear".into(),
+    tracks.insert(
+        "opacity".into(),
+        ner_protocol::snapshot::ExportKeyframeTrack {
+            property: "opacity".into(),
+            keyframes: vec![ner_protocol::snapshot::Keyframe {
+                id: "kf-1".into(),
+                time: 0.0,
+                value: 1.0,
+                interpolation: "linear".into(),
+                ..Default::default()
+            }],
+            default_value: 1.0,
             ..Default::default()
-        }],
-        default_value: 1.0,
-        ..Default::default()
-    });
+        },
+    );
     keyframes.insert("nonexistent-clip".into(), tracks);
     snapshot.keyframes_by_clip = keyframes;
     let result = validate_snapshot(&snapshot);
     assert!(!result.valid);
-    assert!(result.structural_errors.iter().any(|e| e.to_string().contains("Keyframe")));
+    assert!(result
+        .structural_errors
+        .iter()
+        .any(|e| e.to_string().contains("Keyframe")));
 }
 
 #[test]
@@ -153,8 +201,14 @@ fn test_shape_clip_warning() {
         clip_type: "shape".into(),
         track_id: "track-1".into(),
         name: "Shape 1".into(),
-        display: TimeRange { from: 0.0, to: 3000.0 },
-        trim: TimeRange { from: 0.0, to: 3000.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        },
         transform: Transform::default(),
         details: HashMap::new(),
         applied_effects: vec![],
@@ -177,8 +231,14 @@ fn test_missing_src_warning() {
         clip_type: "video".into(),
         track_id: "track-1".into(),
         name: "Missing Src".into(),
-        display: TimeRange { from: 0.0, to: 3000.0 },
-        trim: TimeRange { from: 0.0, to: 3000.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        },
         transform: Transform::default(),
         details: HashMap::new(),
         applied_effects: vec![],
@@ -258,7 +318,10 @@ fn test_registry_transitions() {
 #[test]
 fn test_registry_string_variants() {
     let reg = CapabilityRegistry::with_currently_supported();
-    assert!(reg.is_effect_supported("saturation"), "saturation should map to Saturate");
+    assert!(
+        reg.is_effect_supported("saturation"),
+        "saturation should map to Saturate"
+    );
     assert!(reg.is_blend_mode_supported("normal"));
 }
 
@@ -352,14 +415,29 @@ fn test_clip_type_from_str() {
     assert_eq!(ClipTypeKind::from_str("video"), Some(ClipTypeKind::Video));
     assert_eq!(ClipTypeKind::from_str("image"), Some(ClipTypeKind::Image));
     assert_eq!(ClipTypeKind::from_str("text"), Some(ClipTypeKind::Text));
-    assert_eq!(ClipTypeKind::from_str("caption"), Some(ClipTypeKind::Caption));
+    assert_eq!(
+        ClipTypeKind::from_str("caption"),
+        Some(ClipTypeKind::Caption)
+    );
     assert_eq!(ClipTypeKind::from_str("audio"), Some(ClipTypeKind::Audio));
-    assert_eq!(ClipTypeKind::from_str("adjustment"), Some(ClipTypeKind::Adjustment));
-    assert_eq!(ClipTypeKind::from_str("colormatte"), Some(ClipTypeKind::ColorMatte));
-    assert_eq!(ClipTypeKind::from_str("color-matte"), Some(ClipTypeKind::ColorMatte));
+    assert_eq!(
+        ClipTypeKind::from_str("adjustment"),
+        Some(ClipTypeKind::Adjustment)
+    );
+    assert_eq!(
+        ClipTypeKind::from_str("colormatte"),
+        Some(ClipTypeKind::ColorMatte)
+    );
+    assert_eq!(
+        ClipTypeKind::from_str("color-matte"),
+        Some(ClipTypeKind::ColorMatte)
+    );
     assert_eq!(ClipTypeKind::from_str("merged"), Some(ClipTypeKind::Merged));
     assert_eq!(ClipTypeKind::from_str("shape"), Some(ClipTypeKind::Shape));
-    assert_eq!(ClipTypeKind::from_str("motion-graphic"), Some(ClipTypeKind::MotionGraphic));
+    assert_eq!(
+        ClipTypeKind::from_str("motion-graphic"),
+        Some(ClipTypeKind::MotionGraphic)
+    );
     assert_eq!(ClipTypeKind::from_str("unknown"), None);
 }
 
@@ -394,7 +472,10 @@ fn test_check_snapshot_disabled_effect_allowed() {
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(!report.has_blocking_issues(), "Disabled effects should be allowed");
+    assert!(
+        !report.has_blocking_issues(),
+        "Disabled effects should be allowed"
+    );
 }
 
 #[test]
@@ -445,7 +526,7 @@ fn test_check_snapshot_unsupported_transition() {
         family: String::new(),
         shader: String::new(),
         reverse: false,
-            placement: None,
+        placement: None,
     });
 
     let checker = PreflightChecker::with_default_registry();
@@ -479,7 +560,7 @@ fn test_check_snapshot_supported_transition_allowed() {
         family: String::new(),
         shader: String::new(),
         reverse: false,
-            placement: None,
+        placement: None,
     });
 
     let checker = PreflightChecker::with_default_registry();
@@ -505,12 +586,21 @@ fn test_check_snapshot_unsupported_and_supported_combined() {
         clip_type: "video".into(),
         track_id: "track-1".into(),
         name: "Video 2".into(),
-        display: TimeRange { from: 5000.0, to: 10000.0 },
-        trim: TimeRange { from: 0.0, to: 5000.0 },
+        display: TimeRange {
+            from: 5000.0,
+            to: 10000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 5000.0,
+        },
         transform: Transform::default(),
         details: {
             let mut m = HashMap::new();
-            m.insert("src".into(), serde_json::Value::String("runtime://sha256:def456".into()));
+            m.insert(
+                "src".into(),
+                serde_json::Value::String("runtime://sha256:def456".into()),
+            );
             m
         },
         applied_effects: vec![Effect {
@@ -560,37 +650,54 @@ fn test_check_snapshot_global_grading_disabled_allowed() {
 fn test_check_snapshot_mask_known_type_allowed() {
     let mut snapshot = make_sample_snapshot();
     let mut mask_obj = serde_json::Map::new();
-    mask_obj.insert("masks".into(), serde_json::json!([
-        {"type": "polygon", "x": 0.5, "y": 0.5}
-    ]));
-    snapshot.clips[0].details.insert(
+    mask_obj.insert(
         "masks".into(),
-        serde_json::Value::Object(mask_obj),
+        serde_json::json!([
+            {"type": "polygon", "x": 0.5, "y": 0.5}
+        ]),
     );
+    snapshot.clips[0]
+        .details
+        .insert("masks".into(), serde_json::Value::Object(mask_obj));
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(!report.has_blocking_issues(), "Known mask type 'polygon' should not block");
-    assert!(report.blocking_summary().is_empty(), "No blocking issues expected");
+    assert!(
+        !report.has_blocking_issues(),
+        "Known mask type 'polygon' should not block"
+    );
+    assert!(
+        report.blocking_summary().is_empty(),
+        "No blocking issues expected"
+    );
 }
 
 #[test]
 fn test_check_snapshot_mask_unknown_type_blocking() {
     let mut snapshot = make_sample_snapshot();
     let mut mask_obj = serde_json::Map::new();
-    mask_obj.insert("masks".into(), serde_json::json!([
-        {"type": "star", "x": 0.5, "y": 0.5}
-    ]));
-    snapshot.clips[0].details.insert(
+    mask_obj.insert(
         "masks".into(),
-        serde_json::Value::Object(mask_obj),
+        serde_json::json!([
+            {"type": "star", "x": 0.5, "y": 0.5}
+        ]),
     );
+    snapshot.clips[0]
+        .details
+        .insert("masks".into(), serde_json::Value::Object(mask_obj));
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(report.has_blocking_issues(), "Unrecognized mask type 'star' should be blocking");
+    assert!(
+        report.has_blocking_issues(),
+        "Unrecognized mask type 'star' should be blocking"
+    );
     let blocking = report.blocking_summary();
-    assert!(blocking.iter().any(|b| b.contains("star")), "Blocking summary should mention 'star': {:?}", blocking);
+    assert!(
+        blocking.iter().any(|b| b.contains("star")),
+        "Blocking summary should mention 'star': {:?}",
+        blocking
+    );
 }
 
 #[test]
@@ -602,18 +709,19 @@ fn test_check_snapshot_no_false_typography_warning() {
     );
     // Exercise advanced-but-supported features; none should produce a false
     // "basic fill only" warning (the capability registry lists them as supported).
-    snapshot.clips[0].details.insert(
-        "boxShadow".into(),
-        serde_json::json!({"enabled": true}),
-    );
-    snapshot.clips[0].details.insert(
-        "glow".into(),
-        serde_json::json!({"enabled": true}),
-    );
+    snapshot.clips[0]
+        .details
+        .insert("boxShadow".into(), serde_json::json!({"enabled": true}));
+    snapshot.clips[0]
+        .details
+        .insert("glow".into(), serde_json::json!({"enabled": true}));
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(!report.has_blocking_issues(), "Typography should be warning, not blocking");
+    assert!(
+        !report.has_blocking_issues(),
+        "Typography should be warning, not blocking"
+    );
     let warnings = report.warning_summary();
     assert!(
         !warnings.iter().any(|w| w.contains("Arial")),
@@ -630,11 +738,23 @@ fn test_check_snapshot_no_false_typography_warning() {
 #[test]
 fn test_check_snapshot_pass_with_supported_effects() {
     let mut snapshot = make_sample_snapshot();
-    for effect_kind in &["brightness", "contrast", "saturate", "hue-rotate",
-                         "sepia", "grayscale", "invert", "blur", "gaussian-blur",
-                         "sharpen", "tint", "color-balance", "extract",
-                         "lumetri-color", "asc-cdl"]
-    {
+    for effect_kind in &[
+        "brightness",
+        "contrast",
+        "saturate",
+        "hue-rotate",
+        "sepia",
+        "grayscale",
+        "invert",
+        "blur",
+        "gaussian-blur",
+        "sharpen",
+        "tint",
+        "color-balance",
+        "extract",
+        "lumetri-color",
+        "asc-cdl",
+    ] {
         snapshot.clips[0].applied_effects.push(Effect {
             id: format!("effect-{}", effect_kind),
             kind: effect_kind.to_string(),
@@ -645,7 +765,10 @@ fn test_check_snapshot_pass_with_supported_effects() {
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(!report.has_blocking_issues(), "All supported effects should pass");
+    assert!(
+        !report.has_blocking_issues(),
+        "All supported effects should pass"
+    );
     assert_eq!(report.blocking_summary().len(), 0);
 }
 
@@ -695,32 +818,75 @@ fn test_empty_registry_rejects_everything() {
 
 #[test]
 fn test_capability_family() {
-    assert_eq!(Capability::Effect(EffectKind::Brightness).family(), "effect");
-    assert_eq!(Capability::BlendMode(BlendModeKind::Normal).family(), "blend_mode");
-    assert_eq!(Capability::Transition(TransitionKind::Fade).family(), "transition");
+    assert_eq!(
+        Capability::Effect(EffectKind::Brightness).family(),
+        "effect"
+    );
+    assert_eq!(
+        Capability::BlendMode(BlendModeKind::Normal).family(),
+        "blend_mode"
+    );
+    assert_eq!(
+        Capability::Transition(TransitionKind::Fade).family(),
+        "transition"
+    );
     assert_eq!(Capability::Mask(MaskType::Oval).family(), "mask");
-    assert_eq!(Capability::Typography(TypographyFeature::ColorFill).family(), "typography");
-    assert_eq!(Capability::Animation(AnimationKind::FadeIn).family(), "animation");
-    assert_eq!(Capability::ClipType(ClipTypeKind::Video).family(), "clip_type");
+    assert_eq!(
+        Capability::Typography(TypographyFeature::ColorFill).family(),
+        "typography"
+    );
+    assert_eq!(
+        Capability::Animation(AnimationKind::FadeIn).family(),
+        "animation"
+    );
+    assert_eq!(
+        Capability::ClipType(ClipTypeKind::Video).family(),
+        "clip_type"
+    );
 }
 
 #[test]
 fn test_capability_name() {
     assert_eq!(Capability::Effect(EffectKind::Blur).name(), "blur");
-    assert_eq!(Capability::BlendMode(BlendModeKind::Normal).name(), "normal");
-    assert_eq!(Capability::Transition(TransitionKind::CrossDissolve).name(), "cross-dissolve");
+    assert_eq!(
+        Capability::BlendMode(BlendModeKind::Normal).name(),
+        "normal"
+    );
+    assert_eq!(
+        Capability::Transition(TransitionKind::CrossDissolve).name(),
+        "cross-dissolve"
+    );
 }
 
 // --- EffectKind round-trip tests ---
 
 #[test]
 fn test_effect_kind_round_trip() {
-    for kind in &["brightness", "contrast", "saturate", "hue-rotate", "sepia",
-                  "grayscale", "invert", "blur", "gaussian-blur", "sharpen",
-                  "tint", "color-balance", "extract", "drop-shadow", "flip",
-                  "lumetri-color", "asc-cdl", "camera-blur", "directional-blur",
-                  "reduce-interlace-flicker", "unsharp-mask", "basic-3d", "offset"]
-    {
+    for kind in &[
+        "brightness",
+        "contrast",
+        "saturate",
+        "hue-rotate",
+        "sepia",
+        "grayscale",
+        "invert",
+        "blur",
+        "gaussian-blur",
+        "sharpen",
+        "tint",
+        "color-balance",
+        "extract",
+        "drop-shadow",
+        "flip",
+        "lumetri-color",
+        "asc-cdl",
+        "camera-blur",
+        "directional-blur",
+        "reduce-interlace-flicker",
+        "unsharp-mask",
+        "basic-3d",
+        "offset",
+    ] {
         let parsed = EffectKind::from_str(kind);
         assert!(parsed.is_some(), "Failed to parse effect kind: {}", kind);
         assert_eq!(parsed.unwrap().as_str(), *kind);
@@ -729,10 +895,24 @@ fn test_effect_kind_round_trip() {
 
 #[test]
 fn test_blend_mode_round_trip() {
-    for kind in &["normal", "multiply", "screen", "overlay", "darken", "lighten",
-                  "color-dodge", "color-burn", "hard-light", "soft-light",
-                  "difference", "exclusion", "hue", "saturation", "color", "luminosity"]
-    {
+    for kind in &[
+        "normal",
+        "multiply",
+        "screen",
+        "overlay",
+        "darken",
+        "lighten",
+        "color-dodge",
+        "color-burn",
+        "hard-light",
+        "soft-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity",
+    ] {
         let parsed = BlendModeKind::from_str(kind);
         assert!(parsed.is_some(), "Failed to parse blend mode: {}", kind);
         assert_eq!(parsed.unwrap().as_str(), *kind);
@@ -741,12 +921,25 @@ fn test_blend_mode_round_trip() {
 
 #[test]
 fn test_transition_round_trip() {
-    for kind in &["cross-dissolve", "additive-dissolve", "fade", "dip-to-black", "dip-to-white",
-                  "film-dissolve", "non-additive-dissolve", "wipe",
-                  "random-wipe",
-                  "slide", "band-slide", "push", "clock-wipe",
-                  "flip", "star", "circle", "rectangle"]
-    {
+    for kind in &[
+        "cross-dissolve",
+        "additive-dissolve",
+        "fade",
+        "dip-to-black",
+        "dip-to-white",
+        "film-dissolve",
+        "non-additive-dissolve",
+        "wipe",
+        "random-wipe",
+        "slide",
+        "band-slide",
+        "push",
+        "clock-wipe",
+        "flip",
+        "star",
+        "circle",
+        "rectangle",
+    ] {
         let parsed = TransitionKind::from_str(kind);
         assert!(parsed.is_some(), "Failed to parse transition: {}", kind);
         assert_eq!(parsed.unwrap().as_str(), *kind);
@@ -764,7 +957,10 @@ fn test_animation_as_str() {
     assert_eq!(AnimationKind::Bounce.as_str(), "bounce");
     assert_eq!(AnimationKind::Handwriting.as_str(), "handwriting");
     assert_eq!(AnimationKind::PerWordStagger.as_str(), "per_word_stagger");
-    assert_eq!(AnimationKind::GalleryAnimation.as_str(), "gallery_animation");
+    assert_eq!(
+        AnimationKind::GalleryAnimation.as_str(),
+        "gallery_animation"
+    );
 }
 
 #[test]
@@ -780,7 +976,10 @@ fn test_typography_as_str() {
     assert_eq!(TypographyFeature::TextStroke.as_str(), "text_stroke");
     assert_eq!(TypographyFeature::GradientFill.as_str(), "gradient_fill");
     assert_eq!(TypographyFeature::BoxBackground.as_str(), "box_background");
-    assert_eq!(TypographyFeature::BackgroundBlur.as_str(), "background_blur");
+    assert_eq!(
+        TypographyFeature::BackgroundBlur.as_str(),
+        "background_blur"
+    );
     assert_eq!(TypographyFeature::BoxBorder.as_str(), "box_border");
     assert_eq!(TypographyFeature::PerWordLayout.as_str(), "per_word_layout");
     assert_eq!(TypographyFeature::WordAnimation.as_str(), "word_animation");
@@ -839,12 +1038,25 @@ fn make_non_renderable_clip(type_: &str) -> ExportClip {
         clip_type: type_.into(),
         track_id: "track-1".into(),
         name: type_.into(),
-        display: TimeRange { from: 0.0, to: 5000.0 },
-        trim: TimeRange { from: 0.0, to: 5000.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 5000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 5000.0,
+        },
         transform: Transform {
-            x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-            anchor_x: 0.5, anchor_y: 0.5,
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
         },
         details: HashMap::new(),
         applied_effects: vec![],
@@ -878,10 +1090,16 @@ fn test_motion_graphic_clip_in_range_blocks_export() {
 fn test_non_renderable_clip_outside_range_is_skipped() {
     let mut snapshot = make_sample_snapshot();
     let mut clip = make_non_renderable_clip("overlay");
-    clip.display = TimeRange { from: 100000.0, to: 200000.0 };
+    clip.display = TimeRange {
+        from: 100000.0,
+        to: 200000.0,
+    };
     snapshot.clips.push(clip);
     let result = validate_snapshot(&snapshot);
-    assert!(result.valid, "out-of-range non-goal clip must not block export");
+    assert!(
+        result.valid,
+        "out-of-range non-goal clip must not block export"
+    );
 }
 
 #[test]
@@ -890,7 +1108,10 @@ fn test_non_renderable_clip_on_hidden_track_is_skipped() {
     snapshot.clips.push(make_non_renderable_clip("overlay"));
     snapshot.tracks[0].hidden = true;
     let result = validate_snapshot(&snapshot);
-    assert!(result.valid, "hidden-track non-goal clip must not block export");
+    assert!(
+        result.valid,
+        "hidden-track non-goal clip must not block export"
+    );
 }
 
 #[test]
