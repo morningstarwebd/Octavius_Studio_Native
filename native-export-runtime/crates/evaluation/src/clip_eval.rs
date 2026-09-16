@@ -121,13 +121,8 @@ pub fn evaluate_clip(
         })
         .collect();
 
-    let track = project
-        .tracks
-        .iter()
-        .find(|t| t.id == clip.track_id);
-    let track_type = track
-        .map(|t| t.track_type.clone())
-        .unwrap_or_default();
+    let track = project.tracks.iter().find(|t| t.id == clip.track_id);
+    let track_type = track.map(|t| t.track_type.clone()).unwrap_or_default();
     let track_order = track.map(|t| t.order).unwrap_or(0);
 
     let keyframe_data = project.keyframe_tracks.get(&clip.id);
@@ -145,9 +140,25 @@ pub fn evaluate_clip(
         clip_time_ms = 0.0;
     }
 
-    let transform = evaluate_transform(project, clip, ctx, keyframe_data, frame_idx, is_representative, clip_time_ms);
+    let transform = evaluate_transform(
+        project,
+        clip,
+        ctx,
+        keyframe_data,
+        frame_idx,
+        is_representative,
+        clip_time_ms,
+    );
 
-    let compositing = evaluate_compositing(project, clip, ctx, keyframe_data, frame_idx, is_representative, clip_time_ms);
+    let compositing = evaluate_compositing(
+        project,
+        clip,
+        ctx,
+        keyframe_data,
+        frame_idx,
+        is_representative,
+        clip_time_ms,
+    );
 
     // DIAG: log clip timing chain
     let is_diag = std::env::var("NATIVE_DIAG").is_ok();
@@ -165,20 +176,40 @@ pub fn evaluate_clip(
         .iter()
         .filter(|e| e.enabled)
         .enumerate()
-        .map(|(i, e)| super::effect_eval::evaluate_effect(
-            e,
-            i as u32,
-            keyframe_data,
-            clip_time_ms,
-            &clip.id,
-            frame_idx,
-            is_representative,
-        ))
+        .map(|(i, e)| {
+            super::effect_eval::evaluate_effect(
+                e,
+                i as u32,
+                keyframe_data,
+                clip_time_ms,
+                &clip.id,
+                frame_idx,
+                is_representative,
+            )
+        })
         .collect();
-    info!("[EVAL_FX] clip={} effects_in={} effects_out={}", clip.id, clip.effects.len(), effects.len());
-    info!("[EVAL_FX] clip={} effects_in={} effects_out={}", clip.id, clip.effects.len(), effects.len());
+    info!(
+        "[EVAL_FX] clip={} effects_in={} effects_out={}",
+        clip.id,
+        clip.effects.len(),
+        effects.len()
+    );
+    info!(
+        "[EVAL_FX] clip={} effects_in={} effects_out={}",
+        clip.id,
+        clip.effects.len(),
+        effects.len()
+    );
 
-    let crop = evaluate_crop(project, clip, ctx, keyframe_data, frame_idx, is_representative, clip_time_ms);
+    let crop = evaluate_crop(
+        project,
+        clip,
+        ctx,
+        keyframe_data,
+        frame_idx,
+        is_representative,
+        clip_time_ms,
+    );
 
     let typography = match clip.clip_type {
         SnapshotClipType::Text | SnapshotClipType::Caption => {
@@ -199,111 +230,110 @@ pub fn evaluate_clip(
     let media = if clip.clip_type == SnapshotClipType::Video
         || clip.clip_type == SnapshotClipType::Image
     {
-        clip.details
-            .get("src")
-            .and_then(|v| v.as_str())
-            .map(|src| {
-                // Phase 10 time-remapping: when the clip has a `timeRemap`
-                // keyframe track with more than one keyframe (mirroring
-                // `hasSpeedKeyframes` in video.tsx:512), the media seek time is
-                // driven by the speed-curve LUT (`buildSourceTimeLUT`,
-                // keyframe-engine.ts:308) instead of the linear
-                // display→trim mapping. The LUT input is display-relative time
-                // (`outputTimeMs = (frame / fps) * 1000`), and its output is the
-                // source time which is then offset by `trim.from` — exactly
-                // `seekTime = (trim.from / 1000) + sourceTimeSec` in video.tsx:529.
-                let trim_from = if in_transition_window && effective_display_from != clip.display.from {
-                    effective_trim_from
-                } else {
-                    clip.trim.from
-                };
-                let mut display_relative_ms = if in_transition_window && effective_display_from != clip.display.from {
+        clip.details.get("src").and_then(|v| v.as_str()).map(|src| {
+            // Phase 10 time-remapping: when the clip has a `timeRemap`
+            // keyframe track with more than one keyframe (mirroring
+            // `hasSpeedKeyframes` in video.tsx:512), the media seek time is
+            // driven by the speed-curve LUT (`buildSourceTimeLUT`,
+            // keyframe-engine.ts:308) instead of the linear
+            // display→trim mapping. The LUT input is display-relative time
+            // (`outputTimeMs = (frame / fps) * 1000`), and its output is the
+            // source time which is then offset by `trim.from` — exactly
+            // `seekTime = (trim.from / 1000) + sourceTimeSec` in video.tsx:529.
+            let trim_from = if in_transition_window && effective_display_from != clip.display.from {
+                effective_trim_from
+            } else {
+                clip.trim.from
+            };
+            let mut display_relative_ms =
+                if in_transition_window && effective_display_from != clip.display.from {
                     ctx.time_ms - effective_display_from
                 } else {
                     ctx.time_ms - clip.display.from
                 };
-                // Freeze guard (see clip_time_ms above): hold the first frame
-                // while the transition window precedes the clip's display.from.
-                if in_transition_window && display_relative_ms < 0.0 {
-                    display_relative_ms = 0.0;
-                }
-                let raw_local = match keyframe_data.and_then(|kf| kf.get("timeRemap")) {
-                    Some(track) if track.keyframes.len() > 1 => {
-                        let kfs: Vec<(f64, f64, String)> = track
-                            .keyframes
-                            .iter()
-                            .map(|k| (k.time, k.value, k.interpolation.clone()))
-                            .collect();
-                        trim_from + super::keyframe_eval::compute_source_time_at_frame(
+            // Freeze guard (see clip_time_ms above): hold the first frame
+            // while the transition window precedes the clip's display.from.
+            if in_transition_window && display_relative_ms < 0.0 {
+                display_relative_ms = 0.0;
+            }
+            let raw_local = match keyframe_data.and_then(|kf| kf.get("timeRemap")) {
+                Some(track) if track.keyframes.len() > 1 => {
+                    let kfs: Vec<(f64, f64, String)> = track
+                        .keyframes
+                        .iter()
+                        .map(|k| (k.time, k.value, k.interpolation.clone()))
+                        .collect();
+                    trim_from
+                        + super::keyframe_eval::compute_source_time_at_frame(
                             &kfs,
                             track.default_value,
                             display_relative_ms,
                             16,
                         )
-                    }
-                    _ => {
-                        // Static timeRemap / playbackRate fallback — mirrors
-                        // video.tsx:742 `effectivePlaybackRate = max(0.0625,
-                        // (timeRemap/100)*playbackRate)` and audio.tsx:31.
-                        // The snapshot writer defers both properties as static
-                        // details (snapshot-canonicalize.ts DEFERRED_PASSTHROUGH),
-                        // so when no multi-keyframe LUT exists the native
-                        // evaluator must apply the percentage directly.
-                        let time_remap_pct = clip
-                            .details
-                            .get("timeRemap")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(100.0);
-                        let playback_rate = clip
-                            .details
-                            .get("playbackRate")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0);
-                        let effective = (time_remap_pct / 100.0) * playback_rate.max(0.0);
-                        let factor = effective.max(0.0625);
-                        trim_from + display_relative_ms * factor
-                    }
-                };
-                // Preview parity clamp: webgl-transition-compositor.tsx:711 clamps the
-                // outgoing source time to [trimFrom, trimTo] so transitions hold the
-                // last real frame instead of seeking into the decoder dead-zone past
-                // the video stream end (container duration > stream end → ffmpeg
-                // returns empty/black). Matches the browser's HTMLVideoElement
-                // clamp/hold-last-frame semantic.
-                let local_time_ms = if clip.trim.to > clip.trim.from {
-                    raw_local.max(clip.trim.from).min(clip.trim.to)
-                } else if clip.trim.to > 0.0 {
-                    raw_local.max(clip.trim.from).min(clip.trim.to)
-                } else {
-                    raw_local.max(clip.trim.from)
-                };
-                // Media box dimensions: `details.width/height` are the
-                // authoritative intrinsic size the editor stamps on import
-                // (project-panel.tsx buildDragPayload). A missing / zero value
-                // must NOT collapse to 1×1 — fall back to the project canvas so
-                // the Transform/Transition chain keeps full resolution and the
-                // executor's decoded-frame path (which uses the real frame
-                // size) stays dominant.
-                let fallback = (project.width.max(2) as f64, project.height.max(2) as f64);
-                let width = clip
-                    .details
-                    .get("width")
-                    .and_then(|v| v.as_f64())
-                    .filter(|v| *v > 0.0)
-                    .unwrap_or(fallback.0);
-                let height = clip
-                    .details
-                    .get("height")
-                    .and_then(|v| v.as_f64())
-                    .filter(|v| *v > 0.0)
-                    .unwrap_or(fallback.1);
-                MediaRef {
-                    src: src.to_string(),
-                    local_time_ms,
-                    width,
-                    height,
                 }
-            })
+                _ => {
+                    // Static timeRemap / playbackRate fallback — mirrors
+                    // video.tsx:742 `effectivePlaybackRate = max(0.0625,
+                    // (timeRemap/100)*playbackRate)` and audio.tsx:31.
+                    // The snapshot writer defers both properties as static
+                    // details (snapshot-canonicalize.ts DEFERRED_PASSTHROUGH),
+                    // so when no multi-keyframe LUT exists the native
+                    // evaluator must apply the percentage directly.
+                    let time_remap_pct = clip
+                        .details
+                        .get("timeRemap")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(100.0);
+                    let playback_rate = clip
+                        .details
+                        .get("playbackRate")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0);
+                    let effective = (time_remap_pct / 100.0) * playback_rate.max(0.0);
+                    let factor = effective.max(0.0625);
+                    trim_from + display_relative_ms * factor
+                }
+            };
+            // Preview parity clamp: webgl-transition-compositor.tsx:711 clamps the
+            // outgoing source time to [trimFrom, trimTo] so transitions hold the
+            // last real frame instead of seeking into the decoder dead-zone past
+            // the video stream end (container duration > stream end → ffmpeg
+            // returns empty/black). Matches the browser's HTMLVideoElement
+            // clamp/hold-last-frame semantic.
+            let local_time_ms = if clip.trim.to > clip.trim.from {
+                raw_local.max(clip.trim.from).min(clip.trim.to)
+            } else if clip.trim.to > 0.0 {
+                raw_local.max(clip.trim.from).min(clip.trim.to)
+            } else {
+                raw_local.max(clip.trim.from)
+            };
+            // Media box dimensions: `details.width/height` are the
+            // authoritative intrinsic size the editor stamps on import
+            // (project-panel.tsx buildDragPayload). A missing / zero value
+            // must NOT collapse to 1×1 — fall back to the project canvas so
+            // the Transform/Transition chain keeps full resolution and the
+            // executor's decoded-frame path (which uses the real frame
+            // size) stays dominant.
+            let fallback = (project.width.max(2) as f64, project.height.max(2) as f64);
+            let width = clip
+                .details
+                .get("width")
+                .and_then(|v| v.as_f64())
+                .filter(|v| *v > 0.0)
+                .unwrap_or(fallback.0);
+            let height = clip
+                .details
+                .get("height")
+                .and_then(|v| v.as_f64())
+                .filter(|v| *v > 0.0)
+                .unwrap_or(fallback.1);
+            MediaRef {
+                src: src.to_string(),
+                local_time_ms,
+                width,
+                height,
+            }
+        })
     } else {
         None
     };
@@ -329,14 +359,19 @@ pub fn evaluate_clip(
         is_colormatte,
         colormatte_color,
         shape,
-        merged_clip_data: if is_merged { Some(merged_clip_data) } else { None },
+        merged_clip_data: if is_merged {
+            Some(merged_clip_data)
+        } else {
+            None
+        },
         track_type,
         track_order,
         masks,
         transition_kind: None,
         transition_params: HashMap::new(),
         transition_pair_clip_id: None,
-        transition_progress: 0.0, transition_is_incoming: false,
+        transition_progress: 0.0,
+        transition_is_incoming: false,
     })
 }
 
@@ -434,13 +469,69 @@ fn evaluate_transform(
 ) -> EvaluatedTransform {
     let base = &clip.transform;
 
-    let x = get_keyframe_value(keyframe_data, "x", clip_time_ms, base.x, &clip.id, frame_idx, is_representative);
-    let y = get_keyframe_value(keyframe_data, "y", clip_time_ms, base.y, &clip.id, frame_idx, is_representative);
-    let scale_x = get_keyframe_value(keyframe_data, "scaleX", clip_time_ms, base.scale_x, &clip.id, frame_idx, is_representative);
-    let scale_y = get_keyframe_value(keyframe_data, "scaleY", clip_time_ms, base.scale_y, &clip.id, frame_idx, is_representative);
-    let rotate = get_keyframe_value(keyframe_data, "rotate", clip_time_ms, base.rotate, &clip.id, frame_idx, is_representative);
-    let anchor_x = get_keyframe_value(keyframe_data, "anchorX", clip_time_ms, base.anchor_x, &clip.id, frame_idx, is_representative);
-    let anchor_y = get_keyframe_value(keyframe_data, "anchorY", clip_time_ms, base.anchor_y, &clip.id, frame_idx, is_representative);
+    let x = get_keyframe_value(
+        keyframe_data,
+        "x",
+        clip_time_ms,
+        base.x,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
+    let y = get_keyframe_value(
+        keyframe_data,
+        "y",
+        clip_time_ms,
+        base.y,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
+    let scale_x = get_keyframe_value(
+        keyframe_data,
+        "scaleX",
+        clip_time_ms,
+        base.scale_x,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
+    let scale_y = get_keyframe_value(
+        keyframe_data,
+        "scaleY",
+        clip_time_ms,
+        base.scale_y,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
+    let rotate = get_keyframe_value(
+        keyframe_data,
+        "rotate",
+        clip_time_ms,
+        base.rotate,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
+    let anchor_x = get_keyframe_value(
+        keyframe_data,
+        "anchorX",
+        clip_time_ms,
+        base.anchor_x,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
+    let anchor_y = get_keyframe_value(
+        keyframe_data,
+        "anchorY",
+        clip_time_ms,
+        base.anchor_y,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
 
     let width = clip
         .details
@@ -481,7 +572,15 @@ fn evaluate_compositing(
 ) -> EvaluatedCompositing {
     let base = &clip.transform;
 
-    let opacity = get_keyframe_value(keyframe_data, "opacity", clip_time_ms, base.opacity, &clip.id, frame_idx, is_representative);
+    let opacity = get_keyframe_value(
+        keyframe_data,
+        "opacity",
+        clip_time_ms,
+        base.opacity,
+        &clip.id,
+        frame_idx,
+        is_representative,
+    );
 
     let blend_mode_str = clip
         .details
@@ -518,17 +617,24 @@ fn evaluate_compositing(
         "linear-dodge-add" => BlendMode::LinearDodge, // alias from Premiere "Linear Dodge (Add)"
         _ => {
             if blend_mode_str != "normal" {
-                tracing::warn!("[EVAL] unknown blendMode '{}' → Normal fallback (clip={})", blend_mode_str, clip.id);
+                tracing::warn!(
+                    "[EVAL] unknown blendMode '{}' → Normal fallback (clip={})",
+                    blend_mode_str,
+                    clip.id
+                );
             }
             BlendMode::Normal
-        },
+        }
     };
 
     // Blend-mode param: HSL modes use 0.5 as neutral; Dissolve carries a
     // per-clip stable hash seed (0..1) so per-pixel dithering is deterministic
     // and temporally stable. Filled here so CPU and GPU see the same seed
     // through EvaluatedCompositing/CompositeLayer.
-    let blend_mode_param = if matches!(blend_mode, BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity) {
+    let blend_mode_param = if matches!(
+        blend_mode,
+        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity
+    ) {
         Some(0.5_f64)
     } else if matches!(blend_mode, BlendMode::Dissolve) {
         // FNV-1a hash of clip id → 0..1
@@ -609,7 +715,10 @@ pub fn parse_mask_bag(value: Option<&serde_json::Value>) -> Vec<Mask> {
             rotation: m.get("rotation").and_then(|v| v.as_f64()).unwrap_or(0.0),
             inverted: m.get("inverted").and_then(|v| v.as_bool()).unwrap_or(false),
             feather_norm: m.get("feather").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            corner_radius: m.get("cornerRadius").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            corner_radius: m
+                .get("cornerRadius")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0),
             opacity: m.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0),
             // Pen/polygon expansion as a fraction of the element width. Absent
             // (legacy fixtures / oval/rect, whose expansion is pre-applied into
@@ -643,8 +752,14 @@ fn evaluate_shape(project: &ProjectState, clip: &Clip) -> Option<ShapeStyle> {
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0)
         .clamp(0.0, 100.0);
-    let rect_w = details.get("width").and_then(|v| v.as_f64()).unwrap_or(600.0);
-    let rect_h = details.get("height").and_then(|v| v.as_f64()).unwrap_or(120.0);
+    let rect_w = details
+        .get("width")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(600.0);
+    let rect_h = details
+        .get("height")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(120.0);
     let radius_px = rect_w.min(rect_h) * (radius_pct / 100.0);
 
     // Store as a fraction of half the smaller canvas dimension so the renderer
@@ -883,8 +998,16 @@ fn evaluate_typography(
     let (final_weight, final_style) = if explicit_weight && explicit_style {
         (style.font_weight, style.font_style.clone())
     } else if let Some((w, st)) = super::typography_eval::infer_clip_font(project, clip) {
-        let weight = if explicit_weight { style.font_weight } else { w as f64 };
-        let st = if explicit_style { style.font_style.clone() } else { st };
+        let weight = if explicit_weight {
+            style.font_weight
+        } else {
+            w as f64
+        };
+        let st = if explicit_style {
+            style.font_style.clone()
+        } else {
+            st
+        };
         (weight, st)
     } else {
         (style.font_weight, style.font_style.clone())
@@ -991,8 +1114,14 @@ mod tests {
             id: "clip-1".to_string(),
             clip_type: ClipType::ColorMatte,
             track_id: "track-1".to_string(),
-            display: TimeRange { from: 0.0, to: 1000.0 },
-            trim: TimeRange { from: 0.0, to: 1000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: SnapshotTransform {
                 x: 0.0,
                 y: 0.0,
@@ -1005,12 +1134,7 @@ mod tests {
                 anchor_x: 0.5,
                 anchor_y: 0.5,
             },
-            details: details
-                .as_object()
-                .unwrap()
-                .clone()
-                .into_iter()
-                .collect(),
+            details: details.as_object().unwrap().clone().into_iter().collect(),
             effects: vec![],
             keyframe_ids: vec![],
             source_fps: None,
@@ -1064,7 +1188,11 @@ mod tests {
         let masks = evaluate_masks(&clip);
         assert_eq!(masks.len(), 3, "unknown types are dropped");
         assert_eq!(masks[0].mask_type, MaskShape::Oval, "ellipse -> Oval");
-        assert_eq!(masks[1].mask_type, MaskShape::Rectangle, "rect -> Rectangle");
+        assert_eq!(
+            masks[1].mask_type,
+            MaskShape::Rectangle,
+            "rect -> Rectangle"
+        );
         assert_eq!(masks[2].mask_type, MaskShape::Custom, "polygon -> Custom");
         assert_eq!(masks[2].points.len(), 3);
     }
@@ -1174,19 +1302,32 @@ mod tests {
     fn mask_feather_coverage_falls_off_at_edge() {
         let mask = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             feather_norm: 0.1,
             opacity: 1.0,
             ..Default::default()
         };
         // Deep center: well inside (25px = 2.5σ for σ=10px) -> ~full visibility.
-        assert!(mask.coverage_at(0.5, 0.5, 100.0, 100.0) > 0.99, "center near 1");
+        assert!(
+            mask.coverage_at(0.5, 0.5, 100.0, 100.0) > 0.99,
+            "center near 1"
+        );
         // Just outside the hard edge, within the feather band -> partial.
         let partial = mask.coverage_at(0.77, 0.5, 100.0, 100.0);
-        assert!(partial > 0.0 && partial < 1.0, "feather edge is partial, got {partial}");
+        assert!(
+            partial > 0.0 && partial < 1.0,
+            "feather edge is partial, got {partial}"
+        );
         // Far outside the gaussian tail -> ~zero.
-        assert!(mask.coverage_at(2.0, 0.5, 100.0, 100.0) < 0.001, "far outside ~0");
+        assert!(
+            mask.coverage_at(2.0, 0.5, 100.0, 100.0) < 0.001,
+            "far outside ~0"
+        );
     }
 
     #[test]
@@ -1197,28 +1338,45 @@ mod tests {
         // the edge is a flat line.
         let mask = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 2.0, height: 1.0,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 2.0,
+            height: 1.0,
+            rotation: 0.0,
+            inverted: false,
             feather_norm: 0.1,
             opacity: 1.0,
             ..Default::default()
         };
         // At the boundary (d=0) the soft coverage is exactly 0.5.
-        assert!((mask.coverage_at(0.5, 1.0, 100.0, 100.0) - 0.5).abs() < 1e-6, "edge s=0.5");
+        assert!(
+            (mask.coverage_at(0.5, 1.0, 100.0, 100.0) - 0.5).abs() < 1e-6,
+            "edge s=0.5"
+        );
         // At one sigma OUTSIDE (d=5px) coverage ≈ 0.1587 (1 - 0.8413).
         let at_sigma = mask.coverage_at(0.5, 1.05, 100.0, 100.0);
-        assert!((at_sigma - 0.1587).abs() < 1e-3, "one sigma outside ≈ 0.159, got {at_sigma}");
+        assert!(
+            (at_sigma - 0.1587).abs() < 1e-3,
+            "one sigma outside ≈ 0.159, got {at_sigma}"
+        );
         // At one sigma INSIDE (d=-5px) coverage ≈ 0.8413.
         let inside_sigma = mask.coverage_at(0.5, 0.95, 100.0, 100.0);
-        assert!((inside_sigma - 0.8413).abs() < 1e-3, "one sigma inside ≈ 0.841, got {inside_sigma}");
+        assert!(
+            (inside_sigma - 0.8413).abs() < 1e-3,
+            "one sigma inside ≈ 0.841, got {inside_sigma}"
+        );
     }
 
     #[test]
     fn mask_no_feather_is_hard_edge() {
         let mask = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             feather_norm: 0.0,
             opacity: 1.0,
             ..Default::default()
@@ -1232,8 +1390,12 @@ mod tests {
         // With opacity 0.4: inside fully visible (1.0), outside partial (1-0.4=0.6).
         let mask = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             feather_norm: 0.0,
             opacity: 0.4,
             ..Default::default()
@@ -1241,7 +1403,10 @@ mod tests {
         assert_eq!(mask.coverage_at(0.5, 0.5, 100.0, 100.0), 1.0);
         assert!((mask.coverage_at(0.9, 0.5, 100.0, 100.0) - 0.6).abs() < 1e-9);
         // Inverted with opacity 0.4: inside -> 1-0.4=0.6, outside -> 1.0.
-        let inv = Mask { inverted: true, ..mask };
+        let inv = Mask {
+            inverted: true,
+            ..mask
+        };
         assert!((inv.coverage_at(0.5, 0.5, 100.0, 100.0) - 0.6).abs() < 1e-9);
         assert_eq!(inv.coverage_at(0.9, 0.5, 100.0, 100.0), 1.0);
     }
@@ -1250,29 +1415,52 @@ mod tests {
     fn mask_union_is_max_visibility() {
         let a = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.3, y: 0.5, width: 0.3, height: 0.5,
-            rotation: 0.0, inverted: false, feather_norm: 0.0, opacity: 1.0,
+            x: 0.3,
+            y: 0.5,
+            width: 0.3,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
+            feather_norm: 0.0,
+            opacity: 1.0,
             ..Default::default()
         };
         let b = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.7, y: 0.5, width: 0.3, height: 0.5,
-            rotation: 0.0, inverted: false, feather_norm: 0.0, opacity: 1.0,
+            x: 0.7,
+            y: 0.5,
+            width: 0.3,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
+            feather_norm: 0.0,
+            opacity: 1.0,
             ..Default::default()
         };
         // Between the two rects (x=0.5) neither covers -> union = 0.
-        assert_eq!(Mask::combined_coverage(&[a.clone(), b.clone()], 0.5, 0.5, 100.0, 100.0), 0.0);
+        assert_eq!(
+            Mask::combined_coverage(&[a.clone(), b.clone()], 0.5, 0.5, 100.0, 100.0),
+            0.0
+        );
         // At x=0.35 inside A only -> 1.
-        assert_eq!(Mask::combined_coverage(&[a, b], 0.35, 0.5, 100.0, 100.0), 1.0);
+        assert_eq!(
+            Mask::combined_coverage(&[a, b], 0.35, 0.5, 100.0, 100.0),
+            1.0
+        );
     }
 
     #[test]
     fn mask_oval_sdf_soft_edge() {
         let mask = Mask {
             mask_type: MaskShape::Oval,
-            x: 0.5, y: 0.5, width: 0.4, height: 0.4,
-            rotation: 0.0, inverted: false,
-            feather_norm: 0.05, opacity: 1.0,
+            x: 0.5,
+            y: 0.5,
+            width: 0.4,
+            height: 0.4,
+            rotation: 0.0,
+            inverted: false,
+            feather_norm: 0.05,
+            opacity: 1.0,
             ..Default::default()
         };
         // Center inside -> 1.0.
@@ -1286,15 +1474,23 @@ mod tests {
     fn mask_corner_radius_removes_corner() {
         let square = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             corner_radius: 0.0,
             ..Default::default()
         };
         let rounded = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             corner_radius: 1.0,
             ..Default::default()
         };
@@ -1310,15 +1506,23 @@ mod tests {
     fn combined_coverage_is_union_max() {
         let a = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.25, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.25,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             opacity: 0.3,
             ..Default::default()
         };
         let b = Mask {
             mask_type: MaskShape::Rectangle,
-            x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.5,
+            height: 0.5,
+            rotation: 0.0,
+            inverted: false,
             opacity: 0.9,
             ..Default::default()
         };
@@ -1332,15 +1536,22 @@ mod tests {
         assert_eq!(cov_b, 1.0);
         // Point outside both -> the lighter gray-out wins: max(0.7, 0.1) = 0.7.
         let cov_none = Mask::combined_coverage(&[a, b], 0.9, 0.5, 100.0, 100.0);
-        assert!((cov_none - 0.7).abs() < 1e-9, "outside both = max(1-op), got {cov_none}");
+        assert!(
+            (cov_none - 0.7).abs() < 1e-9,
+            "outside both = max(1-op), got {cov_none}"
+        );
     }
 
     /// Square custom mask (element 100x100): x in 30..70, y in 30..70.
     fn square_custom_mask(expansion_norm: f64) -> Mask {
         Mask {
             mask_type: MaskShape::Custom,
-            x: 0.5, y: 0.5, width: 0.0, height: 0.0,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.0,
+            height: 0.0,
+            rotation: 0.0,
+            inverted: false,
             feather_norm: 0.0,
             corner_radius: 0.0,
             opacity: 1.0,
@@ -1354,8 +1565,16 @@ mod tests {
         // +10px expansion: a point 10px outside the original edge (x=80)
         // becomes the new 50% boundary (hard edge -> inside).
         let mask = square_custom_mask(0.1);
-        assert_eq!(mask.coverage_at(0.80, 0.5, 100.0, 100.0), 1.0, "10px outside the original edge is inside after +10px dilation");
-        assert_eq!(mask.coverage_at(0.85, 0.5, 100.0, 100.0), 0.0, "15px outside the original edge stays outside");
+        assert_eq!(
+            mask.coverage_at(0.80, 0.5, 100.0, 100.0),
+            1.0,
+            "10px outside the original edge is inside after +10px dilation"
+        );
+        assert_eq!(
+            mask.coverage_at(0.85, 0.5, 100.0, 100.0),
+            0.0,
+            "15px outside the original edge stays outside"
+        );
         // The original edge (x=70) is now deep inside.
         assert_eq!(mask.coverage_at(0.70, 0.5, 100.0, 100.0), 1.0);
     }
@@ -1366,9 +1585,21 @@ mod tests {
         // 2px OUTSIDE the eroded boundary. (Exactly at |e| inside — x=60 —
         // the point sits ON the eroded boundary, which is inclusive: d=0.)
         let mask = square_custom_mask(-0.1);
-        assert_eq!(mask.coverage_at(0.62, 0.5, 100.0, 100.0), 0.0, "8px inside the original edge is outside after -10px erosion");
-        assert_eq!(mask.coverage_at(0.55, 0.5, 100.0, 100.0), 1.0, "deep interior stays inside");
-        assert_eq!(mask.coverage_at(0.60, 0.5, 100.0, 100.0), 1.0, "on the eroded boundary -> inclusive inside");
+        assert_eq!(
+            mask.coverage_at(0.62, 0.5, 100.0, 100.0),
+            0.0,
+            "8px inside the original edge is outside after -10px erosion"
+        );
+        assert_eq!(
+            mask.coverage_at(0.55, 0.5, 100.0, 100.0),
+            1.0,
+            "deep interior stays inside"
+        );
+        assert_eq!(
+            mask.coverage_at(0.60, 0.5, 100.0, 100.0),
+            1.0,
+            "on the eroded boundary -> inclusive inside"
+        );
     }
 
     #[test]
@@ -1386,8 +1617,12 @@ mod tests {
         // EXPANDED boundary (d - expansion = 0), not the original one.
         let mask = Mask {
             mask_type: MaskShape::Custom,
-            x: 0.5, y: 0.5, width: 0.0, height: 0.0,
-            rotation: 0.0, inverted: false,
+            x: 0.5,
+            y: 0.5,
+            width: 0.0,
+            height: 0.0,
+            rotation: 0.0,
+            inverted: false,
             feather_norm: 0.1, // 10px transition, σ = 5px
             corner_radius: 0.0,
             opacity: 1.0,
@@ -1395,7 +1630,10 @@ mod tests {
             points: vec![(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)],
         };
         let s = mask.coverage_at(0.80, 0.5, 100.0, 100.0);
-        assert!((s - 0.5).abs() < 1e-6, "coverage at the dilated boundary = 0.5, got {s}");
+        assert!(
+            (s - 0.5).abs() < 1e-6,
+            "coverage at the dilated boundary = 0.5, got {s}"
+        );
     }
 
     #[test]
@@ -1412,8 +1650,14 @@ mod tests {
             id: "clip-1".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: serde_json::json!({
                 "text": "New Text",
@@ -1468,8 +1712,14 @@ mod tests {
         // (only `boxColor`/`boxRadius`/`boxBorderWidth` are emitted), this asserts and
         // points at the upstream snapshot-emission gap rather than the evaluator.
         let gb_pad = typo.caption_group_box.as_ref().unwrap();
-        assert_eq!(gb_pad.padding_x, 24.0, "clip-level boxPaddingX must reach the group box");
-        assert_eq!(gb_pad.padding_y, 12.0, "clip-level boxPaddingY must reach the group box");
+        assert_eq!(
+            gb_pad.padding_x, 24.0,
+            "clip-level boxPaddingX must reach the group box"
+        );
+        assert_eq!(
+            gb_pad.padding_y, 12.0,
+            "clip-level boxPaddingY must reach the group box"
+        );
 
         // Sanity: with a genuine per-word override the group box is suppressed
         // and the per-word box is kept.
@@ -1477,8 +1727,14 @@ mod tests {
             id: "clip-2".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: serde_json::json!({
                 "text": "New Text",
@@ -1531,8 +1787,14 @@ mod tests {
             id: "clip-plain".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: serde_json::json!({
                 "text": "New Text",
@@ -1577,8 +1839,14 @@ mod tests {
              (contradiction: caption_group_box + word_box both enabled)"
         );
         let gb_pad = typo.caption_group_box.as_ref().unwrap();
-        assert_eq!(gb_pad.padding_x, 24.0, "clip-level boxPaddingX must reach the group box");
-        assert_eq!(gb_pad.padding_y, 12.0, "clip-level boxPaddingY must reach the group box");
+        assert_eq!(
+            gb_pad.padding_x, 24.0,
+            "clip-level boxPaddingX must reach the group box"
+        );
+        assert_eq!(
+            gb_pad.padding_y, 12.0,
+            "clip-level boxPaddingY must reach the group box"
+        );
     }
 
     #[test]
@@ -1636,7 +1904,9 @@ mod tests {
         let evaluated = evaluate_clip(&project(), &clip, &ctx, 0, true).expect("evaluate");
         let typo = evaluated.typography.expect("typography present");
         let gb = typo.caption_group_box.expect("caption_group_box present");
-        let shadow = gb.shadow.expect("clip-level group box must carry the boxShadow2 drop shadow");
+        let shadow = gb
+            .shadow
+            .expect("clip-level group box must carry the boxShadow2 drop shadow");
         assert_eq!(shadow.x, 18.0, "shadow.x must match boxShadow2.x");
         assert_eq!(shadow.y, 2.0, "shadow.y must match boxShadow2.y");
         assert_eq!(shadow.blur, 26.0, "shadow.blur must match boxShadow2.blur");
@@ -1644,10 +1914,22 @@ mod tests {
         // effects.shadow is the TEXT Shadow control: lands on every word's
         // glyph shadow, NOT on the group box (box carries boxShadow2 values).
         for w in &typo.words {
-            let ws = w.word_shadow.as_ref().expect("effects.shadow must produce a glyph word_shadow");
-            assert_eq!(ws.x, 4.0, "glyph shadow.x must match effects.shadow layer x");
-            assert_eq!(ws.y, 5.0, "glyph shadow.y must match effects.shadow layer y");
-            assert_eq!(ws.blur, 6.0, "glyph shadow.blur must match effects.shadow layer blur");
+            let ws = w
+                .word_shadow
+                .as_ref()
+                .expect("effects.shadow must produce a glyph word_shadow");
+            assert_eq!(
+                ws.x, 4.0,
+                "glyph shadow.x must match effects.shadow layer x"
+            );
+            assert_eq!(
+                ws.y, 5.0,
+                "glyph shadow.y must match effects.shadow layer y"
+            );
+            assert_eq!(
+                ws.blur, 6.0,
+                "glyph shadow.blur must match effects.shadow layer blur"
+            );
         }
 
         // Sanity: legacy `boxShadow` object also attaches to the group box.
@@ -1655,8 +1937,14 @@ mod tests {
             id: "clip-shadow-legacy".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: serde_json::json!({
                 "text": "New Text",
@@ -1683,7 +1971,9 @@ mod tests {
         let ev_l = evaluate_clip(&project(), &legacy, &ctx, 0, true).expect("evaluate");
         let typo_l = ev_l.typography.expect("typography present");
         let gb_l = typo_l.caption_group_box.expect("caption_group_box present");
-        let sh_l = gb_l.shadow.expect("legacy boxShadow must attach to group box");
+        let sh_l = gb_l
+            .shadow
+            .expect("legacy boxShadow must attach to group box");
         assert_eq!(sh_l.blur, 7.0, "legacy boxShadow.blur must attach");
     }
 }
