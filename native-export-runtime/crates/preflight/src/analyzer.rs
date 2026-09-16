@@ -1,8 +1,8 @@
 use ner_protocol::snapshot::ExportSnapshot;
 
 use crate::capability::{
-    BlendModeKind, Capability, CapabilityRegistry, CapabilityReport,
-    EffectKind, FeatureSource, MaskType, TransitionKind, UnsupportedFeature,
+    BlendModeKind, Capability, CapabilityRegistry, CapabilityReport, EffectKind, FeatureSource,
+    MaskType, TransitionKind, UnsupportedFeature,
 };
 
 /// Analyze every semantic requirement in the project against both backend
@@ -35,10 +35,12 @@ pub fn analyze_project_requirements(
             if !effect.enabled {
                 continue;
             }
-            if let Some(effect_cap) = EffectKind::from_str(&effect.kind)
-                .map(|k| Capability::Effect(k))
+            if let Some(effect_cap) =
+                EffectKind::from_str(&effect.kind).map(|k| Capability::Effect(k))
             {
-                let source = FeatureSource::Clip { clip_id: clip.id.clone() };
+                let source = FeatureSource::Clip {
+                    clip_id: clip.id.clone(),
+                };
                 requirements.push((effect_cap.clone(), source.clone()));
 
                 if !gpu_registry.is_supported(&effect_cap) {
@@ -57,7 +59,9 @@ pub fn analyze_project_requirements(
                 }
             } else {
                 // Unknown effect — neither backend supports it
-                let source = FeatureSource::Clip { clip_id: clip.id.clone() };
+                let source = FeatureSource::Clip {
+                    clip_id: clip.id.clone(),
+                };
                 let cap = Capability::Effect(EffectKind::Brightness); // placeholder for unknown
                 gpu_unsupported.push(UnsupportedFeature {
                     feature: cap.clone(),
@@ -73,15 +77,13 @@ pub fn analyze_project_requirements(
         }
 
         // 3. Blend modes on each clip
-        if let Some(blend_str) = clip
-            .details
-            .get("blendMode")
-            .and_then(|v| v.as_str())
-        {
-            if let Some(blend_cap) = BlendModeKind::from_str(blend_str)
-                .map(|k| Capability::BlendMode(k))
+        if let Some(blend_str) = clip.details.get("blendMode").and_then(|v| v.as_str()) {
+            if let Some(blend_cap) =
+                BlendModeKind::from_str(blend_str).map(|k| Capability::BlendMode(k))
             {
-                let source = FeatureSource::Clip { clip_id: clip.id.clone() };
+                let source = FeatureSource::Clip {
+                    clip_id: clip.id.clone(),
+                };
                 requirements.push((blend_cap.clone(), source.clone()));
 
                 if !gpu_registry.is_supported(&blend_cap) {
@@ -100,7 +102,9 @@ pub fn analyze_project_requirements(
                 }
             } else {
                 // Unknown blend mode — neither backend supports it
-                let source = FeatureSource::Clip { clip_id: clip.id.clone() };
+                let source = FeatureSource::Clip {
+                    clip_id: clip.id.clone(),
+                };
                 let cap = Capability::BlendMode(BlendModeKind::Normal); // placeholder for unknown
                 gpu_unsupported.push(UnsupportedFeature {
                     feature: cap.clone(),
@@ -116,32 +120,36 @@ pub fn analyze_project_requirements(
         }
 
         // 4. Masks on each clip
-        if let Some(masks_obj) = clip
-            .details
-            .get("masks")
-            .and_then(|v| v.as_object())
-        {
+        if let Some(masks_obj) = clip.details.get("masks").and_then(|v| v.as_object()) {
             if let Some(mask_list) = masks_obj.get("masks").and_then(|v| v.as_array()) {
                 for m in mask_list {
                     if let Some(mask_type_str) = m.get("type").and_then(|v| v.as_str()) {
-                        if let Some(mask_cap) = MaskType::from_str(mask_type_str)
-                            .map(|k| Capability::Mask(k))
+                        if let Some(mask_cap) =
+                            MaskType::from_str(mask_type_str).map(|k| Capability::Mask(k))
                         {
-                            let source = FeatureSource::Clip { clip_id: clip.id.clone() };
+                            let source = FeatureSource::Clip {
+                                clip_id: clip.id.clone(),
+                            };
                             requirements.push((mask_cap.clone(), source.clone()));
 
                             if !gpu_registry.is_supported(&mask_cap) {
                                 gpu_unsupported.push(UnsupportedFeature {
                                     feature: mask_cap.clone(),
                                     source: source.clone(),
-                                    reason: format!("Mask type '{}' not supported on GPU", mask_type_str),
+                                    reason: format!(
+                                        "Mask type '{}' not supported on GPU",
+                                        mask_type_str
+                                    ),
                                 });
                             }
                             if !cpu_registry.is_supported(&mask_cap) {
                                 cpu_unsupported.push(UnsupportedFeature {
                                     feature: mask_cap.clone(),
                                     source: source.clone(),
-                                    reason: format!("Mask type '{}' not supported on CPU", mask_type_str),
+                                    reason: format!(
+                                        "Mask type '{}' not supported on CPU",
+                                        mask_type_str
+                                    ),
                                 });
                             }
                         }
@@ -157,10 +165,12 @@ pub fn analyze_project_requirements(
     //    back), so a transition can never make a project unrenderable.
     //    Kinds are still recorded as requirements for informational reports.
     for transition in &snapshot.transitions {
-        if let Some(trans_cap) = TransitionKind::from_str(&transition.kind)
-            .map(|k| Capability::Transition(k))
+        if let Some(trans_cap) =
+            TransitionKind::from_str(&transition.kind).map(|k| Capability::Transition(k))
         {
-            let source = FeatureSource::Transition { transition_id: transition.id.clone() };
+            let source = FeatureSource::Transition {
+                transition_id: transition.id.clone(),
+            };
             requirements.push((trans_cap, source));
         }
     }
@@ -182,11 +192,13 @@ pub fn analyze_project_requirements(
     }
 
     // Build reasons
-    let gpu_reasons: Vec<String> = gpu_unsupported.iter()
+    let gpu_reasons: Vec<String> = gpu_unsupported
+        .iter()
         .map(|u| format!("[{}] {}", u.feature.name(), u.reason))
         .collect();
 
-    let cpu_reasons: Vec<String> = cpu_unsupported.iter()
+    let cpu_reasons: Vec<String> = cpu_unsupported
+        .iter()
         .map(|u| format!("[{}] {}", u.feature.name(), u.reason))
         .collect();
 
