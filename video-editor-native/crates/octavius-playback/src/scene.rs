@@ -51,11 +51,16 @@ use std::sync::Arc;
 use ner_evaluation::types::{CancellationToken, EvaluatedFrame, FrameContext};
 use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
-use ner_renderer::{RenderedFrame, TimelineRenderer};
-use ner_snapshot::{
-    Clip as SnapshotClip, ClipType as SnapshotClipType, ProjectState, Track as SnapshotTrack,
-    Transition as SnapshotTransition, TransitionPlacement as SnapshotPlacement,
+use ner_renderer::{
+    fonts::build_font_store, fonts::used_families_for, RenderedFrame, TimelineRenderer,
 };
+use ner_snapshot::{
+    Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState,
+    Track as SnapshotTrack, Transition as SnapshotTransition,
+    TransitionPlacement as SnapshotPlacement,
+};
+use octavius_core::keyframes::canonical_keyframe_tracks;
+use octavius_core::masks::{canonicalize_clip_masks, canonicalize_effect_masks};
 use octavius_core::model::{
     ClipType, Project, Sequence, TrackType, TransitionAlignment, TransitionEasing,
     TransitionPlacement,
@@ -198,27 +203,129 @@ fn easing_str(e: &TransitionEasing) -> &'static str {
     }
 }
 
-fn details_map(clip: &octavius_core::model::Clip) -> HashMap<String, serde_json::Value> {
+pub fn details_map(clip: &octavius_core::model::Clip) -> HashMap<String, serde_json::Value> {
     clip.details
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default()
 }
 
+/// Port of the one snapshot-boundary details canonicalization that live preview
+/// and export must share (`render/export/snapshot-canonicalize.ts`): crop legacy
+/// and percent editor units → native fractions, masks ported via
+/// `octavius_core::masks::canonicalize_*` (canvas-pixel → element-local fractions
+/// matching `parse_mask_bag` and `ner-evaluation`'s GPU SDF).
+fn canonical_details(
+    clip: &octavius_core::model::Clip,
+    canvas_w: u32,
+    canvas_h: u32,
+) -> HashMap<String, serde_json::Value> {
+    let mut d = details_map(clip);
+    let src_w = d
+        .get("width")
+        .and_then(|v| v.as_f64())
+        .filter(|v| *v > 0.0)
+        .unwrap_or(canvas_w.max(1) as f64);
+    let src_h = d
+        .get("height")
+        .and_then(|v| v.as_f64())
+        .filter(|v| *v > 0.0)
+        .unwrap_or(canvas_h.max(1) as f64);
+    let has_new = ["cropTop", "cropRight", "cropBottom", "cropLeft"]
+        .iter()
+        .any(|k| d.get(*k).and_then(|v| v.as_f64()).is_some());
+    if has_new {
+        for k in ["cropTop", "cropRight", "cropBottom", "cropLeft"] {
+            if let Some(v) = d.get(k).and_then(|v| v.as_f64()) {
+                d.insert(k.to_string(), serde_json::json!(v / 100.0));
+            }
+        }
+    } else if let Some(crop) = d.get("crop").cloned().filter(|v| v.is_object()) {
+        let c = crop.as_object().unwrap();
+        let x = c.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let y = c.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let w = c.get("width").and_then(|v| v.as_f64()).unwrap_or(src_w);
+        let h = c.get("height").and_then(|v| v.as_f64()).unwrap_or(src_h);
+        d.insert("cropTop".into(), serde_json::json!(y / src_h));
+        d.insert(
+            "cropRight".into(),
+            serde_json::json!((src_w - (x + w)) / src_w),
+        );
+        d.insert(
+            "cropBottom".into(),
+            serde_json::json!((src_h - (y + h)) / src_h),
+        );
+        d.insert("cropLeft".into(), serde_json::json!(x / src_w));
+        d.remove("crop");
+    }
+    // Masks: portrait of `render/export/mask-canonicalize.ts:canonicalizeClipMasks`.
+    // Always pass `canvas_w/h` (NOT details.width/height) — mask geometry is
+    // stored in canvas units regardless of source aspect (TS comment, lines
+    // 19-22), so picking the wrong denominator re-scales mask/feather for
+    // every non-canvas-sized source.
+    let cw = canvas_w.max(1) as f64;
+    let ch = canvas_h.max(1) as f64;
+    let mut d_val = serde_json::Value::Object(d.clone().into_iter().collect());
+    canonicalize_clip_masks(&mut d_val, cw, ch);
+    let mut map: HashMap<String, serde_json::Value> = d_val
+        .as_object()
+        .map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    for (k, v) in d {
+        map.entry(k).or_insert(v);
+    }
+    map
+}
+
 fn snapshot_effects(clip: &octavius_core::model::Clip) -> Vec<Effect> {
+    let (cw, ch) = scene_canvas_for_clip(clip);
     clip.applied_effects
         .iter()
-        .map(|e| Effect {
-            id: e.id.clone(),
-            kind: e.kind.clone(),
-            params: e
+        .map(|e| {
+            let mut params: std::collections::HashMap<String, serde_json::Value> = e
                 .params
                 .as_object()
                 .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                .unwrap_or_default(),
-            enabled: e.enabled,
+                .unwrap_or_default();
+            // Effect-level masks are stored inside `params.effectMasks` (and
+            // legacy `cdlMasks`). Canonicalize at the snapshot boundary to
+            // keep the runtime feed identical for preview + export.
+            if let Some(em) = params.get_mut("effectMasks") {
+                let _ = canonicalize_effect_masks(em, cw, ch);
+            }
+            if params.contains_key("cdlMasks") {
+                let mut cloned = std::collections::HashMap::new();
+                for (k, v) in &params {
+                    cloned.insert(k.clone(), v.clone());
+                }
+                if let Some(c) = cloned.get_mut("cdlMasks") {
+                    let _ = canonicalize_effect_masks(c, cw, ch);
+                    // After migration the canonical writer has already
+                    // collapsed `cdlMasks` into `effectMasks`. Reflect that
+                    // here so the runtime sees the migrated shape.
+                    if let Some(em) = cloned.remove("effectMasks") {
+                        params.insert("effectMasks".into(), em);
+                    }
+                    params.remove("cdlMasks");
+                }
+                let _ = cloned;
+            }
+            Effect {
+                id: e.id.clone(),
+                kind: e.kind.clone(),
+                params,
+                enabled: e.enabled,
+            }
         })
         .collect()
+}
+
+fn scene_canvas_for_clip(_clip: &octavius_core::model::Clip) -> (f64, f64) {
+    // Conservative: masks are anchored to the canvas, not source dims.
+    // The actual canvas size is consumed via the per-clip pipeline at the
+    // caller boundary (canonical_details); this is the per-effect fallback
+    // that mirrors the TS comment that mask geometry is in canvas units.
+    (DEFAULT_CANVAS_W as f64, DEFAULT_CANVAS_H as f64)
 }
 
 /// Live project → evaluation `ProjectState`.
@@ -249,7 +356,7 @@ pub fn project_to_state(project: &Project) -> ProjectState {
         .values()
         .filter_map(|c| {
             let clip_type = snapshot_clip_type(&c.clip_type)?;
-            let details = details_map(c);
+            let details = canonical_details(c, width, height);
             let colormatte_color = if clip_type == SnapshotClipType::ColorMatte {
                 details
                     .get("color")
@@ -338,29 +445,113 @@ pub fn project_to_state(project: &Project) -> ProjectState {
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
 
+    let mut keyframe_tracks: HashMap<String, HashMap<String, KeyframeTrack>> = HashMap::new();
+    for (clip_id, value) in &project.keyframes_by_clip {
+        let Some(track_map) = value.as_object() else {
+            continue;
+        };
+        let applied = project
+            .clips
+            .get(clip_id)
+            .map(|c| c.applied_effects.as_slice())
+            .unwrap_or(&[]);
+        let canonical = canonical_keyframe_tracks(track_map, applied)
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        if !canonical.is_empty() {
+            keyframe_tracks.insert(clip_id.clone(), canonical);
+        }
+    }
+
+    let mut fonts = project
+        .fonts
+        .iter()
+        .map(|f| Font {
+            name: f.name.clone(),
+            post_script_name: f.post_script_name.clone(),
+            url: f.url.clone(),
+        })
+        .collect::<Vec<_>>();
+    let mut seen = fonts
+        .iter()
+        .map(|f| (f.name.clone(), f.post_script_name.clone()))
+        .collect::<std::collections::HashSet<_>>();
+    for row in octavius_core::fonts::all_font_rows() {
+        let d = octavius_core::fonts::font_data_from_row(row);
+        let key = (d.name.clone(), d.post_script_name.clone());
+        if seen.insert(key.clone()) {
+            fonts.push(Font {
+                name: key.0,
+                post_script_name: key.1,
+                url: d.url,
+            });
+        }
+    }
+    for clip in project.clips.values() {
+        if !matches!(clip.clip_type, ClipType::Text | ClipType::Caption) {
+            continue;
+        }
+        let d = details_map(clip);
+        let family = d.get("fontFamily").and_then(|v| v.as_str()).unwrap_or("");
+        let url = d.get("fontUrl").and_then(|v| v.as_str()).unwrap_or("");
+        let ps = d
+            .get("postScriptName")
+            .and_then(|v| v.as_str())
+            .unwrap_or(family);
+        if !family.is_empty() && !url.is_empty() {
+            let key = (family.to_string(), ps.to_string());
+            if seen.insert(key.clone()) {
+                fonts.push(Font {
+                    name: key.0,
+                    post_script_name: key.1,
+                    url: Some(url.to_string()),
+                });
+            }
+        }
+    }
+
+    // Root-sequence background (TS authority — see the `background:` field
+    // below for the full citation).
+    let root_background = project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| s.background.clone());
+
     ProjectState {
         width,
         height,
         fps,
         duration_ms,
+        // Background comes from the ROOT SEQUENCE, not the project.
+        // TS `player.tsx:322`:
+        //   const bgColor = useMemo(() => sequence?.background?.value || "#000000", ...)
+        // and `bgColor` is what fills the program monitor
+        // (`player.tsx:1407/1731/1807 backgroundColor: bgColor`).
+        //
+        // The project-level `background` field (`engine-core.ts:607`, default
+        // "transparent") is read only by `useEngineBackground`, which has no
+        // consumers anywhere in the frozen editor — so reading it here made a
+        // cold-open project render an unset (transparent) background instead
+        // of the sequence's black.
+        //
+        // The `||` is reproduced exactly: a missing root sequence or an EMPTY
+        // value falls back to `#000000`. A literal "transparent" is a real
+        // value TS keeps, so it is passed through rather than coerced to black.
         background: Background {
-            bg_type: project.background.bg_type.clone(),
-            value: project.background.value.clone(),
+            bg_type: root_background
+                .as_ref()
+                .map(|b| b.bg_type.clone())
+                .unwrap_or_else(|| "color".to_string()),
+            value: root_background
+                .map(|b| b.value.clone())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "#000000".to_string()),
         },
         tracks,
         clips,
         transitions,
-        // Keyframe tracks belong to N11; scalar rate fields stay live (below).
-        keyframe_tracks: HashMap::new(),
-        fonts: project
-            .fonts
-            .iter()
-            .map(|f| Font {
-                name: f.name.clone(),
-                post_script_name: f.post_script_name.clone(),
-                url: f.url.clone(),
-            })
-            .collect(),
+        keyframe_tracks,
+        fonts,
         global_grading: GlobalGrading {
             enabled: project.global_grading.enabled,
             params,
@@ -475,18 +666,82 @@ pub fn evaluate_scene(project: &Project, time_ms: f64) -> EvaluatedFrame {
     EvaluationEngine::new().evaluate(&state, &ctx)
 }
 
+/// Shared native font cache directory. Matches the plan: real downloaded font
+/// bytes, never generated placeholders. Preview and export call the same
+/// `ner_renderer::fonts::build_font_store` boundary.
+pub fn font_cache_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("OctaviusStudio").join("cache").join("fonts")
+}
+
 /// Render the program-monitor frame: evaluate then rasterize through
 /// `ner-renderer` with an empty media-provider map (N12 owns providers;
-/// provider-less media renders transparent, never fake).
+/// provider-less media renders transparent, never fake). Fonts are loaded
+/// through the canonical runtime store builder using the shared cache.
 pub fn render_monitor(
     project: &Project,
     time_ms: f64,
     width: u32,
     height: u32,
 ) -> anyhow::Result<RenderedFrame> {
-    let frame = evaluate_scene(project, time_ms);
     let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
-    TimelineRenderer::new(width, height).render_frame(&frame, &providers)
+    render_monitor_with_providers(project, time_ms, width, height, &providers)
+}
+
+/// Monitor render with explicit native media providers. Tests and (from N12)
+/// the media pipeline supply real frame providers here; provider-less media is
+/// skipped by the runtime rather than replaced with synthetic pixels.
+pub fn render_monitor_with_providers(
+    project: &Project,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+) -> anyhow::Result<RenderedFrame> {
+    let state = project_to_state(project);
+    let full_w = state.width.max(1);
+    let full_h = state.height.max(1);
+    let used = used_families_for(&state.clips);
+    let cache_dir = font_cache_dir();
+    let font_store = std::sync::Arc::new(build_font_store(&state.fonts, &used, &cache_dir));
+    let fps = scene_fps(project);
+    let ctx = FrameContext {
+        frame_index: frame_index_at(time_ms, fps),
+        time_ms,
+        fps,
+        width: full_w,
+        height: full_h,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
+    };
+    let frame = EvaluationEngine::new().evaluate(&state, &ctx);
+    let rendered = TimelineRenderer::new(full_w, full_h)
+        .with_font_store(font_store)
+        .render_frame(&frame, providers)?;
+    if (width, height) == (full_w, full_h) || width == 0 || height == 0 {
+        return Ok(rendered);
+    }
+    Ok(scale_rgba(&rendered.rgba, full_w, full_h, width, height))
+}
+
+fn scale_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> RenderedFrame {
+    let mut out = vec![0u8; (dw * dh * 4) as usize];
+    for y in 0..dh {
+        let sy = ((y as u64 * sh as u64) / dh as u64).min(sh as u64 - 1) as usize;
+        for x in 0..dw {
+            let sx = ((x as u64 * sw as u64) / dw as u64).min(sw as u64 - 1) as usize;
+            let si = (sy * sw as usize + sx) * 4;
+            let di = ((y as usize * dw as usize) + x as usize) * 4;
+            out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+        }
+    }
+    RenderedFrame {
+        width: dw,
+        height: dh,
+        rgba: out,
+    }
 }
 
 #[cfg(test)]
@@ -498,6 +753,17 @@ mod tests {
 
     fn project_with_clip() -> Project {
         let mut p = create_empty_project("n5");
+        // Start from a clean lane stack. `create_empty_project` is the TS
+        // `createEmptyProject` contract and therefore ships a cold-open V1/A1
+        // pair; this fixture wants a single explicit lane, and the pair also
+        // ties with the fixture's track on `order` (both 0), which would make
+        // the `tracks.sort_by_key(order)` below depend on HashMap iteration
+        // order. Clearing both the map and the sequence membership keeps the
+        // fixture deterministic and TS-valid.
+        p.tracks.clear();
+        for seq in p.sequences.values_mut() {
+            seq.track_ids.clear();
+        }
         p.tracks.insert(
             "v1".to_string(),
             Track {
@@ -568,7 +834,8 @@ mod tests {
     fn bridge_maps_sequence_track_clip_like_live_input() {
         let p = project_with_clip();
         let s = project_to_state(&p);
-        assert_eq!((s.width, s.height), (1920, 1080));
+        // TS `createEmptyProject` (engine-core.ts:499) is portrait 1080x1920.
+        assert_eq!((s.width, s.height), (1080, 1920));
         assert_eq!(s.fps, 30.0);
         assert_eq!(s.duration_ms, 3000.0);
         assert_eq!(s.tracks.len(), 1);
