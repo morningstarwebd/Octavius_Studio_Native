@@ -22,14 +22,12 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use ner_decoder::{FrameProvider, ImageProvider, VideoProvider};
-use ner_evaluation::{
-    text_renderer::FontStore, CancellationToken, EvaluationEngine, FrameContext,
-};
+use ner_evaluation::{text_renderer::FontStore, CancellationToken, EvaluationEngine, FrameContext};
 use ner_protocol::snapshot::{
-    Background, ExportClip, ExportSnapshot, ExportTrack, SNAPSHOT_VERSION, TimeRange, Transform,
+    Background, ExportClip, ExportSnapshot, ExportTrack, TimeRange, Transform, SNAPSHOT_VERSION,
 };
 use ner_render_graph::types::RenderNode;
-use ner_renderer::{Backend, RenderedFrame, RenderPipeline};
+use ner_renderer::{Backend, RenderPipeline, RenderedFrame};
 use ner_snapshot::ProjectState;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -80,10 +78,16 @@ fn out_dir() -> PathBuf {
 
 fn default_transform() -> Transform {
     Transform {
-        x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-        rotate: 0.0, opacity: 1.0,
-        flip_x: false, flip_y: false,
-        anchor_x: 0.5, anchor_y: 0.5,
+        x: 0.0,
+        y: 0.0,
+        scale_x: 1.0,
+        scale_y: 1.0,
+        rotate: 0.0,
+        opacity: 1.0,
+        flip_x: false,
+        flip_y: false,
+        anchor_x: 0.5,
+        anchor_y: 0.5,
     }
 }
 
@@ -95,11 +99,17 @@ fn make_minimal_snapshot() -> ExportSnapshot {
 
     let mut text_details = HashMap::new();
     text_details.insert("text".into(), serde_json::Value::String(TEXT_STR.into()));
-    text_details.insert("fontFamily".into(), serde_json::Value::String("Inter".into()));
+    text_details.insert(
+        "fontFamily".into(),
+        serde_json::Value::String("Inter".into()),
+    );
     text_details.insert("fontSize".into(), serde_json::json!(TEXT_SIZE));
     text_details.insert("fontWeight".into(), serde_json::json!(400.0));
     text_details.insert("color".into(), serde_json::Value::String(TEXT_COLOR.into()));
-    text_details.insert("textAlign".into(), serde_json::Value::String("center".into()));
+    text_details.insert(
+        "textAlign".into(),
+        serde_json::Value::String("center".into()),
+    );
 
     ExportSnapshot {
         version: SNAPSHOT_VERSION,
@@ -125,7 +135,9 @@ fn make_minimal_snapshot() -> ExportSnapshot {
                 group: String::new(),
                 name: "Video".into(),
                 order: 0,
-                locked: false, muted: false, hidden: false,
+                locked: false,
+                muted: false,
+                hidden: false,
                 clip_ids: vec!["clip-video".into()],
             },
             ExportTrack {
@@ -134,7 +146,9 @@ fn make_minimal_snapshot() -> ExportSnapshot {
                 group: String::new(),
                 name: "Text".into(),
                 order: 1,
-                locked: false, muted: false, hidden: false,
+                locked: false,
+                muted: false,
+                hidden: false,
                 clip_ids: vec!["clip-text".into()],
             },
         ],
@@ -144,8 +158,14 @@ fn make_minimal_snapshot() -> ExportSnapshot {
                 clip_type: "video".into(),
                 track_id: "track-video".into(),
                 name: "Solid".into(),
-                display: TimeRange { from: 0.0, to: 2000.0 },
-                trim: TimeRange { from: 0.0, to: 2000.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 2000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 2000.0,
+                },
                 transform: default_transform(),
                 details: video_details,
                 applied_effects: vec![],
@@ -160,8 +180,14 @@ fn make_minimal_snapshot() -> ExportSnapshot {
                 clip_type: "text".into(),
                 track_id: "track-text".into(),
                 name: "Hello".into(),
-                display: TimeRange { from: 0.0, to: 2000.0 },
-                trim: TimeRange { from: 0.0, to: 2000.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 2000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 2000.0,
+                },
                 transform: default_transform(),
                 details: text_details,
                 applied_effects: vec![],
@@ -188,9 +214,12 @@ fn make_minimal_snapshot() -> ExportSnapshot {
 
 async fn render_frame_gpu(
     snapshot: &ExportSnapshot,
-) -> anyhow::Result<(RenderedFrame, ner_evaluation::types::EvaluatedFrame, HashMap<String, Arc<dyn FrameProvider>>)> {
-    let font_bytes = std::fs::read(font_path())
-        .context("read Inter font")?;
+) -> anyhow::Result<(
+    RenderedFrame,
+    ner_evaluation::types::EvaluatedFrame,
+    HashMap<String, Arc<dyn FrameProvider>>,
+)> {
+    let font_bytes = std::fs::read(font_path()).context("read Inter font")?;
     let mut font_store = FontStore::new();
     font_store.load_font("Inter", 400, "regular", font_bytes);
     let font_store = Arc::new(font_store);
@@ -215,11 +244,13 @@ async fn render_frame_gpu(
 
     // Video provider keyed by the snapshot's src.
     let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
-    let provider = VideoProvider::open(&video_path()).await
+    let provider = VideoProvider::open(&video_path())
+        .await
         .context("open test video")?;
     providers.insert(VIDEO_SRC.to_string(), Arc::new(provider));
 
-    let rendered = pipeline.render_frame(&evaluated, &providers)
+    let rendered = pipeline
+        .render_frame(&evaluated, &providers)
         .context("GPU render frame 0")?;
     Ok((rendered, evaluated, providers))
 }
@@ -309,7 +340,10 @@ fn find_text_bbox(rgba: &[u8], w: u32, h: u32, tolerance: i32) -> Option<TextBBo
         return None;
     }
     Some(TextBBox {
-        min_x, min_y, max_x, max_y,
+        min_x,
+        min_y,
+        max_x,
+        max_y,
         width: max_x - min_x + 1,
         height: max_y - min_y + 1,
         center_x: (min_x as f64 + max_x as f64) / 2.0,
@@ -321,7 +355,9 @@ fn find_text_bbox(rgba: &[u8], w: u32, h: u32, tolerance: i32) -> Option<TextBBo
 /// Dominant solid background color of the video layer (should equal #2b3a4a).
 fn dominant_color(rgba: &[u8]) -> (u8, u8, u8) {
     let n = rgba.len() / 4;
-    let mut r_sum = 0u64; let mut g_sum = 0u64; let mut b_sum = 0u64;
+    let mut r_sum = 0u64;
+    let mut g_sum = 0u64;
+    let mut b_sum = 0u64;
     for chunk in rgba.chunks(4) {
         r_sum += chunk[0] as u64;
         g_sum += chunk[1] as u64;
@@ -372,7 +408,10 @@ async fn minimal_export_text_placement() {
     let (rendered, evaluated, providers) = match render_frame_gpu(&snapshot).await {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("[SKIP] minimal_export_text_placement — no GPU / init failure: {}", e);
+            eprintln!(
+                "[SKIP] minimal_export_text_placement — no GPU / init failure: {}",
+                e
+            );
             return;
         }
     };
@@ -393,8 +432,10 @@ async fn minimal_export_text_placement() {
     let video_pass = (r as i16 - 0x2b).abs() <= 2
         && (g as i16 - 0x3a).abs() <= 2
         && (b as i16 - 0x4a).abs() <= 2;
-    println!("[NATIVE] dominant_color=#{:02x}{:02x}{:02x} (expected ~#2b3a4a) -> video_present={}",
-        r, g, b, video_pass);
+    println!(
+        "[NATIVE] dominant_color=#{:02x}{:02x}{:02x} (expected ~#2b3a4a) -> video_present={}",
+        r, g, b, video_pass
+    );
 
     // 2. Text bbox (tolerance 40 catches antialiased text over the solid)
     let gpu_bbox = find_text_bbox(&rendered.rgba, CANVAS_W, CANVAS_H, 40);
@@ -441,23 +482,34 @@ async fn minimal_export_text_placement() {
             let sane_height =
                 bb.height as f64 >= (TEXT_SIZE * 0.5) && bb.height as f64 <= (TEXT_SIZE * 2.0);
 
-            println!("[NATIVE] placement not_fullscreen={} top_aligned_at_transform={} sane_height={}",
-                not_fullscreen, top_aligned_at_transform, sane_height);
+            println!(
+                "[NATIVE] placement not_fullscreen={} top_aligned_at_transform={} sane_height={}",
+                not_fullscreen, top_aligned_at_transform, sane_height
+            );
             assert!(not_fullscreen,
                 "TEXT SPANS NEARLY FULL CANVAS: bbox {}x{} — compositor placing text at fullscreen UV!",
                 bb.width, bb.height);
             assert!(top_aligned_at_transform,
                 "TEXT NOT TOP-ALIGNED AT OBJECT POSITION (y=0): bbox min_y={} — box top-left must land at transform.y",
                 bb.min_y);
-            assert!(sane_height,
+            assert!(
+                sane_height,
                 "TEXT HEIGHT UNREALISTIC: {}px for fontSize {:.0}px",
-                bb.height, TEXT_SIZE);
+                bb.height, TEXT_SIZE
+            );
         }
         None => {}
     }
 
-    assert!(video_pass, "Video layer color mismatch: got #{:02x}{:02x}{:02x}", r, g, b);
-    println!("[NATIVE] frame0 written to {}", dir.join("frame0.rgba").display());
+    assert!(
+        video_pass,
+        "Video layer color mismatch: got #{:02x}{:02x}{:02x}",
+        r, g, b
+    );
+    println!(
+        "[NATIVE] frame0 written to {}",
+        dir.join("frame0.rgba").display()
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -572,8 +624,14 @@ fn make_media_snapshot(
             clip_type: "image".into(),
             track_id: "track-media".into(),
             name: "Quadrant".into(),
-            display: TimeRange { from: 0.0, to: 2000.0 },
-            trim: TimeRange { from: 0.0, to: 2000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 2000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 2000.0,
+            },
             transform: Transform {
                 x,
                 y,
@@ -604,7 +662,9 @@ fn make_media_snapshot(
     }
 }
 
-fn evaluate_snapshot(snapshot: &ExportSnapshot) -> anyhow::Result<ner_evaluation::types::EvaluatedFrame> {
+fn evaluate_snapshot(
+    snapshot: &ExportSnapshot,
+) -> anyhow::Result<ner_evaluation::types::EvaluatedFrame> {
     let project = ProjectState::from_snapshot(snapshot.clone())?;
     let eval = EvaluationEngine::new();
     let ctx = FrameContext {
@@ -670,15 +730,55 @@ fn assert_quadrant_layout(
     tol: i32,
 ) {
     let probes = [
-        ("TL", dst_x + (src_w / 4) as i64, dst_y + (src_h / 4) as i64, (255u8, 0u8, 0u8)),
-        ("TR", dst_x + (3 * src_w / 4) as i64, dst_y + (src_h / 4) as i64, (0u8, 255u8, 0u8)),
-        ("BL", dst_x + (src_w / 4) as i64, dst_y + (3 * src_h / 4) as i64, (0u8, 0u8, 255u8)),
-        ("BR", dst_x + (3 * src_w / 4) as i64, dst_y + (3 * src_h / 4) as i64, (255u8, 255u8, 0u8)),
+        (
+            "TL",
+            dst_x + (src_w / 4) as i64,
+            dst_y + (src_h / 4) as i64,
+            (255u8, 0u8, 0u8),
+        ),
+        (
+            "TR",
+            dst_x + (3 * src_w / 4) as i64,
+            dst_y + (src_h / 4) as i64,
+            (0u8, 255u8, 0u8),
+        ),
+        (
+            "BL",
+            dst_x + (src_w / 4) as i64,
+            dst_y + (3 * src_h / 4) as i64,
+            (0u8, 0u8, 255u8),
+        ),
+        (
+            "BR",
+            dst_x + (3 * src_w / 4) as i64,
+            dst_y + (3 * src_h / 4) as i64,
+            (255u8, 255u8, 0u8),
+        ),
         // Boundary-adjacent: 2px either side of the midlines must flip color.
-        ("TL|TR edge", dst_x + (src_w / 2) as i64 - 2, dst_y + (src_h / 4) as i64, (255u8, 0u8, 0u8)),
-        ("TR|TL edge", dst_x + (src_w / 2) as i64 + 2, dst_y + (src_h / 4) as i64, (0u8, 255u8, 0u8)),
-        ("TL|BL edge", dst_x + (src_w / 4) as i64, dst_y + (src_h / 2) as i64 - 2, (255u8, 0u8, 0u8)),
-        ("BL|TL edge", dst_x + (src_w / 4) as i64, dst_y + (src_h / 2) as i64 + 2, (0u8, 0u8, 255u8)),
+        (
+            "TL|TR edge",
+            dst_x + (src_w / 2) as i64 - 2,
+            dst_y + (src_h / 4) as i64,
+            (255u8, 0u8, 0u8),
+        ),
+        (
+            "TR|TL edge",
+            dst_x + (src_w / 2) as i64 + 2,
+            dst_y + (src_h / 4) as i64,
+            (0u8, 255u8, 0u8),
+        ),
+        (
+            "TL|BL edge",
+            dst_x + (src_w / 4) as i64,
+            dst_y + (src_h / 2) as i64 - 2,
+            (255u8, 0u8, 0u8),
+        ),
+        (
+            "BL|TL edge",
+            dst_x + (src_w / 4) as i64,
+            dst_y + (src_h / 2) as i64 + 2,
+            (0u8, 0u8, 255u8),
+        ),
     ];
     for (name, px, py, expected) in probes {
         let (r, g, b) = sample_rgb(rgba, w, h, px, py);
@@ -695,14 +795,28 @@ fn assert_quadrant_layout(
     // Content bbox must equal the expected box rect (full coverage / no offset).
     let (min_x, min_y, max_x, max_y) = content_bbox(rgba, w, h, tol);
     let (exp_min_x, exp_min_y) = (dst_x as u32, dst_y as u32);
-    let (exp_max_x, exp_max_y) = ((dst_x + src_w as i64 - 1) as u32, (dst_y + src_h as i64 - 1) as u32);
+    let (exp_max_x, exp_max_y) = (
+        (dst_x + src_w as i64 - 1) as u32,
+        (dst_y + src_h as i64 - 1) as u32,
+    );
     assert_eq!(
         (min_x, min_y, max_x, max_y),
         (exp_min_x, exp_min_y, exp_max_x, exp_max_y),
         "[{}] content bbox mismatch — got ({},{})-({},{}), expected ({},{})-({},{})",
-        label, min_x, min_y, max_x, max_y, exp_min_x, exp_min_y, exp_max_x, exp_max_y
+        label,
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+        exp_min_x,
+        exp_min_y,
+        exp_max_x,
+        exp_max_y
     );
-    println!("[NATIVE] [{}] quadrant layout + bbox ({},{})-({},{}) OK", label, min_x, min_y, max_x, max_y);
+    println!(
+        "[NATIVE] [{}] quadrant layout + bbox ({},{})-({},{}) OK",
+        label, min_x, min_y, max_x, max_y
+    );
 }
 
 fn color_bucket(r: u8, g: u8, b: u8) -> &'static str {
@@ -776,7 +890,10 @@ fn assert_geometry_match(
         "[{}] CPU/GPU geometry diverges at {}/{} probe points",
         label, mismatches, probes
     );
-    println!("[NATIVE] [{}] geometry parity OK ({}/{} probes)", label, probes, probes);
+    println!(
+        "[NATIVE] [{}] geometry parity OK ({}/{} probes)",
+        label, probes, probes
+    );
 }
 
 #[tokio::test]
@@ -793,7 +910,12 @@ async fn media_transform_geometry_four_quadrant() {
         full_bmp.to_str().unwrap(),
         CANVAS_W,
         CANVAS_H,
-        0.0, 0.0, 0.5, 0.5, 1.0, 1.0,
+        0.0,
+        0.0,
+        0.5,
+        0.5,
+        1.0,
+        1.0,
     );
     let evaluated = evaluate_snapshot(&snapshot).expect("evaluate full-canvas");
 
@@ -832,20 +954,29 @@ async fn media_transform_geometry_four_quadrant() {
         );
         let r = media_rect.expect("media composite layer must carry dest_rect");
         assert!(
-            (r.x - 0.0).abs() < 0.001 && (r.y - 0.0).abs() < 0.001
-                && (r.width - 640.0).abs() < 0.001 && (r.height - 360.0).abs() < 0.001,
+            (r.x - 0.0).abs() < 0.001
+                && (r.y - 0.0).abs() < 0.001
+                && (r.width - 640.0).abs() < 0.001
+                && (r.height - 360.0).abs() < 0.001,
             "media dest_rect must be (0,0,640,360), got {:?}",
             r
         );
-        println!("[NATIVE] graph geometry OK: pivot=({},{}) dest_rect={:?}", px, py, r);
+        println!(
+            "[NATIVE] graph geometry OK: pivot=({},{}) dest_rect={:?}",
+            px, py, r
+        );
     }
 
     // 2. GPU render (same evaluated frame through the RenderGraph).
-    let mut gpu_pipeline = RenderPipeline::with_backend(CANVAS_W, CANVAS_H, Some(Backend::Gpu)).await;
+    let mut gpu_pipeline =
+        RenderPipeline::with_backend(CANVAS_W, CANVAS_H, Some(Backend::Gpu)).await;
     let gpu = match gpu_pipeline.render_frame(&evaluated, &providers) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("[SKIP] media_transform_geometry — no GPU / init failure: {}", e);
+            eprintln!(
+                "[SKIP] media_transform_geometry — no GPU / init failure: {}",
+                e
+            );
             return;
         }
     };
@@ -863,9 +994,23 @@ async fn media_transform_geometry_four_quadrant() {
 
     // 4. Assert both renderers place the box top-left at (0,0) with the correct
     //    quadrant layout and identical geometry.
-    assert_quadrant_layout(&gpu.rgba, CANVAS_W, CANVAS_H, 0, 0, CANVAS_W, CANVAS_H, "gpu-full", 8);
-    assert_quadrant_layout(&cpu.rgba, CANVAS_W, CANVAS_H, 0, 0, CANVAS_W, CANVAS_H, "cpu-full", 4);
-    assert_geometry_match(&cpu.rgba, &gpu.rgba, CANVAS_W, CANVAS_H, 0, 0, CANVAS_W, CANVAS_H, "full-canvas");
+    assert_quadrant_layout(
+        &gpu.rgba, CANVAS_W, CANVAS_H, 0, 0, CANVAS_W, CANVAS_H, "gpu-full", 8,
+    );
+    assert_quadrant_layout(
+        &cpu.rgba, CANVAS_W, CANVAS_H, 0, 0, CANVAS_W, CANVAS_H, "cpu-full", 4,
+    );
+    assert_geometry_match(
+        &cpu.rgba,
+        &gpu.rgba,
+        CANVAS_W,
+        CANVAS_H,
+        0,
+        0,
+        CANVAS_W,
+        CANVAS_H,
+        "full-canvas",
+    );
 
     // ── Positioned case: 320×180 at (100,50), anchor (0.5,0.5), scale 1 ──
     // Expected: the four-quadrant box with its top-left at (100,50), black elsewhere.
@@ -873,8 +1018,14 @@ async fn media_transform_geometry_four_quadrant() {
     write_quadrant_bmp(&small_bmp, 320, 180);
     let snapshot_pos = make_media_snapshot(
         small_bmp.to_str().unwrap(),
-        320, 180,
-        100.0, 50.0, 0.5, 0.5, 1.0, 1.0,
+        320,
+        180,
+        100.0,
+        50.0,
+        0.5,
+        0.5,
+        1.0,
+        1.0,
     );
     let evaluated_pos = evaluate_snapshot(&snapshot_pos).expect("evaluate positioned");
 
@@ -882,14 +1033,46 @@ async fn media_transform_geometry_four_quadrant() {
     let p2 = ImageProvider::open(&small_bmp).expect("open small bmp");
     providers_pos.insert(small_bmp.to_str().unwrap().to_string(), Arc::new(p2));
 
-    let gpu_pos = gpu_pipeline.render_frame(&evaluated_pos, &providers_pos).expect("gpu positioned");
+    let gpu_pos = gpu_pipeline
+        .render_frame(&evaluated_pos, &providers_pos)
+        .expect("gpu positioned");
     write_rgba_and_png(&gpu_pos.rgba, CANVAS_W, CANVAS_H, &dir, "quadrant_pos_gpu");
     let cpu_pos = render_frame_cpu_media(&evaluated_pos, &providers_pos).expect("cpu positioned");
     write_rgba_and_png(&cpu_pos.rgba, CANVAS_W, CANVAS_H, &dir, "quadrant_pos_cpu");
 
-    assert_quadrant_layout(&gpu_pos.rgba, CANVAS_W, CANVAS_H, 100, 50, 320, 180, "gpu-pos", 8);
-    assert_quadrant_layout(&cpu_pos.rgba, CANVAS_W, CANVAS_H, 100, 50, 320, 180, "cpu-pos", 4);
-    assert_geometry_match(&cpu_pos.rgba, &gpu_pos.rgba, CANVAS_W, CANVAS_H, 100, 50, 320, 180, "positioned");
+    assert_quadrant_layout(
+        &gpu_pos.rgba,
+        CANVAS_W,
+        CANVAS_H,
+        100,
+        50,
+        320,
+        180,
+        "gpu-pos",
+        8,
+    );
+    assert_quadrant_layout(
+        &cpu_pos.rgba,
+        CANVAS_W,
+        CANVAS_H,
+        100,
+        50,
+        320,
+        180,
+        "cpu-pos",
+        4,
+    );
+    assert_geometry_match(
+        &cpu_pos.rgba,
+        &gpu_pos.rgba,
+        CANVAS_W,
+        CANVAS_H,
+        100,
+        50,
+        320,
+        180,
+        "positioned",
+    );
 
     println!("[NATIVE] media_transform_geometry_four_quadrant PASS (full-canvas + positioned)");
 }
