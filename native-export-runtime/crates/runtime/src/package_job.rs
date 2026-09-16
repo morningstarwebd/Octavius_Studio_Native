@@ -1,4 +1,6 @@
-use ner_protocol::messages::{ConnectorPackageCompleted, ConnectorPackageSubmit, ExportFailed, ServerMessage};
+use ner_protocol::messages::{
+    ConnectorPackageCompleted, ConnectorPackageSubmit, ExportFailed, ServerMessage,
+};
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
@@ -15,13 +17,19 @@ pub async fn run_package_job(
 ) {
     let job_id = submit.job_id.clone();
     lifecycle.record_activity();
-    info!("[PACKAGE {}] starting — package_name={}", job_id, submit.package_name);
+    info!(
+        "[PACKAGE {}] starting — package_name={}",
+        job_id, submit.package_name
+    );
 
     let result = package_inner(submit).await;
 
     match result {
         Ok((output_path, download_url, file_count)) => {
-            info!("[PACKAGE {}] completed → {} ({} files) url={}", job_id, output_path, file_count, download_url);
+            info!(
+                "[PACKAGE {}] completed → {} ({} files) url={}",
+                job_id, output_path, file_count, download_url
+            );
             let msg = ServerMessage::ConnectorPackageCompleted(ConnectorPackageCompleted {
                 job_id: job_id.clone(),
                 output_path,
@@ -77,7 +85,10 @@ async fn package_inner(submit: ConnectorPackageSubmit) -> anyhow::Result<(String
 
     for entry in &media_entries {
         let media_id = entry.get("mediaId").and_then(|v| v.as_str()).unwrap_or("");
-        let package_path = entry.get("packagePath").and_then(|v| v.as_str()).unwrap_or("");
+        let package_path = entry
+            .get("packagePath")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         if package_path.is_empty() {
             warn!("[PACKAGE] entry without packagePath: {:?}", entry);
             continue;
@@ -90,7 +101,10 @@ async fn package_inner(submit: ConnectorPackageSubmit) -> anyhow::Result<(String
             }
             let src = assets_dir.join(hash);
             if !src.exists() {
-                missing.push(format!("{} → {} (not in assets/ — was the file uploaded?)", media_id, package_path));
+                missing.push(format!(
+                    "{} → {} (not in assets/ — was the file uploaded?)",
+                    media_id, package_path
+                ));
             } else {
                 media_files.push((package_path.to_string(), src));
             }
@@ -99,15 +113,25 @@ async fn package_inner(submit: ConnectorPackageSubmit) -> anyhow::Result<(String
             // browser provided an asset_id mapping for this clip (handled via
             // submit.asset_ids contains the hash for this clip's blob). For M2
             // we fail fast with actionable message.
-            missing.push(format!("{} → {} (no SHA-256 identity — file may not have been uploaded)", media_id, package_path));
+            missing.push(format!(
+                "{} → {} (no SHA-256 identity — file may not have been uploaded)",
+                media_id, package_path
+            ));
         } else {
             warn!("[PACKAGE] unknown mediaId format: {}", media_id);
-            missing.push(format!("{} → {} (unknown id format)", media_id, package_path));
+            missing.push(format!(
+                "{} → {} (unknown id format)",
+                media_id, package_path
+            ));
         }
     }
 
     if !missing.is_empty() {
-        let mut msg = format!("{} staged asset(s) missing in {}:\n", missing.len(), assets_dir.display());
+        let mut msg = format!(
+            "{} staged asset(s) missing in {}:\n",
+            missing.len(),
+            assets_dir.display()
+        );
         for m in &missing {
             msg.push_str(&format!("  - {}\n", m));
         }
@@ -149,7 +173,10 @@ async fn package_inner(submit: ConnectorPackageSubmit) -> anyhow::Result<(String
             // For M2 packages with no bakes, manifest.bakes is empty so this is not hit.
             // For M3, if a bake is expected but not yet completed, fail with clear message
             // rather than producing a zip missing the baked visual.
-            baked_missing.push(format!("{} → {} (baked file not found — was bake.submit completed?)", bake_id, file));
+            baked_missing.push(format!(
+                "{} → {} (baked file not found — was bake.submit completed?)",
+                bake_id, file
+            ));
         }
     }
     if !baked_missing.is_empty() {
@@ -160,14 +187,17 @@ async fn package_inner(submit: ConnectorPackageSubmit) -> anyhow::Result<(String
         for m in &baked_missing {
             msg.push_str(&format!("  - {}\n", m));
         }
-        msg.push_str("Hint: ensure all bakeGroups were rendered via bake.submit before package.submit");
+        msg.push_str(
+            "Hint: ensure all bakeGroups were rendered via bake.submit before package.submit",
+        );
         anyhow::bail!(msg);
     }
 
     // Build zip
     let zip_file = std::fs::File::create(&zip_path)?;
     let mut zip = zip::ZipWriter::new(zip_file);
-    let options = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     let mut file_count: u32 = 0;
     {
@@ -233,10 +263,20 @@ fn sanitize_package_name(name: &str) -> String {
     let base = name.trim().trim_end_matches(".zip");
     let safe: String = base
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let safe = safe.trim_matches('_').to_string();
-    if safe.is_empty() { "package".into() } else { safe.chars().take(80).collect() }
+    if safe.is_empty() {
+        "package".into()
+    } else {
+        safe.chars().take(80).collect()
+    }
 }
 
 #[cfg(test)]
@@ -263,10 +303,15 @@ mod tests {
             asset_ids: vec![],
             package_name: "".into(),
         };
-        let (output_path, download_url, file_count) = package_inner(submit).await.expect("package should succeed with empty name sanitized to package");
+        let (output_path, download_url, file_count) = package_inner(submit)
+            .await
+            .expect("package should succeed with empty name sanitized to package");
         assert!(output_path.ends_with("package.zip"));
         assert!(download_url.contains("package.zip"));
-        assert!(file_count >= 3, "at least project.xml + manifest.json + README.txt");
+        assert!(
+            file_count >= 3,
+            "at least project.xml + manifest.json + README.txt"
+        );
         // Cleanup
         let _ = std::fs::remove_file(output_path);
     }
