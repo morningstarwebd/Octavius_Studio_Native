@@ -1,5 +1,5 @@
 use ner_evaluation::types::{
-    ClipType, EvaluatedEffect, EvaluatedFrame, MaskShape, normalize_transition_kind,
+    normalize_transition_kind, ClipType, EvaluatedEffect, EvaluatedFrame, MaskShape,
 };
 
 use crate::types::*;
@@ -46,7 +46,8 @@ impl RenderGraphBuilder {
         };
 
         // Track clip IDs consumed by non-dissolve transition pairs
-        let mut consumed_by_transition: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut consumed_by_transition: std::collections::HashSet<&str> =
+            std::collections::HashSet::new();
 
         // For each visible clip, build a chain: source → transform → crop → masks → effects → composite_layer
         let mut layers: Vec<CompositeLayer> = Vec::new();
@@ -118,8 +119,16 @@ impl RenderGraphBuilder {
                 // Build the clip's own source chain (using only compositing opacity, not transition opacity)
                 // For BETWEEN the second side is a REAL clip; for IN/OUT it's OPAQUE BLACK.
                 // Do this BEFORE the BETWEEN branch so clip_rect is available.
-                let (clip_source, clip_rect) = build_clip_source(clip, &mut nodes, &mut next_id, width, height, clip.compositing.opacity);
-                let (clip_final, _) = build_mask_chain(&clip_source, None, clip, &mut nodes, &mut next_id);
+                let (clip_source, clip_rect) = build_clip_source(
+                    clip,
+                    &mut nodes,
+                    &mut next_id,
+                    width,
+                    height,
+                    clip.compositing.opacity,
+                );
+                let (clip_final, _) =
+                    build_mask_chain(&clip_source, None, clip, &mut nodes, &mut next_id);
 
                 // Preserve the outgoing side's placement so the transition isn't
                 // stretched full-canvas for PIP/scaled clips (debug_assert in
@@ -134,8 +143,17 @@ impl RenderGraphBuilder {
                     // Guard: never emit a second Transition for the same pair —
                     // the second clip is consumed by the first.
                     consumed_by_transition.insert(paired.clip_id.as_str());
-                    let (incoming_source, incoming_rect) = build_clip_source(paired, &mut nodes, &mut next_id, width, height, paired.compositing.opacity);
-                    let incoming_masked = build_mask_chain(&incoming_source, None, paired, &mut nodes, &mut next_id).0;
+                    let (incoming_source, incoming_rect) = build_clip_source(
+                        paired,
+                        &mut nodes,
+                        &mut next_id,
+                        width,
+                        height,
+                        paired.compositing.opacity,
+                    );
+                    let incoming_masked =
+                        build_mask_chain(&incoming_source, None, paired, &mut nodes, &mut next_id)
+                            .0;
                     // The transition layer should be placed at the outgoing side's
                     // rect (the clip that defines the transition's window). When
                     // the builder visited the incoming side first (swapped sides),
@@ -185,8 +203,11 @@ impl RenderGraphBuilder {
                 // existing golden graph shapes). Only emit a rect when the
                 // outgoing side's box doesn't cover the whole canvas (PIP/scaled).
                 let dest_rect = match transition_dest_rect {
-                    Some(r) if r.x == 0.0 && r.y == 0.0
-                        && (r.width as u32) == width && (r.height as u32) == height =>
+                    Some(r)
+                        if r.x == 0.0
+                            && r.y == 0.0
+                            && (r.width as u32) == width
+                            && (r.height as u32) == height =>
                     {
                         None
                     }
@@ -205,10 +226,18 @@ impl RenderGraphBuilder {
             }
 
             // Build source node for this clip
-            let (source_node_id, source_rect) = build_clip_source(clip, &mut nodes, &mut next_id, width, height, effective_opacity);
+            let (source_node_id, source_rect) = build_clip_source(
+                clip,
+                &mut nodes,
+                &mut next_id,
+                width,
+                height,
+                effective_opacity,
+            );
 
             // Add mask node if clip has masks
-            let (final_node_id, final_rect) = build_mask_chain(&source_node_id, source_rect, clip, &mut nodes, &mut next_id);
+            let (final_node_id, final_rect) =
+                build_mask_chain(&source_node_id, source_rect, clip, &mut nodes, &mut next_id);
 
             // Add to composite layers
             layers.push(CompositeLayer {
@@ -295,8 +324,12 @@ fn mask_to_params(m: &ner_evaluation::types::Mask) -> MaskParams {
             MaskShape::Rectangle => crate::types::MaskShape::Rectangle,
             MaskShape::Custom => crate::types::MaskShape::Custom,
         },
-        x: m.x, y: m.y, width: m.width, height: m.height,
-        rotation: m.rotation, inverted: m.inverted,
+        x: m.x,
+        y: m.y,
+        width: m.width,
+        height: m.height,
+        rotation: m.rotation,
+        inverted: m.inverted,
         feather_norm: m.feather_norm,
         corner_radius: m.corner_radius,
         opacity: m.opacity,
@@ -346,36 +379,37 @@ fn build_clip_source(
     match clip.clip_type {
         ClipType::Video | ClipType::Image => {
             if let Some(ref media) = clip.media {
-                let (media_or_crop_id, _): (String, Option<LayerRect>) = if let Some(ref crop_val) = clip.crop {
-                    let media_id = next_id();
-                    nodes.push(RenderNode::Media {
-                        node_id: media_id.clone(),
-                        src: media.src.clone(),
-                        local_time_ms: media.local_time_ms,
-                        width: media.width as f32,
-                        height: media.height as f32,
-                    });
-                    let crop_id = next_id();
-                    nodes.push(RenderNode::Crop {
-                        node_id: crop_id.clone(),
-                        input: Port::new(&media_id),
-                        top: crop_val.top,
-                        right: crop_val.right,
-                        bottom: crop_val.bottom,
-                        left: crop_val.left,
-                    });
-                    (crop_id, None)
-                } else {
-                    let media_id = next_id();
-                    nodes.push(RenderNode::Media {
-                        node_id: media_id.clone(),
-                        src: media.src.clone(),
-                        local_time_ms: media.local_time_ms,
-                        width: media.width as f32,
-                        height: media.height as f32,
-                    });
-                    (media_id, None)
-                };
+                let (media_or_crop_id, _): (String, Option<LayerRect>) =
+                    if let Some(ref crop_val) = clip.crop {
+                        let media_id = next_id();
+                        nodes.push(RenderNode::Media {
+                            node_id: media_id.clone(),
+                            src: media.src.clone(),
+                            local_time_ms: media.local_time_ms,
+                            width: media.width as f32,
+                            height: media.height as f32,
+                        });
+                        let crop_id = next_id();
+                        nodes.push(RenderNode::Crop {
+                            node_id: crop_id.clone(),
+                            input: Port::new(&media_id),
+                            top: crop_val.top,
+                            right: crop_val.right,
+                            bottom: crop_val.bottom,
+                            left: crop_val.left,
+                        });
+                        (crop_id, None)
+                    } else {
+                        let media_id = next_id();
+                        nodes.push(RenderNode::Media {
+                            node_id: media_id.clone(),
+                            src: media.src.clone(),
+                            local_time_ms: media.local_time_ms,
+                            width: media.width as f32,
+                            height: media.height as f32,
+                        });
+                        (media_id, None)
+                    };
 
                 // v4 media transform resolution (TRANSFORM_CONTRACT.md §2.1):
                 // the media layout box is `source × scale`; its top-left is the
@@ -538,9 +572,7 @@ fn build_clip_source(
                 let (bx0, by0, bx1, by1) = typo.words.iter().fold(
                     (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
                     |(x0, y0, x1, y1), w| {
-                        let b = ner_evaluation::text_renderer::word_block_bounds_for_trace(
-                            w, typo,
-                        );
+                        let b = ner_evaluation::text_renderer::word_block_bounds_for_trace(w, typo);
                         (x0.min(b.0), y0.min(b.1), x1.max(b.2), y1.max(b.3))
                     },
                 );
@@ -576,12 +608,8 @@ fn build_clip_source(
                 } else {
                     0.0
                 };
-                let (gx0, gy0, gx1, gy1) = (
-                    gx0 - rot_pad,
-                    gy0 - rot_pad,
-                    gx1 + rot_pad,
-                    gy1 + rot_pad,
-                );
+                let (gx0, gy0, gx1, gy1) =
+                    (gx0 - rot_pad, gy0 - rot_pad, gx1 + rot_pad, gy1 + rot_pad);
                 // UNCLAMPED content box: at the editor's "Top" position preset
                 // the block is partially negative-y (the DOM preview simply
                 // clips it at the viewport edge). Clamping here cut the box
@@ -655,12 +683,7 @@ fn build_clip_source(
                     let (rc, rs) = (rad.cos(), rad.sin());
                     let abs_sx = clip.transform.scale_x.abs();
                     let abs_sy = clip.transform.scale_y.abs();
-                    let corners = [
-                        (0.0f64, 0.0f64),
-                        (bw, 0.0),
-                        (0.0, bh),
-                        (bw, bh),
-                    ];
+                    let corners = [(0.0f64, 0.0f64), (bw, 0.0), (0.0, bh), (bw, bh)];
                     let (mut min_x, mut min_y, mut max_x, mut max_y) =
                         (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
                     for &(cx_, cy_) in &corners {
@@ -843,8 +866,16 @@ fn build_clip_source(
             // maps 1:1 (executor floors to integer dims); full canvas for the
             // untransformed case.
             let needs_transform = !scale_rot_identity;
-            let box_w = if needs_transform { src_w * clip.transform.scale_x.abs() } else { src_w };
-            let box_h = if needs_transform { src_h * clip.transform.scale_y.abs() } else { src_h };
+            let box_w = if needs_transform {
+                src_w * clip.transform.scale_x.abs()
+            } else {
+                src_w
+            };
+            let box_h = if needs_transform {
+                src_h * clip.transform.scale_y.abs()
+            } else {
+                src_h
+            };
             let tex_w = (box_w.max(1.0).floor()).max(1.0);
             let tex_h = (box_h.max(1.0).floor()).max(1.0);
             let matte_rect = Some(LayerRect {
@@ -898,8 +929,11 @@ fn build_clip_source(
             (shape_id, None)
         }
 
-        ClipType::Merged | ClipType::Audio | ClipType::MotionGraphic
-        | ClipType::Illustration | ClipType::Overlay => {
+        ClipType::Merged
+        | ClipType::Audio
+        | ClipType::MotionGraphic
+        | ClipType::Illustration
+        | ClipType::Overlay => {
             let blank_id = next_id();
             nodes.push(RenderNode::SolidColor {
                 node_id: blank_id.clone(),
