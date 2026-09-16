@@ -91,6 +91,15 @@ fn wired() -> (
     window.window().set_size(LogicalSize::new(1600.0, 900.0));
     let app = Rc::new(RefCell::new(AppState::default()));
     let ctl = Rc::new(RefCell::new(TimelineController::new("wired")));
+    // Cold-open parity seeds the TS V1/A1 pair; drop it so this fixture owns
+    // the exact lane set it asserts on.
+    ctl.borrow_mut().store.project.tracks.clear();
+    for seq in ctl.borrow_mut().store.project.sequences.values_mut() {
+        seq.track_ids.clear();
+    }
+    // Pin zoom to 1 (0.1 px/ms) so the px→ms assertions below are at a known
+    // scale; the product default is TS's 0.1 (0.01 px/ms).
+    ctl.borrow_mut().store.project.ui.zoom = 1.0;
     ctl.borrow_mut()
         .store
         .dispatch(add_track(mk_track("v1", 0)));
