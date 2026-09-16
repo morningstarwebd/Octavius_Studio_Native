@@ -7,10 +7,13 @@
 //! directly, never dispatched as commands (TS `engineStore.undo()`/`redo()`).
 
 use anyhow::Result;
-use octavius_app::app_state::{AppState, DEFAULT_PROJECT_NAME, LARGE_SCREEN_MIN_PX};
+use octavius_app::app_state::{AppState, DEFAULT_STORED_PROJECT_NAME, LARGE_SCREEN_MIN_PX};
 use octavius_desktop::{
-    apply_effects_panel, apply_transitions_panel, bind_effects, bind_player, bind_timeline,
-    bind_transitions, push_monitor, refresh, PlaybackController, TimelineController, TransitionsUi,
+    apply_effects_panel, apply_media_panel, apply_source_panel, apply_text_panel,
+    apply_transitions_panel, bind_audio, bind_color, bind_effects, bind_export, bind_keyframe,
+    bind_media_panel, bind_player, bind_source, bind_text, bind_timeline, bind_transitions,
+    push_monitor, refresh, MediaUi, PlaybackController, SourceUi, TextUi, TimelineController,
+    TransitionsUi,
 };
 use octavius_media::registry::AssetRegistry;
 use slint::ComponentHandle;
@@ -41,9 +44,12 @@ fn main() -> Result<()> {
     {
         app.borrow_mut().compact = true;
     }
-    let ctl = Rc::new(RefCell::new(TimelineController::new(DEFAULT_PROJECT_NAME)));
+    let ctl = Rc::new(RefCell::new(TimelineController::new(DEFAULT_STORED_PROJECT_NAME)));
     let player = Rc::new(RefCell::new(PlaybackController::new()));
     let transitions_ui = Rc::new(RefCell::new(TransitionsUi::new()));
+    let text_ui = Rc::new(RefCell::new(TextUi::new()));
+    let media_ui = Rc::new(RefCell::new(MediaUi::new()));
+    let source_ui = Rc::new(RefCell::new(SourceUi::new()));
     let _registry = AssetRegistry::new();
 
     let window = octavius_desktop::MainWindow::new()?;
@@ -51,6 +57,9 @@ fn main() -> Result<()> {
     refresh(&window, &app.borrow(), &ctl.borrow());
     apply_effects_panel(&window, &ctl.borrow());
     apply_transitions_panel(&window, &ctl.borrow(), &transitions_ui.borrow());
+    apply_text_panel(&window, &ctl.borrow(), &text_ui.borrow());
+    apply_media_panel(&window, &ctl.borrow(), &media_ui.borrow());
+    apply_source_panel(&window, &app.borrow(), &ctl.borrow(), &source_ui.borrow());
     push_monitor(&window, &ctl.borrow().store.project, &player.borrow());
     window.set_wide(true);
 
@@ -59,6 +68,13 @@ fn main() -> Result<()> {
     bind_player(&window, &app, &ctl, &player);
     bind_effects(&window, &app, &ctl, &player);
     bind_transitions(&window, &app, &ctl, &player, &transitions_ui);
+    bind_text(&window, &app, &ctl, &player, &text_ui);
+    bind_color(&window, &app, &ctl, &player, &text_ui);
+    bind_audio(&window, &app, &ctl, &player, &text_ui);
+    bind_keyframe(&window, &app, &ctl, &player, &text_ui);
+    bind_media_panel(&window, &app, &ctl, &media_ui);
+    bind_source(&window, &app, &ctl, &source_ui);
+    bind_export(&window, &ctl);
 
     let weak_timer = window.as_weak();
     let app_timer = app.clone();
