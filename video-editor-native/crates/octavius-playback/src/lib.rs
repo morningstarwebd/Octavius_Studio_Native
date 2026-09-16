@@ -9,11 +9,20 @@
 //! Frame evaluation itself stays in `ner-evaluation`; this crate owns transport
 //! + frame cache + audio sink binding.
 
+pub mod audio_chain;
+pub mod audio_export;
 pub mod audio_sink;
+#[cfg(test)]
+mod color_chain;
 pub mod effect_chain;
 pub mod engine;
+pub mod export_chain;
 pub mod frame_cache;
+#[cfg(test)]
+mod keyframe_chain;
 pub mod scene;
+#[cfg(test)]
+mod text_chain;
 pub mod transition_chain;
 
 pub use engine::{clamp_playback_rate, PlaybackEngine, TransportState};
