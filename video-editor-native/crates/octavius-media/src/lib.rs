@@ -10,6 +10,9 @@
 //! behavior tests (plan §6 N12 acceptance: mp4/webm/mp3/wav/ogg/jpg/png/svg/gif/webp).
 
 pub mod asset_id;
+pub mod media_hash;
+pub mod media_probe;
+pub mod media_thumb;
 pub mod registry;
 
 pub use asset_id::AssetId;
