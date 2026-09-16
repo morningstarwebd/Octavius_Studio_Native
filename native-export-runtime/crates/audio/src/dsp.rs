@@ -64,11 +64,17 @@ pub fn rbj_coeffs(
     let (bb, aa) = match ty {
         BiquadType::LowPass => {
             let al = sw / (2.0 * q);
-            ([(1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0], [1.0 + al, -2.0 * cw, 1.0 - al])
+            (
+                [(1.0 - cw) / 2.0, 1.0 - cw, (1.0 - cw) / 2.0],
+                [1.0 + al, -2.0 * cw, 1.0 - al],
+            )
         }
         BiquadType::HighPass => {
             let al = sw / (2.0 * q);
-            ([(1.0 + cw) / 2.0, -(1.0 + cw), (1.0 + cw) / 2.0], [1.0 + al, -2.0 * cw, 1.0 - al])
+            (
+                [(1.0 + cw) / 2.0, -(1.0 + cw), (1.0 + cw) / 2.0],
+                [1.0 + al, -2.0 * cw, 1.0 - al],
+            )
         }
         BiquadType::BandPass => {
             // Constant skirt gain (Web Audio uses this variant).
@@ -81,22 +87,41 @@ pub fn rbj_coeffs(
         }
         BiquadType::AllPass => {
             let al = sw / (2.0 * q);
-            ([1.0 - al, -2.0 * cw, 1.0 + al], [1.0 + al, -2.0 * cw, 1.0 - al])
+            (
+                [1.0 - al, -2.0 * cw, 1.0 + al],
+                [1.0 + al, -2.0 * cw, 1.0 - al],
+            )
         }
         BiquadType::LowShelf => {
             let sq = 2.0 * a.sqrt();
             let (al, two_sqa) = (sw / 2.0, sq * sw);
             (
-                [a + (a - 1.0) * cw + two_sqa, -2.0 * (a - 1.0 - (a + 1.0) * cw), a + (a - 1.0) * cw - two_sqa],
-                [(a + 1.0) + (a - 1.0) * cw + al, -2.0 * ((a + 1.0) - (a - 1.0) * cw), (a + 1.0) + (a - 1.0) * cw - al],
+                [
+                    a + (a - 1.0) * cw + two_sqa,
+                    -2.0 * (a - 1.0 - (a + 1.0) * cw),
+                    a + (a - 1.0) * cw - two_sqa,
+                ],
+                [
+                    (a + 1.0) + (a - 1.0) * cw + al,
+                    -2.0 * ((a + 1.0) - (a - 1.0) * cw),
+                    (a + 1.0) + (a - 1.0) * cw - al,
+                ],
             )
         }
         BiquadType::HighShelf => {
             let sq = 2.0 * a.sqrt();
             let (al, two_sqa) = (sw / 2.0, sq * sw);
             (
-                [a + (a + 1.0) * cw + two_sqa, -2.0 * (a + (a - 1.0) * cw), a + (a + 1.0) * cw - two_sqa],
-                [(a + 1.0) - (a - 1.0) * cw + al, 2.0 * ((a - 1.0) + (a + 1.0) * cw), (a + 1.0) - (a - 1.0) * cw - al],
+                [
+                    a + (a + 1.0) * cw + two_sqa,
+                    -2.0 * (a + (a - 1.0) * cw),
+                    a + (a + 1.0) * cw - two_sqa,
+                ],
+                [
+                    (a + 1.0) - (a - 1.0) * cw + al,
+                    2.0 * ((a - 1.0) + (a + 1.0) * cw),
+                    (a + 1.0) - (a - 1.0) * cw - al,
+                ],
             )
         }
         BiquadType::Peaking => {
@@ -129,12 +154,24 @@ pub struct Biquad {
 
 impl Biquad {
     pub fn new(ty: BiquadType, freq: f64, q: f64, gain_db: f64, sample_rate: f64) -> Self {
-        Self { c: rbj_coeffs(ty, freq, q, gain_db, sample_rate), x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
+        Self {
+            c: rbj_coeffs(ty, freq, q, gain_db, sample_rate),
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
     }
 
     /// Build from explicit coefficients (e.g. the BS.1770 K-weighting stages).
     pub fn from_coeffs(c: BiquadCoeffs) -> Self {
-        Self { c, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
+        Self {
+            c,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
     }
 
     pub fn set_coeffs(&mut self, c: BiquadCoeffs) {
@@ -144,11 +181,14 @@ impl Biquad {
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
         let y = self.c.b0 * x + self.c.b1 * self.x1 + self.c.b2 * self.x2
-            - self.c.a1 * self.y1 - self.c.a2 * self.y2;
+            - self.c.a1 * self.y1
+            - self.c.a2 * self.y2;
         // Denormal flush (contract §1: add tiny DC to state feedback).
         const DC: f32 = 1e-20;
-        self.x2 = self.x1; self.x1 = x;
-        self.y2 = self.y1; self.y1 = y + DC;
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y + DC;
         y
     }
 }
@@ -225,9 +265,15 @@ mod tests {
         for i in 0..n {
             let x = (2.0 * std::f64::consts::PI * 8000.0 * i as f64 / 48000.0).sin() as f32;
             let y = bq.tick(x);
-            if i > n / 2 { peak = peak.max(y.abs()); }
+            if i > n / 2 {
+                peak = peak.max(y.abs());
+            }
         }
-        assert!(peak < 0.2, "8kHz through 1kHz LPF should be attenuated (peak={})", peak);
+        assert!(
+            peak < 0.2,
+            "8kHz through 1kHz LPF should be attenuated (peak={})",
+            peak
+        );
     }
 
     #[test]
