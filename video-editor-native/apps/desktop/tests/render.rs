@@ -95,6 +95,13 @@ fn render_shell() -> (slint::SharedPixelBuffer<Rgba8Pixel>, ShellGeometry) {
     apply_state(&window, &app, &project, false, false);
     window.set_wide(true);
     window.show().expect("testing backend show");
+    // The Slint testing backend is process-global (`BACKEND.call_once`). A
+    // window created earlier in the same process (e.g. the ColorPickerPreview
+    // in the sibling test) can leave the platform reporting a stale size, which
+    // made this snapshot come back at the wrong dimensions depending on test
+    // order. Re-assert the logical size AFTER `show()` so the snapshot is
+    // always taken at the documented 1600x900 contract.
+    window.window().set_size(LogicalSize::new(1600.0, 900.0));
     window.window().request_redraw();
     let buffer = window.window().take_snapshot().expect("software snapshot");
     let geometry = ShellGeometry {
@@ -126,9 +133,14 @@ fn navbar_rail_and_media_icons_rasterize() {
         "Download purple gradient did not rasterize in the right navbar column"
     );
 
-    // First editing-rail button is centered 2px into the 44px rail.
+    // First editing-rail button: TS editing-toolbar.tsx:215-216 gives the rail
+    // `py-2` (8px) vertical padding, a 4px `gap-1`, and top alignment
+    // (`items-center` only centres horizontally — there is no `justify-center`).
+    // So button 1 spans rail_top+8 .. rail_top+40 and its icon centres at
+    // rail_top + 24. The rail is the first child of the timeline panel, so
+    // rail_top == timeline_y.
     let rail_x = g.center_x as usize;
-    let rail_y = (g.timeline_y + 48.0 + 2.0 + 16.0) as usize;
+    let rail_y = (g.timeline_y + 8.0 + 16.0) as usize;
     assert!(
         any_near(
             pixels,
