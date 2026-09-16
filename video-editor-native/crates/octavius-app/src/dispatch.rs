@@ -66,6 +66,15 @@ impl Store {
         true
     }
 
+    /// TS `EngineStore.dispatch(cmd, { skipHistory: true })`: reduce without
+    /// any history interaction. Transport paths (`SET_PLAYING`,
+    /// scrub-pause, clock mirror) use this — TS passes `skipHistory` at
+    /// every one of those call sites, so playing/pausing/seeking never
+    /// burns undo entries.
+    pub fn dispatch_transient(&mut self, cmd: EditorCommand) -> bool {
+        reduce(&mut self.project, cmd)
+    }
+
     /// TS `beginBatch`: outermost call snapshots pre-gesture state.
     pub fn begin_batch(&mut self) {
         if self.batch_depth == 0 {
@@ -193,6 +202,20 @@ mod tests {
         assert!(s.dispatch(set_playhead(ms)));
         assert_eq!(s.project.ui.playhead_time, ms.max(0.0));
         // Seeks stay out of history even on the wired path.
+        assert!(!s.can_undo());
+    }
+
+    /// Transport never burns history (TS `skipHistory` at every transport
+    /// call site): play/pause/stop/seek leave `can_undo` untouched.
+    #[test]
+    fn dispatch_transient_skips_history_like_ts_transport() {
+        use octavius_core::commands::set_playing;
+        let mut s = Store::new("t");
+        assert!(s.dispatch_transient(set_playing(true)));
+        assert!(s.project.ui.is_playing);
+        assert!(!s.can_undo());
+        assert!(s.dispatch_transient(set_playing(false)));
+        assert!(!s.project.ui.is_playing);
         assert!(!s.can_undo());
     }
 
