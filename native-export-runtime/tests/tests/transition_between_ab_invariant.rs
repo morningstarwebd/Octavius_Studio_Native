@@ -94,8 +94,24 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> Ex
 fn between_snapshot(kind: &str) -> ExportSnapshot {
     // Two colormatte clips butt-joined at 200ms, center-aligned 160ms window.
     // Interior frame = mid-window at 200ms (progress ~0.5).
-    let out = colormatte_clip("out", "#FF0000", TimeRange { from: 0.0, to: 200.0 }, 200.0);
-    let inc = colormatte_clip("inc", "#0000FF", TimeRange { from: 200.0, to: 400.0 }, 200.0);
+    let out = colormatte_clip(
+        "out",
+        "#FF0000",
+        TimeRange {
+            from: 0.0,
+            to: 200.0,
+        },
+        200.0,
+    );
+    let inc = colormatte_clip(
+        "inc",
+        "#0000FF",
+        TimeRange {
+            from: 200.0,
+            to: 400.0,
+        },
+        200.0,
+    );
     ExportSnapshot {
         version: ner_protocol::snapshot::SNAPSHOT_VERSION,
         evaluator_version: 1,
@@ -109,7 +125,10 @@ fn between_snapshot(kind: &str) -> ExportSnapshot {
         start_frame: 0,
         end_frame: 11,
         total_frames: 12,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -139,7 +158,10 @@ fn between_snapshot(kind: &str) -> ExportSnapshot {
         }],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -182,7 +204,9 @@ fn trace_to_source<'a>(
         | RenderNode::EffectStack { input, .. }
         | RenderNode::MaskNode { input, .. }
         | RenderNode::Copy { input, .. }
-        | RenderNode::GlobalGrading { input, .. } => trace_to_source(nodes, &input.node_id, visited),
+        | RenderNode::GlobalGrading { input, .. } => {
+            trace_to_source(nodes, &input.node_id, visited)
+        }
         // Terminal sources: Media, SolidColor, Shape, Text — stop tracing
         other => Some(other),
     }
@@ -232,13 +256,8 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
         }
 
         // Build the render graph for this frame
-        let graph = RenderGraphBuilder::build(
-            &evaluated,
-            W,
-            H,
-            [0.0, 0.0, 0.0, 1.0],
-            ColorSpace::Srgb,
-        );
+        let graph =
+            RenderGraphBuilder::build(&evaluated, W, H, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
 
         let transition_nodes: Vec<&RenderNode> = graph
             .nodes
@@ -333,7 +352,12 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
                     kind: _k,
                     params,
                     ..
-                } => (input_a.node_id.clone(), input_b.node_id.clone(), *progress, params.clone()),
+                } => (
+                    input_a.node_id.clone(),
+                    input_b.node_id.clone(),
+                    *progress,
+                    params.clone(),
+                ),
                 _ => unreachable!(),
             };
 
@@ -348,7 +372,10 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
             let _ = normalized; // normalization is validated separately
 
             // Both inputs must trace to non-placeholder sources.
-            for (label, port_id) in [("input_a (outgoing A)", input_a_id.as_str()), ("input_b (incoming B)", input_b_id.as_str())] {
+            for (label, port_id) in [
+                ("input_a (outgoing A)", input_a_id.as_str()),
+                ("input_b (incoming B)", input_b_id.as_str()),
+            ] {
                 let mut visited = std::collections::HashSet::new();
                 match trace_to_source(&graph.nodes, port_id, &mut visited) {
                     Some(node) if is_black_or_transparent_placeholder(node) => {
@@ -399,7 +426,10 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
                         "{kind}: BETWEEN Transition composite must have exactly 1 layer (the Transition output), found {} layer(s) — Transition must produce exactly one output sent to Composite",
                         layers.len()
                     ));
-                } else if let Some(trans_id) = match trans { RenderNode::Transition { node_id, .. } => Some(node_id.as_str()), _ => None::<&str> } {
+                } else if let Some(trans_id) = match trans {
+                    RenderNode::Transition { node_id, .. } => Some(node_id.as_str()),
+                    _ => None::<&str>,
+                } {
                     if layers[0].input.node_id != trans_id {
                         failures.push(format!(
                             "{kind}: Composite layer input '{}' does not match Transition node '{}' — final Composite must consume exactly the Transition output",
