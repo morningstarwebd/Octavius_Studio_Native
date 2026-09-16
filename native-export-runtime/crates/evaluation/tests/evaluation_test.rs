@@ -1986,3 +1986,182 @@ fn test_evaluate_effect_lighting_hex_color_and_type() {
     assert_eq!(result.params.lighting_light_type, 2, "omni = 2");
     assert_eq!(result.params.lighting_light_color, [16.0, 32.0, 48.0]);
 }
+
+// --- Keyframe time domain (display-relative, NOT trim-relative) --------------
+
+/// Regression guard for the keyframe time domain.
+///
+/// The frozen editor samples every keyframe track at
+/// `use-keyframe-playback.ts:169`:
+/// ```ts
+/// const clipStart = clip.display?.from ?? 0;
+/// const clipTimeMs = timelineMs - clipStart;      // NO trim.from
+/// ```
+/// and its panels write at the same domain (`engine/clip-time.ts:39-44`).
+/// The native evaluator previously used
+/// `timeline - display.from + trim.from`, which shifts every keyframe on a
+/// trimmed clip by the trim in-point, so a keyframe placed at the playhead
+/// fires at the wrong frame.
+#[test]
+fn test_keyframe_domain_is_display_relative_not_trim_relative() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+
+    // Clip sits at timeline 4000..9000 but shows source from 1000ms onward,
+    // i.e. trim.from = 1000 (a left-edge trim).
+    let clip = make_clip_with_handle("clip-kf", 4000.0, 9000.0, 1000.0, 6000.0);
+
+    // x: 0ms -> 0, 1000ms -> 100 (linear ramp).
+    let track = KeyframeTrack {
+        property: "x".to_string(),
+        keyframes: vec![
+            Keyframe {
+                time: 0.0,
+                value: 0.0,
+                interpolation: "linear".to_string(),
+                out_handle: None,
+                in_handle: None,
+                preset_id: None,
+                preset_params: None,
+            },
+            Keyframe {
+                time: 1000.0,
+                value: 100.0,
+                interpolation: "linear".to_string(),
+                out_handle: None,
+                in_handle: None,
+                preset_id: None,
+                preset_params: None,
+            },
+        ],
+        default_value: 0.0,
+    };
+    let mut per_clip = HashMap::new();
+    per_clip.insert("x".to_string(), track);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 9000.0,
+        total_frames: 270,
+        background: ner_protocol::snapshot::Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
+        tracks: vec![ner_snapshot::Track {
+            id: "track-1".to_string(),
+            track_type: "video".to_string(),
+            order: 0,
+            muted: false,
+            hidden: false,
+            clip_ids: vec!["clip-kf".to_string()],
+        }],
+        clips: vec![clip.clone()],
+        transitions: vec![],
+        keyframe_tracks: {
+            let mut m = HashMap::new();
+            m.insert("clip-kf".to_string(), per_clip);
+            m
+        },
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
+    };
+
+    // Timeline 4500 -> display-relative 500 -> halfway along the ramp -> x = 50.
+    // If `trim.from` were (wrongly) included, the clip time would be
+    // 4500 - 4000 + 1000 = 1500, past the last keyframe, giving x = 100.
+    let ctx = make_frame_context(4500.0);
+    let ev = evaluate_clip(&project, &clip, &ctx, 1, false).expect("clip should evaluate");
+    assert!(
+        (ev.transform.x - 50.0).abs() < 1e-6,
+        "keyframes must be sampled at timeline-display.from (display-relative): \
+         expected x=50, got {}",
+        ev.transform.x
+    );
+
+    // Sanity: the very same keyframe track read through the raw interpolator at
+    // the display-relative time yields the same answer.
+    let track_ref = &project.keyframe_tracks["clip-kf"]["x"];
+    let tuples: Vec<(f64, f64, String)> = track_ref
+        .keyframes
+        .iter()
+        .map(|k| (k.time, k.value, k.interpolation.clone()))
+        .collect();
+    let raw = interpolate_keyframes(&tuples, track_ref.default_value, 500.0);
+    assert!((raw - 50.0).abs() < 1e-6);
+}
+
+// --- Transition easing: exact polynomial parity with the frozen TS ----------
+
+/// The frozen TS transition easing is a POLYNOMIAL set
+/// (`engine/transition-overlap.ts:67-82`), not CSS `cubic-bezier()`.
+/// These are exact-value assertions (not tolerance checks) so the old
+/// bezier-based implementation — which produced ≈0.3154 instead of 0.25 for
+/// `ease-in` at t=0.5 — cannot silently come back.
+#[test]
+fn test_transition_easing_matches_ts_polynomials_exactly() {
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+
+    // Endpoints must be exact for every easing the picker offers.
+    for easing in &["linear", "ease-in", "ease-out", "ease-in-out", "spring"] {
+        assert!(close(apply_easing(0.0, easing), 0.0), "{} at 0", easing);
+        assert!(close(apply_easing(1.0, easing), 1.0), "{} at 1", easing);
+    }
+
+    // ease-in  -> raw^2
+    assert!(close(apply_easing(0.5, "ease-in"), 0.25));
+    assert!(close(apply_easing(0.25, "ease-in"), 0.0625));
+
+    // ease-out -> 1 - (1-raw)^2
+    assert!(close(apply_easing(0.5, "ease-out"), 0.75));
+    assert!(close(apply_easing(0.25, "ease-out"), 0.4375));
+
+    // ease-in-out -> smoothstep 3r^2 - 2r^3
+    assert!(close(apply_easing(0.25, "ease-in-out"), 0.15625));
+    assert!(close(apply_easing(0.5, "ease-in-out"), 0.5));
+    assert!(close(apply_easing(0.75, "ease-in-out"), 0.84375));
+
+    // ease-in-out-cubic -> raw<0.5 ? 4r^3 : 1-(-2r+2)^3/2
+    assert!(close(apply_easing(0.25, "ease-in-out-cubic"), 0.0625));
+    assert!(close(apply_easing(0.5, "ease-in-out-cubic"), 0.5));
+    assert!(close(apply_easing(0.75, "ease-in-out-cubic"), 0.9375));
+
+    // spring -> 1 - cos(p*PI*2.5)*exp(-p*4)
+    let expected_spring = |p: f64| 1.0 - (p * std::f64::consts::PI * 2.5).cos() * (-p * 4.0).exp();
+    assert!(close(apply_easing(0.4, "spring"), expected_spring(0.4)));
+    assert!(close(apply_easing(0.9, "spring"), expected_spring(0.9)));
+
+    // The "ease" alias has no case in the TS polynomial switch, so it must
+    // fall through to raw (linear) — NOT to a cubic-bezier.
+    assert!(close(apply_easing(0.5, "ease"), 0.5));
+    assert!(close(apply_easing(0.25, "ease"), 0.25));
+}
+
+/// The two native transition-easing entry points must agree with each other
+/// (they were previously duplicated implementations that drifted).
+#[test]
+fn test_transition_easing_duplicates_agree() {
+    use ner_evaluation::easing_catalog::apply_transition_easing;
+    for easing in &[
+        "linear",
+        "ease-in",
+        "ease-out",
+        "ease-in-out",
+        "ease-in-out-cubic",
+        "spring",
+        "unknown",
+    ] {
+        for i in 0..=20 {
+            let t = i as f64 / 20.0;
+            assert!(
+                (apply_easing(t, easing) - apply_transition_easing(t, easing)).abs() < 1e-15,
+                "apply_easing and apply_transition_easing disagree for {} at t={}",
+                easing,
+                t
+            );
+        }
+    }
+}
