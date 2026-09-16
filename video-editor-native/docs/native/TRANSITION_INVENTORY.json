@@ -1,0 +1,3835 @@
+{
+  "count": 67,
+  "disabledCategories": [
+    "film-impact-smart-tools",
+    "film-impact-transformers"
+  ],
+  "transitions": [
+    {
+      "constName": "ADDITIVE_DISSOLVE",
+      "id": "t-additive-dissolve",
+      "kind": "additive-dissolve",
+      "name": "Additive Dissolve",
+      "category": "dissolve",
+      "description": "Premiere Pro-accurate additive dissolve: incoming clip pixels accumulate on top of outgoing (A + B*progress). Highlights bloom and clip during overlap.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "CROSS_DISSOLVE",
+      "id": "t-cross-dissolve",
+      "kind": "fade",
+      "name": "Cross Dissolve",
+      "category": "dissolve",
+      "description": "Classic fade between two clips.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "DIP_TO_BLACK",
+      "id": "t-dip-black",
+      "kind": "dip-to-black",
+      "name": "Dip to Black",
+      "category": "dissolve",
+      "description": "Both clips fade through black.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "DIP_TO_WHITE",
+      "id": "t-dip-white",
+      "kind": "dip-to-white",
+      "name": "Dip to White",
+      "category": "dissolve",
+      "description": "Both clips fade through white.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "dipColor",
+          "label": "Dip Color",
+          "type": "color",
+          "default": "#ffffff",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FILM_DISSOLVE",
+      "id": "t-film-dissolve",
+      "kind": "film-dissolve",
+      "name": "Film Dissolve",
+      "category": "dissolve",
+      "description": "Optical printer simulation with lifted blacks, compressed highlights, desaturation, and warm shift.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "u_exposure",
+          "label": "Film Look",
+          "type": "range",
+          "default": 30,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "NON_ADDITIVE_DISSOLVE",
+      "id": "t-non-additive-dissolve",
+      "kind": "non-additive-dissolve",
+      "name": "Non-Additive Dissolve",
+      "category": "dissolve",
+      "description": "Maximum channel dissolve — keeps highest luminance pixel.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_BLOCK_MOTION",
+      "id": "t-fi-block-motion",
+      "kind": "fi-block-motion",
+      "name": "FI: Block Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Blocks animate across the cut point.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_FLIP_MOTION",
+      "id": "t-fi-flip-motion",
+      "kind": "fi-flip-motion",
+      "name": "FI: Flip Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Clip flips over like a card.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_FOLD_MOTION",
+      "id": "t-fi-fold-motion",
+      "kind": "fi-fold-motion",
+      "name": "FI: Fold Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Accordion fold between clips.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_POP_MOTION",
+      "id": "t-fi-pop-motion",
+      "kind": "fi-pop-motion",
+      "name": "FI: Pop Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Scale pop impact transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_PULL_MOTION",
+      "id": "t-fi-pull-motion",
+      "kind": "fi-pull-motion",
+      "name": "FI: Pull Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Pulls the clip away from canvas.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_SPIN_MOTION",
+      "id": "t-fi-spin-motion",
+      "kind": "fi-spin-motion",
+      "name": "FI: Spin Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Spinning enter/exit.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_SPRING_MOTION",
+      "id": "t-fi-spring-motion",
+      "kind": "fi-spring-motion",
+      "name": "FI: Spring Motion Impacts",
+      "category": "film-impact-animation",
+      "description": "Springy overshoot motion.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_TYPEWRITER",
+      "id": "t-fi-typewriter",
+      "kind": "fi-typewriter-impact",
+      "name": "FI: Typewriter Impacts",
+      "category": "film-impact-animation",
+      "description": "Text typewriter reveal transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_EARTHQUAKE",
+      "id": "t-fi-earthquake",
+      "kind": "fi-earthquake",
+      "name": "FI: Earthquake Impacts",
+      "category": "film-impact-distortions",
+      "description": "Screen shake earthquake at cut.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_FLICKER",
+      "id": "t-fi-flicker",
+      "kind": "fi-flicker",
+      "name": "FI: Flicker Impacts",
+      "category": "film-impact-distortions",
+      "description": "Random exposure flicker through the cut.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "flickerSpeed",
+          "label": "Speed",
+          "type": "range",
+          "default": 5,
+          "min": 1,
+          "max": 30,
+          "step": 1,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_GLITCH_2",
+      "id": "t-fi-glitch-2",
+      "kind": "fi-glitch-2",
+      "name": "FI: Glitch 2.0 Impacts",
+      "category": "film-impact-distortions",
+      "description": "Advanced digital glitch corruption.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "blockSize",
+          "label": "Block Size",
+          "type": "range",
+          "default": 20,
+          "min": 1,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_LIQUID_DISTORTION",
+      "id": "t-fi-liquid",
+      "kind": "fi-liquid-distortion",
+      "name": "FI: Liquid Distortion Impacts",
+      "category": "film-impact-distortions",
+      "description": "Fluid liquid wave between clips.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_VHS_DAMAGE",
+      "id": "t-fi-vhs-damage",
+      "kind": "fi-vhs-damage",
+      "name": "FI: VHS Damage Impacts",
+      "category": "film-impact-distortions",
+      "description": "VHS tape damage and dropout effect.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_BLUR_TO_COLOR",
+      "id": "t-fi-blur-color",
+      "kind": "fi-blur-to-color",
+      "name": "FI: Blur to Color Impacts",
+      "category": "film-impact-essentials",
+      "description": "Blur out to a solid color, then in.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "color",
+          "label": "Dip Color",
+          "type": "color",
+          "default": "#000000",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_BURN_CHROMA",
+      "id": "t-fi-burn-chroma",
+      "kind": "fi-burn-chroma",
+      "name": "FI: Burn Chroma Impacts",
+      "category": "film-impact-essentials",
+      "description": "Chromatic burn through transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_CHAOS",
+      "id": "t-fi-chaos",
+      "kind": "fi-chaos",
+      "name": "FI: Chaos Impacts",
+      "category": "film-impact-essentials",
+      "description": "Random chaotic pixel scatter.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_MOSAIC_IMPACT",
+      "id": "t-fi-mosaic",
+      "kind": "fi-mosaic-impact",
+      "name": "FI: Mosaic Impacts",
+      "category": "film-impact-essentials",
+      "description": "Pixelation builds and dissolves.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "blockSize",
+          "label": "Block Size",
+          "type": "range",
+          "default": 30,
+          "min": 1,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_STAR_WIPE",
+      "id": "t-fi-star-wipe",
+      "kind": "fi-star-wipe-impact",
+      "name": "FI: Star Wipe Impacts",
+      "category": "film-impact-essentials",
+      "description": "Star-shaped wipe.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "points",
+          "label": "Points",
+          "type": "range",
+          "default": 5,
+          "min": 3,
+          "max": 12,
+          "step": 1,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_STRETCH",
+      "id": "t-fi-stretch",
+      "kind": "fi-stretch-impact",
+      "name": "FI: Stretch Impacts",
+      "category": "film-impact-essentials",
+      "description": "Elastic stretch transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_MOTION_CAMERA",
+      "id": "t-fi-motion-camera",
+      "kind": "fi-motion-camera",
+      "name": "FI: Motion Camera",
+      "category": "film-impact-smart-tools",
+      "description": "Simulates a real camera movement to join two clips.",
+      "defaultDuration": 0.75,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "cameraMove",
+          "label": "Camera Move",
+          "type": "select",
+          "default": "dolly-in",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Dolly In",
+              "value": "dolly-in"
+            },
+            {
+              "label": "Dolly Out",
+              "value": "dolly-out"
+            },
+            {
+              "label": "Pan Left",
+              "value": "pan-left"
+            },
+            {
+              "label": "Pan Right",
+              "value": "pan-right"
+            },
+            {
+              "label": "Tilt Up",
+              "value": "tilt-up"
+            },
+            {
+              "label": "Tilt Down",
+              "value": "tilt-down"
+            }
+          ]
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_MOTION_TWEEN",
+      "id": "t-fi-motion-tween",
+      "kind": "fi-motion-tween",
+      "name": "FI: Motion Tween",
+      "category": "film-impact-smart-tools",
+      "description": "Morphs between two clip positions/scales using tween curves.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_SHAPE_FLOW",
+      "id": "t-fi-shape-flow",
+      "kind": "fi-shape-flow",
+      "name": "FI: Shape Flow",
+      "category": "film-impact-smart-tools",
+      "description": "Custom shape matte wipe between clips.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "shape",
+          "label": "Shape",
+          "type": "select",
+          "default": "circle",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Circle",
+              "value": "circle"
+            },
+            {
+              "label": "Star",
+              "value": "star"
+            },
+            {
+              "label": "Diamond",
+              "value": "diamond"
+            },
+            {
+              "label": "Heart",
+              "value": "heart"
+            }
+          ]
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_3D_ROLL",
+      "id": "t-fi-3d-roll",
+      "kind": "fi-3d-roll",
+      "name": "FI: 3D Roll Impacts",
+      "category": "film-impact-transformers",
+      "description": "3D cylinder roll between clips.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_3D_SPIN",
+      "id": "t-fi-3d-spin",
+      "kind": "fi-3d-spin",
+      "name": "FI: 3D Spin Impacts",
+      "category": "film-impact-transformers",
+      "description": "3D cube spin transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_FILM_ROLL",
+      "id": "t-fi-film-roll",
+      "kind": "fi-film-roll",
+      "name": "FI: Film Roll Impacts",
+      "category": "film-impact-transformers",
+      "description": "Classic film roll wind-on effect.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_LOUVER",
+      "id": "t-fi-louver",
+      "kind": "fi-louver",
+      "name": "FI: Louver Impacts",
+      "category": "film-impact-transformers",
+      "description": "Venetian blind flip panels.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "panels",
+          "label": "Panels",
+          "type": "range",
+          "default": 8,
+          "min": 2,
+          "max": 24,
+          "step": 1,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_MIRROR_IMPACT",
+      "id": "t-fi-mirror",
+      "kind": "fi-mirror-impact",
+      "name": "FI: Mirror Impacts",
+      "category": "film-impact-transformers",
+      "description": "Mirror reflection transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_PAGE_PEEL_IMPACT",
+      "id": "t-fi-page-peel",
+      "kind": "fi-page-peel-impact",
+      "name": "FI: Page Peel Impacts",
+      "category": "film-impact-transformers",
+      "description": "Animated page peel with shadow.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_PANEL_WIPE",
+      "id": "t-fi-panel-wipe",
+      "kind": "fi-panel-wipe",
+      "name": "FI: Panel Wipe Impacts",
+      "category": "film-impact-transformers",
+      "description": "Multi-panel wipe across the frame.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "panels",
+          "label": "Panels",
+          "type": "range",
+          "default": 4,
+          "min": 2,
+          "max": 12,
+          "step": 1,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_PLATEAU_WIPE",
+      "id": "t-fi-plateau-wipe",
+      "kind": "fi-plateau-wipe",
+      "name": "FI: Plateau Wipe Impacts",
+      "category": "film-impact-transformers",
+      "description": "Plateau-shaped reveal wipe.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_SLICE",
+      "id": "t-fi-slice",
+      "kind": "fi-slice",
+      "name": "FI: Slice Impacts",
+      "category": "film-impact-transformers",
+      "description": "Slices clip into strips that slide apart.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "slices",
+          "label": "Slices",
+          "type": "range",
+          "default": 8,
+          "min": 2,
+          "max": 32,
+          "step": 1,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_SPLIT_IMPACT",
+      "id": "t-fi-split",
+      "kind": "fi-split-impact",
+      "name": "FI: Split Impacts",
+      "category": "film-impact-transformers",
+      "description": "Splits the frame into sections.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "orientation",
+          "label": "Orientation",
+          "type": "select",
+          "default": "horizontal",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Horizontal",
+              "value": "horizontal"
+            },
+            {
+              "label": "Vertical",
+              "value": "vertical"
+            }
+          ]
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_STRETCH_WIPE",
+      "id": "t-fi-stretch-wipe",
+      "kind": "fi-stretch-wipe",
+      "name": "FI: Stretch Wipe Impacts",
+      "category": "film-impact-transformers",
+      "description": "Elastic stretch wipe transition.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_WAVE",
+      "id": "t-fi-wave",
+      "kind": "fi-wave-impact",
+      "name": "FI: Wave Impacts",
+      "category": "film-impact-transformers",
+      "description": "Wave distortion wipe.",
+      "defaultDuration": 0.5,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "amplitude",
+          "label": "Amplitude",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": []
+        }
+      ],
+      "disabled": true
+    },
+    {
+      "constName": "FI_VR_CHROMA_LEAKS",
+      "id": "t-vr-chroma",
+      "kind": "vr-chroma-leaks",
+      "name": "FI: Chroma Leaks",
+      "category": "immersive-video",
+      "description": "360° chromatic leak transition.",
+      "defaultDuration": 0.75,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_VR_GRADIENT_WIPE",
+      "id": "t-vr-gradient",
+      "kind": "vr-gradient-wipe",
+      "name": "FI: Gradient Wipe",
+      "category": "immersive-video",
+      "description": "Gradient wipe for 360° content.",
+      "defaultDuration": 0.75,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_VR_IRIS_WIPE",
+      "id": "t-vr-iris",
+      "kind": "vr-iris-wipe",
+      "name": "FI: Iris Wipe",
+      "category": "immersive-video",
+      "description": "Iris wipe adapted for 360° projection.",
+      "defaultDuration": 0.75,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_VR_RANDOM_BLOCKS",
+      "id": "t-vr-random-blocks",
+      "kind": "vr-random-blocks",
+      "name": "FI: Random Blocks",
+      "category": "immersive-video",
+      "description": "Random block dissolve for 360°.",
+      "defaultDuration": 0.75,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "FI_VR_SPHERICAL_BLUR",
+      "id": "t-vr-spherical-blur",
+      "kind": "vr-spherical-blur",
+      "name": "FI: Spherical Blur",
+      "category": "immersive-video",
+      "description": "Spherical blur transition for VR.",
+      "defaultDuration": 0.75,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "IRIS_BOX",
+      "id": "t-iris-box",
+      "kind": "iris-box",
+      "name": "Iris Box",
+      "category": "iris",
+      "description": "Rectangular iris reveal from center.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "IRIS_CROSS",
+      "id": "t-iris-cross",
+      "kind": "iris-cross",
+      "name": "Iris Cross",
+      "category": "iris",
+      "description": "Cross-shaped iris reveal.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "IRIS_DIAMOND",
+      "id": "t-iris-diamond",
+      "kind": "iris-diamond",
+      "name": "Iris Diamond",
+      "category": "iris",
+      "description": "Diamond-shaped iris reveal.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "IRIS_ROUND",
+      "id": "t-iris-round",
+      "kind": "circle",
+      "name": "Iris Round",
+      "category": "iris",
+      "description": "Circular iris reveal — classic projector look.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "PAGE_PEEL",
+      "id": "t-page-peel",
+      "kind": "page-peel",
+      "name": "Page Peel",
+      "category": "page-peel",
+      "description": "Peels the clip back like a page to reveal the next.",
+      "defaultDuration": 0.75,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "shadow",
+          "label": "Shadow",
+          "type": "toggle",
+          "default": true,
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "PAGE_TURN",
+      "id": "t-page-turn",
+      "kind": "page-turn",
+      "name": "Page Turn",
+      "category": "page-peel",
+      "description": "Full page turn showing the underside.",
+      "defaultDuration": 0.75,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "backContent",
+          "label": "Back Content",
+          "type": "select",
+          "default": "black",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Black",
+              "value": "black"
+            },
+            {
+              "label": "Matte",
+              "value": "matte"
+            },
+            {
+              "label": "Transparent",
+              "value": "transparent"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "BAND_SLIDE",
+      "id": "t-band-slide",
+      "kind": "band-slide",
+      "name": "Band Slide",
+      "category": "slide",
+      "description": "Multiple strips slide in opposite directions.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "bands",
+          "label": "Bands",
+          "type": "range",
+          "default": 4,
+          "min": 2,
+          "max": 20,
+          "step": 1,
+          "unit": null,
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "CENTER_SPLIT",
+      "id": "t-center-split",
+      "kind": "center-split",
+      "name": "Center Split",
+      "category": "slide",
+      "description": "Clip splits from the center and slides out both ways.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "splitDirection",
+          "label": "Split",
+          "type": "select",
+          "default": "horizontal",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Horizontal",
+              "value": "horizontal"
+            },
+            {
+              "label": "Vertical",
+              "value": "vertical"
+            }
+          ]
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "PUSH",
+      "id": "t-push",
+      "kind": "push",
+      "name": "Push",
+      "category": "slide",
+      "description": "New clip pushes old clip off the edge.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "SLIDE",
+      "id": "t-slide",
+      "kind": "slide",
+      "name": "Slide",
+      "category": "slide",
+      "description": "New clip slides over the old clip.",
+      "defaultDuration": 0.5,
+      "hasDirection": true,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "WHIP",
+      "id": "t-whip",
+      "kind": "whip",
+      "name": "Whip",
+      "category": "slide",
+      "description": "High-speed whip pan between clips.",
+      "defaultDuration": 0.3,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "blurAmount",
+          "label": "Blur Amount",
+          "type": "range",
+          "default": 30,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "CHECKERBOARD",
+      "id": "t-checkerboard",
+      "kind": "checkerboard",
+      "name": "CheckerBoard",
+      "category": "wipe",
+      "description": "Checkerboard pattern transition.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "width",
+          "label": "Block Width",
+          "type": "range",
+          "default": 50,
+          "min": 5,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": []
+        },
+        {
+          "key": "height",
+          "label": "Block Height",
+          "type": "range",
+          "default": 50,
+          "min": 5,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "CLOCK_WIPE",
+      "id": "t-clock-wipe",
+      "kind": "clockWipe",
+      "name": "Clock Wipe",
+      "category": "wipe",
+      "description": "Radial sweep like a clock hand.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "startAngle",
+          "label": "Start Angle",
+          "type": "range",
+          "default": -90,
+          "min": -180,
+          "max": 180,
+          "step": 1,
+          "unit": "°",
+          "options": []
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "INSET",
+      "id": "t-inset",
+      "kind": "inset",
+      "name": "Inset",
+      "category": "wipe",
+      "description": "New clip appears in a small box that expands to fill frame.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "PINWHEEL",
+      "id": "t-pinwheel",
+      "kind": "pinwheel",
+      "name": "Pinwheel",
+      "category": "wipe",
+      "description": "Spinning pinwheel sectors reveal the next clip.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "blades",
+          "label": "Blades",
+          "type": "range",
+          "default": 4,
+          "min": 2,
+          "max": 12,
+          "step": 1,
+          "unit": null,
+          "options": []
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "RADIAL_WIPE",
+      "id": "t-radial-wipe",
+      "kind": "radial-wipe",
+      "name": "Radial Wipe",
+      "category": "wipe",
+      "description": "Radial sweep wipe from any start angle.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "angle",
+          "label": "Sweep Angle",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": []
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "RANDOM_BLOCKS",
+      "id": "t-random-blocks",
+      "kind": "random-blocks",
+      "name": "Random Blocks",
+      "category": "wipe",
+      "description": "Blocks randomly dissolve to reveal the next clip.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "blockSize",
+          "label": "Block Size",
+          "type": "range",
+          "default": 30,
+          "min": 5,
+          "max": 200,
+          "step": 5,
+          "unit": "px",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "RANDOM_WIPE",
+      "id": "t-random-wipe",
+      "kind": "random-wipe",
+      "name": "Random Wipe",
+      "category": "wipe",
+      "description": "Random pixel or line wipe.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "SPIRAL_BOXES",
+      "id": "t-spiral-boxes",
+      "kind": "spiral-boxes",
+      "name": "Spiral Boxes",
+      "category": "wipe",
+      "description": "Boxes spiral inward to reveal the next clip.",
+      "defaultDuration": 0.75,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "WEDGE_WIPE",
+      "id": "t-wedge-wipe",
+      "kind": "wedge-wipe",
+      "name": "Wedge Wipe",
+      "category": "wipe",
+      "description": "Wedge-shaped radial wipe with optional feathered edge.",
+      "defaultDuration": 0.5,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "WIPE",
+      "id": "t-wipe",
+      "kind": "wipe",
+      "name": "Wipe",
+      "category": "wipe",
+      "description": "Clean directional wipe.",
+      "defaultDuration": 0.5,
+      "hasDirection": true,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "select",
+          "default": "from-right",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "From Left",
+              "value": "from-left"
+            },
+            {
+              "label": "From Right",
+              "value": "from-right"
+            },
+            {
+              "label": "From Top",
+              "value": "from-top"
+            },
+            {
+              "label": "From Bottom",
+              "value": "from-bottom"
+            }
+          ]
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": []
+        }
+      ],
+      "disabled": false
+    },
+    {
+      "constName": "CROSS_ZOOM",
+      "id": "t-cross-zoom",
+      "kind": "cross-zoom",
+      "name": "Cross Zoom",
+      "category": "zoom",
+      "description": "Energetic zoom through the transition point.",
+      "defaultDuration": 0.4,
+      "hasDirection": false,
+      "controls": [
+        {
+          "key": "duration",
+          "label": "Duration",
+          "type": "range",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 5,
+          "step": 0.05,
+          "unit": "s",
+          "options": []
+        },
+        {
+          "key": "zoomAmount",
+          "label": "Zoom Amount",
+          "type": "range",
+          "default": 200,
+          "min": 100,
+          "max": 500,
+          "step": 10,
+          "unit": "%",
+          "options": []
+        },
+        {
+          "key": "easing",
+          "label": "Easing",
+          "type": "select",
+          "default": "ease-in-out",
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Ease In",
+              "value": "ease-in"
+            },
+            {
+              "label": "Ease Out",
+              "value": "ease-out"
+            },
+            {
+              "label": "Ease In Out",
+              "value": "ease-in-out"
+            },
+            {
+              "label": "Spring",
+              "value": "spring"
+            }
+          ]
+        }
+      ],
+      "disabled": false
+    }
+  ]
+}
