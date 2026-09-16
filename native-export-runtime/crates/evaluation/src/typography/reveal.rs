@@ -48,7 +48,10 @@ mod tests {
 
     #[test]
     fn none_is_fully_revealed() {
-        assert_eq!(word_cut_x(RevealKind::None, 0.0, 0.0, 100.0, 10.0, 20.0), None);
+        assert_eq!(
+            word_cut_x(RevealKind::None, 0.0, 0.0, 100.0, 10.0, 20.0),
+            None
+        );
     }
 
     #[test]
