@@ -306,3 +306,21 @@ The remaining 2/85 commands are not "missing" due to incomplete enum work. They
 are command-contract divergences that cannot be resolved by adding fake Rust
 payload fields. They remain open until the native playback/preview subsystems
 provide authoritative runtime handles.
+
+---
+
+## N5 resolution (cycle-13)
+
+The native playback subsystem now exists: `PlaybackEngine`/`PlaybackController`
+own the clock, and `Store` owns transport state (`SET_PLAYING`/`SET_PLAYHEAD`).
+The TS `SET_PLAYER_REF` payload (a Remotion DOM handle) and its rAF-coalesced
+`seekPlayer` channel have no serializable native counterpart — direct
+controller ownership supersedes both. These commands remain unimplemented by
+architecture, not by gap:
+
+- `SET_PLAYER_REF` — RESOLVED_BY_NATIVE_ARCHITECTURE (N5 controllers; no
+  native dispatch site exists because no native code ever needs a remote handle).
+- `SET_SCENE_MOVEABLE_REF` — the scene moveable is the crop/transform overlay
+  pointer layer; its native owner is the N11 crop/transform UI. It stays
+  `BLOCKED_BY_NATIVE_BOUNDARY` until N11, with N5 as the playback prerequisite
+  that is now satisfied.
