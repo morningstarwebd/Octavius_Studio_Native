@@ -46,7 +46,11 @@ fn cubic_bezier(t: f64, p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> f64 {
 
 // ─── Preset dispatch (Phase 1: non-physics only) ────────────────────────────
 
-fn evaluate_preset(preset_id: &str, _params: Option<&std::collections::HashMap<String, f64>>, u: f64) -> f64 {
+fn evaluate_preset(
+    preset_id: &str,
+    _params: Option<&std::collections::HashMap<String, f64>>,
+    u: f64,
+) -> f64 {
     let t = u.clamp(0.0, 1.0);
     if t <= 0.0 {
         return 0.0;
@@ -62,22 +66,38 @@ fn evaluate_preset(preset_id: &str, _params: Option<&std::collections::HashMap<S
         "quadIn" => t.powi(2),
         "quadOut" => 1.0 - (1.0 - t).powi(2),
         "quadInOut" => {
-            if t < 0.5 { 2.0 * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(2) / 2.0 }
+            if t < 0.5 {
+                2.0 * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
+            }
         }
         "cubicIn" => t.powi(3),
         "cubicOut" => 1.0 - (1.0 - t).powi(3),
         "cubicInOut" => {
-            if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+            if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            }
         }
         "quartIn" => t.powi(4),
         "quartOut" => 1.0 - (1.0 - t).powi(4),
         "quartInOut" => {
-            if t < 0.5 { 8.0 * t * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(4) / 2.0 }
+            if t < 0.5 {
+                8.0 * t * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(4) / 2.0
+            }
         }
         "quintIn" => t.powi(5),
         "quintOut" => 1.0 - (1.0 - t).powi(5),
         "quintInOut" => {
-            if t < 0.5 { 16.0 * t * t * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(5) / 2.0 }
+            if t < 0.5 {
+                16.0 * t * t * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(5) / 2.0
+            }
         }
 
         // sine
@@ -87,15 +107,29 @@ fn evaluate_preset(preset_id: &str, _params: Option<&std::collections::HashMap<S
 
         // expo
         "expoIn" => {
-            if t == 0.0 { 0.0 } else { 2_f64.powf(10.0 * t - 10.0) }
+            if t == 0.0 {
+                0.0
+            } else {
+                2_f64.powf(10.0 * t - 10.0)
+            }
         }
         "expoOut" => {
-            if t == 1.0 { 1.0 } else { 1.0 - 2_f64.powf(-10.0 * t) }
+            if t == 1.0 {
+                1.0
+            } else {
+                1.0 - 2_f64.powf(-10.0 * t)
+            }
         }
         "expoInOut" => {
-            if t == 0.0 { 0.0 } else if t == 1.0 { 1.0 }
-            else if t < 0.5 { 2_f64.powf(20.0 * t - 10.0) / 2.0 }
-            else { (2.0 - 2_f64.powf(-20.0 * t + 10.0)) / 2.0 }
+            if t == 0.0 {
+                0.0
+            } else if t == 1.0 {
+                1.0
+            } else if t < 0.5 {
+                2_f64.powf(20.0 * t - 10.0) / 2.0
+            } else {
+                (2.0 - 2_f64.powf(-20.0 * t + 10.0)) / 2.0
+            }
         }
 
         // circ
@@ -123,35 +157,76 @@ fn evaluate_preset(preset_id: &str, _params: Option<&std::collections::HashMap<S
     }
 }
 
-fn back_in(t: f64, s: f64) -> f64 { t * t * ((s + 1.0) * t - s) }
-fn back_out(t: f64, s: f64) -> f64 { let tt = t - 1.0; tt * tt * ((s + 1.0) * tt + s) + 1.0 }
+fn back_in(t: f64, s: f64) -> f64 {
+    t * t * ((s + 1.0) * t - s)
+}
+fn back_out(t: f64, s: f64) -> f64 {
+    let tt = t - 1.0;
+    tt * tt * ((s + 1.0) * tt + s) + 1.0
+}
 fn back_in_out(t: f64, s: f64) -> f64 {
     let s1 = s * 1.525;
-    if t < 0.5 { let tt = t * 2.0; (tt * tt * ((s1 + 1.0) * tt - s1)) / 2.0 }
-    else { let tt = t * 2.0 - 2.0; (tt * tt * ((s1 + 1.0) * tt + s1) + 2.0) / 2.0 }
+    if t < 0.5 {
+        let tt = t * 2.0;
+        (tt * tt * ((s1 + 1.0) * tt - s1)) / 2.0
+    } else {
+        let tt = t * 2.0 - 2.0;
+        (tt * tt * ((s1 + 1.0) * tt + s1) + 2.0) / 2.0
+    }
 }
 fn elastic_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
-    if t <= 0.0 { return 0.0; } if t >= 1.0 { return 1.0; }
-    let a = amp.max(0.1); let f = freq.clamp(0.5, 8.0); let d = damp.clamp(0.2, 10.0);
-    let p = 0.3 * (2.0 / f); let s = p / 4.0; let decay = (-d * t * 1.2).exp();
-    let base = a * 2_f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin() + 1.0;
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let a = amp.max(0.1);
+    let f = freq.clamp(0.5, 8.0);
+    let d = damp.clamp(0.2, 10.0);
+    let p = 0.3 * (2.0 / f);
+    let s = p / 4.0;
+    let decay = (-d * t * 1.2).exp();
+    let base =
+        a * 2_f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin() + 1.0;
     decay * base + (1.0 - decay) * t
 }
-fn elastic_in(t: f64, amp: f64, freq: f64, damp: f64) -> f64 { 1.0 - elastic_out(1.0 - t, amp, freq, damp) }
+fn elastic_in(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    1.0 - elastic_out(1.0 - t, amp, freq, damp)
+}
 fn elastic_in_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
-    if t < 0.5 { elastic_in(t * 2.0, amp, freq, damp) / 2.0 }
-    else { elastic_out(t * 2.0 - 1.0, amp, freq, damp) / 2.0 + 0.5 }
+    if t < 0.5 {
+        elastic_in(t * 2.0, amp, freq, damp) / 2.0
+    } else {
+        elastic_out(t * 2.0 - 1.0, amp, freq, damp) / 2.0 + 0.5
+    }
 }
 fn bounce_out(t: f64) -> f64 {
-    let n1 = 7.5625; let d1 = 2.75; let mut tt = t;
-    if tt < 1.0 / d1 { n1 * tt * tt }
-    else if tt < 2.0 / d1 { tt -= 1.5 / d1; n1 * tt * tt + 0.75 }
-    else if tt < 2.5 / d1 { tt -= 2.25 / d1; n1 * tt * tt + 0.9375 }
-    else { tt -= 2.625 / d1; n1 * tt * tt + 0.984375 }
+    let n1 = 7.5625;
+    let d1 = 2.75;
+    let mut tt = t;
+    if tt < 1.0 / d1 {
+        n1 * tt * tt
+    } else if tt < 2.0 / d1 {
+        tt -= 1.5 / d1;
+        n1 * tt * tt + 0.75
+    } else if tt < 2.5 / d1 {
+        tt -= 2.25 / d1;
+        n1 * tt * tt + 0.9375
+    } else {
+        tt -= 2.625 / d1;
+        n1 * tt * tt + 0.984375
+    }
 }
-fn bounce_in(t: f64) -> f64 { 1.0 - bounce_out(1.0 - t) }
+fn bounce_in(t: f64) -> f64 {
+    1.0 - bounce_out(1.0 - t)
+}
 fn bounce_in_out(t: f64) -> f64 {
-    if t < 0.5 { bounce_in(t * 2.0) / 2.0 } else { bounce_out(t * 2.0 - 1.0) / 2.0 + 0.5 }
+    if t < 0.5 {
+        bounce_in(t * 2.0) / 2.0
+    } else {
+        bounce_out(t * 2.0 - 1.0) / 2.0 + 0.5
+    }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -221,19 +296,41 @@ pub fn is_known_preset_id(id: &str) -> bool {
     matches!(
         id,
         "linear"
-            | "quadIn" | "quadOut" | "quadInOut"
-            | "cubicIn" | "cubicOut" | "cubicInOut"
-            | "quartIn" | "quartOut" | "quartInOut"
-            | "quintIn" | "quintOut" | "quintInOut"
-            | "sineIn" | "sineOut" | "sineInOut"
-            | "expoIn" | "expoOut" | "expoInOut"
+            | "quadIn"
+            | "quadOut"
+            | "quadInOut"
+            | "cubicIn"
+            | "cubicOut"
+            | "cubicInOut"
+            | "quartIn"
+            | "quartOut"
+            | "quartInOut"
+            | "quintIn"
+            | "quintOut"
+            | "quintInOut"
+            | "sineIn"
+            | "sineOut"
+            | "sineInOut"
+            | "expoIn"
+            | "expoOut"
+            | "expoInOut"
             | "circOut"
-            | "ease" | "easeIn" | "easeOut" | "easeInOut"
+            | "ease"
+            | "easeIn"
+            | "easeOut"
+            | "easeInOut"
             | "snappy"
-            | "elastic" | "elasticIn" | "elasticOut"
-            | "backIn" | "backOut" | "backInOut"
-            | "bounceIn" | "bounceOut" | "bounceInOut"
-            | "overshoot" | "spring"
+            | "elastic"
+            | "elasticIn"
+            | "elasticOut"
+            | "backIn"
+            | "backOut"
+            | "backInOut"
+            | "bounceIn"
+            | "bounceOut"
+            | "bounceInOut"
+            | "overshoot"
+            | "spring"
     )
 }
 
@@ -257,20 +354,39 @@ mod tests {
     use super::*;
 
     fn kf_with(interp: &str) -> Keyframe {
-        Keyframe { interpolation: interp.to_string(), ..Default::default() }
+        Keyframe {
+            interpolation: interp.to_string(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn preset_endpoints() {
-        for id in &["linear", "quadIn", "quadOut", "cubicInOut", "sineInOut", "expoInOut", "circOut", "easeInOut", "snappy"] {
+        for id in &[
+            "linear",
+            "quadIn",
+            "quadOut",
+            "cubicInOut",
+            "sineInOut",
+            "expoInOut",
+            "circOut",
+            "easeInOut",
+            "snappy",
+        ] {
             let a = {
                 let mut k = kf_with("preset");
                 k.preset_id = Some(id.to_string());
                 k
             };
             let b = kf_with("linear");
-            assert!((segment_progress(&a, &b, 0.0) - 0.0).abs() < 1e-9, "preset {id} at 0");
-            assert!((segment_progress(&a, &b, 1.0) - 1.0).abs() < 1e-9, "preset {id} at 1");
+            assert!(
+                (segment_progress(&a, &b, 0.0) - 0.0).abs() < 1e-9,
+                "preset {id} at 0"
+            );
+            assert!(
+                (segment_progress(&a, &b, 1.0) - 1.0).abs() < 1e-9,
+                "preset {id} at 1"
+            );
         }
     }
 
