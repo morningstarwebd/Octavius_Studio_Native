@@ -1,0 +1,15 @@
+{
+ "ts_entries": 46,
+ "rust_entries": 46,
+ "order_matches": true,
+ "ts_disabled_categories": [
+  "distort",
+  "film-impact-essential",
+  "film-impact-lights",
+  "film-impact-motion",
+  "film-impact-tools",
+  "stylize"
+ ],
+ "differences": [],
+ "total_differences": 0
+}
