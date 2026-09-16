@@ -175,7 +175,10 @@ impl Mp4Muxer {
             .spawn()
             .context("Failed to spawn ffmpeg for streaming mux")?;
 
-        let stdin = child.stdin.as_mut().context("Failed to open ffmpeg stdin")?;
+        let stdin = child
+            .stdin
+            .as_mut()
+            .context("Failed to open ffmpeg stdin")?;
 
         use std::io::Write;
         for frame in frames {
@@ -308,18 +311,27 @@ impl Mp4Muxer {
         let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for streaming encode")?;
         let mut cmd = Command::new(ffmpeg_path);
         cmd.arg("-y")
-            .arg("-f").arg("rawvideo")
-            .arg("-pix_fmt").arg("rgba")
-            .arg("-s").arg(format!("{}x{}", self.width, self.height))
-            .arg("-framerate").arg(self.fps.to_string())
-            .arg("-i").arg("pipe:0");
+            .arg("-f")
+            .arg("rawvideo")
+            .arg("-pix_fmt")
+            .arg("rgba")
+            .arg("-s")
+            .arg(format!("{}x{}", self.width, self.height))
+            .arg("-framerate")
+            .arg(self.fps.to_string())
+            .arg("-i")
+            .arg("pipe:0");
         if let Some(audio) = &audio_file {
             cmd.arg("-i").arg(audio);
         }
-        cmd.arg("-c:v").arg("libx264")
-            .arg("-pix_fmt").arg("yuv420p")
-            .arg("-crf").arg("18")
-            .arg("-preset").arg("ultrafast");
+        cmd.arg("-c:v")
+            .arg("libx264")
+            .arg("-pix_fmt")
+            .arg("yuv420p")
+            .arg("-crf")
+            .arg("18")
+            .arg("-preset")
+            .arg("ultrafast");
         if deterministic {
             // Single-threaded x264 → byte-identical output for identical input.
             cmd.arg("-threads").arg("1");
@@ -343,7 +355,9 @@ impl Mp4Muxer {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
 
-        let mut child = cmd.spawn().context("Failed to spawn ffmpeg for streaming encode")?;
+        let mut child = cmd
+            .spawn()
+            .context("Failed to spawn ffmpeg for streaming encode")?;
         let stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
         Ok(StreamHandle {
             child: Some(child),
@@ -390,10 +404,7 @@ impl StreamHandle {
     /// final path. Returns Err (and cleans up) when cancelled or failed.
     pub fn finish(mut self) -> Result<std::path::PathBuf> {
         self.drop_stdin();
-        let mut child = self
-            .child
-            .take()
-            .context("stream already finished")?;
+        let mut child = self.child.take().context("stream already finished")?;
         let status = child
             .wait_with_output()
             .context("Failed to wait for ffmpeg streaming encode")?;
@@ -403,8 +414,7 @@ impl StreamHandle {
             "ffmpeg streaming encode failed: {}",
             String::from_utf8_lossy(&status.stderr)
         );
-        fs::rename(&self.tmp_path, &self.final_path)
-            .context("Failed to finalize output file")?;
+        fs::rename(&self.tmp_path, &self.final_path).context("Failed to finalize output file")?;
         info!("MP4 created (streaming): {}", self.final_path.display());
         Ok(self.final_path.clone())
     }
@@ -486,28 +496,47 @@ impl Mp4Muxer {
     ) -> Result<()> {
         let mut cmd = Command::new(ffmpeg_path);
         cmd.arg("-y")
-            .arg("-f").arg("rawvideo")
-            .arg("-pix_fmt").arg("rgba")
-            .arg("-s").arg(format!("{}x{}", self.width, self.height))
-            .arg("-framerate").arg(self.fps.to_string())
-            .arg("-i").arg("pipe:0")
-            .arg("-c:v").arg("prores_ks")
-            .arg("-profile:v").arg("4444")
-            .arg("-pix_fmt").arg("yuva444p10le")
-            .arg("-alpha_bits").arg("16")
-            .arg("-f").arg("mov")
+            .arg("-f")
+            .arg("rawvideo")
+            .arg("-pix_fmt")
+            .arg("rgba")
+            .arg("-s")
+            .arg(format!("{}x{}", self.width, self.height))
+            .arg("-framerate")
+            .arg(self.fps.to_string())
+            .arg("-i")
+            .arg("pipe:0")
+            .arg("-c:v")
+            .arg("prores_ks")
+            .arg("-profile:v")
+            .arg("4444")
+            .arg("-pix_fmt")
+            .arg("yuva444p10le")
+            .arg("-alpha_bits")
+            .arg("16")
+            .arg("-f")
+            .arg("mov")
             .arg(output_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn().context("Failed to spawn ffmpeg for ProRes streaming")?;
-        let stdin = child.stdin.as_mut().context("Failed to open ffmpeg stdin")?;
+        let mut child = cmd
+            .spawn()
+            .context("Failed to spawn ffmpeg for ProRes streaming")?;
+        let stdin = child
+            .stdin
+            .as_mut()
+            .context("Failed to open ffmpeg stdin")?;
         use std::io::Write;
         for frame in frames {
-            stdin.write_all(&frame.rgba).context("Failed to write frame to ffmpeg")?;
+            stdin
+                .write_all(&frame.rgba)
+                .context("Failed to write frame to ffmpeg")?;
         }
         drop(stdin);
-        let output = child.wait_with_output().context("Failed to wait for ffmpeg ProRes")?;
+        let output = child
+            .wait_with_output()
+            .context("Failed to wait for ffmpeg ProRes")?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             anyhow::bail!("ffmpeg ProRes streaming failed: {}", stderr);
@@ -528,19 +557,29 @@ impl Mp4Muxer {
             let png_path = frames_dir.join(format!("frame_{:06}.png", i));
             let img = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
                 .context("Failed to create image from frame data")?;
-            img.save(&png_path).with_context(|| format!("Failed to save frame {}", i))?;
+            img.save(&png_path)
+                .with_context(|| format!("Failed to save frame {}", i))?;
         }
         let mut cmd = Command::new(ffmpeg_path);
         cmd.arg("-y")
-            .arg("-framerate").arg(self.fps.to_string())
-            .arg("-i").arg(frames_dir.join("frame_%06d.png"))
-            .arg("-c:v").arg("prores_ks")
-            .arg("-profile:v").arg("4444")
-            .arg("-pix_fmt").arg("yuva444p10le")
-            .arg("-alpha_bits").arg("16")
-            .arg("-f").arg("mov")
+            .arg("-framerate")
+            .arg(self.fps.to_string())
+            .arg("-i")
+            .arg(frames_dir.join("frame_%06d.png"))
+            .arg("-c:v")
+            .arg("prores_ks")
+            .arg("-profile:v")
+            .arg("4444")
+            .arg("-pix_fmt")
+            .arg("yuva444p10le")
+            .arg("-alpha_bits")
+            .arg("16")
+            .arg("-f")
+            .arg("mov")
             .arg(output_path);
-        let output = cmd.output().context("Failed to execute ffmpeg for ProRes PNG fallback")?;
+        let output = cmd
+            .output()
+            .context("Failed to execute ffmpeg for ProRes PNG fallback")?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             anyhow::bail!("ffmpeg ProRes PNG fallback failed: {}", stderr);
