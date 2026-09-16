@@ -20,10 +20,10 @@ use ner_evaluation::text_renderer::{render_text, FontStore};
 use ner_evaluation::types::FrameContext;
 use ner_forensic::compare::alpha_stats;
 use ner_forensic::hash::{fnv1a64, hex};
+use ner_protocol::snapshot::{TimeRange, Transform as SnapshotTransform};
 use ner_render_graph::types::RenderNode;
 use ner_render_graph::{validate, ColorSpace, RenderGraphBuilder};
 use ner_snapshot::{Clip, ClipType, ProjectState, Track};
-use ner_protocol::snapshot::{TimeRange, Transform as SnapshotTransform};
 use std::collections::HashMap;
 
 const CW: u32 = 640;
@@ -34,8 +34,14 @@ fn text_clip(id: &str, details: serde_json::Value, transform: SnapshotTransform)
         id: id.into(),
         clip_type: ClipType::Text,
         track_id: "t1".into(),
-        display: TimeRange { from: 0.0, to: 4000.0 },
-        trim: TimeRange { from: 0.0, to: 4000.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 4000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 4000.0,
+        },
         transform,
         details: details.as_object().unwrap().clone().into_iter().collect(),
         effects: vec![],
@@ -139,7 +145,14 @@ struct TransformCheck {
 }
 
 fn fx(name: &'static str, details: serde_json::Value, golden: Golden, nodes: usize) -> Fixture {
-    Fixture { name, details, transform: None, golden, nodes, transform_check: None }
+    Fixture {
+        name,
+        details,
+        transform: None,
+        golden,
+        nodes,
+        transform_check: None,
+    }
 }
 
 fn fixtures() -> Vec<Fixture> {
@@ -149,130 +162,317 @@ fn fixtures() -> Vec<Fixture> {
     ]);
     vec![
         // 01 — baseline plain text.
-        fx("01_plain", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
-        }), Golden { hash: "05b5438503a2180d", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((461, 100, 495, 122)) }, 3),
+        fx(
+            "01_plain",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
+            }),
+            Golden {
+                hash: "05b5438503a2180d",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((461, 100, 495, 122)),
+            },
+            3,
+        ),
         // 02 — solid fill color.
-        fx("02_solid_red", serde_json::json!({
-            "text": "Aa", "color": "#ff0000", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
-        }), Golden { hash: "e3d0ea29532bd301", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((461, 100, 495, 122)) }, 3),
+        fx(
+            "02_solid_red",
+            serde_json::json!({
+                "text": "Aa", "color": "#ff0000", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
+            }),
+            Golden {
+                hash: "e3d0ea29532bd301",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((461, 100, 495, 122)),
+            },
+            3,
+        ),
         // 03 — bold + italic (synthesized through the bundled Inter fallback).
         // Re-locked after faux slant 0.22→0.30 (more visible italic).
-        fx("03_bold_italic", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 700, "fontStyle": "italic", "fontSize": 36.0
-        }), Golden { hash: "5209673aa8420486", nonzero_alpha: 536, opaque: 255, partial: 281, bbox: Some((456, 100, 495, 122)) }, 3),
+        fx(
+            "03_bold_italic",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 700, "fontStyle": "italic", "fontSize": 36.0
+            }),
+            Golden {
+                hash: "5209673aa8420486",
+                nonzero_alpha: 536,
+                opaque: 255,
+                partial: 281,
+                bbox: Some((456, 100, 495, 122)),
+            },
+            3,
+        ),
         // 04 — per-word fill override on word[0].
-        fx("04_word_color_override", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "words": [
-                {"word": "A", "start": 0.0, "end": 4000.0, "color": "#00ff00"},
-                {"word": "a", "start": 0.0, "end": 4000.0}
-            ]
-        }), Golden { hash: "b9812db49b2ff175", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((448, 100, 507, 122)) }, 3),
+        fx(
+            "04_word_color_override",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "words": [
+                    {"word": "A", "start": 0.0, "end": 4000.0, "color": "#00ff00"},
+                    {"word": "a", "start": 0.0, "end": 4000.0}
+                ]
+            }),
+            Golden {
+                hash: "b9812db49b2ff175",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((448, 100, 507, 122)),
+            },
+            3,
+        ),
         // 05 — linear gradient fill (per-glyph sampled).
-        fx("05_gradient_fill", serde_json::json!({
-            "text": "Aa", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "textGradient": {"enabled": true, "colorA": "#ff0000", "colorB": "#0000ff", "angle": 90}
-        }), Golden { hash: "14b4044b575d6735", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((461, 100, 495, 122)) }, 3),
+        fx(
+            "05_gradient_fill",
+            serde_json::json!({
+                "text": "Aa", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "textGradient": {"enabled": true, "colorA": "#ff0000", "colorB": "#0000ff", "angle": 90}
+            }),
+            Golden {
+                hash: "14b4044b575d6735",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((461, 100, 495, 122)),
+            },
+            3,
+        ),
         // 06 — glyph-level text shadow (+6,+5, soft).
         // Goldens re-locked after ordered-dither compositing (banding fix):
         // soft shadow edges now dither ±0.5/255 before the u8 quantize, so
         // low-alpha halo pixels spread instead of banding (bbox +1 row).
-        fx("06_text_shadow", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "textShadow": {"x": 6.0, "y": 5.0, "blur": 4.0, "color": "#000000"}
-        }), Golden { hash: "40b5f62e5fb30e05", nonzero_alpha: 1088, opaque: 116, partial: 972, bbox: Some((461, 100, 505, 131)) }, 3),
+        fx(
+            "06_text_shadow",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "textShadow": {"x": 6.0, "y": 5.0, "blur": 4.0, "color": "#000000"}
+            }),
+            Golden {
+                hash: "40b5f62e5fb30e05",
+                nonzero_alpha: 1088,
+                opaque: 116,
+                partial: 972,
+                bbox: Some((461, 100, 505, 131)),
+            },
+            3,
+        ),
         // 07 — glyph stroke (centered dilation). Golden re-locked for the
         // dithered compositing (near-opaque stroke edge pixels round up).
-        fx("07_stroke", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "strokeWidth": 4.0, "strokeColor": "#0000ff"
-        }), Golden { hash: "cc6fac4bcb8e5634", nonzero_alpha: 733, opaque: 565, partial: 168, bbox: Some((459, 98, 497, 124)) }, 3),
+        fx(
+            "07_stroke",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "strokeWidth": 4.0, "strokeColor": "#0000ff"
+            }),
+            Golden {
+                hash: "cc6fac4bcb8e5634",
+                nonzero_alpha: 733,
+                opaque: 565,
+                partial: 168,
+                bbox: Some((459, 98, 497, 124)),
+            },
+            3,
+        ),
         // 08 — glow halo. Golden re-locked for the dithered compositing.
-        fx("08_glow", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "glow": {"enabled": true, "color": "#ffff00", "blur": 10.0, "opacity": 1.0}
-        }), Golden { hash: "9b8a0c8990cd66bc", nonzero_alpha: 2124, opaque: 116, partial: 2008, bbox: Some((450, 89, 507, 134)) }, 3),
+        fx(
+            "08_glow",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "glow": {"enabled": true, "color": "#ffff00", "blur": 10.0, "opacity": 1.0}
+            }),
+            Golden {
+                hash: "9b8a0c8990cd66bc",
+                nonzero_alpha: 2124,
+                opaque: 116,
+                partial: 2008,
+                bbox: Some((450, 89, 507, 134)),
+            },
+            3,
+        ),
         // 09 — plain text with a clip-level background box (unified group box).
         // Goldens re-locked after the alpha-masked border ring / §5.5 corner
         // AA fixes (box edges now anti-aliased: opaque→partial at edges).
-        fx("09_box_basic", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
-            "boxPaddingX": 10.0, "boxPaddingY": 6.0
-        }), Golden { hash: "f05e156c290ebe1d", nonzero_alpha: 3478, opaque: 3356, partial: 122, bbox: Some((449, 82, 511, 137)) }, 3),
+        fx(
+            "09_box_basic",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
+                "boxPaddingX": 10.0, "boxPaddingY": 6.0
+            }),
+            Golden {
+                hash: "f05e156c290ebe1d",
+                nonzero_alpha: 3478,
+                opaque: 3356,
+                partial: 122,
+                bbox: Some((449, 82, 511, 137)),
+            },
+            3,
+        ),
         // 10 — box with asymmetric corner radii.
-        fx("10_box_radius", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
-            "boxPaddingX": 10.0, "boxPaddingY": 6.0,
-            "boxRadiusTL": 12.0, "boxRadiusTR": 0.0, "boxRadiusBL": 0.0, "boxRadiusBR": 12.0
-        }), Golden { hash: "62a5397443926c8a", nonzero_alpha: 3471, opaque: 3345, partial: 126, bbox: Some((449, 82, 511, 137)) }, 3),
+        fx(
+            "10_box_radius",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
+                "boxPaddingX": 10.0, "boxPaddingY": 6.0,
+                "boxRadiusTL": 12.0, "boxRadiusTR": 0.0, "boxRadiusBL": 0.0, "boxRadiusBR": 12.0
+            }),
+            Golden {
+                hash: "62a5397443926c8a",
+                nonzero_alpha: 3471,
+                opaque: 3345,
+                partial: 126,
+                bbox: Some((449, 82, 511, 137)),
+            },
+            3,
+        ),
         // 11 — box border ring.
-        fx("11_box_border", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
-            "boxPaddingX": 10.0, "boxPaddingY": 6.0,
-            "boxBorderWidth": 3.0, "boxBorderColor": "#ffffff"
-        }), Golden { hash: "6e459641d5343445", nonzero_alpha: 4228, opaque: 4094, partial: 134, bbox: Some((446, 79, 514, 140)) }, 3),
+        fx(
+            "11_box_border",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
+                "boxPaddingX": 10.0, "boxPaddingY": 6.0,
+                "boxBorderWidth": 3.0, "boxBorderColor": "#ffffff"
+            }),
+            Golden {
+                hash: "6e459641d5343445",
+                nonzero_alpha: 4228,
+                opaque: 4094,
+                partial: 134,
+                bbox: Some((446, 79, 514, 140)),
+            },
+            3,
+        ),
         // 12 — box drop shadow via the canonical box-shadow source `boxShadow2`.
         // Semantic contract: `effects.shadow` is the editor's TEXT Shadow
         // control (glyph shadow, see fixture 21) and must NEVER paint as a box
         // shadow. `boxShadow2` (modern) / `boxShadow` (legacy) are the only
         // box-shadow sources.
-        fx("12_box_shadow", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
-            "boxPaddingX": 10.0, "boxPaddingY": 6.0,
-            "boxShadow2": {"enabled": true, "x": 8.0, "y": 8.0, "blur": 10.0, "color": "#000000"}
-        }), Golden { hash: "edd1987afa4a20a9", nonzero_alpha: 7809, opaque: 4212, partial: 3597, bbox: Some((441, 74, 534, 160)) }, 3),
+        fx(
+            "12_box_shadow",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "boxBackgroundEnabled": true, "boxColor": "#3366ff", "boxOpacity": 1.0,
+                "boxPaddingX": 10.0, "boxPaddingY": 6.0,
+                "boxShadow2": {"enabled": true, "x": 8.0, "y": 8.0, "blur": 10.0, "color": "#000000"}
+            }),
+            Golden {
+                hash: "edd1987afa4a20a9",
+                nonzero_alpha: 7809,
+                opaque: 4212,
+                partial: 3597,
+                bbox: Some((441, 74, 534, 160)),
+            },
+            3,
+        ),
         // 13 — letter spacing shifts glyphs right-of-center.
-        fx("13_letter_spacing", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "letterSpacing": 8.0
-        }), Golden { hash: "3459b84b29719f0d", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((453, 100, 495, 122)) }, 3),
+        fx(
+            "13_letter_spacing",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "letterSpacing": 8.0
+            }),
+            Golden {
+                hash: "3459b84b29719f0d",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((453, 100, 495, 122)),
+            },
+            3,
+        ),
         // 14 — word spacing widens the gap between words.
-        fx("14_word_spacing", serde_json::json!({
-            "text": "A a", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "wordSpacing": 20.0,
-            "words": words_a.clone()
-        }), Golden { hash: "9c80ad5a0810d52d", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((438, 100, 517, 122)) }, 3),
+        fx(
+            "14_word_spacing",
+            serde_json::json!({
+                "text": "A a", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "wordSpacing": 20.0,
+                "words": words_a.clone()
+            }),
+            Golden {
+                hash: "9c80ad5a0810d52d",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((438, 100, 517, 122)),
+            },
+            3,
+        ),
         // 15 — uppercase transform.
-        fx("15_uppercase", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "textTransform": "uppercase"
-        }), Golden { hash: "28353618cd2f6155", nonzero_alpha: 378, opaque: 108, partial: 270, bbox: Some((459, 100, 499, 121)) }, 3),
+        fx(
+            "15_uppercase",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "textTransform": "uppercase"
+            }),
+            Golden {
+                hash: "28353618cd2f6155",
+                nonzero_alpha: 378,
+                opaque: 108,
+                partial: 270,
+                bbox: Some((459, 100, 499, 121)),
+            },
+            3,
+        ),
         // 16 — underline decoration.
-        fx("16_underline", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "textDecoration": "underline"
-        }), Golden { hash: "0467c8cd632ae0f5", nonzero_alpha: 447, opaque: 202, partial: 245, bbox: Some((458, 100, 500, 132)) }, 3),
+        fx(
+            "16_underline",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "textDecoration": "underline"
+            }),
+            Golden {
+                hash: "0467c8cd632ae0f5",
+                nonzero_alpha: 447,
+                opaque: 202,
+                partial: 245,
+                bbox: Some((458, 100, 500, 132)),
+            },
+            3,
+        ),
         // 17 — per-word time window: at t=1000ms word[0] is inactive → only
         // word[1] renders (proves time-gating is locked into the raster).
-        fx("17_time_window", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "words": [
-                {"word": "A", "start": 2000.0, "end": 4000.0},
-                {"word": "a", "start": 0.0, "end": 4000.0}
-            ]
-        }), Golden { hash: "2815e49a27b2ab2d", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((448, 100, 507, 122)) }, 3),
+        fx(
+            "17_time_window",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "words": [
+                    {"word": "A", "start": 2000.0, "end": 4000.0},
+                    {"word": "a", "start": 0.0, "end": 4000.0}
+                ]
+            }),
+            Golden {
+                hash: "2815e49a27b2ab2d",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((448, 100, 507, 122)),
+            },
+            3,
+        ),
         // 18 — scale 0.5 block transform (Text raster is pre-transform; the
         // graph adds a Transform node per TRANSFORM_CONTRACT).
         Fixture {
@@ -281,11 +481,23 @@ fn fixtures() -> Vec<Fixture> {
                 "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
                 "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
             }),
-            transform: Some(SnapshotTransform { scale_x: 0.5, scale_y: 0.5, ..base_transform() }),
-            golden: Golden { hash: "05b5438503a2180d", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((461, 100, 495, 122)) },
+            transform: Some(SnapshotTransform {
+                scale_x: 0.5,
+                scale_y: 0.5,
+                ..base_transform()
+            }),
+            golden: Golden {
+                hash: "05b5438503a2180d",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((461, 100, 495, 122)),
+            },
             nodes: 4,
             transform_check: Some(TransformCheck {
-                scale_x: 0.5, scale_y: 0.5, rotate: 0.0,
+                scale_x: 0.5,
+                scale_y: 0.5,
+                rotate: 0.0,
                 pivot_is_anchor_times_bounds: true,
             }),
         },
@@ -296,11 +508,24 @@ fn fixtures() -> Vec<Fixture> {
                 "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
                 "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
             }),
-            transform: Some(SnapshotTransform { rotate: 45.0, anchor_x: 0.25, anchor_y: 0.75, ..base_transform() }),
-            golden: Golden { hash: "05b5438503a2180d", nonzero_alpha: 361, opaque: 116, partial: 245, bbox: Some((461, 100, 495, 122)) },
+            transform: Some(SnapshotTransform {
+                rotate: 45.0,
+                anchor_x: 0.25,
+                anchor_y: 0.75,
+                ..base_transform()
+            }),
+            golden: Golden {
+                hash: "05b5438503a2180d",
+                nonzero_alpha: 361,
+                opaque: 116,
+                partial: 245,
+                bbox: Some((461, 100, 495, 122)),
+            },
             nodes: 4,
             transform_check: Some(TransformCheck {
-                scale_x: 1.0, scale_y: 1.0, rotate: 45.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 45.0,
                 pivot_is_anchor_times_bounds: true,
             }),
         },
@@ -311,8 +536,17 @@ fn fixtures() -> Vec<Fixture> {
                 "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
                 "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0
             }),
-            transform: Some(SnapshotTransform { opacity: 0.5, ..base_transform() }),
-            golden: Golden { hash: "6d855cae1f3b6ca9", nonzero_alpha: 357, opaque: 0, partial: 357, bbox: Some((461, 100, 495, 122)) },
+            transform: Some(SnapshotTransform {
+                opacity: 0.5,
+                ..base_transform()
+            }),
+            golden: Golden {
+                hash: "6d855cae1f3b6ca9",
+                nonzero_alpha: 357,
+                opaque: 0,
+                partial: 357,
+                bbox: Some((461, 100, 495, 122)),
+            },
             nodes: 3,
             transform_check: None,
         },
@@ -325,20 +559,35 @@ fn fixtures() -> Vec<Fixture> {
         // editor's `l.opacity ?? 0.5` — so the no-opacity variant is
         // intentionally softer than legacy), keeping the pixel-identity
         // contract meaningful.
-        fx("21_effects_shadow_glyph", serde_json::json!({
-            "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
-            "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
-            "effects": {"shadow": {"enabled": true, "layers": [
-                {"x": 6.0, "y": 5.0, "blur": 4.0, "color": "#000000", "opacity": 1.0}
-            ]}}
-        }), Golden { hash: "40b5f62e5fb30e05", nonzero_alpha: 1088, opaque: 116, partial: 972, bbox: Some((461, 100, 505, 131)) }, 3),
+        fx(
+            "21_effects_shadow_glyph",
+            serde_json::json!({
+                "text": "Aa", "color": "#ffffff", "fontFamily": "Arial",
+                "fontWeight": 400, "fontStyle": "regular", "fontSize": 36.0,
+                "effects": {"shadow": {"enabled": true, "layers": [
+                    {"x": 6.0, "y": 5.0, "blur": 4.0, "color": "#000000", "opacity": 1.0}
+                ]}}
+            }),
+            Golden {
+                hash: "40b5f62e5fb30e05",
+                nonzero_alpha: 1088,
+                opaque: 116,
+                partial: 972,
+                bbox: Some((461, 100, 505, 131)),
+            },
+            3,
+        ),
     ]
 }
 
 /// Run one fixture through the full chain and return (graph, raster).
 fn run(fx: &Fixture, time_ms: f64) -> (ner_render_graph::types::RenderGraph, Vec<u8>) {
     let proj = project();
-    let clip = text_clip("fx", fx.details.clone(), fx.transform.clone().unwrap_or_else(base_transform));
+    let clip = text_clip(
+        "fx",
+        fx.details.clone(),
+        fx.transform.clone().unwrap_or_else(base_transform),
+    );
     let ctx = frame_ctx(time_ms);
 
     // IR is built and validated even though evaluation derives from the same
@@ -375,9 +624,18 @@ fn run(fx: &Fixture, time_ms: f64) -> (ner_render_graph::types::RenderGraph, Vec
         .unwrap_or_else(|e| panic!("fixture {}: graph validation failed: {:?}", fx.name, e));
 
     // Graph shape is part of the golden contract.
-    let text_nodes: Vec<&RenderNode> = graph.nodes.iter().filter(|n| matches!(n, RenderNode::Text { .. })).collect();
+    let text_nodes: Vec<&RenderNode> = graph
+        .nodes
+        .iter()
+        .filter(|n| matches!(n, RenderNode::Text { .. }))
+        .collect();
     assert_eq!(text_nodes.len(), 1, "fixture {}: one text node", fx.name);
-    assert_eq!(graph.nodes.len(), fx.nodes, "fixture {}: node count", fx.name);
+    assert_eq!(
+        graph.nodes.len(),
+        fx.nodes,
+        "fixture {}: node count",
+        fx.name
+    );
 
     if let Some(tc) = &fx.transform_check {
         let text_bounds = match text_nodes[0] {
@@ -385,13 +643,31 @@ fn run(fx: &Fixture, time_ms: f64) -> (ner_render_graph::types::RenderGraph, Vec
             _ => unreachable!(),
         };
         let (bw, bh) = (text_bounds.2 - text_bounds.0, text_bounds.3 - text_bounds.1);
-        match graph.nodes.iter().find(|n| matches!(n, RenderNode::Transform { .. })) {
+        match graph
+            .nodes
+            .iter()
+            .find(|n| matches!(n, RenderNode::Transform { .. }))
+        {
             None => panic!("fixture {}: expected a Transform node", fx.name),
             Some(node) => {
-                if let RenderNode::Transform { input, x, y, scale_x, scale_y, rotate, anchor_x, anchor_y, .. } = node {
+                if let RenderNode::Transform {
+                    input,
+                    x,
+                    y,
+                    scale_x,
+                    scale_y,
+                    rotate,
+                    anchor_x,
+                    anchor_y,
+                    ..
+                } = node
+                {
                     match text_nodes[0] {
                         RenderNode::Text { node_id, .. } => {
-                            assert_eq!(&input.node_id, node_id, "Transform must consume the Text node");
+                            assert_eq!(
+                                &input.node_id, node_id,
+                                "Transform must consume the Text node"
+                            );
                         }
                         _ => unreachable!(),
                     }
@@ -432,7 +708,17 @@ fn run(fx: &Fixture, time_ms: f64) -> (ner_render_graph::types::RenderGraph, Vec
     // Deterministic CPU raster of the verbatim renderer input.
     let font_store = FontStore::new();
     let mut canvas = vec![0u8; (CW * CH * 4) as usize];
-    render_text(&mut canvas, CW, CH, &typo, clip_opacity, &font_store, 30, true, "fx");
+    render_text(
+        &mut canvas,
+        CW,
+        CH,
+        &typo,
+        clip_opacity,
+        &font_store,
+        30,
+        true,
+        "fx",
+    );
     (graph, canvas)
 }
 
@@ -454,12 +740,19 @@ fn actual_golden(fx: &Fixture, time_ms: f64) -> (Golden, String) {
 }
 
 fn time_for(fx: &Fixture) -> f64 {
-    if fx.name == "17_time_window" { 1000.0 } else { 1000.0 }
+    if fx.name == "17_time_window" {
+        1000.0
+    } else {
+        1000.0
+    }
 }
 #[test]
 fn golden_fixtures_lock_the_full_chain() {
     let all = fixtures();
-    assert!(all.len() >= 15, "golden suite must lock at least 15 deterministic fixtures");
+    assert!(
+        all.len() >= 15,
+        "golden suite must lock at least 15 deterministic fixtures"
+    );
     let mut failures = Vec::new();
 
     for fx in &all {
@@ -474,11 +767,21 @@ fn golden_fixtures_lock_the_full_chain() {
             ));
             continue;
         }
-        if hash != fx.golden.hash { bad = true; }
-        if actual.nonzero_alpha != fx.golden.nonzero_alpha { bad = true; }
-        if actual.opaque != fx.golden.opaque { bad = true; }
-        if actual.partial != fx.golden.partial { bad = true; }
-        if actual.bbox != fx.golden.bbox { bad = true; }
+        if hash != fx.golden.hash {
+            bad = true;
+        }
+        if actual.nonzero_alpha != fx.golden.nonzero_alpha {
+            bad = true;
+        }
+        if actual.opaque != fx.golden.opaque {
+            bad = true;
+        }
+        if actual.partial != fx.golden.partial {
+            bad = true;
+        }
+        if actual.bbox != fx.golden.bbox {
+            bad = true;
+        }
 
         if bad {
             failures.push(format!(
@@ -507,7 +810,12 @@ fn golden_fixtures_are_deterministic_across_runs() {
     for fx in fixtures().iter().take(6) {
         let (_, a) = run(fx, 1000.0);
         let (_, b) = run(fx, 1000.0);
-        assert_eq!(fnv1a64(&a), fnv1a64(&b), "fixture {} raster must be deterministic", fx.name);
+        assert_eq!(
+            fnv1a64(&a),
+            fnv1a64(&b),
+            "fixture {} raster must be deterministic",
+            fx.name
+        );
     }
 }
 
@@ -520,6 +828,10 @@ fn golden_fixtures_detect_single_field_edits() {
     b.details["color"] = serde_json::json!("#ff0000");
     let (_, ra) = run(&a, 1000.0);
     let (_, rb) = run(&b, 1000.0);
-    assert_ne!(fnv1a64(&ra), fnv1a64(&rb), "fixture hash must depend on the editor details");
+    assert_ne!(
+        fnv1a64(&ra),
+        fnv1a64(&rb),
+        "fixture hash must depend on the editor details"
+    );
     a.golden.hash = ""; // silence the unused-field lint pattern if any
 }
