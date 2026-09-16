@@ -83,7 +83,10 @@ async fn main() -> Result<()> {
     // Initialize the forensic subsystem from environment. No-op when disabled.
     ner_forensic::init(ner_forensic::ForensicConfig::from_env());
     if ner_forensic::forensic().is_some() {
-        tracing::info!("Forensic mode enabled (level={})", ner_forensic::forensic().map(|f| f.level()).unwrap_or(0));
+        tracing::info!(
+            "Forensic mode enabled (level={})",
+            ner_forensic::forensic().map(|f| f.level()).unwrap_or(0)
+        );
     }
 
     if cli.stop {
@@ -142,7 +145,9 @@ async fn main() -> Result<()> {
     let export_dir_clone = export_dir.clone();
     let allowed_origins_clone = allowed_origins.clone();
     tokio::spawn(async move {
-        if let Err(e) = http_server::start_http_server(http_port, export_dir_clone, allowed_origins_clone).await {
+        if let Err(e) =
+            http_server::start_http_server(http_port, export_dir_clone, allowed_origins_clone).await
+        {
             tracing::error!("HTTP file server error: {}", e);
         }
     });
@@ -151,7 +156,7 @@ async fn main() -> Result<()> {
     // Create shared runtime state
     let instance_id = uuid::Uuid::new_v4().to_string();
     let runtime = Arc::new(parking_lot::RwLock::new(RuntimeState::new(instance_id)));
-    
+
     // Start the WebSocket server
     let result = server::run(cli.port, cli.idle_timeout, runtime, allowed_origins).await;
 
