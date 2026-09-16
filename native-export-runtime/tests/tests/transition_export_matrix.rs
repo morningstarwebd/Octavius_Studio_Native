@@ -19,8 +19,8 @@ use std::sync::Arc;
 use ner_decoder::FrameProvider;
 use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
 use ner_protocol::snapshot::{
-    Background, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading, TimeRange,
-    Transform,
+    Background, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform,
 };
 use ner_renderer::{Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
@@ -70,8 +70,24 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> Ex
 }
 
 fn between_snapshot(kind: &str) -> ExportSnapshot {
-    let out = colormatte_clip("out", "#FF0000", TimeRange { from: 0.0, to: 200.0 }, 200.0);
-    let inc = colormatte_clip("inc", "#0000FF", TimeRange { from: 200.0, to: 400.0 }, 200.0);
+    let out = colormatte_clip(
+        "out",
+        "#FF0000",
+        TimeRange {
+            from: 0.0,
+            to: 200.0,
+        },
+        200.0,
+    );
+    let inc = colormatte_clip(
+        "inc",
+        "#0000FF",
+        TimeRange {
+            from: 200.0,
+            to: 400.0,
+        },
+        200.0,
+    );
     ExportSnapshot {
         version: ner_protocol::snapshot::SNAPSHOT_VERSION,
         evaluator_version: 1,
@@ -85,7 +101,10 @@ fn between_snapshot(kind: &str) -> ExportSnapshot {
         start_frame: 0,
         end_frame: 11,
         total_frames: 12,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -115,13 +134,24 @@ fn between_snapshot(kind: &str) -> ExportSnapshot {
         }],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
 fn edge_snapshot(kind: &str, placement: &str) -> ExportSnapshot {
     // Single clip 0..400ms; edge window 160ms at the corresponding edge.
-    let clip = colormatte_clip("clip", "#FF0000", TimeRange { from: 0.0, to: 400.0 }, 200.0);
+    let clip = colormatte_clip(
+        "clip",
+        "#FF0000",
+        TimeRange {
+            from: 0.0,
+            to: 400.0,
+        },
+        200.0,
+    );
     ExportSnapshot {
         version: ner_protocol::snapshot::SNAPSHOT_VERSION,
         evaluator_version: 1,
@@ -135,7 +165,10 @@ fn edge_snapshot(kind: &str, placement: &str) -> ExportSnapshot {
         start_frame: 0,
         end_frame: 11,
         total_frames: 12,
-        background: Background { bg_type: "color".into(), value: "#202020".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#202020".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -165,7 +198,10 @@ fn edge_snapshot(kind: &str, placement: &str) -> ExportSnapshot {
         }],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -186,7 +222,10 @@ async fn render_pipe_frame(
     };
     let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
     let rendered = pipe
-        .render_frame(&evaluated, &HashMap::<String, Arc<dyn FrameProvider>>::new())
+        .render_frame(
+            &evaluated,
+            &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+        )
         .expect("render_frame");
     rendered.rgba
 }
@@ -315,14 +354,20 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                 };
                 let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
                 let rendered = pipe
-                    .render_frame(&evaluated, &HashMap::<String, Arc<dyn FrameProvider>>::new())
+                    .render_frame(
+                        &evaluated,
+                        &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+                    )
                     .expect("render_frame must not fail (never-fail contract)");
                 let rgba = rendered.rgba.clone();
                 frames.push(rendered.rgba);
                 // Determinism.
                 let evaluated2 = EvaluationEngine::new().evaluate(&project, &ctx);
                 let rendered2 = pipe
-                    .render_frame(&evaluated2, &HashMap::<String, Arc<dyn FrameProvider>>::new())
+                    .render_frame(
+                        &evaluated2,
+                        &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+                    )
                     .unwrap();
                 if rgba != rendered2.rgba {
                     failures.push(format!("{kind} BETWEEN f{f} non-deterministic"));
@@ -342,14 +387,26 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
             // flagged. Find best frames for each endpoint, then look inside.
             let out_mse: Vec<f64> = frames.iter().map(|fr| mse_rgb(fr, red)).collect();
             let inc_mse: Vec<f64> = frames.iter().map(|fr| mse_rgb(fr, blue)).collect();
-            let f_out = out_mse.iter().enumerate().min_by(|a, b| a.1.partial_cmp(b.1).unwrap()).unwrap().0;
-            let f_inc = inc_mse.iter().enumerate().min_by(|a, b| a.1.partial_cmp(b.1).unwrap()).unwrap().0;
+            let f_out = out_mse
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+                .unwrap()
+                .0;
+            let f_inc = inc_mse
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+                .unwrap()
+                .0;
             let (lo, hi) = (f_out.min(f_inc), f_out.max(f_inc));
             let has_activity = (lo + 1..hi).any(|i| out_mse[i] > 50.0 && inc_mse[i] > 50.0);
             let is_dissolve = matches!(kind, "cross-dissolve" | "additive-dissolve" | "fade");
             let is_cut_style = matches!(kind, "clockWipe");
             if !has_activity && !is_dissolve && !is_cut_style {
-                failures.push(format!("{kind} BETWEEN has no interior activity (hard cut) lo={lo} hi={hi}"));
+                failures.push(format!(
+                    "{kind} BETWEEN has no interior activity (hard cut) lo={lo} hi={hi}"
+                ));
             }
         }
 
@@ -360,7 +417,10 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                 failures.join("\n  - ")
             );
         }
-        println!("[MATRIX] BETWEEN — all {} kinds passed never-fail + sweep", PANEL_KINDS.len());
+        println!(
+            "[MATRIX] BETWEEN — all {} kinds passed never-fail + sweep",
+            PANEL_KINDS.len()
+        );
     });
 }
 
@@ -413,7 +473,8 @@ fn transition_export_matrix_edge_out_fades_to_black() {
             // The last frame of an OUT edge that consumes the entire clip
             // (window [to-d, to]) should be faded. Allow a small tolerance
             // for the final-frame progress clamp.
-            let last_is_faded = is_mostly_black(&frames[11]) || mse_rgb(&frames[11], &frames[0]) > 200.0;
+            let last_is_faded =
+                is_mostly_black(&frames[11]) || mse_rgb(&frames[11], &frames[0]) > 200.0;
             if !last_is_faded {
                 failures.push(format!("{kind} OUT f11 not faded (still red)"));
             }
@@ -448,7 +509,8 @@ fn transition_export_matrix_edge_in_fades_from_black() {
             // IN: interior should show the transition (black at the start,
             // red by the middle). Check that the early interior is faded
             // (closer to black than to red) and the middle is red.
-            let early_faded = is_mostly_black(&frames[1]) || mse_rgb(&frames[1], &frames[6]) > 200.0;
+            let early_faded =
+                is_mostly_black(&frames[1]) || mse_rgb(&frames[1], &frames[6]) > 200.0;
             if !early_faded {
                 failures.push(format!("{kind} IN early frame not faded (f1 vs f6)"));
             }
