@@ -2136,7 +2136,8 @@ pub fn make_text_clip(track_id: &str, start_ms: f64, caption: bool) -> Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::create_empty_project;
+    #[allow(unused_imports)]
+    use crate::model::{create_empty_project, create_empty_project_without_lanes};
 
     fn track(id: &str, order: i32) -> Track {
         Track {
@@ -3165,7 +3166,7 @@ mod tests {
 
     #[test]
     fn clone_commands_create_numbered_lanes_copies_and_selection_like_ts() {
-        let mut p = create_empty_project("t");
+        let mut p = create_empty_project_without_lanes("t");
         reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
         reduce(
             &mut p,
@@ -3755,7 +3756,7 @@ mod tests {
 
     #[test]
     fn remaining_n36_gaps_have_direct_parity_evidence() {
-        let mut p = create_empty_project("t");
+        let mut p = create_empty_project_without_lanes("t");
         assert!(reduce(
             &mut p,
             EditorCommand::AddMediaAsset {
