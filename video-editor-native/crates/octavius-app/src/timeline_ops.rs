@@ -1006,31 +1006,81 @@ pub fn ripple_from_marks_or_selection(store: &mut Store) -> bool {
 // separator, default lane height; feeds the Slint lane projection)
 // ---------------------------------------------------------------------------
 
-/// Render order + group of every track, mirroring `getTrackGroups` walk:
-/// subtitle → text → video → audio; video lanes run highest-order first.
-pub fn ordered_lanes(project: &octavius_core::model::Project) -> Vec<(String, TrackGroup)> {
-    let mut lanes: Vec<(String, TrackGroup)> = project
-        .tracks
-        .values()
-        .map(|t| (t.id.clone(), group_of(t)))
-        .collect();
-    let group_rank = |g: &TrackGroup| match g {
-        TrackGroup::Subtitle => 0,
-        TrackGroup::Text => 1,
-        TrackGroup::Video => 2,
-        TrackGroup::Audio => 3,
+/// TS `GROUP_ORDER` (selectors.ts:211-216): DOM render order, first = behind.
+fn group_rank(g: &TrackGroup) -> u8 {
+    match g {
+        TrackGroup::Video => 0,
+        TrackGroup::Audio => 1,
+        TrackGroup::Text => 2,
+        TrackGroup::Subtitle => 3,
+    }
+}
+
+/// Track ids in TS `selectOrderedTracks` order (selectors.ts:218-236).
+///
+/// Two things matter here and both were previously wrong:
+///
+/// 1. The **source list is the root sequence's `trackIds` array**, not the
+///    track map. TS maps `trackIds → tracks` and filters out missing ones, so
+///    a track that is absent from `trackIds` is *never rendered*. Iterating a
+///    `HashMap` also made the order non-deterministic for tracks that tie on
+///    `(group, order)`.
+/// 2. The sort is **stable** (`Array.prototype.sort` is stable; Rust's
+///    `sort_by` is a stable merge sort), so ties keep `trackIds` order.
+pub fn ordered_track_ids(project: &octavius_core::model::Project) -> Vec<String> {
+    let Some(seq) = project.sequences.get(&project.root_sequence_id) else {
+        return Vec::new();
     };
-    lanes.sort_by(|a, b| {
-        group_rank(&a.1).cmp(&group_rank(&b.1)).then_with(|| {
-            project
-                .tracks
-                .get(&a.0)
-                .map(|t| t.order)
-                .unwrap_or(0)
-                .cmp(&project.tracks.get(&b.0).map(|t| t.order).unwrap_or(0))
-        })
+    let mut ids: Vec<String> = seq
+        .track_ids
+        .iter()
+        .filter(|id| project.tracks.contains_key(*id))
+        .cloned()
+        .collect();
+    ids.sort_by(|a, b| {
+        let ta = &project.tracks[a];
+        let tb = &project.tracks[b];
+        group_rank(&group_of(ta))
+            .cmp(&group_rank(&group_of(tb)))
+            .then_with(|| ta.order.cmp(&tb.order))
     });
-    lanes
+    ids
+}
+
+/// Lane stack in TS **display** order — `getTrackGroups(displayTracks)`
+/// (`timeline.tsx:150-176`).
+///
+/// Groups emit in `subtitle → text → video → audio` order, non-empty only,
+/// with `GROUP_SEPARATOR_HEIGHT` between groups. Crucially the visual groups
+/// are **reversed** — TS comment verbatim: *"Visual tracks (video/text/subtitle)
+/// grow upward: reverse so V2 renders above V1"*. Audio keeps ascending order.
+///
+/// The previous implementation sorted ascending and never reversed, so V1
+/// rendered at the top of the video group instead of the bottom. The
+/// authoritative restatement is `new-track-drop-resolver.ts:57-61`:
+/// *"video tracks reversed so the highest-order track renders topmost"*.
+pub fn ordered_lanes(project: &octavius_core::model::Project) -> Vec<(String, TrackGroup)> {
+    let ordered = ordered_track_ids(project);
+    let mut out: Vec<(String, TrackGroup)> = Vec::with_capacity(ordered.len());
+    for group in [
+        TrackGroup::Subtitle,
+        TrackGroup::Text,
+        TrackGroup::Video,
+        TrackGroup::Audio,
+    ] {
+        let mut ids: Vec<String> = ordered
+            .iter()
+            .filter(|id| group_of(&project.tracks[*id]) == group)
+            .cloned()
+            .collect();
+        if group != TrackGroup::Audio {
+            ids.reverse();
+        }
+        for id in ids {
+            out.push((id, group.clone()));
+        }
+    }
+    out
 }
 
 /// Lane group of a track (shared by lane layout + drop validation).
@@ -1216,12 +1266,14 @@ pub fn add_video_track(store: &mut Store) -> String {
 pub fn new_video_track_identity(store: &Store) -> (String, i32) {
     let mut max_num = 0;
     let mut max_order = -1;
-    for t in store
-        .project
-        .tracks
-        .values()
-        .filter(|t| group_of(t) == TrackGroup::Video)
-    {
+    // TS `computeNewVideoTrackIdentity(tracks)` is always called with
+    // `selectOrderedTracks` output (timeline.tsx:1262/1575/1887), so the scan
+    // must cover exactly the root sequence's members — not the whole map.
+    for id in ordered_track_ids(&store.project) {
+        let t = &store.project.tracks[&id];
+        if group_of(t) != TrackGroup::Video {
+            continue;
+        }
         if let Some(rest) = t
             .name
             .strip_prefix('V')
@@ -1439,7 +1491,9 @@ mod tests {
     }
 
     fn seeded() -> Store {
-        let mut s = Store::new("t");
+        // Clean slate: the cold-open V1/A1 pair would otherwise duplicate the
+        // explicit v1 this fixture declares.
+        let mut s = Store::new_without_default_lanes("t");
         s.dispatch(add_track(mk_track("v1", 0)));
         s.dispatch(add_clip(
             mk_clip("a", "v1", 0.0, 1000.0),
@@ -1819,7 +1873,7 @@ mod tests {
 
     #[test]
     fn add_video_track_numbers_like_header_quick_add() {
-        let mut s = Store::new("t");
+        let mut s = Store::new_without_default_lanes("t");
         let v1 = add_video_track(&mut s);
         assert_eq!(s.project.tracks[&v1].name, "V1");
         assert_eq!(s.project.tracks[&v1].order, 0);
@@ -1832,7 +1886,7 @@ mod tests {
 
     #[test]
     fn delete_tracks_renumbers_survivors_and_drops_clips() {
-        let mut s = Store::new("t");
+        let mut s = Store::new_without_default_lanes("t");
         for (id, order, name) in [("v1", 0, "V1"), ("v2", 1, "V2"), ("v3", 2, "V3")] {
             let mut t = mk_track(id, order);
             t.name = name.to_string();
@@ -1946,6 +2000,9 @@ mod tests {
     #[test]
     fn marker_pin_hit_test_and_move() {
         let mut s = seeded();
+        // Pin zoom to 1 so the geometry math is asserted at a known scale
+        // (the product default is TS's 0.1 = 0.01 px/ms; see model::default_zoom).
+        s.project.ui.zoom = 1.0;
         s.dispatch(set_playhead(1000.0));
         let id = add_marker_at_playhead(&mut s);
         // Pin at 1000ms → x 100 (zoom 1); 5px window.
