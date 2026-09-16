@@ -6,6 +6,13 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
 octavius-core = { path = "../octavius-core" }
 thiserror.workspace = true
 parking_lot.workspace = true
+ner-protocol.workspace = true
+ner-snapshot.workspace = true
+ner-evaluation.workspace = true
+ner-renderer.workspace = true
+ner-decoder.workspace = true
