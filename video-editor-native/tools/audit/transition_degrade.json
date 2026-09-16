@@ -1,0 +1,607 @@
+{
+ "registry_entries": 65,
+ "enabled": 50,
+ "disabled": 15,
+ "cpu_kinds": 32,
+ "enabled_kinds": [
+  "additive-dissolve",
+  "band-slide",
+  "center-split",
+  "checkerboard",
+  "circle",
+  "clockWipe",
+  "cross-zoom",
+  "dip-to-black",
+  "dip-to-white",
+  "fi-block-motion",
+  "fi-blur-to-color",
+  "fi-burn-chroma",
+  "fi-chaos",
+  "fi-earthquake",
+  "fi-flicker",
+  "fi-flip-motion",
+  "fi-fold-motion",
+  "fi-glitch-2",
+  "fi-liquid-distortion",
+  "fi-mosaic-impact",
+  "fi-pop-motion",
+  "fi-pull-motion",
+  "fi-spin-motion",
+  "fi-spring-motion",
+  "fi-star-wipe-impact",
+  "fi-stretch-impact",
+  "fi-typewriter-impact",
+  "fi-vhs-damage",
+  "film-dissolve",
+  "inset",
+  "iris-box",
+  "iris-cross",
+  "iris-diamond",
+  "page-peel",
+  "page-turn",
+  "pinwheel",
+  "push",
+  "radial-wipe",
+  "random-blocks",
+  "random-wipe",
+  "slide",
+  "spiral-boxes",
+  "vr-chroma-leaks",
+  "vr-gradient-wipe",
+  "vr-iris-wipe",
+  "vr-random-blocks",
+  "vr-spherical-blur",
+  "wedge-wipe",
+  "whip",
+  "wipe"
+ ],
+ "degraded_kinds": [
+  "fi-block-motion",
+  "fi-blur-to-color",
+  "fi-burn-chroma",
+  "fi-chaos",
+  "fi-earthquake",
+  "fi-flicker",
+  "fi-flip-motion",
+  "fi-fold-motion",
+  "fi-glitch-2",
+  "fi-liquid-distortion",
+  "fi-mosaic-impact",
+  "fi-pop-motion",
+  "fi-pull-motion",
+  "fi-spin-motion",
+  "fi-spring-motion",
+  "fi-star-wipe-impact",
+  "fi-stretch-impact",
+  "fi-typewriter-impact",
+  "fi-vhs-damage",
+  "vr-chroma-leaks",
+  "vr-gradient-wipe",
+  "vr-iris-wipe",
+  "vr-random-blocks",
+  "vr-spherical-blur"
+ ],
+ "enabled_defs_degraded": 24,
+ "defs": [
+  {
+   "const": "T_ADDITIVE_DISSOLVE",
+   "id": "t-additive-dissolve",
+   "kind": "additive-dissolve",
+   "name": "Additive Dissolve",
+   "category": "dissolve",
+   "disabled": false
+  },
+  {
+   "const": "T_DIP_TO_BLACK",
+   "id": "t-dip-black",
+   "kind": "dip-to-black",
+   "name": "Dip to Black",
+   "category": "dissolve",
+   "disabled": false
+  },
+  {
+   "const": "T_DIP_TO_WHITE",
+   "id": "t-dip-white",
+   "kind": "dip-to-white",
+   "name": "Dip to White",
+   "category": "dissolve",
+   "disabled": false
+  },
+  {
+   "const": "T_FILM_DISSOLVE",
+   "id": "t-film-dissolve",
+   "kind": "film-dissolve",
+   "name": "Film Dissolve",
+   "category": "dissolve",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_BLOCK_MOTION",
+   "id": "t-fi-block-motion",
+   "kind": "fi-block-motion",
+   "name": "FI: Block Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_FLIP_MOTION",
+   "id": "t-fi-flip-motion",
+   "kind": "fi-flip-motion",
+   "name": "FI: Flip Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_FOLD_MOTION",
+   "id": "t-fi-fold-motion",
+   "kind": "fi-fold-motion",
+   "name": "FI: Fold Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_POP_MOTION",
+   "id": "t-fi-pop-motion",
+   "kind": "fi-pop-motion",
+   "name": "FI: Pop Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_PULL_MOTION",
+   "id": "t-fi-pull-motion",
+   "kind": "fi-pull-motion",
+   "name": "FI: Pull Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_SPIN_MOTION",
+   "id": "t-fi-spin-motion",
+   "kind": "fi-spin-motion",
+   "name": "FI: Spin Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_SPRING_MOTION",
+   "id": "t-fi-spring-motion",
+   "kind": "fi-spring-motion",
+   "name": "FI: Spring Motion Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_TYPEWRITER",
+   "id": "t-fi-typewriter",
+   "kind": "fi-typewriter-impact",
+   "name": "FI: Typewriter Impacts",
+   "category": "film-impact-animation",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_EARTHQUAKE",
+   "id": "t-fi-earthquake",
+   "kind": "fi-earthquake",
+   "name": "FI: Earthquake Impacts",
+   "category": "film-impact-distortions",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_FLICKER",
+   "id": "t-fi-flicker",
+   "kind": "fi-flicker",
+   "name": "FI: Flicker Impacts",
+   "category": "film-impact-distortions",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_GLITCH_2",
+   "id": "t-fi-glitch-2",
+   "kind": "fi-glitch-2",
+   "name": "FI: Glitch 2.0 Impacts",
+   "category": "film-impact-distortions",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_LIQUID_DISTORTION",
+   "id": "t-fi-liquid",
+   "kind": "fi-liquid-distortion",
+   "name": "FI: Liquid Distortion Impacts",
+   "category": "film-impact-distortions",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_VHS_DAMAGE",
+   "id": "t-fi-vhs-damage",
+   "kind": "fi-vhs-damage",
+   "name": "FI: VHS Damage Impacts",
+   "category": "film-impact-distortions",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_BLUR_TO_COLOR",
+   "id": "t-fi-blur-color",
+   "kind": "fi-blur-to-color",
+   "name": "FI: Blur to Color Impacts",
+   "category": "film-impact-essentials",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_BURN_CHROMA",
+   "id": "t-fi-burn-chroma",
+   "kind": "fi-burn-chroma",
+   "name": "FI: Burn Chroma Impacts",
+   "category": "film-impact-essentials",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_CHAOS",
+   "id": "t-fi-chaos",
+   "kind": "fi-chaos",
+   "name": "FI: Chaos Impacts",
+   "category": "film-impact-essentials",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_MOSAIC_IMPACT",
+   "id": "t-fi-mosaic",
+   "kind": "fi-mosaic-impact",
+   "name": "FI: Mosaic Impacts",
+   "category": "film-impact-essentials",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_STAR_WIPE",
+   "id": "t-fi-star-wipe",
+   "kind": "fi-star-wipe-impact",
+   "name": "FI: Star Wipe Impacts",
+   "category": "film-impact-essentials",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_STRETCH",
+   "id": "t-fi-stretch",
+   "kind": "fi-stretch-impact",
+   "name": "FI: Stretch Impacts",
+   "category": "film-impact-essentials",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_MOTION_CAMERA",
+   "id": "t-fi-motion-camera",
+   "kind": "fi-motion-camera",
+   "name": "FI: Motion Camera",
+   "category": "film-impact-smart-tools",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_MOTION_TWEEN",
+   "id": "t-fi-motion-tween",
+   "kind": "fi-motion-tween",
+   "name": "FI: Motion Tween",
+   "category": "film-impact-smart-tools",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_SHAPE_FLOW",
+   "id": "t-fi-shape-flow",
+   "kind": "fi-shape-flow",
+   "name": "FI: Shape Flow",
+   "category": "film-impact-smart-tools",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_3D_ROLL",
+   "id": "t-fi-3d-roll",
+   "kind": "fi-3d-roll",
+   "name": "FI: 3D Roll Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_3D_SPIN",
+   "id": "t-fi-3d-spin",
+   "kind": "fi-3d-spin",
+   "name": "FI: 3D Spin Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_FILM_ROLL",
+   "id": "t-fi-film-roll",
+   "kind": "fi-film-roll",
+   "name": "FI: Film Roll Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_LOUVER",
+   "id": "t-fi-louver",
+   "kind": "fi-louver",
+   "name": "FI: Louver Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_MIRROR_IMPACT",
+   "id": "t-fi-mirror",
+   "kind": "fi-mirror-impact",
+   "name": "FI: Mirror Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_PAGE_PEEL_IMPACT",
+   "id": "t-fi-page-peel",
+   "kind": "fi-page-peel-impact",
+   "name": "FI: Page Peel Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_PANEL_WIPE",
+   "id": "t-fi-panel-wipe",
+   "kind": "fi-panel-wipe",
+   "name": "FI: Panel Wipe Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_PLATEAU_WIPE",
+   "id": "t-fi-plateau-wipe",
+   "kind": "fi-plateau-wipe",
+   "name": "FI: Plateau Wipe Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_SLICE",
+   "id": "t-fi-slice",
+   "kind": "fi-slice",
+   "name": "FI: Slice Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_SPLIT_IMPACT",
+   "id": "t-fi-split",
+   "kind": "fi-split-impact",
+   "name": "FI: Split Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_STRETCH_WIPE",
+   "id": "t-fi-stretch-wipe",
+   "kind": "fi-stretch-wipe",
+   "name": "FI: Stretch Wipe Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_WAVE",
+   "id": "t-fi-wave",
+   "kind": "fi-wave-impact",
+   "name": "FI: Wave Impacts",
+   "category": "film-impact-transformers",
+   "disabled": true
+  },
+  {
+   "const": "T_FI_VR_CHROMA_LEAKS",
+   "id": "t-vr-chroma",
+   "kind": "vr-chroma-leaks",
+   "name": "FI: Chroma Leaks",
+   "category": "immersive-video",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_VR_GRADIENT_WIPE",
+   "id": "t-vr-gradient",
+   "kind": "vr-gradient-wipe",
+   "name": "FI: Gradient Wipe",
+   "category": "immersive-video",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_VR_IRIS_WIPE",
+   "id": "t-vr-iris",
+   "kind": "vr-iris-wipe",
+   "name": "FI: Iris Wipe",
+   "category": "immersive-video",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_VR_RANDOM_BLOCKS",
+   "id": "t-vr-random-blocks",
+   "kind": "vr-random-blocks",
+   "name": "FI: Random Blocks",
+   "category": "immersive-video",
+   "disabled": false
+  },
+  {
+   "const": "T_FI_VR_SPHERICAL_BLUR",
+   "id": "t-vr-spherical-blur",
+   "kind": "vr-spherical-blur",
+   "name": "FI: Spherical Blur",
+   "category": "immersive-video",
+   "disabled": false
+  },
+  {
+   "const": "T_IRIS_BOX",
+   "id": "t-iris-box",
+   "kind": "iris-box",
+   "name": "Iris Box",
+   "category": "iris",
+   "disabled": false
+  },
+  {
+   "const": "T_IRIS_CROSS",
+   "id": "t-iris-cross",
+   "kind": "iris-cross",
+   "name": "Iris Cross",
+   "category": "iris",
+   "disabled": false
+  },
+  {
+   "const": "T_IRIS_DIAMOND",
+   "id": "t-iris-diamond",
+   "kind": "iris-diamond",
+   "name": "Iris Diamond",
+   "category": "iris",
+   "disabled": false
+  },
+  {
+   "const": "T_IRIS_ROUND",
+   "id": "t-iris-round",
+   "kind": "circle",
+   "name": "Iris Round",
+   "category": "iris",
+   "disabled": false
+  },
+  {
+   "const": "T_PAGE_PEEL",
+   "id": "t-page-peel",
+   "kind": "page-peel",
+   "name": "Page Peel",
+   "category": "page-peel",
+   "disabled": false
+  },
+  {
+   "const": "T_PAGE_TURN",
+   "id": "t-page-turn",
+   "kind": "page-turn",
+   "name": "Page Turn",
+   "category": "page-peel",
+   "disabled": false
+  },
+  {
+   "const": "T_BAND_SLIDE",
+   "id": "t-band-slide",
+   "kind": "band-slide",
+   "name": "Band Slide",
+   "category": "slide",
+   "disabled": false
+  },
+  {
+   "const": "T_CENTER_SPLIT",
+   "id": "t-center-split",
+   "kind": "center-split",
+   "name": "Center Split",
+   "category": "slide",
+   "disabled": false
+  },
+  {
+   "const": "T_PUSH",
+   "id": "t-push",
+   "kind": "push",
+   "name": "Push",
+   "category": "slide",
+   "disabled": false
+  },
+  {
+   "const": "T_SLIDE",
+   "id": "t-slide",
+   "kind": "slide",
+   "name": "Slide",
+   "category": "slide",
+   "disabled": false
+  },
+  {
+   "const": "T_WHIP",
+   "id": "t-whip",
+   "kind": "whip",
+   "name": "Whip",
+   "category": "slide",
+   "disabled": false
+  },
+  {
+   "const": "T_CHECKERBOARD",
+   "id": "t-checkerboard",
+   "kind": "checkerboard",
+   "name": "CheckerBoard",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_CLOCK_WIPE",
+   "id": "t-clock-wipe",
+   "kind": "clockWipe",
+   "name": "Clock Wipe",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_INSET",
+   "id": "t-inset",
+   "kind": "inset",
+   "name": "Inset",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_PINWHEEL",
+   "id": "t-pinwheel",
+   "kind": "pinwheel",
+   "name": "Pinwheel",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_RADIAL_WIPE",
+   "id": "t-radial-wipe",
+   "kind": "radial-wipe",
+   "name": "Radial Wipe",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_RANDOM_BLOCKS",
+   "id": "t-random-blocks",
+   "kind": "random-blocks",
+   "name": "Random Blocks",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_RANDOM_WIPE",
+   "id": "t-random-wipe",
+   "kind": "random-wipe",
+   "name": "Random Wipe",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_SPIRAL_BOXES",
+   "id": "t-spiral-boxes",
+   "kind": "spiral-boxes",
+   "name": "Spiral Boxes",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_WEDGE_WIPE",
+   "id": "t-wedge-wipe",
+   "kind": "wedge-wipe",
+   "name": "Wedge Wipe",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_WIPE",
+   "id": "t-wipe",
+   "kind": "wipe",
+   "name": "Wipe",
+   "category": "wipe",
+   "disabled": false
+  },
+  {
+   "const": "T_CROSS_ZOOM",
+   "id": "t-cross-zoom",
+   "kind": "cross-zoom",
+   "name": "Cross Zoom",
+   "category": "zoom",
+   "disabled": false
+  }
+ ]
+}
