@@ -1,16 +1,13 @@
 use std::collections::HashMap;
 
-use ner_evaluation::{EvaluationEngine, FrameContext, CancellationToken};
-use ner_preflight::{
-    CapabilityRegistry,
-    analyze_project_requirements,
-};
+use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
+use ner_preflight::{analyze_project_requirements, CapabilityRegistry};
 use ner_protocol::snapshot::{
-    ExportSnapshot, ExportClip, ExportTransition, TimeRange, Transform, Background, ExportTrack,
-    GlobalGrading, SNAPSHOT_VERSION,
+    Background, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform, SNAPSHOT_VERSION,
 };
+use ner_renderer::{Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
-use ner_renderer::{RenderPipeline, Backend};
 
 /// Build a minimal color-matte snapshot (red, 2 frames at 30fps).
 fn make_colormatte_snapshot() -> ExportSnapshot {
@@ -30,7 +27,10 @@ fn make_colormatte_snapshot() -> ExportSnapshot {
         start_frame: 0,
         end_frame: 1,
         total_frames: 2,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -47,13 +47,25 @@ fn make_colormatte_snapshot() -> ExportSnapshot {
             clip_type: "colormatte".into(),
             track_id: "track-1".into(),
             name: "Red".into(),
-            display: TimeRange { from: 0.0, to: 66.0 },
-            trim: TimeRange { from: 0.0, to: 66.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 66.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 66.0,
+            },
             transform: Transform {
-                x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-                rotate: 0.0, opacity: 1.0,
-                flip_x: false, flip_y: false,
-                anchor_x: 0.5, anchor_y: 0.5,
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 0.0,
+                opacity: 1.0,
+                flip_x: false,
+                flip_y: false,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
             },
             details,
             applied_effects: vec![],
@@ -66,7 +78,10 @@ fn make_colormatte_snapshot() -> ExportSnapshot {
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -85,8 +100,8 @@ async fn test_end_to_end_colormatte() {
         fps: 30.0,
         width: 64,
         height: 64,
-            cancel_token: CancellationToken::new(),
-            measurer: None,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
     };
 
     let evaluated = eval.evaluate(&project, &ctx);
@@ -102,8 +117,8 @@ async fn test_end_to_end_colormatte() {
     // All pixels should be red (R=255, G=0, B=0, A=255)
     for chunk in rendered.rgba.chunks(4) {
         assert_eq!(chunk[0], 255, "R should be 255");
-        assert_eq!(chunk[1], 0,   "G should be 0");
-        assert_eq!(chunk[2], 0,   "B should be 0");
+        assert_eq!(chunk[1], 0, "G should be 0");
+        assert_eq!(chunk[2], 0, "B should be 0");
         assert_eq!(chunk[3], 255, "A should be 255");
     }
 }
@@ -123,8 +138,8 @@ async fn test_end_to_end_colormatte_gpu() {
         fps: 30.0,
         width: 64,
         height: 64,
-            cancel_token: CancellationToken::new(),
-            measurer: None,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
     };
 
     let evaluated = eval.evaluate(&project, &ctx);
@@ -137,8 +152,8 @@ async fn test_end_to_end_colormatte_gpu() {
     // All pixels should be red
     for chunk in rendered.rgba.chunks(4) {
         assert_eq!(chunk[0], 255, "R should be 255");
-        assert_eq!(chunk[1], 0,   "G should be 0");
-        assert_eq!(chunk[2], 0,   "B should be 0");
+        assert_eq!(chunk[1], 0, "G should be 0");
+        assert_eq!(chunk[2], 0, "B should be 0");
         assert_eq!(chunk[3], 255, "A should be 255");
     }
 }
@@ -147,8 +162,9 @@ async fn test_end_to_end_colormatte_gpu() {
 async fn test_gpu_allows_effects() {
     let mut snapshot = make_colormatte_snapshot();
     // Add a brightness effect
-    snapshot.clips[0].applied_effects.push(
-        ner_protocol::snapshot::Effect {
+    snapshot.clips[0]
+        .applied_effects
+        .push(ner_protocol::snapshot::Effect {
             id: "effect-brightness".into(),
             kind: "brightness".into(),
             params: {
@@ -157,24 +173,29 @@ async fn test_gpu_allows_effects() {
                 p
             },
             enabled: true,
-        }
-    );
+        });
 
     // Verify GPU is sufficient using the analyzer
     let gpu_registry = CapabilityRegistry::gpu_supported();
     let cpu_registry = CapabilityRegistry::cpu_supported();
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
-    assert!(report.gpu_supported,
-        "GPU should be sufficient for project with effects (WGSL implementation exists)");
+    assert!(
+        report.gpu_supported,
+        "GPU should be sufficient for project with effects (WGSL implementation exists)"
+    );
 
     let project = ProjectState::from_snapshot(snapshot).unwrap();
 
     let mut pipeline = RenderPipeline::with_backend(64, 64, Some(Backend::Gpu)).await;
     let eval = EvaluationEngine::new();
     let ctx = FrameContext {
-        frame_index: 0, time_ms: 0.0, fps: 30.0, width: 64, height: 64,
-            cancel_token: CancellationToken::new(),
-            measurer: None,
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: 30.0,
+        width: 64,
+        height: 64,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
     let providers = HashMap::new();
@@ -188,7 +209,11 @@ async fn test_gpu_allows_effects() {
         r_sum += chunk[0] as u64;
     }
     let r_avg = r_sum / (64 * 64) as u64;
-    assert!(r_avg > 128, "Brightness 0.5 on red should brighten, avg R was {}", r_avg);
+    assert!(
+        r_avg > 128,
+        "Brightness 0.5 on red should brighten, avg R was {}",
+        r_avg
+    );
 }
 
 #[tokio::test]
@@ -202,13 +227,25 @@ async fn test_gpu_allows_transitions() {
         clip_type: "colormatte".into(),
         track_id: "track-1".into(),
         name: "Blue".into(),
-        display: TimeRange { from: 33.0, to: 66.0 },
-        trim: TimeRange { from: 0.0, to: 33.0 },
+        display: TimeRange {
+            from: 33.0,
+            to: 66.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 33.0,
+        },
         transform: Transform {
-            x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, opacity: 1.0,
-            flip_x: false, flip_y: false,
-            anchor_x: 0.5, anchor_y: 0.5,
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
         },
         details: {
             let mut d = std::collections::HashMap::new();
@@ -235,7 +272,7 @@ async fn test_gpu_allows_transitions() {
         family: Default::default(),
         shader: Default::default(),
         reverse: false,
-            placement: None,
+        placement: None,
     });
     snapshot.total_frames = 3;
     snapshot.end_frame = 2;
@@ -244,8 +281,10 @@ async fn test_gpu_allows_transitions() {
     let gpu_registry = CapabilityRegistry::gpu_supported();
     let cpu_registry = CapabilityRegistry::cpu_supported();
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
-    assert!(report.gpu_supported,
-        "GPU should be sufficient for project with transitions (WGSL dissolve shader exists)");
+    assert!(
+        report.gpu_supported,
+        "GPU should be sufficient for project with transitions (WGSL dissolve shader exists)"
+    );
 
     let project = ProjectState::from_snapshot(snapshot).unwrap();
 
@@ -257,9 +296,13 @@ async fn test_gpu_allows_transitions() {
 
     // Before transition: frame 0 should be red (clip-1 alone)
     let ctx = FrameContext {
-        frame_index: 0, time_ms: 0.0, fps: 30.0, width: 64, height: 64,
-            cancel_token: CancellationToken::new(),
-            measurer: None,
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: 30.0,
+        width: 64,
+        height: 64,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
     let rendered = pipeline.render_frame(&evaluated, &providers).unwrap();
@@ -282,19 +325,34 @@ fn make_snapshot_with_text() -> ExportSnapshot {
     let mut snapshot = make_colormatte_snapshot();
     // Add a text clip
     let mut details = HashMap::new();
-    details.insert("fontFamily".into(), serde_json::Value::String("Arial".into()));
+    details.insert(
+        "fontFamily".into(),
+        serde_json::Value::String("Arial".into()),
+    );
     snapshot.clips.push(ExportClip {
         id: "clip-text".into(),
         clip_type: "text".into(),
         track_id: "track-1".into(),
         name: "Text Overlay".into(),
-        display: TimeRange { from: 0.0, to: 66.0 },
-        trim: TimeRange { from: 0.0, to: 66.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 66.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 66.0,
+        },
         transform: Transform {
-            x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, opacity: 1.0,
-            flip_x: false, flip_y: false,
-            anchor_x: 0.5, anchor_y: 0.5,
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
         },
         details,
         applied_effects: vec![],
@@ -326,13 +384,25 @@ fn make_snapshot_with_unsupported_transition() -> ExportSnapshot {
         clip_type: "colormatte".into(),
         track_id: "track-1".into(),
         name: "Blue".into(),
-        display: TimeRange { from: 33.0, to: 66.0 },
-        trim: TimeRange { from: 0.0, to: 33.0 },
+        display: TimeRange {
+            from: 33.0,
+            to: 66.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 33.0,
+        },
         transform: Transform {
-            x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, opacity: 1.0,
-            flip_x: false, flip_y: false,
-            anchor_x: 0.5, anchor_y: 0.5,
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
         },
         details: {
             let mut d = HashMap::new();
@@ -359,7 +429,7 @@ fn make_snapshot_with_unsupported_transition() -> ExportSnapshot {
         family: Default::default(),
         shader: Default::default(),
         reverse: false,
-            placement: None,
+        placement: None,
     });
     snapshot.total_frames = 3;
     snapshot.end_frame = 2;
@@ -370,14 +440,14 @@ fn make_snapshot_with_unsupported_transition() -> ExportSnapshot {
 /// Helper to build a snapshot with an unsupported effect.
 fn make_snapshot_with_unsupported_effect() -> ExportSnapshot {
     let mut snapshot = make_colormatte_snapshot();
-    snapshot.clips[0].applied_effects.push(
-        ner_protocol::snapshot::Effect {
+    snapshot.clips[0]
+        .applied_effects
+        .push(ner_protocol::snapshot::Effect {
             id: "effect-unknown".into(),
             kind: "non-existent-effect".into(),
             params: HashMap::new(),
             enabled: true,
-        }
-    );
+        });
     snapshot
 }
 
@@ -390,7 +460,10 @@ async fn test_backend_allows_gpu_for_text() {
 
     // Clip types are never capability-blocked: executors rasterize text on CPU
     // and upload to GPU, so both backends accept text/caption clips.
-    assert!(report.gpu_supported, "GPU should support text (CPU rasterize + upload)");
+    assert!(
+        report.gpu_supported,
+        "GPU should support text (CPU rasterize + upload)"
+    );
     assert!(report.cpu_supported, "CPU should support project with text");
 }
 
@@ -402,9 +475,15 @@ async fn test_backend_forces_cpu_for_global_grading() {
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
 
     // Global grading not supported by either backend
-    assert!(!report.gpu_supported, "GPU should reject project with global grading");
+    assert!(
+        !report.gpu_supported,
+        "GPU should reject project with global grading"
+    );
     // CPU also rejects global grading
-    assert!(!report.cpu_supported, "CPU should reject project with global grading");
+    assert!(
+        !report.cpu_supported,
+        "CPU should reject project with global grading"
+    );
 
     // No backend can handle it
     assert!(!report.any_backend_supported());
@@ -436,13 +515,25 @@ async fn test_backend_forces_cpu_for_unsupported_transition() {
     );
     // And no transition capability may appear in either unsupported list.
     let transition_in_gpu = report.gpu_unsupported.iter().any(|u| {
-        matches!(u.feature, ner_preflight::capability::Capability::Transition(_))
+        matches!(
+            u.feature,
+            ner_preflight::capability::Capability::Transition(_)
+        )
     });
     let transition_in_cpu = report.cpu_unsupported.iter().any(|u| {
-        matches!(u.feature, ner_preflight::capability::Capability::Transition(_))
+        matches!(
+            u.feature,
+            ner_preflight::capability::Capability::Transition(_)
+        )
     });
-    assert!(!transition_in_gpu, "transitions must never appear in GPU unsupported list");
-    assert!(!transition_in_cpu, "transitions must never appear in CPU unsupported list");
+    assert!(
+        !transition_in_gpu,
+        "transitions must never appear in GPU unsupported list"
+    );
+    assert!(
+        !transition_in_cpu,
+        "transitions must never appear in CPU unsupported list"
+    );
 }
 
 #[tokio::test]
@@ -453,12 +544,16 @@ async fn test_backend_forces_cpu_for_unsupported_effect() {
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
 
     // GPU should reject due to unsupported effect
-    assert!(!report.gpu_supported, "GPU should reject project with unsupported effect");
+    assert!(
+        !report.gpu_supported,
+        "GPU should reject project with unsupported effect"
+    );
 
     // Verify the reason mentions the effect
-    let effect_unsupported = report.gpu_unsupported.iter().any(|u| {
-        matches!(u.feature, ner_preflight::capability::Capability::Effect(_))
-    });
+    let effect_unsupported = report
+        .gpu_unsupported
+        .iter()
+        .any(|u| matches!(u.feature, ner_preflight::capability::Capability::Effect(_)));
     assert!(effect_unsupported, "GPU rejection should cite effect");
 }
 
@@ -470,8 +565,14 @@ async fn test_backend_allows_gpu_for_supported_project() {
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
 
     // Both backends should support a simple colormatte project
-    assert!(report.gpu_supported, "GPU should support simple colormatte project");
-    assert!(report.cpu_supported, "CPU should support simple colormatte project");
+    assert!(
+        report.gpu_supported,
+        "GPU should support simple colormatte project"
+    );
+    assert!(
+        report.cpu_supported,
+        "CPU should support simple colormatte project"
+    );
 
     // GPU is preferred
     assert_eq!(report.preferred_backend(), Some("gpu"));
@@ -481,9 +582,13 @@ async fn test_backend_allows_gpu_for_supported_project() {
     let mut pipeline = RenderPipeline::with_backend(64, 64, Some(Backend::Gpu)).await;
     let eval = EvaluationEngine::new();
     let ctx = FrameContext {
-        frame_index: 0, time_ms: 0.0, fps: 30.0, width: 64, height: 64,
-            cancel_token: CancellationToken::new(),
-            measurer: None,
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: 30.0,
+        width: 64,
+        height: 64,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
     let providers = HashMap::new();
@@ -514,10 +619,19 @@ async fn test_no_backend_rejects_project() {
     // Neither backend can handle the project
     assert!(!report.gpu_supported, "GPU should reject");
     assert!(!report.cpu_supported, "CPU should reject");
-    assert!(!report.any_backend_supported(), "No backend should support this project");
+    assert!(
+        !report.any_backend_supported(),
+        "No backend should support this project"
+    );
     assert_eq!(report.preferred_backend(), None);
 
     // Verify both reasons are captured
-    assert!(!report.gpu_reasons.is_empty(), "GPU reasons should be non-empty");
-    assert!(!report.cpu_reasons.is_empty(), "CPU reasons should be non-empty");
+    assert!(
+        !report.gpu_reasons.is_empty(),
+        "GPU reasons should be non-empty"
+    );
+    assert!(
+        !report.cpu_reasons.is_empty(),
+        "CPU reasons should be non-empty"
+    );
 }
