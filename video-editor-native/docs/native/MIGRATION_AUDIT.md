@@ -272,13 +272,17 @@ UNDO/REDO classification:
 
 ## Current verification
 
-- `cargo test -p octavius-core`: `67 passed; 0 failed` (55 engine + 6 N6
-  effects-registry + 6 N7 transitions-registry)
-- `cargo test -p octavius-app`: `97 passed; 0 failed` (+46 timeline_ops
+- `cargo test -p octavius-core`: `119 passed; 0 failed` (+13 N11 masks).
+- `cargo test -p octavius-app`: `112 passed; 0 failed` (109 +3 N12
+  persistence_ops).
+- `cargo test -p octavius-app`: `103 passed; 0 failed` (+46 timeline_ops
   era baseline, +6 timeline_view incl. bridge projection, +5 N7
-  transition_ops pair resolution, +1 transient-dispatch test)
-- `cargo test -p octavius-playback`: `23 passed; 0 failed` (N5 scene bridge
-  6 + transport 2 + N6 effect_chain 6 + N7 transition_chain 9)
+  transition_ops pair resolution, +1 transient-dispatch test, +3 N8
+  text/font/caption operations, +3 N9 color operations)
+- `cargo test -p octavius-playback`: `60 passed; 0 failed` (N5 scene bridge
+  6 + transport 2 + N6 effect_chain 6 + N7 transition_chain 9 + N8
+  text_chain 9 + N9 color_chain 9 + N10 audio_chain 6 + audio_export 6
+  + N11 keyframe_chain 4 + N13 export_chain 3).
 - `cargo test -p octavius-desktop`: color_picker 3, icons 5, kit 20,
   `timeline_wiring` 1 passed (19 headless scenarios, unchanged),
   `player_monitor` 1 (transport through the real `MainWindow` + software
@@ -288,8 +292,18 @@ UNDO/REDO classification:
   `transitions_panel` 1 (browser 67 + gate + apply/duration/alignment/
   easing/reverse/remove + undo×6/redo + bridge geometry/click-select/
   handle-resize + dissolve blend raster in the real window),
+  `color_panel` 1 (real `MainWindow`: select matte clip, ensure Lumetri,
+  numeric/bool/curve controls each change monitor bytes, scopes totals
+  live, reset restores defaults),
   `preview_pipeline` 1 (six cross-node timelines→player→effects→
-  transitions→monitor pipelines incl. seek-reproduces-exact-frame).
+  transitions→monitor pipelines incl. seek-reproduces-exact-frame),
+  `text_panel` 1 (real `MainWindow`: Add Text, edit, distinct font selection,
+  size/color/transform, animation over time/clear, caption add/template;
+  every asserted control changes actual rasterized monitor bytes),
+  `audio_panel` 1 (real WAV fixture → runtime `AudioMixer` → meters/waveform
+  projection + Mute/volume/fade round-trip),
+  `keyframe_panel` 1 (lane add 250/750 ordered stops + clear),
+  `export_panel` 1 (navbar Export → real MP4 on disk + `done` projection).
 - `ner-renderer` 56 passed, `ner-evaluation` 246+71+2+3 passed after the
   minimal N7 runtime fix (colormatte/shape/adjustment renderers now apply
   `transition_opacity`, matching `composite_clip` — dissolves previously
@@ -303,15 +317,19 @@ UNDO/REDO classification:
   separate from N3 and uses no command reducer path.
 - TTR compatibility was rechecked for RIPPLE_DELETE modules; actual source still
   fails the strict dialect, so behavior was ported manually after adaptation
-  analysis. No command behavior was inferred from a placeholder. N5–N7 TTR
+  analysis. No command behavior was inferred from a placeholder. N5–N8 TTR
   attempts (all failures recorded): `filter-active-clips.ts` (import escapes
   entry dir — overlap math stays in ner), `player/transitions/timings/*`
   (bare `remotion` import), `data/video-effects.ts` +
   `data/video-transitions.ts` (`Unsupported ExportNamedDeclaration` —
   replaced by generator scripts that transcribe the frozen files verbatim
-  with count/order tests).
+  with count/order tests), `data/fonts.ts` + `data/caption-templates.ts` +
+  `engine/keyframe-engine.ts` (`Unsupported ExportNamedDeclaration`),
+  `player/items/caption-word-animations.ts` (import escapes entry dir),
+  `player/items/caption-animations.ts` (bare `remotion`), and
+  `utils/fonts.ts` (engine-core import outside entry dir).
 
-## N5–N7 execution state (cycle-13/14/15)
+## N5–N8 execution state (cycles 13–16)
 
 - **N5 Scene+Player — COMPLETE** (`cycle-13-n5-scene-player.md`). Live
   `Project` → `ner_snapshot::ProjectState` bridge is the single evaluation
@@ -327,8 +345,9 @@ UNDO/REDO classification:
   the promoted `clamp_playhead_to_content` (reused, not duplicated).
   `SET_PLAYER_REF` resolved as `RESOLVED_BY_NATIVE_ARCHITECTURE` (controller
   ownership supersedes DOM refs; `RUNTIME_REF_BOUNDARIES.md` updated);
-  `SET_SCENE_MOVEABLE_REF` stays N11. Media providers empty until N12 —
-  provider-less media renders transparent, never fake.
+  `SET_SCENE_MOVEABLE_REF` stays N11+. Media providers flow through
+  `render_monitor_with_providers` since N12 — provider-less media renders
+  transparent, never fake.
 - **N6 Effects — COMPLETE** (`cycle-14-n6-effects.md`). Registry extracted
   EXACT: 46 entries / `EFFECT_INVENTORY.json` / generated
   `effects_registry.rs`, count+order+defaults asserted. Panel gate mirrors
@@ -353,16 +372,112 @@ UNDO/REDO classification:
   transition interval in the monitor; dissolve blends in the window raster.
   Unsupported render kinds normalize to `cross-dissolve` per the runtime
   contract (recorded, not hidden).
+- **N9 Color/Lumetri/Scopes — COMPLETE** (`cycle-17-n9-color.md`).
+  Source-exact generated inventory: 7 modules, 12 input LUT options,
+  11 creative looks, 5 color spaces, 38 clamps
+  (`LUMETRI_INVENTORY.json` / `lumetri_registry.rs`, count/order/clamp
+  parity asserted). Grading-bridge PATH_MAP + auto-apply ported
+  (`translate_path`, `set_nested_patch`, clamps enforced on every write);
+  RGB (4 channels) and hue (5 channels) curves evaluate through the runtime
+  Lumetri path — no brightness/contrast substitution. Rec.709 scopes
+  (`CAPTURE_WIDTH=320`, `320×256` waveform, parade, `4×256` histogram,
+  8192-float vectorscope, source U/V coefficients) computed from real
+  monitor bytes. Panel gate mirrors the effects pattern (controls act on
+  the selected clip; `ensure_effect` applies `lumetri-color` with source
+  defaults). LUT/look/space option lists are explicit state-only
+  boundaries (no runtime LUT assets — recorded, not faked).
+- **N10 Audio — COMPLETE** (`cycle-18-n10-audio.md`).
+  Source-exact generated inventory: 24 audio effects across 8 categories
+  (22 production + 2 analysis), 5-entry hide list + 14-entry add-menu
+  gate = exactly 10 visible TS menu kinds, 6 rack presets
+  (`AUDIO_INVENTORY.json` / `audio_registry.rs`, count/order/gates/param
+  controls / `bandControls` 33-control expansion / preset chains
+  asserted). `bandControls` (parametric-EQ band generator) ported
+  verbatim to the extractor. Track `solo` is NOT in the frozen source
+  (graft-verified zero hits) — native invents none. Volume unit is
+  percent 0–200 (100 = unity) with the same `>1 = percent, ≤1 = linear`
+  policy as the runtime mixer; fades are the source
+  `audio-renderer.ts:334-345` ramps, surfaced via `keyframes_by_clip`.
+  Project → `ExportSnapshot` writer (`audio_export.rs`, 6 tests)
+  deterministic by `display.from,id`, preserves `muted` and applied
+  effects, and feeds the real `ner-audio::AudioMixer` engine — the desk
+  test (`audio_panel.rs`) writes a WAV fixture, mixes it, projects
+  real meters + waveform peaks into the Slint panel, and round-trips
+  Mute/volume/fade-in/fade-out callbacks. Native device sink
+  (`cpal`/`wasapi`) is the documented N15 deferred seam (the player
+  monitor sees real PCM numbers, not fake envelopes); `AudioSink` trait
+  + `NullSink` (era-3) stay the consumer seam.
+- **N11 Keyframes/Curves/Masks/Crop — COMPLETE**
+  (`cycle-19-n11-keyframes-masks-crop.md`). Source-exact `BUILTIN_PROPERTIES`
+  19-entry table + `effect.<id>.<param>` + legacy aliases
+  (`positionX→x / positionY→y / rotation→rotate`) reproduced in
+  `octavius_core::keyframes`; `canonical_keyframe_tracks` applies
+  percent→fraction (`opacity/scaleX/Y/saturation → 0.01`, `cropTop/.../
+  Bottom → 0.01`, percent `brightness/contrast/anchorX/Y → 0.01`,
+  fraction `x/y/rotate/volume/playbackRate/timeRemap → 1.0`) and
+  `scale` expansion to `scaleX/Y`. `octavius_core::masks` ports the
+  `mask-canonicalize.ts` source byte-faithfully: already-canonical
+  pass-through on `enabled === undefined`, oval expansion pre-applied
+  into geometry, rectangle `cornerRadius` px → fraction
+  `r = 2*cr/width`, custom polygon normalize-then-flatten with
+  `SEGMENTS_PER_CURVE = 32` cubic Bézier flatten; legacy `cdlMasks`
+  migrates to `effectMasks` then deletes so the runtime consumes ONE
+  representation. Scene bridge (`scene::canonical_details`)
+  forwards clip-level masks + crop legacy percent (e.g. `cropLeft:
+  25.0` → `0.25`) into the runtime fraction contract pinned to
+  `scene_canvas(project)` per the TS comment. Pixel tests prove
+  effect-property keyframes drive real `render_monitor` byte changes
+  across frames via the runtime `evaluate_effect` path
+  (`playback/src/keyframe_chain.rs`, 4 tests). Native keyframe lane
+  panel projects `KeyframeStop`s onto a Slint viewport and routes
+  add/clear through `octavius_app::keyframe_ops::add_builtin_keyframe`
+  (read-modify-write mirroring TS `addKeyframe` with same-time replace
+  + monotonic insert sort). Native curve editor + crop modal stay N15
+  polish seams — the canonical state contract is pixel-verified now.
+- **N12 Media/import/probe — COMPLETE** (`cycle-20-n12-media-persistence.md`).
+  Source-exact `AssetKind` + `from_extension` (mp4/webm/mov/mkv,
+  mp3/wav/ogg/flac/m4a, jpg/jpeg/png/svg/gif/webp/bmp, srt/vtt/ass, Other);
+  streaming FIPS 180-4 SHA-256 (vectors verified); ffprobe JSON metadata
+  (width/height/duration/fps/sample_rate/channels); single-frame PNG
+  thumbnail via `ffmpeg -ss … -frames:v 1`; JSON persistence
+  `ProjectFile { schemaVersion, project }` (round-trip preserves tracks +
+  clip details + keyframes + effects; version mismatch rejected). Native
+  file dialog stays an N15 seam.
+- **N13 Render/export bridge — COMPLETE** (`cycle-21-n13-export.md`).
+  `ExportConfig` + `export_project_to_mp4` (per-frame `render_monitor`
+  RGBA at production canvas through full `ner-evaluation` + N10
+  `AudioMixer` mix + `Mp4Muxer` H.264/AAC) + `encode_project_frames`
+  dry run; navbar Export → `bind_export` with `export-status`
+  (`idle/running/done/failed`) + `export-output` projection
+  (`export-output-path` override, temp fallback); desk test writes a real
+  MP4 (ffprobe h264 1920×1080 30fps 0.267s 7726B). Queue multi-job UI +
+  progress streaming + shell fps control stay N15 seams.
+- **N8 Text/Captions/Fonts/Animations — COMPLETE**
+  (`cycle-16-n8-text.md`). Source-exact generated inventories: 991 font rows
+  / 187 families / 5 categories, 124 UI font definitions, 30 caption
+  templates, 11 animation taxonomy entries, 12 WordBehavior modes, 12 gallery
+  animations and 61 legacy animation preset names. Text creation follows
+  `editing-toolbar.tsx` exactly, caption creation uses source template scale,
+  detail merge preserves nested effects, and font/animation/template actions
+  flow through canonical engine commands. Live bridge now feeds the same
+  font catalog, keyframe tracks and canonical crop units to `ner-evaluation`;
+  monitor evaluates at actual canvas dimensions and downsamples, proving text
+  layout parity. Real tests cover distinct downloaded TTF face pixels,
+  caption active/inactive display windows, visible animation over time and
+  window-level controls. Automatic transcription remains a real remote backend
+  boundary; no fake transcript was generated.
 
-## Command wiring progress (N5–N7)
+## Command wiring progress (N5–N8)
 
 Dispatch sites now exist in the native action layer for: `SET_PLAYING`,
 `SET_PLAYHEAD` (ruler/empty-click/transport/timer), `APPLY_EFFECT`,
 `REMOVE_EFFECT`, `UPDATE_EFFECT`, `TOGGLE_EFFECT` (effects panel),
 `APPLY_TRANSITION`, `UPDATE_TRANSITION`, `REMOVE_TRANSITION` (transition
-panel + bridge click/resize). Remaining `WIRING_INCOMPLETE` commands await
-their owning panel nodes (N8 text, N9 color, N10 audio, N11 keyframes/crop,
-N12 media/load, N13 export, N14 menus/dialogs) — bridge authority exists
+panel + bridge click/resize), `ADD_TRACK`/`ADD_CLIP`/`UPDATE_CLIP`/
+`SET_SELECTION` (Text, Caption, font, template and animation panels),
+`UPDATE_CLIP` deep-set color paths/curves + resets (Color panel).
+Remaining `WIRING_INCOMPLETE` commands await
+their owning panel nodes (N14 menus/dialogs) — bridge authority exists
 since N3.5.
 
 
