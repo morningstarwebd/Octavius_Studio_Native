@@ -36,8 +36,7 @@ pub fn evaluate_effect(
         if let Some(hex) = effect.params.get(*src_key).and_then(|v| v.as_str()) {
             let h = hex.trim_start_matches('#');
             if h.len() == 6 {
-                let ch =
-                    |s: &str| u8::from_str_radix(s, 16).map(|b| b as f64).unwrap_or(255.0);
+                let ch = |s: &str| u8::from_str_radix(s, 16).map(|b| b as f64).unwrap_or(255.0);
                 params.insert(format!("{}R", dst_prefix), ch(&h[0..2]));
                 params.insert(format!("{}G", dst_prefix), ch(&h[2..4]));
                 params.insert(format!("{}B", dst_prefix), ch(&h[4..6]));
@@ -75,7 +74,11 @@ pub fn evaluate_effect(
         // Flatten the nested basic-correction schema into the flat keys
         // from_browser reads. Nested values win over legacy flat keys only
         // when present, so old flat saves keep working.
-        if let Some(basic) = effect.params.get("basicCorrection").and_then(|v| v.as_object()) {
+        if let Some(basic) = effect
+            .params
+            .get("basicCorrection")
+            .and_then(|v| v.as_object())
+        {
             if let Some(wb) = basic.get("whiteBalance").and_then(|v| v.as_object()) {
                 if let Some(t) = wb.get("temperature").and_then(|v| v.as_f64()) {
                     params.insert("temperature".to_string(), t);
@@ -109,7 +112,11 @@ pub fn evaluate_effect(
         // Same nested → flat strategy. Booleans encode as 1.0/0.0; ABSENT
         // section-enabled keys default to enabled in from_browser (the panel
         // displays `true` as fallback and only persists on toggle).
-        if let Some(wheels) = effect.params.get("colorWheelsAndMatch").and_then(|v| v.as_object()) {
+        if let Some(wheels) = effect
+            .params
+            .get("colorWheelsAndMatch")
+            .and_then(|v| v.as_object())
+        {
             for (section, prefix) in [
                 ("shadows", "wheelShadow"),
                 ("midtones", "wheelMidtone"),
@@ -137,7 +144,10 @@ pub fn evaluate_effect(
                     }
                 }
             }
-            for (section, prefix) in [("shadowTint", "shadowTint"), ("highlightTint", "highlightTint")] {
+            for (section, prefix) in [
+                ("shadowTint", "shadowTint"),
+                ("highlightTint", "highlightTint"),
+            ] {
                 if let Some(t) = creative.get(section).and_then(|v| v.as_object()) {
                     for (src, dst) in [("r", "R"), ("g", "G"), ("b", "B")] {
                         if let Some(v) = t.get(src).and_then(|v| v.as_f64()) {
@@ -171,7 +181,11 @@ pub fn evaluate_effect(
                 },
             );
         }
-        if let Some(hsl) = effect.params.get("hslSecondary").and_then(|v| v.as_object()) {
+        if let Some(hsl) = effect
+            .params
+            .get("hslSecondary")
+            .and_then(|v| v.as_object())
+        {
             params.insert(
                 "hslEnabled".to_string(),
                 match hsl.get("enabled") {
@@ -181,16 +195,28 @@ pub fn evaluate_effect(
             );
             if let Some(sel) = hsl.get("selector").and_then(|v| v.as_object()) {
                 if let Some(r) = sel.get("hueRange").and_then(|v| v.as_object()) {
-                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) { params.insert("hslHueMin".to_string(), v); }
-                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) { params.insert("hslHueMax".to_string(), v); }
+                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
+                        params.insert("hslHueMin".to_string(), v);
+                    }
+                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
+                        params.insert("hslHueMax".to_string(), v);
+                    }
                 }
                 if let Some(r) = sel.get("saturationRange").and_then(|v| v.as_object()) {
-                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) { params.insert("hslSatMin".to_string(), v); }
-                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) { params.insert("hslSatMax".to_string(), v); }
+                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
+                        params.insert("hslSatMin".to_string(), v);
+                    }
+                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
+                        params.insert("hslSatMax".to_string(), v);
+                    }
                 }
                 if let Some(r) = sel.get("lumaRange").and_then(|v| v.as_object()) {
-                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) { params.insert("hslLumMin".to_string(), v); }
-                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) { params.insert("hslLumMax".to_string(), v); }
+                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
+                        params.insert("hslLumMin".to_string(), v);
+                    }
+                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
+                        params.insert("hslLumMax".to_string(), v);
+                    }
                 }
             }
             if let Some(corr) = hsl.get("correction").and_then(|v| v.as_object()) {
@@ -247,7 +273,9 @@ pub fn evaluate_effect(
                                     Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
                                 })
                                 .collect();
-                            norm.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                            norm.sort_by(|a, b| {
+                                a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                            });
                             norm.truncate(8);
                             if norm.is_empty() {
                                 continue;
@@ -282,7 +310,9 @@ pub fn evaluate_effect(
                                         Some((x, y))
                                     })
                                     .collect();
-                                sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                                sorted.sort_by(|a, b| {
+                                    a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                                });
                                 sorted.truncate(10);
                                 if sorted.is_empty() {
                                     continue;
@@ -311,11 +341,8 @@ pub fn evaluate_effect(
                     .iter()
                     .map(|k| (k.time, k.value, k.interpolation.clone()))
                     .collect();
-                let resolved = keyframe_eval::interpolate_keyframes(
-                    &kfs,
-                    track.default_value,
-                    clip_time_ms,
-                );
+                let resolved =
+                    keyframe_eval::interpolate_keyframes(&kfs, track.default_value, clip_time_ms);
                 if is_representative {
                     tracing::info!(
                         "[EFFECT_KEYFRAME] frame={} clip={} effect={} param={} time_ms={:.2} resolved={}",
