@@ -75,17 +75,41 @@ pub fn infer_font_style(post_script_name: &str, name: &str) -> String {
 pub fn infer_font_family(post_script_name: &str) -> Option<String> {
     const STYLE_SUFFIXES: &[&str] = &[
         // Combined italic/weight variants first (longest match).
-        "extrabolditalic", "extralightitalic", "ultrabolditalic",
-        "ultralightitalic", "semibolditalic", "semi-bolditalic",
-        "demibolditalic", "demi-bolditalic", "mediumitalic",
-        "lightitalic", "bolditalic", "regularitalic", "thinitalic",
-        "blackitalic", "heavyitalic",
+        "extrabolditalic",
+        "extralightitalic",
+        "ultrabolditalic",
+        "ultralightitalic",
+        "semibolditalic",
+        "semi-bolditalic",
+        "demibolditalic",
+        "demi-bolditalic",
+        "mediumitalic",
+        "lightitalic",
+        "bolditalic",
+        "regularitalic",
+        "thinitalic",
+        "blackitalic",
+        "heavyitalic",
         // Plain weights.
-        "extrabold", "extralight", "ultrabold", "ultralight",
-        "semibold", "semi-bold", "demi-bold", "demibold", "medium",
-        "regular", "bold", "light", "thin", "black", "heavy", "book",
+        "extrabold",
+        "extralight",
+        "ultrabold",
+        "ultralight",
+        "semibold",
+        "semi-bold",
+        "demi-bold",
+        "demibold",
+        "medium",
+        "regular",
+        "bold",
+        "light",
+        "thin",
+        "black",
+        "heavy",
+        "book",
         // Style.
-        "italic", "oblique",
+        "italic",
+        "oblique",
     ];
 
     let mut out = post_script_name.trim().to_string();
@@ -271,7 +295,11 @@ pub fn used_families_for(clips: &[ner_snapshot::Clip]) -> HashSet<String> {
                 used.insert(canonical_family_key(family));
             }
             // Per-word font family override maps: { "0": "Kalam", ... }
-            if let Some(map) = clip.details.get("wordFontFamilies").and_then(|v| v.as_object()) {
+            if let Some(map) = clip
+                .details
+                .get("wordFontFamilies")
+                .and_then(|v| v.as_object())
+            {
                 for (_, v) in map {
                     if let Some(family) = v.as_str() {
                         used.insert(canonical_family_key(family));
@@ -349,7 +377,9 @@ pub fn build_font_store(
                 let cache_path = cache_dir.join(&cache_key);
                 let meta_path = cache_dir.join(format!("{}.meta", cache_key));
 
-                if let Some(cached_bytes) = load_cached_font(&http_client, url, &cache_path, &meta_path) {
+                if let Some(cached_bytes) =
+                    load_cached_font(&http_client, url, &cache_path, &meta_path)
+                {
                     store.load_font(&family, weight, &style, cached_bytes);
                     continue;
                 }
@@ -380,11 +410,19 @@ pub fn build_font_store(
                                     );
                                 }
                                 Err(e) => {
-                                    tracing::warn!("[FONT] Failed to download font bytes: {} error={}", family, e);
+                                    tracing::warn!(
+                                        "[FONT] Failed to download font bytes: {} error={}",
+                                        family,
+                                        e
+                                    );
                                 }
                             }
                         } else {
-                            tracing::warn!("[FONT] Failed to download font: {} status={}", family, response.status());
+                            tracing::warn!(
+                                "[FONT] Failed to download font: {} status={}",
+                                family,
+                                response.status()
+                            );
                         }
                     }
                     Err(e) => {
@@ -403,13 +441,25 @@ mod tests {
 
     #[test]
     fn infer_font_family_strips_weight_style_suffixes() {
-        assert_eq!(infer_font_family("Pacifico-Regular").as_deref(), Some("Pacifico"));
+        assert_eq!(
+            infer_font_family("Pacifico-Regular").as_deref(),
+            Some("Pacifico")
+        );
         assert_eq!(infer_font_family("Roboto-Bold").as_deref(), Some("Roboto"));
         assert_eq!(infer_font_family("Inter-Light").as_deref(), Some("Inter"));
         assert_eq!(infer_font_family("Kalam-Bold").as_deref(), Some("Kalam"));
-        assert_eq!(infer_font_family("AguafinaScript-Regular").as_deref(), Some("AguafinaScript"));
-        assert_eq!(infer_font_family("SourceSerifPro-SemiBold").as_deref(), Some("SourceSerifPro"));
-        assert_eq!(infer_font_family("OpenSans-ExtraBoldItalic").as_deref(), Some("OpenSans"));
+        assert_eq!(
+            infer_font_family("AguafinaScript-Regular").as_deref(),
+            Some("AguafinaScript")
+        );
+        assert_eq!(
+            infer_font_family("SourceSerifPro-SemiBold").as_deref(),
+            Some("SourceSerifPro")
+        );
+        assert_eq!(
+            infer_font_family("OpenSans-ExtraBoldItalic").as_deref(),
+            Some("OpenSans")
+        );
         assert_eq!(infer_font_family("MyFont-Book").as_deref(), Some("MyFont"));
         // No separator and no style suffix — the name IS the family.
         assert_eq!(infer_font_family("Arial").as_deref(), Some("Arial"));
