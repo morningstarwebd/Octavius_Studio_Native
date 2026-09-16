@@ -21,109 +21,564 @@ pub struct FeatureEntry {
 
 pub const FEATURES: &[FeatureEntry] = &[
     entry("text", "canonicalWord.text", "string", "caption-layout"),
-    entry("words", "canonicalWord.text/canonicalWord.startMs/canonicalWord.endMs", "array", "word-state"),
-    entry("wordBehavior", "layout.wordBehavior", "string", "caption-layout"),
-    entry("wordColors", "canonicalWord.fillColor", "record", "word-resolve"),
-    entry("wordDecorations", "canonicalWord.underline/canonicalWord.strikethrough", "record", "word-resolve"),
-    entry("wordWeights", "canonicalWord.fontWeight", "record", "word-resolve"),
-    entry("wordSizes", "canonicalWord.fontSize", "record", "word-resolve"),
-    entry("wordLetterSpacings", "canonicalWord.letterSpacing", "record", "word-resolve"),
-    entry("wordWordSpacings", "canonicalWord.wordSpacing", "record", "word-resolve"),
-    entry("wordOpacities", "canonicalWord.opacity", "record", "word-resolve"),
-    entry("wordFontFamilies", "canonicalWord.fontFamily", "record", "word-resolve"),
-    entry("wordFontStyles", "canonicalWord.fontStyle", "record", "word-resolve"),
-    entry("wordTextTransforms", "canonicalWord.text", "record", "word-resolve"),
-    entry("wordTextAligns", "canonicalWord.textAlign", "record", "word-resolve"),
+    entry(
+        "words",
+        "canonicalWord.text/canonicalWord.startMs/canonicalWord.endMs",
+        "array",
+        "word-state",
+    ),
+    entry(
+        "wordBehavior",
+        "layout.wordBehavior",
+        "string",
+        "caption-layout",
+    ),
+    entry(
+        "wordColors",
+        "canonicalWord.fillColor",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordDecorations",
+        "canonicalWord.underline/canonicalWord.strikethrough",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordWeights",
+        "canonicalWord.fontWeight",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordSizes",
+        "canonicalWord.fontSize",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordLetterSpacings",
+        "canonicalWord.letterSpacing",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordWordSpacings",
+        "canonicalWord.wordSpacing",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordOpacities",
+        "canonicalWord.opacity",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordFontFamilies",
+        "canonicalWord.fontFamily",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordFontStyles",
+        "canonicalWord.fontStyle",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordTextTransforms",
+        "canonicalWord.text",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordTextAligns",
+        "canonicalWord.textAlign",
+        "record",
+        "word-resolve",
+    ),
     entry("wordXs", "canonicalWord.offsetX", "record", "word-resolve"),
     entry("wordYs", "canonicalWord.offsetY", "record", "word-resolve"),
-    entry("wordRotations", "canonicalWord.rotationDeg", "record", "word-resolve"),
-    entry("wordScales", "canonicalWord.scale", "record", "word-resolve"),
-    entry("wordShadows", "canonicalWord.shadow", "record", "word-resolve"),
+    entry(
+        "wordRotations",
+        "canonicalWord.rotationDeg",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordScales",
+        "canonicalWord.scale",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordShadows",
+        "canonicalWord.shadow",
+        "record",
+        "word-resolve",
+    ),
     entry("wordGlows", "canonicalWord.glow", "record", "word-resolve"),
-    entry("wordStrokes", "canonicalWord.stroke", "record", "word-resolve"),
-    entry("wordOutlines", "canonicalWord.stroke", "record", "word-resolve"),
-    entry("wordGradients", "canonicalWord.fillGradient", "record", "word-resolve"),
-    entry("wordBackgrounds", "canonicalWord.backgroundColor/canonicalWord.backgroundOpacity", "record", "word-resolve"),
-    entry("wordBoxes", "canonicalWord.backgroundColor/canonicalWord.borderRadius/canonicalWord.padding", "record", "word-resolve"),
-    entry("wordBlurAmount", "canonicalWord.blur", "number", "word-resolve"),
-    entry("activeColor", "canonicalWord.fillColor", "string", "word-resolve"),
-    entry("appearedColor", "canonicalWord.fillColor", "string", "word-resolve"),
-    entry("isKeywordColor", "canonicalWord.fillColor", "string", "word-resolve"),
-    entry("activeFillColor", "canonicalWord.fillColor", "string", "word-resolve"),
-    entry("color", "canonicalTypography.color", "string", "typography-eval"),
-    entry("fontFamily", "canonicalTypography.fontFamily", "string", "typography-eval"),
-    entry("fontSize", "canonicalTypography.fontSize", "number", "typography-eval"),
-    entry("fontWeight", "canonicalTypography.fontWeight", "number", "typography-eval"),
-    entry("fontStyle", "canonicalTypography.fontStyle", "string", "typography-eval"),
-    entry("letterSpacing", "canonicalTypography.letterSpacing", "number", "typography-eval"),
-    entry("lineHeight", "canonicalTypography.lineHeight", "number", "typography-eval"),
-    entry("lineGap", "canonicalWord.lineHeight", "number", "typography-eval"),
-    entry("lineBreaks", "layout.lineMetrics", "array", "caption-layout"),
-    entry("textAlign", "canonicalTypography.textAlign", "string", "typography-eval"),
-    entry("textTransform", "canonicalTypography.textTransform", "string", "typography-eval"),
-    entry("textDecoration", "canonicalTypography.textDecoration", "string", "typography-eval"),
-    entry("wordSpacing", "canonicalTypography.wordSpacing", "number", "typography-eval"),
-    entry("textPosition", "layout.baseline", "string", "caption-layout"),
-    entry("maxWidth", "canonicalTypography.maxWidth", "number", "typography-eval"),
-    entry("width", "canonicalTypography.maxWidth", "number", "typography-eval"),
-    entry("backdropBlur", "canonicalWord.blur", "number", "word-resolve"),
+    entry(
+        "wordStrokes",
+        "canonicalWord.stroke",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordOutlines",
+        "canonicalWord.stroke",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordGradients",
+        "canonicalWord.fillGradient",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordBackgrounds",
+        "canonicalWord.backgroundColor/canonicalWord.backgroundOpacity",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordBoxes",
+        "canonicalWord.backgroundColor/canonicalWord.borderRadius/canonicalWord.padding",
+        "record",
+        "word-resolve",
+    ),
+    entry(
+        "wordBlurAmount",
+        "canonicalWord.blur",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "activeColor",
+        "canonicalWord.fillColor",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "appearedColor",
+        "canonicalWord.fillColor",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "isKeywordColor",
+        "canonicalWord.fillColor",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "activeFillColor",
+        "canonicalWord.fillColor",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "color",
+        "canonicalTypography.color",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "fontFamily",
+        "canonicalTypography.fontFamily",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "fontSize",
+        "canonicalTypography.fontSize",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "fontWeight",
+        "canonicalTypography.fontWeight",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "fontStyle",
+        "canonicalTypography.fontStyle",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "letterSpacing",
+        "canonicalTypography.letterSpacing",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "lineHeight",
+        "canonicalTypography.lineHeight",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "lineGap",
+        "canonicalWord.lineHeight",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "lineBreaks",
+        "layout.lineMetrics",
+        "array",
+        "caption-layout",
+    ),
+    entry(
+        "textAlign",
+        "canonicalTypography.textAlign",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "textTransform",
+        "canonicalTypography.textTransform",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "textDecoration",
+        "canonicalTypography.textDecoration",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "wordSpacing",
+        "canonicalTypography.wordSpacing",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "textPosition",
+        "layout.baseline",
+        "string",
+        "caption-layout",
+    ),
+    entry(
+        "maxWidth",
+        "canonicalTypography.maxWidth",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "width",
+        "canonicalTypography.maxWidth",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "backdropBlur",
+        "canonicalWord.blur",
+        "number",
+        "word-resolve",
+    ),
     entry("blur", "canonicalWord.blur", "number", "word-resolve"),
-    entry("backgroundColor", "canonicalTypography.backgroundColor", "string", "typography-eval"),
-    entry("background", "canonicalWord.backgroundColor", "string", "typography-eval"),
-    entry("backgroundOpacity", "canonicalTypography.backgroundOpacity", "number", "typography-eval"),
-    entry("borderWidth", "canonicalWord.stroke.width", "number", "typography-eval"),
-    entry("borderColor", "canonicalWord.stroke.color", "string", "typography-eval"),
-    entry("borderRadius", "canonicalTypography.borderRadius", "number", "typography-eval"),
-    entry("padding", "canonicalTypography.padding", "number", "typography-eval"),
-    entry("containerPaddingX", "canonicalWord.padding", "number", "typography-eval"),
-    entry("containerPaddingY", "canonicalWord.padding", "number", "typography-eval"),
-    entry("boxBackgroundEnabled", "canonicalWord.backgroundColor", "boolean", "word-resolve"),
-    entry("boxColor", "canonicalWord.backgroundColor", "string", "word-resolve"),
-    entry("boxOpacity", "canonicalWord.backgroundOpacity", "number", "word-resolve"),
-    entry("boxPaddingX", "canonicalWord.padding", "number", "word-resolve"),
-    entry("boxPaddingY", "canonicalWord.padding", "number", "word-resolve"),
-    entry("boxRadius", "canonicalWord.borderRadius", "number", "word-resolve"),
-    entry("boxRadiusTL", "canonicalWord.borderRadius", "number", "word-resolve"),
-    entry("boxRadiusTR", "canonicalWord.borderRadius", "number", "word-resolve"),
-    entry("boxRadiusBL", "canonicalWord.borderRadius", "number", "word-resolve"),
-    entry("boxRadiusBR", "canonicalWord.borderRadius", "number", "word-resolve"),
-    entry("boxRadiusLinked", "canonicalWord.borderRadius", "boolean", "word-resolve"),
-    entry("boxBorderWidth", "canonicalWord.border.width", "number", "word-resolve"),
-    entry("boxBorderColor", "canonicalWord.border.color", "string", "word-resolve"),
-    entry("boxShadow2", "canonicalWord.shadow", "object", "word-resolve"),
-    entry("boxStyle", "canonicalWord.backgroundColor", "string", "word-resolve"),
+    entry(
+        "backgroundColor",
+        "canonicalTypography.backgroundColor",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "background",
+        "canonicalWord.backgroundColor",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "backgroundOpacity",
+        "canonicalTypography.backgroundOpacity",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "borderWidth",
+        "canonicalWord.stroke.width",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "borderColor",
+        "canonicalWord.stroke.color",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "borderRadius",
+        "canonicalTypography.borderRadius",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "padding",
+        "canonicalTypography.padding",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "containerPaddingX",
+        "canonicalWord.padding",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "containerPaddingY",
+        "canonicalWord.padding",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "boxBackgroundEnabled",
+        "canonicalWord.backgroundColor",
+        "boolean",
+        "word-resolve",
+    ),
+    entry(
+        "boxColor",
+        "canonicalWord.backgroundColor",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "boxOpacity",
+        "canonicalWord.backgroundOpacity",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxPaddingX",
+        "canonicalWord.padding",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxPaddingY",
+        "canonicalWord.padding",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxRadius",
+        "canonicalWord.borderRadius",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxRadiusTL",
+        "canonicalWord.borderRadius",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxRadiusTR",
+        "canonicalWord.borderRadius",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxRadiusBL",
+        "canonicalWord.borderRadius",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxRadiusBR",
+        "canonicalWord.borderRadius",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxRadiusLinked",
+        "canonicalWord.borderRadius",
+        "boolean",
+        "word-resolve",
+    ),
+    entry(
+        "boxBorderWidth",
+        "canonicalWord.border.width",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxBorderColor",
+        "canonicalWord.border.color",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "boxShadow2",
+        "canonicalWord.shadow",
+        "object",
+        "word-resolve",
+    ),
+    entry(
+        "boxStyle",
+        "canonicalWord.backgroundColor",
+        "string",
+        "word-resolve",
+    ),
     entry("boxBlur", "canonicalWord.blur", "number", "word-resolve"),
-    entry("boxGradientType", "canonicalTypography.backgroundGradient", "string", "word-resolve"),
-    entry("boxGradientColorA", "canonicalTypography.backgroundGradient", "string", "word-resolve"),
-    entry("boxGradientColorB", "canonicalTypography.backgroundGradient", "string", "word-resolve"),
-    entry("boxGradientAngle", "canonicalTypography.backgroundGradient", "number", "word-resolve"),
-    entry("boxShadow", "canonicalTypography.boxShadow", "object", "typography-eval"),
-    entry("textShadow", "canonicalTypography.shadowLayers", "object", "typography-eval"),
-    entry("postScriptName", "canonicalTypography.fontFamily", "string", "typography-eval"),
-    entry("strokeWidth", "canonicalTypography.stroke.width", "number", "typography-eval"),
-    entry("strokeColor", "canonicalTypography.stroke.color", "string", "typography-eval"),
-    entry("wordBreak", "canonicalTypography.wordBreak", "string", "typography-eval"),
-    entry("writingMode", "canonicalTypography.writingMode", "string", "typography-eval"),
-    entry("glow", "canonicalTypography.glow", "object", "typography-eval"),
-    entry("textGradient", "canonicalTypography.textGradient", "object", "typography-eval"),
-    entry("effects", "canonicalTypography.strokeLayers", "object", "typography-eval"),
-    entry("animation", "canonicalWord.animation.kind", "string", "word-animation"),
-    entry("animationDuration", "canonicalWord.animation.durationMs", "number", "word-animation"),
-    entry("perWordStaggerMs", "canonicalWord.animation.delayMs / typography.animation.stagger", "number", "word-animation"),
-    entry("animations", "canonicalWord.animation / typography.animation.gallery(in|out|loop)", "object", "word-animation+gallery"),
-    entry("animatedWordIndices", "typography.animation.perWordEntry", "array", "gallery"),
-    entry("animDurationMs", "typography.animation.durationMs", "number", "gallery"),
-    entry("impactIntensity", "typography.animation.impactLevel", "number", "gallery"),
-    entry("motionVariability", "typography.animation.motionVariability", "number", "gallery"),
+    entry(
+        "boxGradientType",
+        "canonicalTypography.backgroundGradient",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "boxGradientColorA",
+        "canonicalTypography.backgroundGradient",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "boxGradientColorB",
+        "canonicalTypography.backgroundGradient",
+        "string",
+        "word-resolve",
+    ),
+    entry(
+        "boxGradientAngle",
+        "canonicalTypography.backgroundGradient",
+        "number",
+        "word-resolve",
+    ),
+    entry(
+        "boxShadow",
+        "canonicalTypography.boxShadow",
+        "object",
+        "typography-eval",
+    ),
+    entry(
+        "textShadow",
+        "canonicalTypography.shadowLayers",
+        "object",
+        "typography-eval",
+    ),
+    entry(
+        "postScriptName",
+        "canonicalTypography.fontFamily",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "strokeWidth",
+        "canonicalTypography.stroke.width",
+        "number",
+        "typography-eval",
+    ),
+    entry(
+        "strokeColor",
+        "canonicalTypography.stroke.color",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "wordBreak",
+        "canonicalTypography.wordBreak",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "writingMode",
+        "canonicalTypography.writingMode",
+        "string",
+        "typography-eval",
+    ),
+    entry(
+        "glow",
+        "canonicalTypography.glow",
+        "object",
+        "typography-eval",
+    ),
+    entry(
+        "textGradient",
+        "canonicalTypography.textGradient",
+        "object",
+        "typography-eval",
+    ),
+    entry(
+        "effects",
+        "canonicalTypography.strokeLayers",
+        "object",
+        "typography-eval",
+    ),
+    entry(
+        "animation",
+        "canonicalWord.animation.kind",
+        "string",
+        "word-animation",
+    ),
+    entry(
+        "animationDuration",
+        "canonicalWord.animation.durationMs",
+        "number",
+        "word-animation",
+    ),
+    entry(
+        "perWordStaggerMs",
+        "canonicalWord.animation.delayMs / typography.animation.stagger",
+        "number",
+        "word-animation",
+    ),
+    entry(
+        "animations",
+        "canonicalWord.animation / typography.animation.gallery(in|out|loop)",
+        "object",
+        "word-animation+gallery",
+    ),
+    entry(
+        "animatedWordIndices",
+        "typography.animation.perWordEntry",
+        "array",
+        "gallery",
+    ),
+    entry(
+        "animDurationMs",
+        "typography.animation.durationMs",
+        "number",
+        "gallery",
+    ),
+    entry(
+        "impactIntensity",
+        "typography.animation.impactLevel",
+        "number",
+        "gallery",
+    ),
+    entry(
+        "motionVariability",
+        "typography.animation.motionVariability",
+        "number",
+        "gallery",
+    ),
 ];
 
-const fn entry(key: &'static str, target: &'static str, kind: &'static str, source: &'static str) -> FeatureEntry {
-    FeatureEntry { editor_key: key, canonical_target: target, kind, source, status: "mapped" }
+const fn entry(
+    key: &'static str,
+    target: &'static str,
+    kind: &'static str,
+    source: &'static str,
+) -> FeatureEntry {
+    FeatureEntry {
+        editor_key: key,
+        canonical_target: target,
+        kind,
+        source,
+        status: "mapped",
+    }
 }
 
-static REGISTERED_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    FEATURES.iter().map(|f| f.editor_key).collect()
-});
+static REGISTERED_KEYS: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| FEATURES.iter().map(|f| f.editor_key).collect());
 
 pub fn is_registered_feature(key: &str) -> bool {
     REGISTERED_KEYS.contains(key)
@@ -164,7 +619,10 @@ pub fn feature_coverage(clip: &ner_snapshot::Clip, key: &str) -> Coverage {
 pub fn clip_feature_coverage(clip: &ner_snapshot::Clip) -> Vec<(String, Coverage)> {
     let mut out = Vec::with_capacity(FEATURES.len() + clip.details.len());
     for f in FEATURES {
-        out.push((f.editor_key.to_string(), feature_coverage(clip, f.editor_key)));
+        out.push((
+            f.editor_key.to_string(),
+            feature_coverage(clip, f.editor_key),
+        ));
     }
     for key in clip.details.keys() {
         if !is_registered_feature(key) {
@@ -179,7 +637,9 @@ const ENVELOPE_KEYS: &[&str] = &["id", "name", "type"];
 
 /// Validate a caption clip's `details`. Returns one error string per
 /// unregistered key. Empty vec = valid.
-pub fn validate_caption_details(details: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+pub fn validate_caption_details(
+    details: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<String> {
     let mut errors = Vec::new();
     for key in details.keys() {
         if ENVELOPE_KEYS.contains(&key.as_str()) {
@@ -209,7 +669,10 @@ pub fn validate_caption_details(details: &serde_json::Map<String, serde_json::Va
 /// This closes the gap left by `validate_caption_details` (which only checks
 /// Snapshot→registry, not Snapshot→pixels): a property can be "known" yet
 /// still dropped downstream with no error today.
-pub fn lost_properties(clip: &ner_snapshot::Clip, typo: &EvaluatedTypography) -> Vec<(String, String)> {
+pub fn lost_properties(
+    clip: &ner_snapshot::Clip,
+    typo: &EvaluatedTypography,
+) -> Vec<(String, String)> {
     let rows = text_node_rows_full(typo);
     let mut lost = Vec::new();
     for f in FEATURES {
@@ -230,9 +693,9 @@ pub fn lost_properties(clip: &ner_snapshot::Clip, typo: &EvaluatedTypography) ->
 /// registry (i.e. no unmapped editor property). Used by the export validation
 /// boundary and the forensic harness to guarantee zero unmapped properties.
 pub fn all_keys_registered(details: &std::collections::HashMap<String, serde_json::Value>) -> bool {
-    details.keys().all(|k| {
-        ENVELOPE_KEYS.contains(&k.as_str()) || is_registered_feature(k)
-    })
+    details
+        .keys()
+        .all(|k| ENVELOPE_KEYS.contains(&k.as_str()) || is_registered_feature(k))
 }
 
 #[cfg(test)]
@@ -248,7 +711,11 @@ mod tests {
     fn registry_has_no_duplicate_keys() {
         let mut seen = HashSet::new();
         for f in FEATURES {
-            assert!(seen.insert(f.editor_key), "duplicate feature key: {}", f.editor_key);
+            assert!(
+                seen.insert(f.editor_key),
+                "duplicate feature key: {}",
+                f.editor_key
+            );
         }
     }
 
@@ -285,8 +752,14 @@ mod tests {
             id: "c1".into(),
             clip_type: ner_snapshot::ClipType::Caption,
             track_id: "t1".into(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: ner_protocol::snapshot::Transform {
                 x: 0.0,
                 y: 0.0,
@@ -324,11 +797,16 @@ mod tests {
         let clip = clip_with(json!({ "text": "hi" }));
         let coverage = clip_feature_coverage(&clip);
         assert_eq!(coverage.len(), FEATURES.len());
-        assert!(coverage.iter().any(|(k, c)| k == "text" && *c == Coverage::Resolved));
-        assert!(coverage.iter().any(|(k, c)| k == "wordColors" && *c == Coverage::Defaulted));
+        assert!(coverage
+            .iter()
+            .any(|(k, c)| k == "text" && *c == Coverage::Resolved));
+        assert!(coverage
+            .iter()
+            .any(|(k, c)| k == "wordColors" && *c == Coverage::Defaulted));
         let with_unknown = clip_with(json!({ "text": "hi", "brandNew": true }));
         let cov = clip_feature_coverage(&with_unknown);
-        assert!(cov.iter().any(|(k, c)| k == "brandNew" && *c == Coverage::Unsupported));
+        assert!(cov
+            .iter()
+            .any(|(k, c)| k == "brandNew" && *c == Coverage::Unsupported));
     }
 }
-
