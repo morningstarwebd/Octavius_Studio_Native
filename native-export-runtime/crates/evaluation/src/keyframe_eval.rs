@@ -112,7 +112,11 @@ pub fn compute_source_time_at_frame(
     integrate_up_to(&sorted, output_time_ms, steps_per_segment)
 }
 
-fn integrate_up_to(sorted: &[(f64, f64, String)], target_time_ms: f64, steps_per_segment: usize) -> f64 {
+fn integrate_up_to(
+    sorted: &[(f64, f64, String)],
+    target_time_ms: f64,
+    steps_per_segment: usize,
+) -> f64 {
     let mut accumulated = 0.0;
 
     if target_time_ms <= sorted[0].0 {
@@ -282,7 +286,10 @@ mod tests {
 
     #[test]
     fn ease_preset_falls_back_to_linear() {
-        let track = vec![kf(0.0, 100.0, "ease-in-out"), kf(1000.0, 100.0, "ease-in-out")];
+        let track = vec![
+            kf(0.0, 100.0, "ease-in-out"),
+            kf(1000.0, 100.0, "ease-in-out"),
+        ];
         let out = compute_source_time_at_frame(&track, 100.0, 1000.0, 16);
         assert!((out - 1000.0).abs() < 1e-6, "got {out}");
         let track = vec![kf(0.0, 100.0, "nonsense"), kf(1000.0, 100.0, "nonsense")];
