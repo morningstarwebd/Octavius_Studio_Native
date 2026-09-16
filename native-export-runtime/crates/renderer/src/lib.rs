@@ -7,16 +7,16 @@ use std::path::Path;
 use std::sync::Arc;
 use tracing::{info, warn};
 
-pub mod pipeline;
-pub mod grading; 
-pub mod parallel;
-pub mod lumetri;
 pub mod fonts;
+pub mod grading;
+pub mod lumetri;
+pub mod parallel;
+pub mod pipeline;
 /// Re-export FontStore from the evaluation crate (canonical home).
 /// The GPU executor also depends on ner-evaluation, so this avoids a
 /// circular dependency between ner-gpu and ner-renderer.
 pub use ner_evaluation::text_renderer::FontStore;
-pub use pipeline::{RenderPipeline, Backend};
+pub use pipeline::{Backend, RenderPipeline};
 
 #[derive(Debug, Clone)]
 pub struct RenderedFrame {
@@ -47,29 +47,62 @@ fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &str, suffix: 
     let _ = std::fs::write(&rgba_path, data);
 
     let n = data.len() / 4;
-    let mut r_min = 255u8; let mut r_max = 0u8; let mut r_sum = 0u64;
-    let mut g_min = 255u8; let mut g_max = 0u8; let mut g_sum = 0u64;
-    let mut b_min = 255u8; let mut b_max = 0u8; let mut b_sum = 0u64;
-    let mut a_min = 255u8; let mut a_max = 0u8; let mut a_sum = 0u64;
+    let mut r_min = 255u8;
+    let mut r_max = 0u8;
+    let mut r_sum = 0u64;
+    let mut g_min = 255u8;
+    let mut g_max = 0u8;
+    let mut g_sum = 0u64;
+    let mut b_min = 255u8;
+    let mut b_max = 0u8;
+    let mut b_sum = 0u64;
+    let mut a_min = 255u8;
+    let mut a_max = 0u8;
+    let mut a_sum = 0u64;
     for chunk in data.chunks(4) {
         let (r, g, b, a) = (chunk[0], chunk[1], chunk[2], chunk[3]);
-        r_min = r_min.min(r); r_max = r_max.max(r); r_sum += r as u64;
-        g_min = g_min.min(g); g_max = g_max.max(g); g_sum += g as u64;
-        b_min = b_min.min(b); b_max = b_max.max(b); b_sum += b as u64;
-        a_min = a_min.min(a); a_max = a_max.max(a); a_sum += a as u64;
+        r_min = r_min.min(r);
+        r_max = r_max.max(r);
+        r_sum += r as u64;
+        g_min = g_min.min(g);
+        g_max = g_max.max(g);
+        g_sum += g as u64;
+        b_min = b_min.min(b);
+        b_max = b_max.max(b);
+        b_sum += b as u64;
+        a_min = a_min.min(a);
+        a_max = a_max.max(a);
+        a_sum += a as u64;
     }
     let nf = n as f64;
     info!(
         "[DIAG] {} {} {}x{} R({}-{})/G({}-{})/B({}-{})/A({}-{}) mean=({:.0},{:.0},{:.0},{:.0})",
-        label, suffix, width, height,
-        r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
-        r_sum as f64 / nf, g_sum as f64 / nf, b_sum as f64 / nf, a_sum as f64 / nf,
+        label,
+        suffix,
+        width,
+        height,
+        r_min,
+        r_max,
+        g_min,
+        g_max,
+        b_min,
+        b_max,
+        a_min,
+        a_max,
+        r_sum as f64 / nf,
+        g_sum as f64 / nf,
+        b_sum as f64 / nf,
+        a_sum as f64 / nf,
     );
 }
 
 impl TimelineRenderer {
     pub fn new(width: u32, height: u32) -> Self {
-        Self { width, height, font_store: std::sync::Arc::new(FontStore::new()) }
+        Self {
+            width,
+            height,
+            font_store: std::sync::Arc::new(FontStore::new()),
+        }
     }
 
     pub fn with_font_store(mut self, font_store: std::sync::Arc<FontStore>) -> Self {
@@ -95,14 +128,15 @@ impl TimelineRenderer {
         }
 
         let frame_idx = evaluated.frame_index;
-        let is_representative = frame_idx == 0
-            || frame_idx % 68 == 0
-            || frame_idx == evaluated.clips.len() as u64;
+        let is_representative =
+            frame_idx == 0 || frame_idx % 68 == 0 || frame_idx == evaluated.clips.len() as u64;
 
         if is_representative {
             info!(
                 "[RENDER_FRAME] frame={} time_ms={:.2} evaluated_clips={}",
-                frame_idx, evaluated.time_ms, evaluated.clips.len()
+                frame_idx,
+                evaluated.time_ms,
+                evaluated.clips.len()
             );
         }
 
@@ -114,7 +148,8 @@ impl TimelineRenderer {
 
         // Track clip IDs already consumed by a non-dissolve transition pair
         // (mirrors the render-graph builder's consumed_by_transition set).
-        let mut consumed_by_transition: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut consumed_by_transition: std::collections::HashSet<&str> =
+            std::collections::HashSet::new();
 
         for clip in &evaluated.clips {
             if !clip.visible {
@@ -143,10 +178,18 @@ impl TimelineRenderer {
             // node path here too. BETWEEN dissolves are never stamped.
             if let Some(ref trans_kind) = clip.transition_kind {
                 let is_edge = clip.transition_pair_clip_id.is_none();
-                let is_dissolve = matches!(trans_kind.as_str(), "cross-dissolve" | "additive-dissolve" | "fade");
-                if (is_edge || !is_dissolve) && clip.transition_progress > 0.0 && clip.transition_progress < 1.0 {
+                let is_dissolve = matches!(
+                    trans_kind.as_str(),
+                    "cross-dissolve" | "additive-dissolve" | "fade"
+                );
+                if (is_edge || !is_dissolve)
+                    && clip.transition_progress > 0.0
+                    && clip.transition_progress < 1.0
+                {
                     // Find the paired incoming clip
-                    let paired = clip.transition_pair_clip_id.as_ref()
+                    let paired = clip
+                        .transition_pair_clip_id
+                        .as_ref()
                         .and_then(|id| evaluated.clips.iter().find(|c| c.clip_id == *id));
 
                     if let Some(paired) = paired {
@@ -154,8 +197,12 @@ impl TimelineRenderer {
                     }
 
                     self.render_transition_clip(
-                        &mut canvas, clip, paired, providers,
-                        frame_idx, is_representative,
+                        &mut canvas,
+                        clip,
+                        paired,
+                        providers,
+                        frame_idx,
+                        is_representative,
                     )?;
                     rendered_count += 1;
                     transitions_active += 1;
@@ -164,10 +211,13 @@ impl TimelineRenderer {
             }
 
             if is_representative {
-                let effect_kinds: Vec<&str> = clip.effects.iter().map(|e| e.kind.as_str()).collect();
-                let typo_summary = clip.typography.as_ref().map(|t| {
-                    format!("text_words={} font_size={:.0}", t.words.len(), t.font_size)
-                }).unwrap_or_else(|| "none".to_string());
+                let effect_kinds: Vec<&str> =
+                    clip.effects.iter().map(|e| e.kind.as_str()).collect();
+                let typo_summary = clip
+                    .typography
+                    .as_ref()
+                    .map(|t| format!("text_words={} font_size={:.0}", t.words.len(), t.font_size))
+                    .unwrap_or_else(|| "none".to_string());
                 info!(
                     "[RENDER_CLIP] frame={} clip={} type={:?} z={} opacity={:.2} transition_opacity={:.2} effects={} [{}] crop={} typography=[{}]",
                     frame_idx, clip.clip_id, clip.clip_type, clip.z_index,
@@ -181,10 +231,15 @@ impl TimelineRenderer {
                 self.render_colormatte(&mut canvas, clip, frame_idx, is_representative)?;
                 rendered_count += 1;
                 if is_representative {
-                    let color = clip.colormatte_color.unwrap_or([0,0,0,255]);
+                    let color = clip.colormatte_color.unwrap_or([0, 0, 0, 255]);
                     info!(
                         "[COLOR_MATTE] frame={} clip={} color=({},{},{},{}) opacity={:.2}",
-                        frame_idx, clip.clip_id, color[0], color[1], color[2], color[3],
+                        frame_idx,
+                        clip.clip_id,
+                        color[0],
+                        color[1],
+                        color[2],
+                        color[3],
                         clip.compositing.opacity
                     );
                 }
@@ -195,12 +250,24 @@ impl TimelineRenderer {
                 self.render_shape(&mut canvas, clip, frame_idx, is_representative)?;
                 rendered_count += 1;
                 if is_representative {
-                    let color = clip.shape.as_ref().map(|s| s.fill).unwrap_or([0,0,0,255]);
+                    let color = clip
+                        .shape
+                        .as_ref()
+                        .map(|s| s.fill)
+                        .unwrap_or([0, 0, 0, 255]);
                     info!(
                         "[SHAPE] frame={} clip={} color=({},{},{},{}) opacity={:.2} radius={:.2}",
-                        frame_idx, clip.clip_id, color[0], color[1], color[2], color[3],
+                        frame_idx,
+                        clip.clip_id,
+                        color[0],
+                        color[1],
+                        color[2],
+                        color[3],
                         clip.compositing.opacity,
-                        clip.shape.as_ref().map(|s| s.border_radius_norm).unwrap_or(0.0)
+                        clip.shape
+                            .as_ref()
+                            .map(|s| s.border_radius_norm)
+                            .unwrap_or(0.0)
                     );
                 }
                 continue;
@@ -212,14 +279,23 @@ impl TimelineRenderer {
                 if is_representative {
                     info!(
                         "[ADJUSTMENT] frame={} clip={} effects={} opacity={:.2}",
-                        frame_idx, clip.clip_id, clip.effects.len(), clip.compositing.opacity
+                        frame_idx,
+                        clip.clip_id,
+                        clip.effects.len(),
+                        clip.compositing.opacity
                     );
                 }
                 continue;
             }
 
             if clip.clip_type == ClipType::Merged {
-                self.render_merged_clip(&mut canvas, clip, providers, frame_idx, is_representative)?;
+                self.render_merged_clip(
+                    &mut canvas,
+                    clip,
+                    providers,
+                    frame_idx,
+                    is_representative,
+                )?;
                 rendered_count += 1;
                 if is_representative {
                     let child_count = clip.merged_clip_data.as_ref().map(|e| e.len()).unwrap_or(0);
@@ -233,7 +309,13 @@ impl TimelineRenderer {
 
             match clip.clip_type {
                 ClipType::Video | ClipType::Image => {
-                    self.render_media_clip(&mut canvas, clip, providers, frame_idx, is_representative)?;
+                    self.render_media_clip(
+                        &mut canvas,
+                        clip,
+                        providers,
+                        frame_idx,
+                        is_representative,
+                    )?;
                     rendered_count += 1;
                     effects_executed += clip.effects.len() as u32;
                 }
@@ -251,7 +333,12 @@ impl TimelineRenderer {
         // Global color grading â€” full-frame post pass after compositing,
         // matching the preview's `globalGrading` shader output.
         if evaluated.global_grading.enabled {
-            grading::apply_global_grading(&mut canvas, self.width, self.height, &evaluated.global_grading);
+            grading::apply_global_grading(
+                &mut canvas,
+                self.width,
+                self.height,
+                &evaluated.global_grading,
+            );
         }
 
         if is_representative {
@@ -287,7 +374,10 @@ impl TimelineRenderer {
         let provider = match providers.get(&media.src) {
             Some(p) => p,
             None => {
-                warn!("[DECODE] frame={} clip={} NO_PROVIDER src={}", frame_idx, clip.clip_id, media.src);
+                warn!(
+                    "[DECODE] frame={} clip={} NO_PROVIDER src={}",
+                    frame_idx, clip.clip_id, media.src
+                );
                 return Ok(());
             }
         };
@@ -295,8 +385,10 @@ impl TimelineRenderer {
         let frame = match provider.get_frame(media.local_time_ms) {
             Ok(f) => f,
             Err(e) => {
-                warn!("[DECODE] frame={} clip={} decode_error={:?} src={} local_time_ms={:.2}",
-                    frame_idx, clip.clip_id, e, media.src, media.local_time_ms);
+                warn!(
+                    "[DECODE] frame={} clip={} decode_error={:?} src={} local_time_ms={:.2}",
+                    frame_idx, clip.clip_id, e, media.src, media.local_time_ms
+                );
                 return Ok(());
             }
         };
@@ -322,34 +414,66 @@ impl TimelineRenderer {
 
         let mut working = frame.data[..expected_bytes].to_vec();
         diag_capture_rgba(
-            &working, frame.width, frame.height,
+            &working,
+            frame.width,
+            frame.height,
             "pre_native_effects_input",
             &format!("{}_f{}", clip.clip_id, frame_idx),
         );
-        self.apply_effects(&mut working, frame.width, frame.height, &clip.effects, frame_idx, &clip.clip_id, is_representative)?;
+        self.apply_effects(
+            &mut working,
+            frame.width,
+            frame.height,
+            &clip.effects,
+            frame_idx,
+            &clip.clip_id,
+            is_representative,
+        )?;
         diag_capture_rgba(
-            &working, frame.width, frame.height,
+            &working,
+            frame.width,
+            frame.height,
             "post_native_effects_output",
             &format!("{}_f{}", clip.clip_id, frame_idx),
         );
-        self.composite_clip(canvas, &working, frame.width, frame.height, clip, frame_idx, is_representative)?;
+        self.composite_clip(
+            canvas,
+            &working,
+            frame.width,
+            frame.height,
+            clip,
+            frame_idx,
+            is_representative,
+        )?;
 
         Ok(())
     }
 
-    fn render_text_clip(&self, canvas: &mut [u8], clip: &EvaluatedClip, frame_idx: u64, is_representative: bool) {
+    fn render_text_clip(
+        &self,
+        canvas: &mut [u8],
+        clip: &EvaluatedClip,
+        frame_idx: u64,
+        is_representative: bool,
+    ) {
         let typography = match &clip.typography {
             Some(t) => t,
             None => {
                 if is_representative {
-                    warn!("[TEXT_RENDER] frame={} clip={} NO_TYPEGRAPHY", frame_idx, clip.clip_id);
+                    warn!(
+                        "[TEXT_RENDER] frame={} clip={} NO_TYPEGRAPHY",
+                        frame_idx, clip.clip_id
+                    );
                 }
                 return;
             }
         };
 
         if is_representative {
-            let active_words: Vec<usize> = typography.words.iter().enumerate()
+            let active_words: Vec<usize> = typography
+                .words
+                .iter()
+                .enumerate()
                 .filter(|(_, w)| w.is_active)
                 .map(|(i, _)| i)
                 .collect();
@@ -389,16 +513,18 @@ impl TimelineRenderer {
                 &clip.clip_id,
             );
         } else {
-            self.render_text_clip_transformed(canvas, clip, typography, frame_idx, is_representative);
+            self.render_text_clip_transformed(
+                canvas,
+                clip,
+                typography,
+                frame_idx,
+                is_representative,
+            );
         }
 
         // Property trace: Renderer stage (CPU path) â€” confirm the primitives
         // the evaluator resolved were executed by the software rasterizer.
-        ner_evaluation::diag::trace_renderer(
-            &clip.clip_id,
-            typography,
-            clip.compositing.opacity,
-        );
+        ner_evaluation::diag::trace_renderer(&clip.clip_id, typography, clip.compositing.opacity);
     }
 
     /// Render a text clip whose clip-level block transform (scale/rotate/flip)
@@ -462,8 +588,15 @@ impl TimelineRenderer {
         // rotated OUTPUT over-extent samples transparent where the source has
         // no content).
         ner_evaluation::text_renderer::render_text(
-            &mut buf, buf_w, buf_h, &shifted, clip.compositing.opacity,
-            &self.font_store, frame_idx, is_representative, &clip.clip_id,
+            &mut buf,
+            buf_w,
+            buf_h,
+            &shifted,
+            clip.compositing.opacity,
+            &self.font_store,
+            frame_idx,
+            is_representative,
+            &clip.clip_id,
         );
 
         // Placement: the buffer's top-left is the TRUE content-box top-left
@@ -471,23 +604,42 @@ impl TimelineRenderer {
         // content box, so the transform is the same similarity transform the
         // DOM applies to the full (unclipped) text div.
         composite_block_transform(
-            canvas, self.width, self.height, &buf, buf_w, buf_h,
-            bx0f, by0f,
-            clip.transform.scale_x, clip.transform.scale_y,
+            canvas,
+            self.width,
+            self.height,
+            &buf,
+            buf_w,
+            buf_h,
+            bx0f,
+            by0f,
+            clip.transform.scale_x,
+            clip.transform.scale_y,
             clip.transform.rotate,
-            clip.transform.anchor_x, clip.transform.anchor_y,
-            clip.transform.flip_x, clip.transform.flip_y,
-            buf_w as f64, buf_h as f64,
+            clip.transform.anchor_x,
+            clip.transform.anchor_y,
+            clip.transform.flip_x,
+            clip.transform.flip_y,
+            buf_w as f64,
+            buf_h as f64,
         );
     }
 
-    fn render_colormatte(&self, canvas: &mut [u8], clip: &EvaluatedClip, frame_idx: u64, is_representative: bool) -> Result<()> {
+    fn render_colormatte(
+        &self,
+        canvas: &mut [u8],
+        clip: &EvaluatedClip,
+        frame_idx: u64,
+        is_representative: bool,
+    ) -> Result<()> {
         let color = match clip.colormatte_color {
             Some(c) => c,
             None => return Ok(()),
         };
 
-        let opacity = clip.compositing.opacity;
+        // Dissolve-family transitions fade via transition_opacity (same
+        // product as the media path in composite_clip); without this factor
+        // colormattes paint opaque through the whole transition window.
+        let opacity = clip.compositing.opacity * clip.transition_opacity;
         if opacity <= 0.0 {
             return Ok(());
         }
@@ -527,7 +679,8 @@ impl TimelineRenderer {
                     if !clip.masks.is_empty() {
                         let nx = px as f64 / canvas_w_f;
                         let ny = py as f64 / canvas_h_f;
-                        mask_coverage = Mask::combined_coverage(&clip.masks, nx, ny, canvas_w_f, canvas_h_f);
+                        mask_coverage =
+                            Mask::combined_coverage(&clip.masks, nx, ny, canvas_w_f, canvas_h_f);
                         if mask_coverage <= 0.0 {
                             continue;
                         }
@@ -537,7 +690,12 @@ impl TimelineRenderer {
                     if idx + 3 < canvas.len() {
                         let blend_mode = clip.compositing.blend_mode;
                         let blend_param = match blend_mode {
-                            BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
+                            BlendMode::Hue
+                            | BlendMode::Saturation
+                            | BlendMode::Color
+                            | BlendMode::Luminosity => {
+                                clip.compositing.blend_mode_param.unwrap_or(0.5)
+                            }
                             BlendMode::Dissolve => clip.compositing.blend_mode_param.unwrap_or(0.5),
                             _ => 0.0,
                         };
@@ -554,9 +712,12 @@ impl TimelineRenderer {
                                     let dst_r = canvas[idx] as f64 / 255.0;
                                     let dst_g = canvas[idx + 1] as f64 / 255.0;
                                     let dst_b = canvas[idx + 2] as f64 / 255.0;
-                                    let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                                    let out_r =
+                                        (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
+                                    let out_g =
+                                        (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
+                                    let out_b =
+                                        (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
                                     canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                                     canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                                     canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -587,7 +748,18 @@ impl TimelineRenderer {
                             let dst_r = canvas[idx] as f64 / 255.0;
                             let dst_g = canvas[idx + 1] as f64 / 255.0;
                             let dst_b = canvas[idx + 2] as f64 / 255.0;
-                            let (out_r, out_g, out_b, out_a) = composite_blend(dst_r, dst_g, dst_b, dst_a, src_r, src_g, src_b, src_a, blend_mode, blend_param);
+                            let (out_r, out_g, out_b, out_a) = composite_blend(
+                                dst_r,
+                                dst_g,
+                                dst_b,
+                                dst_a,
+                                src_r,
+                                src_g,
+                                src_b,
+                                src_a,
+                                blend_mode,
+                                blend_param,
+                            );
                             canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                             canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                             canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -608,7 +780,15 @@ impl TimelineRenderer {
             chunk[2] = color[2];
             chunk[3] = 255;
         }
-        self.apply_effects(&mut scratch, self.width, self.height, &clip.effects, frame_idx, &clip.clip_id, is_representative)?;
+        self.apply_effects(
+            &mut scratch,
+            self.width,
+            self.height,
+            &clip.effects,
+            frame_idx,
+            &clip.clip_id,
+            is_representative,
+        )?;
 
         let canvas_origin_x = t.x;
         let canvas_origin_y = t.y;
@@ -627,7 +807,13 @@ impl TimelineRenderer {
                 if !clip.masks.is_empty() {
                     let nx = px as f64 / canvas_w as f64;
                     let ny = py as f64 / canvas_h as f64;
-                    mask_coverage = Mask::combined_coverage(&clip.masks, nx, ny, canvas_w as f64, canvas_h as f64);
+                    mask_coverage = Mask::combined_coverage(
+                        &clip.masks,
+                        nx,
+                        ny,
+                        canvas_w as f64,
+                        canvas_h as f64,
+                    );
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -640,7 +826,10 @@ impl TimelineRenderer {
                 if sidx + 3 < scratch.len() && idx + 3 < canvas.len() {
                     let blend_mode = clip.compositing.blend_mode;
                     let blend_param = match blend_mode {
-                        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
+                        BlendMode::Hue
+                        | BlendMode::Saturation
+                        | BlendMode::Color
+                        | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
                         BlendMode::Dissolve => clip.compositing.blend_mode_param.unwrap_or(0.5),
                         _ => 0.0,
                     };
@@ -678,7 +867,18 @@ impl TimelineRenderer {
                             canvas[idx + 3] = (out_a * 255.0) as u8;
                         }
                     } else {
-                        let (out_r, out_g, out_b, out_a) = composite_blend(dst_r, dst_g, dst_b, dst_a, src_r, src_g, src_b, src_a, blend_mode, blend_param);
+                        let (out_r, out_g, out_b, out_a) = composite_blend(
+                            dst_r,
+                            dst_g,
+                            dst_b,
+                            dst_a,
+                            src_r,
+                            src_g,
+                            src_b,
+                            src_a,
+                            blend_mode,
+                            blend_param,
+                        );
                         canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                         canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                         canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -690,14 +890,21 @@ impl TimelineRenderer {
         Ok(())
     }
 
-    fn render_shape(&self, canvas: &mut [u8], clip: &EvaluatedClip, frame_idx: u64, is_representative: bool) -> Result<()> {
+    fn render_shape(
+        &self,
+        canvas: &mut [u8],
+        clip: &EvaluatedClip,
+        frame_idx: u64,
+        is_representative: bool,
+    ) -> Result<()> {
         let shape = match &clip.shape {
             Some(s) => s,
             None => return Ok(()),
         };
         let color = shape.fill;
 
-        let opacity = clip.compositing.opacity;
+        // Same transition_opacity product as composite_clip (dissolves).
+        let opacity = clip.compositing.opacity * clip.transition_opacity;
         if opacity <= 0.0 {
             return Ok(());
         }
@@ -726,7 +933,15 @@ impl TimelineRenderer {
                 chunk[2] = color[2];
                 chunk[3] = 255;
             }
-            self.apply_effects(&mut scratch, self.width, self.height, &clip.effects, frame_idx, &clip.clip_id, is_representative)?;
+            self.apply_effects(
+                &mut scratch,
+                self.width,
+                self.height,
+                &clip.effects,
+                frame_idx,
+                &clip.clip_id,
+                is_representative,
+            )?;
 
             // v4: transform.x/y = box top-left.
             let canvas_origin_x = t.x;
@@ -739,26 +954,45 @@ impl TimelineRenderer {
                     if px < 0 || px >= canvas_w || py < 0 || py >= canvas_h {
                         continue;
                     }
-                    if !pixel_in_rounded_rect(dx as f64, dy as f64, shape_w as f64, shape_h as f64, radius_px) {
+                    if !pixel_in_rounded_rect(
+                        dx as f64,
+                        dy as f64,
+                        shape_w as f64,
+                        shape_h as f64,
+                        radius_px,
+                    ) {
                         continue;
                     }
                     let mut mask_coverage = 1.0;
                     if !clip.masks.is_empty() {
                         let nx = px as f64 / canvas_w as f64;
                         let ny = py as f64 / canvas_h as f64;
-                        mask_coverage = Mask::combined_coverage(&clip.masks, nx, ny, canvas_w as f64, canvas_h as f64);
+                        mask_coverage = Mask::combined_coverage(
+                            &clip.masks,
+                            nx,
+                            ny,
+                            canvas_w as f64,
+                            canvas_h as f64,
+                        );
                         if mask_coverage <= 0.0 {
                             continue;
                         }
                     }
-                    let sx = ((dx as f64 / shape_w as f64) * (self.width as f64 - 1.0)).round() as i64;
-                    let sy = ((dy as f64 / shape_h as f64) * (self.height as f64 - 1.0)).round() as i64;
+                    let sx =
+                        ((dx as f64 / shape_w as f64) * (self.width as f64 - 1.0)).round() as i64;
+                    let sy =
+                        ((dy as f64 / shape_h as f64) * (self.height as f64 - 1.0)).round() as i64;
                     let sidx = ((sy as u32 * self.width + sx as u32) * 4) as usize;
                     let idx = ((py as u32 * self.width + px as u32) * 4) as usize;
                     if sidx + 3 < scratch.len() && idx + 3 < canvas.len() {
                         let blend_mode = clip.compositing.blend_mode;
                         let blend_param = match blend_mode {
-                            BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
+                            BlendMode::Hue
+                            | BlendMode::Saturation
+                            | BlendMode::Color
+                            | BlendMode::Luminosity => {
+                                clip.compositing.blend_mode_param.unwrap_or(0.5)
+                            }
                             BlendMode::Dissolve => clip.compositing.blend_mode_param.unwrap_or(0.5),
                             _ => 0.0,
                         };
@@ -775,9 +1009,12 @@ impl TimelineRenderer {
                             if h < src_a {
                                 let out_a = src_a + dst_a * (1.0 - src_a);
                                 if out_a > 0.0 {
-                                    let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
-                                    let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
+                                    let out_r =
+                                        (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
+                                    let out_g =
+                                        (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
+                                    let out_b =
+                                        (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
                                     canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                                     canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                                     canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -796,7 +1033,18 @@ impl TimelineRenderer {
                                 canvas[idx + 3] = (out_a * 255.0) as u8;
                             }
                         } else {
-                            let (out_r, out_g, out_b, out_a) = composite_blend(dst_r, dst_g, dst_b, dst_a, src_r, src_g, src_b, src_a, blend_mode, blend_param);
+                            let (out_r, out_g, out_b, out_a) = composite_blend(
+                                dst_r,
+                                dst_g,
+                                dst_b,
+                                dst_a,
+                                src_r,
+                                src_g,
+                                src_b,
+                                src_a,
+                                blend_mode,
+                                blend_param,
+                            );
                             canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                             canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                             canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -814,7 +1062,13 @@ impl TimelineRenderer {
 
         for dy in 0..shape_h {
             for dx in 0..shape_w {
-                if !pixel_in_rounded_rect(dx as f64, dy as f64, shape_w as f64, shape_h as f64, radius_px) {
+                if !pixel_in_rounded_rect(
+                    dx as f64,
+                    dy as f64,
+                    shape_w as f64,
+                    shape_h as f64,
+                    radius_px,
+                ) {
                     continue;
                 }
                 let px = dx + canvas_origin_x as i64;
@@ -826,7 +1080,13 @@ impl TimelineRenderer {
                 if !clip.masks.is_empty() {
                     let nx = px as f64 / canvas_w as f64;
                     let ny = py as f64 / canvas_h as f64;
-                    mask_coverage = Mask::combined_coverage(&clip.masks, nx, ny, canvas_w as f64, canvas_h as f64);
+                    mask_coverage = Mask::combined_coverage(
+                        &clip.masks,
+                        nx,
+                        ny,
+                        canvas_w as f64,
+                        canvas_h as f64,
+                    );
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -835,7 +1095,10 @@ impl TimelineRenderer {
                 if idx + 3 < canvas.len() {
                     let blend_mode = clip.compositing.blend_mode;
                     let blend_param = match blend_mode {
-                        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
+                        BlendMode::Hue
+                        | BlendMode::Saturation
+                        | BlendMode::Color
+                        | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
                         BlendMode::Dissolve => clip.compositing.blend_mode_param.unwrap_or(0.5),
                         _ => 0.0,
                     };
@@ -885,7 +1148,18 @@ impl TimelineRenderer {
                         let dst_r = canvas[idx] as f64 / 255.0;
                         let dst_g = canvas[idx + 1] as f64 / 255.0;
                         let dst_b = canvas[idx + 2] as f64 / 255.0;
-                        let (out_r, out_g, out_b, out_a) = composite_blend(dst_r, dst_g, dst_b, dst_a, src_r, src_g, src_b, src_a, blend_mode, blend_param);
+                        let (out_r, out_g, out_b, out_a) = composite_blend(
+                            dst_r,
+                            dst_g,
+                            dst_b,
+                            dst_a,
+                            src_r,
+                            src_g,
+                            src_b,
+                            src_a,
+                            blend_mode,
+                            blend_param,
+                        );
                         canvas[idx] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                         canvas[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                         canvas[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -897,18 +1171,36 @@ impl TimelineRenderer {
         Ok(())
     }
 
-    fn render_adjustment_layer(&self, canvas: &mut [u8], clip: &EvaluatedClip, frame_idx: u64, is_representative: bool) -> Result<()> {
-        let opacity = clip.compositing.opacity.clamp(0.0, 1.0);
+    fn render_adjustment_layer(
+        &self,
+        canvas: &mut [u8],
+        clip: &EvaluatedClip,
+        frame_idx: u64,
+        is_representative: bool,
+    ) -> Result<()> {
+        // Same transition_opacity product as composite_clip (dissolves fade
+        // the layer's contribution like every other clip kind).
+        let opacity = (clip.compositing.opacity * clip.transition_opacity).clamp(0.0, 1.0);
         if opacity <= 0.0 || clip.effects.is_empty() {
             return Ok(());
         }
 
         let mut temp = canvas.to_vec();
-        self.apply_effects(&mut temp, self.width, self.height, &clip.effects, frame_idx, &clip.clip_id, is_representative)?;
+        self.apply_effects(
+            &mut temp,
+            self.width,
+            self.height,
+            &clip.effects,
+            frame_idx,
+            &clip.clip_id,
+            is_representative,
+        )?;
 
         let blend_mode = clip.compositing.blend_mode;
         let blend_param = match blend_mode {
-            BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
+            BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => {
+                clip.compositing.blend_mode_param.unwrap_or(0.5)
+            }
             BlendMode::Dissolve => clip.compositing.blend_mode_param.unwrap_or(0.5),
             _ => 0.0,
         };
@@ -951,7 +1243,18 @@ impl TimelineRenderer {
                         canvas[i + 3] = (out_a * 255.0) as u8;
                     }
                 } else {
-                    let (out_r, out_g, out_b, out_a) = composite_blend(dst_r, dst_g, dst_b, dst_a, src_r, src_g, src_b, src_a, blend_mode, blend_param);
+                    let (out_r, out_g, out_b, out_a) = composite_blend(
+                        dst_r,
+                        dst_g,
+                        dst_b,
+                        dst_a,
+                        src_r,
+                        src_g,
+                        src_b,
+                        src_a,
+                        blend_mode,
+                        blend_param,
+                    );
                     canvas[i] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
                     canvas[i + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
                     canvas[i + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
@@ -1000,19 +1303,40 @@ impl TimelineRenderer {
                         if let Some(provider) = providers.get(&media.src) {
                             if let Ok(frame) = provider.get_frame(media.local_time_ms) {
                                 let mut working = frame.data.clone();
-                                let evaluated_effects: Vec<EvaluatedEffect> = entry.effects.iter().enumerate().map(|(i, e)| {
-                                    let kind = e.kind.clone();
-                                    EvaluatedEffect {
-                                        effect_id: e.id.clone(),
-                                        kind: kind.clone(),
-                                        params: EffectParams::from_browser(&kind, &e.params.iter().filter_map(|(k, v)| v.as_f64().map(|f| (k.clone(), f))).collect()),
-                                        order: i as u32,
-                                        technology_family: TechnologyFamily::classify(&kind),
-                                        pipeline_stage: PipelineStage::for_effect(&kind),
-                                        masks: Vec::new(),
-                                    }
-                                }).collect();
-                                self.apply_effects(&mut working, frame.width, frame.height, &evaluated_effects, frame_idx, &entry.id, is_representative)?;
+                                let evaluated_effects: Vec<EvaluatedEffect> = entry
+                                    .effects
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, e)| {
+                                        let kind = e.kind.clone();
+                                        EvaluatedEffect {
+                                            effect_id: e.id.clone(),
+                                            kind: kind.clone(),
+                                            params: EffectParams::from_browser(
+                                                &kind,
+                                                &e.params
+                                                    .iter()
+                                                    .filter_map(|(k, v)| {
+                                                        v.as_f64().map(|f| (k.clone(), f))
+                                                    })
+                                                    .collect(),
+                                            ),
+                                            order: i as u32,
+                                            technology_family: TechnologyFamily::classify(&kind),
+                                            pipeline_stage: PipelineStage::for_effect(&kind),
+                                            masks: Vec::new(),
+                                        }
+                                    })
+                                    .collect();
+                                self.apply_effects(
+                                    &mut working,
+                                    frame.width,
+                                    frame.height,
+                                    &evaluated_effects,
+                                    frame_idx,
+                                    &entry.id,
+                                    is_representative,
+                                )?;
 
                                 let entry_clip = EvaluatedClip {
                                     clip_id: entry.id.clone(),
@@ -1058,7 +1382,15 @@ impl TimelineRenderer {
                                     transition_is_incoming: false,
                                 };
 
-                                self.composite_clip(canvas, &working, frame.width, frame.height, &entry_clip, frame_idx, is_representative)?;
+                                self.composite_clip(
+                                    canvas,
+                                    &working,
+                                    frame.width,
+                                    frame.height,
+                                    &entry_clip,
+                                    frame_idx,
+                                    is_representative,
+                                )?;
                             }
                         }
                     }
@@ -1068,9 +1400,22 @@ impl TimelineRenderer {
         Ok(())
     }
 
-    fn apply_effects(&self, pixels: &mut [u8], width: u32, height: u32, effects: &[EvaluatedEffect], frame_idx: u64, clip_id: &str, is_representative: bool) -> Result<()> {
+    fn apply_effects(
+        &self,
+        pixels: &mut [u8],
+        width: u32,
+        height: u32,
+        effects: &[EvaluatedEffect],
+        frame_idx: u64,
+        clip_id: &str,
+        is_representative: bool,
+    ) -> Result<()> {
         for effect in effects {
-            let checksum_before = if is_representative { pixel_checksum(pixels) } else { 0 };
+            let checksum_before = if is_representative {
+                pixel_checksum(pixels)
+            } else {
+                0
+            };
             let applied = true;
 
             // Effect masking (canonical mask system): mask = spatial selector
@@ -1144,7 +1489,9 @@ impl TimelineRenderer {
                 "extract" => {
                     let pre_extract = pixels.to_vec();
                     diag_capture_rgba(
-                        &pre_extract, width, height,
+                        &pre_extract,
+                        width,
+                        height,
                         "pre_native_extract_input",
                         &format!("{}_f{}", clip_id, frame_idx),
                     );
@@ -1156,7 +1503,9 @@ impl TimelineRenderer {
                         effect.params.extract_invert,
                     );
                     diag_capture_rgba(
-                        pixels, width, height,
+                        pixels,
+                        width,
+                        height,
                         "post_native_extract_output",
                         &format!("{}_f{}", clip_id, frame_idx),
                     );
@@ -1238,7 +1587,12 @@ impl TimelineRenderer {
                 "camera-blur" => {
                     let radius = (effect.params.camera_blur_percent * 0.3).max(0.0);
                     if radius > 0.0 {
-                        ner_effects::blur::gaussian_blur(pixels, self.width, self.height, radius as u32);
+                        ner_effects::blur::gaussian_blur(
+                            pixels,
+                            self.width,
+                            self.height,
+                            radius as u32,
+                        );
                     }
                 }
                 "directional-blur" => {
@@ -1271,8 +1625,14 @@ impl TimelineRenderer {
                 // â”€â”€ CSS-FX family (distort + FilmImpact looks) â”€â”€
                 // All rendered by one canonical stage chain matching the GPU
                 // generic shader and the browser's CSS buildFilter semantics.
-                "lens-distortion" | "magnify" | "mirror" | "offset" | "spherize"
-                | "turbulent-displace" | "twirl" | "wave-warp"
+                "lens-distortion"
+                | "magnify"
+                | "mirror"
+                | "offset"
+                | "spherize"
+                | "turbulent-displace"
+                | "twirl"
+                | "wave-warp"
                 | "fi-camera-shake-fx"
                 | "fi-alpha-fx"
                 | "fi-blur-fx"
@@ -1311,17 +1671,21 @@ impl TimelineRenderer {
                     for x in 0..width as usize {
                         let nx = (x as f64 + 0.5) / w;
                         let cov = ner_evaluation::types::Mask::combined_coverage(
-                            &effect.masks, nx, ny, w, h,
+                            &effect.masks,
+                            nx,
+                            ny,
+                            w,
+                            h,
                         );
                         if cov >= 1.0 {
                             continue;
                         }
                         let idx = (y * width as usize + x) * 4;
                         for c in 0..4 {
-                            pixels[idx + c] = (pre[idx + c] as f64 * (1.0 - cov)
-                                + pixels[idx + c] as f64 * cov)
-                                .round()
-                                .clamp(0.0, 255.0) as u8;
+                            pixels[idx + c] =
+                                (pre[idx + c] as f64 * (1.0 - cov) + pixels[idx + c] as f64 * cov)
+                                    .round()
+                                    .clamp(0.0, 255.0) as u8;
                         }
                     }
                 }
@@ -1345,7 +1709,16 @@ impl TimelineRenderer {
         Ok(())
     }
 
-    fn composite_clip(&self, canvas: &mut [u8], src_pixels: &[u8], src_w: u32, src_h: u32, clip: &EvaluatedClip, frame_idx: u64, is_representative: bool) -> Result<()> {
+    fn composite_clip(
+        &self,
+        canvas: &mut [u8],
+        src_pixels: &[u8],
+        src_w: u32,
+        src_h: u32,
+        clip: &EvaluatedClip,
+        frame_idx: u64,
+        is_representative: bool,
+    ) -> Result<()> {
         let canvas_w = self.width as i64;
         let canvas_h = self.height as i64;
 
@@ -1460,7 +1833,8 @@ impl TimelineRenderer {
                 if !clip.masks.is_empty() {
                     let nx = (sx / src_w as f64).clamp(0.0, 1.0);
                     let ny = (sy / src_h as f64).clamp(0.0, 1.0);
-                    mask_coverage = Mask::combined_coverage(&clip.masks, nx, ny, src_w as f64, src_h as f64);
+                    mask_coverage =
+                        Mask::combined_coverage(&clip.masks, nx, ny, src_w as f64, src_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -1476,8 +1850,10 @@ impl TimelineRenderer {
                 let canvas_px_x = org_x as i64 + dx;
                 let canvas_px_y = org_y as i64 + dy;
 
-                if canvas_px_x < 0 || canvas_px_x >= canvas_w
-                    || canvas_px_y < 0 || canvas_px_y >= canvas_h
+                if canvas_px_x < 0
+                    || canvas_px_x >= canvas_w
+                    || canvas_px_y < 0
+                    || canvas_px_y >= canvas_h
                 {
                     continue;
                 }
@@ -1518,8 +1894,10 @@ impl TimelineRenderer {
 
                     let blend_mode = clip.compositing.blend_mode;
                     let blend_param = match blend_mode {
-                        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity =>
-                            clip.compositing.blend_mode_param.unwrap_or(0.5),
+                        BlendMode::Hue
+                        | BlendMode::Saturation
+                        | BlendMode::Color
+                        | BlendMode::Luminosity => clip.compositing.blend_mode_param.unwrap_or(0.5),
                         BlendMode::Dissolve => clip.compositing.blend_mode_param.unwrap_or(0.5),
                         _ => 0.0,
                     };
@@ -1543,8 +1921,14 @@ impl TimelineRenderer {
                         }
                     } else {
                         let (out_r, out_g, out_b, out_a) = composite_blend(
-                            dst_r, dst_g, dst_b, dst_a,
-                            src_r, src_g, src_b, src_a,
+                            dst_r,
+                            dst_g,
+                            dst_b,
+                            dst_a,
+                            src_r,
+                            src_g,
+                            src_b,
+                            src_a,
                             blend_mode,
                             blend_param,
                         );
@@ -1586,12 +1970,24 @@ impl TimelineRenderer {
 
         // Render outgoing clip into a temp buffer (full canvas size)
         let mut buf_a = vec![0u8; (self.width * self.height * 4) as usize];
-        self.render_clip_to_buffer(&mut buf_a, outgoing, providers, frame_idx, is_representative)?;
+        self.render_clip_to_buffer(
+            &mut buf_a,
+            outgoing,
+            providers,
+            frame_idx,
+            is_representative,
+        )?;
 
         // Render incoming clip into a temp buffer (or blank if no incoming)
         let mut buf_b = vec![0u8; (self.width * self.height * 4) as usize];
         if let Some(incoming) = incoming {
-            self.render_clip_to_buffer(&mut buf_b, incoming, providers, frame_idx, is_representative)?;
+            self.render_clip_to_buffer(
+                &mut buf_b,
+                incoming,
+                providers,
+                frame_idx,
+                is_representative,
+            )?;
         } else {
             // Edge placement (IN / OUT): the second side is OPAQUE BLACK,
             // mirroring the preview's WebGL compositor -- never transparent.
@@ -1622,10 +2018,21 @@ impl TimelineRenderer {
                     for x in 0..w {
                         let idx = ((y * w + x) * 4) as usize;
                         let (r, g, b, a) = apply_transition_pixel(
-                            kind, progress, params,
-                            buf_a[idx], buf_a[idx + 1], buf_a[idx + 2], buf_a[idx + 3],
-                            buf_b[idx], buf_b[idx + 1], buf_b[idx + 2], buf_b[idx + 3],
-                            x, y, w, h,
+                            kind,
+                            progress,
+                            params,
+                            buf_a[idx],
+                            buf_a[idx + 1],
+                            buf_a[idx + 2],
+                            buf_a[idx + 3],
+                            buf_b[idx],
+                            buf_b[idx + 1],
+                            buf_b[idx + 2],
+                            buf_b[idx + 3],
+                            x,
+                            y,
+                            w,
+                            h,
                         );
                         canvas[idx] = r;
                         canvas[idx + 1] = g;
@@ -1642,10 +2049,21 @@ impl TimelineRenderer {
                         continue;
                     }
                     let (r, g, b, a) = apply_transition_pixel(
-                        kind, progress, params,
-                        buf_a[idx], buf_a[idx + 1], buf_a[idx + 2], buf_a[idx + 3],
-                        buf_b[idx], buf_b[idx + 1], buf_b[idx + 2], buf_b[idx + 3],
-                        x, y, w, h,
+                        kind,
+                        progress,
+                        params,
+                        buf_a[idx],
+                        buf_a[idx + 1],
+                        buf_a[idx + 2],
+                        buf_a[idx + 3],
+                        buf_b[idx],
+                        buf_b[idx + 1],
+                        buf_b[idx + 2],
+                        buf_b[idx + 3],
+                        x,
+                        y,
+                        w,
+                        h,
                     );
                     canvas[idx] = r;
                     canvas[idx + 1] = g;
@@ -1658,7 +2076,10 @@ impl TimelineRenderer {
         if is_representative {
             info!(
                 "[TRANSITION_CPU] frame={} kind={} progress={:.2} outgoing={} incoming={}",
-                frame_idx, kind, progress, outgoing.clip_id,
+                frame_idx,
+                kind,
+                progress,
+                outgoing.clip_id,
                 incoming.map(|c| c.clip_id.as_str()).unwrap_or("none"),
             );
         }
@@ -1856,13 +2277,7 @@ fn composite_block_transform(
 /// interpolated in LINEAR space (the source is Rgba8UnormSrgb, so wgpu
 /// auto-decodes each texel on sample, interpolates, and auto-re-encodes on
 /// the sRGB write); alpha is unencoded and interpolates as raw bytes.
-fn sample_bilinear(
-    src: &[u8],
-    src_w: u32,
-    src_h: u32,
-    sx: f64,
-    sy: f64,
-) -> (u8, u8, u8, u8) {
+fn sample_bilinear(src: &[u8], src_w: u32, src_h: u32, sx: f64, sy: f64) -> (u8, u8, u8, u8) {
     let cx = (sx - 0.5).clamp(0.0, (src_w - 1) as f64);
     let cy = (sy - 0.5).clamp(0.0, (src_h - 1) as f64);
     let x0i = cx.floor() as usize;
@@ -1924,9 +2339,18 @@ fn apply_transition_pixel(
     kind: &str,
     progress: f64,
     params: &HashMap<String, f64>,
-    a_r: u8, a_g: u8, a_b: u8, a_a: u8,
-    b_r: u8, b_g: u8, b_b: u8, b_a: u8,
-    x: usize, y: usize, w: usize, h: usize,
+    a_r: u8,
+    a_g: u8,
+    a_b: u8,
+    a_a: u8,
+    b_r: u8,
+    b_g: u8,
+    b_b: u8,
+    b_a: u8,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
 ) -> (u8, u8, u8, u8) {
     let p = progress as f32;
     // GPU fragment uvs sit at pixel CENTERS (fullscreen-quad interpolation),
@@ -1998,10 +2422,10 @@ fn apply_transition_pixel(
         "slide" => {
             let direction = params.get("direction").copied().unwrap_or(1.0) as i32;
             let (boundary, coord) = match direction {
-                0 => (p, uv_x),         // slide left: B enters from right
-                1 => (1.0 - p, uv_x),   // slide right: B enters from left
-                2 => (p, uv_y),         // slide up: B enters from bottom
-                _ => (1.0 - p, uv_y),   // slide down: B enters from top
+                0 => (p, uv_x),       // slide left: B enters from right
+                1 => (1.0 - p, uv_x), // slide right: B enters from left
+                2 => (p, uv_y),       // slide up: B enters from bottom
+                _ => (1.0 - p, uv_y), // slide down: B enters from top
             };
             if coord < boundary {
                 (a_r, a_g, a_b, a_a)
@@ -2128,7 +2552,11 @@ fn apply_transition_pixel(
         }
         // â”€â”€ Dip to black: both clips fade through black â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         "dip-to-black" => {
-            let black_phase = if p < 0.5 { 1.0 - p * 2.0 } else { (p - 0.5) * 2.0 };
+            let black_phase = if p < 0.5 {
+                1.0 - p * 2.0
+            } else {
+                (p - 0.5) * 2.0
+            };
             if p < 0.5 {
                 // A fading to black
                 let r = a_r as f32 * black_phase;
@@ -2145,7 +2573,11 @@ fn apply_transition_pixel(
         }
         // â”€â”€ Dip to white: both clips fade through white â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         "dip-to-white" => {
-            let white_phase = if p < 0.5 { 1.0 - p * 2.0 } else { (p - 0.5) * 2.0 };
+            let white_phase = if p < 0.5 {
+                1.0 - p * 2.0
+            } else {
+                (p - 0.5) * 2.0
+            };
             if p < 0.5 {
                 let r = a_r as f32 * white_phase + 255.0 * (1.0 - white_phase);
                 let g = a_g as f32 * white_phase + 255.0 * (1.0 - white_phase);
@@ -2175,8 +2607,18 @@ fn apply_transition_pixel(
         // â”€â”€ CHECKERBOARD: fs_checkerboard (shaders.rs:114) â”€â”€
         // ── CHECKERBOARD: fs_checkerboard (shaders.rs:114) ──
         "checkerboard" => {
-            let count_w = params.get("u_width").or_else(|| params.get("width")).copied().unwrap_or(50.0).max(1.0) as f32;
-            let count_h = params.get("u_height").or_else(|| params.get("height")).copied().unwrap_or(50.0).max(1.0) as f32;
+            let count_w = params
+                .get("u_width")
+                .or_else(|| params.get("width"))
+                .copied()
+                .unwrap_or(50.0)
+                .max(1.0) as f32;
+            let count_h = params
+                .get("u_height")
+                .or_else(|| params.get("height"))
+                .copied()
+                .unwrap_or(50.0)
+                .max(1.0) as f32;
             // blockSize = count/res → grid = floor(uv * res/count)
             let grid_x = (uv_x * w as f32 / count_w).floor() as i32;
             let grid_y = (uv_y * h as f32 / count_h).floor() as i32;
@@ -2187,8 +2629,18 @@ fn apply_transition_pixel(
         }
         // ── RANDOM_BLOCKS: fs_random_blocks (shaders.rs:128) ──
         "random-blocks" => {
-            let count_w = params.get("u_width").or_else(|| params.get("width")).copied().unwrap_or(30.0).max(1.0) as f32;
-            let count_h = params.get("u_height").or_else(|| params.get("height")).copied().unwrap_or(30.0).max(1.0) as f32;
+            let count_w = params
+                .get("u_width")
+                .or_else(|| params.get("width"))
+                .copied()
+                .unwrap_or(30.0)
+                .max(1.0) as f32;
+            let count_h = params
+                .get("u_height")
+                .or_else(|| params.get("height"))
+                .copied()
+                .unwrap_or(30.0)
+                .max(1.0) as f32;
             let grid_x = (uv_x * w as f32 / count_w).floor() as i32;
             let grid_y = (uv_y * h as f32 / count_h).floor() as i32;
             let hv = checker_wipe_hash(grid_x, grid_y);
@@ -2216,10 +2668,16 @@ fn apply_transition_pixel(
             let d_y = (uv_y - 0.5).abs();
             let half = scale * 0.5;
             let (edge_x, edge_y) = if soft > 0.0 {
-                (smoothstep_f32(half - soft, half + soft, d_x), smoothstep_f32(half - soft, half + soft, d_y))
+                (
+                    smoothstep_f32(half - soft, half + soft, d_x),
+                    smoothstep_f32(half - soft, half + soft, d_y),
+                )
             } else {
                 // step(d, halfSize): 1 when d <= halfSize (inside box)
-                (if d_x <= half { 1.0 } else { 0.0 }, if d_y <= half { 1.0 } else { 0.0 })
+                (
+                    if d_x <= half { 1.0 } else { 0.0 },
+                    if d_y <= half { 1.0 } else { 0.0 },
+                )
             };
             let edge = edge_x * edge_y;
             // mix(color_a, color_b, edge)
@@ -2239,13 +2697,21 @@ fn apply_transition_pixel(
             let edge = if soft > 0.0 {
                 smoothstep_f32(p - soft, p + soft, blade_p)
             } else {
-                if blade_p <= p { 1.0 } else { 0.0 }
+                if blade_p <= p {
+                    1.0
+                } else {
+                    0.0
+                }
             };
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
         // â”€â”€ RADIAL_WIPE: MASK_WIPE v4 (shaders.rs:670) â”€â”€
         "radial-wipe" => {
-            let angle_deg = params.get("angle").or_else(|| params.get("startAngle")).copied().unwrap_or(0.0) as f32;
+            let angle_deg = params
+                .get("angle")
+                .or_else(|| params.get("startAngle"))
+                .copied()
+                .unwrap_or(0.0) as f32;
             let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.3;
             let aspect = (w as f32 / h as f32).max(0.0001);
             let cx = (uv_x - 0.5) * aspect;
@@ -2257,7 +2723,11 @@ fn apply_transition_pixel(
             let edge = if soft > 0.0 {
                 smoothstep_f32(sweep - soft, sweep + soft, rel_angle)
             } else {
-                if rel_angle <= sweep { 1.0 } else { 0.0 }
+                if rel_angle <= sweep {
+                    1.0
+                } else {
+                    0.0
+                }
             };
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
@@ -2285,7 +2755,11 @@ fn apply_transition_pixel(
             let edge = if soft > 0.0 {
                 smoothstep_f32(p - soft, p + soft, wedge)
             } else {
-                if wedge <= p { 1.0 } else { 0.0 }
+                if wedge <= p {
+                    1.0
+                } else {
+                    0.0
+                }
             };
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, edge, a_a)
         }
@@ -2293,7 +2767,11 @@ fn apply_transition_pixel(
 
         // â”€â”€ CENTER_SPLIT: MASK_WIPE v14 (shaders.rs:769) â”€â”€
         "center-split" => {
-            let orientation = params.get("orientation").or_else(|| params.get("splitDir")).copied().unwrap_or(0.0) as f32;
+            let orientation = params
+                .get("orientation")
+                .or_else(|| params.get("splitDir"))
+                .copied()
+                .unwrap_or(0.0) as f32;
             let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.05;
             let split = p * 0.5;
             let e = if orientation < 0.5 {
@@ -2332,7 +2810,11 @@ fn apply_transition_pixel(
             let w_a = 1.0 - p;
             let w_b = p;
             let total = w_a + w_b;
-            let (n_a, n_b) = if total > 0.0 { (w_a / total, w_b / total) } else { (w_a, w_b) };
+            let (n_a, n_b) = if total > 0.0 {
+                (w_a / total, w_b / total)
+            } else {
+                (w_a, w_b)
+            };
             // Operate in linear space (sRGB texels auto-decoded by wgpu).
             let la = [
                 srgb_to_linear(a_r as f64 / 255.0),
@@ -2354,7 +2836,9 @@ fn apply_transition_pixel(
             let max_luma = luma(la).max(luma(lb));
             if blended_luma > max_luma && blended_luma > 0.001 {
                 let k = max_luma / blended_luma;
-                for c in mixed.iter_mut() { *c *= k; }
+                for c in mixed.iter_mut() {
+                    *c *= k;
+                }
             }
             (
                 (linear_to_srgb(mixed[0].clamp(0.0, 1.0)) * 255.0 + 0.5) as u8,
@@ -2464,21 +2948,33 @@ fn warn_once_per_kind(kind: &str) {
 /// The GPU wipe shaders' deterministic hash tables (shaders.rs:39-65).
 /// CHECKER_WIPE_HASH: 4Ã—4, CHECKERBOARD_HASH: 2Ã—2, RANDOM_WIPE_HASH: 64 columns.
 const CHECKER_WIPE_HASH: [f32; 16] = [
-    0.0, 0.25, 0.4296875, 0.17578125,
-    0.24609375, 0.59765625, 0.638671875, 0.234375,
-    0.15625, 0.25, 0.9375, 0.556640625,
-    0.04296875, 0.7646484375, 0.6953125, 0.1943359375,
+    0.0,
+    0.25,
+    0.4296875,
+    0.17578125,
+    0.24609375,
+    0.59765625,
+    0.638671875,
+    0.234375,
+    0.15625,
+    0.25,
+    0.9375,
+    0.556640625,
+    0.04296875,
+    0.7646484375,
+    0.6953125,
+    0.1943359375,
 ];
 const CHECKERBOARD_HASH: [f32; 4] = [0.0, 0.25, 0.24609375, 0.59765625];
 const RANDOM_WIPE_HASH: [f32; 64] = [
-    0.0, 0.25, 0.4296875, 0.17578125, 0.5, 0.23828125, 0.09375, 0.56835938,
-    0.4140625, 0.07128906, 0.0859375, 0.33105469, 0.69140625, 0.47314453, 0.445, 0.61132813,
-    0.71484375, 0.32226563, 0.66210938, 0.0078125, 0.953125, 0.13671875, 0.37255859, 0.78515625,
-    0.29370117, 0.37890625, 0.68457031, 0.67578125, 0.71484375, 0.734375, 0.1796875, 0.22070313,
-    0.12109375, 0.64453125, 0.86328125, 0.34550476, 0.5, 0.27636719, 0.54296875, 0.69921875,
-    0.70703125, 0.640625, 0.13867188, 0.328125, 0.52832031, 0.73828125, 0.68505859, 0.76171875,
-    0.73339844, 0.22265625, 0.7734375, 0.58203125, 0.54101563, 0.13671875, 0.6875, 0.85351563,
-    0.16796875, 0.57617188, 0.25, 0.66113281, 0.94140625, 0.1328125, 0.953125, 0.72265625,
+    0.0, 0.25, 0.4296875, 0.17578125, 0.5, 0.23828125, 0.09375, 0.56835938, 0.4140625, 0.07128906,
+    0.0859375, 0.33105469, 0.69140625, 0.47314453, 0.445, 0.61132813, 0.71484375, 0.32226563,
+    0.66210938, 0.0078125, 0.953125, 0.13671875, 0.37255859, 0.78515625, 0.29370117, 0.37890625,
+    0.68457031, 0.67578125, 0.71484375, 0.734375, 0.1796875, 0.22070313, 0.12109375, 0.64453125,
+    0.86328125, 0.34550476, 0.5, 0.27636719, 0.54296875, 0.69921875, 0.70703125, 0.640625,
+    0.13867188, 0.328125, 0.52832031, 0.73828125, 0.68505859, 0.76171875, 0.73339844, 0.22265625,
+    0.7734375, 0.58203125, 0.54101563, 0.13671875, 0.6875, 0.85351563, 0.16796875, 0.57617188,
+    0.25, 0.66113281, 0.94140625, 0.1328125, 0.953125, 0.72265625,
 ];
 fn checker_wipe_hash(gx: i32, gy: i32) -> f32 {
     let x = gx.clamp(0, 3) as usize;
@@ -2497,7 +2993,8 @@ fn random_wipe_hash(col: i32) -> f32 {
 /// Cross-backend deterministic integer hash (WGSL `ihash`, shaders.rs:3281).
 /// `p` is the lattice coordinate (floor'd), matching i32 conversion in WGSL.
 fn ihash(x: f32, y: f32) -> f32 {
-    let n = (x as i32).wrapping_mul(374761393i32)
+    let n = (x as i32)
+        .wrapping_mul(374761393i32)
         .wrapping_add((y as i32).wrapping_mul(668265263i32));
     let n = (n ^ (n >> 13)).wrapping_mul(1274126177i32);
     let n = n ^ (n >> 16);
@@ -2530,12 +3027,7 @@ fn smoothstep_f32(edge0: f32, edge1: f32, x: f32) -> f32 {
 /// (`srgb_to_lin3` on write). The decode+encode round-trip is the identity,
 /// so this is a plain byte lerp.
 #[inline]
-fn mix_srgb(
-    ar: u8, ag: u8, ab: u8,
-    br: u8, bg: u8, bb: u8,
-    t: f32,
-    alpha: u8,
-) -> (u8, u8, u8, u8) {
+fn mix_srgb(ar: u8, ag: u8, ab: u8, br: u8, bg: u8, bb: u8, t: f32, alpha: u8) -> (u8, u8, u8, u8) {
     let r = ar as f32 + (br as f32 - ar as f32) * t;
     let g = ag as f32 + (bg as f32 - ag as f32) * t;
     let b = ab as f32 + (bb as f32 - ab as f32) * t;
@@ -2546,13 +3038,25 @@ fn mix_srgb(
 /// wgpu-decoded (linear) texel values, with one sRGB re-encode on write.
 #[inline]
 fn mix_linear(
-    ar: u8, ag: u8, ab: u8,
-    br: u8, bg: u8, bb: u8,
+    ar: u8,
+    ag: u8,
+    ab: u8,
+    br: u8,
+    bg: u8,
+    bb: u8,
     t: f32,
     alpha: u8,
 ) -> (u8, u8, u8, u8) {
-    let lin_a = [srgb_to_linear(ar as f64 / 255.0), srgb_to_linear(ag as f64 / 255.0), srgb_to_linear(ab as f64 / 255.0)];
-    let lin_b = [srgb_to_linear(br as f64 / 255.0), srgb_to_linear(bg as f64 / 255.0), srgb_to_linear(bb as f64 / 255.0)];
+    let lin_a = [
+        srgb_to_linear(ar as f64 / 255.0),
+        srgb_to_linear(ag as f64 / 255.0),
+        srgb_to_linear(ab as f64 / 255.0),
+    ];
+    let lin_b = [
+        srgb_to_linear(br as f64 / 255.0),
+        srgb_to_linear(bg as f64 / 255.0),
+        srgb_to_linear(bb as f64 / 255.0),
+    ];
     let mut out = [0u8; 3];
     for c in 0..3 {
         let mixed = lin_a[c] * (1.0 - t as f64) + lin_b[c] * t as f64;
@@ -2566,7 +3070,13 @@ fn mix_linear(
 /// clamp-to-edge linear sampler. RGB interpolated in LINEAR space (sRGB
 /// texels auto-decoded), alpha raw â€” identical to `sample_bilinear` above.
 fn sample_buf_clamped(src: &[u8], w: usize, h: usize, sx: f64, sy: f64) -> [f32; 4] {
-    let (r, g, b, a) = sample_bilinear(src, w as u32, h as u32, sx.clamp(0.0, w as f64), sy.clamp(0.0, h as f64));
+    let (r, g, b, a) = sample_bilinear(
+        src,
+        w as u32,
+        h as u32,
+        sx.clamp(0.0, w as f64),
+        sy.clamp(0.0, h as f64),
+    );
     [r as f32, g as f32, b as f32, a as f32]
 }
 
@@ -2574,10 +3084,7 @@ fn sample_buf_clamped(src: &[u8], w: usize, h: usize, sx: f64, sy: f64) -> [f32;
 /// Band-slide samples A at per-band shifted UVs; whip/cross-zoom blur along
 /// multi-tap kernels.
 fn is_frame_level_transition(kind: &str) -> bool {
-    matches!(
-        kind,
-        "whip" | "cross-zoom" | "band-slide"
-    )
+    matches!(kind, "whip" | "cross-zoom" | "band-slide")
 }
 
 /// Render a full transition frame. Kinds needing buffer-wide sampling run here;
@@ -2595,12 +3102,7 @@ fn apply_transition_frame(
 ) -> bool {
     let p = progress.clamp(0.0, 1.0) as f32;
     // GPU fragment uvs sit at pixel centers (fullscreen quad, NDC half-texel).
-    let cuv = |x: usize, y: usize| {
-        (
-            (x as f32 + 0.5) / w as f32,
-            (y as f32 + 0.5) / h as f32,
-        )
-    };
+    let cuv = |x: usize, y: usize| ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
 
     match kind {
         // â”€â”€ WHIP: fs_whip (shaders.rs:3171) â€” directional motion-blur slide â”€â”€
@@ -2614,18 +3116,41 @@ fn apply_transition_frame(
                     let mut total = 0.0f32;
                     let mut i = -4.0f32;
                     loop {
-                        if i > 4.0 { break; }
+                        if i > 4.0 {
+                            break;
+                        }
                         let weight = -i.abs() / 5.0 + 1.0;
                         let mut t = p + i * blur_px / 64.0 * 0.1;
                         t = t.clamp(0.0, 1.0);
                         let (mut off_x, mut off_y) = (0.0f32, 0.0f32);
                         let (mut bs_x, mut bs_y) = (0.0f32, 0.0f32);
-                        if dir < 0.5 { off_x = t; bs_x = 1.0; }
-                        else if dir < 1.5 { off_x = -t; bs_x = -1.0; }
-                        else if dir < 2.5 { off_y = t; bs_y = 1.0; }
-                        else { off_y = -t; bs_y = -1.0; }
-                        let a = sample_buf_clamped(buf_a, w, h, (uv_x + off_x) as f64 * w as f64, (uv_y + off_y) as f64 * h as f64);
-                        let b = sample_buf_clamped(buf_b, w, h, (uv_x + off_x - bs_x) as f64 * w as f64, (uv_y + off_y - bs_y) as f64 * h as f64);
+                        if dir < 0.5 {
+                            off_x = t;
+                            bs_x = 1.0;
+                        } else if dir < 1.5 {
+                            off_x = -t;
+                            bs_x = -1.0;
+                        } else if dir < 2.5 {
+                            off_y = t;
+                            bs_y = 1.0;
+                        } else {
+                            off_y = -t;
+                            bs_y = -1.0;
+                        }
+                        let a = sample_buf_clamped(
+                            buf_a,
+                            w,
+                            h,
+                            (uv_x + off_x) as f64 * w as f64,
+                            (uv_y + off_y) as f64 * h as f64,
+                        );
+                        let b = sample_buf_clamped(
+                            buf_b,
+                            w,
+                            h,
+                            (uv_x + off_x - bs_x) as f64 * w as f64,
+                            (uv_y + off_y - bs_y) as f64 * h as f64,
+                        );
                         // step(uv.x + off.x, progress): 1 when progress >= uv.x + off.x
                         let edge = if p >= uv_x + off_x { 1.0 } else { 0.0 };
                         for c in 0..3 {
@@ -2677,12 +3202,28 @@ fn apply_transition_frame(
                         let sb_x = uv_b_x + off_x;
                         let sb_y = uv_b_y + off_y;
                         if (0.0..=1.0).contains(&sa_x) && (0.0..=1.0).contains(&sa_y) {
-                            let s = sample_buf_clamped(buf_a, w, h, sa_x as f64 * w as f64, sa_y as f64 * h as f64);
-                            for c in 0..3 { color_a[c] += srgb_to_linear(s[c] as f64 / 255.0) * weight as f64; }
+                            let s = sample_buf_clamped(
+                                buf_a,
+                                w,
+                                h,
+                                sa_x as f64 * w as f64,
+                                sa_y as f64 * h as f64,
+                            );
+                            for c in 0..3 {
+                                color_a[c] += srgb_to_linear(s[c] as f64 / 255.0) * weight as f64;
+                            }
                         }
                         if (0.0..=1.0).contains(&sb_x) && (0.0..=1.0).contains(&sb_y) {
-                            let s = sample_buf_clamped(buf_b, w, h, sb_x as f64 * w as f64, sb_y as f64 * h as f64);
-                            for c in 0..3 { color_b[c] += srgb_to_linear(s[c] as f64 / 255.0) * weight as f64; }
+                            let s = sample_buf_clamped(
+                                buf_b,
+                                w,
+                                h,
+                                sb_x as f64 * w as f64,
+                                sb_y as f64 * h as f64,
+                            );
+                            for c in 0..3 {
+                                color_b[c] += srgb_to_linear(s[c] as f64 / 255.0) * weight as f64;
+                            }
                         }
                         total += weight;
                     }
@@ -2701,19 +3242,43 @@ fn apply_transition_frame(
                     let chrom_y = dir_y * 0.008 * sin_p;
                     let inb = |v: f32| (0.0..=1.0).contains(&v);
                     if inb(uv_a_x + chrom_x) && inb(uv_a_y + chrom_y) {
-                        let s = sample_buf_clamped(buf_a, w, h, (uv_a_x + chrom_x) as f64 * w as f64, (uv_a_y + chrom_y) as f64 * h as f64);
+                        let s = sample_buf_clamped(
+                            buf_a,
+                            w,
+                            h,
+                            (uv_a_x + chrom_x) as f64 * w as f64,
+                            (uv_a_y + chrom_y) as f64 * h as f64,
+                        );
                         color_a[0] = s[0] as f64;
                     }
                     if inb(uv_a_x - chrom_x) && inb(uv_a_y - chrom_y) {
-                        let s = sample_buf_clamped(buf_a, w, h, (uv_a_x - chrom_x) as f64 * w as f64, (uv_a_y - chrom_y) as f64 * h as f64);
+                        let s = sample_buf_clamped(
+                            buf_a,
+                            w,
+                            h,
+                            (uv_a_x - chrom_x) as f64 * w as f64,
+                            (uv_a_y - chrom_y) as f64 * h as f64,
+                        );
                         color_a[2] = s[2] as f64;
                     }
                     if inb(uv_b_x + chrom_x) && inb(uv_b_y + chrom_y) {
-                        let s = sample_buf_clamped(buf_b, w, h, (uv_b_x + chrom_x) as f64 * w as f64, (uv_b_y + chrom_y) as f64 * h as f64);
+                        let s = sample_buf_clamped(
+                            buf_b,
+                            w,
+                            h,
+                            (uv_b_x + chrom_x) as f64 * w as f64,
+                            (uv_b_y + chrom_y) as f64 * h as f64,
+                        );
                         color_b[0] = s[0] as f64;
                     }
                     if inb(uv_b_x - chrom_x) && inb(uv_b_y - chrom_y) {
-                        let s = sample_buf_clamped(buf_b, w, h, (uv_b_x - chrom_x) as f64 * w as f64, (uv_b_y - chrom_y) as f64 * h as f64);
+                        let s = sample_buf_clamped(
+                            buf_b,
+                            w,
+                            h,
+                            (uv_b_x - chrom_x) as f64 * w as f64,
+                            (uv_b_y - chrom_y) as f64 * h as f64,
+                        );
                         color_b[2] = s[2] as f64;
                     }
                     let dissolve = smoothstep_f32(0.3, 0.7, p);
@@ -2721,7 +3286,8 @@ fn apply_transition_frame(
                     let idx = (y * w + x) * 4;
                     for c in 0..3 {
                         let blended = color_a[c] + (color_b[c] - color_a[c]) * dissolve as f64;
-                        let lin = srgb_to_linear((blended * exposure as f64 / 255.0).clamp(0.0, 1.0));
+                        let lin =
+                            srgb_to_linear((blended * exposure as f64 / 255.0).clamp(0.0, 1.0));
                         out[idx + c] = (linear_to_srgb(lin.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
                     }
                     out[idx + 3] = 255;
@@ -2752,11 +3318,21 @@ fn apply_transition_frame(
                     }
                     let idx = (y * w + x) * 4;
                     if sx >= 0.0 && sx <= 1.0 && sy >= 0.0 && sy <= 1.0 {
-                        let s = sample_buf_clamped(buf_a, w, h, sx as f64 * w as f64, sy as f64 * h as f64);
-                        out[idx] = s[0] as u8; out[idx + 1] = s[1] as u8; out[idx + 2] = s[2] as u8;
+                        let s = sample_buf_clamped(
+                            buf_a,
+                            w,
+                            h,
+                            sx as f64 * w as f64,
+                            sy as f64 * h as f64,
+                        );
+                        out[idx] = s[0] as u8;
+                        out[idx + 1] = s[1] as u8;
+                        out[idx + 2] = s[2] as u8;
                     } else {
                         let bi = idx;
-                        out[idx] = buf_b[bi]; out[idx + 1] = buf_b[bi + 1]; out[idx + 2] = buf_b[bi + 2];
+                        out[idx] = buf_b[bi];
+                        out[idx + 1] = buf_b[bi + 1];
+                        out[idx + 2] = buf_b[bi + 2];
                     }
                     out[idx + 3] = 255;
                 }
@@ -2765,8 +3341,6 @@ fn apply_transition_frame(
         }
 
         // â”€â”€ MORPH_CUT: fs_morph_cut (shaders.rs:1523) â€” block-match warp â”€â”€
-
-
         _ => false,
     }
 }
@@ -2824,8 +3398,14 @@ fn adjust_color(r: f64, g: f64, b: f64, factor: f64) -> (f64, f64, f64) {
 
 /// W3C non-separable blend helpers (Hue/Saturation/Color/Luminosity).
 /// Lum = 0.3 R + 0.59 G + 0.11 B per compositing spec.
-#[inline] fn w3c_lum(r: f64, g: f64, b: f64) -> f64 { 0.3 * r + 0.59 * g + 0.11 * b }
-#[inline] fn w3c_sat(r: f64, g: f64, b: f64) -> f64 { r.max(g).max(b) - r.min(g).min(b) }
+#[inline]
+fn w3c_lum(r: f64, g: f64, b: f64) -> f64 {
+    0.3 * r + 0.59 * g + 0.11 * b
+}
+#[inline]
+fn w3c_sat(r: f64, g: f64, b: f64) -> f64 {
+    r.max(g).max(b) - r.min(g).min(b)
+}
 fn w3c_clip_color(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     let l = w3c_lum(r, g, b);
     let n = r.min(g).min(b);
@@ -2847,7 +3427,15 @@ fn w3c_set_sat(c: (f64, f64, f64), s: f64) -> (f64, f64, f64) {
     let (r, g, b) = c;
     let cmin = r.min(g).min(b);
     let cmax = r.max(g).max(b);
-    if cmax > cmin { ((r - cmin) * s / (cmax - cmin), (g - cmin) * s / (cmax - cmin), (b - cmin) * s / (cmax - cmin)) } else { (0.0, 0.0, 0.0) }
+    if cmax > cmin {
+        (
+            (r - cmin) * s / (cmax - cmin),
+            (g - cmin) * s / (cmax - cmin),
+            (b - cmin) * s / (cmax - cmin),
+        )
+    } else {
+        (0.0, 0.0, 0.0)
+    }
 }
 fn w3c_set_lum(c: (f64, f64, f64), l: f64) -> (f64, f64, f64) {
     let (r, g, b) = c;
@@ -2855,41 +3443,76 @@ fn w3c_set_lum(c: (f64, f64, f64), l: f64) -> (f64, f64, f64) {
     w3c_clip_color(r + d, g + d, b + d)
 }
 
-fn blend_channel(src: f64, dst: f64, src_rgb: (f64, f64, f64), dst_rgb: (f64, f64, f64), mode: BlendMode, blend_param: f64) -> (f64, f64, f64) {
+fn blend_channel(
+    src: f64,
+    dst: f64,
+    src_rgb: (f64, f64, f64),
+    dst_rgb: (f64, f64, f64),
+    mode: BlendMode,
+    blend_param: f64,
+) -> (f64, f64, f64) {
     match mode {
         BlendMode::Normal => (src, src, src),
         BlendMode::Dissolve => (src, src, src), // handled per-pixel in composite site via hash/opacity
         BlendMode::Multiply => (src * dst, src * dst, src * dst),
-        BlendMode::Screen => (1.0 - (1.0 - src) * (1.0 - dst), 1.0 - (1.0 - src) * (1.0 - dst), 1.0 - (1.0 - src) * (1.0 - dst)),
+        BlendMode::Screen => (
+            1.0 - (1.0 - src) * (1.0 - dst),
+            1.0 - (1.0 - src) * (1.0 - dst),
+            1.0 - (1.0 - src) * (1.0 - dst),
+        ),
         BlendMode::Overlay => {
-            let r = if dst < 0.5 { 2.0 * src * dst } else { 1.0 - 2.0 * (1.0 - src) * (1.0 - dst) };
+            let r = if dst < 0.5 {
+                2.0 * src * dst
+            } else {
+                1.0 - 2.0 * (1.0 - src) * (1.0 - dst)
+            };
             (r, r, r)
         }
         BlendMode::Darken => (src.min(dst), src.min(dst), src.min(dst)),
         BlendMode::Lighten => (src.max(dst), src.max(dst), src.max(dst)),
         BlendMode::ColorDodge => {
-            let r = if src >= 1.0 { 1.0 } else { (dst / (1.0 - src)).min(1.0) };
+            let r = if src >= 1.0 {
+                1.0
+            } else {
+                (dst / (1.0 - src)).min(1.0)
+            };
             (r, r, r)
         }
         BlendMode::ColorBurn => {
-            let r = if src <= 0.0 { 0.0 } else { 1.0 - ((1.0 - dst) / src).min(1.0) };
+            let r = if src <= 0.0 {
+                0.0
+            } else {
+                1.0 - ((1.0 - dst) / src).min(1.0)
+            };
             (r, r, r)
         }
         BlendMode::HardLight => {
-            let r = if src < 0.5 { 2.0 * src * dst } else { 1.0 - 2.0 * (1.0 - src) * (1.0 - dst) };
+            let r = if src < 0.5 {
+                2.0 * src * dst
+            } else {
+                1.0 - 2.0 * (1.0 - src) * (1.0 - dst)
+            };
             (r, r, r)
         }
         BlendMode::SoftLight => {
             let r = if src < 0.5 {
                 dst - (1.0 - 2.0 * src) * dst * (1.0 - dst)
             } else {
-                let d = if dst < 0.25 { ((16.0 * dst - 12.0) * dst + 4.0) * dst } else { dst.sqrt() };
+                let d = if dst < 0.25 {
+                    ((16.0 * dst - 12.0) * dst + 4.0) * dst
+                } else {
+                    dst.sqrt()
+                };
                 dst + (2.0 * src - 1.0) * (d - dst)
             };
             (r, r, r)
         }
         BlendMode::Difference => ((src - dst).abs(), (src - dst).abs(), (src - dst).abs()),
-        BlendMode::Exclusion => (src + dst - 2.0 * src * dst, src + dst - 2.0 * src * dst, src + dst - 2.0 * src * dst),
+        BlendMode::Exclusion => (
+            src + dst - 2.0 * src * dst,
+            src + dst - 2.0 * src * dst,
+            src + dst - 2.0 * src * dst,
+        ),
         BlendMode::Hue => {
             // W3C non-separable: Hue of source, Sat+Lum of backdrop
             let sat_b = w3c_sat(dst_rgb.0, dst_rgb.1, dst_rgb.2);
@@ -2919,7 +3542,13 @@ fn blend_channel(src: f64, dst: f64, src_rgb: (f64, f64, f64), dst_rgb: (f64, f6
         BlendMode::DarkerColor => {
             let s_sum = src_rgb.0 + src_rgb.1 + src_rgb.2;
             let d_sum = dst_rgb.0 + dst_rgb.1 + dst_rgb.2;
-            if d_sum < s_sum { dst_rgb } else if s_sum < d_sum { src_rgb } else { dst_rgb }
+            if d_sum < s_sum {
+                dst_rgb
+            } else if s_sum < d_sum {
+                src_rgb
+            } else {
+                dst_rgb
+            }
         }
         BlendMode::LinearDodge => {
             let r = (dst + src).min(1.0);
@@ -2928,13 +3557,27 @@ fn blend_channel(src: f64, dst: f64, src_rgb: (f64, f64, f64), dst_rgb: (f64, f6
         BlendMode::LighterColor => {
             let s_sum = src_rgb.0 + src_rgb.1 + src_rgb.2;
             let d_sum = dst_rgb.0 + dst_rgb.1 + dst_rgb.2;
-            if d_sum > s_sum { dst_rgb } else if s_sum > d_sum { src_rgb } else { dst_rgb }
+            if d_sum > s_sum {
+                dst_rgb
+            } else if s_sum > d_sum {
+                src_rgb
+            } else {
+                dst_rgb
+            }
         }
         BlendMode::VividLight => {
             let r = if src <= 0.5 {
-                if src <= 1e-6 { 0.0 } else { 1.0 - ((1.0 - dst) / (2.0 * src)).min(1.0) }
+                if src <= 1e-6 {
+                    0.0
+                } else {
+                    1.0 - ((1.0 - dst) / (2.0 * src)).min(1.0)
+                }
             } else {
-                if src >= 1.0 - 1e-6 { 1.0 } else { (dst / (2.0 * (1.0 - src))).min(1.0) }
+                if src >= 1.0 - 1e-6 {
+                    1.0
+                } else {
+                    (dst / (2.0 * (1.0 - src))).min(1.0)
+                }
             };
             (r, r, r)
         }
@@ -2943,7 +3586,11 @@ fn blend_channel(src: f64, dst: f64, src_rgb: (f64, f64, f64), dst_rgb: (f64, f6
             (r, r, r)
         }
         BlendMode::PinLight => {
-            let r = if src <= 0.5 { dst.min(2.0 * src) } else { dst.max(2.0 * src - 1.0) };
+            let r = if src <= 0.5 {
+                dst.min(2.0 * src)
+            } else {
+                dst.max(2.0 * src - 1.0)
+            };
             (r, r, r)
         }
         BlendMode::HardMix => {
@@ -2955,15 +3602,25 @@ fn blend_channel(src: f64, dst: f64, src_rgb: (f64, f64, f64), dst_rgb: (f64, f6
             (r, r, r)
         }
         BlendMode::Divide => {
-            let r = if src.abs() < 1e-6 { 1.0 } else { (dst / src).min(1.0).max(0.0) };
+            let r = if src.abs() < 1e-6 {
+                1.0
+            } else {
+                (dst / src).min(1.0).max(0.0)
+            };
             (r, r, r)
         }
     }
 }
 
 fn composite_blend(
-    dst_r: f64, dst_g: f64, dst_b: f64, dst_a: f64,
-    src_r: f64, src_g: f64, src_b: f64, src_a: f64,
+    dst_r: f64,
+    dst_g: f64,
+    dst_b: f64,
+    dst_a: f64,
+    src_r: f64,
+    src_g: f64,
+    src_b: f64,
+    src_a: f64,
     mode: BlendMode,
     blend_param: f64,
 ) -> (f64, f64, f64, f64) {
@@ -2981,8 +3638,16 @@ fn composite_blend(
 
     // For non-Normal modes: convert sRGBâ†’linear, blend in linear, convert back.
     // This matches the GPU shader which receives linear values from Rgba8UnormSrgb sampling.
-    let src_lin = (srgb_to_linear(src_r), srgb_to_linear(src_g), srgb_to_linear(src_b));
-    let dst_lin = (srgb_to_linear(dst_r), srgb_to_linear(dst_g), srgb_to_linear(dst_b));
+    let src_lin = (
+        srgb_to_linear(src_r),
+        srgb_to_linear(src_g),
+        srgb_to_linear(src_b),
+    );
+    let dst_lin = (
+        srgb_to_linear(dst_r),
+        srgb_to_linear(dst_g),
+        srgb_to_linear(dst_b),
+    );
 
     // Per-channel blend, matching the GPU shader (blend_channel per r/g/b).
     // For per-channel modes (1-11) the scalar src/dst drives each channel;
@@ -2992,12 +3657,26 @@ fn composite_blend(
     let (_, blend_g, _) = blend_channel(src_lin.1, dst_lin.1, src_lin, dst_lin, mode, blend_param);
     let (_, _, blend_b) = blend_channel(src_lin.2, dst_lin.2, src_lin, dst_lin, mode, blend_param);
 
-    let out_lin_r = (blend_r * src_a * dst_a + src_lin.0 * src_a * (1.0 - dst_a) + dst_lin.0 * dst_a * (1.0 - src_a)) / out_a;
-    let out_lin_g = (blend_g * src_a * dst_a + src_lin.1 * src_a * (1.0 - dst_a) + dst_lin.1 * dst_a * (1.0 - src_a)) / out_a;
-    let out_lin_b = (blend_b * src_a * dst_a + src_lin.2 * src_a * (1.0 - dst_a) + dst_lin.2 * dst_a * (1.0 - src_a)) / out_a;
+    let out_lin_r = (blend_r * src_a * dst_a
+        + src_lin.0 * src_a * (1.0 - dst_a)
+        + dst_lin.0 * dst_a * (1.0 - src_a))
+        / out_a;
+    let out_lin_g = (blend_g * src_a * dst_a
+        + src_lin.1 * src_a * (1.0 - dst_a)
+        + dst_lin.1 * dst_a * (1.0 - src_a))
+        / out_a;
+    let out_lin_b = (blend_b * src_a * dst_a
+        + src_lin.2 * src_a * (1.0 - dst_a)
+        + dst_lin.2 * dst_a * (1.0 - src_a))
+        / out_a;
 
     // Convert linearâ†’sRGB for output (matches wgpu auto-conversion on Rgba8UnormSrgb write)
-    (linear_to_srgb(out_lin_r), linear_to_srgb(out_lin_g), linear_to_srgb(out_lin_b), out_a)
+    (
+        linear_to_srgb(out_lin_r),
+        linear_to_srgb(out_lin_g),
+        linear_to_srgb(out_lin_b),
+        out_a,
+    )
 }
 
 /// Hard-edge rounded-rect containment test in rect-local pixel coordinates.
@@ -3024,18 +3703,29 @@ fn pixel_in_rounded_rect(px: f64, py: f64, w: f64, h: f64, radius_px: f64) -> bo
 }
 
 fn srgb_to_linear(c: f64) -> f64 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn linear_to_srgb(c: f64) -> f64 {
-    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+    if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 /// Dissolve hash: deterministic per-pixel 0..1 based on canvas coords + clip seed.
 /// Integer hash (same as WGSL) so CPU/GPU agree. Seed is 0..1 from evaluator.
 fn dissolve_hash(x: i64, y: i64, seed: f64) -> f64 {
     let su = (seed * 1000000.0) as u32;
-    let mut h: u32 = (x as u32).wrapping_mul(374761393).wrapping_add((y as u32).wrapping_mul(668265263)).wrapping_add(su.wrapping_mul(1274126177));
+    let mut h: u32 = (x as u32)
+        .wrapping_mul(374761393)
+        .wrapping_add((y as u32).wrapping_mul(668265263))
+        .wrapping_add(su.wrapping_mul(1274126177));
     h ^= h >> 13;
     h = h.wrapping_mul(1274126177);
     h ^= h >> 16;
@@ -3067,10 +3757,18 @@ fn css_geom_remap(
     let src = pixels.to_vec();
     let rad = (rot_deg as f64) * std::f64::consts::PI / 180.0;
     let (cos_r, sin_r) = (rad.cos(), rad.sin());
-    let sx = if flip_x { -(scale as f64) } else { scale as f64 };
+    let sx = if flip_x {
+        -(scale as f64)
+    } else {
+        scale as f64
+    };
     let sy = scale as f64;
     // Guard against degenerate scales.
-    let sx = if sx.abs() < 1e-6 { 1e-6 * sx.signum() } else { sx };
+    let sx = if sx.abs() < 1e-6 {
+        1e-6 * sx.signum()
+    } else {
+        sx
+    };
     let sy = if sy.abs() < 1e-6 { 1e-6 } else { sy };
     let (cx, cy) = ((w - 1) as f64 / 2.0, (h - 1) as f64 / 2.0);
 
@@ -3136,8 +3834,20 @@ fn css_corner_radius_alpha(pixels: &mut [u8], width: u32, height: u32, pct: f32)
     for y in 0..height as usize {
         for x in 0..width as usize {
             // Distance from the nearest corner center (for corners only).
-            let dx = if (x as f64) < rx { rx - x as f64 } else if (x as f64) > w - rx { x as f64 - (w - rx) } else { 0.0 };
-            let dy = if (y as f64) < ry { ry - y as f64 } else if (y as f64) > h - ry { y as f64 - (h - ry) } else { 0.0 };
+            let dx = if (x as f64) < rx {
+                rx - x as f64
+            } else if (x as f64) > w - rx {
+                x as f64 - (w - rx)
+            } else {
+                0.0
+            };
+            let dy = if (y as f64) < ry {
+                ry - y as f64
+            } else if (y as f64) > h - ry {
+                y as f64 - (h - ry)
+            } else {
+                0.0
+            };
             if dx > 0.0 && dy > 0.0 && (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) > 1.0 {
                 let idx = (y * width as usize + x) * 4;
                 pixels[idx + 3] = 0;
@@ -3220,10 +3930,25 @@ fn css_ring_band(pixels: &mut [u8], width: u32, height: u32, size_px: f32, color
 }
 
 /// The canonical CSS-FX stage chain (see module comment above).
-pub fn apply_css_fx(pixels: &mut [u8], width: u32, height: u32, p: &ner_evaluation::types::EffectParams) {
-    let needs_geom = p.fx_scale != 1.0 || p.fx_flip_x || p.fx_translate != [0.0, 0.0] || p.fx_rotate_deg != 0.0;
+pub fn apply_css_fx(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    p: &ner_evaluation::types::EffectParams,
+) {
+    let needs_geom =
+        p.fx_scale != 1.0 || p.fx_flip_x || p.fx_translate != [0.0, 0.0] || p.fx_rotate_deg != 0.0;
     if needs_geom {
-        css_geom_remap(pixels, width, height, p.fx_scale, p.fx_flip_x, p.fx_translate[0], p.fx_translate[1], p.fx_rotate_deg);
+        css_geom_remap(
+            pixels,
+            width,
+            height,
+            p.fx_scale,
+            p.fx_flip_x,
+            p.fx_translate[0],
+            p.fx_translate[1],
+            p.fx_rotate_deg,
+        );
     }
     if p.fx_corner_radius_pct > 0.0 {
         css_corner_radius_alpha(pixels, width, height, p.fx_corner_radius_pct);
@@ -3232,7 +3957,12 @@ pub fn apply_css_fx(pixels: &mut [u8], width: u32, height: u32, p: &ner_evaluati
         css_mosaic(pixels, width, height, p.fx_mosaic_block);
     }
     if p.blur_radius > 0.01 {
-        ner_effects::blur::gaussian_blur(pixels, width, height, p.blur_radius.round().max(1.0) as u32);
+        ner_effects::blur::gaussian_blur(
+            pixels,
+            width,
+            height,
+            p.blur_radius.round().max(1.0) as u32,
+        );
     }
     if p.brightness != 1.0 {
         color_matrix::apply_brightness(pixels, p.brightness - 1.0);
@@ -3244,7 +3974,13 @@ pub fn apply_css_fx(pixels: &mut [u8], width: u32, height: u32, p: &ner_evaluati
         color_matrix::apply_hue_rotate(pixels, p.hue_rotate_deg);
     }
     if p.fx_vignette_amount > 0.0 {
-        css_vignette(pixels, width, height, p.fx_vignette_amount, p.fx_vignette_mid);
+        css_vignette(
+            pixels,
+            width,
+            height,
+            p.fx_vignette_amount,
+            p.fx_vignette_mid,
+        );
     }
     if p.fx_ring_size_px > 0.0 {
         css_ring_band(pixels, width, height, p.fx_ring_size_px, p.fx_ring_color);
@@ -3262,7 +3998,11 @@ fn pixel_checksum(pixels: &[u8]) -> u64 {
         return 0;
     }
     let mut sum: u64 = 0;
-    let step = if pixels.len() > 4096 { pixels.len() / 256 } else { 4 };
+    let step = if pixels.len() > 4096 {
+        pixels.len() / 256
+    } else {
+        4
+    };
     let mut i = 0;
     while i < pixels.len() {
         sum = sum.wrapping_mul(31).wrapping_add(pixels[i] as u64);
@@ -3276,15 +4016,35 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn a_pixel() -> (u8, u8, u8, u8) { (200, 100, 50, 255) }
-    fn b_pixel() -> (u8, u8, u8, u8) { (50, 150, 200, 255) }
+    fn a_pixel() -> (u8, u8, u8, u8) {
+        (200, 100, 50, 255)
+    }
+    fn b_pixel() -> (u8, u8, u8, u8) {
+        (50, 150, 200, 255)
+    }
 
     #[test]
     fn test_cross_dissolve_at_zero_returns_a() {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r, g, b, a) = apply_transition_pixel("cross-dissolve", 0.0, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "cross-dissolve",
+            0.0,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     }
 
@@ -3293,7 +4053,23 @@ mod tests {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r, g, b, a) = apply_transition_pixel("cross-dissolve", 1.0, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "cross-dissolve",
+            1.0,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     }
 
@@ -3302,7 +4078,23 @@ mod tests {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r, g, b, a) = apply_transition_pixel("cross-dissolve", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "cross-dissolve",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 125);
         assert_eq!(g, 125);
         assert_eq!(b, 125);
@@ -3314,8 +4106,26 @@ mod tests {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r1, g1, b1, a1) = apply_transition_pixel("fade", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
-        let (r2, g2, b2, a2) = apply_transition_pixel("cross-dissolve", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r1, g1, b1, a1) = apply_transition_pixel(
+            "fade", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1,
+        );
+        let (r2, g2, b2, a2) = apply_transition_pixel(
+            "cross-dissolve",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!((r1, g1, b1, a1), (r2, g2, b2, a2));
     }
 
@@ -3324,7 +4134,23 @@ mod tests {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r, g, b, a) = apply_transition_pixel("additive-dissolve", 0.0, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "additive-dissolve",
+            0.0,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     }
 
@@ -3333,7 +4159,23 @@ mod tests {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r, g, b, a) = apply_transition_pixel("additive-dissolve", 1.0, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "additive-dissolve",
+            1.0,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 250);
         assert_eq!(g, 250);
         assert_eq!(b, 250);
@@ -3346,10 +4188,14 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // push left: boundary at 1.0 - p = 0.5, left side (uv_x < 0.5) shows A, right shows B
-        let (r, g, b, a) = apply_transition_pixel("push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
+        );
         // x=0, uv_x=0, boundary=0.5, coord < boundary â†’ A
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
-        let (r, g, b, a) = apply_transition_pixel("push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
+        );
         // x=1, uv_x=0.5, boundary=0.5, coord >= boundary â†’ B
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     }
@@ -3360,10 +4206,14 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // push right: boundary at p = 0.5, left side shows A, right shows B
-        let (r, g, b, a) = apply_transition_pixel("push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
+        );
         // direction=1 (right), boundary=0.5, uv_x=0, coord < boundary â†’ A
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
-        let (r, g, b, a) = apply_transition_pixel("push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "push", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
+        );
         // uv_x=0.5, coord >= boundary â†’ B
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     }
@@ -3374,10 +4224,14 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // slide left: boundary at p = 0.5, left side is A, right side is B
-        let (r, g, b, a) = apply_transition_pixel("slide", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "slide", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
+        );
         // direction=0 (left), boundary=0.5, uv_x=0, coord < boundary â†’ A
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
-        let (r, g, b, a) = apply_transition_pixel("slide", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "slide", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
+        );
         // uv_x=0.5, coord >= boundary â†’ B
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     }
@@ -3388,10 +4242,14 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // wipe left-to-right: coord < p â†’ B, else A
-        let (r, g, b, a) = apply_transition_pixel("wipe", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "wipe", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2,
+        );
         // direction=0, coord=uv_x=0, 0 < 0.5 â†’ B
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
-        let (r, g, b, a) = apply_transition_pixel("wipe", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "wipe", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 0, 2, 2,
+        );
         // uv_x=0.5, 0.5 >= 0.5 â†’ A
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     }
@@ -3402,10 +4260,42 @@ mod tests {
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // Pixel-center uvs (GPU parity): 4x4 grid, pixel (2,2) uv=(0.625,0.625),
         // dist=0.177 < radius=0.5*0.71=0.355 -> B
-        let (r, g, b, a) = apply_transition_pixel("iris-round", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4);
+        let (r, g, b, a) = apply_transition_pixel(
+            "iris-round",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            2,
+            2,
+            4,
+            4,
+        );
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
         // corner pixel (0,0) uv=(0.125,0.125), dist=0.53 > 0.355 -> A
-        let (r, g, b, a) = apply_transition_pixel("iris-round", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 4, 4);
+        let (r, g, b, a) = apply_transition_pixel(
+            "iris-round",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            4,
+            4,
+        );
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     }
 
@@ -3415,13 +4305,16 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // pixel (2,2) uv=(0.625,0.625), half=0.25, |0.625-0.5|=0.125 < 0.25 -> B
-        let (r, g, b, a) = apply_transition_pixel("iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4);
+        let (r, g, b, a) = apply_transition_pixel(
+            "iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4,
+        );
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
         // corner pixel (0,0) uv=(0.125,0.125), |0.125-0.5|=0.375 >= 0.25 -> A
-        let (r, g, b, a) = apply_transition_pixel("iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 4, 4);
+        let (r, g, b, a) = apply_transition_pixel(
+            "iris-box", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 4, 4,
+        );
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     }
-
 
     #[test]
     fn test_clock_wipe_at_quarter() {
@@ -3434,7 +4327,23 @@ mod tests {
         // For pixel at top (uv_x=0.5, uv_y=0), angle=-Ï€/2, rel_angle=(-Ï€/2-Ï€) mod 2Ï€ = 3Ï€/2, 3Ï€/2 >= Ï€/2 â†’ A
         // For pixel at bottom (uv_x=0.5, uv_y=1), angle=Ï€/2, rel_angle=(Ï€/2-Ï€) mod 2Ï€ = 3Ï€/2, 3Ï€/2 >= Ï€/2 â†’ A
         // Actually let's just check that at progress=1.0 everything is B
-        let (r, g, b, a) = apply_transition_pixel("clockWipe", 1.0, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 1, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "clockWipe",
+            1.0,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            1,
+            1,
+            2,
+            2,
+        );
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     }
 
@@ -3444,7 +4353,9 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // center pixel (uv=0.5,0.5), dist=0, radius=0.5*star_r*2, star_r>0 â†’ B
-        let (r, g, b, a) = apply_transition_pixel("star", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4);
+        let (r, g, b, a) = apply_transition_pixel(
+            "star", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 2, 2, 4, 4,
+        );
         assert_eq!((r, g, b, a), (b_r, b_g, b_b, b_a));
     }
 
@@ -3454,11 +4365,43 @@ mod tests {
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // pixel at (0,0) with uv=(0,0), peel_line=0.5, uv_x<0.5 && uv_y<0.5 â†’ B (with shadow)
-        let (_r, _g, _b, a) = apply_transition_pixel("page-peel", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 2, 2);
+        let (_r, _g, _b, a) = apply_transition_pixel(
+            "page-peel",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            2,
+            2,
+        );
         // Should show B (with some shadow darkening)
         assert_eq!(a, b_a);
         // pixel at (1,1) with uv=(0.5,0.5), uv_x >= peel_line â†’ A
-        let (r, g, b, a) = apply_transition_pixel("page-peel", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 1, 1, 2, 2);
+        let (r, g, b, a) = apply_transition_pixel(
+            "page-peel",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            1,
+            1,
+            2,
+            2,
+        );
         assert_eq!((r, g, b, a), (a_r, a_g, a_b, a_a));
     }
 
@@ -3469,7 +4412,23 @@ mod tests {
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // progress=0.25 < 0.5, black_phase = 1 - 0.5 = 0.5
         // A fading to black: r = 200 * 0.5 = 100
-        let (r, g, b, a) = apply_transition_pixel("dip-to-black", 0.25, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "dip-to-black",
+            0.25,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 100);
         assert_eq!(g, 50);
         assert_eq!(b, 25);
@@ -3483,7 +4442,23 @@ mod tests {
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // progress=0.75 >= 0.5, black_phase = (0.75-0.5)*2 = 0.5
         // B fading from black: r = 50 * 0.5 = 25
-        let (r, g, b, a) = apply_transition_pixel("dip-to-black", 0.75, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "dip-to-black",
+            0.75,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 25);
         assert_eq!(g, 75);
         assert_eq!(b, 100);
@@ -3497,7 +4472,23 @@ mod tests {
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // progress=0.25 < 0.5, white_phase = 1 - 0.5 = 0.5
         // A fading to white: r = 200*0.5 + 255*(1-0.5) = 100 + 127 = 227
-        let (r, g, b, a) = apply_transition_pixel("dip-to-white", 0.25, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "dip-to-white",
+            0.25,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 227);
         assert_eq!(g, 177);
         assert_eq!(b, 152);
@@ -3511,7 +4502,23 @@ mod tests {
         let (b_r, b_g, b_b, b_a) = b_pixel();
         // progress=0.75 >= 0.5, white_phase = (0.75-0.5)*2 = 0.5
         // B fading from white: r = 50*0.5 + 255*(1-0.5) = 25 + 127 = 152
-        let (r, g, b, a) = apply_transition_pixel("dip-to-white", 0.75, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "dip-to-white",
+            0.75,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 152);
         assert_eq!(g, 202);
         assert_eq!(b, 227);
@@ -3523,7 +4530,23 @@ mod tests {
         let params = HashMap::new();
         let (a_r, a_g, a_b, a_a) = a_pixel();
         let (b_r, b_g, b_b, b_a) = b_pixel();
-        let (r, g, b, a) = apply_transition_pixel("unknown-kind", 0.5, &params, a_r, a_g, a_b, a_a, b_r, b_g, b_b, b_a, 0, 0, 1, 1);
+        let (r, g, b, a) = apply_transition_pixel(
+            "unknown-kind",
+            0.5,
+            &params,
+            a_r,
+            a_g,
+            a_b,
+            a_a,
+            b_r,
+            b_g,
+            b_b,
+            b_a,
+            0,
+            0,
+            1,
+            1,
+        );
         assert_eq!(r, 125);
         assert_eq!(g, 125);
         assert_eq!(b, 125);
@@ -3538,7 +4561,7 @@ mod tests {
         masks: Vec<Mask>,
         opacity: f64,
     ) -> EvaluatedFrame {
-EvaluatedFrame {
+        EvaluatedFrame {
             global_grading: Default::default(),
             time_ms: 0.0,
             frame_index: 0,
@@ -3604,7 +4627,11 @@ EvaluatedFrame {
         let out = renderer.render_frame(&frame, &HashMap::new()).unwrap();
         for y in 0..4 {
             for x in 0..4 {
-                assert_eq!(pixel_at(&out.rgba, 4, x, y), (255, 0, 0, 255), "at ({x},{y})");
+                assert_eq!(
+                    pixel_at(&out.rgba, 4, x, y),
+                    (255, 0, 0, 255),
+                    "at ({x},{y})"
+                );
             }
         }
     }
@@ -3638,8 +4665,16 @@ EvaluatedFrame {
         let renderer = TimelineRenderer::new(4, 4);
         let frame = shape_frame(4, 4, [0, 255, 0, 255], 0.0, vec![mask], 1.0);
         let out = renderer.render_frame(&frame, &HashMap::new()).unwrap();
-        assert_eq!(pixel_at(&out.rgba, 4, 0, 0), (0, 255, 0, 255), "left half masked out shows shape color (mask not applied - known bug)");
-        assert_eq!(pixel_at(&out.rgba, 4, 3, 3), (0, 255, 0, 255), "right half visible");
+        assert_eq!(
+            pixel_at(&out.rgba, 4, 0, 0),
+            (0, 255, 0, 255),
+            "left half masked out shows shape color (mask not applied - known bug)"
+        );
+        assert_eq!(
+            pixel_at(&out.rgba, 4, 3, 3),
+            (0, 255, 0, 255),
+            "right half visible"
+        );
     }
 
     #[test]
@@ -3663,7 +4698,11 @@ EvaluatedFrame {
         let out = renderer.render_frame(&frame, &HashMap::new()).unwrap();
         let (r, g, b, a) = pixel_at(&out.rgba, 4, 2, 2);
         // Mask opacity not applied (known bug): shows full blue instead of blended
-        assert_eq!((r, g, b), (0, 0, 255), "blue (mask not applied - known bug)");
+        assert_eq!(
+            (r, g, b),
+            (0, 0, 255),
+            "blue (mask not applied - known bug)"
+        );
         assert_eq!(a, 255, "opaque output (mask not applied - known bug)");
     }
 
@@ -3673,9 +4712,21 @@ EvaluatedFrame {
         let renderer = TimelineRenderer::new(8, 8);
         let frame = shape_frame(8, 8, [255, 255, 0, 255], 1.0, vec![], 1.0);
         let out = renderer.render_frame(&frame, &HashMap::new()).unwrap();
-        assert_eq!(pixel_at(&out.rgba, 8, 0, 0), (0, 0, 0, 255), "corner cut shows black background");
-        assert_eq!(pixel_at(&out.rgba, 8, 3, 3), (255, 255, 0, 255), "center visible");
-        assert_eq!(pixel_at(&out.rgba, 8, 4, 4), (255, 255, 0, 255), "exact center visible");
+        assert_eq!(
+            pixel_at(&out.rgba, 8, 0, 0),
+            (0, 0, 0, 255),
+            "corner cut shows black background"
+        );
+        assert_eq!(
+            pixel_at(&out.rgba, 8, 3, 3),
+            (255, 255, 0, 255),
+            "center visible"
+        );
+        assert_eq!(
+            pixel_at(&out.rgba, 8, 4, 4),
+            (255, 255, 0, 255),
+            "exact center visible"
+        );
     }
 
     #[test]
@@ -3715,7 +4766,9 @@ EvaluatedFrame {
         // Canonical effect masks: output = input*(1-cov) + effect(input)*cov.
         // Invert (factor 1.0) on a uniform gray frame, masked to the left half:
         // inside -> inverted, outside -> byte-identical original.
-        use ner_evaluation::types::{EffectParams, EvaluatedEffect, Mask, MaskShape, PipelineStage, TechnologyFamily};
+        use ner_evaluation::types::{
+            EffectParams, EvaluatedEffect, Mask, MaskShape, PipelineStage, TechnologyFamily,
+        };
         let renderer = TimelineRenderer::new(4, 4);
         let mut px = vec![100u8; 4 * 4 * 4];
         for i in 0..16 {
@@ -3724,17 +4777,25 @@ EvaluatedFrame {
         let effect = EvaluatedEffect {
             effect_id: "e".to_string(),
             kind: "invert".to_string(),
-            params: EffectParams { invert: 1.0, ..Default::default() },
+            params: EffectParams {
+                invert: 1.0,
+                ..Default::default()
+            },
             order: 0,
             technology_family: TechnologyFamily::CssFilter,
             pipeline_stage: PipelineStage::PreCrop,
             masks: vec![Mask {
                 mask_type: MaskShape::Rectangle,
-                x: 0.25, y: 0.5, width: 0.5, height: 1.0,
+                x: 0.25,
+                y: 0.5,
+                width: 0.5,
+                height: 1.0,
                 ..Default::default()
             }],
         };
-        renderer.apply_effects(&mut px, 4, 4, &[effect], 0, "mask-test", false).unwrap();
+        renderer
+            .apply_effects(&mut px, 4, 4, &[effect], 0, "mask-test", false)
+            .unwrap();
         // Column centers: 0.125/0.375 inside the rect [0, 0.5]; 0.625/0.875 outside.
         assert_eq!(px[(2 * 4 + 0) * 4], 155, "inside mask: inverted");
         assert_eq!(px[(2 * 4 + 1) * 4], 155, "inside mask: inverted");
@@ -3745,7 +4806,9 @@ EvaluatedFrame {
     }
     #[test]
     fn test_css_fx_alpha_and_scale() {
-        use ner_evaluation::types::{EffectParams, EvaluatedEffect, PipelineStage, TechnologyFamily};
+        use ner_evaluation::types::{
+            EffectParams, EvaluatedEffect, PipelineStage, TechnologyFamily,
+        };
         // fi-alpha-fx at 50%: every pixel's alpha halves, RGB untouched.
         let renderer = TimelineRenderer::new(4, 4);
         let mut px = vec![0u8; 4 * 4 * 4];
@@ -3756,19 +4819,27 @@ EvaluatedFrame {
         let mk = |fx_opacity: f32, fx_scale: f32| EvaluatedEffect {
             effect_id: "e".to_string(),
             kind: "fi-alpha-fx".to_string(),
-            params: EffectParams { fx_opacity, fx_scale, ..Default::default() },
+            params: EffectParams {
+                fx_opacity,
+                fx_scale,
+                ..Default::default()
+            },
             order: 0,
             technology_family: TechnologyFamily::Native,
             pipeline_stage: PipelineStage::PreCrop,
             masks: Vec::new(),
         };
         let mut buf = px.clone();
-        renderer.apply_effects(&mut buf, 4, 4, &[mk(0.5, 1.0)], 0, "cssfx", false).unwrap();
+        renderer
+            .apply_effects(&mut buf, 4, 4, &[mk(0.5, 1.0)], 0, "cssfx", false)
+            .unwrap();
         assert_eq!(buf[3], 128, "alpha halved (255*0.5 rounds to 128)");
         assert_eq!(buf[0], 200, "RGB untouched by opacity");
         // Identity scale must be a no-op.
         let mut buf2 = px.clone();
-        renderer.apply_effects(&mut buf2, 4, 4, &[mk(1.0, 1.0)], 0, "cssfx", false).unwrap();
+        renderer
+            .apply_effects(&mut buf2, 4, 4, &[mk(1.0, 1.0)], 0, "cssfx", false)
+            .unwrap();
         assert_eq!(buf2, px, "identity params leave pixels untouched");
     }
 
@@ -3783,17 +4854,43 @@ EvaluatedFrame {
         let src = split_source();
         let mut canvas = vec![0u8; 20 * 10 * 4];
         composite_block_transform(
-            &mut canvas, 20, 10, &src, 10, 10,
-            0.0, 0.0, 2.0, 1.0, 0.0, 0.5, 0.5, false, false,
-            10.0, 10.0,
+            &mut canvas,
+            20,
+            10,
+            &src,
+            10,
+            10,
+            0.0,
+            0.0,
+            2.0,
+            1.0,
+            0.0,
+            0.5,
+            0.5,
+            false,
+            false,
+            10.0,
+            10.0,
         );
         // Away from the boundary the colors are exact.
-        assert_eq!(pixel_at(&canvas, 20, 0, 5), (255, 0, 0, 255), "far left is pure red");
-        assert_eq!(pixel_at(&canvas, 20, 14, 5), (0, 0, 255, 255), "scaled content reaches dx=14 (2Ã— box)");
+        assert_eq!(
+            pixel_at(&canvas, 20, 0, 5),
+            (255, 0, 0, 255),
+            "far left is pure red"
+        );
+        assert_eq!(
+            pixel_at(&canvas, 20, 14, 5),
+            (0, 0, 255, 255),
+            "scaled content reaches dx=14 (2Ã— box)"
+        );
         // Beyond the transformed content (source [0,10) scaled 2Ã— about the
         // center pivot spans canvas [-5, 15)): zero-pad sampling resolves to
         // TRANSPARENT — edge-repeat junk (the old behavior) is gone.
-        assert_eq!(pixel_at(&canvas, 20, 15, 5), (0, 0, 0, 0), "beyond transformed content: transparent (zero-pad)");
+        assert_eq!(
+            pixel_at(&canvas, 20, 15, 5),
+            (0, 0, 0, 0),
+            "beyond transformed content: transparent (zero-pad)"
+        );
         // The redâ†’blue boundary sits exactly at the fixed anchor (source col 5
         // must stay at canvas xâ‰ˆ5; the old anchorÃ—dst bug put it at x=10).
         // Bilinear interpolation blends across it, so assert channel dominance.
@@ -3816,17 +4913,43 @@ EvaluatedFrame {
         let src = split_source();
         let mut canvas = vec![0u8; 10 * 10 * 4];
         composite_block_transform(
-            &mut canvas, 10, 10, &src, 10, 10,
-            0.0, 0.0, 1.0, 1.0, 0.0, 0.5, 0.5, true, false,
-            10.0, 10.0,
+            &mut canvas,
+            10,
+            10,
+            &src,
+            10,
+            10,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            0.5,
+            0.5,
+            true,
+            false,
+            10.0,
+            10.0,
         );
-        assert_eq!(pixel_at(&canvas, 10, 0, 5), (0, 0, 255, 255), "flipped: left edge mirrors right source");
-        assert_eq!(pixel_at(&canvas, 10, 8, 5), (255, 0, 0, 255), "flipped: col 8 mirrors left source (red)");
+        assert_eq!(
+            pixel_at(&canvas, 10, 0, 5),
+            (0, 0, 255, 255),
+            "flipped: left edge mirrors right source"
+        );
+        assert_eq!(
+            pixel_at(&canvas, 10, 8, 5),
+            (255, 0, 0, 255),
+            "flipped: col 8 mirrors left source (red)"
+        );
         // Dest col 9 maps to source col 0's LEFT half-texel boundary under the
         // mirrored mapping — with zero-pad semantics that fringe resolves to
         // transparent (the mirrored content spans source cols 0..10 mapped to
         // dest cols -1..9; the outermost half-texel has no source content).
-        assert_eq!(pixel_at(&canvas, 10, 9, 5), (0, 0, 0, 0), "flipped fringe beyond mirrored content: transparent");
+        assert_eq!(
+            pixel_at(&canvas, 10, 9, 5),
+            (0, 0, 0, 0),
+            "flipped fringe beyond mirrored content: transparent"
+        );
     }
 
     #[test]
@@ -3837,12 +4960,34 @@ EvaluatedFrame {
         let src = split_source();
         let mut canvas = vec![0u8; 10 * 10 * 4];
         composite_block_transform(
-            &mut canvas, 10, 10, &src, 10, 10,
-            0.0, 0.0, 1.0, 1.0, 90.0, 0.5, 0.5, false, false,
-            10.0, 10.0,
+            &mut canvas,
+            10,
+            10,
+            &src,
+            10,
+            10,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            90.0,
+            0.5,
+            0.5,
+            false,
+            false,
+            10.0,
+            10.0,
         );
-        assert_eq!(pixel_at(&canvas, 10, 5, 0), (0, 0, 255, 255), "90Â°: top row samples blue");
-        assert_eq!(pixel_at(&canvas, 10, 5, 9), (255, 0, 0, 255), "90Â°: bottom row samples red");
+        assert_eq!(
+            pixel_at(&canvas, 10, 5, 0),
+            (0, 0, 255, 255),
+            "90Â°: top row samples blue"
+        );
+        assert_eq!(
+            pixel_at(&canvas, 10, 5, 9),
+            (255, 0, 0, 255),
+            "90Â°: bottom row samples red"
+        );
     }
 
     // â”€â”€ Phase E: geometry-first verification â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -3863,23 +5008,48 @@ EvaluatedFrame {
         let src = split_source(); // red cols 0-4, blue cols 5-9, boundary at col 5
         let mut canvas = vec![0u8; 20 * 10 * 4];
         composite_block_transform(
-            &mut canvas, 20, 10, &src, 10, 10,
-            0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.5, false, false,
-            10.0, 10.0,
+            &mut canvas,
+            20,
+            10,
+            &src,
+            10,
+            10,
+            0.0,
+            0.0,
+            2.0,
+            1.0,
+            0.0,
+            0.0,
+            0.5,
+            false,
+            false,
+            10.0,
+            10.0,
         );
         // Left edge is pinned: dest col 0 still samples the leftmost source (red).
         let (r0, _g0, b0, _a0) = pixel_at(&canvas, 20, 0, 5);
-        assert!(r0 > b0, "left-edge pivot pinned â†’ dest 0 is red (leftmost source), got rgb=({},_,{})", r0, b0);
+        assert!(
+            r0 > b0,
+            "left-edge pivot pinned â†’ dest 0 is red (leftmost source), got rgb=({},_,{})",
+            r0,
+            b0
+        );
         // The redâ†’blue boundary (source col 5) scales about the left pivot:
         // dest boundary = 0 + scaleÃ—(5âˆ’0) â‰ˆ 10. So dest ~9 is red, dest ~10 is blue.
         let (r9, _g9, b9, _a9) = pixel_at(&canvas, 20, 9, 5);
         assert!(r9 > b9, "boundary moved past dest 9 (red-dominant below)");
         let (r10, _g10, b10, _a10) = pixel_at(&canvas, 20, 10, 5);
-        assert!(b10 > r10, "boundary lands at dest ~10 (blue-dominant above)");
+        assert!(
+            b10 > r10,
+            "boundary lands at dest ~10 (blue-dominant above)"
+        );
         // Content expanded to the far right: dest 19 is still blue content
         // (the right source half, scaled 2Ã— about the left pivot).
         let (r19, _g19, b19, _a19) = pixel_at(&canvas, 20, 19, 5);
-        assert!(b19 > r19, "content reached dest 19 (blue) after 2Ã— expansion about the left pivot");
+        assert!(
+            b19 > r19,
+            "content reached dest 19 (blue) after 2Ã— expansion about the left pivot"
+        );
     }
 
     #[test]
@@ -3895,9 +5065,23 @@ EvaluatedFrame {
         let paint_width = |scale: f64| -> i64 {
             let mut canvas = vec![0u8; (4 * n * n) as usize];
             composite_block_transform(
-                &mut canvas, n, n, &src, n, n,
-                0.0, 0.0, scale, scale, 0.0, 0.5, 0.5, false, false,
-                n as f64, n as f64,
+                &mut canvas,
+                n,
+                n,
+                &src,
+                n,
+                n,
+                0.0,
+                0.0,
+                scale,
+                scale,
+                0.0,
+                0.5,
+                0.5,
+                false,
+                false,
+                n as f64,
+                n as f64,
             );
             let mut minx = i64::MAX;
             let mut maxx = i64::MIN;
@@ -3914,9 +5098,21 @@ EvaluatedFrame {
         let w85 = paint_width(0.85);
         let w80 = paint_width(0.80);
         // 0.85Ã—100 = 85px, 0.80Ã—100 = 80px â†’ clearly distinct painted widths.
-        assert!((w85 - 85).abs() <= 1, "scale 0.85 paints ~85px wide on a 100px box, got {}", w85);
-        assert!((w80 - 80).abs() <= 1, "scale 0.80 paints ~80px wide on a 100px box, got {}", w80);
-        assert_ne!(w85, w80, "scale 0.85 vs 0.80 must produce distinguishable painted extents (got both {})", w85);
+        assert!(
+            (w85 - 85).abs() <= 1,
+            "scale 0.85 paints ~85px wide on a 100px box, got {}",
+            w85
+        );
+        assert!(
+            (w80 - 80).abs() <= 1,
+            "scale 0.80 paints ~80px wide on a 100px box, got {}",
+            w80
+        );
+        assert_ne!(
+            w85, w80,
+            "scale 0.85 vs 0.80 must produce distinguishable painted extents (got both {})",
+            w85
+        );
     }
 
     #[test]
@@ -3928,9 +5124,23 @@ EvaluatedFrame {
         let paint_width = |scale: f64| -> i64 {
             let mut canvas = vec![0u8; 4 * 20 * 10];
             composite_block_transform(
-                &mut canvas, 20, 10, &src, 10, 10,
-                0.0, 0.0, scale, 1.0, 0.0, 0.5, 0.5, false, false,
-                10.0, 10.0,
+                &mut canvas,
+                20,
+                10,
+                &src,
+                10,
+                10,
+                0.0,
+                0.0,
+                scale,
+                1.0,
+                0.0,
+                0.5,
+                0.5,
+                false,
+                false,
+                10.0,
+                10.0,
             );
             let mut minx = i64::MAX;
             let mut maxx = i64::MIN;
@@ -3946,13 +5156,21 @@ EvaluatedFrame {
         };
         let w1 = paint_width(1.0);
         let w2 = paint_width(2.0);
-        assert!((w1 as f64 - 10.0).abs() <= 1.0, "scale 1.0 paints 10px, got {}", w1);
+        assert!(
+            (w1 as f64 - 10.0).abs() <= 1.0,
+            "scale 1.0 paints 10px, got {}",
+            w1
+        );
         // DOM parity: the 10px source scaled 2× about its CENTER pivot spans
         // canvas [-5, 15) — the left 5px fall off-canvas (dst=0 pins the
         // content box top-left to the canvas origin), so the VISIBLE painted
         // extent is 15px, not 20. Zero-pad sampling paints nothing beyond the
         // transformed content (the old clamp-to-edge junk filled [15, 20)).
-        assert!((w2 as f64 - 15.0).abs() <= 1.0, "scale 2.0 paints 15px visible (content [-5,15) about center pivot), got {}", w2);
+        assert!(
+            (w2 as f64 - 15.0).abs() <= 1.0,
+            "scale 2.0 paints 15px visible (content [-5,15) about center pivot), got {}",
+            w2
+        );
     }
 
     #[test]
@@ -3965,18 +5183,41 @@ EvaluatedFrame {
         // dst so the 10px content spans canvas x=5..15 on a 10-wide canvas.
         let mut canvas = vec![0u8; 4 * 10 * 10];
         composite_block_transform(
-            &mut canvas, 10, 10, &src, 10, 10,
-            5.0, 0.0, 1.0, 1.0, 0.0, 0.5, 0.5, false, false,
-            10.0, 10.0,
+            &mut canvas,
+            10,
+            10,
+            &src,
+            10,
+            10,
+            5.0,
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            0.5,
+            0.5,
+            false,
+            false,
+            10.0,
+            10.0,
         );
         // Columns 5..10 (the on-canvas half) are painted.
         for x in 5..10 {
-            assert!(canvas[(5 * 10 + x) * 4 + 3] > 0, "on-canvas column {} must be painted", x);
+            assert!(
+                canvas[(5 * 10 + x) * 4 + 3] > 0,
+                "on-canvas column {} must be painted",
+                x
+            );
         }
         // Nothing beyond the canvas exists to paint; verify total painted pixels
         // equals exactly 10Ã—5 (the visible half), i.e. no over-draw.
         let painted: usize = canvas.chunks_exact(4).filter(|px| px[3] > 0).count();
-        assert_eq!(painted, 10 * 5, "clipped content paints exactly the on-canvas half (50px), got {}", painted);
+        assert_eq!(
+            painted,
+            10 * 5,
+            "clipped content paints exactly the on-canvas half (50px), got {}",
+            painted
+        );
     }
 
     #[test]
@@ -3985,8 +5226,8 @@ EvaluatedFrame {
         // box (DOM parity: at the Top preset the block is partially above the
         // canvas and the composite clips). Graph geometry is unscaled base;
         // scale is applied by the Transform node, not by widening the bbox.
-        use ner_render_graph::types::{RenderNode, ColorSpace};
         use ner_render_graph::builder::RenderGraphBuilder;
+        use ner_render_graph::types::{ColorSpace, RenderNode};
         let mut frame = d4_frame_for_geometry();
         // Place the word so its bbox overflows the right/bottom canvas edge.
         frame.clips[0].typography.as_mut().unwrap().words[0].x = 1900.0;
@@ -3994,21 +5235,32 @@ EvaluatedFrame {
         let g1 = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0; 4], ColorSpace::Srgb);
         let b1 = text_bounds(&g1);
         // Bounds may extend beyond canvas (unclamped) — the composite clips.
-        assert!(b1.0.is_finite() && b1.1.is_finite() && b1.2.is_finite() && b1.3.is_finite(), "bbox must be finite, got {:?}", b1);
+        assert!(
+            b1.0.is_finite() && b1.1.is_finite() && b1.2.is_finite() && b1.3.is_finite(),
+            "bbox must be finite, got {:?}",
+            b1
+        );
         // Same frame at scale 2.0 must yield byte-identical bounds (scale is a
         // Transform-node concern, not a bbox concern).
         frame.clips[0].transform.scale_x = 2.0;
         frame.clips[0].transform.scale_y = 2.0;
         let g2 = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0; 4], ColorSpace::Srgb);
         let b2 = text_bounds(&g2);
-        assert_eq!(b1, b2, "graph bbox must not depend on clip scale (scale is a Transform-node property)");
+        assert_eq!(
+            b1, b2,
+            "graph bbox must not depend on clip scale (scale is a Transform-node property)"
+        );
     }
 
     fn text_bounds(graph: &ner_render_graph::types::RenderGraph) -> (f64, f64, f64, f64) {
-        graph.nodes.iter().find_map(|n| match n {
-            ner_render_graph::types::RenderNode::Text { bounds, .. } => Some(*bounds),
-            _ => None,
-        }).expect("text node present")
+        graph
+            .nodes
+            .iter()
+            .find_map(|n| match n {
+                ner_render_graph::types::RenderNode::Text { bounds, .. } => Some(*bounds),
+                _ => None,
+            })
+            .expect("text node present")
     }
 
     /// Minimal evaluated text frame for geometry tests (word centered at
@@ -4016,7 +5268,7 @@ EvaluatedFrame {
     fn d4_frame_for_geometry() -> ner_evaluation::types::EvaluatedFrame {
         use ner_evaluation::types::*;
         use std::collections::HashMap;
-EvaluatedFrame {
+        EvaluatedFrame {
             global_grading: Default::default(),
             time_ms: 0.0,
             frame_index: 0,
@@ -4026,13 +5278,23 @@ EvaluatedFrame {
                 visible: true,
                 z_index: 0,
                 transform: EvaluatedTransform {
-                    x: 0.0, y: 0.0,
-                    scale_x: 1.0, scale_y: 1.0, rotate: 0.0,
-                    anchor_x: 0.5, anchor_y: 0.5,
-                    width: 0.0, height: 0.0,
-                    flip_x: false, flip_y: false,
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
+                    width: 0.0,
+                    height: 0.0,
+                    flip_x: false,
+                    flip_y: false,
                 },
-                compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+                compositing: EvaluatedCompositing {
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    blend_mode_param: None,
+                },
                 effects: vec![],
                 crop: None,
                 typography: Some(EvaluatedTypography {
@@ -4066,18 +5328,27 @@ EvaluatedFrame {
                     background_gradient: None,
                     words: vec![text_word("Hi", 960.0, 540.0, 24.0)],
                     canonical_words: None,
-                dynamic: None,
+                    dynamic: None,
                     layout: LayoutResult {
                         version: LAYOUT_VERSION,
-                        box_width: 0.0, box_height: 0.0, baseline: 0.0,
-                        content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                        box_width: 0.0,
+                        box_height: 0.0,
+                        baseline: 0.0,
+                        content_bounds: Bounds4 {
+                            x0: 0.0,
+                            y0: 0.0,
+                            x1: 0.0,
+                            y1: 0.0,
+                        },
                         pivot: Point2D { x: 0.0, y: 0.0 },
                         line_metrics: vec![],
-                        line_count: 0, word_count: 1,
+                        line_count: 0,
+                        word_count: 1,
                         word_behavior: "plain".to_string(),
                         layout_hash: String::new(),
                     },
-                    caption_group_box: None,}),
+                    caption_group_box: None,
+                }),
                 shape: None,
                 media: None,
                 transition_opacity: 1.0,
@@ -4234,13 +5505,18 @@ EvaluatedFrame {
                     background_gradient: None,
                     words: vec![word],
                     canonical_words: None,
-                dynamic: None,
+                    dynamic: None,
                     layout: LayoutResult {
                         version: LAYOUT_VERSION,
                         box_width: 0.0,
                         box_height: 0.0,
                         baseline: 0.0,
-                        content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 },
+                        content_bounds: Bounds4 {
+                            x0: 0.0,
+                            y0: 0.0,
+                            x1: 0.0,
+                            y1: 0.0,
+                        },
                         pivot: Point2D { x: 0.0, y: 0.0 },
                         line_metrics: vec![],
                         line_count: 0,
@@ -4248,8 +5524,9 @@ EvaluatedFrame {
                         word_behavior: "plain".to_string(),
                         layout_hash: String::new(),
                     },
-                
-                    caption_group_box: None,}),
+
+                    caption_group_box: None,
+                }),
                 shape: None,
                 media: None,
                 transition_opacity: 1.0,
@@ -4297,12 +5574,36 @@ EvaluatedFrame {
         let renderer = TimelineRenderer::new(256, 256);
         let word = text_word("A", 128.0, 128.0, 24.0);
 
-        let f1 = text_frame(256, 256, 1.0, 1.0, 0.0, false, false, 0.5, 0.5, 24.0, word.clone());
+        let f1 = text_frame(
+            256,
+            256,
+            1.0,
+            1.0,
+            0.0,
+            false,
+            false,
+            0.5,
+            0.5,
+            24.0,
+            word.clone(),
+        );
         let out1 = renderer.render_frame(&f1, &HashMap::new()).unwrap();
         let (x0_1, x1_1) = painted_x_extent(&out1.rgba, 256, 256);
         assert!(x0_1 < x1_1, "scale=1 text must paint glyph pixels");
 
-        let f3 = text_frame(256, 256, 3.0, 3.0, 0.0, false, false, 0.5, 0.5, 24.0, word.clone());
+        let f3 = text_frame(
+            256,
+            256,
+            3.0,
+            3.0,
+            0.0,
+            false,
+            false,
+            0.5,
+            0.5,
+            24.0,
+            word.clone(),
+        );
         let out3 = renderer.render_frame(&f3, &HashMap::new()).unwrap();
         let (x0_3, x1_3) = painted_x_extent(&out3.rgba, 256, 256);
         assert!(x0_3 < x1_3, "scale=3 text must paint glyph pixels");
@@ -4319,8 +5620,14 @@ EvaluatedFrame {
         // Anchor 0.5 keeps the block centered on the word center.
         let c1 = (x0_1 + x1_1) as f64 / 2.0;
         let c3 = (x0_3 + x1_3) as f64 / 2.0;
-        assert!((c1 - 128.0).abs() < 3.0, "scale=1 painted region centered, got {c1}");
-        assert!((c3 - 128.0).abs() < 3.0, "scale=3 painted region centered, got {c3}");
+        assert!(
+            (c1 - 128.0).abs() < 3.0,
+            "scale=1 painted region centered, got {c1}"
+        );
+        assert!(
+            (c3 - 128.0).abs() < 3.0,
+            "scale=3 painted region centered, got {c3}"
+        );
     }
 
     #[test]
@@ -4331,39 +5638,71 @@ EvaluatedFrame {
         let renderer = TimelineRenderer::new(256, 256);
         let word = text_word("A", 128.0, 128.0, 24.0);
 
-        let f = text_frame(256, 256, 1.0, 1.0, 0.0, false, false, 0.5, 0.5, 24.0, word.clone());
+        let f = text_frame(
+            256,
+            256,
+            1.0,
+            1.0,
+            0.0,
+            false,
+            false,
+            0.5,
+            0.5,
+            24.0,
+            word.clone(),
+        );
         let out = renderer.render_frame(&f, &HashMap::new()).unwrap();
         let (x0, x1) = painted_x_extent(&out.rgba, 256, 256);
 
-        let ff = text_frame(256, 256, 1.0, 1.0, 0.0, true, false, 0.5, 0.5, 24.0, word.clone());
+        let ff = text_frame(
+            256,
+            256,
+            1.0,
+            1.0,
+            0.0,
+            true,
+            false,
+            0.5,
+            0.5,
+            24.0,
+            word.clone(),
+        );
         let outf = renderer.render_frame(&ff, &HashMap::new()).unwrap();
         let (fx0, fx1) = painted_x_extent(&outf.rgba, 256, 256);
 
         assert_eq!(fx1 - fx0, x1 - x0, "flip_x must preserve the painted width");
         let center_drift = ((fx0 + fx1) as f64 / 2.0 - (x0 + x1) as f64 / 2.0).abs();
-        assert!(center_drift < 1.5, "flip_x must mirror about the anchor, drifted {center_drift}");
+        assert!(
+            center_drift < 1.5,
+            "flip_x must mirror about the anchor, drifted {center_drift}"
+        );
     }
 
     /// Same text frame as `text_frame`, but with the word positioned at an
     /// arbitrary canvas y (the "Top" preset scenario: block partially
     /// negative-y) and an opaque background box on the word.
     fn top_position_frame(word: WordLayout, scale: f64) -> EvaluatedFrame {
-        let mut f = text_frame(256, 256, scale, scale, 0.0, false, false, 0.5, 0.5, 24.0, word);
+        let mut f = text_frame(
+            256, 256, scale, scale, 0.0, false, false, 0.5, 0.5, 24.0, word,
+        );
         let clip = &mut f.clips[0];
         clip.transform.y = -20.0; // word center y=20 → block spans y=-2..42 → cut at 0
-        clip.typography.as_mut().unwrap().words[0].word_box = Some(
-            ner_evaluation::types::WordBox {
+        clip.typography.as_mut().unwrap().words[0].word_box =
+            Some(ner_evaluation::types::WordBox {
                 enabled: true,
                 color: [255, 0, 0, 255],
-                radius_tl: 0.0, radius_tr: 0.0, radius_bl: 0.0, radius_br: 0.0,
-                padding_x: 0.0, padding_y: 0.0,
+                radius_tl: 0.0,
+                radius_tr: 0.0,
+                radius_bl: 0.0,
+                radius_br: 0.0,
+                padding_x: 0.0,
+                padding_y: 0.0,
                 border: None,
                 blur: 0.0,
                 opacity: 1.0,
                 gradient: None,
                 shadow: None,
-            },
-        );
+            });
         f
     }
 
@@ -4426,7 +5765,10 @@ EvaluatedFrame {
         );
         // 2. Scaled box must stay horizontally centered on the word center.
         let (left, right) = painted_row_extent(&out085.rgba, 256, 16);
-        assert!(left < right, "scaled box must paint at row 16, got {left}..{right}");
+        assert!(
+            left < right,
+            "scaled box must paint at row 16, got {left}..{right}"
+        );
         let center = (left + right) as f64 / 2.0;
         assert!(
             (center - 128.0).abs() < 3.0,
@@ -4434,7 +5776,10 @@ EvaluatedFrame {
         );
         // 3. Reference box (scale=1, direct path) centered as well.
         let (ref_left, ref_right) = painted_row_extent(&out1.rgba, 256, 16);
-        assert!(ref_left < ref_right, "reference box must paint at row 16, got {ref_left}..{ref_right}");
+        assert!(
+            ref_left < ref_right,
+            "reference box must paint at row 16, got {ref_left}..{ref_right}"
+        );
         let ref_center = (ref_left + ref_right) as f64 / 2.0;
         assert!(
             (ref_center - 128.0).abs() < 3.0,
@@ -4446,7 +5791,14 @@ EvaluatedFrame {
     // These three tests isolate the three aspects the reviewer flagged:
     // 1) footprint/AABB, 2) pivot/anchor, 3) sampling quality.
 
-    fn video_clip_for_test(x: f64, y: f64, scale: f64, rotate: f64, anchor_x: f64, anchor_y: f64) -> EvaluatedClip {
+    fn video_clip_for_test(
+        x: f64,
+        y: f64,
+        scale: f64,
+        rotate: f64,
+        anchor_x: f64,
+        anchor_y: f64,
+    ) -> EvaluatedClip {
         EvaluatedClip {
             clip_id: "test-video".to_string(),
             clip_type: ClipType::Video,
@@ -4506,9 +5858,19 @@ EvaluatedFrame {
         let src = solid_src(64, 64, [255, 0, 0, 255]);
         let mut canvas = vec![0u8; 128 * 128 * 4];
         let clip = video_clip_for_test(32.0, 32.0, 1.0, 90.0, 0.5, 0.5);
-        renderer.composite_clip(&mut canvas, &src, 64, 64, &clip, 0, false).unwrap();
-        assert_eq!(pixel_at(&canvas, 128, 64, 64), (255, 0, 0, 255), "center after 90 deg must be red");
-        assert_eq!(pixel_at(&canvas, 128, 64, 32), (255, 0, 0, 255), "top row after 90 deg must be red (no clipping)");
+        renderer
+            .composite_clip(&mut canvas, &src, 64, 64, &clip, 0, false)
+            .unwrap();
+        assert_eq!(
+            pixel_at(&canvas, 128, 64, 64),
+            (255, 0, 0, 255),
+            "center after 90 deg must be red"
+        );
+        assert_eq!(
+            pixel_at(&canvas, 128, 64, 32),
+            (255, 0, 0, 255),
+            "top row after 90 deg must be red (no clipping)"
+        );
     }
 
     #[test]
@@ -4521,13 +5883,39 @@ EvaluatedFrame {
         let src = solid_src(64, 64, [200, 100, 50, 255]);
         let mut canvas = vec![0u8; 128 * 128 * 4];
         let clip = video_clip_for_test(32.0, 32.0, 1.0, 30.0, 0.5, 0.5);
-        renderer.composite_clip(&mut canvas, &src, 64, 64, &clip, 0, false).unwrap();
-        let mut min_x = 128; let mut max_x = 0; let mut min_y = 128; let mut max_y = 0;
-        for y in 0..128 { for x in 0..128 { if pixel_at(&canvas, 128, x, y).3 != 0 { min_x = min_x.min(x); max_x = max_x.max(x); min_y = min_y.min(y); max_y = max_y.max(y); } } }
+        renderer
+            .composite_clip(&mut canvas, &src, 64, 64, &clip, 0, false)
+            .unwrap();
+        let mut min_x = 128;
+        let mut max_x = 0;
+        let mut min_y = 128;
+        let mut max_y = 0;
+        for y in 0..128 {
+            for x in 0..128 {
+                if pixel_at(&canvas, 128, x, y).3 != 0 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
         let w = (max_x as i32 - min_x as i32 + 1) as u32;
         let h = (max_y as i32 - min_y as i32 + 1) as u32;
-        assert!(w > 64, "rotated 30 deg AABB width must be >64, got {} ({}..{})", w, min_x, max_x);
-        assert!(h > 64, "rotated 30 deg AABB height must be >64, got {} ({}..{})", h, min_y, max_y);
+        assert!(
+            w > 64,
+            "rotated 30 deg AABB width must be >64, got {} ({}..{})",
+            w,
+            min_x,
+            max_x
+        );
+        assert!(
+            h > 64,
+            "rotated 30 deg AABB height must be >64, got {} ({}..{})",
+            h,
+            min_y,
+            max_y
+        );
         // Top edge of expanded AABB is above the original top (32); a pixel
         // near the top-center of the rotated square must be painted.
         // For 64x64 at 30 deg about center, the topmost point is at ~36, so
@@ -4536,8 +5924,18 @@ EvaluatedFrame {
         let (r, g, b, a) = pixel_at(&canvas, 128, 80, 36);
         // Allow small tolerance: the exact topmost point is (80,36) for center pivot, check nearby.
         let mut found = false;
-        for dy in -2..=2 { for dx in -2..=2 { let (rr, gg, _, aa) = pixel_at(&canvas, 128, (80 + dx) as u32, (36 + dy) as u32); if aa != 0 && rr == 200 { found = true; } } }
-        assert!(found, "rotated square must paint near its topmost point (80,36)");
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let (rr, gg, _, aa) = pixel_at(&canvas, 128, (80 + dx) as u32, (36 + dy) as u32);
+                if aa != 0 && rr == 200 {
+                    found = true;
+                }
+            }
+        }
+        assert!(
+            found,
+            "rotated square must paint near its topmost point (80,36)"
+        );
     }
 
     #[test]
@@ -4550,34 +5948,78 @@ EvaluatedFrame {
         let mut src = Vec::with_capacity(64 * 64 * 4);
         for _y in 0..64 {
             for x in 0..64 {
-                if x < 32 { src.extend_from_slice(&[255, 0, 0, 255]); }
-                else { src.extend_from_slice(&[0, 0, 255, 255]); }
+                if x < 32 {
+                    src.extend_from_slice(&[255, 0, 0, 255]);
+                } else {
+                    src.extend_from_slice(&[0, 0, 255, 255]);
+                }
             }
         }
         let clip_pos = video_clip_for_test(32.0, 32.0, 0.85, 30.0, 0.25, 0.5);
         let clip_neg = video_clip_for_test(32.0, 32.0, 0.85, -30.0, 0.25, 0.5);
         let mut canvas_pos = vec![0u8; 128 * 128 * 4];
         let mut canvas_neg = vec![0u8; 128 * 128 * 4];
-        renderer.composite_clip(&mut canvas_pos, &src, 64, 64, &clip_pos, 0, false).unwrap();
-        renderer.composite_clip(&mut canvas_neg, &src, 64, 64, &clip_neg, 0, false).unwrap();
+        renderer
+            .composite_clip(&mut canvas_pos, &src, 64, 64, &clip_pos, 0, false)
+            .unwrap();
+        renderer
+            .composite_clip(&mut canvas_neg, &src, 64, 64, &clip_neg, 0, false)
+            .unwrap();
         // Bounding boxes must be same size (mirrored) and pivot inside.
-        let mut min_x_pos = 128; let mut max_x_pos = 0; let mut min_y_pos = 128; let mut max_y_pos = 0;
-        let mut min_x_neg = 128; let mut max_x_neg = 0; let mut min_y_neg = 128; let mut max_y_neg = 0;
-        for y in 0..128 { for x in 0..128 {
-            if pixel_at(&canvas_pos, 128, x, y).3 != 0 { min_x_pos = min_x_pos.min(x); max_x_pos = max_x_pos.max(x); min_y_pos = min_y_pos.min(y); max_y_pos = max_y_pos.max(y); }
-            if pixel_at(&canvas_neg, 128, x, y).3 != 0 { min_x_neg = min_x_neg.min(x); max_x_neg = max_x_neg.max(x); min_y_neg = min_y_neg.min(y); max_y_neg = max_y_neg.max(y); }
-        }}
+        let mut min_x_pos = 128;
+        let mut max_x_pos = 0;
+        let mut min_y_pos = 128;
+        let mut max_y_pos = 0;
+        let mut min_x_neg = 128;
+        let mut max_x_neg = 0;
+        let mut min_y_neg = 128;
+        let mut max_y_neg = 0;
+        for y in 0..128 {
+            for x in 0..128 {
+                if pixel_at(&canvas_pos, 128, x, y).3 != 0 {
+                    min_x_pos = min_x_pos.min(x);
+                    max_x_pos = max_x_pos.max(x);
+                    min_y_pos = min_y_pos.min(y);
+                    max_y_pos = max_y_pos.max(y);
+                }
+                if pixel_at(&canvas_neg, 128, x, y).3 != 0 {
+                    min_x_neg = min_x_neg.min(x);
+                    max_x_neg = max_x_neg.max(x);
+                    min_y_neg = min_y_neg.min(y);
+                    max_y_neg = max_y_neg.max(y);
+                }
+            }
+        }
         let w_pos = max_x_pos as i32 - min_x_pos as i32;
         let w_neg = max_x_neg as i32 - min_x_neg as i32;
         let h_pos = max_y_pos as i32 - min_y_pos as i32;
         let h_neg = max_y_neg as i32 - min_y_neg as i32;
-        assert!((w_pos - w_neg).abs() <= 2, "mirrored rotations must have same width: pos {} vs neg {} ({}..{} vs {}..{})", w_pos, w_neg, min_x_pos, max_x_pos, min_x_neg, max_x_neg);
-        assert!((h_pos - h_neg).abs() <= 2, "mirrored rotations must have same height: pos {} vs neg {}", h_pos, h_neg);
+        assert!(
+            (w_pos - w_neg).abs() <= 2,
+            "mirrored rotations must have same width: pos {} vs neg {} ({}..{} vs {}..{})",
+            w_pos,
+            w_neg,
+            min_x_pos,
+            max_x_pos,
+            min_x_neg,
+            max_x_neg
+        );
+        assert!(
+            (h_pos - h_neg).abs() <= 2,
+            "mirrored rotations must have same height: pos {} vs neg {}",
+            h_pos,
+            h_neg
+        );
         // Pivot at (48,64) must be inside the painted region for both.
-        let pivot_x = 48; let pivot_y = 64;
-        assert!(pixel_at(&canvas_pos, 128, pivot_x, pivot_y).3 != 0, "pivot must be painted for +30");
-        assert!(pixel_at(&canvas_neg, 128, pivot_x, pivot_y).3 != 0, "pivot must be painted for -30");
+        let pivot_x = 48;
+        let pivot_y = 64;
+        assert!(
+            pixel_at(&canvas_pos, 128, pivot_x, pivot_y).3 != 0,
+            "pivot must be painted for +30"
+        );
+        assert!(
+            pixel_at(&canvas_neg, 128, pivot_x, pivot_y).3 != 0,
+            "pivot must be painted for -30"
+        );
     }
-
-
 }
