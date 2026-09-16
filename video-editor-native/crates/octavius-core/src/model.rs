@@ -493,7 +493,7 @@ pub struct UiState {
     pub project_id: String,
     #[serde(default)]
     pub exporting: bool,
-    #[serde(default)]
+    #[serde(default = "default_export_type")]
     pub export_type: String,
     #[serde(default)]
     pub export_progress: f64,
@@ -537,30 +537,77 @@ pub struct UiState {
     #[serde(default)]
     pub audio_graph_panel_position: Option<Position>,
     /// Preview guide overlays (composition/aspect/safe/custom) — N5.
-    #[serde(default)]
+    /// Defaults to the full TS `ui.guides` object, never `null`.
+    #[serde(default = "default_guides")]
     pub guides: serde_json::Value,
 }
 
 fn default_playback_rate() -> f64 {
     1.0
 }
+/// TS `createEmptyProject` `ui.zoom: 0.1` (engine-core.ts:525).
+/// NOTE: this is the *project* default. It is NOT the same as the timeline
+/// metrics' zoom clamp range — see N4.
 fn default_zoom() -> f64 {
-    1.0
+    0.1
 }
 fn default_true() -> bool {
     true
 }
+/// TS `ui.cropArea: [0, 0, 0, 0]` (engine-core.ts:532).
 fn default_crop_area() -> [f64; 4] {
-    [0.0, 0.0, 100.0, 100.0]
+    [0.0, 0.0, 0.0, 0.0]
 }
 fn default_crop_scale() -> f64 {
     1.0
 }
+/// TS `ui.cropSize: { width: 0, height: 0 }` (engine-core.ts:538).
 fn default_crop_size() -> CropSize {
     CropSize {
-        width: 1920,
-        height: 1080,
+        width: 0,
+        height: 0,
     }
+}
+/// TS `ui.exportType: "mp4"` (engine-core.ts:543).
+fn default_export_type() -> String {
+    "mp4".to_string()
+}
+/// TS `ui.guides` (engine-core.ts:566-599) — the full default guide object.
+/// The frozen editor always ships a populated `guides` object, never `null`;
+/// a `null` here would make the Guides panel read `undefined` and render no
+/// overlays at all.
+fn default_guides() -> serde_json::Value {
+    serde_json::json!({
+        "visible": true,
+        "composition": {
+            "enabled": false,
+            "type": "none",
+            "opacity": 0.55,
+            "lineWidth": 1,
+            "color": "rgba(255,255,255,0.85)"
+        },
+        "aspectRatio": {
+            "enabled": false,
+            "preset": null,
+            "ratio": null,
+            "customRatio": null,
+            "maskOpacity": 0.45,
+            "borderEnabled": true
+        },
+        "safeZone": {
+            "enabled": false,
+            "presetId": null,
+            "visibleKinds": { "action": true, "title": true, "subtitle": false, "platform": false },
+            "opacity": 0.55
+        },
+        "customOverlay": {
+            "enabled": false,
+            "assetId": null,
+            "opacity": 1,
+            "scale": 1,
+            "position": { "x": 0.5, "y": 0.5 }
+        }
+    })
 }
 fn default_workspace() -> String {
     "edit".to_string()
@@ -624,7 +671,7 @@ impl Default for UiState {
                 rotoscope_panel_position: None,
                 audio_graph_panel_open: false,
                 audio_graph_panel_position: None,
-                guides: serde_json::Value::Null,
+                guides: default_guides(),
             }
         })
     }
@@ -822,33 +869,75 @@ pub struct Project {
     pub global_grading: GlobalGradingState,
 }
 
-/// Mirrors TS `createEmptyProject()` defaults (engine-core.ts).
+/// Mirrors TS `createEmptyProject()` (engine-core.ts:484-615) exactly.
+///
+/// Cold-open parity is observable, not cosmetic: the frozen editor opens on a
+/// 1080x1920 vertical canvas named "Main" with a paired V1/A1 track pair and a
+/// `transparent` project background. Every one of those was previously
+/// divergent here (1920x1080, "Sequence 1", no tracks, `#000000`), which is why
+/// the native app opened looking nothing like the web editor.
 pub fn create_empty_project(name: &str) -> Project {
     let seq_id = uuid::Uuid::new_v4().to_string();
+
+    // TS `createTrack("video", { name: "V1", order: 0 })` (engine-core.ts:618-640).
+    let video_track_id = uuid::Uuid::new_v4().to_string();
+    let audio_track_id = uuid::Uuid::new_v4().to_string();
+
+    let video_track = Track {
+        id: video_track_id.clone(),
+        track_type: TrackType::Video,
+        group: TrackGroup::Video,
+        name: "V1".to_string(),
+        order: 0,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clip_ids: Vec::new(),
+        // TS pairs by stable track identity, never by name (names are UI).
+        paired_track_id: Some(audio_track_id.clone()),
+    };
+    let audio_track = Track {
+        id: audio_track_id.clone(),
+        track_type: TrackType::Audio,
+        group: TrackGroup::Audio,
+        name: "A1".to_string(),
+        order: 1,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clip_ids: Vec::new(),
+        paired_track_id: Some(video_track_id.clone()),
+    };
+
+    let sequence = Sequence {
+        id: seq_id.clone(),
+        // TS name: "Main" (engine-core.ts:498).
+        name: "Main".to_string(),
+        duration: 10_000.0,
+        fps: 30.0,
+        // TS canvas: 1080x1920 (engine-core.ts:500) — vertical, not landscape.
+        canvas: CanvasSize {
+            width: 1080,
+            height: 1920,
+        },
+        // Video above, Audio at bottom (engine-core.ts:501).
+        track_ids: vec![video_track_id.clone(), audio_track_id.clone()],
+        background: Background {
+            bg_type: "color".to_string(),
+            value: "#000000".to_string(),
+        },
+    };
+
     Project {
         id: uuid::Uuid::new_v4().to_string(),
         name: name.to_string(),
         version: 1,
         root_sequence_id: seq_id.clone(),
-        sequences: HashMap::from([(
-            seq_id.clone(),
-            Sequence {
-                id: seq_id,
-                name: "Sequence 1".to_string(),
-                duration: 10_000.0,
-                fps: 30.0,
-                canvas: CanvasSize {
-                    width: 1920,
-                    height: 1080,
-                },
-                track_ids: Vec::new(),
-                background: Background {
-                    bg_type: "color".to_string(),
-                    value: "#000000".to_string(),
-                },
-            },
-        )]),
-        tracks: HashMap::new(),
+        sequences: HashMap::from([(seq_id.clone(), sequence)]),
+        tracks: HashMap::from([
+            (video_track_id, video_track),
+            (audio_track_id, audio_track),
+        ]),
         clips: HashMap::new(),
         assets: HashMap::new(),
         effects: HashMap::new(),
@@ -863,14 +952,31 @@ pub fn create_empty_project(name: &str) -> Project {
         show_upload_modal: false,
         fonts: Vec::new(),
         keyframes_by_clip: HashMap::new(),
+        // TS project background: "transparent" (engine-core.ts:604), which is
+        // distinct from the SEQUENCE background "#000000" above.
         background: Background {
             bg_type: "color".to_string(),
-            value: "#000000".to_string(),
+            value: "transparent".to_string(),
         },
         view_timeline: true,
         timeline_markers: Vec::new(),
         global_grading: GlobalGradingState::default(),
     }
+}
+
+/// Test helper: [`create_empty_project`] with the cold-open V1/A1 pair
+/// removed, for tests that lay out exactly the lanes they declare.
+///
+/// `create_empty_project` now correctly seeds the TS V1+A1 pair, so tests that
+/// add their own `v1`/`a1` would otherwise see doubled lane counts.
+#[cfg(test)]
+pub fn create_empty_project_without_lanes(name: &str) -> Project {
+    let mut p = create_empty_project(name);
+    p.tracks.clear();
+    for seq in p.sequences.values_mut() {
+        seq.track_ids.clear();
+    }
+    p
 }
 
 #[cfg(test)]
@@ -886,11 +992,35 @@ mod tests {
             p.sequences.keys().next().unwrap().as_str()
         );
         let seq = &p.sequences[&p.root_sequence_id];
-        assert_eq!((seq.canvas.width, seq.canvas.height), (1920, 1080));
+        // TS createEmptyProject: canvas {width:1080,height:1920}, name "Main".
+        assert_eq!((seq.canvas.width, seq.canvas.height), (1080, 1920));
+        assert_eq!(seq.name, "Main");
         assert_eq!(seq.fps, 30.0);
         assert_eq!(p.ui.active_tool, ActiveTool::Select);
         assert_eq!(p.ui.workspace, "edit");
         assert!(p.ui.timeline_visible);
+
+        // Cold-open parity: zoom 0.1, transparent project background, full
+        // guides object, empty crop, and a paired V1/A1 track pair.
+        assert_eq!(p.ui.zoom, 0.1, "TS ui.zoom is 0.1");
+        assert_eq!(p.background.value, "transparent");
+        assert_eq!(p.ui.crop_area, [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!((p.ui.crop_size.width, p.ui.crop_size.height), (0, 0));
+        assert_eq!(p.ui.export_type, "mp4");
+        assert!(!p.ui.guides.is_null(), "guides must default to the TS object");
+        assert_eq!(p.ui.guides["visible"], serde_json::json!(true));
+
+        assert_eq!(p.tracks.len(), 2);
+        let v1 = p.tracks.values().find(|t| t.name == "V1").expect("V1");
+        let a1 = p.tracks.values().find(|t| t.name == "A1").expect("A1");
+        assert_eq!(v1.track_type, TrackType::Video);
+        assert_eq!(v1.order, 0);
+        assert_eq!(a1.track_type, TrackType::Audio);
+        assert_eq!(a1.order, 1);
+        // Mutual pairing by stable id, not by name.
+        assert_eq!(v1.paired_track_id.as_deref(), Some(a1.id.as_str()));
+        assert_eq!(a1.paired_track_id.as_deref(), Some(v1.id.as_str()));
+        assert_eq!(seq.track_ids, vec![v1.id.clone(), a1.id.clone()]);
         // JSON keys must be TS camelCase (byte-parity for N4 project-JSON test).
         let v = serde_json::to_value(&p).unwrap();
         assert!(v.get("rootSequenceId").is_some());
