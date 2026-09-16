@@ -349,7 +349,10 @@ mod tests {
 
     #[test]
     fn projection_maps_clips_through_metrics_with_selection() {
-        let mut s = Store::new("t");
+        let mut s = Store::new_without_default_lanes("t");
+        // Pin zoom to 1 so the geometry math is asserted at a known scale
+        // (the product default is TS's 0.1 = 0.01 px/ms; see model::default_zoom).
+        s.project.ui.zoom = 1.0;
         s.dispatch(add_track(mk_track("v1", 0)));
         s.dispatch(add_clip(
             mk_clip("a", "v1", 1000.0, 2000.0),
@@ -370,7 +373,7 @@ mod tests {
 
     #[test]
     fn projection_orders_groups_and_offsets_lanes() {
-        let mut s = Store::new("t");
+        let mut s = Store::new_without_default_lanes("t");
         let mut audio = mk_track("a1", 0);
         audio.track_type = TrackType::Audio;
         audio.group = TrackGroup::Audio;
@@ -383,6 +386,64 @@ mod tests {
         assert_eq!(rows[0].id, "v1");
         assert_eq!(rows[1].id, "a1");
         assert!((rows[1].y - (LANE_H + GROUP_SEP_H)).abs() < 1e-9);
+    }
+
+    /// TS `getTrackGroups` (timeline.tsx:150-176) reverses every visual group:
+    /// *"Visual tracks (video/text/subtitle) grow upward: reverse so V2 renders
+    /// above V1"*. Audio keeps ascending order. Proven here with V1/V2/V3 plus
+    /// A1/A2 so an ascending-only implementation fails loudly.
+    #[test]
+    fn visual_groups_render_highest_order_first_audio_ascending() {
+        let mut s = Store::new_without_default_lanes("t");
+        for (id, order) in [("v1", 0), ("v2", 1), ("v3", 2)] {
+            s.dispatch(add_track(mk_track(id, order)));
+        }
+        for (id, order) in [("a1", 0), ("a2", 1)] {
+            let mut t = mk_track(id, order);
+            t.track_type = TrackType::Audio;
+            t.group = TrackGroup::Audio;
+            t.name = format!("A{id}");
+            s.dispatch(add_track(t));
+        }
+        let (rows, _, _) = project_timeline(&s.project);
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        // Video group descending (V3 topmost), then audio ascending.
+        assert_eq!(ids, vec!["v3", "v2", "v1", "a1", "a2"]);
+        // Y walk: 3 video lanes, separator, then audio.
+        assert!((rows[0].y - 0.0).abs() < 1e-9);
+        assert!((rows[2].y - LANE_H * 2.0).abs() < 1e-9);
+        assert!((rows[3].y - (LANE_H * 3.0 + GROUP_SEP_H)).abs() < 1e-9);
+        assert!((rows[4].y - (LANE_H * 4.0 + GROUP_SEP_H)).abs() < 1e-9);
+        // The topmost lane is the highest-order video track, so the new-track
+        // preview zone still resolves to the video group origin.
+        let lanes = ordered_lanes(&s.project);
+        assert_eq!(
+            crate::timeline_ops::top_video_lane_top_y(&lanes, LANE_H, GROUP_SEP_H),
+            Some(0.0)
+        );
+    }
+
+    /// TS `selectOrderedTracks` sources from `seq.trackIds`, so a track that is
+    /// absent from the root sequence is never rendered — and the order for
+    /// `(group, order)` ties follows `trackIds`, not `HashMap` iteration.
+    #[test]
+    fn lanes_come_from_root_sequence_track_ids_in_stable_order() {
+        let mut s = Store::new_without_default_lanes("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        s.dispatch(add_track(mk_track("orphan", 0)));
+        // Remove the orphan from the sequence membership only.
+        let root = s.project.root_sequence_id.clone();
+        s.project
+            .sequences
+            .get_mut(&root)
+            .unwrap()
+            .track_ids
+            .retain(|id| id != "orphan");
+        let (rows, _, _) = project_timeline(&s.project);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "v1");
+        // Membership is the authority even though the track object survives.
+        assert!(s.project.tracks.contains_key("orphan"));
     }
 
     #[test]
@@ -404,7 +465,7 @@ mod tests {
 
     #[test]
     fn lane_hit_test_matches_projected_rows() {
-        let mut s = Store::new("t");
+        let mut s = Store::new_without_default_lanes("t");
         s.dispatch(add_track(mk_track("v1", 0)));
         // y 0..36 → v1; below the lane → none.
         assert_eq!(lane_at_y(&s.project, 10.0), Some("v1".to_string()));
@@ -437,7 +498,10 @@ mod tests {
     fn bridges_project_with_ts_geometry_and_hidden_gating() {
         use octavius_core::commands::apply_transition;
         use octavius_core::model::{TransitionAlignment, TransitionEasing, TransitionPlacement};
-        let mut s = Store::new("t");
+        let mut s = Store::new_without_default_lanes("t");
+        // Pin zoom to 1 so the geometry math is asserted at a known scale
+        // (the product default is TS's 0.1 = 0.01 px/ms; see model::default_zoom).
+        s.project.ui.zoom = 1.0;
         s.dispatch(add_track(mk_track("v1", 0)));
         s.dispatch(add_clip(
             mk_clip("a", "v1", 0.0, 1000.0),
