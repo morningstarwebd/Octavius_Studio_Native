@@ -184,6 +184,11 @@ impl EvaluationEngine {
                 project.global_grading.enabled,
                 &project.global_grading.params,
             ),
+            // `ProjectState.background` is already resolved by the bridge
+            // (`octavius-playback::project_to_state`) from the ROOT SEQUENCE,
+            // which is the TS authority — `player.tsx:322`:
+            //   const bgColor = useMemo(() => sequence?.background?.value || "#000000", ...)
+            // and that value is what fills the program monitor.
             background_color: parse_hex_color(&project.background.value),
         }
     }
