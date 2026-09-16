@@ -65,7 +65,10 @@ fn panel_kinds() -> Vec<String> {
         kinds.push(cap);
     }
     // Factory invocations: makeFilmImpact*("t-id", "fi-kind", ...) / makeImmersive(...)
-    for cap in regex_lite(&src, r#"make(?:FilmImpact\w+|Immersive)\(\s*"[^"]+"\s*,\s*"([^"]+)""#) {
+    for cap in regex_lite(
+        &src,
+        r#"make(?:FilmImpact\w+|Immersive)\(\s*"[^"]+"\s*,\s*"([^"]+)""#,
+    ) {
         kinds.push(cap);
     }
 
