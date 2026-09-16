@@ -56,7 +56,9 @@ pub struct Port {
 
 impl Port {
     pub fn new(node_id: &str) -> Self {
-        Self { node_id: node_id.to_string() }
+        Self {
+            node_id: node_id.to_string(),
+        }
     }
 }
 
@@ -83,10 +85,7 @@ pub enum RenderNode {
     },
 
     /// Copy/passthrough: samples input texture into a new render target.
-    Copy {
-        node_id: String,
-        input: Port,
-    },
+    Copy { node_id: String, input: Port },
 
     /// A solid color fill (background, color matte)
     SolidColor {
@@ -217,10 +216,7 @@ pub enum RenderNode {
     },
 
     /// Final output — the single texture that is the frame result
-    Output {
-        node_id: String,
-        input: Port,
-    },
+    Output { node_id: String, input: Port },
 }
 
 impl RenderNode {
@@ -258,11 +254,11 @@ pub struct EffectOp {
     pub masks: Vec<MaskParams>,
 }
 
-/// Re-use PipelineStage from evaluation to maintain a single canonical definition
-pub use ner_evaluation::types::PipelineStage;
 pub use ner_evaluation::types::BlendMode;
 /// Canonical effect parameters in factor space (1.0 = identity)
 pub use ner_evaluation::types::EffectParams;
+/// Re-use PipelineStage from evaluation to maintain a single canonical definition
+pub use ner_evaluation::types::PipelineStage;
 
 // ─── Composite layer ──────────────────────────────────────────────────────────
 
@@ -340,22 +336,22 @@ impl Default for CompositeLayer {
 
 // ─── Text types ───────────────────────────────────────────────────────────────
 
+pub use ner_evaluation::types::LayoutResult;
 /// Re-use WordLayout / TypographyStyle (and their field types) from evaluation
 /// to maintain a single canonical definition.
 pub use ner_evaluation::types::WordLayout;
-pub use ner_evaluation::types::LayoutResult;
 
 pub use ner_evaluation::types::WordBox;
 
-pub use ner_evaluation::types::TypographyStyle;
-pub use ner_evaluation::types::EvaluatedTypography;
+pub use ner_evaluation::canonical::CanonicalWord;
+pub use ner_evaluation::types::AnimationKind;
 pub use ner_evaluation::types::BoxShadow;
+pub use ner_evaluation::types::EvaluatedTypography;
+pub use ner_evaluation::types::Glow;
 pub use ner_evaluation::types::Stroke;
 pub use ner_evaluation::types::TextGradient;
-pub use ner_evaluation::types::Glow;
+pub use ner_evaluation::types::TypographyStyle;
 pub use ner_evaluation::types::WordAnimation;
-pub use ner_evaluation::types::AnimationKind;
-pub use ner_evaluation::canonical::CanonicalWord;
 
 /// Re-use the global grading params (browser-uniform space) from evaluation.
 pub use ner_evaluation::grading::GlobalGradingParams;
