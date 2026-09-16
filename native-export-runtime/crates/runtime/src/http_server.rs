@@ -60,7 +60,10 @@ async fn cors_layer(
         .filter(|o| allowed_origins.iter().any(|a| a == o))
         .map(|o| o.to_string())
         .unwrap_or_else(|| {
-            let fallback = allowed_origins.first().cloned().unwrap_or_else(|| "http://localhost:3000".to_string());
+            let fallback = allowed_origins
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "http://localhost:3000".to_string());
             info!("[CORS] Origin '{origin_hdr}' not in allowed list, falling back to '{fallback}'");
             fallback
         });
@@ -72,7 +75,10 @@ async fn cors_layer(
             .status(StatusCode::NO_CONTENT)
             .header("Access-Control-Allow-Origin", &origin)
             .header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            .header("Access-Control-Allow-Headers", "content-type, x-requested-with")
+            .header(
+                "Access-Control-Allow-Headers",
+                "content-type, x-requested-with",
+            )
             .header("Access-Control-Max-Age", "86400")
             .body(Body::empty())
             .unwrap();
@@ -87,7 +93,10 @@ async fn cors_layer(
         "Access-Control-Allow-Headers",
         HeaderValue::from_static("content-type, x-requested-with"),
     );
-    info!("[CORS] Response {method} {path} — Allow-Origin: {origin}, status: {}", response.status());
+    info!(
+        "[CORS] Response {method} {path} — Allow-Origin: {origin}, status: {}",
+        response.status()
+    );
     response
 }
 
@@ -231,12 +240,11 @@ async fn import_asset(
     })?;
 
     // Build multer Multipart with a 500 MB per-field / whole-stream limit
-    let constraints = multer::Constraints::new()
-        .size_limit(
-            multer::SizeLimit::new()
-                .whole_stream(500 * 1024 * 1024)
-                .per_field(500 * 1024 * 1024),
-        );
+    let constraints = multer::Constraints::new().size_limit(
+        multer::SizeLimit::new()
+            .whole_stream(500 * 1024 * 1024)
+            .per_field(500 * 1024 * 1024),
+    );
     let body = request.into_body();
     let stream = body.into_data_stream();
     let mut multipart = multer::Multipart::with_constraints(stream, boundary, constraints);
@@ -249,16 +257,13 @@ async fn import_asset(
     info!("[IMPORT][{}] Parsing multipart (500 MB limit)...", req_id);
     loop {
         let t0 = Instant::now();
-        let field = multipart
-            .next_field()
-            .await
-            .map_err(|e| {
-                warn!(
-                    "[IMPORT][{}] Returning HTTP 400: multipart.next_field() failed — {:?} / {}",
-                    req_id, e, e
-                );
-                StatusCode::BAD_REQUEST
-            })?;
+        let field = multipart.next_field().await.map_err(|e| {
+            warn!(
+                "[IMPORT][{}] Returning HTTP 400: multipart.next_field() failed — {:?} / {}",
+                req_id, e, e
+            );
+            StatusCode::BAD_REQUEST
+        })?;
         t_parse += t0.elapsed();
 
         match field {
@@ -274,16 +279,13 @@ async fn import_asset(
 
                 if name.as_deref() == Some("file") {
                     let t0 = Instant::now();
-                    let data = f
-                        .bytes()
-                        .await
-                        .map_err(|e| {
-                            warn!(
-                                "[IMPORT][{}] Returning HTTP 400: field.bytes() failed — {:?} / {}",
-                                req_id, e, e
-                            );
-                            StatusCode::BAD_REQUEST
-                        })?;
+                    let data = f.bytes().await.map_err(|e| {
+                        warn!(
+                            "[IMPORT][{}] Returning HTTP 400: field.bytes() failed — {:?} / {}",
+                            req_id, e, e
+                        );
+                        StatusCode::BAD_REQUEST
+                    })?;
                     t_read += t0.elapsed();
                     file_data.extend_from_slice(&data);
                     info!(
@@ -294,10 +296,7 @@ async fn import_asset(
                         t0.elapsed()
                     );
                 } else {
-                    warn!(
-                        "[IMPORT][{}] Skipping unexpected field: {:?}",
-                        req_id, name
-                    );
+                    warn!("[IMPORT][{}] Skipping unexpected field: {:?}", req_id, name);
                 }
             }
             None => {
@@ -309,7 +308,11 @@ async fn import_asset(
 
     info!(
         "[IMPORT][{}] Multipart done: {} fields parsed, {} total bytes (parse={:?} read={:?})",
-        req_id, fields_parsed, file_data.len(), t_parse, t_read
+        req_id,
+        fields_parsed,
+        file_data.len(),
+        t_parse,
+        t_read
     );
 
     if file_data.is_empty() {
@@ -337,10 +340,7 @@ async fn import_asset(
         );
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
     }
-    info!(
-        "[IMPORT][{}] Assets dir ready: {:?}",
-        req_id, assets_dir
-    );
+    info!("[IMPORT][{}] Assets dir ready: {:?}", req_id, assets_dir);
 
     let asset_path = assets_dir.join(&hash);
     let tmp_path = assets_dir.join(format!("{}.tmp", hash));
@@ -375,7 +375,12 @@ async fn import_asset(
     let t_elapsed = t_start.elapsed();
     info!(
         "[IMPORT][{}] COMPLETE — fields={} bytes={} hash={} path={:?} elapsed={:?}",
-        req_id, fields_parsed, file_data.len(), hash, asset_path, t_elapsed
+        req_id,
+        fields_parsed,
+        file_data.len(),
+        hash,
+        asset_path,
+        t_elapsed
     );
 
     Ok(Json(serde_json::json!({
@@ -405,7 +410,9 @@ async fn check_asset(
 
     info!(
         "[CHECK_ASSET] hash={} exists={} path={:?}",
-        &req.hash[..req.hash.len().min(16)], exists, asset_path
+        &req.hash[..req.hash.len().min(16)],
+        exists,
+        asset_path
     );
 
     Ok(Json(serde_json::json!({
