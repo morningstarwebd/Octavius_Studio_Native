@@ -49,8 +49,14 @@ fn make_audio_clip(
         clip_type: "audio".into(),
         track_id: "track0".into(),
         name: "audio".into(),
-        display: TimeRange { from: display_from, to: display_to },
-        trim: TimeRange { from: trim_from, to: trim_to },
+        display: TimeRange {
+            from: display_from,
+            to: display_to,
+        },
+        trim: TimeRange {
+            from: trim_from,
+            to: trim_to,
+        },
         transform: Default::default(),
         details,
         applied_effects: vec![],
@@ -110,11 +116,7 @@ fn write_pcm16_wav(dir: &Path, name: &str, seconds: f64, amplitude: f32) -> Path
 
 fn unique_temp_dir() -> PathBuf {
     let n = WAV_COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!(
-        "ner_audio_test_{}_{}",
-        std::process::id(),
-        n
-    ));
+    let dir = std::env::temp_dir().join(format!("ner_audio_test_{}_{}", std::process::id(), n));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
@@ -132,7 +134,9 @@ fn assert_close(actual: f32, expected: f32, eps: f32, ctx: &str) {
 #[test]
 fn test_audio_mixer_empty() {
     let mixer = AudioMixer::new(48000, 2);
-    let result = mixer.render_audio(&empty_snapshot(), Path::new(".")).unwrap();
+    let result = mixer
+        .render_audio(&empty_snapshot(), Path::new("."))
+        .unwrap();
     assert_eq!(result.sample_rate, 48000);
     assert_eq!(result.channels, 2);
     assert!(result.samples.is_empty());
@@ -144,7 +148,10 @@ fn test_audio_mixer_no_audio_clips() {
     let mut snap = empty_snapshot();
     snap.clips = vec![ExportClip {
         clip_type: "video".into(),
-        display: TimeRange { from: 0.0, to: 5000.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 5000.0,
+        },
         ..make_audio_clip("v1", 0.0, 5000.0, 0.0, 5.0, "")
     }];
     let mixer = AudioMixer::new(48000, 2);
@@ -235,7 +242,12 @@ fn test_mixer_truncates_clip_at_effective_duration() {
         .samples
         .iter()
         .fold(0.0f32, |acc, s| acc.max(s.abs()));
-    assert_close(max_sample, 0.50, eps, "max sample (clip_samples.len() <= max_mix_samples)");
+    assert_close(
+        max_sample,
+        0.50,
+        eps,
+        "max sample (clip_samples.len() <= max_mix_samples)",
+    );
 
     // 5) Silence after 500ms — the output is already exactly 48000 samples, so
     //    there is nothing past region B; any bleed would have extended it.
