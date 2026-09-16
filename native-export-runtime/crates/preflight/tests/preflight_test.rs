@@ -507,14 +507,23 @@ fn test_check_snapshot_supported_blend_mode_allowed() {
 }
 
 #[test]
-fn test_check_snapshot_unsupported_transition() {
+fn test_check_snapshot_unsupported_transition_blocks_export() {
+    // BEHAVIOUR CHANGE (CYCLE-23, NO-FAKE-PARITY): this test previously
+    // asserted that an unsupported transition does NOT block the export and
+    // is silently degraded to cross-dissolve. That is precisely the
+    // "replace a transition with a different transition" failure mode the
+    // remediation forbids: the export would report success while writing a
+    // file that does not contain the transition the user chose.
+    //
+    // The contract is now: an unrenderable transition BLOCKS, and the message
+    // names the kind so the user can act on it.
     let mut snapshot = make_sample_snapshot();
     snapshot.transitions.push(ExportTransition {
         id: "trans-1".into(),
         // A genuinely unknown kind: not in the registry (which is derived
         // from the authoritative SUPPORTED/VERIFIED kind lists). Known panel
         // kinds like `checkerboard` are now registered and produce no
-        // warning — this test targets the unknown-kind fallback path.
+        // issue — this test targets the unknown-kind path.
         kind: "totally-unknown-transition".into(),
         outgoing_clip_id: "clip-1".into(),
         incoming_clip_id: None,
@@ -531,16 +540,25 @@ fn test_check_snapshot_unsupported_transition() {
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    // Unsupported transitions must NOT block the export — they degrade to a
-    // cross-dissolve fallback so the export still succeeds.
-    assert!(!report.has_blocking_issues());
-    let warnings = report.warning_summary();
+    // An unrenderable transition must block, not be swapped for another one.
     assert!(
-        warnings
+        report.has_blocking_issues(),
+        "an unsupported transition must block the export, got issues: {:?}",
+        report.warning_summary()
+    );
+    let blocking = report.blocking_summary();
+    assert!(
+        blocking
             .iter()
-            .any(|w| w.contains("totally-unknown-transition") && w.contains("cross-dissolve")),
-        "expected a fallback warning for 'totally-unknown-transition', got: {:?}",
-        warnings
+            .any(|m| m.contains("totally-unknown-transition")),
+        "blocking summary must name the offending kind, got: {:?}",
+        blocking
+    );
+    // And it must NOT promise a silent cross-dissolve substitution.
+    assert!(
+        !blocking.iter().any(|m| m.contains("cross-dissolve")),
+        "the gate must not advertise a silent cross-dissolve substitution: {:?}",
+        blocking
     );
 }
 
@@ -566,6 +584,57 @@ fn test_check_snapshot_supported_transition_allowed() {
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
     assert!(!report.has_blocking_issues());
+}
+
+/// TS parity for the 15 kinds the Transitions panel greys out
+/// (`video-transitions.ts:600-614`, `DISABLED_TRANSITION_CATEGORIES` =
+/// smart-tools + transformers). TS keeps renderer support for them so old
+/// projects keep rendering AND exporting ("Renderer support remains so old
+/// projects keep rendering and exporting"). The native gate must therefore
+/// accept them — greying out is a PANEL concern, not a renderer one.
+#[test]
+fn test_disabled_but_rendered_transition_kinds_still_export() {
+    for kind in [
+        "fi-motion-camera",
+        "fi-motion-tween",
+        "fi-shape-flow",
+        "fi-3d-roll",
+        "fi-3d-spin",
+        "fi-film-roll",
+        "fi-louver",
+        "fi-mirror-impact",
+        "fi-page-peel-impact",
+        "fi-panel-wipe",
+        "fi-plateau-wipe",
+        "fi-slice",
+        "fi-split-impact",
+        "fi-stretch-wipe",
+        "fi-wave-impact",
+    ] {
+        let mut snapshot = make_sample_snapshot();
+        snapshot.transitions.push(ExportTransition {
+            id: format!("trans-{kind}"),
+            kind: kind.into(),
+            outgoing_clip_id: "clip-1".into(),
+            incoming_clip_id: None,
+            duration_ms: 500.0,
+            alignment: "center".into(),
+            easing: "linear".into(),
+            params: HashMap::new(),
+            resolved_controls: HashMap::new(),
+            family: String::new(),
+            shader: String::new(),
+            reverse: false,
+            placement: None,
+        });
+        let checker = PreflightChecker::with_default_registry();
+        let report = checker.check_snapshot(&snapshot);
+        assert!(
+            !report.has_blocking_issues(),
+            "panel-disabled kind '{kind}' must still export (TS keeps renderer support), blocking: {:?}",
+            report.blocking_summary()
+        );
+    }
 }
 
 #[test]
