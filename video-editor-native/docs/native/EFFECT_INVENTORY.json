@@ -1,0 +1,4078 @@
+{
+  "source": "video-effects.ts",
+  "count": 46,
+  "disabledCategories": [
+    "film-impact-essential",
+    "film-impact-lights",
+    "film-impact-motion",
+    "film-impact-tools",
+    "distort",
+    "stylize"
+  ],
+  "effects": [
+    {
+      "constName": "EXTRACT",
+      "id": "adjust-extract",
+      "kind": "extract",
+      "name": "Extract",
+      "category": "adjust",
+      "description": "Isolates a luminance brightness range. Pixels inside the Black/White input window remain visible; pixels outside are suppressed. Useful for luma key mattes and stylised brightness isolation.",
+      "controls": [
+        {
+          "key": "blackInput",
+          "label": "Black Input Level",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "whiteInput",
+          "label": "White Input Level",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 255
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "invert",
+          "label": "Invert",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "LEVELS",
+      "id": "adjust-levels",
+      "kind": "levels",
+      "name": "Levels",
+      "category": "adjust",
+      "description": "Adjusts shadows, midtones and highlights independently.",
+      "controls": [
+        {
+          "key": "inputBlack",
+          "label": "Input Black",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "inputWhite",
+          "label": "Input White",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 255
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "gamma",
+          "label": "Gamma (Midtones)",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0.1,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "outputBlack",
+          "label": "Output Black",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "outputWhite",
+          "label": "Output White",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 255
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "LIGHTING_EFFECTS",
+      "id": "adjust-lighting",
+      "kind": "lighting-effects",
+      "name": "Lighting Effects",
+      "category": "adjust",
+      "description": "Simulates spot or directional lighting on the clip.",
+      "controls": [
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 300,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "ambientLight",
+          "label": "Ambient Light",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 30
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "lightType",
+          "label": "Type",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "spot"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Spot",
+              "value": "spot"
+            },
+            {
+              "label": "Directional",
+              "value": "directional"
+            },
+            {
+              "label": "Omni",
+              "value": "omni"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "lightColor",
+          "label": "Light Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#ffffff"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "PROCAMP",
+      "id": "adjust-procamp",
+      "kind": "procamp",
+      "name": "ProcAmp",
+      "category": "adjust",
+      "description": "Quick professional amplifier: brightness, contrast, saturation, hue rotation.",
+      "controls": [
+        {
+          "key": "brightness",
+          "label": "Brightness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "contrast",
+          "label": "Contrast",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "saturation",
+          "label": "Saturation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hue",
+          "label": "Hue Rotate",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -180,
+          "max": 180,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "CAMERA_BLUR",
+      "id": "blur-camera",
+      "kind": "camera-blur",
+      "name": "Camera Blur",
+      "category": "blur-sharpen",
+      "description": "Realistic lens blur simulation for depth-of-field effects.",
+      "controls": [
+        {
+          "key": "blurPercent",
+          "label": "Blur Percent",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "DIRECTIONAL_BLUR",
+      "id": "blur-directional",
+      "kind": "directional-blur",
+      "name": "Directional Blur",
+      "category": "blur-sharpen",
+      "description": "Blurs in a single direction to simulate motion.",
+      "controls": [
+        {
+          "key": "angle",
+          "label": "Angle",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "blurLength",
+          "label": "Blur Length",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 10
+          },
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "GAUSSIAN_BLUR",
+      "id": "blur-gaussian",
+      "kind": "gaussian-blur",
+      "name": "Gaussian Blur",
+      "category": "blur-sharpen",
+      "description": "Classic smooth Gaussian blur. Use for backgrounds, censoring or soft focus.",
+      "controls": [
+        {
+          "key": "bluriness",
+          "label": "Bluriness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "dimensions",
+          "label": "Dimensions",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "both"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Both",
+              "value": "both"
+            },
+            {
+              "label": "Horizontal",
+              "value": "horizontal"
+            },
+            {
+              "label": "Vertical",
+              "value": "vertical"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "repeatEdgePixels",
+          "label": "Repeat Edge Pixels",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "SHARPEN",
+      "id": "blur-sharpen",
+      "kind": "sharpen",
+      "name": "Sharpen",
+      "category": "blur-sharpen",
+      "description": "Enhances edge definition using the same Laplacian kernel as Lumetri sharpening.",
+      "controls": [
+        {
+          "key": "sharpenAmount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "UNSHARP_MASK",
+      "id": "blur-unsharp-mask",
+      "kind": "unsharp-mask",
+      "name": "Unsharp Mask",
+      "category": "blur-sharpen",
+      "description": "Professional sharpening with amount, radius and threshold controls.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 500,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "radius",
+          "label": "Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0.1,
+          "max": 64,
+          "step": 0.1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "threshold",
+          "label": "Threshold",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "INVERT",
+      "id": "channel-invert",
+      "kind": "invert",
+      "name": "Invert",
+      "category": "channel",
+      "description": "Inverts all colors for a negative film look or stylized output.",
+      "controls": [
+        {
+          "key": "invertAmount",
+          "label": "Invert",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "ASC_CDL",
+      "id": "cc-asc-cdl",
+      "kind": "asc-cdl",
+      "name": "ASC CDL",
+      "category": "color-correction",
+      "description": "Industry-standard color decision list: Slope (gain), Offset (lift), Power (gamma), Saturation.",
+      "controls": [
+        {
+          "key": "slopeR",
+          "label": "Slope R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "slopeG",
+          "label": "Slope G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "slopeB",
+          "label": "Slope B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "offsetR",
+          "label": "Offset R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -0.25,
+          "max": 0.25,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "offsetG",
+          "label": "Offset G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -0.25,
+          "max": 0.25,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "offsetB",
+          "label": "Offset B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -0.25,
+          "max": 0.25,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "powerR",
+          "label": "Power R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0.1,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "powerG",
+          "label": "Power G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0.1,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "powerB",
+          "label": "Power B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0.1,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "power",
+          "label": "Power (Legacy)",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0.1,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "saturation",
+          "label": "Saturation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 0,
+          "max": 4,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "BRIGHTNESS_EFFECT",
+      "id": "adjust-brightness",
+      "kind": "brightness",
+      "name": "Brightness",
+      "category": "color-correction",
+      "description": "Adjusts the overall brightness.",
+      "controls": [
+        {
+          "key": "brightness",
+          "label": "Brightness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "CONTRAST_EFFECT",
+      "id": "adjust-contrast",
+      "kind": "contrast",
+      "name": "Contrast",
+      "category": "color-correction",
+      "description": "Adjusts the overall contrast.",
+      "controls": [
+        {
+          "key": "contrast",
+          "label": "Contrast",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "SATURATION_EFFECT",
+      "id": "adjust-saturation",
+      "kind": "saturation",
+      "name": "Saturation",
+      "category": "color-correction",
+      "description": "Adjusts the color saturation.",
+      "controls": [
+        {
+          "key": "saturation",
+          "label": "Saturation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "BRIGHTNESS_CONTRAST",
+      "id": "cc-brightness-contrast",
+      "kind": "brightness-contrast",
+      "name": "Brightness & Contrast",
+      "category": "color-correction",
+      "description": "Simple brightness and contrast tonal adjustments.",
+      "controls": [
+        {
+          "key": "brightness",
+          "label": "Brightness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "contrast",
+          "label": "Contrast",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "COLOR_BALANCE",
+      "id": "cc-color-balance",
+      "kind": "color-balance",
+      "name": "Color Balance",
+      "category": "color-correction",
+      "description": "Three-way color balance with shadows, midtones, and highlights. Adjust RGB channel offsets per tonal region.",
+      "controls": [
+        {
+          "key": "viewMode",
+          "label": "View Mode",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "color"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Color",
+              "value": "color"
+            },
+            {
+              "label": "Monochrome",
+              "value": "monochrome"
+            },
+            {
+              "label": "High Contrast",
+              "value": "highContrast"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "highContrastThreshold",
+          "label": "High Contrast Threshold",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "highContrastSoftness",
+          "label": "High Contrast Softness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 20
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "shadowRed",
+          "label": "Shadow Red Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "shadowGreen",
+          "label": "Shadow Green Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "shadowBlue",
+          "label": "Shadow Blue Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "midtoneRed",
+          "label": "Midtone Red Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "midtoneGreen",
+          "label": "Midtone Green Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "midtoneBlue",
+          "label": "Midtone Blue Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "highlightRed",
+          "label": "Highlight Red Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "highlightGreen",
+          "label": "Highlight Green Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "highlightBlue",
+          "label": "Highlight Blue Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "preserveLuminosity",
+          "label": "Preserve Luminosity",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "LUMETRI_COLOR",
+      "id": "cc-lumetri",
+      "kind": "lumetri-color",
+      "name": "Lumetri Color",
+      "category": "color-correction",
+      "description": "Professional color grading suite with Basic Correction, Creative looks, Curves, Color Wheels, HSL Secondary, and Vignette.",
+      "controls": [
+        {
+          "key": "mask.enabled",
+          "label": "Mask",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "mask.feather",
+          "label": "Mask Feather",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "mask.opacity",
+          "label": "Mask Opacity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "mask.expansion",
+          "label": "Mask Expansion",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -50,
+          "max": 50,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "mask.inverted",
+          "label": "Inverted",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "basicCorrection.enabled",
+          "label": "Basic Correction",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "basicCorrection.inputLut",
+          "label": "Input LUT",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "none"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "None",
+              "value": "none"
+            },
+            {
+              "label": "ARRI LogC",
+              "value": "arri-logc"
+            },
+            {
+              "label": "Sony S-Log",
+              "value": "sony-slog"
+            },
+            {
+              "label": "Canon C-Log",
+              "value": "canon-clog"
+            },
+            {
+              "label": "RED Log",
+              "value": "red-log"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "basicCorrection.whiteBalance.temperature",
+          "label": "Temperature",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.whiteBalance.tint",
+          "label": "Tint",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.whiteBalance.saturation",
+          "label": "Saturation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.light.exposure",
+          "label": "Exposure",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -5,
+          "max": 5,
+          "step": 0.01,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.light.contrast",
+          "label": "Contrast",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.light.highlights",
+          "label": "Highlights",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.light.shadows",
+          "label": "Shadows",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.light.whites",
+          "label": "Whites",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "basicCorrection.light.blacks",
+          "label": "Blacks",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.enabled",
+          "label": "Creative",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "creative.look",
+          "label": "Look",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "none"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "None",
+              "value": "none"
+            },
+            {
+              "label": "Cinematic",
+              "value": "cinematic"
+            },
+            {
+              "label": "Vintage",
+              "value": "vintage"
+            },
+            {
+              "label": "B&W",
+              "value": "bw"
+            },
+            {
+              "label": "Vibrant",
+              "value": "vibrant"
+            },
+            {
+              "label": "Muted",
+              "value": "muted"
+            },
+            {
+              "label": "Film",
+              "value": "film"
+            },
+            {
+              "label": "Warm",
+              "value": "warm"
+            },
+            {
+              "label": "Cool",
+              "value": "cool"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "creative.colorSpace",
+          "label": "Color Space",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "rec709"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Rec.709",
+              "value": "rec709"
+            },
+            {
+              "label": "Rec.2020",
+              "value": "rec2020"
+            },
+            {
+              "label": "P3 DCI",
+              "value": "p3-dci"
+            },
+            {
+              "label": "P3 D65",
+              "value": "p3-d65"
+            },
+            {
+              "label": "sRGB",
+              "value": "srgb"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "creative.intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.adjustments.fadedFilm",
+          "label": "Faded Film",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.adjustments.sharpen",
+          "label": "Sharpen",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.adjustments.vibrance",
+          "label": "Vibrance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.adjustments.saturation",
+          "label": "Saturation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": -100,
+          "max": 200,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.shadowTint.r",
+          "label": "Shadow Tint R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.shadowTint.g",
+          "label": "Shadow Tint G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.shadowTint.b",
+          "label": "Shadow Tint B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.highlightTint.r",
+          "label": "Highlight Tint R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.highlightTint.g",
+          "label": "Highlight Tint G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.highlightTint.b",
+          "label": "Highlight Tint B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "creative.tintBalance",
+          "label": "Tint Balance",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "curves.enabled",
+          "label": "Curves",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "curves.rgbCurves.enabled",
+          "label": "RGB Curves",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "curves.hueSatCurves.enabled",
+          "label": "HSL Curves",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "colorWheelsAndMatch.enabled",
+          "label": "Color Wheels",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "colorWheelsAndMatch.comparisonView",
+          "label": "Comparison View",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "colorWheelsAndMatch.faceDetection",
+          "label": "Face Detection",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "colorWheelsAndMatch.shadowsAmount",
+          "label": "Shadows",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.shadows.r",
+          "label": "Shadows R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.shadows.g",
+          "label": "Shadows G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.shadows.b",
+          "label": "Shadows B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.midtonesAmount",
+          "label": "Midtones",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.midtones.r",
+          "label": "Midtones R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.midtones.g",
+          "label": "Midtones G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.midtones.b",
+          "label": "Midtones B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.highlightsAmount",
+          "label": "Highlights",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.highlights.r",
+          "label": "Highlights R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.highlights.g",
+          "label": "Highlights G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "colorWheelsAndMatch.highlights.b",
+          "label": "Highlights B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.enabled",
+          "label": "HSL Secondary",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "hslSecondary.selector.hueRange.min",
+          "label": "Hue Min",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.selector.hueRange.max",
+          "label": "Hue Max",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 360
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.selector.saturationRange.min",
+          "label": "Sat Min",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.selector.saturationRange.max",
+          "label": "Sat Max",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.selector.lumaRange.min",
+          "label": "Luma Min",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.selector.lumaRange.max",
+          "label": "Luma Max",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.refine.denoise",
+          "label": "Denoise",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.refine.blur",
+          "label": "Blur",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.showMask",
+          "label": "Show Mask",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "hslSecondary.correction.colorOrGray",
+          "label": "Color/Gray",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "color"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Color",
+              "value": "color"
+            },
+            {
+              "label": "Gray",
+              "value": "gray"
+            },
+            {
+              "label": "Colored",
+              "value": "colored"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "hslSecondary.correction.invertMask",
+          "label": "Invert Mask",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "hslSecondary.correction.color.r",
+          "label": "Correction R",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.color.g",
+          "label": "Correction G",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.color.b",
+          "label": "Correction B",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.temperature",
+          "label": "HSL Temperature",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.tint",
+          "label": "HSL Tint",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.contrast",
+          "label": "HSL Contrast",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.sharpen",
+          "label": "HSL Sharpen",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "hslSecondary.correction.saturation",
+          "label": "HSL Saturation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "vignette.enabled",
+          "label": "Vignette",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": true
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "vignette.amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "vignette.midpoint",
+          "label": "Midpoint",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "vignette.roundness",
+          "label": "Roundness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "vignette.feather",
+          "label": "Feather",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "TINT",
+      "id": "cc-tint",
+      "kind": "tint",
+      "name": "Tint",
+      "category": "color-correction",
+      "description": "Maps clip colors between two tones for a stylized duotone grade.",
+      "controls": [
+        {
+          "key": "mapBlack",
+          "label": "Map Black To",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#000000"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "mapWhite",
+          "label": "Map White To",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#ffffff"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "tintAmount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": false
+    },
+    {
+      "constName": "LENS_DISTORTION",
+      "id": "distort-lens",
+      "kind": "lens-distortion",
+      "name": "Lens Distortion",
+      "category": "distort",
+      "description": "Barrel or pincushion lens distortion for correction or stylization.",
+      "controls": [
+        {
+          "key": "curvature",
+          "label": "Curvature",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "verticalDecentering",
+          "label": "Vertical Offset",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "horizontalDecentering",
+          "label": "Horizontal Offset",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "MAGNIFY",
+      "id": "distort-magnify",
+      "kind": "magnify",
+      "name": "Magnify",
+      "category": "distort",
+      "description": "Zooms into a circular region to draw focus.",
+      "controls": [
+        {
+          "key": "magnification",
+          "label": "Magnification",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 10,
+          "max": 600,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "centerX",
+          "label": "Center X",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "centerY",
+          "label": "Center Y",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "size",
+          "label": "Size",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 1,
+          "max": 500,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "MIRROR",
+      "id": "distort-mirror",
+      "kind": "mirror",
+      "name": "Mirror",
+      "category": "distort",
+      "description": "Reflects the image for symmetry effects.",
+      "controls": [
+        {
+          "key": "reflectionAngle",
+          "label": "Reflection Angle",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "OFFSET",
+      "id": "distort-offset",
+      "kind": "offset",
+      "name": "Offset",
+      "category": "distort",
+      "description": "Shifts the image with wrap-around, useful for seamless motion loops.",
+      "controls": [
+        {
+          "key": "shiftX",
+          "label": "Shift Horizontal",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -2000,
+          "max": 2000,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "shiftY",
+          "label": "Shift Vertical",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -2000,
+          "max": 2000,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "SPHERIZE",
+      "id": "distort-spherize",
+      "kind": "spherize",
+      "name": "Spherize",
+      "category": "distort",
+      "description": "Bulge effect that wraps the image onto a sphere.",
+      "controls": [
+        {
+          "key": "radius",
+          "label": "Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "mode",
+          "label": "Mode",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "normal"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Normal",
+              "value": "normal"
+            },
+            {
+              "label": "Horizontal",
+              "value": "horizontal"
+            },
+            {
+              "label": "Vertical",
+              "value": "vertical"
+            }
+          ],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "TURBULENT_DISPLACE",
+      "id": "distort-turbulent",
+      "kind": "turbulent-displace",
+      "name": "Turbulent Displace",
+      "category": "distort",
+      "description": "Organic warping using turbulence noise. Great for heatwave and glitch looks.",
+      "controls": [
+        {
+          "key": "displacement",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 500,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "size",
+          "label": "Size",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 1,
+          "max": 200,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "offset",
+          "label": "Offset",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "complexity",
+          "label": "Complexity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": 1,
+          "max": 10,
+          "step": 0.5,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "evolution",
+          "label": "Evolution",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "TWIRL",
+      "id": "distort-twirl",
+      "kind": "twirl",
+      "name": "Twirl",
+      "category": "distort",
+      "description": "Spiral distortion around the center of the clip.",
+      "controls": [
+        {
+          "key": "angle",
+          "label": "Angle",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -999,
+          "max": 999,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "radius",
+          "label": "Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 500,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "centerX",
+          "label": "Center X",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "centerY",
+          "label": "Center Y",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "WAVE_WARP",
+      "id": "distort-wave-warp",
+      "kind": "wave-warp",
+      "name": "Wave Warp",
+      "category": "distort",
+      "description": "Wave distortion for water ripples, glitch effects or organic motion.",
+      "controls": [
+        {
+          "key": "waveType",
+          "label": "Wave Type",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "sine"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Sine",
+              "value": "sine"
+            },
+            {
+              "label": "Square",
+              "value": "square"
+            },
+            {
+              "label": "Triangle",
+              "value": "triangle"
+            },
+            {
+              "label": "Noise",
+              "value": "noise"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "waveHeight",
+          "label": "Wave Height",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 500,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "waveWidth",
+          "label": "Wave Width",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 120
+          },
+          "min": 1,
+          "max": 1000,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "direction",
+          "label": "Direction",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 90
+          },
+          "min": -180,
+          "max": 180,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "waveSpeed",
+          "label": "Wave Speed",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 1
+          },
+          "min": -10,
+          "max": 10,
+          "step": 0.1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "phase",
+          "label": "Phase",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_ALPHA_FX",
+      "id": "fi-alpha-fx",
+      "kind": "fi-alpha-fx",
+      "name": "FI: Alpha FX",
+      "category": "film-impact-essential",
+      "description": "Film Impact alpha transparency effect with custom falloff curves.",
+      "controls": [
+        {
+          "key": "alpha",
+          "label": "Alpha",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "softness",
+          "label": "Softness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_BLUR_FX",
+      "id": "fi-blur-fx",
+      "kind": "fi-blur-fx",
+      "name": "FI: Blur FX",
+      "category": "film-impact-essential",
+      "description": "Film Impact smooth blur with GPU-accelerated quality.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Blur Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "quality",
+          "label": "Quality",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "high"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Draft",
+              "value": "draft"
+            },
+            {
+              "label": "Normal",
+              "value": "normal"
+            },
+            {
+              "label": "High",
+              "value": "high"
+            }
+          ],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_VIGNETTE_FX",
+      "id": "fi-vignette-fx",
+      "kind": "fi-vignette-fx",
+      "name": "FI: Vignette FX",
+      "category": "film-impact-essential",
+      "description": "Adds a cinematic vignette (dark or light) around the clip edges.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "midpoint",
+          "label": "Midpoint",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "roundness",
+          "label": "Roundness",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "feather",
+          "label": "Feather",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "highlight",
+          "label": "Highlights",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_MOSAIC_FX",
+      "id": "fi-mosaic-fx",
+      "kind": "fi-mosaic-fx",
+      "name": "FI: Mosaic FX",
+      "category": "film-impact-essential",
+      "description": "Pixelation / mosaic censoring or stylistic effect.",
+      "controls": [
+        {
+          "key": "blockWidth",
+          "label": "Block Width",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 20
+          },
+          "min": 1,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "blockHeight",
+          "label": "Block Height",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 20
+          },
+          "min": 1,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "sharpColors",
+          "label": "Sharp Colors",
+          "type": "toggle",
+          "default": {
+            "type": "bool",
+            "value": false
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_ROUNDED_CROP_FX",
+      "id": "fi-rounded-crop-fx",
+      "kind": "fi-rounded-crop-fx",
+      "name": "FI: Rounded Crop FX",
+      "category": "film-impact-essential",
+      "description": "Crops the clip with rounded corners, useful for social media framing.",
+      "controls": [
+        {
+          "key": "radius",
+          "label": "Corner Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 50,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "feather",
+          "label": "Edge Feather",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_STROKE_FX",
+      "id": "fi-stroke-fx",
+      "kind": "fi-stroke-fx",
+      "name": "FI: Stroke FX",
+      "category": "film-impact-essential",
+      "description": "Adds a coloured stroke/outline around the clip boundary.",
+      "controls": [
+        {
+          "key": "size",
+          "label": "Stroke Size",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 4
+          },
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "color",
+          "label": "Stroke Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#ffffff"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "opacity",
+          "label": "Opacity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_LONG_SHADOW_FX",
+      "id": "fi-long-shadow-fx",
+      "kind": "fi-long-shadow-fx",
+      "name": "FI: Long Shadow FX",
+      "category": "film-impact-essential",
+      "description": "Generates a stylised long flat shadow.",
+      "controls": [
+        {
+          "key": "angle",
+          "label": "Angle",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 315
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "length",
+          "label": "Length",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 1000,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "color",
+          "label": "Shadow Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#000000"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "opacity",
+          "label": "Opacity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_RGB_SPLIT_FX",
+      "id": "fi-rgb-split-fx",
+      "kind": "fi-rgb-split-fx",
+      "name": "FI: RGB Split FX",
+      "category": "film-impact-lights",
+      "description": "Chromatic aberration / RGB channel split effect.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 50,
+          "step": 0.5,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "angle",
+          "label": "Angle",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_EDGE_GLOW_FX",
+      "id": "fi-edge-glow-fx",
+      "kind": "fi-edge-glow-fx",
+      "name": "FI: Edge Glow FX",
+      "category": "film-impact-lights",
+      "description": "Neon glow added to high-contrast edges.",
+      "controls": [
+        {
+          "key": "glowRadius",
+          "label": "Glow Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 10
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "glowColor",
+          "label": "Glow Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#00ffff"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "glowIntensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_ECHO_GLOW_FX",
+      "id": "fi-echo-glow-fx",
+      "kind": "fi-echo-glow-fx",
+      "name": "FI: Echo Glow FX",
+      "category": "film-impact-lights",
+      "description": "Multi-layered glow with echoing falloff.",
+      "controls": [
+        {
+          "key": "layers",
+          "label": "Layers",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 3
+          },
+          "min": 1,
+          "max": 8,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "glowSize",
+          "label": "Glow Size",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 20
+          },
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "glowColor",
+          "label": "Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#ff6600"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "falloff",
+          "label": "Falloff",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_BOKEH_BLUR_FX",
+      "id": "fi-bokeh-blur-fx",
+      "kind": "fi-bokeh-blur-fx",
+      "name": "FI: Bokeh Blur FX",
+      "category": "film-impact-lights",
+      "description": "Photographic bokeh blur simulating shallow depth of field.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "bokehShape",
+          "label": "Shape",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "circle"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Circle",
+              "value": "circle"
+            },
+            {
+              "label": "Hexagon",
+              "value": "hexagon"
+            },
+            {
+              "label": "Star",
+              "value": "star"
+            }
+          ],
+          "animatable": false
+        },
+        {
+          "key": "highlightBoost",
+          "label": "Highlight Boost",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_FOCUS_BLUR_FX",
+      "id": "fi-focus-blur-fx",
+      "kind": "fi-focus-blur-fx",
+      "name": "FI: Focus Blur FX",
+      "category": "film-impact-lights",
+      "description": "Radial blur that keeps center sharp and blurs edges.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "centerX",
+          "label": "Focus X",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "centerY",
+          "label": "Focus Y",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "focusSize",
+          "label": "Focus Size",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_GLINT_FX",
+      "id": "fi-glint-fx",
+      "kind": "fi-glint-fx",
+      "name": "FI: Glint FX",
+      "category": "film-impact-lights",
+      "description": "Star-shaped light glint on bright areas.",
+      "controls": [
+        {
+          "key": "threshold",
+          "label": "Threshold",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 200
+          },
+          "min": 0,
+          "max": 255,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "length",
+          "label": "Glint Length",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 300,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "rotation",
+          "label": "Rotation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 360,
+          "step": 1,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "color",
+          "label": "Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#ffffff"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_LIGHT_LEAKS_FX",
+      "id": "fi-light-leaks-fx",
+      "kind": "fi-light-leaks-fx",
+      "name": "FI: Light Leaks FX",
+      "category": "film-impact-lights",
+      "description": "Organic light leak overlays in warm or cool tones.",
+      "controls": [
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "warmth",
+          "label": "Warmth",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": -100,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "leakStyle",
+          "label": "Style",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "warm"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Warm",
+              "value": "warm"
+            },
+            {
+              "label": "Cool",
+              "value": "cool"
+            },
+            {
+              "label": "Flare",
+              "value": "flare"
+            }
+          ],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_VOLUMETRIC_RAYS_FX",
+      "id": "fi-volumetric-rays-fx",
+      "kind": "fi-volumetric-rays-fx",
+      "name": "FI: Volumetric Rays FX",
+      "category": "film-impact-lights",
+      "description": "God rays / volumetric light shafts emanating from a point.",
+      "controls": [
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "rayLength",
+          "label": "Ray Length",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 200
+          },
+          "min": 0,
+          "max": 1000,
+          "step": 10,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "sourceX",
+          "label": "Source X",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "sourceY",
+          "label": "Source Y",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 10
+          },
+          "min": 0,
+          "max": 100,
+          "step": 0.5,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "color",
+          "label": "Ray Color",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#fff9e6"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_WONDER_GLOW_FX",
+      "id": "fi-wonder-glow-fx",
+      "kind": "fi-wonder-glow-fx",
+      "name": "FI: Wonder Glow FX",
+      "category": "film-impact-lights",
+      "description": "Dreamy soft glow perfect for music and beauty work.",
+      "controls": [
+        {
+          "key": "glowAmount",
+          "label": "Glow Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "glowRadius",
+          "label": "Glow Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 15
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "tint",
+          "label": "Tint",
+          "type": "color",
+          "default": {
+            "type": "str",
+            "value": "#ffffff"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [],
+          "animatable": false
+        },
+        {
+          "key": "blendMode",
+          "label": "Blend Mode",
+          "type": "select",
+          "default": {
+            "type": "str",
+            "value": "screen"
+          },
+          "min": null,
+          "max": null,
+          "step": null,
+          "unit": null,
+          "options": [
+            {
+              "label": "Screen",
+              "value": "screen"
+            },
+            {
+              "label": "Add",
+              "value": "add"
+            },
+            {
+              "label": "Soft Light",
+              "value": "soft-light"
+            }
+          ],
+          "animatable": false
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "FI_CAMERA_SHAKE_FX",
+      "id": "fi-camera-shake-fx",
+      "kind": "fi-camera-shake-fx",
+      "name": "FI: Camera Shake FX",
+      "category": "film-impact-motion",
+      "description": "Simulates handheld or impact camera shake.",
+      "controls": [
+        {
+          "key": "intensity",
+          "label": "Intensity",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 10
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "speed",
+          "label": "Speed",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 5
+          },
+          "min": 0.5,
+          "max": 30,
+          "step": 0.5,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "xAmount",
+          "label": "X Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "yAmount",
+          "label": "Y Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 50
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "rotationAmount",
+          "label": "Rotation",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 0
+          },
+          "min": 0,
+          "max": 30,
+          "step": 0.5,
+          "unit": "°",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "POSTERIZE",
+      "id": "stylize-posterize",
+      "kind": "posterize",
+      "name": "Posterize",
+      "category": "stylize",
+      "description": "Reduces the number of tonal levels in each color channel.",
+      "controls": [
+        {
+          "key": "levels",
+          "label": "Levels",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 6
+          },
+          "min": 2,
+          "max": 64,
+          "step": 1,
+          "unit": null,
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "SEPIA",
+      "id": "stylize-sepia",
+      "kind": "sepia",
+      "name": "Sepia",
+      "category": "stylize",
+      "description": "Applies a warm, vintage brown tone to the clip.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 100
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    },
+    {
+      "constName": "GLOW",
+      "id": "stylize-glow",
+      "kind": "glow",
+      "name": "Glow",
+      "category": "stylize",
+      "description": "Soft diffuse glow that brightens highlights.",
+      "controls": [
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 20
+          },
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "options": [],
+          "animatable": true
+        },
+        {
+          "key": "radius",
+          "label": "Radius",
+          "type": "range",
+          "default": {
+            "type": "num",
+            "value": 10
+          },
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "unit": "px",
+          "options": [],
+          "animatable": true
+        }
+      ],
+      "disabledCategory": true
+    }
+  ]
+}
