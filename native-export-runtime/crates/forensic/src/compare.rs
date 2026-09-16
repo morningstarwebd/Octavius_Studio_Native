@@ -66,10 +66,18 @@ fn diff_json_at(expected: &Value, actual: &Value, path: &str) -> Option<JsonDiff
                         }
                     }
                     (Some(ev), None) => {
-                        return Some(JsonDiff { path: child_path, expected: Some(ev.clone()), actual: None });
+                        return Some(JsonDiff {
+                            path: child_path,
+                            expected: Some(ev.clone()),
+                            actual: None,
+                        });
                     }
                     (None, Some(av)) => {
-                        return Some(JsonDiff { path: child_path, expected: None, actual: Some(av.clone()) });
+                        return Some(JsonDiff {
+                            path: child_path,
+                            expected: None,
+                            actual: Some(av.clone()),
+                        });
                     }
                     (None, None) => {}
                 }
@@ -132,7 +140,11 @@ pub fn diff_rgba(a: &[u8], b: &[u8], width: u32, height: u32) -> Option<RgbaDiff
             let idx = (y * width as usize + x) * 4;
             let (ra, ga, ba, aa) = (a[idx], a[idx + 1], a[idx + 2], a[idx + 3]);
             let (rb, gb, bb, ab) = (b[idx], b[idx + 1], b[idx + 2], b[idx + 3]);
-            let d = ra.abs_diff(rb).max(ga.abs_diff(gb)).max(ba.abs_diff(bb)).max(aa.abs_diff(ab));
+            let d = ra
+                .abs_diff(rb)
+                .max(ga.abs_diff(gb))
+                .max(ba.abs_diff(bb))
+                .max(aa.abs_diff(ab));
             if d > 0 {
                 diff_pixels += 1;
                 max_delta = max_delta.max(d);
@@ -215,14 +227,26 @@ pub fn alpha_stats(rgba: &[u8], width: u32, height: u32) -> Option<AlphaStats> {
             } else {
                 partial += 1;
             }
-            if x < min_x { min_x = x; }
-            if x > max_x { max_x = x; }
-            if y < min_y { min_y = y; }
-            if y > max_y { max_y = y; }
+            if x < min_x {
+                min_x = x;
+            }
+            if x > max_x {
+                max_x = x;
+            }
+            if y < min_y {
+                min_y = y;
+            }
+            if y > max_y {
+                max_y = y;
+            }
         }
     }
 
-    let bbox = if nonzero == 0 { None } else { Some((min_x, min_y, max_x, max_y)) };
+    let bbox = if nonzero == 0 {
+        None
+    } else {
+        Some((min_x, min_y, max_x, max_y))
+    };
     Some(AlphaStats {
         width,
         height,
@@ -230,7 +254,11 @@ pub fn alpha_stats(rgba: &[u8], width: u32, height: u32) -> Option<AlphaStats> {
         nonzero_alpha_pixels: nonzero,
         opaque_pixels: opaque,
         partial_alpha_pixels: partial,
-        coverage: if total_pixels == 0 { 0.0 } else { nonzero as f64 / total_pixels as f64 },
+        coverage: if total_pixels == 0 {
+            0.0
+        } else {
+            nonzero as f64 / total_pixels as f64
+        },
         bbox,
     })
 }
