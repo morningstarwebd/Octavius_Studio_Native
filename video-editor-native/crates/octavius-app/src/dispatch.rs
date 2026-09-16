@@ -47,6 +47,24 @@ impl Store {
         }
     }
 
+    /// Test helper: a store whose project has the cold-open V1/A1 pair removed,
+    /// so a test can lay out exactly the tracks it declares.
+    ///
+    /// `Store::new` now cold-opens with the TS `createEmptyProject` track pair
+    /// (V1+A1, mutually paired) — which is correct product behaviour, but it
+    /// means tests that add their own `v1`/`a1` would otherwise end up with
+    /// duplicates. This helper restores the previous "no lanes" starting point
+    /// for geometry/lane-count assertions.
+    #[cfg(test)]
+    pub fn new_without_default_lanes(name: &str) -> Self {
+        let mut s = Self::new(name);
+        s.project.tracks.clear();
+        for seq in s.project.sequences.values_mut() {
+            seq.track_ids.clear();
+        }
+        s
+    }
+
     /// TS `EngineStore.dispatch`: history-excluded commands reduce directly;
     /// others snapshot pre-mutation state and push only when the reducer
     /// actually changed something (`next === state` returns early in TS).
