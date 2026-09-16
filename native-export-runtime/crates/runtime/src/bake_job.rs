@@ -2,9 +2,11 @@ use ner_decoder::AssetStore;
 use ner_encoder::VideoEncoder;
 use ner_evaluation::{EvaluationEngine, FrameContext};
 use ner_muxer::{find_ffmpeg, find_ffprobe, Mp4Muxer};
-use ner_protocol::messages::{BakeSettings, ConnectorBakeCompleted, ConnectorBakeSubmit, ExportFailed, ServerMessage};
-use ner_snapshot::ProjectState;
+use ner_protocol::messages::{
+    BakeSettings, ConnectorBakeCompleted, ConnectorBakeSubmit, ExportFailed, ServerMessage,
+};
 use ner_renderer::{FontStore, RenderPipeline};
+use ner_snapshot::ProjectState;
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
@@ -23,13 +25,25 @@ pub async fn run_bake_job(
 ) {
     let job_id = submit.job_id.clone();
     let bake_id = submit.bake_settings.bake_id.clone();
-    info!("[BAKE {}] bake_id={} window={:?} {}x{}@{} alpha={}", job_id, bake_id, submit.bake_settings.window_ms, submit.bake_settings.width, submit.bake_settings.height, submit.bake_settings.fps, submit.bake_settings.alpha);
+    info!(
+        "[BAKE {}] bake_id={} window={:?} {}x{}@{} alpha={}",
+        job_id,
+        bake_id,
+        submit.bake_settings.window_ms,
+        submit.bake_settings.width,
+        submit.bake_settings.height,
+        submit.bake_settings.fps,
+        submit.bake_settings.alpha
+    );
 
     let result = bake_inner(submit).await;
 
     match result {
         Ok((output_path, download_url)) => {
-            info!("[BAKE {}] completed bake_id={} → {} url={}", job_id, bake_id, output_path, download_url);
+            info!(
+                "[BAKE {}] completed bake_id={} → {} url={}",
+                job_id, bake_id, output_path, download_url
+            );
             let msg = ServerMessage::ConnectorBakeCompleted(ConnectorBakeCompleted {
                 job_id: job_id.clone(),
                 bake_id: bake_id.clone(),
@@ -79,27 +93,48 @@ async fn bake_inner(submit: ConnectorBakeSubmit) -> anyhow::Result<(String, Stri
             return Ok((output_str, download_url));
         }
         Err(e) => {
-            warn!("[BAKE] real render failed for {}: {} — falling back to lavfi placeholder", bake.bake_id, e);
+            warn!(
+                "[BAKE] real render failed for {}: {} — falling back to lavfi placeholder",
+                bake.bake_id, e
+            );
             // Fallback: generate transparent ProRes via lavfi (ensures container/codec/dimensions still correct)
             let duration_ms = bake.window_ms[1].saturating_sub(bake.window_ms[0]);
             let duration_secs = (duration_ms as f64) / 1000.0;
             let ffmpeg = find_ffmpeg().or_else(|_| find_ffmpeg())?;
-            let color = if bake.alpha { "color=black@0" } else { "color=black" };
-            let lavfi = format!("{}:s={}x{}:r={}:d={}", color, bake.width, bake.height, bake.fps, duration_secs);
+            let color = if bake.alpha {
+                "color=black@0"
+            } else {
+                "color=black"
+            };
+            let lavfi = format!(
+                "{}:s={}x{}:r={}:d={}",
+                color, bake.width, bake.height, bake.fps, duration_secs
+            );
             let mut cmd = std::process::Command::new(ffmpeg);
             cmd.arg("-y")
-                .arg("-f").arg("lavfi")
-                .arg("-i").arg(lavfi)
-                .arg("-c:v").arg("prores_ks")
-                .arg("-profile:v").arg("4444")
-                .arg("-pix_fmt").arg("yuva444p10le")
-                .arg("-t").arg(format!("{}", duration_secs))
-                .arg("-r").arg(bake.fps.to_string())
+                .arg("-f")
+                .arg("lavfi")
+                .arg("-i")
+                .arg(lavfi)
+                .arg("-c:v")
+                .arg("prores_ks")
+                .arg("-profile:v")
+                .arg("4444")
+                .arg("-pix_fmt")
+                .arg("yuva444p10le")
+                .arg("-t")
+                .arg(format!("{}", duration_secs))
+                .arg("-r")
+                .arg(bake.fps.to_string())
                 .arg(&output_path);
             let output = cmd.output()?;
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                anyhow::bail!("ffmpeg bake fallback failed: {} (real render also failed: {})", stderr, e);
+                anyhow::bail!(
+                    "ffmpeg bake fallback failed: {} (real render also failed: {})",
+                    stderr,
+                    e
+                );
             }
             if let Err(e2) = verify_bake_output(&output_path, &bake).await {
                 warn!("[BAKE] fallback output verification warning: {}", e2);
@@ -141,7 +176,9 @@ async fn render_bake_to_prores(
     let fonts_clone = project.fonts.clone();
     let font_store = std::sync::Arc::new(
         tokio::task::spawn_blocking(move || {
-            let cache_dir = std::env::temp_dir().join("native-export").join("font-cache");
+            let cache_dir = std::env::temp_dir()
+                .join("native-export")
+                .join("font-cache");
             ner_renderer::fonts::build_font_store(&fonts_clone, &used_families, &cache_dir)
         })
         .await
@@ -158,7 +195,9 @@ async fn render_bake_to_prores(
     // Build providers for all kept clips
     let mut providers = std::collections::HashMap::new();
     for clip in &project.clips {
-        if clip.clip_type == ner_snapshot::ClipType::Audio { continue; }
+        if clip.clip_type == ner_snapshot::ClipType::Audio {
+            continue;
+        }
         if let Some(src) = clip.details.get("src").and_then(|s| s.as_str()) {
             if !providers.contains_key(src) {
                 if let Ok(p) = asset_store.get_provider(src).await {
@@ -197,11 +236,20 @@ async fn render_bake_to_prores(
 }
 
 fn validate_bake_settings(bake: &BakeSettings) -> anyhow::Result<()> {
-    if bake.bake_id.is_empty() || bake.bake_id.contains('/') || bake.bake_id.contains('\\') || bake.bake_id.contains("..") {
+    if bake.bake_id.is_empty()
+        || bake.bake_id.contains('/')
+        || bake.bake_id.contains('\\')
+        || bake.bake_id.contains("..")
+    {
         anyhow::bail!("invalid bake_id: {}", bake.bake_id);
     }
     if bake.width == 0 || bake.height == 0 || bake.fps == 0 {
-        anyhow::bail!("bake dimensions/fps must be non-zero: {}x{}@{}", bake.width, bake.height, bake.fps);
+        anyhow::bail!(
+            "bake dimensions/fps must be non-zero: {}x{}@{}",
+            bake.width,
+            bake.height,
+            bake.fps
+        );
     }
     if bake.window_ms[1] <= bake.window_ms[0] {
         anyhow::bail!("bake window invalid: {:?}", bake.window_ms);
@@ -212,10 +260,14 @@ fn validate_bake_settings(bake: &BakeSettings) -> anyhow::Result<()> {
 async fn verify_bake_output(path: &PathBuf, bake: &BakeSettings) -> anyhow::Result<()> {
     let ffprobe = find_ffprobe().unwrap_or_else(|_| "ffprobe".to_string());
     let out = std::process::Command::new(ffprobe)
-        .arg("-v").arg("error")
-        .arg("-select_streams").arg("v:0")
-        .arg("-show_entries").arg("stream=codec_name,pix_fmt,width,height,avg_frame_rate,duration")
-        .arg("-of").arg("json")
+        .arg("-v")
+        .arg("error")
+        .arg("-select_streams")
+        .arg("v:0")
+        .arg("-show_entries")
+        .arg("stream=codec_name,pix_fmt,width,height,avg_frame_rate,duration")
+        .arg("-of")
+        .arg("json")
         .arg(path)
         .output()?;
     if !out.status.success() {
@@ -231,19 +283,34 @@ async fn verify_bake_output(path: &PathBuf, bake: &BakeSettings) -> anyhow::Resu
     // Accept yuva444p10le (alpha) or yuv444p10le (if alpha not preserved by placeholder)
     if bake.alpha && pix_fmt != "yuva444p10le" {
         // Warn but don't fail — placeholder lavfi may produce yuva444p10le correctly
-        warn!("[BAKE] expected yuva444p10le for alpha bake, got {}", pix_fmt);
+        warn!(
+            "[BAKE] expected yuva444p10le for alpha bake, got {}",
+            pix_fmt
+        );
     }
     let w = stream["width"].as_u64().unwrap_or(0);
     let h = stream["height"].as_u64().unwrap_or(0);
     if w != bake.width as u64 || h != bake.height as u64 {
-        anyhow::bail!("dimension mismatch: {}x{} vs {}x{}", w, h, bake.width, bake.height);
+        anyhow::bail!(
+            "dimension mismatch: {}x{} vs {}x{}",
+            w,
+            h,
+            bake.width,
+            bake.height
+        );
     }
     Ok(())
 }
 
 fn sanitize_filename(name: &str) -> String {
     name.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect::<String>()
         .trim_matches('_')
         .to_string()
@@ -261,9 +328,27 @@ mod tests {
 
     #[tokio::test]
     async fn validate_rejects_bad_bake() {
-        let bad = BakeSettings { bake_id: "".into(), width: 1920, height: 1080, fps: 30, window_ms: [0, 1000], handles: 24, alpha: true, codec: Default::default() };
+        let bad = BakeSettings {
+            bake_id: "".into(),
+            width: 1920,
+            height: 1080,
+            fps: 30,
+            window_ms: [0, 1000],
+            handles: 24,
+            alpha: true,
+            codec: Default::default(),
+        };
         assert!(validate_bake_settings(&bad).is_err());
-        let bad2 = BakeSettings { bake_id: "R-001".into(), width: 0, height: 1080, fps: 30, window_ms: [0, 1000], handles: 24, alpha: true, codec: Default::default() };
+        let bad2 = BakeSettings {
+            bake_id: "R-001".into(),
+            width: 0,
+            height: 1080,
+            fps: 30,
+            window_ms: [0, 1000],
+            handles: 24,
+            alpha: true,
+            codec: Default::default(),
+        };
         assert!(validate_bake_settings(&bad2).is_err());
     }
 
@@ -286,7 +371,10 @@ mod tests {
             start_frame: 0,
             end_frame: 30,
             total_frames: 30,
-            background: ner_protocol::snapshot::Background { bg_type: "color".into(), value: "#000000".into() },
+            background: ner_protocol::snapshot::Background {
+                bg_type: "color".into(),
+                value: "#000000".into(),
+            },
             tracks: vec![],
             clips: vec![],
             transitions: vec![],
@@ -315,19 +403,27 @@ mod tests {
         let p = std::path::PathBuf::from(&output_path);
         assert!(p.exists(), "output file must exist");
         // Verify via ffprobe that file is ProRes with alpha-capable pix_fmt and correct dimensions
-    let ffprobe = find_ffprobe().unwrap_or_else(|_| "ffprobe".to_string());
+        let ffprobe = find_ffprobe().unwrap_or_else(|_| "ffprobe".to_string());
         let out = std::process::Command::new(ffprobe)
-            .arg("-v").arg("error")
-            .arg("-select_streams").arg("v:0")
-            .arg("-show_entries").arg("stream=codec_name,pix_fmt,width,height")
-            .arg("-of").arg("json")
+            .arg("-v")
+            .arg("error")
+            .arg("-select_streams")
+            .arg("v:0")
+            .arg("-show_entries")
+            .arg("stream=codec_name,pix_fmt,width,height")
+            .arg("-of")
+            .arg("json")
             .arg(&p)
             .output()
             .expect("ffprobe");
         assert!(out.status.success(), "ffprobe must succeed");
         let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
         let pix_fmt = json["streams"][0]["pix_fmt"].as_str().unwrap_or("");
-        assert!(pix_fmt.contains("yuva") || pix_fmt.contains("444"), "pix_fmt should be alpha-capable, got {}", pix_fmt);
+        assert!(
+            pix_fmt.contains("yuva") || pix_fmt.contains("444"),
+            "pix_fmt should be alpha-capable, got {}",
+            pix_fmt
+        );
         assert_eq!(json["streams"][0]["width"].as_u64().unwrap(), 640);
         assert_eq!(json["streams"][0]["height"].as_u64().unwrap(), 360);
         let _ = std::fs::remove_file(p);
