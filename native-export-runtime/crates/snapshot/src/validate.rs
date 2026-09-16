@@ -63,10 +63,24 @@ const PARTIAL_CLIP_TYPES: &[&str] = &["adjustment"];
 /// Canonical keyframe property names (mirrors `ner_protocol::snapshot::canonical`).
 /// Used to validate that every keyframe track has a known canonical name.
 const CANONICAL_KEYFRAME_NAMES: &[&str] = &[
-    "opacity", "x", "y", "scaleX", "scaleY", "rotate",
-    "anchorX", "anchorY", "volume",
-    "cropTop", "cropRight", "cropBottom", "cropLeft",
-    "blur", "brightness", "contrast", "saturation", "timeRemap",
+    "opacity",
+    "x",
+    "y",
+    "scaleX",
+    "scaleY",
+    "rotate",
+    "anchorX",
+    "anchorY",
+    "volume",
+    "cropTop",
+    "cropRight",
+    "cropBottom",
+    "cropLeft",
+    "blur",
+    "brightness",
+    "contrast",
+    "saturation",
+    "timeRemap",
 ];
 
 /// Deferred audio/timing properties — known but not yet canonicalized (Phase 1A).
@@ -248,7 +262,10 @@ fn is_clip_hidden(snapshot: &ExportSnapshot, clip_id: &str) -> bool {
 }
 
 /// True when the clip's display range intersects the exported frame range.
-fn is_clip_in_export_range(snapshot: &ExportSnapshot, clip: &ner_protocol::snapshot::ExportClip) -> bool {
+fn is_clip_in_export_range(
+    snapshot: &ExportSnapshot,
+    clip: &ner_protocol::snapshot::ExportClip,
+) -> bool {
     let export_start_ms = (snapshot.start_frame as f64 / snapshot.fps) * 1000.0;
     let export_end_ms = (snapshot.end_frame as f64 / snapshot.fps) * 1000.0;
     clip.display.to > export_start_ms && clip.display.from < export_end_ms
@@ -257,20 +274,37 @@ fn is_clip_in_export_range(snapshot: &ExportSnapshot, clip: &ner_protocol::snaps
 /// Animation kinds the editor can emit (Phase 7). Warnings are emitted for
 /// unknown kinds so the canonical evaluator can reject/ignore them deliberately.
 const KNOWN_ANIMATION_KINDS: &[&str] = &[
-    "none", "fadeIn", "slideUp", "slideUpImpact", "scalePop", "bounce",
-    "pulseGlow", "wordReveal", "karaoke", "typeIn", "typewriter",
+    "none",
+    "fadeIn",
+    "slideUp",
+    "slideUpImpact",
+    "scalePop",
+    "bounce",
+    "pulseGlow",
+    "wordReveal",
+    "karaoke",
+    "typeIn",
+    "typewriter",
     "staggeredLineReveal",
 ];
 
 /// Per-word override maps (parallel to `details.words[]`) keyed by word index.
 const WORD_OVERRIDE_MAPS: &[&str] = &[
-    "wordColors", "wordOpacities", "wordSizes", "wordWeights",
-    "wordFontFamilies", "wordBackgrounds",
+    "wordColors",
+    "wordOpacities",
+    "wordSizes",
+    "wordWeights",
+    "wordFontFamilies",
+    "wordBackgrounds",
 ];
 
 /// Typography fields that must be finite numbers when present.
 const TYPOGRAPHY_NUMERIC_FIELDS: &[&str] = &[
-    "fontSize", "letterSpacing", "lineHeight", "wordSpacing", "maxWidth",
+    "fontSize",
+    "letterSpacing",
+    "lineHeight",
+    "wordSpacing",
+    "maxWidth",
 ];
 
 /// Validate the canonical mask data of a clip (Phase 8). Mirrors the editor's
@@ -309,12 +343,18 @@ fn validate_masks(
         }
         if let Some(f) = m.get("feather").and_then(|v| v.as_f64()) {
             if f < 0.0 {
-                warnings.push(format!("Clip '{}' mask {} has negative feather {}", clip.name, i, f));
+                warnings.push(format!(
+                    "Clip '{}' mask {} has negative feather {}",
+                    clip.name, i, f
+                ));
             }
         }
         if let Some(o) = m.get("opacity").and_then(|v| v.as_f64()) {
             if !(0.0..=1.0).contains(&o) {
-                warnings.push(format!("Clip '{}' mask {} has out-of-range opacity {}", clip.name, i, o));
+                warnings.push(format!(
+                    "Clip '{}' mask {} has out-of-range opacity {}",
+                    clip.name, i, o
+                ));
             }
         }
         if matches!(mask_type, "custom" | "polygon") {
@@ -326,7 +366,10 @@ fn validate_masks(
             if n < 3 {
                 errors.push(ValidationError::InvalidMask(
                     clip.id.clone(),
-                    format!("{} — custom/polygon mask needs >=3 points, got {}", label, n),
+                    format!(
+                        "{} — custom/polygon mask needs >=3 points, got {}",
+                        label, n
+                    ),
                 ));
             }
         }
@@ -369,17 +412,14 @@ fn validate_shape(
 }
 
 /// Validate the canonical typography data of a text/caption clip (Phase 6/7).
-fn validate_typography(    clip: &ner_protocol::snapshot::ExportClip,
+fn validate_typography(
+    clip: &ner_protocol::snapshot::ExportClip,
     errors: &mut Vec<ValidationError>,
     warnings: &mut Vec<String>,
 ) {
     let details = &clip.details;
 
-    if !details
-        .get("text")
-        .map(|v| v.is_string())
-        .unwrap_or(false)
-    {
+    if !details.get("text").map(|v| v.is_string()).unwrap_or(false) {
         warnings.push(format!(
             "Clip '{}' (text/caption) has no string 'text' in details",
             clip.name
@@ -388,10 +428,7 @@ fn validate_typography(    clip: &ner_protocol::snapshot::ExportClip,
 
     if let Some(words) = details.get("words").and_then(|v| v.as_array()) {
         for (i, w) in words.iter().enumerate() {
-            let has_word = w
-                .get("word")
-                .map(|v| v.is_string())
-                .unwrap_or(false);
+            let has_word = w.get("word").map(|v| v.is_string()).unwrap_or(false);
             if !has_word {
                 errors.push(ValidationError::InvalidTypography(
                     clip.id.clone(),
@@ -425,11 +462,7 @@ fn validate_typography(    clip: &ner_protocol::snapshot::ExportClip,
 
     for key in TYPOGRAPHY_NUMERIC_FIELDS {
         if let Some(v) = details.get(*key) {
-            if v.is_number()
-                && !v.as_f64()
-                    .map(|n| n.is_finite())
-                    .unwrap_or(false)
-            {
+            if v.is_number() && !v.as_f64().map(|n| n.is_finite()).unwrap_or(false) {
                 errors.push(ValidationError::InvalidTypography(
                     clip.id.clone(),
                     format!("{} is not a finite number", key),
@@ -480,12 +513,25 @@ mod tests {
                 clip_type: "colormatte".to_string(),
                 track_id: "track-1".to_string(),
                 name: "Red".to_string(),
-                display: TimeRange { from: 0.0, to: 1000.0 },
-                trim: TimeRange { from: 0.0, to: 1000.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 1000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 1000.0,
+                },
                 transform: Transform {
-                    x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-                    anchor_x: 0.5, anchor_y: 0.5,
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    opacity: 1.0,
+                    flip_x: false,
+                    flip_y: false,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
                 },
                 details: std::collections::HashMap::new(),
                 applied_effects: vec![],
@@ -518,7 +564,10 @@ mod tests {
         snap.version = 1;
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::VersionMismatch(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::VersionMismatch(_, _))));
     }
 
     #[test]
@@ -539,7 +588,10 @@ mod tests {
         snap.keyframes_by_clip = tracks;
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::UnknownKeyframeProperty(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::UnknownKeyframeProperty(_, _))));
     }
 
     #[test]
@@ -602,7 +654,10 @@ mod tests {
         }];
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::InvalidTransitionReference(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::InvalidTransitionReference(_, _))));
     }
 
     #[test]
@@ -616,7 +671,10 @@ mod tests {
         snap.clips[0].details = details;
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::UnmigratedLegacyField(_))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::UnmigratedLegacyField(_))));
     }
 
     fn text_snapshot(details: serde_json::Map<String, serde_json::Value>) -> ExportSnapshot {
@@ -642,7 +700,11 @@ mod tests {
         });
         let snap = text_snapshot(details.as_object().unwrap().clone());
         let result = validate_snapshot(&snap);
-        assert!(result.valid, "valid typography should pass: {:?}", result.structural_errors);
+        assert!(
+            result.valid,
+            "valid typography should pass: {:?}",
+            result.structural_errors
+        );
     }
 
     #[test]
@@ -654,7 +716,10 @@ mod tests {
         let snap = text_snapshot(details.as_object().unwrap().clone());
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::InvalidTypography(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::InvalidTypography(_, _))));
     }
 
     #[test]
@@ -666,7 +731,10 @@ mod tests {
         let snap = text_snapshot(details.as_object().unwrap().clone());
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::InvalidTypography(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::InvalidTypography(_, _))));
     }
 
     #[test]
@@ -678,16 +746,16 @@ mod tests {
         let snap = text_snapshot(details.as_object().unwrap().clone());
         let result = validate_snapshot(&snap);
         assert!(result.valid);
-        assert!(result.semantic_warnings.iter().any(|w| w.contains("animation")));
+        assert!(result
+            .semantic_warnings
+            .iter()
+            .any(|w| w.contains("animation")));
     }
 
-    fn details_from(value: serde_json::Value) -> std::collections::HashMap<String, serde_json::Value> {
-        value
-            .as_object()
-            .unwrap()
-            .clone()
-            .into_iter()
-            .collect()
+    fn details_from(
+        value: serde_json::Value,
+    ) -> std::collections::HashMap<String, serde_json::Value> {
+        value.as_object().unwrap().clone().into_iter().collect()
     }
 
     fn shape_snapshot(details: serde_json::Map<String, serde_json::Value>) -> ExportSnapshot {
@@ -710,8 +778,14 @@ mod tests {
     #[test]
     fn shape_no_longer_partial() {
         let result = validate_snapshot(&shape_snapshot(serde_json::Map::new()));
-        assert!(result.valid, "shape is fully supported — no partial warning");
-        assert!(!result.semantic_warnings.iter().any(|w| w.contains("limited support")));
+        assert!(
+            result.valid,
+            "shape is fully supported — no partial warning"
+        );
+        assert!(!result
+            .semantic_warnings
+            .iter()
+            .any(|w| w.contains("limited support")));
     }
 
     #[test]
@@ -719,7 +793,10 @@ mod tests {
         let details = serde_json::json!({ "backgroundColor": "red" });
         let result = validate_snapshot(&shape_snapshot(details.as_object().unwrap().clone()));
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::InvalidShape(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::InvalidShape(_, _))));
     }
 
     #[test]
@@ -730,7 +807,10 @@ mod tests {
         }));
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::InvalidMask(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::InvalidMask(_, _))));
     }
 
     #[test]
@@ -741,7 +821,10 @@ mod tests {
         }));
         let result = validate_snapshot(&snap);
         assert!(!result.valid);
-        assert!(result.structural_errors.iter().any(|e| matches!(e, ValidationError::InvalidMask(_, _))));
+        assert!(result
+            .structural_errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::InvalidMask(_, _))));
     }
 
     #[test]
@@ -775,6 +858,9 @@ mod tests {
         }));
         let result = validate_snapshot(&snap);
         assert!(result.valid);
-        assert!(result.semantic_warnings.iter().any(|w| w.contains("opacity")));
+        assert!(result
+            .semantic_warnings
+            .iter()
+            .any(|w| w.contains("opacity")));
     }
 }
