@@ -1,4 +1,4 @@
-﻿//! F3 canonical contract regression test.
+//! F3 canonical contract regression test.
 //!
 //! Locks in the container-contract decision documented in
 //! `specs/canonical-text-schema/CONTRACT.md`:
@@ -82,7 +82,10 @@ fn assert_field(root: &serde_json::Value, path: &str, expected: serde_json::Valu
                 actual = flush(&mut buffer, &actual);
             }
             ']' => {
-                let idx: usize = buffer.trim().parse().unwrap_or_else(|_| panic!("bad index in {path}"));
+                let idx: usize = buffer
+                    .trim()
+                    .parse()
+                    .unwrap_or_else(|_| panic!("bad index in {path}"));
                 buffer.clear();
                 let arr = actual
                     .as_array()
@@ -98,7 +101,12 @@ fn assert_field(root: &serde_json::Value, path: &str, expected: serde_json::Valu
     actual = flush(&mut buffer, &actual);
     let mut diffs = Vec::new();
     deep_eq(&expected, &actual, path, &mut diffs);
-    assert!(diffs.is_empty(), "{path}: expected {:?}, got {:?}", expected, diffs);
+    assert!(
+        diffs.is_empty(),
+        "{path}: expected {:?}, got {:?}",
+        expected,
+        diffs
+    );
 }
 
 #[test]
@@ -110,10 +118,22 @@ fn contract_legacy_background_is_container_only() {
     };
     let c = canonical_for(details);
     // Typography level carries it...
-    assert_field(&c, "$.canonicalTypography.backgroundColor", json!("#1e1e2e"));
+    assert_field(
+        &c,
+        "$.canonicalTypography.backgroundColor",
+        json!("#1e1e2e"),
+    );
     // ...but words stay null: no implicit per-word propagation.
-    assert_field(&c, "$.canonicalWords[0].backgroundColor", serde_json::Value::Null);
-    assert_field(&c, "$.canonicalWords[1].backgroundColor", serde_json::Value::Null);
+    assert_field(
+        &c,
+        "$.canonicalWords[0].backgroundColor",
+        serde_json::Value::Null,
+    );
+    assert_field(
+        &c,
+        "$.canonicalWords[1].backgroundColor",
+        serde_json::Value::Null,
+    );
 }
 
 #[test]
@@ -129,7 +149,11 @@ fn contract_box_keys_are_word_scoped() {
     };
     let c = canonical_for(details);
     // Box-scoped solid color must NOT surface at typography level...
-    assert_field(&c, "$.canonicalTypography.backgroundColor", serde_json::Value::Null);
+    assert_field(
+        &c,
+        "$.canonicalTypography.backgroundColor",
+        serde_json::Value::Null,
+    );
     // ...it lives on each word.
     assert_field(&c, "$.canonicalWords[0].backgroundColor", json!("#1e1e2e"));
     assert_field(&c, "$.canonicalWords[0].backgroundOpacity", json!(0.85));
@@ -164,14 +188,17 @@ fn contract_box_shadow_requires_explicit_enabled() {
         d
     };
     let c = canonical_for(off);
-    assert_field(&c, "$.canonicalTypography.boxShadow", serde_json::Value::Null);
+    assert_field(
+        &c,
+        "$.canonicalTypography.boxShadow",
+        serde_json::Value::Null,
+    );
     assert_field(&c, "$.canonicalWords[0].shadow", serde_json::Value::Null);
 
     // boxShadow2 WITH enabled:true -> word-level shadow materializes.
     let on = {
         let mut d = base_details();
-        d["boxShadow2"] =
-            json!({ "enabled": true, "x": 3, "y": 4, "blur": 6, "color": "#000000" });
+        d["boxShadow2"] = json!({ "enabled": true, "x": 3, "y": 4, "blur": 6, "color": "#000000" });
         d
     };
     let c = canonical_for(on);
