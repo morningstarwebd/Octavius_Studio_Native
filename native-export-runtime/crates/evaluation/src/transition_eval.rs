@@ -7,10 +7,7 @@ use super::types::*;
 
 /// Compute the outgoing clip's available handle in milliseconds.
 /// Handle = source media available beyond the visible edit point, accounting for playback rate.
-fn compute_outgoing_handle(
-    clip: &ner_snapshot::Clip,
-    requested_duration_ms: f64,
-) -> f64 {
+fn compute_outgoing_handle(clip: &ner_snapshot::Clip, requested_duration_ms: f64) -> f64 {
     let playback_rate = clip
         .details
         .get("playbackRate")
@@ -18,8 +15,7 @@ fn compute_outgoing_handle(
         .map(|r| r.max(0.0625))
         .unwrap_or(1.0);
     // All values in ms: trim.from/to are ms, display duration is ms
-    let source_visible_end = clip.trim.from
-        + (clip.display.to - clip.display.from) * playback_rate;
+    let source_visible_end = clip.trim.from + (clip.display.to - clip.display.from) * playback_rate;
     let source_available = clip.trim.to - source_visible_end;
     let handle = (source_available / playback_rate).max(0.0);
     handle.min(requested_duration_ms)
@@ -27,10 +23,7 @@ fn compute_outgoing_handle(
 
 /// Compute the incoming clip's available handle in milliseconds.
 /// Handle = source media available before the visible edit point, accounting for playback rate.
-fn compute_incoming_handle(
-    clip: &ner_snapshot::Clip,
-    requested_duration_ms: f64,
-) -> f64 {
+fn compute_incoming_handle(clip: &ner_snapshot::Clip, requested_duration_ms: f64) -> f64 {
     let playback_rate = clip
         .details
         .get("playbackRate")
@@ -84,7 +77,10 @@ fn compute_presentation_window(
     cut_point: f64,
 ) -> PresentationWindow {
     if duration_ms <= 0.0 {
-        return PresentationWindow { start: cut_point, end: cut_point };
+        return PresentationWindow {
+            start: cut_point,
+            end: cut_point,
+        };
     }
     match alignment {
         "start" => PresentationWindow {
@@ -125,8 +121,16 @@ fn compute_render_window(
         "end" => (left_handle, f64::INFINITY),
         // center: fall back to the outgoing clip's display duration per side
         _ => (
-            if left_handle > 0.0 { left_handle } else { clip_display_duration_ms },
-            if right_handle > 0.0 { right_handle } else { clip_display_duration_ms },
+            if left_handle > 0.0 {
+                left_handle
+            } else {
+                clip_display_duration_ms
+            },
+            if right_handle > 0.0 {
+                right_handle
+            } else {
+                clip_display_duration_ms
+            },
         ),
     };
 
@@ -189,13 +193,20 @@ pub fn compute_transition_overlap(
 ) -> TransitionOverlap {
     if transition.duration_ms <= 0.0 {
         return TransitionOverlap {
-            presentation_window: PresentationWindow { start: 0.0, end: 0.0 },
+            presentation_window: PresentationWindow {
+                start: 0.0,
+                end: 0.0,
+            },
             render_window: RenderWindow {
                 status: RenderWindowStatus::Unrenderable,
-                start: 0.0, end: 0.0, duration: 0.0,
+                start: 0.0,
+                end: 0.0,
+                duration: 0.0,
             },
-            left_handle: 0.0, right_handle: 0.0,
-            requested_duration_ms: 0.0, cut_point: 0.0,
+            left_handle: 0.0,
+            right_handle: 0.0,
+            requested_duration_ms: 0.0,
+            cut_point: 0.0,
         };
     }
 
@@ -206,28 +217,45 @@ pub fn compute_transition_overlap(
     //   OUT: [display.to - duration, display.to)
     // No second clip exists, so handles are irrelevant — the clip's display
     // duration is the source window (getEffectiveTransitionSources IN/OUT).
-    if matches!(transition.placement, TransitionPlacement::In | TransitionPlacement::Out) {
+    if matches!(
+        transition.placement,
+        TransitionPlacement::In | TransitionPlacement::Out
+    ) {
         let clip = match outgoing_clip {
             Some(c) => c,
             None => {
                 return TransitionOverlap {
-                    presentation_window: PresentationWindow { start: 0.0, end: 0.0 },
+                    presentation_window: PresentationWindow {
+                        start: 0.0,
+                        end: 0.0,
+                    },
                     render_window: RenderWindow {
                         status: RenderWindowStatus::Unrenderable,
-                        start: 0.0, end: 0.0, duration: 0.0,
+                        start: 0.0,
+                        end: 0.0,
+                        duration: 0.0,
                     },
-                    left_handle: 0.0, right_handle: 0.0,
-                    requested_duration_ms: transition.duration_ms, cut_point: 0.0,
+                    left_handle: 0.0,
+                    right_handle: 0.0,
+                    requested_duration_ms: transition.duration_ms,
+                    cut_point: 0.0,
                 };
             }
         };
         let duration = transition.duration_ms;
         let (window_start, window_end, cut) = match transition.placement {
-            TransitionPlacement::In => (clip.display.from, clip.display.from + duration, clip.display.from),
+            TransitionPlacement::In => (
+                clip.display.from,
+                clip.display.from + duration,
+                clip.display.from,
+            ),
             _ => (clip.display.to - duration, clip.display.to, clip.display.to),
         };
         return TransitionOverlap {
-            presentation_window: PresentationWindow { start: window_start, end: window_end },
+            presentation_window: PresentationWindow {
+                start: window_start,
+                end: window_end,
+            },
             render_window: RenderWindow {
                 status: RenderWindowStatus::Renderable,
                 start: window_start,
@@ -251,17 +279,20 @@ pub fn compute_transition_overlap(
         .map(|c| compute_incoming_handle(c, transition.duration_ms))
         .unwrap_or(0.0);
 
-    let presentation_window = compute_presentation_window(
-        &transition.alignment, transition.duration_ms, cut_point,
-    );
+    let presentation_window =
+        compute_presentation_window(&transition.alignment, transition.duration_ms, cut_point);
     // Preview passes the OUTGOING clip's display duration as the fallback for
     // both sides (computeTransitionOverlap → clipDisplayDurationMs).
     let clip_display_duration_ms = outgoing_clip
         .map(|c| (c.display.to - c.display.from).max(0.0))
         .unwrap_or(0.0);
     let render_window = compute_render_window(
-        &transition.alignment, transition.duration_ms, cut_point,
-        left_handle, right_handle, clip_display_duration_ms,
+        &transition.alignment,
+        transition.duration_ms,
+        cut_point,
+        left_handle,
+        right_handle,
+        clip_display_duration_ms,
     );
 
     TransitionOverlap {
@@ -324,10 +355,8 @@ pub fn adjusted_incoming(
 
 /// Build adjusted outgoing clip with extended display.to for the presentation window.
 /// This is the equivalent of Preview's buildAdjustedOutgoing().
-pub fn adjusted_outgoing(
-    clip: &ner_snapshot::Clip,
-    overlap: &TransitionOverlap,
-) -> f64 /* display_to */ {
+pub fn adjusted_outgoing(clip: &ner_snapshot::Clip, overlap: &TransitionOverlap) -> f64 /* display_to */
+{
     clip.display.to.max(overlap.presentation_window.end)
 }
 
@@ -392,8 +421,7 @@ pub fn evaluate_transitions(
             // All kinds — including dissolves — go through the Transition-node
             // path so the blend target is black, never the project background.
             if !matches!(transition.placement, TransitionPlacement::Between) {
-                let clip_is_subject =
-                    clip.clip_id == transition.outgoing_clip_id
+                let clip_is_subject = clip.clip_id == transition.outgoing_clip_id
                     || transition.incoming_clip_id.as_deref() == Some(clip.clip_id.as_str());
                 // Window-inclusive check (not just 0 < p < 1) so the first
                 // frame at exactly pw.start renders black for IN and the
@@ -412,8 +440,7 @@ pub fn evaluate_transitions(
                     // IN: the clip is the INCOMING side (black → clip).
                     // OUT: the clip is the OUTGOING side (clip → black).
                     clip.transition_pair_clip_id = None;
-                    clip.transition_is_incoming =
-                        transition.placement == TransitionPlacement::In;
+                    clip.transition_is_incoming = transition.placement == TransitionPlacement::In;
                 }
                 continue;
             }
@@ -438,7 +465,10 @@ pub fn evaluate_transitions(
             // is A/B alone, but the pipeline must stay A/B → single output,
             // never TWO separate composite layers. RW progress still drives the
             // value (clamped 0..1), matching preview's computeTransitionProgress.
-            let is_dissolve = matches!(transition.kind.as_str(), "cross-dissolve" | "additive-dissolve" | "fade");
+            let is_dissolve = matches!(
+                transition.kind.as_str(),
+                "cross-dissolve" | "additive-dissolve" | "fade"
+            );
             if !is_dissolve {
                 let in_window = ctx.time_ms + 0.5 >= pw.start && ctx.time_ms - 0.5 <= pw.end;
                 if in_window {
@@ -461,7 +491,8 @@ pub fn evaluate_transitions(
                             clip.transition_is_incoming = false;
                         }
                         if Some(&clip.clip_id) == transition.incoming_clip_id.as_ref() {
-                            clip.transition_pair_clip_id = Some(transition.outgoing_clip_id.clone());
+                            clip.transition_pair_clip_id =
+                                Some(transition.outgoing_clip_id.clone());
                             clip.transition_is_incoming = true;
                         }
                     }
@@ -480,7 +511,11 @@ pub fn evaluate_transitions(
                 if is_representative {
                     info!(
                         "[TRANSITION] frame={} outgoing_clip={} opacity: {:.3} -> {:.3} kind={}",
-                        frame_idx, clip.clip_id, old_opacity, clip.transition_opacity, transition.kind
+                        frame_idx,
+                        clip.clip_id,
+                        old_opacity,
+                        clip.transition_opacity,
+                        transition.kind
                     );
                 }
             }
@@ -501,15 +536,17 @@ pub fn evaluate_transitions(
 }
 
 /// Check if a clip's visibility should be extended into the presentation window.
-pub fn get_adjusted_display_to(
-    clip: &ner_snapshot::Clip,
-    project: &ProjectState,
-) -> f64 {
+pub fn get_adjusted_display_to(clip: &ner_snapshot::Clip, project: &ProjectState) -> f64 {
     let mut max_to = clip.display.to;
     for transition in &project.transitions {
         if transition.outgoing_clip_id == clip.id && transition.duration_ms > 0.0 {
-            let outgoing = project.clips.iter().find(|c| c.id == transition.outgoing_clip_id);
-            let incoming = transition.incoming_clip_id.as_ref()
+            let outgoing = project
+                .clips
+                .iter()
+                .find(|c| c.id == transition.outgoing_clip_id);
+            let incoming = transition
+                .incoming_clip_id
+                .as_ref()
                 .and_then(|id| project.clips.iter().find(|c| c.id == *id));
             let overlap = compute_transition_overlap(transition, outgoing, incoming);
             let adj = adjusted_outgoing(clip, &overlap);
@@ -522,13 +559,14 @@ pub fn get_adjusted_display_to(
 }
 
 /// Get the adjusted trim.from for an incoming clip during a transition.
-pub fn get_adjusted_trim_from(
-    clip: &ner_snapshot::Clip,
-    project: &ProjectState,
-) -> f64 {
+pub fn get_adjusted_trim_from(clip: &ner_snapshot::Clip, project: &ProjectState) -> f64 {
     for transition in &project.transitions {
-        if transition.incoming_clip_id.as_deref() == Some(&clip.id) && transition.duration_ms > 0.0 {
-            let outgoing = project.clips.iter().find(|c| c.id == transition.outgoing_clip_id);
+        if transition.incoming_clip_id.as_deref() == Some(&clip.id) && transition.duration_ms > 0.0
+        {
+            let outgoing = project
+                .clips
+                .iter()
+                .find(|c| c.id == transition.outgoing_clip_id);
             let incoming = Some(clip);
             let overlap = compute_transition_overlap(transition, outgoing, incoming);
             let (_, trim_from) = adjusted_incoming(clip, &overlap);
@@ -588,7 +626,10 @@ pub fn transition_window(
     incoming_clip: Option<&ner_snapshot::Clip>,
 ) -> (f64, f64) {
     let overlap = compute_transition_overlap(transition, outgoing_clip, incoming_clip);
-    (overlap.presentation_window.start, overlap.presentation_window.end)
+    (
+        overlap.presentation_window.start,
+        overlap.presentation_window.end,
+    )
 }
 
 #[cfg(test)]
@@ -602,8 +643,14 @@ mod tests {
             id: id.to_string(),
             clip_type: ClipType::Video,
             track_id: "track-1".to_string(),
-            display: TimeRange { from: display.0, to: display.1 },
-            trim: TimeRange { from: trim.0, to: trim.1 },
+            display: TimeRange {
+                from: display.0,
+                to: display.1,
+            },
+            trim: TimeRange {
+                from: trim.0,
+                to: trim.1,
+            },
             transform: SnapshotTransform {
                 x: 0.0,
                 y: 0.0,
@@ -685,7 +732,11 @@ mod tests {
             measurer: None,
         };
         let progress = compute_transition_progress(&t, &overlap, &ctx);
-        assert!((progress - 0.5).abs() < 1e-9, "progress at cut point should be 0.5, got {}", progress);
+        assert!(
+            (progress - 0.5).abs() < 1e-9,
+            "progress at cut point should be 0.5, got {}",
+            progress
+        );
     }
 
     /// Incoming trim compensation must subtract the full delta in MILLISECONDS.
@@ -706,12 +757,17 @@ mod tests {
 
         assert!((adj_display_from - 8859.0).abs() < 1e-9);
         // 1000 - 250 = 750 (NOT 1000 - 0.25 = 999.75 as with the units bug)
-        assert!((adj_trim_from - 750.0).abs() < 1e-9, "got {}", adj_trim_from);
+        assert!(
+            (adj_trim_from - 750.0).abs() < 1e-9,
+            "got {}",
+            adj_trim_from
+        );
 
         // Source-time continuity: at pw start the incoming clip must seek to
         // its compensated trim position (750ms into the source), matching
         // computeSourceTime(adjustedClip, pwStart).
-        let local_at_pw_start = adj_trim_from + (overlap.presentation_window.start - adj_display_from);
+        let local_at_pw_start =
+            adj_trim_from + (overlap.presentation_window.start - adj_display_from);
         assert!((local_at_pw_start - 750.0).abs() < 1e-9);
     }
 
