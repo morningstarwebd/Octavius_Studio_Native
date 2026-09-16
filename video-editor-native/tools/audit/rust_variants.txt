@@ -1,0 +1,83 @@
+LoadProject(serde_json::Value),
+AddTrack(Track),
+RemoveTrack { trackId: String },
+UpdateTrack {
+InsertTrackAbove { sourceTrackId: String },
+InsertTrackBelow { sourceTrackId: String },
+CloneClipToNewLane { clipId: String, position: String },
+AddClip {
+DeleteClip { clipIds: Vec<String> },
+ClearAll,
+SplitClip { clipId: String, splitTimeMs: f64 },
+CloneClip { clipId: String },
+LinkClips { clipIds: Vec<String> },
+UnlinkClips { clipIds: Vec<String> },
+MergeClips { clipIds: Vec<String> },
+UnmergeClip { clipId: String },
+MoveClip {
+UpdateClip {
+TrimClip {
+TrimClipEdge {
+ApplyEffect {
+RemoveEffect { clipId: String, effectId: String },
+UpdateEffect {
+ToggleEffect {
+ApplyTransition {
+RemoveTransition { transitionId: String },
+UpdateTransition {
+SetSelection { clipIds: Vec<String> },
+SetPlayhead { timeMs: f64 },
+SetPlaying { playing: bool },
+SetPlaybackRate { rate: f64 },
+SetMarkIn { timeMs: Option<f64> },
+SetMarkOut { timeMs: Option<f64> },
+ClearMarks,
+SetZoom { zoom: f64 },
+SetScroll {
+SetCanvas { width: u32, height: u32 },
+SetFps { fps: f64 },
+Undo,
+Redo,
+SetClipLabel {
+SetLayout(serde_json::Value),
+SetGlobalGrading {
+SetRotoscopePanelOpen { open: bool },
+SetRotoscopePanelPosition { x: f64, y: f64 },
+SetTextBehindRotoscope { enabled: bool },
+SetClipRotoscopeFlags {
+SetAudioGraphPanelOpen { open: bool },
+SetAudioGraphPanelPosition { x: f64, y: f64 },
+SetCropTarget { target: Option<String> },
+SetCropArea { area: [f64; 4] },
+SetCropSrc { src: String },
+SetCropElement { element: Option<String> },
+SetCropState {
+ClearCrop,
+SetExportState {
+SetFolderState {
+SetTool { tool: crate::model::ActiveTool },
+AddUpload { upload: UploadedFile },
+UpdateUpload { id: String, patch: Value },
+RemoveUpload { id: String },
+ClearUploads,
+AddFolder { folder: ProjectFolder },
+RemoveFolder { id: String },
+RenameFolder { id: String, name: String },
+MoveFileToFolder {
+AddMediaAsset { asset: MediaAsset },
+SetUploadModal { show: bool },
+SetFonts { fonts: Vec<FontData> },
+SetKeyframeTrack {
+RemoveKeyframeTrack { clipId: String, property: String },
+ClearKeyframesForClip { clipId: String },
+SetBackground { background: Background },
+SetViewTimeline { visible: bool },
+AddMarker { marker: TimelineMarker },
+RemoveMarker { id: String },
+UpdateMarker { id: String, updates: Value },
+MoveMarker { id: String, timeMs: f64 },
+ClearMarkers,
+ApplySegmentCache {
+InvalidateSegmentCache { clipIds: Vec<String> },
+SetGuides {
+RippleDelete {
