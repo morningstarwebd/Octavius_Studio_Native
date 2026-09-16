@@ -228,10 +228,21 @@ impl PreflightChecker {
                     clip_id: format!("transition:{}", transition.id),
                     operation: format!("transition:{}", transition.kind),
                     family: "transition".to_string(),
-                    severity: IssueSeverity::Warning,
+                    // NO-FAKE-PARITY: a transition the active backend cannot
+                    // render must BLOCK the export, never be quietly swapped
+                    // for a different effect. Substituting cross-dissolve
+                    // would produce a file that looks successful while
+                    // containing the wrong transition — the user would only
+                    // discover it after delivery. The issue names the exact
+                    // kind and the backend gap so the user can switch backend
+                    // or pick a supported transition.
+                    severity: IssueSeverity::Unsupported,
                     detail: format!(
-                        "Transition '{}' is not supported by the native renderer and will be exported as 'cross-dissolve' (fallback). Duration, timing and overlap are preserved.",
-                        transition.kind
+                        "Transition '{}' (id={}) has no implementation on the active native backend. \
+                         The export will not substitute a different transition — switch to a backend \
+                         that supports it or replace the transition. \
+                         Unsupported transitions must never be silently replaced (NO-FAKE-PARITY).",
+                        transition.kind, transition.id
                     ),
                 });
             }
@@ -291,15 +302,17 @@ impl PreflightChecker {
                     clip_id: format!("transition:{}", transition.id),
                     operation: format!("transition:{}", transition.kind),
                     family: "transition".to_string(),
-                    // A transition kind missing from the registry is a
-                    // capability-coverage gap, not a render-blocking error:
-                    // the pipeline degrades it to cross-dissolve (duration,
-                    // timing and overlap preserved) and the export continues.
-                    // The same rule already applies in `check_snapshot`.
-                    severity: IssueSeverity::Warning,
+                    // Same rule as `check_snapshot`: an unrenderable transition
+                    // blocks the export. It is never silently swapped for
+                    // cross-dissolve, because that would report success for a
+                    // file containing the wrong transition.
+                    severity: IssueSeverity::Unsupported,
                     detail: format!(
-                        "Transition '{}' is not supported by the native renderer and will be exported as 'cross-dissolve' (fallback). Duration, timing and overlap are preserved.",
-                        transition.kind
+                        "Transition '{}' (id={}) has no implementation on the active native backend. \
+                         The export will not substitute a different transition — switch to a backend \
+                         that supports it or replace the transition. \
+                         Unsupported transitions must never be silently replaced (NO-FAKE-PARITY).",
+                        transition.kind, transition.id
                     ),
                 });
             }
