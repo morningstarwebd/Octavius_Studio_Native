@@ -25,7 +25,11 @@ fn gallery_matches_ts_preview_math_across_full_grid() {
     let raw = include_str!("../../../tests/fixtures/gallery/gallery_golden.json");
     let fixture: serde_json::Value = serde_json::from_str(raw).expect("fixture parses");
     let entries = fixture["entries"].as_array().expect("entries array");
-    assert!(entries.len() >= 20_000, "full grid expected, got {}", entries.len());
+    assert!(
+        entries.len() >= 20_000,
+        "full grid expected, got {}",
+        entries.len()
+    );
 
     let mut compared = 0usize;
     let mut skipped_degraded = 0usize;
@@ -50,8 +54,7 @@ fn gallery_matches_ts_preview_math_across_full_grid() {
             continue;
         }
 
-        let style =
-            compute_frame_based_style(mode, progress, is_reverse, impact, variability);
+        let style = compute_frame_based_style(mode, progress, is_reverse, impact, variability);
 
         // Opacity: null in TS means "untouched" → Rust must also leave it None.
         match e["o"].as_f64() {
@@ -111,8 +114,14 @@ fn gallery_matches_ts_preview_math_across_full_grid() {
         compared += 1;
     }
 
-    assert!(compared > 20_000, "expected full-grid coverage, got {compared}");
-    assert!(skipped_degraded > 1_000, "degraded family must exist and be skipped deliberately");
+    assert!(
+        compared > 20_000,
+        "expected full-grid coverage, got {compared}"
+    );
+    assert!(
+        skipped_degraded > 1_000,
+        "degraded family must exist and be skipped deliberately"
+    );
 }
 
 #[test]
