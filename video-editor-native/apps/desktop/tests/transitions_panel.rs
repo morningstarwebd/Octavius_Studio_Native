@@ -101,6 +101,9 @@ fn slint_transition_panel_applies_inspects_and_undoes() {
         .set_size(slint::LogicalSize::new(1600.0, 900.0));
     let app = Rc::new(RefCell::new(AppState::default()));
     let ctl = Rc::new(RefCell::new(TimelineController::new("transitions")));
+    // Pin zoom to 1 (0.1 px/ms) so the geometry assertions below are at a
+    // known scale; the product default is TS's 0.1 (0.01 px/ms).
+    ctl.borrow_mut().store.project.ui.zoom = 1.0;
     let player: Rc<RefCell<PlaybackController>> = Rc::new(RefCell::new(PlaybackController::new()));
     let tui: Rc<RefCell<TransitionsUi>> = Rc::new(RefCell::new(TransitionsUi::new()));
     ctl.borrow_mut()
@@ -251,6 +254,26 @@ fn slint_transition_panel_applies_inspects_and_undoes() {
     assert_eq!(bridges.iter().count(), 1);
     let br = bridges.iter().next().unwrap();
     let tid3 = br.id.to_string();
+    // Lane stack first — the bridge band is lanes-local, so prove which lane
+    // the cut sits in before asserting y.
+    //
+    // TS `getTrackGroups` (timeline.tsx:150-176) reverses every *visual* group
+    // ("reverse so V2 renders above V1"); audio stays ascending. The source list
+    // is the root sequence's `trackIds`, stably sorted by
+    // (GROUP_ORDER[group], order) — so the cold-open V1 and this fixture's `v1`,
+    // which tie on (video, 0), keep trackIds order (cold V1 first) and the
+    // reversal then renders `v1` topmost. Hence lanes-local y = 0 and the
+    // 20%..80% band lands at 7.2 / 21.6 (LANE_H = 36).
+    let rows = window.get_lane_rows();
+    assert_eq!(rows.iter().count(), 3);
+    let first = rows.row_data(0).unwrap();
+    assert_eq!(first.id, slint::SharedString::from("v1"));
+    assert!((first.y - 0.0).abs() < 0.01);
+    // Audio is the last group, after the video group + group separator.
+    let last = rows.row_data(2).unwrap();
+    assert_eq!(last.group, slint::SharedString::from("audio"));
+    assert!((last.y - 76.0).abs() < 0.01);
+
     // center 500ms at cut 1000, zoom 1 (0.1 px/ms): w = 50px, x = 100 − 25.
     assert!((br.x - 75.0).abs() < 0.01);
     assert!((br.w - 50.0).abs() < 0.01);
@@ -301,6 +324,9 @@ fn dissolve_raster_scenario() {
         .set_size(slint::LogicalSize::new(1600.0, 900.0));
     let app = Rc::new(RefCell::new(AppState::default()));
     let ctl = Rc::new(RefCell::new(TimelineController::new("xfade")));
+    // Pin zoom to 1 (0.1 px/ms) so the geometry assertions below are at a
+    // known scale; the product default is TS's 0.1 (0.01 px/ms).
+    ctl.borrow_mut().store.project.ui.zoom = 1.0;
     let player: Rc<RefCell<PlaybackController>> = Rc::new(RefCell::new(PlaybackController::new()));
     let tui: Rc<RefCell<TransitionsUi>> = Rc::new(RefCell::new(TransitionsUi::new()));
     ctl.borrow_mut()
