@@ -54,7 +54,9 @@ impl RenderGraphCache {
                 RenderNode::EffectStack { input, .. } => {
                     input.node_id.hash(&mut hasher);
                 }
-                RenderNode::Transition { input_a, input_b, .. } => {
+                RenderNode::Transition {
+                    input_a, input_b, ..
+                } => {
                     input_a.node_id.hash(&mut hasher);
                     input_b.node_id.hash(&mut hasher);
                 }
@@ -214,7 +216,11 @@ mod tests {
         let graph = make_test_graph(3);
 
         // Cache a topological order
-        let order = vec!["node_0".to_string(), "node_1".to_string(), "output".to_string()];
+        let order = vec![
+            "node_0".to_string(),
+            "node_1".to_string(),
+            "output".to_string(),
+        ];
         cache.cache_topological_order(order, &graph);
 
         // Should be able to retrieve it
