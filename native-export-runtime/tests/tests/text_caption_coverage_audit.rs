@@ -13,7 +13,6 @@
 /// `crate::diag::DEGRADED_FIDELITY`).
 ///
 /// Run: `cargo test -p integration-tests --test text_caption_coverage_audit`
-
 use std::collections::HashMap;
 
 use ner_evaluation::feature_registry::FEATURES;
@@ -66,7 +65,10 @@ fn kitchen_sink_details() -> Map<String, Value> {
             "outline": {"enabled": true, "layers": [{"color": "#0000ff", "width": 2, "opacity": 1}]}
         }),
     );
-    d.insert("glow".into(), json!({"enabled": true, "color": "#ff00ff", "blur": 8, "opacity": 1}));
+    d.insert(
+        "glow".into(),
+        json!({"enabled": true, "color": "#ff00ff", "blur": 8, "opacity": 1}),
+    );
     d.insert(
         "boxShadow".into(),
         json!({"enabled": true, "color": "#000000", "x": 2, "y": 2, "blur": 4, "opacity": 1}),
@@ -101,8 +103,14 @@ fn kitchen_sink_details() -> Map<String, Value> {
     d.insert("animation".into(), json!("fadeIn"));
     d.insert("animationDuration".into(), json!(200.0));
     d.insert("perWordStaggerMs".into(), json!(50.0));
-    d.insert("wordGlows".into(), json!({"0": {"color": "#ff0000", "blur": 8, "opacity": 1}}));
-    d.insert("wordStrokes".into(), json!({"0": {"color": "#00ff00", "width": 3, "opacity": 1}}));
+    d.insert(
+        "wordGlows".into(),
+        json!({"0": {"color": "#ff0000", "blur": 8, "opacity": 1}}),
+    );
+    d.insert(
+        "wordStrokes".into(),
+        json!({"0": {"color": "#00ff00", "width": 3, "opacity": 1}}),
+    );
     d.insert(
         "wordShadows".into(),
         json!({"0": {"x": 2, "y": 2, "blur": 4, "color": "#000000", "opacity": 1}}),
@@ -118,8 +126,14 @@ fn kitchen_sink_snapshot() -> ExportSnapshot {
         clip_type: "caption".into(),
         track_id: "track-1".into(),
         name: "Audit Caption".into(),
-        display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 3000.0 },
-        trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 3000.0 },
+        display: ner_protocol::snapshot::TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        },
+        trim: ner_protocol::snapshot::TimeRange {
+            from: 0.0,
+            to: 3000.0,
+        },
         transform: {
             let mut t = ner_protocol::snapshot::Transform::default();
             t.opacity = 1.0;
@@ -147,7 +161,10 @@ fn kitchen_sink_snapshot() -> ExportSnapshot {
         start_frame: 0,
         end_frame: 89,
         total_frames: 90,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -163,7 +180,10 @@ fn kitchen_sink_snapshot() -> ExportSnapshot {
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -242,7 +262,10 @@ fn coverage_audit_emits_matrix() {
     let mut broken_list: Vec<String> = Vec::new();
 
     println!("\n=== Text/Caption Property Coverage Audit ===");
-    println!("{:<28} {:<22} {:<10}", "editor_key", "canonical_target", "status");
+    println!(
+        "{:<28} {:<22} {:<10}",
+        "editor_key", "canonical_target", "status"
+    );
     for f in FEATURES {
         let mut overall = "OK".to_string();
         for target in f.canonical_target.split('/') {
@@ -250,7 +273,14 @@ fn coverage_audit_emits_matrix() {
             if target.is_empty() {
                 continue;
             }
-            for stage in ["Snapshot", "Evaluator", "RenderGraph", "Renderer", "Raster", "Composite"] {
+            for stage in [
+                "Snapshot",
+                "Evaluator",
+                "RenderGraph",
+                "Renderer",
+                "Raster",
+                "Composite",
+            ] {
                 if let Some(s) = stage_status(&props, target, stage) {
                     if s == "MISSING" || s == "UNSUPPORTED" || s == "SKIPPED" {
                         overall = "BROKEN".to_string();
@@ -272,10 +302,16 @@ fn coverage_audit_emits_matrix() {
                 broken_list.push(format!("{} -> {}", f.editor_key, f.canonical_target));
             }
         }
-        println!("{:<28} {:<22} {:<10}", f.editor_key, f.canonical_target, overall);
+        println!(
+            "{:<28} {:<22} {:<10}",
+            f.editor_key, f.canonical_target, overall
+        );
     }
 
-    println!("\nSummary: OK={}  DEGRADED={}  BROKEN={}", ok, degraded, broken);
+    println!(
+        "\nSummary: OK={}  DEGRADED={}  BROKEN={}",
+        ok, degraded, broken
+    );
     if !degraded_list.is_empty() {
         println!("\nDEGRADED (renders but low fidelity):");
         for l in &degraded_list {
