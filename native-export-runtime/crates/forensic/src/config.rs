@@ -91,21 +91,41 @@ pub fn default_pairs() -> Vec<RgbaPair> {
     vec![
         // CPU-rasterized text buffer vs the same bytes read back from the GPU
         // texture after the aligned upload — catches upload corruption.
-        RgbaPair { stage_a: "cpu_raster", stage_b: "gpu_upload", tolerance: 0.001 },
+        RgbaPair {
+            stage_a: "cpu_raster",
+            stage_b: "gpu_upload",
+            tolerance: 0.001,
+        },
         // CPU-rasterized text buffer vs the text region cropped out of the GPU
         // readback at the SAME node bounds — catches text distortion between
         // the CPU raster and the composited GPU frame (the first divergent
         // pixel pinpoints the corrupting stage).
-        RgbaPair { stage_a: "cpu_raster", stage_b: "gpu_readback", tolerance: 0.005 },
+        RgbaPair {
+            stage_a: "cpu_raster",
+            stage_b: "gpu_readback",
+            tolerance: 0.005,
+        },
         // Full frame rendered by the GPU executor vs the software renderer
         // for the SAME evaluated frame — the primary renderer-divergence gate.
-        RgbaPair { stage_a: "gpu_readback", stage_b: "cpu_reference", tolerance: 0.005 },
+        RgbaPair {
+            stage_a: "gpu_readback",
+            stage_b: "cpu_reference",
+            tolerance: 0.005,
+        },
         // The frame returned to the encoder vs the raw GPU readback — catches
         // any post-readback corruption before encode.
-        RgbaPair { stage_a: "final_frame", stage_b: "gpu_readback", tolerance: 0.001 },
+        RgbaPair {
+            stage_a: "final_frame",
+            stage_b: "gpu_readback",
+            tolerance: 0.001,
+        },
         // Final frame vs a per-run preview reference (browser PNG) — populated
         // only when a `preview` stage is recorded. Canonical JSON remains the
         // primary reference; this is a visual-parity check only.
-        RgbaPair { stage_a: "final_frame", stage_b: "preview", tolerance: 0.01 },
+        RgbaPair {
+            stage_a: "final_frame",
+            stage_b: "preview",
+            tolerance: 0.01,
+        },
     ]
 }
