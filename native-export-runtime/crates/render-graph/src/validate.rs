@@ -5,11 +5,23 @@ use crate::types::*;
 #[derive(Debug)]
 pub enum RenderGraphValidationError {
     OutputNodeNotFound(String),
-    PortTargetsMissingNode { port_node_id: String, target_id: String },
+    PortTargetsMissingNode {
+        port_node_id: String,
+        target_id: String,
+    },
     CycleDetected,
-    NegativeDimension { node_id: String, dimension: String, value: f64 },
-    NanValue { node_id: String, field: String },
-    EmptyLayers { node_id: String },
+    NegativeDimension {
+        node_id: String,
+        dimension: String,
+        value: f64,
+    },
+    NanValue {
+        node_id: String,
+        field: String,
+    },
+    EmptyLayers {
+        node_id: String,
+    },
     DuplicateNodeId(String),
     /// Phase D4 invariant: a `RenderNode::Text` must carry the exact
     /// IR-derived `EvaluatedTypography` its source clip produced — no
@@ -28,14 +40,29 @@ impl std::fmt::Display for RenderGraphValidationError {
             RenderGraphValidationError::OutputNodeNotFound(id) => {
                 write!(f, "Output node '{}' not found in node list", id)
             }
-            RenderGraphValidationError::PortTargetsMissingNode { port_node_id, target_id } => {
-                write!(f, "Port '{}' references missing node '{}'", port_node_id, target_id)
+            RenderGraphValidationError::PortTargetsMissingNode {
+                port_node_id,
+                target_id,
+            } => {
+                write!(
+                    f,
+                    "Port '{}' references missing node '{}'",
+                    port_node_id, target_id
+                )
             }
             RenderGraphValidationError::CycleDetected => {
                 write!(f, "RenderGraph contains a cycle")
             }
-            RenderGraphValidationError::NegativeDimension { node_id, dimension, value } => {
-                write!(f, "Node '{}' has negative {}: {}", node_id, dimension, value)
+            RenderGraphValidationError::NegativeDimension {
+                node_id,
+                dimension,
+                value,
+            } => {
+                write!(
+                    f,
+                    "Node '{}' has negative {}: {}",
+                    node_id, dimension, value
+                )
             }
             RenderGraphValidationError::NanValue { node_id, field } => {
                 write!(f, "Node '{}' has NaN in field '{}'", node_id, field)
@@ -46,11 +73,24 @@ impl std::fmt::Display for RenderGraphValidationError {
             RenderGraphValidationError::DuplicateNodeId(id) => {
                 write!(f, "Duplicate node ID '{}'", id)
             }
-            RenderGraphValidationError::RendererInputDrift { node_id, clip_id, drifted_fields, missing_source_clip } => {
+            RenderGraphValidationError::RendererInputDrift {
+                node_id,
+                clip_id,
+                drifted_fields,
+                missing_source_clip,
+            } => {
                 if *missing_source_clip {
-                    write!(f, "Text node '{}' has no matching source clip '{}'", node_id, clip_id)
+                    write!(
+                        f,
+                        "Text node '{}' has no matching source clip '{}'",
+                        node_id, clip_id
+                    )
                 } else {
-                    write!(f, "Text node '{}' drifted from source clip '{}': {:?}", node_id, clip_id, drifted_fields)
+                    write!(
+                        f,
+                        "Text node '{}' drifted from source clip '{}': {:?}",
+                        node_id, clip_id, drifted_fields
+                    )
                 }
             }
         }
@@ -88,7 +128,9 @@ pub fn validate(graph: &RenderGraph) -> Result<(), RenderGraphValidationError> {
             RenderNode::Transform { input, .. } => vec![&input.node_id],
             RenderNode::Crop { input, .. } => vec![&input.node_id],
             RenderNode::EffectStack { input, .. } => vec![&input.node_id],
-            RenderNode::Transition { input_a, input_b, .. } => vec![&input_a.node_id, &input_b.node_id],
+            RenderNode::Transition {
+                input_a, input_b, ..
+            } => vec![&input_a.node_id, &input_b.node_id],
             RenderNode::Composite { layers, .. } => {
                 layers.iter().map(|l| l.input.node_id.as_str()).collect()
             }
@@ -96,7 +138,11 @@ pub fn validate(graph: &RenderGraph) -> Result<(), RenderGraphValidationError> {
             RenderNode::MaskNode { input, .. } => vec![&input.node_id],
             RenderNode::GlobalGrading { input, .. } => vec![&input.node_id],
             RenderNode::Output { input, .. } => vec![&input.node_id],
-            RenderNode::Media { .. } | RenderNode::SolidColor { .. } | RenderNode::Shape { .. } | RenderNode::Text { .. } | RenderNode::Copy { .. } => vec![],
+            RenderNode::Media { .. }
+            | RenderNode::SolidColor { .. }
+            | RenderNode::Shape { .. }
+            | RenderNode::Text { .. }
+            | RenderNode::Copy { .. } => vec![],
         };
 
         for target in &ports {
@@ -146,24 +192,71 @@ pub fn validate(graph: &RenderGraph) -> Result<(), RenderGraphValidationError> {
 fn check_nan(node: &RenderNode) -> Result<(), RenderGraphValidationError> {
     let nid = node.node_id();
     let props: Vec<(&str, f64)> = match node {
-        RenderNode::Media { local_time_ms, width, height, .. } => {
-            vec![("local_time_ms", *local_time_ms), ("width", *width as f64), ("height", *height as f64)]
+        RenderNode::Media {
+            local_time_ms,
+            width,
+            height,
+            ..
+        } => {
+            vec![
+                ("local_time_ms", *local_time_ms),
+                ("width", *width as f64),
+                ("height", *height as f64),
+            ]
         }
         RenderNode::SolidColor { .. } | RenderNode::Copy { .. } => vec![],
-        RenderNode::Shape { border_radius_norm, .. } => vec![("border_radius_norm", *border_radius_norm as f64)],
-        RenderNode::Transform { x, y, scale_x, scale_y, rotate, anchor_x, anchor_y, .. } => {
-            vec![("x", *x), ("y", *y), ("scale_x", *scale_x), ("scale_y", *scale_y),
-                 ("rotate", *rotate), ("anchor_x", *anchor_x), ("anchor_y", *anchor_y)]
+        RenderNode::Shape {
+            border_radius_norm, ..
+        } => vec![("border_radius_norm", *border_radius_norm as f64)],
+        RenderNode::Transform {
+            x,
+            y,
+            scale_x,
+            scale_y,
+            rotate,
+            anchor_x,
+            anchor_y,
+            ..
+        } => {
+            vec![
+                ("x", *x),
+                ("y", *y),
+                ("scale_x", *scale_x),
+                ("scale_y", *scale_y),
+                ("rotate", *rotate),
+                ("anchor_x", *anchor_x),
+                ("anchor_y", *anchor_y),
+            ]
         }
-        RenderNode::Crop { top, right, bottom, left, .. } => {
-            vec![("top", *top), ("right", *right), ("bottom", *bottom), ("left", *left)]
+        RenderNode::Crop {
+            top,
+            right,
+            bottom,
+            left,
+            ..
+        } => {
+            vec![
+                ("top", *top),
+                ("right", *right),
+                ("bottom", *bottom),
+                ("left", *left),
+            ]
         }
         RenderNode::EffectStack { .. } => vec![],
         RenderNode::Transition { progress, .. } => vec![("progress", *progress)],
         RenderNode::Composite { .. } => vec![],
         RenderNode::Adjustment { opacity, .. } => vec![("opacity", *opacity)],
-        RenderNode::Text { position_x, position_y, opacity, .. } => {
-            vec![("position_x", *position_x), ("position_y", *position_y), ("opacity", *opacity)]
+        RenderNode::Text {
+            position_x,
+            position_y,
+            opacity,
+            ..
+        } => {
+            vec![
+                ("position_x", *position_x),
+                ("position_y", *position_y),
+                ("opacity", *opacity),
+            ]
         }
         RenderNode::MaskNode { .. } => vec![],
         RenderNode::GlobalGrading { .. } => vec![],
@@ -215,7 +308,12 @@ fn check_dimensions(node: &RenderNode) -> Result<(), RenderGraphValidationError>
                 });
             }
         }
-        RenderNode::Shape { width, height, border_radius_norm, .. } => {
+        RenderNode::Shape {
+            width,
+            height,
+            border_radius_norm,
+            ..
+        } => {
             if *width < 0.0 {
                 return Err(RenderGraphValidationError::NegativeDimension {
                     node_id: nid.to_string(),
@@ -257,7 +355,13 @@ pub fn validate_renderer_input(
     source: &ner_evaluation::types::EvaluatedFrame,
 ) -> Result<(), RenderGraphValidationError> {
     for node in nodes {
-        if let RenderNode::Text { node_id, clip_id, typography, .. } = node {
+        if let RenderNode::Text {
+            node_id,
+            clip_id,
+            typography,
+            ..
+        } = node
+        {
             let src = source
                 .clips
                 .iter()
@@ -306,7 +410,9 @@ fn topological_sort(
             RenderNode::Transform { input, .. } => vec![&input.node_id],
             RenderNode::Crop { input, .. } => vec![&input.node_id],
             RenderNode::EffectStack { input, .. } => vec![&input.node_id],
-            RenderNode::Transition { input_a, input_b, .. } => vec![&input_a.node_id, &input_b.node_id],
+            RenderNode::Transition {
+                input_a, input_b, ..
+            } => vec![&input_a.node_id, &input_b.node_id],
             RenderNode::Composite { layers, .. } => {
                 layers.iter().map(|l| l.input.node_id.as_str()).collect()
             }
