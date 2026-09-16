@@ -24,7 +24,10 @@ pub struct ParamAutomation {
 
 impl ParamAutomation {
     pub fn constant(v: f64) -> Self {
-        Self { static_value: v, keyframes: Vec::new() }
+        Self {
+            static_value: v,
+            keyframes: Vec::new(),
+        }
     }
 
     /// Build from an optional snapshot track; falls back to `static_value`.
@@ -34,8 +37,15 @@ impl ParamAutomation {
             Some(t) if t.keyframes.is_empty() => Self::constant(static_value),
             Some(t) => {
                 let mut kfs = t.keyframes.clone();
-                kfs.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
-                Self { static_value, keyframes: kfs }
+                kfs.sort_by(|a, b| {
+                    a.time
+                        .partial_cmp(&b.time)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+                Self {
+                    static_value,
+                    keyframes: kfs,
+                }
             }
         }
     }
@@ -94,18 +104,10 @@ fn interp_segment(a: &Keyframe, b: &Keyframe, u: f64) -> f64 {
             let y = evaluate_preset_local(pid, a.preset_params.as_ref(), u);
             a.value + (b.value - a.value) * y
         }
-        "ease-in" => {
-            a.value + (b.value - a.value) * cubic_bezier_y(u, 0.42, 0.0, 1.0, 1.0)
-        }
-        "ease-out" => {
-            a.value + (b.value - a.value) * cubic_bezier_y(u, 0.0, 0.0, 0.58, 1.0)
-        }
-        "ease-in-out" => {
-            a.value + (b.value - a.value) * cubic_bezier_y(u, 0.42, 0.0, 0.58, 1.0)
-        }
-        "ease" => {
-            a.value + (b.value - a.value) * cubic_bezier_y(u, 0.25, 0.1, 0.25, 1.0)
-        }
+        "ease-in" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.42, 0.0, 1.0, 1.0),
+        "ease-out" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.0, 0.0, 0.58, 1.0),
+        "ease-in-out" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.42, 0.0, 0.58, 1.0),
+        "ease" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.25, 0.1, 0.25, 1.0),
         _ => a.value + (b.value - a.value) * u,
     }
 }
@@ -116,92 +118,216 @@ fn evaluate_preset_local(
     u: f64,
 ) -> f64 {
     let t = u.clamp(0.0, 1.0);
-    if t <= 0.0 { return 0.0; }
-    if t >= 1.0 { return 1.0; }
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
     match preset_id {
         "quadIn" => t.powi(2),
         "quadOut" => 1.0 - (1.0 - t).powi(2),
-        "quadInOut" => if t < 0.5 { 2.0*t*t } else { 1.0 - (-2.0*t+2.0).powi(2)/2.0 },
+        "quadInOut" => {
+            if t < 0.5 {
+                2.0 * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
+            }
+        }
         "cubicIn" => t.powi(3),
         "cubicOut" => 1.0 - (1.0 - t).powi(3),
-        "cubicInOut" => if t < 0.5 { 4.0*t*t*t } else { 1.0 - (-2.0*t+2.0).powi(3)/2.0 },
+        "cubicInOut" => {
+            if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            }
+        }
         "quartIn" => t.powi(4),
         "quartOut" => 1.0 - (1.0 - t).powi(4),
-        "quartInOut" => if t < 0.5 { 8.0*t*t*t*t } else { 1.0 - (-2.0*t+2.0).powi(4)/2.0 },
+        "quartInOut" => {
+            if t < 0.5 {
+                8.0 * t * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(4) / 2.0
+            }
+        }
         "quintIn" => t.powi(5),
         "quintOut" => 1.0 - (1.0 - t).powi(5),
-        "quintInOut" => if t < 0.5 { 16.0*t*t*t*t*t } else { 1.0 - (-2.0*t+2.0).powi(5)/2.0 },
+        "quintInOut" => {
+            if t < 0.5 {
+                16.0 * t * t * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(5) / 2.0
+            }
+        }
         "sineIn" => 1.0 - (t * std::f64::consts::PI / 2.0).cos(),
         "sineOut" => (t * std::f64::consts::PI / 2.0).sin(),
         "sineInOut" => -((std::f64::consts::PI * t).cos() - 1.0) / 2.0,
-        "expoIn" => if t == 0.0 { 0.0 } else { 2_f64.powf(10.0*t - 10.0) },
-        "expoOut" => if t == 1.0 { 1.0 } else { 1.0 - 2_f64.powf(-10.0*t) },
-        "expoInOut" => if t == 0.0 { 0.0 } else if t == 1.0 { 1.0 } else if t < 0.5 { 2_f64.powf(20.0*t - 10.0)/2.0 } else { (2.0 - 2_f64.powf(-20.0*t + 10.0))/2.0 },
-        "circOut" => (1.0 - (t-1.0).powi(2)).sqrt(),
+        "expoIn" => {
+            if t == 0.0 {
+                0.0
+            } else {
+                2_f64.powf(10.0 * t - 10.0)
+            }
+        }
+        "expoOut" => {
+            if t == 1.0 {
+                1.0
+            } else {
+                1.0 - 2_f64.powf(-10.0 * t)
+            }
+        }
+        "expoInOut" => {
+            if t == 0.0 {
+                0.0
+            } else if t == 1.0 {
+                1.0
+            } else if t < 0.5 {
+                2_f64.powf(20.0 * t - 10.0) / 2.0
+            } else {
+                (2.0 - 2_f64.powf(-20.0 * t + 10.0)) / 2.0
+            }
+        }
+        "circOut" => (1.0 - (t - 1.0).powi(2)).sqrt(),
         "ease" => cubic_bezier_y(t, 0.25, 0.1, 0.25, 1.0),
         "easeIn" => cubic_bezier_y(t, 0.42, 0.0, 1.0, 1.0),
         "easeOut" => cubic_bezier_y(t, 0.0, 0.0, 0.58, 1.0),
         "easeInOut" => cubic_bezier_y(t, 0.42, 0.0, 0.58, 1.0),
         "snappy" => cubic_bezier_y(t, 0.22, 1.0, 0.36, 1.0),
-        "backIn" => { let s=1.70158; t*t*((s+1.0)*t - s) },
-        "backOut" => { let s=1.70158; let tt=t-1.0; tt*tt*((s+1.0)*tt + s)+1.0 },
+        "backIn" => {
+            let s = 1.70158;
+            t * t * ((s + 1.0) * t - s)
+        }
+        "backOut" => {
+            let s = 1.70158;
+            let tt = t - 1.0;
+            tt * tt * ((s + 1.0) * tt + s) + 1.0
+        }
         "backInOut" => {
-            let s=1.70158*1.525;
-            if t<0.5 { let tt=t*2.0; (tt*tt*((s+1.0)*tt - s))/2.0 }
-            else { let tt=t*2.0-2.0; (tt*tt*((s+1.0)*tt + s)+2.0)/2.0 }
-        },
-        "overshoot" => { let s=1.2; let tt=t-1.0; tt*tt*((s+1.0)*tt + s)+1.0 },
-        "elastic" | "elasticOut" => {
-            if t<=0.0 { 0.0 } else if t>=1.0 { 1.0 } else {
-                let p=0.3*(2.0/2.5); let s=p/4.0; let decay=(-2.0*t*1.2).exp();
-                let base=1.0*2_f64.powf(-10.0*t)*(((t - s)*(2.0*std::f64::consts::PI))/p).sin()+1.0;
-                decay*base+(1.0-decay)*t
+            let s = 1.70158 * 1.525;
+            if t < 0.5 {
+                let tt = t * 2.0;
+                (tt * tt * ((s + 1.0) * tt - s)) / 2.0
+            } else {
+                let tt = t * 2.0 - 2.0;
+                (tt * tt * ((s + 1.0) * tt + s) + 2.0) / 2.0
             }
-        },
+        }
+        "overshoot" => {
+            let s = 1.2;
+            let tt = t - 1.0;
+            tt * tt * ((s + 1.0) * tt + s) + 1.0
+        }
+        "elastic" | "elasticOut" => {
+            if t <= 0.0 {
+                0.0
+            } else if t >= 1.0 {
+                1.0
+            } else {
+                let p = 0.3 * (2.0 / 2.5);
+                let s = p / 4.0;
+                let decay = (-2.0 * t * 1.2).exp();
+                let base = 1.0
+                    * 2_f64.powf(-10.0 * t)
+                    * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin()
+                    + 1.0;
+                decay * base + (1.0 - decay) * t
+            }
+        }
         "elasticIn" => {
-            let tt=1.0-t;
-            let v = if tt<=0.0 {0.0} else if tt>=1.0 {1.0} else {
-                let p=0.3*(2.0/2.5); let s=p/4.0; let decay=(-2.0*tt*1.2).exp();
-                let base=1.0*2_f64.powf(-10.0*tt)*(((tt - s)*(2.0*std::f64::consts::PI))/p).sin()+1.0;
-                decay*base+(1.0-decay)*tt
+            let tt = 1.0 - t;
+            let v = if tt <= 0.0 {
+                0.0
+            } else if tt >= 1.0 {
+                1.0
+            } else {
+                let p = 0.3 * (2.0 / 2.5);
+                let s = p / 4.0;
+                let decay = (-2.0 * tt * 1.2).exp();
+                let base = 1.0
+                    * 2_f64.powf(-10.0 * tt)
+                    * (((tt - s) * (2.0 * std::f64::consts::PI)) / p).sin()
+                    + 1.0;
+                decay * base + (1.0 - decay) * tt
             };
             1.0 - v
-        },
+        }
         "bounceOut" => {
-            let n1=7.5625; let d1=2.75; let mut tt=t;
-            if tt<1.0/d1 { n1*tt*tt }
-            else if tt<2.0/d1 { tt-=1.5/d1; n1*tt*tt+0.75 }
-            else if tt<2.5/d1 { tt-=2.25/d1; n1*tt*tt+0.9375 }
-            else { tt-=2.625/d1; n1*tt*tt+0.984375 }
-        },
+            let n1 = 7.5625;
+            let d1 = 2.75;
+            let mut tt = t;
+            if tt < 1.0 / d1 {
+                n1 * tt * tt
+            } else if tt < 2.0 / d1 {
+                tt -= 1.5 / d1;
+                n1 * tt * tt + 0.75
+            } else if tt < 2.5 / d1 {
+                tt -= 2.25 / d1;
+                n1 * tt * tt + 0.9375
+            } else {
+                tt -= 2.625 / d1;
+                n1 * tt * tt + 0.984375
+            }
+        }
         "bounceIn" => {
-            let n1=7.5625; let d1=2.75;
+            let n1 = 7.5625;
+            let d1 = 2.75;
             let bo = |mut tt: f64| -> f64 {
-                if tt<1.0/d1 { n1*tt*tt }
-                else if tt<2.0/d1 { tt-=1.5/d1; n1*tt*tt+0.75 }
-                else if tt<2.5/d1 { tt-=2.25/d1; n1*tt*tt+0.9375 }
-                else { tt-=2.625/d1; n1*tt*tt+0.984375 }
+                if tt < 1.0 / d1 {
+                    n1 * tt * tt
+                } else if tt < 2.0 / d1 {
+                    tt -= 1.5 / d1;
+                    n1 * tt * tt + 0.75
+                } else if tt < 2.5 / d1 {
+                    tt -= 2.25 / d1;
+                    n1 * tt * tt + 0.9375
+                } else {
+                    tt -= 2.625 / d1;
+                    n1 * tt * tt + 0.984375
+                }
             };
             1.0 - bo(1.0 - t)
-        },
+        }
         "bounceInOut" => {
-            let n1=7.5625; let d1=2.75;
+            let n1 = 7.5625;
+            let d1 = 2.75;
             let bo = |mut tt: f64| -> f64 {
-                if tt<1.0/d1 { n1*tt*tt }
-                else if tt<2.0/d1 { tt-=1.5/d1; n1*tt*tt+0.75 }
-                else if tt<2.5/d1 { tt-=2.25/d1; n1*tt*tt+0.9375 }
-                else { tt-=2.625/d1; n1*tt*tt+0.984375 }
+                if tt < 1.0 / d1 {
+                    n1 * tt * tt
+                } else if tt < 2.0 / d1 {
+                    tt -= 1.5 / d1;
+                    n1 * tt * tt + 0.75
+                } else if tt < 2.5 / d1 {
+                    tt -= 2.25 / d1;
+                    n1 * tt * tt + 0.9375
+                } else {
+                    tt -= 2.625 / d1;
+                    n1 * tt * tt + 0.984375
+                }
             };
-            let bi = |tt: f64| -> f64 { 1.0 - bo(1.0-tt) };
-            if t<0.5 { bi(t*2.0)/2.0 } else { bo(t*2.0-1.0)/2.0+0.5 }
-        },
-        "spring" => {
-            let p=0.3*(2.0/(170.0/70.0)); let s=p/4.0; let decay=(-(12.0/6.0)*t*1.2).exp();
-            if t<=0.0 {0.0} else if t>=1.0 {1.0} else {
-                let base=2_f64.powf(-10.0*t)*(((t - s)*(2.0*std::f64::consts::PI))/p).sin()+1.0;
-                decay*base+(1.0-decay)*t
+            let bi = |tt: f64| -> f64 { 1.0 - bo(1.0 - tt) };
+            if t < 0.5 {
+                bi(t * 2.0) / 2.0
+            } else {
+                bo(t * 2.0 - 1.0) / 2.0 + 0.5
             }
-        },
+        }
+        "spring" => {
+            let p = 0.3 * (2.0 / (170.0 / 70.0));
+            let s = p / 4.0;
+            let decay = (-(12.0 / 6.0) * t * 1.2).exp();
+            if t <= 0.0 {
+                0.0
+            } else if t >= 1.0 {
+                1.0
+            } else {
+                let base = 2_f64.powf(-10.0 * t)
+                    * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin()
+                    + 1.0;
+                decay * base + (1.0 - decay) * t
+            }
+        }
         "linear" => t,
         _ => t,
     }
@@ -239,7 +365,12 @@ impl EffectAutomation {
     /// read ANY param through `value()` — animated or static (the `__`
     /// measurement params injected by the host land here too).
     pub fn collect(
-        keyframes_by_clip: Option<&std::collections::HashMap<String, std::collections::HashMap<String, ExportKeyframeTrack>>>,
+        keyframes_by_clip: Option<
+            &std::collections::HashMap<
+                String,
+                std::collections::HashMap<String, ExportKeyframeTrack>,
+            >,
+        >,
         clip_id: &str,
         effect_id: &str,
         static_params: &std::collections::HashMap<String, serde_json::Value>,
@@ -251,7 +382,10 @@ impl EffectAutomation {
             if let Some(n) = v.as_f64() {
                 params.insert(k.clone(), ParamAutomation::constant(n));
             } else if let Some(b) = v.as_bool() {
-                params.insert(k.clone(), ParamAutomation::constant(if b { 1.0 } else { 0.0 }));
+                params.insert(
+                    k.clone(),
+                    ParamAutomation::constant(if b { 1.0 } else { 0.0 }),
+                );
             }
         }
         // Keyframed tracks override constants.
@@ -302,7 +436,10 @@ impl EffectAutomation {
     }
 
     pub fn is_animated(&self, name: &str) -> bool {
-        self.params.get(name).map(|p| p.is_animated()).unwrap_or(false)
+        self.params
+            .get(name)
+            .map(|p| p.is_animated())
+            .unwrap_or(false)
     }
 }
 
@@ -339,7 +476,11 @@ mod tests {
     #[test]
     fn hold_holds() {
         let mut p = ParamAutomation::constant(0.0);
-        p.keyframes = vec![kf(0.0, 1.0, "linear"), kf(1000.0, 5.0, "hold"), kf(2000.0, 9.0, "linear")];
+        p.keyframes = vec![
+            kf(0.0, 1.0, "linear"),
+            kf(1000.0, 5.0, "hold"),
+            kf(2000.0, 9.0, "linear"),
+        ];
         assert_eq!(p.value_at(1500.0), 5.0);
         assert_eq!(p.value_at(1999.0), 5.0);
         assert_eq!(p.value_at(2000.0), 9.0);
@@ -351,6 +492,10 @@ mod tests {
         // Segment interpolation comes from the STARTING keyframe's outgoing interp.
         p.keyframes = vec![kf(0.0, 0.0, "ease-in"), kf(1000.0, 10.0, "linear")];
         let mid = p.value_at(500.0);
-        assert!(mid < 5.0, "ease-in at u=0.5 should be below linear (got {})", mid);
+        assert!(
+            mid < 5.0,
+            "ease-in at u=0.5 should be below linear (got {})",
+            mid
+        );
     }
 }
