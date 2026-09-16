@@ -52,8 +52,7 @@ impl EffectRegistry {
     }
 
     pub fn register(&mut self, effect: Box<dyn EffectDefinition>) {
-        self.definitions
-            .insert(effect.kind().to_string(), effect);
+        self.definitions.insert(effect.kind().to_string(), effect);
     }
 
     pub fn get(&self, kind: &str) -> Option<&dyn EffectDefinition> {
