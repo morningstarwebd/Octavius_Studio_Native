@@ -99,6 +99,9 @@ fn slint_transport_drives_clock_store_and_monitor() {
         .set_size(slint::LogicalSize::new(1600.0, 900.0));
     let app = Rc::new(RefCell::new(AppState::default()));
     let ctl = Rc::new(RefCell::new(TimelineController::new("player")));
+    // Pin zoom to 1 (0.1 px/ms) so the geometry assertions below are at a
+    // known scale; the product default is TS's 0.1 (0.01 px/ms).
+    ctl.borrow_mut().store.project.ui.zoom = 1.0;
     let player: Rc<RefCell<PlaybackController>> = Rc::new(RefCell::new(PlaybackController::new()));
     ctl.borrow_mut()
         .store
