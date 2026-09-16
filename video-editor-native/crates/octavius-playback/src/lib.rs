@@ -10,7 +10,10 @@
 //! + frame cache + audio sink binding.
 
 pub mod audio_sink;
+pub mod effect_chain;
 pub mod engine;
 pub mod frame_cache;
+pub mod scene;
+pub mod transition_chain;
 
-pub use engine::{PlaybackEngine, TransportState};
+pub use engine::{clamp_playback_rate, PlaybackEngine, TransportState};
