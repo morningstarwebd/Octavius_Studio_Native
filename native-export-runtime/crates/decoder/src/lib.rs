@@ -76,19 +76,88 @@ fn detect_file_type(path: &Path) -> Option<String> {
     None
 }
 
+/// Split a raw `PATH` value into directory entries, tolerating the malformed
+/// shapes real Windows installers leave behind.
+///
+/// `std::env::split_paths` treats a double-quoted element as a *single* path
+/// and refuses to split on the `;` inside it. Several installers write
+/// `PATH="C:\a;C:\b;C:\c"` with literal quotes, so the whole tail of `PATH`
+/// collapses into one unusable entry and every tool behind it becomes
+/// invisible — observed in the wild as `ffmpeg` being "not found" while
+/// `which ffmpeg` resolves fine. Splitting on `;` ourselves and stripping
+/// surrounding quotes recovers the real directories.
+pub fn split_path_entries(raw: &std::ffi::OsStr) -> Vec<PathBuf> {
+    let lossy = raw.to_string_lossy();
+    let mut out = Vec::new();
+    for chunk in lossy.split(';') {
+        // A quoted element can also carry a trailing quote fragment; trim both.
+        let trimmed = chunk.trim().trim_matches('"').trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        out.push(PathBuf::from(trimmed));
+    }
+    out
+}
+
+/// Deterministic well-known install locations, tried after `PATH` so an
+/// explicit user configuration always wins but a standard installer is still
+/// found when `PATH` is unusable. `%VAR%` is expanded from the environment.
+#[cfg(windows)]
+fn well_known_dirs() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let env = |k: &str| std::env::var(k).ok();
+    // WinGet shims.
+    if let Some(la) = env("LOCALAPPDATA") {
+        out.push(PathBuf::from(&la).join("Microsoft/WinGet/Links"));
+    }
+    // Chocolatey / Scoop shims.
+    if let Some(pd) = env("ProgramData") {
+        out.push(PathBuf::from(&pd).join("chocolatey/bin"));
+    }
+    if let Some(up) = env("USERPROFILE") {
+        out.push(PathBuf::from(&up).join("scoop/shims"));
+    }
+    // Portable/versioned layouts: `C:\ffmpeg\<version>\bin`, and the same
+    // under Program Files. These are the layouts produced by extracting an
+    // official ffmpeg build, which is by far the most common manual install.
+    let mut roots: Vec<PathBuf> = vec![PathBuf::from("C:/ffmpeg")];
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(pf) = env(var) {
+            roots.push(PathBuf::from(pf).join("ffmpeg"));
+        }
+    }
+    for root in roots {
+        out.push(root.clone());
+        out.push(root.join("bin"));
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    out.push(p.join("bin"));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Canonical native tool resolver — the ONE implementation shared by the
 /// decoder, the muxer, and the native application (`octavius-media`).
 ///
-/// Resolution order:
+/// Resolution order (deterministic — every step is a fixed, inspectable rule):
 /// 1. `env_var` override (installer / user setting)
 /// 2. Bundled next to the executable (`exe_dir/<name>` and `exe_dir/ffmpeg/<name>`)
-/// 3. **Filesystem PATH scan** — finds `<dir>\<name>` for every PATH entry.
+/// 3. **Filesystem PATH scan** — finds `<dir>\<name>` for every PATH entry,
+///    using [`split_path_entries`] so a quoted/glued PATH is still usable.
 ///    This exists because on some Windows setups CreateProcess's own PATH
 ///    search fails for tools that are demonstrably on PATH (broken shims,
 ///    App Execution Alias interception, non-UTC PATH quirks). Scanning the
 ///    directories directly always resolves to a full path.
-/// 4. Well-known unix locations
-/// 5. `where`/`which` fallback
+/// 4. Well-known install locations (WinGet Links, Chocolatey, Scoop,
+///    `C:\ffmpeg\<version>\bin`, `%ProgramFiles%\ffmpeg\<version>\bin`)
+/// 5. Well-known unix locations
+/// 6. `where`/`which` fallback
 pub fn resolve_tool(env_var: &str, names: &[&str], unix_paths: &[&str]) -> Option<String> {
     if let Ok(p) = std::env::var(env_var) {
         if std::path::Path::new(&p).exists() {
@@ -109,16 +178,20 @@ pub fn resolve_tool(env_var: &str, names: &[&str], unix_paths: &[&str]) -> Optio
         }
     }
     // Filesystem PATH scan.
+    let mut scan_dirs: Vec<PathBuf> = Vec::new();
     if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            if dir.as_os_str().is_empty() {
-                continue;
-            }
-            for name in names {
-                let p = dir.join(name);
-                if p.is_file() {
-                    return Some(p.to_string_lossy().into_owned());
-                }
+        scan_dirs.extend(split_path_entries(&path_var));
+    }
+    #[cfg(windows)]
+    scan_dirs.extend(well_known_dirs());
+    for dir in scan_dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        for name in names {
+            let p = dir.join(name);
+            if p.is_file() {
+                return Some(p.to_string_lossy().into_owned());
             }
         }
     }
