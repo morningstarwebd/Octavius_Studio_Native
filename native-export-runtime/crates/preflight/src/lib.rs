@@ -4,8 +4,10 @@ pub mod manifest;
 pub mod validator;
 
 pub use analyzer::analyze_project_requirements;
-pub use capability::{CapabilityRegistry, CapabilityReport, Capability, MaskType, TypographyFeature};
-pub use manifest::{BrowserFeatureManifest, ManifestComparison, FeatureCoverage, KNOWN_LOSSES};
+pub use capability::{
+    Capability, CapabilityRegistry, CapabilityReport, MaskType, TypographyFeature,
+};
+pub use manifest::{BrowserFeatureManifest, FeatureCoverage, ManifestComparison, KNOWN_LOSSES};
 
 use ner_protocol::snapshot::ExportSnapshot;
 use ner_snapshot::ProjectState;
@@ -123,11 +125,7 @@ impl PreflightChecker {
                 }
             }
 
-            if let Some(blend_str) = clip
-                .details
-                .get("blendMode")
-                .and_then(|v| v.as_str())
-            {
+            if let Some(blend_str) = clip.details.get("blendMode").and_then(|v| v.as_str()) {
                 if !self.registry.is_blend_mode_supported(blend_str) {
                     issues.push(PreflightIssue {
                         clip_id: clip_id.clone(),
@@ -142,15 +140,14 @@ impl PreflightChecker {
                 }
             }
 
-            if let Some(masks) = clip
-                .details
-                .get("masks")
-                .and_then(|v| v.as_object())
-            {
+            if let Some(masks) = clip.details.get("masks").and_then(|v| v.as_object()) {
                 if let Some(mask_list) = masks.get("masks").and_then(|v| v.as_array()) {
                     for mask in mask_list {
                         if let Some(mask_type) = mask.get("type").and_then(|v| v.as_str()) {
-                            if !matches!(mask_type, "oval" | "ellipse" | "rectangle" | "rect" | "custom" | "polygon") {
+                            if !matches!(
+                                mask_type,
+                                "oval" | "ellipse" | "rectangle" | "rect" | "custom" | "polygon"
+                            ) {
                                 issues.push(PreflightIssue {
                                     clip_id: clip_id.clone(),
                                     operation: format!("mask_type:{}", mask_type),
@@ -202,7 +199,9 @@ impl PreflightChecker {
             ];
             for (detail_key, feature) in ADVANCED_TYPOGRAPHY {
                 if clip.details.contains_key(*detail_key)
-                    && !self.registry.is_supported(&Capability::Typography(feature.clone()))
+                    && !self
+                        .registry
+                        .is_supported(&Capability::Typography(feature.clone()))
                 {
                     let font_family = clip
                         .details
@@ -249,7 +248,10 @@ impl PreflightChecker {
             });
         }
 
-        let valid = structural.valid && !issues.iter().any(|i| i.severity == IssueSeverity::Unsupported);
+        let valid = structural.valid
+            && !issues
+                .iter()
+                .any(|i| i.severity == IssueSeverity::Unsupported);
 
         PreflightReport {
             valid,
@@ -263,7 +265,11 @@ impl PreflightChecker {
 
         for clip in &project.clips {
             for effect in &clip.effects {
-                let is_enabled = effect.params.get("__muted").and_then(|v| v.as_bool()).unwrap_or(false);
+                let is_enabled = effect
+                    .params
+                    .get("__muted")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 if !is_enabled && !self.registry.is_effect_supported(&effect.kind) {
                     issues.push(PreflightIssue {
                         clip_id: clip.id.clone(),
@@ -309,7 +315,9 @@ impl PreflightChecker {
             });
         }
 
-        let valid = !issues.iter().any(|i| i.severity == IssueSeverity::Unsupported);
+        let valid = !issues
+            .iter()
+            .any(|i| i.severity == IssueSeverity::Unsupported);
 
         PreflightReport {
             valid,
