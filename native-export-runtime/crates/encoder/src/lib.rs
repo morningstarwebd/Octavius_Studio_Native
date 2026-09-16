@@ -55,10 +55,16 @@ impl VideoEncoder {
         });
 
         // Stage 14: Encoder frame log (diag)
-        if std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false) {
+        if std::env::var("EXPORT_DIAG")
+            .map(|v| v == "1")
+            .unwrap_or(false)
+        {
             tracing::info!(
                 "[ENCODER] Frame {} stored\n  Resolution: {}x{}\n  PTS: {}ms\n  Status: OK",
-                pts, self.width, self.height, pts,
+                pts,
+                self.width,
+                self.height,
+                pts,
             );
         }
 
