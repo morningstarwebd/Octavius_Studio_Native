@@ -34,19 +34,24 @@ fn blank_typography() -> EvaluatedTypography {
         stroke_layers: vec![],
         glow_layers: vec![],
         shadow_layers: vec![],
-    glyph_shadow_layers: vec![],
+        glyph_shadow_layers: vec![],
         outline_layers: vec![],
         background_gradient: None,
         words: vec![],
         canonical_words: None,
-                dynamic: None,
+        dynamic: None,
         caption_group_box: None,
         layout: LayoutResult {
             version: LAYOUT_VERSION,
             box_width: 2.0,
             box_height: 2.0,
             baseline: 0.0,
-            content_bounds: Bounds4 { x0: 0.0, y0: 0.0, x1: 2.0, y1: 2.0 },
+            content_bounds: Bounds4 {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 2.0,
+                y1: 2.0,
+            },
             pivot: Point2D { x: 1.0, y: 1.0 },
             line_metrics: vec![],
             line_count: 0,
@@ -75,7 +80,8 @@ fn text_graph() -> RenderGraph {
             },
         ],
         output_node: "output".into(),
-        frame_width: 2, frame_height: 2,
+        frame_width: 2,
+        frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
         alpha_mode: AlphaMode::Premultiplied,
         color_space: ColorSpace::Srgb,
@@ -86,12 +92,16 @@ fn unknown_transition_graph() -> RenderGraph {
     RenderGraph {
         nodes: vec![
             RenderNode::SolidColor {
-                node_id: "a".into(), color: [1.0, 0.0, 0.0, 1.0],
-                width: 2.0, height: 2.0,
+                node_id: "a".into(),
+                color: [1.0, 0.0, 0.0, 1.0],
+                width: 2.0,
+                height: 2.0,
             },
             RenderNode::SolidColor {
-                node_id: "b".into(), color: [0.0, 0.0, 1.0, 1.0],
-                width: 2.0, height: 2.0,
+                node_id: "b".into(),
+                color: [0.0, 0.0, 1.0, 1.0],
+                width: 2.0,
+                height: 2.0,
             },
             RenderNode::Transition {
                 node_id: "t".into(),
@@ -107,7 +117,8 @@ fn unknown_transition_graph() -> RenderGraph {
             },
         ],
         output_node: "output".into(),
-        frame_width: 2, frame_height: 2,
+        frame_width: 2,
+        frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
         alpha_mode: AlphaMode::Premultiplied,
         color_space: ColorSpace::Srgb,
@@ -118,8 +129,10 @@ fn unknown_effect_graph() -> RenderGraph {
     RenderGraph {
         nodes: vec![
             RenderNode::SolidColor {
-                node_id: "solid".into(), color: [1.0, 0.0, 0.0, 1.0],
-                width: 2.0, height: 2.0,
+                node_id: "solid".into(),
+                color: [1.0, 0.0, 0.0, 1.0],
+                width: 2.0,
+                height: 2.0,
             },
             RenderNode::EffectStack {
                 node_id: "efx".into(),
@@ -138,7 +151,8 @@ fn unknown_effect_graph() -> RenderGraph {
             },
         ],
         output_node: "output".into(),
-        frame_width: 2, frame_height: 2,
+        frame_width: 2,
+        frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
         alpha_mode: AlphaMode::Premultiplied,
         color_space: ColorSpace::Srgb,
@@ -149,12 +163,16 @@ fn hsl_composite_graph() -> RenderGraph {
     RenderGraph {
         nodes: vec![
             RenderNode::SolidColor {
-                node_id: "bg".into(), color: [0.0, 0.0, 1.0, 1.0],
-                width: 2.0, height: 2.0,
+                node_id: "bg".into(),
+                color: [0.0, 0.0, 1.0, 1.0],
+                width: 2.0,
+                height: 2.0,
             },
             RenderNode::SolidColor {
-                node_id: "fg".into(), color: [1.0, 0.0, 0.0, 1.0],
-                width: 2.0, height: 2.0,
+                node_id: "fg".into(),
+                color: [1.0, 0.0, 0.0, 1.0],
+                width: 2.0,
+                height: 2.0,
             },
             RenderNode::Copy {
                 node_id: "bg_copy".into(),
@@ -170,13 +188,15 @@ fn hsl_composite_graph() -> RenderGraph {
                     CompositeLayer {
                         input: Port::new("bg_copy"),
                         blend_mode: BlendMode::Normal,
-                        opacity: 1.0, z_index: 0,
+                        opacity: 1.0,
+                        z_index: 0,
                         ..CompositeLayer::default()
                     },
                     CompositeLayer {
                         input: Port::new("fg_copy"),
                         blend_mode: BlendMode::Hue,
-                        opacity: 1.0, z_index: 1,
+                        opacity: 1.0,
+                        z_index: 1,
                         ..CompositeLayer::default()
                     },
                 ],
@@ -187,7 +207,8 @@ fn hsl_composite_graph() -> RenderGraph {
             },
         ],
         output_node: "output".into(),
-        frame_width: 2, frame_height: 2,
+        frame_width: 2,
+        frame_height: 2,
         background_color: [0.0, 0.0, 0.0, 1.0],
         alpha_mode: AlphaMode::Premultiplied,
         color_space: ColorSpace::Srgb,
@@ -210,7 +231,11 @@ fn gpu_text_node_succeeds_with_blank_output() {
     // Text rendering is supported end-to-end (CPU rasterize â†’ aligned upload):
     // an empty-words text node must succeed with a blank 2x2 texture, not error.
     let result = executor.execute(&graph, &HashMap::new(), 0, 0);
-    assert!(result.is_ok(), "GPU Text node should render, got: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "GPU Text node should render, got: {:?}",
+        result.err()
+    );
     let rgba = result.unwrap();
     assert_eq!(rgba.len(), 2 * 2 * 4, "Output should be 2x2 RGBA");
 }
@@ -228,7 +253,11 @@ fn gpu_unknown_transition_degrades_to_cross_dissolve() {
     // kind degrades the visual instead of failing the whole export. It must
     // succeed and still emit a full frame.
     let result = executor.execute(&graph, &HashMap::new(), 0, 0);
-    assert!(result.is_ok(), "GPU unknown transition should degrade to cross-dissolve, got: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "GPU unknown transition should degrade to cross-dissolve, got: {:?}",
+        result.err()
+    );
     let rgba = result.unwrap();
     assert_eq!(rgba.len(), 2 * 2 * 4, "Output should be 2x2 RGBA");
 }
@@ -244,7 +273,11 @@ fn gpu_unknown_effect_errors() {
     let result = executor.execute(&graph, &HashMap::new(), 0, 0);
     assert!(result.is_err(), "GPU unknown effect should produce error");
     let err = format!("{}", result.unwrap_err());
-    assert!(err.contains("Unsupported effect"), "Error should mention effect: {}", err);
+    assert!(
+        err.contains("Unsupported effect"),
+        "Error should mention effect: {}",
+        err
+    );
 }
 
 #[test]
@@ -256,7 +289,11 @@ fn gpu_hsl_blend_mode_succeeds() {
     let graph = hsl_composite_graph();
     let mut executor = ner_gpu::RenderGraphExecutor::new(device);
     let result = executor.execute(&graph, &HashMap::new(), 0, 0);
-    assert!(result.is_ok(), "GPU HSL blend mode should succeed: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "GPU HSL blend mode should succeed: {:?}",
+        result.err()
+    );
     let rgba = result.unwrap();
     assert_eq!(rgba.len(), 2 * 2 * 4, "Output should be 2x2 RGBA");
 }
@@ -274,7 +311,12 @@ impl FrameProvider for DummyFrameProvider {
     }
     fn get_frame(&self, _time_ms: f64) -> anyhow::Result<VideoFrame> {
         let data = vec![128u8; (self.width * self.height * 4) as usize];
-        Ok(VideoFrame { width: self.width, height: self.height, data, pts_ms: 0.0 })
+        Ok(VideoFrame {
+            width: self.width,
+            height: self.height,
+            data,
+            pts_ms: 0.0,
+        })
     }
 }
 
@@ -285,12 +327,23 @@ fn make_clip_base(id: &str) -> EvaluatedClip {
         visible: true,
         z_index: 0,
         transform: EvaluatedTransform {
-            x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, anchor_x: 0.0, anchor_y: 0.0,
-            width: 2.0, height: 2.0,
-            flip_x: false, flip_y: false,
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            anchor_x: 0.0,
+            anchor_y: 0.0,
+            width: 2.0,
+            height: 2.0,
+            flip_x: false,
+            flip_y: false,
         },
-        compositing: EvaluatedCompositing { opacity: 1.0, blend_mode: BlendMode::Normal, blend_mode_param: None },
+        compositing: EvaluatedCompositing {
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            blend_mode_param: None,
+        },
         effects: vec![],
         crop: None,
         typography: None,
@@ -313,7 +366,8 @@ fn make_clip_base(id: &str) -> EvaluatedClip {
         transition_kind: None,
         transition_params: HashMap::new(),
         transition_pair_clip_id: None,
-        transition_progress: 0.0, transition_is_incoming: false,
+        transition_progress: 0.0,
+        transition_is_incoming: false,
     }
 }
 
@@ -331,9 +385,9 @@ fn cpu_unknown_effect_errors() {
         pipeline_stage: PipelineStage::PreCrop,
         masks: Vec::new(),
     }];
-        let frame = EvaluatedFrame {
+    let frame = EvaluatedFrame {
         background_color: Some([0, 0, 0, 255]),
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         frame_index: 0,
         time_ms: 0.0,
         clips: vec![clip],
@@ -341,7 +395,11 @@ fn cpu_unknown_effect_errors() {
     let result = renderer.render_frame(&frame, &HashMap::new());
     assert!(result.is_err(), "CPU unknown effect should produce error");
     let err = format!("{}", result.unwrap_err());
-    assert!(err.contains("Unsupported effect"), "Error should mention effect: {}", err);
+    assert!(
+        err.contains("Unsupported effect"),
+        "Error should mention effect: {}",
+        err
+    );
 }
 
 #[test]
@@ -351,16 +409,26 @@ fn cpu_hsl_blend_mode_succeeds() {
     clip.compositing.blend_mode = BlendMode::Hue;
     clip.is_colormatte = false;
     let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
-    providers.insert("dummy".into(), Arc::new(DummyFrameProvider { width: 2, height: 2 }));
-        let frame = EvaluatedFrame {
+    providers.insert(
+        "dummy".into(),
+        Arc::new(DummyFrameProvider {
+            width: 2,
+            height: 2,
+        }),
+    );
+    let frame = EvaluatedFrame {
         background_color: Some([0, 0, 0, 255]),
-    global_grading: Default::default(),
+        global_grading: Default::default(),
         frame_index: 0,
         time_ms: 0.0,
         clips: vec![clip],
     };
     let result = renderer.render_frame(&frame, &providers);
-    assert!(result.is_ok(), "CPU HSL blend mode should succeed: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "CPU HSL blend mode should succeed: {:?}",
+        result.err()
+    );
     let rendered = result.unwrap();
     assert_eq!(rendered.rgba.len(), 2 * 2 * 4, "Output should be 2x2 RGBA");
 }
