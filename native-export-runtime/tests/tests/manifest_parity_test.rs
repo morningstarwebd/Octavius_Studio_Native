@@ -1,16 +1,15 @@
+use ner_preflight::analyze_project_requirements;
 /// Phase 0 — CI Gate Tests
 ///
 /// These tests verify that every browser feature kind is parseable by the
 /// native `from_str` parsers.  If a browser effect or transition kind is
 /// added but the native parser is not updated, these tests will fail.
-
-use ner_preflight::capability::{EffectKind, TransitionKind, BlendModeKind};
+use ner_preflight::capability::{BlendModeKind, EffectKind, TransitionKind};
 use ner_preflight::manifest::BrowserFeatureManifest;
-use ner_preflight::analyze_project_requirements;
 use ner_preflight::CapabilityRegistry;
 use ner_protocol::snapshot::{
-    ExportSnapshot, ExportClip, ExportTransition, TimeRange, Transform,
-    Background, ExportTrack, GlobalGrading,
+    Background, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform,
 };
 use std::collections::HashMap;
 
@@ -86,39 +85,59 @@ fn implementation_coverage_report() {
 
     println!("\n═══ Phase 0 — Representation Coverage Report ═══\n");
 
-    println!("Effects:    {}/{} parsed",
-        comparison.effects.parsed_by_native, comparison.effects.total_browser);
+    println!(
+        "Effects:    {}/{} parsed",
+        comparison.effects.parsed_by_native, comparison.effects.total_browser
+    );
     if !comparison.effects.unparsed.is_empty() {
         println!("  UNPARSED: {:?}", comparison.effects.unparsed);
     }
 
-    println!("Transitions: {}/{} parsed",
-        comparison.transitions.parsed_by_native, comparison.transitions.total_browser);
+    println!(
+        "Transitions: {}/{} parsed",
+        comparison.transitions.parsed_by_native, comparison.transitions.total_browser
+    );
     if !comparison.transitions.unparsed.is_empty() {
         println!("  UNPARSED: {:?}", comparison.transitions.unparsed);
     }
 
-    println!("Blend Modes: {}/{} parsed",
-        comparison.blend_modes.parsed_by_native, comparison.blend_modes.total_browser);
+    println!(
+        "Blend Modes: {}/{} parsed",
+        comparison.blend_modes.parsed_by_native, comparison.blend_modes.total_browser
+    );
     if !comparison.blend_modes.unparsed.is_empty() {
         println!("  UNPARSED: {:?}", comparison.blend_modes.unparsed);
     }
 
-    println!("Mask Types:  {}/{} parsed",
-        comparison.mask_types.parsed_by_native, comparison.mask_types.total_browser);
+    println!(
+        "Mask Types:  {}/{} parsed",
+        comparison.mask_types.parsed_by_native, comparison.mask_types.total_browser
+    );
     if !comparison.mask_types.unparsed.is_empty() {
         println!("  UNPARSED: {:?}", comparison.mask_types.unparsed);
     }
 
     // Verify all families pass
-    assert_eq!(comparison.effects.unparsed, Vec::<String>::new(),
-        "Some effects are unparsed");
-    assert_eq!(comparison.transitions.unparsed, Vec::<String>::new(),
-        "Some transitions are unparsed");
-    assert_eq!(comparison.blend_modes.unparsed, Vec::<String>::new(),
-        "Some blend modes are unparsed");
-    assert_eq!(comparison.mask_types.unparsed, Vec::<String>::new(),
-        "Some mask types are unparsed");
+    assert_eq!(
+        comparison.effects.unparsed,
+        Vec::<String>::new(),
+        "Some effects are unparsed"
+    );
+    assert_eq!(
+        comparison.transitions.unparsed,
+        Vec::<String>::new(),
+        "Some transitions are unparsed"
+    );
+    assert_eq!(
+        comparison.blend_modes.unparsed,
+        Vec::<String>::new(),
+        "Some blend modes are unparsed"
+    );
+    assert_eq!(
+        comparison.mask_types.unparsed,
+        Vec::<String>::new(),
+        "Some mask types are unparsed"
+    );
 
     println!("\n═══ All families: 100% parsed ═══\n");
 }
@@ -129,61 +148,130 @@ fn implementation_coverage_report() {
 
 fn base_snapshot() -> ExportSnapshot {
     ExportSnapshot {
-        version: 1, evaluator_version: 1, scene_revision: 1,
-        id: "analyzer-test".into(), name: "Analyzer Test".into(),
-        fps: 30.0, width: 640, height: 360,
-        duration_ms: 1000.0, start_frame: 0, end_frame: 29, total_frames: 30,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        version: 1,
+        evaluator_version: 1,
+        scene_revision: 1,
+        id: "analyzer-test".into(),
+        name: "Analyzer Test".into(),
+        fps: 30.0,
+        width: 640,
+        height: 360,
+        duration_ms: 1000.0,
+        start_frame: 0,
+        end_frame: 29,
+        total_frames: 30,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "t0".into(), track_type: "video".into(),
-            group: String::new(), name: "V".into(),
-            order: 0, locked: false, muted: false, hidden: false,
+            id: "t0".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "V".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec!["c0".into()],
         }],
         clips: vec![],
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
 fn text_clip(id: &str) -> ExportClip {
     ExportClip {
-        id: id.into(), clip_type: "text".into(),
-        track_id: "t0".into(), name: "Text".into(),
-        display: TimeRange { from: 0.0, to: 1000.0 },
-        trim: TimeRange { from: 0.0, to: 1000.0 },
-        transform: Transform { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-            anchor_x: 0.5, anchor_y: 0.5 },
+        id: id.into(),
+        clip_type: "text".into(),
+        track_id: "t0".into(),
+        name: "Text".into(),
+        display: TimeRange {
+            from: 0.0,
+            to: 1000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 1000.0,
+        },
+        transform: Transform {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
+        },
         details: {
             let mut m = HashMap::new();
             m.insert("text".into(), serde_json::Value::String("Hello".into()));
-            m.insert("fontFamily".into(), serde_json::Value::String("Arial".into()));
+            m.insert(
+                "fontFamily".into(),
+                serde_json::Value::String("Arial".into()),
+            );
             m.insert("fontSize".into(), serde_json::json!(24));
             m.insert("color".into(), serde_json::Value::String("#ffffff".into()));
             m
         },
-        applied_effects: vec![], keyframe_ids: vec![],
-        source_fps: None, source_duration: None,
-        is_merged: Some(false), merged_clip_data: None,
+        applied_effects: vec![],
+        keyframe_ids: vec![],
+        source_fps: None,
+        source_duration: None,
+        is_merged: Some(false),
+        merged_clip_data: None,
     }
 }
 
 fn video_clip(id: &str) -> ExportClip {
     ExportClip {
-        id: id.into(), clip_type: "video".into(),
-        track_id: "t0".into(), name: "V".into(),
-        display: TimeRange { from: 0.0, to: 1000.0 },
-        trim: TimeRange { from: 0.0, to: 1000.0 },
-        transform: Transform { x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-            rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-            anchor_x: 0.5, anchor_y: 0.5 },
-        details: { let mut m = HashMap::new(); m.insert("src".into(), serde_json::Value::String("runtime://vid".into())); m },
-        applied_effects: vec![], keyframe_ids: vec![],
-        source_fps: Some(30.0), source_duration: Some(1000.0),
-        is_merged: Some(false), merged_clip_data: None,
+        id: id.into(),
+        clip_type: "video".into(),
+        track_id: "t0".into(),
+        name: "V".into(),
+        display: TimeRange {
+            from: 0.0,
+            to: 1000.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 1000.0,
+        },
+        transform: Transform {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
+        },
+        details: {
+            let mut m = HashMap::new();
+            m.insert(
+                "src".into(),
+                serde_json::Value::String("runtime://vid".into()),
+            );
+            m
+        },
+        applied_effects: vec![],
+        keyframe_ids: vec![],
+        source_fps: Some(30.0),
+        source_duration: Some(1000.0),
+        is_merged: Some(false),
+        merged_clip_data: None,
     }
 }
 
@@ -201,9 +289,15 @@ fn analyzer_accepts_text_on_gpu() {
     let mut s = base_snapshot();
     s.clips.push(text_clip("t1"));
     let report = make_report(&s);
-    assert!(report.gpu_supported, "GPU should support text (CPU rasterize + upload)");
+    assert!(
+        report.gpu_supported,
+        "GPU should support text (CPU rasterize + upload)"
+    );
     assert!(report.cpu_supported, "CPU should support text (ab_glyph)");
-    assert!(report.any_backend_supported(), "At least one backend should support text");
+    assert!(
+        report.any_backend_supported(),
+        "At least one backend should support text"
+    );
 }
 
 /// Text clips on CPU: should be fully supported.
@@ -213,7 +307,10 @@ fn analyzer_accepts_text_on_cpu() {
     s.clips.push(text_clip("t1"));
     let report = make_report(&s);
     assert!(report.cpu_supported, "CPU should support text rendering");
-    assert!(report.cpu_unsupported.is_empty(), "No CPU unsupported features for text project");
+    assert!(
+        report.cpu_unsupported.is_empty(),
+        "No CPU unsupported features for text project"
+    );
 }
 
 /// Global grading: neither backend supports it.
@@ -223,11 +320,23 @@ fn analyzer_rejects_global_grading_both() {
     s.clips.push(video_clip("v1"));
     s.global_grading.enabled = true;
     let report = make_report(&s);
-    assert!(!report.gpu_supported, "GPU should not support global grading");
-    assert!(!report.cpu_supported, "CPU should not support global grading");
-    assert!(!report.any_backend_supported(), "No backend should support global grading");
-    assert_eq!(report.preferred_backend(), None,
-        "No preferred backend when both are insufficient");
+    assert!(
+        !report.gpu_supported,
+        "GPU should not support global grading"
+    );
+    assert!(
+        !report.cpu_supported,
+        "CPU should not support global grading"
+    );
+    assert!(
+        !report.any_backend_supported(),
+        "No backend should support global grading"
+    );
+    assert_eq!(
+        report.preferred_backend(),
+        None,
+        "No preferred backend when both are insufficient"
+    );
 }
 
 /// Transitions never block a backend: even an unknown kind degrades to
@@ -240,22 +349,51 @@ fn analyzer_transitions_never_block_backend() {
     s.clips.push(video_clip("v1"));
     s.clips.push(video_clip("v2"));
     s.transitions.push(ExportTransition {
-        id: "t1".into(), kind: "totally-unknown-transition".into(),
-        outgoing_clip_id: "v1".into(), incoming_clip_id: Some("v2".into()),
-        duration_ms: 500.0, alignment: "center".into(),
-        easing: "linear".into(), params: HashMap::new(), reverse: false,
-            placement: None, resolved_controls: Default::default(), family: Default::default(), shader: Default::default(),
+        id: "t1".into(),
+        kind: "totally-unknown-transition".into(),
+        outgoing_clip_id: "v1".into(),
+        incoming_clip_id: Some("v2".into()),
+        duration_ms: 500.0,
+        alignment: "center".into(),
+        easing: "linear".into(),
+        params: HashMap::new(),
+        reverse: false,
+        placement: None,
+        resolved_controls: Default::default(),
+        family: Default::default(),
+        shader: Default::default(),
     });
     let report = make_report(&s);
-    assert!(report.gpu_supported, "GPU must not reject over a transition kind (cross-dissolve fallback)");
-    assert!(report.cpu_supported, "CPU must not reject over a transition kind (cross-dissolve fallback)");
-    assert!(report.any_backend_supported(), "Unknown transition must keep the project exportable");
-    assert!(!report.gpu_unsupported.iter().any(|u| {
-        matches!(u.feature, ner_preflight::capability::Capability::Transition(_))
-    }), "transitions must never appear in the GPU unsupported list");
-    assert!(!report.cpu_unsupported.iter().any(|u| {
-        matches!(u.feature, ner_preflight::capability::Capability::Transition(_))
-    }), "transitions must never appear in the CPU unsupported list");
+    assert!(
+        report.gpu_supported,
+        "GPU must not reject over a transition kind (cross-dissolve fallback)"
+    );
+    assert!(
+        report.cpu_supported,
+        "CPU must not reject over a transition kind (cross-dissolve fallback)"
+    );
+    assert!(
+        report.any_backend_supported(),
+        "Unknown transition must keep the project exportable"
+    );
+    assert!(
+        !report.gpu_unsupported.iter().any(|u| {
+            matches!(
+                u.feature,
+                ner_preflight::capability::Capability::Transition(_)
+            )
+        }),
+        "transitions must never appear in the GPU unsupported list"
+    );
+    assert!(
+        !report.cpu_unsupported.iter().any(|u| {
+            matches!(
+                u.feature,
+                ner_preflight::capability::Capability::Transition(_)
+            )
+        }),
+        "transitions must never appear in the CPU unsupported list"
+    );
 }
 
 /// Supported project: both backends approve simple colormatte.
@@ -263,9 +401,18 @@ fn analyzer_transitions_never_block_backend() {
 fn analyzer_approves_supported_project_both() {
     let s = base_snapshot();
     let report = make_report(&s);
-    assert!(report.gpu_supported, "GPU should support empty/colormatte project");
-    assert!(report.cpu_supported, "CPU should support empty/colormatte project");
-    assert!(report.any_backend_supported(), "Both backends should support simple project");
+    assert!(
+        report.gpu_supported,
+        "GPU should support empty/colormatte project"
+    );
+    assert!(
+        report.cpu_supported,
+        "CPU should support empty/colormatte project"
+    );
+    assert!(
+        report.any_backend_supported(),
+        "Both backends should support simple project"
+    );
 }
 
 /// No-backend case: text + global grading → both insufficient.
@@ -275,8 +422,16 @@ fn analyzer_no_backend_rejects() {
     s.clips.push(text_clip("t1"));
     s.global_grading.enabled = true;
     let report = make_report(&s);
-    assert!(!report.any_backend_supported(),
-        "No backend should handle text + global grading combination");
-    assert!(!report.gpu_supported, "GPU should reject text + global grading");
-    assert!(!report.cpu_supported, "CPU should reject global grading even though it supports text");
+    assert!(
+        !report.any_backend_supported(),
+        "No backend should handle text + global grading combination"
+    );
+    assert!(
+        !report.gpu_supported,
+        "GPU should reject text + global grading"
+    );
+    assert!(
+        !report.cpu_supported,
+        "CPU should reject global grading even though it supports text"
+    );
 }
