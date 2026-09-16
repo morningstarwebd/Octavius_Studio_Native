@@ -226,10 +226,30 @@ pub fn parse_global_grading(enabled: bool, params: &HashMap<String, Value>) -> G
     g.tint_balance = num(params, "tint.balance", 0.0);
 
     // RGB curves
-    g.rgb_curve_master = curve_scalar(params.get("rgbCurves").and_then(|v| v.get("master")).unwrap_or(&Value::Null));
-    g.rgb_curve_red = curve_scalar(params.get("rgbCurves").and_then(|v| v.get("red")).unwrap_or(&Value::Null));
-    g.rgb_curve_green = curve_scalar(params.get("rgbCurves").and_then(|v| v.get("green")).unwrap_or(&Value::Null));
-    g.rgb_curve_blue = curve_scalar(params.get("rgbCurves").and_then(|v| v.get("blue")).unwrap_or(&Value::Null));
+    g.rgb_curve_master = curve_scalar(
+        params
+            .get("rgbCurves")
+            .and_then(|v| v.get("master"))
+            .unwrap_or(&Value::Null),
+    );
+    g.rgb_curve_red = curve_scalar(
+        params
+            .get("rgbCurves")
+            .and_then(|v| v.get("red"))
+            .unwrap_or(&Value::Null),
+    );
+    g.rgb_curve_green = curve_scalar(
+        params
+            .get("rgbCurves")
+            .and_then(|v| v.get("green"))
+            .unwrap_or(&Value::Null),
+    );
+    g.rgb_curve_blue = curve_scalar(
+        params
+            .get("rgbCurves")
+            .and_then(|v| v.get("blue"))
+            .unwrap_or(&Value::Null),
+    );
 
     // Global HSL secondary (single-key proximity)
     g.hsl_h = num(params, "key.hsl.h", 0.0);
@@ -246,7 +266,11 @@ pub fn parse_global_grading(enabled: bool, params: &HashMap<String, Value>) -> G
     g.vig_midpoint = num(params, "vignette.midpoint", 50.0);
     g.vig_roundness = num(params, "vignette.roundness", 0.0);
     g.vig_feather = num(params, "vignette.feather", 50.0);
-    g.vig_invert = if bool_val(params, "vignette.invert", false) { 1.0 } else { 0.0 };
+    g.vig_invert = if bool_val(params, "vignette.invert", false) {
+        1.0
+    } else {
+        0.0
+    };
 
     g
 }
@@ -308,7 +332,11 @@ mod tests {
     }
 
     fn o(map: &[(&str, Value)]) -> Value {
-        Value::Object(map.iter().map(|(k, val)| (k.to_string(), val.clone())).collect())
+        Value::Object(
+            map.iter()
+                .map(|(k, val)| (k.to_string(), val.clone()))
+                .collect(),
+        )
     }
 
     #[test]
@@ -331,8 +359,17 @@ mod tests {
     #[test]
     fn uniform_vec_roundtrips_sample_values() {
         let params = HashMap::from([
-            ("light".to_string(), o(&[("exposure", v(1.0)), ("contrast", v(50.0))])),
-            ("colorWheelsAndMatch".to_string(), o(&[("highlights", o(&[("r", v(10.0)), ("g", v(20.0)), ("b", v(30.0))]))])),
+            (
+                "light".to_string(),
+                o(&[("exposure", v(1.0)), ("contrast", v(50.0))]),
+            ),
+            (
+                "colorWheelsAndMatch".to_string(),
+                o(&[(
+                    "highlights",
+                    o(&[("r", v(10.0)), ("g", v(20.0)), ("b", v(30.0))]),
+                )]),
+            ),
             ("vignette".to_string(), o(&[("amount", v(-30.0))])),
         ]);
         let g = parse_global_grading(true, &params);
@@ -356,8 +393,25 @@ mod tests {
     #[test]
     fn parses_light_and_white_balance() {
         let params = HashMap::from([
-            ("whiteBalance".to_string(), o(&[("temperature", v(25.0)), ("tint", v(-10.0)), ("saturation", v(150.0))])),
-            ("light".to_string(), o(&[("exposure", v(1.0)), ("contrast", v(50.0)), ("highlights", v(20.0)), ("shadows", v(-30.0)), ("whites", v(10.0)), ("blacks", v(-5.0))])),
+            (
+                "whiteBalance".to_string(),
+                o(&[
+                    ("temperature", v(25.0)),
+                    ("tint", v(-10.0)),
+                    ("saturation", v(150.0)),
+                ]),
+            ),
+            (
+                "light".to_string(),
+                o(&[
+                    ("exposure", v(1.0)),
+                    ("contrast", v(50.0)),
+                    ("highlights", v(20.0)),
+                    ("shadows", v(-30.0)),
+                    ("whites", v(10.0)),
+                    ("blacks", v(-5.0)),
+                ]),
+            ),
         ]);
         let g = parse_global_grading(true, &params);
         assert_eq!(g.temperature, 25.0);
@@ -373,13 +427,23 @@ mod tests {
 
     #[test]
     fn parses_color_wheels_raw_ranges() {
-        let params = HashMap::from([
-            ("colorWheelsAndMatch".to_string(), o(&[
-                ("shadows", o(&[("r", v(50.0)), ("g", v(-25.0)), ("b", v(10.0))])),
-                ("midtones", o(&[("r", v(0.0)), ("g", v(0.0)), ("b", v(0.0))])),
-                ("highlights", o(&[("r", v(-40.0)), ("g", v(0.0)), ("b", v(80.0))])),
-            ])),
-        ]);
+        let params = HashMap::from([(
+            "colorWheelsAndMatch".to_string(),
+            o(&[
+                (
+                    "shadows",
+                    o(&[("r", v(50.0)), ("g", v(-25.0)), ("b", v(10.0))]),
+                ),
+                (
+                    "midtones",
+                    o(&[("r", v(0.0)), ("g", v(0.0)), ("b", v(0.0))]),
+                ),
+                (
+                    "highlights",
+                    o(&[("r", v(-40.0)), ("g", v(0.0)), ("b", v(80.0))]),
+                ),
+            ]),
+        )]);
         let g = parse_global_grading(true, &params);
         assert_eq!(g.shadows_rgb, [50.0, -25.0, 10.0]);
         assert_eq!(g.highlights_rgb, [-40.0, 0.0, 80.0]);
@@ -388,12 +452,29 @@ mod tests {
     #[test]
     fn parses_creative_and_tints() {
         let params = HashMap::from([
-            ("adjustments".to_string(), o(&[("saturation", v(80.0)), ("vibrance", v(15.0)), ("fadedFilm", v(10.0)), ("sharpen", v(5.0))])),
-            ("tint".to_string(), o(&[
-                ("shadowTint", o(&[("r", v(10.0)), ("g", v(0.0)), ("b", v(-10.0))])),
-                ("highlightTint", o(&[("r", v(0.0)), ("g", v(5.0)), ("b", v(0.0))])),
-                ("balance", v(-20.0)),
-            ])),
+            (
+                "adjustments".to_string(),
+                o(&[
+                    ("saturation", v(80.0)),
+                    ("vibrance", v(15.0)),
+                    ("fadedFilm", v(10.0)),
+                    ("sharpen", v(5.0)),
+                ]),
+            ),
+            (
+                "tint".to_string(),
+                o(&[
+                    (
+                        "shadowTint",
+                        o(&[("r", v(10.0)), ("g", v(0.0)), ("b", v(-10.0))]),
+                    ),
+                    (
+                        "highlightTint",
+                        o(&[("r", v(0.0)), ("g", v(5.0)), ("b", v(0.0))]),
+                    ),
+                    ("balance", v(-20.0)),
+                ]),
+            ),
         ]);
         let g = parse_global_grading(true, &params);
         assert_eq!(g.creative_saturation, 80.0);
@@ -416,9 +497,7 @@ mod tests {
         // fewer than 2 points => 0
         assert_eq!(curve_scalar(&Value::Array(vec![])), 0.0);
         assert_eq!(curve_scalar(&Value::Null), 0.0);
-        let params = HashMap::from([
-            ("rgbCurves".to_string(), o(&[("master", points)])),
-        ]);
+        let params = HashMap::from([("rgbCurves".to_string(), o(&[("master", points)]))]);
         let g = parse_global_grading(true, &params);
         assert_eq!(g.rgb_curve_master, -12.8);
     }
@@ -426,21 +505,33 @@ mod tests {
     #[test]
     fn parses_hsl_and_vignette() {
         let params = HashMap::from([
-            ("key".to_string(), o(&[("hsl", o(&[("h", v(200.0)), ("s", v(60.0)), ("l", v(40.0))]))])),
-            ("correction".to_string(), o(&[
-                ("color", o(&[("r", v(10.0)), ("g", v(0.0)), ("b", v(-10.0))])),
-                ("temperature", v(5.0)),
-                ("tint", v(-3.0)),
-                ("contrast", v(10.0)),
-                ("saturation", v(20.0)),
-            ])),
-            ("vignette".to_string(), o(&[
-                ("amount", v(-30.0)),
-                ("midpoint", v(60.0)),
-                ("roundness", v(-20.0)),
-                ("feather", v(70.0)),
-                ("invert", Value::Bool(true)),
-            ])),
+            (
+                "key".to_string(),
+                o(&[("hsl", o(&[("h", v(200.0)), ("s", v(60.0)), ("l", v(40.0))]))]),
+            ),
+            (
+                "correction".to_string(),
+                o(&[
+                    (
+                        "color",
+                        o(&[("r", v(10.0)), ("g", v(0.0)), ("b", v(-10.0))]),
+                    ),
+                    ("temperature", v(5.0)),
+                    ("tint", v(-3.0)),
+                    ("contrast", v(10.0)),
+                    ("saturation", v(20.0)),
+                ]),
+            ),
+            (
+                "vignette".to_string(),
+                o(&[
+                    ("amount", v(-30.0)),
+                    ("midpoint", v(60.0)),
+                    ("roundness", v(-20.0)),
+                    ("feather", v(70.0)),
+                    ("invert", Value::Bool(true)),
+                ]),
+            ),
         ]);
         let g = parse_global_grading(true, &params);
         assert_eq!(g.hsl_h, 200.0);
