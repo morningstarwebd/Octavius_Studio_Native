@@ -25,8 +25,43 @@ import {
     ButtonVariant, ButtonSize
 } from "primitives.slint";
 import { Navbar } from "navbar.slint";
-import { TimelineView, ClipBlock, LaneRow, RulerTick, MarkerPin } from "timeline.slint";
+import { TimelineView, ClipBlock, LaneRow, RulerTick, MarkerPin, TransitionBridge } from "timeline.slint";
 import { EditorNoticeHost, DragOverlay } from "notices.slint";
+
+// N6 effect panel models (video-effects.ts registry shape, data side).
+// N7 transition panel models (video-transitions.ts registry shape).
+struct TransitionBrowserEntry {
+    id: string,
+    kind: string,
+    name: string,
+    disabled: bool,
+}
+struct AppliedTransitionEntry {
+    transition-id: string,
+    label: string,
+    placement: string,
+    duration-ms: float,
+}
+struct EffectBrowserEntry {
+    id: string,
+    kind: string,
+    name: string,
+    disabled: bool,
+}
+struct AppliedEffectEntry {
+    effect-id: string,
+    kind: string,
+    name: string,
+    enabled: bool,
+}
+struct EffectParamEntry {
+    effect-id: string,
+    key: string,
+    label: string,
+    minimum: float,
+    maximum: float,
+    value: float,
+}
 import {
     ColorPickerPanel, ColorPickerInputs, ColorPickerPopover, ColorPickerGradient
 } from "color-picker.slint";
@@ -61,6 +96,30 @@ export component MainWindow inherits Window {
     // N3.5 wired projection: engine playhead_ms (SET_PLAYHEAD reduces into
     // Project.playhead_time; Rust pushes it here after every dispatch).
     in property <float> playhead-ms: 0.0;
+    // N5 wired projection: program-monitor frame (Rust renders
+    // Project → ner-evaluation → ner-renderer → RGBA and pushes it here
+    // after every dispatch and on every playback tick) + transport state.
+    in property <image> monitor-frame;
+    in property <bool> is-playing: false;
+    // N6 wired projection: effects browser (46-entry TS registry with the
+    // product disabled gate) + selected-clip applied effects + their range
+    // params. Rust pushes after every dispatch; sliders dispatch
+    // UPDATE_EFFECT straight into the evaluation chain.
+    in property <[EffectBrowserEntry]> effect-browser;
+    in property <[AppliedEffectEntry]> applied-effects;
+    in property <[EffectParamEntry]> effect-params;
+    // N7 wired projection: transition browser (67-entry TS registry with
+    // the kind disabled gate) + stored transitions + inspector target.
+    in property <[TransitionBrowserEntry]> transition-browser;
+    in property <[AppliedTransitionEntry]> applied-transitions;
+    in property <string> transition-place: "Auto";
+    in property <bool> has-transition-inspector: false;
+    in property <string> insp-transition-id: "";
+    in property <string> insp-label: "";
+    in property <float> insp-duration-ms: 500.0;
+    in property <string> insp-alignment: "center";
+    in property <string> insp-easing: "ease-in-out";
+    in property <bool> insp-reverse: false;
     // N4 wired projection: engine active tool id + playhead lane-x (Rust
     // pushes both after every dispatch; tool routes clip clicks).
     in property <string> active-tool: "select";
@@ -71,6 +130,11 @@ export component MainWindow inherits Window {
     in property <[LaneRow]> lane-rows;
     in property <[RulerTick]> ruler-ticks;
     in property <[MarkerPin]> marker-pins;
+    in property <[TransitionBridge]> transition-bridges;
+    callback bridge-clicked(string);
+    callback bridge-resize(string, string, float);
+    callback bridge-resize-move(string, string, float);
+    callback bridge-resize-end();
     in property <length> snap-guide-x: 0px;
     in property <bool> snap-guide-visible: false;
     in property <bool> preview-lane-visible: false;
@@ -107,6 +171,30 @@ export component MainWindow inherits Window {
     callback ruler-pressed(float);
     callback ruler-moved(float);
     callback ruler-released();
+    // N5 transport: preview-transport strip → Rust PlaybackController →
+    // SET_PLAYING / SET_PLAYHEAD → reduce → playhead-ms + monitor-frame.
+    callback transport-play();
+    callback transport-pause();
+    callback transport-stop();
+    callback transport-step-forward();
+    callback transport-step-back();
+    // N6 effects emitters: browser apply (disabled kinds rejected like TS
+    // effects-tab), applied toggle/remove, range-param slider → command →
+    // evaluation → monitor re-render.
+    callback effect-apply(string);
+    callback effect-toggle(string);
+    callback effect-remove(string);
+    callback effect-param(string, string, float);
+    // N7 transition emitters: place cycle, browser apply (disabled kinds
+    // rejected like the TS browser), inspector duration/alignment/easing/
+    // reverse, remove. Every path ends in the transition commands.
+    callback transition-place-cycle();
+    callback transition-apply(string);
+    callback transition-remove(string);
+    callback transition-duration(string, float);
+    callback transition-alignment(string);
+    callback transition-easing(string);
+    callback transition-reverse(string);
     // N4 emitters: Slint event → controller → Store.dispatch → reduce →
     // apply_state + apply_timeline. Payloads convert in Rust only.
     callback clip-clicked(string);
@@ -329,11 +417,35 @@ export component MainWindow inherits Window {
                     width: preview-w;
                     background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel scene
                     border-radius: 16px;
-                    HorizontalLayout {
+                    VerticalLayout {
                         padding-left: 12px;
+                        padding-right: 12px;
                         padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 6px;
                         alignment: start;
                         Text { text: "Preview"; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+                        // N5 program monitor: native-rendered frame (16:9,
+                        // contain-fit so any canvas letterboxes like the TS
+                        // Player instead of stretching).
+                        Image {
+                            source: root.monitor-frame;
+                            width: 100%;
+                            height: 300px;
+                            image-fit: contain;
+                            image-rendering: smooth;
+                        }
+                        // N5 transport strip (preview-transport.tsx parity:
+                        // step back / play-pause / step forward).
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            AppButton { text: "-1f"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transport-step-back(); } }
+                            if !root.is-playing: AppButton { text: "Play"; size: ButtonSize.sm; clicked => { root.transport-play(); } }
+                            if root.is-playing: AppButton { text: "Pause"; size: ButtonSize.sm; clicked => { root.transport-pause(); } }
+                            AppButton { text: "Stop"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transport-stop(); } }
+                            AppButton { text: "+1f"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transport-step-forward(); } }
+                        }
                     }
                 }
                 if preview && keyframe-panel: Rectangle { width: 8px; }
@@ -342,7 +454,81 @@ export component MainWindow inherits Window {
                     width: side-w;
                     background: @linear-gradient(180deg, AppTheme.dark.panel-top 0%, AppTheme.dark.panel-bottom 100%); // studio-panel
                     border-radius: 16px;
-                    Text { text: "Transition"; color: AppTheme.dark.text; font-size: 12px; }
+                    VerticalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 4px;
+                        Text { text: "Transition"; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+                        if root.has-transition-inspector: Rectangle {
+                            height: 150px;
+                            VerticalLayout {
+                                spacing: 2px;
+                                Text { text: root.insp-label; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+                                Rectangle {
+                                    height: 24px;
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        Text { text: "Duration"; color: AppTheme.dark.text-muted; font-size: 10px; vertical-alignment: center; width: 64px; }
+                                        AppSlider {
+                                            horizontal-stretch: 1;
+                                            minimum: 100;
+                                            maximum: 5000;
+                                            value: root.insp-duration-ms;
+                                            changed(v) => { root.transition-duration(root.insp-transition-id, v); }
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        AppButton { text: root.insp-alignment; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transition-alignment(root.insp-transition-id); } }
+                                        AppButton { text: root.insp-easing; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transition-easing(root.insp-transition-id); } }
+                                        AppButton { text: root.insp-reverse ? "Rev On" : "Rev Off"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transition-reverse(root.insp-transition-id); } }
+                                        AppButton { text: "X"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transition-remove(root.insp-transition-id); } }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 26px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                alignment: start;
+                                Text { text: "Place:"; color: AppTheme.dark.text-muted; font-size: 10px; vertical-alignment: center; }
+                                AppButton { text: root.transition-place; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transition-place-cycle(); } }
+                            }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                spacing: 2px;
+                                Flickable {
+                                    vertical-stretch: 1;
+                                    viewport-height: 26px * root.transition-browser.length;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for tb in root.transition-browser: Rectangle {
+                                            height: 24px;
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                Text {
+                                                    text: tb.name;
+                                                    color: tb.disabled ? AppTheme.dark.text-muted : AppTheme.dark.text;
+                                                    font-size: 11px;
+                                                    vertical-alignment: center;
+                                                    horizontal-stretch: 1;
+                                                }
+                                                if !tb.disabled: AppButton { text: "Add"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.transition-apply(tb.kind); } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -365,6 +551,11 @@ export component MainWindow inherits Window {
                 lane-rows: root.lane-rows;
                 ruler-ticks: root.ruler-ticks;
                 marker-pins: root.marker-pins;
+                transition-bridges: root.transition-bridges;
+                bridge-clicked(id) => { root.bridge-clicked(id); }
+                bridge-resize(id, edge, x) => { root.bridge-resize(id, edge, x); }
+                bridge-resize-move(id, edge, x) => { root.bridge-resize-move(id, edge, x); }
+                bridge-resize-end() => { root.bridge-resize-end(); }
                 snap-guide-x: root.snap-guide-x;
                 snap-guide-visible: root.snap-guide-visible;
                 preview-lane-visible: root.preview-lane-visible;
@@ -439,7 +630,7 @@ export component MainWindow inherits Window {
                         Text { text: "Subtitle"; color: AppTheme.dark.text-muted; font-size: 11px; }
                     }
                 }
-                if !has-clip-selected && right-tab == "effects": Rectangle {
+                if right-tab == "effects": Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         x: 0px;
@@ -447,15 +638,107 @@ export component MainWindow inherits Window {
                         width: 100%;
                         height: 100%;
                         min-width: 0px;
-                        alignment: center;
-                        spacing: 8px;
-                        Text { text: "Effect Controls Panel"; color: AppTheme.dark.text; font-size: 17px; horizontal-alignment: center; }
-                        Text {
-                            text: "Here you can edit or control the effects.";
-                            color: AppTheme.dark.text-muted;
-                            font-size: 13px;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
+                        spacing: 4px;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 6px;
+                        if has-clip-selected: Rectangle {
+                            height: 190px;
+                            VerticalLayout {
+                                spacing: 2px;
+                                Text { text: "Applied Effects"; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+                                Flickable {
+                                    vertical-stretch: 1;
+                                    viewport-height: 30px * root.applied-effects.length + 26px * root.effect-params.length;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for fx in root.applied-effects: VerticalLayout {
+                                            spacing: 1px;
+                                            Rectangle {
+                                                height: 28px;
+                                                HorizontalLayout {
+                                                    spacing: 4px;
+                                                    alignment: start;
+                                                    Text {
+                                                        text: fx.name;
+                                                        color: fx.enabled ? AppTheme.dark.text : AppTheme.dark.text-muted;
+                                                        font-size: 11px;
+                                                        vertical-alignment: center;
+                                                        horizontal-stretch: 1;
+                                                    }
+                                                    AppButton { text: fx.enabled ? "On" : "Off"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.effect-toggle(fx.effect-id); } }
+                                                    AppButton { text: "X"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.effect-remove(fx.effect-id); } }
+                                                }
+                                            }
+                                            for pm in root.effect-params: Rectangle {
+                                                height: pm.effect-id == fx.effect-id ? 24px : 0px;
+                                                clip: true;
+                                                if pm.effect-id == fx.effect-id: Rectangle {
+                                                    height: 24px;
+                                                    HorizontalLayout {
+                                                        spacing: 4px;
+                                                        Text { text: pm.label; color: AppTheme.dark.text-muted; font-size: 10px; vertical-alignment: center; width: 90px; }
+                                                        AppSlider {
+                                                            horizontal-stretch: 1;
+                                                            minimum: pm.minimum;
+                                                            maximum: pm.maximum;
+                                                            value: pm.value;
+                                                            changed(v) => { root.effect-param(pm.effect-id, pm.key, v); }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !has-clip-selected: Rectangle {
+                            VerticalLayout {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                min-width: 0px;
+                                alignment: center;
+                                spacing: 8px;
+                                Text { text: "Effect Controls Panel"; color: AppTheme.dark.text; font-size: 17px; horizontal-alignment: center; }
+                                Text {
+                                    text: "Here you can edit or control the effects.";
+                                    color: AppTheme.dark.text-muted;
+                                    font-size: 13px;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                spacing: 2px;
+                                Text { text: "Effects Browser"; color: AppTheme.dark.text; font-size: 11px; font-weight: 500; }
+                                Flickable {
+                                    vertical-stretch: 1;
+                                    viewport-height: 26px * root.effect-browser.length;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for eb in root.effect-browser: Rectangle {
+                                            height: 24px;
+                                            HorizontalLayout {
+                                                spacing: 4px;
+                                                Text {
+                                                    text: eb.name;
+                                                    color: eb.disabled ? AppTheme.dark.text-muted : AppTheme.dark.text;
+                                                    font-size: 11px;
+                                                    vertical-alignment: center;
+                                                    horizontal-stretch: 1;
+                                                }
+                                                if !eb.disabled: AppButton { text: "Add"; size: ButtonSize.sm; variant: ButtonVariant.ghost; clicked => { root.effect-apply(eb.kind); } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
