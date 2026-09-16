@@ -168,9 +168,14 @@ pub fn apply_color_balance(
         shadow_mask /= total;
         midtone_mask /= total;
         highlight_mask /= total;
-        let dr = shadow_red * shadow_mask + midtone_red * midtone_mask + highlight_red * highlight_mask;
-        let dg = shadow_green * shadow_mask + midtone_green * midtone_mask + highlight_green * highlight_mask;
-        let db = shadow_blue * shadow_mask + midtone_blue * midtone_mask + highlight_blue * highlight_mask;
+        let dr =
+            shadow_red * shadow_mask + midtone_red * midtone_mask + highlight_red * highlight_mask;
+        let dg = shadow_green * shadow_mask
+            + midtone_green * midtone_mask
+            + highlight_green * highlight_mask;
+        let db = shadow_blue * shadow_mask
+            + midtone_blue * midtone_mask
+            + highlight_blue * highlight_mask;
         chunk[0] = ((r + dr) * 255.0).clamp(0.0, 255.0) as u8;
         chunk[1] = ((g + dg) * 255.0).clamp(0.0, 255.0) as u8;
         chunk[2] = ((b + db) * 255.0).clamp(0.0, 255.0) as u8;
@@ -291,9 +296,12 @@ pub fn apply_asc_cdl(
 ) {
     for chunk in pixels.chunks_exact_mut(4) {
         // SOP: Slope * pixel + Offset, raised to Power, clamped to [0, 1]
-        let r = (((slope_r * (chunk[0] as f32 / 255.0) + offset_r).max(0.0)).powf(power_r) * 255.0).clamp(0.0, 255.0);
-        let g = (((slope_g * (chunk[1] as f32 / 255.0) + offset_g).max(0.0)).powf(power_g) * 255.0).clamp(0.0, 255.0);
-        let b = (((slope_b * (chunk[2] as f32 / 255.0) + offset_b).max(0.0)).powf(power_b) * 255.0).clamp(0.0, 255.0);
+        let r = (((slope_r * (chunk[0] as f32 / 255.0) + offset_r).max(0.0)).powf(power_r) * 255.0)
+            .clamp(0.0, 255.0);
+        let g = (((slope_g * (chunk[1] as f32 / 255.0) + offset_g).max(0.0)).powf(power_g) * 255.0)
+            .clamp(0.0, 255.0);
+        let b = (((slope_b * (chunk[2] as f32 / 255.0) + offset_b).max(0.0)).powf(power_b) * 255.0)
+            .clamp(0.0, 255.0);
 
         // Saturation
         let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -324,7 +332,8 @@ pub fn apply_extract(
 
     for chunk in pixels.chunks_exact_mut(4) {
         // Rec.601 luminance (same as browser canonical implementation)
-        let l = (0.299 * chunk[0] as f32 + 0.587 * chunk[1] as f32 + 0.114 * chunk[2] as f32) / 255.0;
+        let l =
+            (0.299 * chunk[0] as f32 + 0.587 * chunk[1] as f32 + 0.114 * chunk[2] as f32) / 255.0;
 
         let alpha = if s > 0.0001 {
             let low_mask = smoothstep(b - s, b + s, l);
@@ -332,7 +341,11 @@ pub fn apply_extract(
             low_mask * high_mask
         } else {
             // Hard threshold
-            if l >= b && l <= w { 1.0 } else { 0.0 }
+            if l >= b && l <= w {
+                1.0
+            } else {
+                0.0
+            }
         };
 
         let alpha = if invert { 1.0 - alpha } else { alpha };
@@ -380,13 +393,7 @@ pub fn apply_levels(
     }
 }
 
-pub fn apply_procamp(
-    pixels: &mut [u8],
-    brightness: f32,
-    contrast: f32,
-    saturation: f32,
-    hue: f32,
-) {
+pub fn apply_procamp(pixels: &mut [u8], brightness: f32, contrast: f32, saturation: f32, hue: f32) {
     apply_brightness_contrast(pixels, brightness, contrast);
     apply_saturate(pixels, saturation - 1.0);
     apply_hue_rotate(pixels, hue);
@@ -480,8 +487,10 @@ pub fn apply_glow(pixels: &mut [u8], amount: f32, radius: f32, width: u32, heigh
     let blurred = gaussian_blur_pixels(pixels, width, height, (radius * 0.5) as u32);
     for i in (0..pixels.len()).step_by(4) {
         pixels[i] = ((pixels[i] as f32 + blurred[i] as f32 * amount * 0.5) as u8).min(255);
-        pixels[i + 1] = ((pixels[i + 1] as f32 + blurred[i + 1] as f32 * amount * 0.5) as u8).min(255);
-        pixels[i + 2] = ((pixels[i + 2] as f32 + blurred[i + 2] as f32 * amount * 0.5) as u8).min(255);
+        pixels[i + 1] =
+            ((pixels[i + 1] as f32 + blurred[i + 1] as f32 * amount * 0.5) as u8).min(255);
+        pixels[i + 2] =
+            ((pixels[i + 2] as f32 + blurred[i + 2] as f32 * amount * 0.5) as u8).min(255);
     }
 }
 
@@ -590,7 +599,11 @@ pub fn apply_directional_blur(
                     // Texel-space center of this tap; skip if outside bounds.
                     let fx = x as f32 + dir.0 * i * step_pixels;
                     let fy = y as f32 + dir.1 * i * step_pixels;
-                    if fx >= 0.0 && fx <= (width - 1) as f32 && fy >= 0.0 && fy <= (height - 1) as f32 {
+                    if fx >= 0.0
+                        && fx <= (width - 1) as f32
+                        && fy >= 0.0
+                        && fy <= (height - 1) as f32
+                    {
                         let w = 1.0 - i.abs() / (num_samples + 1.0);
                         // Alpha averages too (CSS parity for text/overlays).
                         for c in 0..4 {
@@ -772,8 +785,10 @@ pub fn apply_gaussian_blur_ex(
                     let w = (-d2 / (2.0 * sigma * sigma)).exp();
                     let fx = x as f32 + kx as f32 * spacing;
                     let fy = y as f32 + ky as f32 * spacing;
-                    let in_bounds =
-                        fx >= 0.0 && fx <= (width - 1) as f32 && fy >= 0.0 && fy <= (height - 1) as f32;
+                    let in_bounds = fx >= 0.0
+                        && fx <= (width - 1) as f32
+                        && fy >= 0.0
+                        && fy <= (height - 1) as f32;
                     let take = if repeat_edge { true } else { in_bounds };
                     if take {
                         // Alpha averages too: text/overlay textures carry
