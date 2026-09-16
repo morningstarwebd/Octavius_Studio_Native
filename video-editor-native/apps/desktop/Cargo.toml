@@ -32,3 +32,4 @@ slint-build = "1.10"
 i-slint-backend-testing = { version = "1.17", features = ["renderer-software"] }
 octavius-app = { path = "../../crates/octavius-app" }
 octavius-core = { path = "../../crates/octavius-core" }
+octavius-playback = { path = "../../crates/octavius-playback" }
