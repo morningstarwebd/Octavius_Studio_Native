@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ner_evaluation::{EvaluationEngine, FrameContext, CancellationToken};
+use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
 use ner_protocol::snapshot::{
-    ExportSnapshot, ExportClip, ExportTransition, Effect, TimeRange, Transform,
-    Background, ExportTrack, GlobalGrading,
+    Background, Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform,
 };
+use ner_renderer::{Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
-use ner_renderer::{RenderPipeline, Backend};
 
 use integration_tests::golden_capture::{
-    GoldenFrame, GoldenMetadata, compare_frames, compute_snapshot_hash,
-    load_golden_frame, save_golden_frame,
+    compare_frames, compute_snapshot_hash, load_golden_frame, save_golden_frame, GoldenFrame,
+    GoldenMetadata,
 };
 
 const W: u32 = 32;
@@ -19,10 +19,16 @@ const H: u32 = 32;
 
 fn default_transform() -> Transform {
     Transform {
-        x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-        rotate: 0.0, opacity: 1.0,
-        flip_x: false, flip_y: false,
-        anchor_x: 0.5, anchor_y: 0.5,
+        x: 0.0,
+        y: 0.0,
+        scale_x: 1.0,
+        scale_y: 1.0,
+        rotate: 0.0,
+        opacity: 1.0,
+        flip_x: false,
+        flip_y: false,
+        anchor_x: 0.5,
+        anchor_y: 0.5,
     }
 }
 
@@ -47,7 +53,12 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange) -> ExportClip {
     }
 }
 
-fn colormatte_clip_trimmed(id: &str, color: &str, display: TimeRange, trim: TimeRange) -> ExportClip {
+fn colormatte_clip_trimmed(
+    id: &str,
+    color: &str,
+    display: TimeRange,
+    trim: TimeRange,
+) -> ExportClip {
     let mut details = HashMap::new();
     details.insert("color".into(), serde_json::Value::String(color.into()));
     ExportClip {
@@ -71,23 +82,48 @@ fn colormatte_clip_trimmed(id: &str, color: &str, display: TimeRange, trim: Time
 /// Snapshot: solid red colormatte.
 fn snapshot_colormatte() -> ExportSnapshot {
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: "golden-colormatte".into(),
         name: "Golden ColorMatte".into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 100.0, start_frame: 0, end_frame: 2, total_frames: 3,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 100.0,
+        start_frame: 0,
+        end_frame: 2,
+        total_frames: 3,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec!["cm1".into()],
         }],
-        clips: vec![colormatte_clip("cm1", "#FF0000", TimeRange { from: 0.0, to: 100.0 })],
+        clips: vec![colormatte_clip(
+            "cm1",
+            "#FF0000",
+            TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
+        )],
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -99,59 +135,111 @@ fn snapshot_colormatte() -> ExportSnapshot {
 /// RGB curves, HSL secondary correction, and vignette.
 fn snapshot_global_grading() -> ExportSnapshot {
     let mut params: HashMap<String, serde_json::Value> = HashMap::new();
-    params.insert("whiteBalance".into(), serde_json::json!({
-        "temperature": 20.0, "tint": -5.0, "saturation": 120.0,
-    }));
-    params.insert("light".into(), serde_json::json!({
-        "exposure": 0.3, "contrast": 15.0, "highlights": 10.0,
-        "shadows": -10.0, "whites": 5.0, "blacks": -3.0,
-    }));
-    params.insert("colorWheelsAndMatch".into(), serde_json::json!({
-        "shadows": {"r": 10.0, "g": -5.0, "b": 5.0},
-        "midtones": {"r": 0.0, "g": 0.0, "b": 0.0},
-        "highlights": {"r": -10.0, "g": 5.0, "b": 10.0},
-    }));
-    params.insert("adjustments".into(), serde_json::json!({
-        "saturation": 110.0, "vibrance": 10.0, "fadedFilm": 5.0, "sharpen": 0.0,
-    }));
-    params.insert("tint".into(), serde_json::json!({
-        "shadowTint": {"r": 5.0, "g": 0.0, "b": -5.0},
-        "highlightTint": {"r": 0.0, "g": 5.0, "b": 0.0},
-        "balance": 10.0,
-    }));
-    params.insert("rgbCurves".into(), serde_json::json!({
-        "master": [{"x": 0.0, "y": 0.0}, {"x": 128.0, "y": 160.0}],
-        "red": [], "green": [], "blue": [],
-    }));
-    params.insert("key".into(), serde_json::json!({
-        "hsl": {"h": 200.0, "s": 60.0, "l": 40.0},
-    }));
-    params.insert("correction".into(), serde_json::json!({
-        "color": {"r": 10.0, "g": 0.0, "b": -10.0},
-        "temperature": 5.0, "tint": -3.0, "contrast": 10.0, "saturation": 20.0,
-    }));
-    params.insert("vignette".into(), serde_json::json!({
-        "amount": -30.0, "midpoint": 60.0, "roundness": -20.0, "feather": 70.0, "invert": false,
-    }));
+    params.insert(
+        "whiteBalance".into(),
+        serde_json::json!({
+            "temperature": 20.0, "tint": -5.0, "saturation": 120.0,
+        }),
+    );
+    params.insert(
+        "light".into(),
+        serde_json::json!({
+            "exposure": 0.3, "contrast": 15.0, "highlights": 10.0,
+            "shadows": -10.0, "whites": 5.0, "blacks": -3.0,
+        }),
+    );
+    params.insert(
+        "colorWheelsAndMatch".into(),
+        serde_json::json!({
+            "shadows": {"r": 10.0, "g": -5.0, "b": 5.0},
+            "midtones": {"r": 0.0, "g": 0.0, "b": 0.0},
+            "highlights": {"r": -10.0, "g": 5.0, "b": 10.0},
+        }),
+    );
+    params.insert(
+        "adjustments".into(),
+        serde_json::json!({
+            "saturation": 110.0, "vibrance": 10.0, "fadedFilm": 5.0, "sharpen": 0.0,
+        }),
+    );
+    params.insert(
+        "tint".into(),
+        serde_json::json!({
+            "shadowTint": {"r": 5.0, "g": 0.0, "b": -5.0},
+            "highlightTint": {"r": 0.0, "g": 5.0, "b": 0.0},
+            "balance": 10.0,
+        }),
+    );
+    params.insert(
+        "rgbCurves".into(),
+        serde_json::json!({
+            "master": [{"x": 0.0, "y": 0.0}, {"x": 128.0, "y": 160.0}],
+            "red": [], "green": [], "blue": [],
+        }),
+    );
+    params.insert(
+        "key".into(),
+        serde_json::json!({
+            "hsl": {"h": 200.0, "s": 60.0, "l": 40.0},
+        }),
+    );
+    params.insert(
+        "correction".into(),
+        serde_json::json!({
+            "color": {"r": 10.0, "g": 0.0, "b": -10.0},
+            "temperature": 5.0, "tint": -3.0, "contrast": 10.0, "saturation": 20.0,
+        }),
+    );
+    params.insert(
+        "vignette".into(),
+        serde_json::json!({
+            "amount": -30.0, "midpoint": 60.0, "roundness": -20.0, "feather": 70.0, "invert": false,
+        }),
+    );
 
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: "golden-grading".into(),
         name: "Golden Global Grading".into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 100.0, start_frame: 0, end_frame: 2, total_frames: 3,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 100.0,
+        start_frame: 0,
+        end_frame: 2,
+        total_frames: 3,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec!["cm1".into()],
         }],
-        clips: vec![colormatte_clip("cm1", "#808080", TimeRange { from: 0.0, to: 100.0 })],
+        clips: vec![colormatte_clip(
+            "cm1",
+            "#808080",
+            TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
+        )],
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: true, params },
+        global_grading: GlobalGrading {
+            enabled: true,
+            params,
+        },
     }
 }
 
@@ -164,25 +252,60 @@ fn snapshot_global_grading() -> ExportSnapshot {
 /// `video-editor/src/features/editor/engine/transition-overlap.ts`.
 fn snapshot_dissolve_transition() -> ExportSnapshot {
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: "golden-dissolve".into(),
         name: "Golden Dissolve".into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 200.0, start_frame: 0, end_frame: 5, total_frames: 6,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 200.0,
+        start_frame: 0,
+        end_frame: 5,
+        total_frames: 6,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec!["cm1".into(), "cm2".into()],
         }],
         clips: vec![
             // cm1: visible 0..100ms, source extends to 200ms (66ms outgoing handle)
-            colormatte_clip_trimmed("cm1", "#FF0000",
-                TimeRange { from: 0.0, to: 100.0 }, TimeRange { from: 0.0, to: 200.0 }),
+            colormatte_clip_trimmed(
+                "cm1",
+                "#FF0000",
+                TimeRange {
+                    from: 0.0,
+                    to: 100.0,
+                },
+                TimeRange {
+                    from: 0.0,
+                    to: 200.0,
+                },
+            ),
             // cm2: visible 100..200ms, source starts at 66ms (66ms incoming handle)
-            colormatte_clip_trimmed("cm2", "#0000FF",
-                TimeRange { from: 100.0, to: 200.0 }, TimeRange { from: 66.0, to: 200.0 }),
+            colormatte_clip_trimmed(
+                "cm2",
+                "#0000FF",
+                TimeRange {
+                    from: 100.0,
+                    to: 200.0,
+                },
+                TimeRange {
+                    from: 66.0,
+                    to: 200.0,
+                },
+            ),
         ],
         transitions: vec![ExportTransition {
             id: "t1".into(),
@@ -201,7 +324,10 @@ fn snapshot_dissolve_transition() -> ExportSnapshot {
         }],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -210,16 +336,31 @@ fn snapshot_brightness() -> ExportSnapshot {
     let mut details = HashMap::new();
     details.insert("color".into(), serde_json::Value::String("#888888".into()));
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: "golden-brightness".into(),
         name: "Golden Brightness".into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 100.0, start_frame: 0, end_frame: 2, total_frames: 3,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 100.0,
+        start_frame: 0,
+        end_frame: 2,
+        total_frames: 3,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec!["cm1".into()],
         }],
         clips: vec![ExportClip {
@@ -227,12 +368,19 @@ fn snapshot_brightness() -> ExportSnapshot {
             clip_type: "colormatte".into(),
             track_id: "track-1".into(),
             name: "Gray".into(),
-            display: TimeRange { from: 0.0, to: 100.0 },
-            trim: TimeRange { from: 0.0, to: 100.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
             transform: default_transform(),
             details,
             applied_effects: vec![Effect {
-                id: "eff1".into(), kind: "brightness".into(),
+                id: "eff1".into(),
+                kind: "brightness".into(),
                 enabled: true,
                 params: HashMap::from([("brightness".into(), serde_json::json!(50.0))]),
             }],
@@ -245,7 +393,10 @@ fn snapshot_brightness() -> ExportSnapshot {
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -253,26 +404,44 @@ fn snapshot_brightness() -> ExportSnapshot {
 fn snapshot_mask_rectangle() -> ExportSnapshot {
     let mut details = HashMap::new();
     details.insert("color".into(), serde_json::Value::String("#FFFFFF".into()));
-    details.insert("masks".into(), serde_json::json!({
-        "masks": [{
-            "type": "rectangle",
-            "x": 0.5, "y": 0.5, "width": 0.5, "height": 1.0,
-            "rotation": 0.0, "inverted": false,
-            "feather": 0.0, "cornerRadius": 0.0, "opacity": 1.0,
-            "enabled": true,
-        }],
-    }));
+    details.insert(
+        "masks".into(),
+        serde_json::json!({
+            "masks": [{
+                "type": "rectangle",
+                "x": 0.5, "y": 0.5, "width": 0.5, "height": 1.0,
+                "rotation": 0.0, "inverted": false,
+                "feather": 0.0, "cornerRadius": 0.0, "opacity": 1.0,
+                "enabled": true,
+            }],
+        }),
+    );
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: "golden-mask".into(),
         name: "Golden Mask".into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 100.0, start_frame: 0, end_frame: 2, total_frames: 3,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 100.0,
+        start_frame: 0,
+        end_frame: 2,
+        total_frames: 3,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec!["cm1".into()],
         }],
         clips: vec![ExportClip {
@@ -280,8 +449,14 @@ fn snapshot_mask_rectangle() -> ExportSnapshot {
             clip_type: "colormatte".into(),
             track_id: "track-1".into(),
             name: "White".into(),
-            display: TimeRange { from: 0.0, to: 100.0 },
-            trim: TimeRange { from: 0.0, to: 100.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
             transform: default_transform(),
             details,
             applied_effects: vec![],
@@ -294,7 +469,10 @@ fn snapshot_mask_rectangle() -> ExportSnapshot {
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -308,8 +486,14 @@ fn colormatte_with_masks(id: &str, color: &str, masks: serde_json::Value) -> Exp
         clip_type: "colormatte".into(),
         track_id: "track-1".into(),
         name: format!("Masked {}", id),
-        display: TimeRange { from: 0.0, to: 100.0 },
-        trim: TimeRange { from: 0.0, to: 100.0 },
+        display: TimeRange {
+            from: 0.0,
+            to: 100.0,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: 100.0,
+        },
         transform: default_transform(),
         details,
         applied_effects: vec![],
@@ -323,122 +507,200 @@ fn colormatte_with_masks(id: &str, color: &str, masks: serde_json::Value) -> Exp
 
 fn golden_snapshot(id: &str, clip: ExportClip) -> ExportSnapshot {
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: id.into(),
         name: id.into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 100.0, start_frame: 0, end_frame: 2, total_frames: 3,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 100.0,
+        start_frame: 0,
+        end_frame: 2,
+        total_frames: 3,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
-            id: "track-1".into(), track_type: "video".into(),
-            group: String::new(), name: "Video".into(), order: 0,
-            locked: false, muted: false, hidden: false,
+            id: "track-1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "Video".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
             clip_ids: vec![clip.id.clone()],
         }],
         clips: vec![clip],
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
 /// Phase 8: rectangle mask with feather — soft edge, no hard cut.
 fn snapshot_mask_feather() -> ExportSnapshot {
-    golden_snapshot("golden-mask-feather", colormatte_with_masks("cm1", "#FFFFFF", serde_json::json!({
-        "masks": [{
-            "type": "rectangle",
-            "x": 0.25, "y": 0.5, "width": 0.5, "height": 1.0,
-            "rotation": 0.0, "inverted": false,
-            "feather": 0.05, "cornerRadius": 0.0, "opacity": 1.0,
-            "enabled": true,
-        }],
-    })))
+    golden_snapshot(
+        "golden-mask-feather",
+        colormatte_with_masks(
+            "cm1",
+            "#FFFFFF",
+            serde_json::json!({
+                "masks": [{
+                    "type": "rectangle",
+                    "x": 0.25, "y": 0.5, "width": 0.5, "height": 1.0,
+                    "rotation": 0.0, "inverted": false,
+                    "feather": 0.05, "cornerRadius": 0.0, "opacity": 1.0,
+                    "enabled": true,
+                }],
+            }),
+        ),
+    )
 }
 
 /// Phase 8: custom polygon mask (triangle over the upper-left).
 fn snapshot_mask_polygon() -> ExportSnapshot {
-    golden_snapshot("golden-mask-polygon", colormatte_with_masks("cm1", "#FFFFFF", serde_json::json!({
-        "masks": [{
-            "type": "custom",
-            "x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0,
-            "rotation": 0.0, "inverted": false,
-            "feather": 0.0, "cornerRadius": 0.0, "opacity": 1.0,
-            "enabled": true,
-            "points": [{ "x": 0.25, "y": 0.25 }, { "x": 0.75, "y": 0.25 }, { "x": 0.5, "y": 0.75 }],
-        }],
-    })))
+    golden_snapshot(
+        "golden-mask-polygon",
+        colormatte_with_masks(
+            "cm1",
+            "#FFFFFF",
+            serde_json::json!({
+                "masks": [{
+                    "type": "custom",
+                    "x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0,
+                    "rotation": 0.0, "inverted": false,
+                    "feather": 0.0, "cornerRadius": 0.0, "opacity": 1.0,
+                    "enabled": true,
+                    "points": [{ "x": 0.25, "y": 0.25 }, { "x": 0.75, "y": 0.25 }, { "x": 0.5, "y": 0.75 }],
+                }],
+            }),
+        ),
+    )
 }
 
 /// Phase 8: mask opacity scales the coverage.
 fn snapshot_mask_opacity() -> ExportSnapshot {
-    golden_snapshot("golden-mask-opacity", colormatte_with_masks("cm1", "#FFFFFF", serde_json::json!({
-        "masks": [{
-            "type": "rectangle",
-            "x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0,
-            "rotation": 0.0, "inverted": false,
-            "feather": 0.0, "cornerRadius": 0.0, "opacity": 0.5,
-            "enabled": true,
-        }],
-    })))
+    golden_snapshot(
+        "golden-mask-opacity",
+        colormatte_with_masks(
+            "cm1",
+            "#FFFFFF",
+            serde_json::json!({
+                "masks": [{
+                    "type": "rectangle",
+                    "x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0,
+                    "rotation": 0.0, "inverted": false,
+                    "feather": 0.0, "cornerRadius": 0.0, "opacity": 0.5,
+                    "enabled": true,
+                }],
+            }),
+        ),
+    )
 }
 
 /// Phase 8: rounded-corner rectangle mask cuts the corners.
 fn snapshot_mask_corner() -> ExportSnapshot {
-    golden_snapshot("golden-mask-corner", colormatte_with_masks("cm1", "#FFFFFF", serde_json::json!({
-        "masks": [{
-            "type": "rectangle",
-            "x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0,
-            "rotation": 0.0, "inverted": false,
-            "feather": 0.0, "cornerRadius": 1.0, "opacity": 1.0,
-            "enabled": true,
-        }],
-    })))
+    golden_snapshot(
+        "golden-mask-corner",
+        colormatte_with_masks(
+            "cm1",
+            "#FFFFFF",
+            serde_json::json!({
+                "masks": [{
+                    "type": "rectangle",
+                    "x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0,
+                    "rotation": 0.0, "inverted": false,
+                    "feather": 0.0, "cornerRadius": 1.0, "opacity": 1.0,
+                    "enabled": true,
+                }],
+            }),
+        ),
+    )
 }
 
 /// Phase 8: shape clip with a background color and border radius.
 fn snapshot_shape_rounded() -> ExportSnapshot {
     let mut details = HashMap::new();
-    details.insert("backgroundColor".into(), serde_json::Value::String("#FF00FF".into()));
+    details.insert(
+        "backgroundColor".into(),
+        serde_json::Value::String("#FF00FF".into()),
+    );
     details.insert("borderRadius".into(), serde_json::json!(50.0));
-    golden_snapshot("golden-shape-rounded", ExportClip {
-        id: "shape1".into(),
-        clip_type: "shape".into(),
-        track_id: "track-1".into(),
-        name: "Shape".into(),
-        display: TimeRange { from: 0.0, to: 100.0 },
-        trim: TimeRange { from: 0.0, to: 100.0 },
-        transform: default_transform(),
-        details,
-        applied_effects: vec![],
-        keyframe_ids: vec![],
-        source_fps: None,
-        source_duration: None,
-        is_merged: Some(false),
-        merged_clip_data: None,
-    })
+    golden_snapshot(
+        "golden-shape-rounded",
+        ExportClip {
+            id: "shape1".into(),
+            clip_type: "shape".into(),
+            track_id: "track-1".into(),
+            name: "Shape".into(),
+            display: TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 100.0,
+            },
+            transform: default_transform(),
+            details,
+            applied_effects: vec![],
+            keyframe_ids: vec![],
+            source_fps: None,
+            source_duration: None,
+            is_merged: Some(false),
+            merged_clip_data: None,
+        },
+    )
 }
 
 /// Snapshot: two overlapping clips (red at 50% opacity over blue).
 fn snapshot_multi_clip() -> ExportSnapshot {
     ExportSnapshot {
-        version: 2, evaluator_version: 1, scene_revision: 1,
+        version: 2,
+        evaluator_version: 1,
+        scene_revision: 1,
         id: "golden-multi".into(),
         name: "Golden Multi-Clip".into(),
-        fps: 30.0, width: W, height: H,
-        duration_ms: 100.0, start_frame: 0, end_frame: 2, total_frames: 3,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        fps: 30.0,
+        width: W,
+        height: H,
+        duration_ms: 100.0,
+        start_frame: 0,
+        end_frame: 2,
+        total_frames: 3,
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![
             ExportTrack {
-                id: "track-1".into(), track_type: "video".into(),
-                group: String::new(), name: "Video 1".into(), order: 0,
-                locked: false, muted: false, hidden: false,
+                id: "track-1".into(),
+                track_type: "video".into(),
+                group: String::new(),
+                name: "Video 1".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
                 clip_ids: vec!["cm1".into()],
             },
             ExportTrack {
-                id: "track-2".into(), track_type: "video".into(),
-                group: String::new(), name: "Video 2".into(), order: 1,
-                locked: false, muted: false, hidden: false,
+                id: "track-2".into(),
+                track_type: "video".into(),
+                group: String::new(),
+                name: "Video 2".into(),
+                order: 1,
+                locked: false,
+                muted: false,
+                hidden: false,
                 clip_ids: vec!["cm2".into()],
             },
         ],
@@ -448,8 +710,14 @@ fn snapshot_multi_clip() -> ExportSnapshot {
                 clip_type: "colormatte".into(),
                 track_id: "track-1".into(),
                 name: "Blue".into(),
-                display: TimeRange { from: 0.0, to: 100.0 },
-                trim: TimeRange { from: 0.0, to: 100.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 100.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 100.0,
+                },
                 transform: default_transform(),
                 details: {
                     let mut d = HashMap::new();
@@ -468,13 +736,25 @@ fn snapshot_multi_clip() -> ExportSnapshot {
                 clip_type: "colormatte".into(),
                 track_id: "track-2".into(),
                 name: "Red 50%".into(),
-                display: TimeRange { from: 0.0, to: 100.0 },
-                trim: TimeRange { from: 0.0, to: 100.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 100.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 100.0,
+                },
                 transform: Transform {
-                    x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, opacity: 0.5,
-                    flip_x: false, flip_y: false,
-                    anchor_x: 0.5, anchor_y: 0.5,
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    opacity: 0.5,
+                    flip_x: false,
+                    flip_y: false,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
                 },
                 details: {
                     let mut d = HashMap::new();
@@ -492,7 +772,10 @@ fn snapshot_multi_clip() -> ExportSnapshot {
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -517,8 +800,8 @@ async fn render_frame(
         fps: snapshot.fps,
         width: w,
         height: h,
-            cancel_token: CancellationToken::new(),
-            measurer: None,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
     let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
@@ -530,19 +813,22 @@ async fn render_frame(
 fn generate_golden(snapshot: &ExportSnapshot, frame_idx: u32, hash: &str) -> Vec<u8> {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let gpu = rt.block_on(render_frame(snapshot, Backend::Gpu, frame_idx, W, H));
-    save_golden_frame(&snapshot.id, &GoldenFrame {
-        metadata: GoldenMetadata {
-            source: "gpu-reference".into(),
-            snapshot_hash: hash.into(),
-            editor_commit: String::new(),
-            width: W,
-            height: H,
-            fps: snapshot.fps,
-            frame_index: frame_idx,
-            capture_timestamp: chrono_now(),
+    save_golden_frame(
+        &snapshot.id,
+        &GoldenFrame {
+            metadata: GoldenMetadata {
+                source: "gpu-reference".into(),
+                snapshot_hash: hash.into(),
+                editor_commit: String::new(),
+                width: W,
+                height: H,
+                fps: snapshot.fps,
+                frame_index: frame_idx,
+                capture_timestamp: chrono_now(),
+            },
+            rgba: gpu.clone(),
         },
-        rgba: gpu.clone(),
-    });
+    );
     gpu
 }
 
@@ -552,12 +838,7 @@ fn chrono_now() -> String {
 }
 
 /// Run a golden regression test: GPU output against stored golden reference.
-fn golden_test(
-    snapshot: &ExportSnapshot,
-    frame_idx: u32,
-    threshold_mse: f64,
-    label: &str,
-) {
+fn golden_test(snapshot: &ExportSnapshot, frame_idx: u32, threshold_mse: f64, label: &str) {
     let hash = compute_snapshot_hash(snapshot);
 
     // Try to load existing golden frame; bootstrap from GPU if missing
@@ -582,9 +863,11 @@ fn golden_test(
         "[GOLDEN] {} MSE={:.4} SSIM={:.6} max_diff={} pass={}",
         label, comp.mse, comp.ssim, comp.max_diff, comp.pass,
     );
-    assert!(comp.pass,
+    assert!(
+        comp.pass,
         "[GOLDEN] {} failed: MSE={:.4} > threshold={} SSIM={:.6} max_diff={}",
-        label, comp.mse, threshold_mse, comp.ssim, comp.max_diff);
+        label, comp.mse, threshold_mse, comp.ssim, comp.max_diff
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -598,7 +881,12 @@ fn golden_simple_colormatte() {
 
 #[test]
 fn golden_dissolve_transition() {
-    golden_test(&snapshot_dissolve_transition(), 3, 5.0, "dissolve_transition");
+    golden_test(
+        &snapshot_dissolve_transition(),
+        3,
+        5.0,
+        "dissolve_transition",
+    );
 }
 
 #[test]
@@ -743,5 +1031,3 @@ fn golden_lumetri_phase_b_cpu_gpu_parity() {
     assert!(mean <= 1.0, "mean diff {:.3} > 1 LSB", mean);
     assert!(max_diff <= 7, "max diff {} > 7 LSB", max_diff);
 }
-
-
