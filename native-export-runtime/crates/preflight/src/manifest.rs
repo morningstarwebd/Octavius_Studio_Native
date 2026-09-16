@@ -1,4 +1,4 @@
-use crate::capability::{EffectKind, TransitionKind, BlendModeKind, MaskType};
+use crate::capability::{BlendModeKind, EffectKind, MaskType, TransitionKind};
 
 /// Hardcoded browser feature inventory — the source of truth for what the
 /// browser editor can produce in an ExportSnapshot.  Every entry here must
@@ -211,11 +211,7 @@ impl BrowserFeatureManifest {
                 "color",
                 "luminosity",
             ],
-            mask_types: vec![
-                "oval",
-                "rectangle",
-                "custom",
-            ],
+            mask_types: vec!["oval", "rectangle", "custom"],
         }
     }
 
@@ -225,30 +221,38 @@ impl BrowserFeatureManifest {
             effects: compare_family(
                 &self.effects,
                 |s| EffectKind::from_str(s).is_some(),
-                |s| EffectKind::from_str(s)
-                    .map(|k| k.as_str().to_string())
-                    .unwrap_or_default(),
+                |s| {
+                    EffectKind::from_str(s)
+                        .map(|k| k.as_str().to_string())
+                        .unwrap_or_default()
+                },
             ),
             transitions: compare_family(
                 &self.transitions,
                 |s| TransitionKind::from_str(s).is_some(),
-                |s| TransitionKind::from_str(s)
-                    .map(|k| k.as_str().to_string())
-                    .unwrap_or_default(),
+                |s| {
+                    TransitionKind::from_str(s)
+                        .map(|k| k.as_str().to_string())
+                        .unwrap_or_default()
+                },
             ),
             blend_modes: compare_family(
                 &self.blend_modes,
                 |s| BlendModeKind::from_str(s).is_some(),
-                |s| BlendModeKind::from_str(s)
-                    .map(|k| k.as_str().to_string())
-                    .unwrap_or_default(),
+                |s| {
+                    BlendModeKind::from_str(s)
+                        .map(|k| k.as_str().to_string())
+                        .unwrap_or_default()
+                },
             ),
             mask_types: compare_family(
                 &self.mask_types,
                 |s| MaskType::from_str(s).is_some(),
-                |s| MaskType::from_str(s)
-                    .map(|k| k.as_str().to_string())
-                    .unwrap_or_default(),
+                |s| {
+                    MaskType::from_str(s)
+                        .map(|k| k.as_str().to_string())
+                        .unwrap_or_default()
+                },
             ),
         }
     }
@@ -271,8 +275,7 @@ fn compare_family(
     }
 
     // Native-only: find kinds that parse but aren't in browser list
-    let _browser_set: std::collections::HashSet<&str> =
-        browser_kinds.iter().copied().collect();
+    let _browser_set: std::collections::HashSet<&str> = browser_kinds.iter().copied().collect();
     let native_only = Vec::new();
 
     // We check all known native string representations
