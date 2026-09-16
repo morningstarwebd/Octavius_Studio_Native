@@ -15,11 +15,29 @@ use octavius_app::timeline_ops::{
     zoom_step, MagneticSnapResult, SnapEngine,
 };
 use octavius_app::timeline_view::{
-    clip_kind, lane_at_y, project_markers, project_ruler, project_timeline, tool_id, GROUP_SEP_H,
-    LABEL_W, LANE_H,
+    clip_kind, lane_at_y, project_bridges, project_markers, project_ruler, project_timeline,
+    tool_id, GROUP_SEP_H, LABEL_W, LANE_H,
 };
-use octavius_core::commands::{move_clip, set_playhead, set_scroll, TrimEdge};
-use octavius_core::model::{ActiveTool, Project, TimeRange, TrackGroup};
+use octavius_app::transition_ops::{
+    default_transition_params, duplicate_transition, effective_placement, resolve_transition_pair,
+    TransitionPlace,
+};
+use octavius_core::commands::{
+    apply_effect, apply_transition, move_clip, remove_effect, remove_transition, set_playhead,
+    set_playing, set_scroll, toggle_effect, update_effect_params, update_transition, TrimEdge,
+};
+use octavius_core::effects::{
+    clamp_param_to_range, effect_by_kind, is_effect_disabled, resolve_param, EffectControlType,
+};
+use octavius_core::effects_registry::VIDEO_EFFECTS;
+use octavius_core::model::{
+    ActiveTool, Project, TimeRange, TrackGroup, TransitionAlignment, TransitionEasing,
+};
+use octavius_core::reducer::clamp_playhead_to_content;
+use octavius_core::transitions::{default_duration_ms, is_transition_disabled, transition_by_kind};
+use octavius_core::transitions_registry::VIDEO_TRANSITIONS;
+use octavius_playback::scene::{render_monitor, scene_fps, MONITOR_H, MONITOR_W};
+use octavius_playback::PlaybackEngine;
 
 slint::include_modules!();
 
@@ -149,6 +167,17 @@ pub struct PreviewLane {
     pub label: String,
 }
 
+/// Press state for a bridge resize handle (TS onMouseDown: startX +
+/// startDuration; moves dispatch `max(100, start ± dx/pxPerMs)` per the
+/// handle-side sign convention, un-batched exactly like TS).
+#[derive(Debug, Clone)]
+struct BridgeState {
+    id: String,
+    edge: String,
+    start_x: f64,
+    origin_dur: f64,
+}
+
 /// Native timeline interaction state: engine store + snap hysteresis +
 /// gesture sessions + overlay feedback. Every mutator ends in Store dispatch.
 pub struct TimelineController {
@@ -156,6 +185,7 @@ pub struct TimelineController {
     snap: SnapEngine,
     drag: Option<DragState>,
     trim: Option<TrimState>,
+    bridge: Option<BridgeState>,
     marker_drag: Option<(String, f64, f64)>,
     pan_last_x: Option<f64>,
     scrubbing: bool,
@@ -188,6 +218,7 @@ impl TimelineController {
             snap: SnapEngine::default(),
             drag: None,
             trim: None,
+            bridge: None,
             marker_drag: None,
             pan_last_x: None,
             scrubbing: false,
@@ -210,10 +241,13 @@ impl TimelineController {
 
     /// Ruler scrub (lanes-local px). TS ruler never touches selection;
     /// a marker-pin grab captures the pointer instead (never seeks).
+    /// A scrub is a player-bus SEEK: it pauses (`use-timeline-events.ts`
+    /// SEEK → `setPlaying(false)`), transiently so no history burns.
     pub fn on_ruler_seek(&mut self, x_px: f64) -> bool {
         if marker_pin_at(&self.store.project, x_px).is_some() {
             return false;
         }
+        self.store.dispatch_transient(set_playing(false));
         let ms = self.metrics().screen_x_to_ms(x_px);
         self.store.dispatch(set_playhead(ms))
     }
@@ -489,6 +523,57 @@ impl TimelineController {
         self.pan_last_x.take().is_some()
     }
 
+    // ── N7 transition bridge (timeline.tsx:2313-2363) ──────────────────
+    // Body click = setSelection([t.id]); handles resize duration with TS's
+    // exact signs (left: +dx, right: −dx in ms), floor 100ms, dispatched
+    // per move (TS does not batch bridge resizes).
+
+    pub fn on_bridge_click(&mut self, id: &str) -> bool {
+        if !self.store.project.transitions.contains_key(id) {
+            return false;
+        }
+        self.store
+            .dispatch(octavius_core::commands::set_selection(vec![id.to_string()]))
+    }
+
+    pub fn on_bridge_press(&mut self, id: &str, edge: &str, x_px: f64) -> bool {
+        let Some(t) = self.store.project.transitions.get(id) else {
+            return false;
+        };
+        self.bridge = Some(BridgeState {
+            id: id.to_string(),
+            edge: edge.to_string(),
+            start_x: x_px,
+            origin_dur: t.duration_ms,
+        });
+        true
+    }
+
+    pub fn on_bridge_move(&mut self, id: &str, edge: &str, x_px: f64) -> bool {
+        let Some(bs) = self.bridge.as_ref() else {
+            return false;
+        };
+        if bs.id != id || bs.edge != edge {
+            return false;
+        }
+        let ppm = self.metrics().px_per_ms().max(1e-9);
+        let delta_ms = (x_px - bs.start_x) / ppm;
+        let dur = if edge == "right" {
+            bs.origin_dur - delta_ms
+        } else {
+            bs.origin_dur + delta_ms
+        };
+        let dur = dur.max(100.0);
+        self.store.dispatch(update_transition(
+            id,
+            serde_json::json!({ "durationMs": dur }),
+        ))
+    }
+
+    pub fn on_bridge_release(&mut self) -> bool {
+        self.bridge.take().is_some()
+    }
+
     /// Empty-lane click at lanes-local x (TS handleTimelineClick + tool
     /// routing; hand owns press/move pan so clicks ignore it; text creation
     /// is N8 — playhead only until then).
@@ -498,8 +583,13 @@ impl TimelineController {
         match self.store.project.ui.active_tool {
             Hand => false,
             TrackSelect => select_track_forward_from_time(&mut self.store, ms.max(0.0)),
-            Pen | Rectangle | Text => self.store.dispatch(set_playhead(ms)),
+            Pen | Rectangle | Text => {
+                // Empty-lane seek is a player-bus SEEK → pauses (transient).
+                self.store.dispatch_transient(set_playing(false));
+                self.store.dispatch(set_playhead(ms))
+            }
             _ => {
+                self.store.dispatch_transient(set_playing(false));
                 let seeked = self.store.dispatch(set_playhead(ms));
                 seeked | clear_selection(&mut self.store)
             }
@@ -678,10 +768,25 @@ pub fn apply_timeline(window: &MainWindow, ctl: &TimelineController, lanes_w_px:
             x: m.x as f32,
         })
         .collect();
+    let bridges: Vec<TransitionBridge> = project_bridges(project)
+        .iter()
+        .map(|b| TransitionBridge {
+            id: b.id.clone().into(),
+            x: b.x as f32,
+            y: b.y as f32,
+            w: b.w as f32,
+            h: b.h as f32,
+            label: b.label.clone().into(),
+            sub: b.sub.clone().into(),
+            selected: b.selected,
+            warning: b.warning,
+        })
+        .collect();
     window.set_lane_rows(slint::ModelRc::new(slint::VecModel::from(slint_rows)));
     window.set_clip_blocks(slint::ModelRc::new(slint::VecModel::from(slint_blocks)));
     window.set_ruler_ticks(slint::ModelRc::new(slint::VecModel::from(ticks)));
     window.set_marker_pins(slint::ModelRc::new(slint::VecModel::from(pins)));
+    window.set_transition_bridges(slint::ModelRc::new(slint::VecModel::from(bridges)));
     window.set_playhead_x(playhead_x as f32);
     window.set_active_tool(tool_id(&project.ui.active_tool).into());
     match ctl.snap_guide_ms {
@@ -730,6 +835,336 @@ pub fn refresh(window: &MainWindow, app: &AppState, ctl: &TimelineController) {
         ctl.store.can_redo(),
     );
     apply_timeline(window, ctl, lanes_width_px(window, app));
+}
+
+// ---------------------------------------------------------------------------
+// N5 player controller: the single transport→Store→monitor wiring authority.
+// The PlaybackEngine clock is the per-frame authority while playing
+// (live-playhead split); every transport gesture ends in Store dispatch
+// (SET_PLAYING / SET_PLAYHEAD, both history-excluded like TS) followed by a
+// monitor re-render. No second command architecture.
+// ---------------------------------------------------------------------------
+
+/// Native transport + program-monitor state (one per window).
+pub struct PlaybackController {
+    pub engine: PlaybackEngine,
+}
+
+impl PlaybackController {
+    pub fn new() -> Self {
+        Self {
+            engine: PlaybackEngine::new(),
+        }
+    }
+
+    /// Content upper bound for the clock: `clamp_playhead_to_content` at
+    /// +∞ (empty timeline → unbounded, TS `Math.max(0, t)` parity).
+    fn upper(project: &Project) -> f64 {
+        let bound = clamp_playhead_to_content(project, f64::INFINITY);
+        if bound.is_infinite() {
+            f64::INFINITY
+        } else {
+            bound
+        }
+    }
+
+    /// Mirror the engine store truth into the clock.
+    ///
+    /// TS authority: `ui.isPlaying` in the engine store is what the player
+    /// observes (`use-timeline-events.ts`); the live ref is only the
+    /// per-frame clock. Unconditional so a scrub that pauses the store
+    /// (player-bus SEEK parity) always pulls the clock with it — otherwise
+    /// the next tick would resurrect playback and fight the seek.
+    pub fn sync_from_store(&mut self, project: &Project) {
+        self.engine.sync_from_store(
+            project.ui.playhead_time,
+            project.ui.is_playing,
+            project.ui.playback_rate,
+        );
+    }
+
+    pub fn on_play(&mut self, ctl: &mut TimelineController) {
+        let upper = Self::upper(&ctl.store.project);
+        self.engine.transport.playback_rate =
+            octavius_playback::engine::clamp_playback_rate(ctl.store.project.ui.playback_rate);
+        self.engine.play(upper);
+        ctl.store.dispatch_transient(set_playing(true));
+        ctl.store
+            .dispatch_transient(set_playhead(self.engine.transport.playhead_ms));
+    }
+
+    pub fn on_pause(&mut self, ctl: &mut TimelineController) {
+        self.engine.pause();
+        ctl.store.dispatch_transient(set_playing(false));
+        ctl.store
+            .dispatch_transient(set_playhead(self.engine.transport.playhead_ms));
+    }
+
+    pub fn on_stop(&mut self, ctl: &mut TimelineController) {
+        self.engine.stop();
+        ctl.store.dispatch_transient(set_playing(false));
+        ctl.store.dispatch_transient(set_playhead(0.0));
+    }
+
+    pub fn on_step(&mut self, ctl: &mut TimelineController, direction: i32) {
+        let project = &ctl.store.project;
+        let upper = Self::upper(project);
+        self.engine.step_frame(direction, scene_fps(project), upper);
+        ctl.store.dispatch_transient(set_playing(false));
+        ctl.store
+            .dispatch_transient(set_playhead(self.engine.transport.playhead_ms));
+    }
+
+    /// Advance the clock by `dt_ms`, mirror into the store, re-render the
+    /// monitor. Returns true while playing after the tick.
+    pub fn tick(&mut self, ctl: &mut TimelineController, dt_ms: f64) -> bool {
+        let upper = Self::upper(&ctl.store.project);
+        let playing = self.engine.tick(dt_ms, upper);
+        ctl.store
+            .dispatch_transient(set_playing(self.engine.transport.playing));
+        ctl.store
+            .dispatch_transient(set_playhead(self.engine.transport.playhead_ms));
+        playing
+    }
+
+    /// One frame of the native playback loop (owns the live-playhead split):
+    /// while the store says playing, the engine clock advances and mirrors
+    /// back; otherwise the clock follows the store (scrub/seek/pause) so it
+    /// can never fight a user seek. Returns true while playing afterwards.
+    pub fn reconcile(&mut self, ctl: &mut TimelineController, dt_ms: f64) -> bool {
+        if ctl.store.project.ui.is_playing {
+            if !self.engine.transport.playing {
+                // External play (store flipped without the controller):
+                // adopt the clock at the store position, keep position.
+                self.engine.transport.playback_rate =
+                    octavius_playback::engine::clamp_playback_rate(
+                        ctl.store.project.ui.playback_rate,
+                    );
+                self.engine.transport.playing = true;
+                self.engine.transport.playhead_ms = ctl.store.project.ui.playhead_time.max(0.0);
+            }
+            self.tick(ctl, dt_ms)
+        } else {
+            self.sync_from_store(&ctl.store.project);
+            false
+        }
+    }
+}
+
+impl Default for PlaybackController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Push one program-monitor frame + transport state onto the Slint window.
+/// Render failures keep the last good frame (never a fake placeholder).
+pub fn push_monitor(window: &MainWindow, project: &Project, player: &PlaybackController) {
+    match render_monitor(
+        project,
+        player.engine.transport.playhead_ms,
+        MONITOR_W,
+        MONITOR_H,
+    ) {
+        Ok(frame) => {
+            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                &frame.rgba,
+                frame.width,
+                frame.height,
+            );
+            window.set_monitor_frame(slint::Image::from_rgba8(buf));
+        }
+        Err(_) => {}
+    }
+    window.set_is_playing(player.engine.transport.playing);
+}
+
+pub type PlayerRef = std::rc::Rc<std::cell::RefCell<PlaybackController>>;
+
+// ---------------------------------------------------------------------------
+// N6 effects panel: the single browser/controls wiring authority.
+// Browser rows come from the TS-exact registry (disabled gate included);
+// applied rows + range sliders project the selected clip's engine state.
+// Every emitter ends in Store dispatch (APPLY / TOGGLE / REMOVE / UPDATE
+// _EFFECT) + monitor re-render — controls always drive the real chain.
+// ---------------------------------------------------------------------------
+
+/// Clip the effects panel acts on: first selected clip that still exists
+/// (TS effects-tab operates on the selection).
+fn panel_clip_id(ctl: &TimelineController) -> Option<String> {
+    ctl.store
+        .project
+        .ui
+        .selection
+        .iter()
+        .find(|id| ctl.store.project.clips.contains_key(*id))
+        .cloned()
+}
+
+/// Project browser + applied effects + range params onto the Slint window.
+pub fn apply_effects_panel(window: &MainWindow, ctl: &TimelineController) {
+    let browser: Vec<EffectBrowserEntry> = VIDEO_EFFECTS
+        .iter()
+        .map(|d| EffectBrowserEntry {
+            id: d.id.into(),
+            kind: d.kind.into(),
+            name: d.name.into(),
+            disabled: d.disabled_category,
+        })
+        .collect();
+    window.set_effect_browser(std::rc::Rc::new(slint::VecModel::from(browser)).into());
+
+    let mut applied = Vec::new();
+    let mut params = Vec::new();
+    if let Some(clip_id) = panel_clip_id(ctl) {
+        if let Some(clip) = ctl.store.project.clips.get(&clip_id) {
+            for fx in &clip.applied_effects {
+                let name = effect_by_kind(&fx.kind)
+                    .map(|d| d.name)
+                    .unwrap_or(fx.kind.as_str());
+                applied.push(AppliedEffectEntry {
+                    effect_id: fx.id.clone().into(),
+                    kind: fx.kind.clone().into(),
+                    name: name.into(),
+                    enabled: fx.enabled,
+                });
+                if let Some(def) = effect_by_kind(&fx.kind) {
+                    for c in def.controls.iter().filter(|c| {
+                        c.kind == EffectControlType::Range && c.min.is_some() && c.max.is_some()
+                    }) {
+                        if let Some(v) =
+                            resolve_param(&fx.kind, c.key, &fx.params).and_then(|v| v.as_f64())
+                        {
+                            params.push(EffectParamEntry {
+                                effect_id: fx.id.clone().into(),
+                                key: c.key.into(),
+                                label: c.label.into(),
+                                minimum: c.min.unwrap_or(0.0) as f32,
+                                maximum: c.max.unwrap_or(100.0) as f32,
+                                value: v as f32,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    window.set_applied_effects(std::rc::Rc::new(slint::VecModel::from(applied)).into());
+    window.set_effect_params(std::rc::Rc::new(slint::VecModel::from(params)).into());
+}
+
+/// Connect the N6 effects panel. Shares the single wiring authority;
+/// disabled kinds are rejected like TS `effects-tab.tsx:254`.
+pub fn bind_effects(window: &MainWindow, app: &AppRef, ctl: &CtlRef, player: &PlayerRef) {
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_effect_apply(move |kind| {
+            if let Some(w) = weak.upgrade() {
+                // Panel-level disabled gate (reducer would still apply).
+                if is_effect_disabled(kind.as_str()) {
+                    return;
+                }
+                let clip = panel_clip_id(&c.borrow());
+                if let Some(clip_id) = clip {
+                    c.borrow_mut().store.dispatch(apply_effect(
+                        &clip_id,
+                        kind.as_str(),
+                        serde_json::json!({}),
+                        None,
+                    ));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_effects_panel(&w, &c.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_effect_toggle(move |effect_id| {
+            if let Some(w) = weak.upgrade() {
+                let target = {
+                    let borrowed = c.borrow();
+                    panel_clip_id(&borrowed).and_then(|clip_id| {
+                        borrowed.store.project.clips.get(&clip_id).and_then(|clip| {
+                            clip.applied_effects
+                                .iter()
+                                .find(|e| e.id == effect_id.as_str())
+                                .map(|e| (clip_id.clone(), e.enabled))
+                        })
+                    })
+                };
+                if let Some((clip_id, enabled)) = target {
+                    c.borrow_mut().store.dispatch(toggle_effect(
+                        &clip_id,
+                        effect_id.as_str(),
+                        !enabled,
+                    ));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_effects_panel(&w, &c.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_effect_remove(move |effect_id| {
+            if let Some(w) = weak.upgrade() {
+                let clip_id = panel_clip_id(&c.borrow());
+                if let Some(clip_id) = clip_id {
+                    c.borrow_mut()
+                        .store
+                        .dispatch(remove_effect(&clip_id, effect_id.as_str()));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_effects_panel(&w, &c.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_effect_param(move |effect_id, key, value| {
+            if let Some(w) = weak.upgrade() {
+                // TS slider clamps into the control range (panel-level).
+                let target = {
+                    let borrowed = c.borrow();
+                    panel_clip_id(&borrowed).and_then(|clip_id| {
+                        borrowed.store.project.clips.get(&clip_id).and_then(|clip| {
+                            clip.applied_effects
+                                .iter()
+                                .find(|e| e.id == effect_id.as_str())
+                                .map(|e| (clip_id.clone(), e.kind.clone()))
+                        })
+                    })
+                };
+                if let Some((clip_id, kind)) = target {
+                    let v = clamp_param_to_range(&kind, key.as_str(), value as f64);
+                    c.borrow_mut().store.dispatch(update_effect_params(
+                        &clip_id,
+                        effect_id.as_str(),
+                        serde_json::json!({ key.as_str(): v }),
+                    ));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_effects_panel(&w, &c.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
+            }
+        });
+    }
 }
 
 type CtlRef = std::rc::Rc<std::cell::RefCell<TimelineController>>;
@@ -1125,6 +1560,522 @@ pub fn bind_timeline(window: &MainWindow, app: &AppRef, ctl: &CtlRef) {
             if let Some(w) = weak.upgrade() {
                 c.borrow_mut().on_marker_seek(true);
                 refresh(&w, &a.borrow(), &c.borrow());
+            }
+        });
+    }
+}
+
+/// Connect the N5 transport strip to one player + timeline controller.
+/// Shares the single wiring authority with [`bind_timeline`]; every gesture
+/// ends in Store dispatch (SET_PLAYING / SET_PLAYHEAD) plus a monitor
+/// re-render — never a boolean flip alone.
+pub fn bind_player(window: &MainWindow, app: &AppRef, ctl: &CtlRef, player: &PlayerRef) {
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_transport_play(move || {
+            if let Some(w) = weak.upgrade() {
+                p.borrow_mut().on_play(&mut c.borrow_mut());
+                p.borrow_mut().sync_from_store(&c.borrow().store.project);
+                refresh(&w, &a.borrow(), &c.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_transport_pause(move || {
+            if let Some(w) = weak.upgrade() {
+                p.borrow_mut().on_pause(&mut c.borrow_mut());
+                refresh(&w, &a.borrow(), &c.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_transport_stop(move || {
+            if let Some(w) = weak.upgrade() {
+                p.borrow_mut().on_stop(&mut c.borrow_mut());
+                refresh(&w, &a.borrow(), &c.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_transport_step_forward(move || {
+            if let Some(w) = weak.upgrade() {
+                p.borrow_mut().on_step(&mut c.borrow_mut(), 1);
+                refresh(&w, &a.borrow(), &c.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        window.on_transport_step_back(move || {
+            if let Some(w) = weak.upgrade() {
+                p.borrow_mut().on_step(&mut c.borrow_mut(), -1);
+                refresh(&w, &a.borrow(), &c.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------
+// N7 transitions panel: the single picker/inspector wiring authority.
+// Browser rows come from the TS-exact registry (kind disabled gate);
+// apply resolves the TS auto/start/end/between pair, defaults duration from
+// the registry, params from numeric control defaults, and lets the reducer
+// enforce same-track/duplicate/overlap/handle rules (failures surface on
+// the existing notice host, like TS toasts). Inspector edits duration,
+// alignment, easing (engine set — spring is presentation-only, never
+// engine state), reverse, and removal; undo/redo flow through the Store.
+// ---------------------------------------------------------------------------
+
+/// Ephemeral panel state (TS `useState` place selector — view state, never
+/// serialized into the project).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TransitionsUi {
+    pub place: TransitionPlace,
+}
+
+impl TransitionsUi {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+pub type TransitionsUiRef = std::rc::Rc<std::cell::RefCell<TransitionsUi>>;
+
+fn alignment_label(a: &TransitionAlignment) -> &'static str {
+    match a {
+        TransitionAlignment::Center => "center",
+        TransitionAlignment::Start => "start",
+        TransitionAlignment::End => "end",
+    }
+}
+
+fn easing_label(e: &TransitionEasing) -> &'static str {
+    match e {
+        TransitionEasing::Linear => "linear",
+        TransitionEasing::EaseIn => "ease-in",
+        TransitionEasing::EaseOut => "ease-out",
+        TransitionEasing::EaseInOut => "ease-in-out",
+        TransitionEasing::EaseInOutCubic => "ease-in-out-cubic",
+    }
+}
+
+/// Inspector target: a transition selected by ID (bridge click) wins,
+/// else the first transition touching the selected clip.
+fn inspector_target(ctl: &TimelineController) -> Option<String> {
+    let project = &ctl.store.project;
+    if let Some(id) = project
+        .ui
+        .selection
+        .iter()
+        .find(|id| project.transitions.contains_key(*id))
+    {
+        return Some(id.clone());
+    }
+    let selected: Vec<&String> = project
+        .ui
+        .selection
+        .iter()
+        .filter(|id| project.clips.contains_key(*id))
+        .collect();
+    let mut ids: Vec<&String> = project.transitions.keys().collect();
+    ids.sort_by(|a, b| {
+        let fa = project
+            .transitions
+            .get(*a)
+            .and_then(|t| project.clips.get(&t.outgoing_clip_id))
+            .map(|c| c.display.from)
+            .unwrap_or(f64::MAX);
+        let fb = project
+            .transitions
+            .get(*b)
+            .and_then(|t| project.clips.get(&t.outgoing_clip_id))
+            .map(|c| c.display.from)
+            .unwrap_or(f64::MAX);
+        fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    ids.into_iter()
+        .find(|id| {
+            project
+                .transitions
+                .get(*id)
+                .map(|t| {
+                    selected.iter().any(|s| {
+                        s.as_str() == t.outgoing_clip_id
+                            || t.incoming_clip_id.as_deref() == Some(s.as_str())
+                    })
+                })
+                .unwrap_or(false)
+        })
+        .or_else(|| {
+            project.transitions.keys().min_by(|a, b| {
+                let fa = project
+                    .transitions
+                    .get(*a)
+                    .and_then(|t| project.clips.get(&t.outgoing_clip_id))
+                    .map(|c| c.display.from)
+                    .unwrap_or(f64::MAX);
+                let fb = project
+                    .transitions
+                    .get(*b)
+                    .and_then(|t| project.clips.get(&t.outgoing_clip_id))
+                    .map(|c| c.display.from)
+                    .unwrap_or(f64::MAX);
+                fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
+            })
+        })
+        .cloned()
+}
+
+/// Project browser + stored transitions + inspector onto the Slint window.
+pub fn apply_transitions_panel(window: &MainWindow, ctl: &TimelineController, ui: &TransitionsUi) {
+    let browser: Vec<TransitionBrowserEntry> = VIDEO_TRANSITIONS
+        .iter()
+        .map(|d| TransitionBrowserEntry {
+            id: d.id.into(),
+            kind: d.kind.into(),
+            name: d.name.into(),
+            disabled: d.disabled,
+        })
+        .collect();
+    window.set_transition_browser(std::rc::Rc::new(slint::VecModel::from(browser)).into());
+
+    let mut applied = Vec::new();
+    for t in ctl.store.project.transitions.values() {
+        let name = transition_by_kind(&t.kind)
+            .map(|d| d.name)
+            .unwrap_or(t.kind.as_str());
+        let placement = match t.placement {
+            octavius_core::model::TransitionPlacement::In => "in",
+            octavius_core::model::TransitionPlacement::Out => "out",
+            octavius_core::model::TransitionPlacement::Between => "between",
+        };
+        applied.push(AppliedTransitionEntry {
+            transition_id: t.id.clone().into(),
+            label: format!("{name} · {placement} · {}ms", t.duration_ms.round() as i64).into(),
+            placement: placement.into(),
+            duration_ms: t.duration_ms as f32,
+        });
+    }
+    applied.sort_by(|a: &AppliedTransitionEntry, b: &AppliedTransitionEntry| {
+        a.label.as_str().cmp(b.label.as_str())
+    });
+    window.set_applied_transitions(std::rc::Rc::new(slint::VecModel::from(applied)).into());
+    window.set_transition_place(ui.place.label().into());
+
+    match inspector_target(ctl).and_then(|id| {
+        ctl.store
+            .project
+            .transitions
+            .get(&id)
+            .map(|t| (id.clone(), t.clone()))
+    }) {
+        Some((id, t)) => {
+            let name = transition_by_kind(&t.kind)
+                .map(|d| d.name)
+                .unwrap_or(t.kind.as_str());
+            window.set_has_transition_inspector(true);
+            window.set_insp_transition_id(id.into());
+            window.set_insp_label(format!("{name} · {}ms", t.duration_ms.round() as i64).into());
+            window.set_insp_duration_ms(t.duration_ms as f32);
+            window.set_insp_alignment(alignment_label(&t.alignment).into());
+            window.set_insp_easing(easing_label(&t.easing).into());
+            window.set_insp_reverse(t.reverse);
+        }
+        None => {
+            window.set_has_transition_inspector(false);
+            window.set_insp_transition_id("".into());
+            window.set_insp_label("".into());
+        }
+    }
+}
+
+/// Connect the N7 transitions panel. Disabled kinds are rejected like the
+/// TS browser (`isTransitionDisabled` early return).
+pub fn bind_transitions(
+    window: &MainWindow,
+    app: &AppRef,
+    ctl: &CtlRef,
+    player: &PlayerRef,
+    ui: &TransitionsUiRef,
+) {
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let u = ui.clone();
+        window.on_transition_place_cycle(move || {
+            if let Some(w) = weak.upgrade() {
+                let next = u.borrow().place.cycle();
+                u.borrow_mut().place = next;
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_transition_apply(move |kind| {
+            if let Some(w) = weak.upgrade() {
+                if is_transition_disabled(kind.as_str()) {
+                    return;
+                }
+                let place = u.borrow().place;
+                let pair = {
+                    let borrowed = c.borrow();
+                    resolve_transition_pair(&borrowed.store.project, place)
+                };
+                let Some((outgoing, incoming)) = pair else {
+                    return;
+                };
+                let placement = effective_placement(&incoming);
+                let is_duplicate = duplicate_transition(
+                    &c.borrow().store.project,
+                    &outgoing,
+                    &incoming,
+                    placement,
+                );
+                if is_duplicate {
+                    c.borrow_mut().drop_error =
+                        Some("A transition is already applied here.".to_string());
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    return;
+                }
+                let ok = c.borrow_mut().store.dispatch(apply_transition(
+                    &outgoing,
+                    incoming,
+                    kind.as_str(),
+                    default_duration_ms(kind.as_str()),
+                    default_transition_params(kind.as_str()),
+                    None,
+                    None,
+                    None,
+                    None,
+                ));
+                if !ok {
+                    c.borrow_mut().drop_error = Some("Cannot apply transition here.".to_string());
+                } else {
+                    // A successful apply clears a stale notice (N4 pattern).
+                    c.borrow_mut().drop_error = None;
+                }
+                refresh(&w, &a.borrow(), &c.borrow());
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_transition_remove(move |id| {
+            if let Some(w) = weak.upgrade() {
+                c.borrow_mut()
+                    .store
+                    .dispatch(remove_transition(id.as_str()));
+                refresh(&w, &a.borrow(), &c.borrow());
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_transition_duration(move |id, ms| {
+            if let Some(w) = weak.upgrade() {
+                // TS duration control: 0.1..5s, 0.05s step (panel-level).
+                let v = ((ms as f64 / 50.0).round() * 50.0).clamp(100.0, 5000.0);
+                c.borrow_mut().store.dispatch(update_transition(
+                    id.as_str(),
+                    serde_json::json!({"durationMs": v}),
+                ));
+                refresh(&w, &a.borrow(), &c.borrow());
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_transition_alignment(move |id| {
+            if let Some(w) = weak.upgrade() {
+                let next = {
+                    let borrowed = c.borrow();
+                    borrowed
+                        .store
+                        .project
+                        .transitions
+                        .get(id.as_str())
+                        .map(|t| match t.alignment {
+                            TransitionAlignment::Center => TransitionAlignment::Start,
+                            TransitionAlignment::Start => TransitionAlignment::End,
+                            TransitionAlignment::End => TransitionAlignment::Center,
+                        })
+                };
+                if let Some(next) = next {
+                    let label = alignment_label(&next);
+                    c.borrow_mut().store.dispatch(update_transition(
+                        id.as_str(),
+                        serde_json::json!({"alignment": label}),
+                    ));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_transition_easing(move |id| {
+            if let Some(w) = weak.upgrade() {
+                // Engine easing set only (spring is presentation-timing,
+                // never engine state — matches TS Transition["easing"]).
+                let next = {
+                    let borrowed = c.borrow();
+                    borrowed
+                        .store
+                        .project
+                        .transitions
+                        .get(id.as_str())
+                        .map(|t| match t.easing {
+                            TransitionEasing::Linear => TransitionEasing::EaseIn,
+                            TransitionEasing::EaseIn => TransitionEasing::EaseOut,
+                            TransitionEasing::EaseOut => TransitionEasing::EaseInOut,
+                            TransitionEasing::EaseInOut => TransitionEasing::EaseInOutCubic,
+                            TransitionEasing::EaseInOutCubic => TransitionEasing::Linear,
+                        })
+                };
+                if let Some(next) = next {
+                    let label = easing_label(&next);
+                    c.borrow_mut().store.dispatch(update_transition(
+                        id.as_str(),
+                        serde_json::json!({"easing": label}),
+                    ));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_bridge_clicked(move |id| {
+            if let Some(w) = weak.upgrade() {
+                c.borrow_mut().on_bridge_click(id.as_str());
+                refresh(&w, &a.borrow(), &c.borrow());
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_bridge_resize(move |id, edge, x| {
+            if let Some(w) = weak.upgrade() {
+                c.borrow_mut()
+                    .on_bridge_press(id.as_str(), edge.as_str(), x as f64);
+                refresh(&w, &a.borrow(), &c.borrow());
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_bridge_resize_move(move |id, edge, x| {
+            if let Some(w) = weak.upgrade() {
+                c.borrow_mut()
+                    .on_bridge_move(id.as_str(), edge.as_str(), x as f64);
+                refresh(&w, &a.borrow(), &c.borrow());
+                apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                push_monitor(&w, &c.borrow().store.project, &p.borrow());
+            }
+        });
+    }
+    {
+        let c = ctl.clone();
+        window.on_bridge_resize_end(move || {
+            c.borrow_mut().on_bridge_release();
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let c = ctl.clone();
+        let a = app.clone();
+        let p = player.clone();
+        let u = ui.clone();
+        window.on_transition_reverse(move |id| {
+            if let Some(w) = weak.upgrade() {
+                let next = {
+                    let borrowed = c.borrow();
+                    borrowed
+                        .store
+                        .project
+                        .transitions
+                        .get(id.as_str())
+                        .map(|t| !t.reverse)
+                };
+                if let Some(next) = next {
+                    c.borrow_mut().store.dispatch(update_transition(
+                        id.as_str(),
+                        serde_json::json!({"reverse": next}),
+                    ));
+                    refresh(&w, &a.borrow(), &c.borrow());
+                    apply_transitions_panel(&w, &c.borrow(), &u.borrow());
+                    push_monitor(&w, &c.borrow().store.project, &p.borrow());
+                }
             }
         });
     }
