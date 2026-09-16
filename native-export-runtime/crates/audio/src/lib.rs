@@ -38,11 +38,7 @@ impl AudioMixer {
     }
 
     /// Render all audio from the snapshot into a single mixed output.
-    pub fn render_audio(
-        &self,
-        snapshot: &ExportSnapshot,
-        assets_dir: &Path,
-    ) -> Result<MixedAudio> {
+    pub fn render_audio(&self, snapshot: &ExportSnapshot, assets_dir: &Path) -> Result<MixedAudio> {
         let mut all_l: Vec<f32> = Vec::new();
         let mut all_r: Vec<f32> = Vec::new();
         let mut max_duration_secs: f64 = 0.0;
@@ -68,12 +64,16 @@ impl AudioMixer {
                 if let Some(src_str) = src.as_str() {
                     let asset_path = if let Some(hash) = src_str.strip_prefix("runtime://sha256:") {
                         let p = assets_dir.join(hash);
-                        if p.exists() { p }
-                        else {
+                        if p.exists() {
+                            p
+                        } else {
                             let mut found = None;
                             for ext in &["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm"] {
                                 let p_ext = assets_dir.join(format!("{}.{}", hash, ext));
-                                if p_ext.exists() { found = Some(p_ext); break; }
+                                if p_ext.exists() {
+                                    found = Some(p_ext);
+                                    break;
+                                }
                             }
                             found.unwrap_or(p)
                         }
@@ -107,9 +107,9 @@ impl AudioMixer {
 
                             // 2. Trim offset BEFORE rate manipulation (source-time domain).
                             let trim_offset_secs = (clip.trim.from.max(0.0)) / 1000.0;
-                            let trim_samples =
-                                (trim_offset_secs * self.target_sample_rate as f64) as usize
-                                    * channels as usize;
+                            let trim_samples = (trim_offset_secs * self.target_sample_rate as f64)
+                                as usize
+                                * channels as usize;
                             let trimmed: Vec<f32> = if trim_samples < samples.len() {
                                 samples[trim_samples..].to_vec()
                             } else {
@@ -128,9 +128,12 @@ impl AudioMixer {
                                 .get("timeRemap")
                                 .and_then(|v| v.as_f64())
                                 .unwrap_or(100.0);
-                            let static_effective = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
-                            let rate_auto = rack::automation_helpers::playback_rate_automation(snapshot, clip);
-                            let tr_auto = rack::automation_helpers::time_remap_automation(snapshot, clip);
+                            let static_effective =
+                                ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+                            let rate_auto =
+                                rack::automation_helpers::playback_rate_automation(snapshot, clip);
+                            let tr_auto =
+                                rack::automation_helpers::time_remap_automation(snapshot, clip);
                             let needs_resample = (static_effective - 1.0).abs() > 1e-9
                                 || rate_auto.is_some()
                                 || tr_auto.is_some();
@@ -163,14 +166,18 @@ impl AudioMixer {
                                 // Measurement-driven effects: inject measured
                                 // values as `__` params (TS host contract).
                                 inject_measurements(&mut owned, &stereo, self.target_sample_rate);
-                                let mut rack = rack::build_rack(&owned, &clip.id, &|e: &ner_protocol::snapshot::Effect| {
-                                    rack::EffectAutomation::collect(
-                                        Some(&snapshot.keyframes_by_clip),
-                                        &clip.id,
-                                        &e.id,
-                                        &e.params,
-                                    )
-                                })
+                                let mut rack = rack::build_rack(
+                                    &owned,
+                                    &clip.id,
+                                    &|e: &ner_protocol::snapshot::Effect| {
+                                        rack::EffectAutomation::collect(
+                                            Some(&snapshot.keyframes_by_clip),
+                                            &clip.id,
+                                            &e.id,
+                                            &e.params,
+                                        )
+                                    },
+                                )
                                 .map_err(|e| anyhow::anyhow!(e))?;
                                 let mut buf = rack::StereoBuf {
                                     l: stereo.0,
@@ -188,7 +195,8 @@ impl AudioMixer {
                             }
 
                             // 6. Clip volume (static or keyframed, percent → linear).
-                            let volume_auto = rack::automation_helpers::volume_automation(snapshot, clip);
+                            let volume_auto =
+                                rack::automation_helpers::volume_automation(snapshot, clip);
                             let volume: f64 = clip
                                 .details
                                 .get("volume")
@@ -203,18 +211,22 @@ impl AudioMixer {
                             );
 
                             // 7. Bound contribution to the timeline window.
-                            let source_duration_secs = (clip.trim.to - clip.trim.from) / 1000.0
-                                / static_effective;
+                            let source_duration_secs =
+                                (clip.trim.to - clip.trim.from) / 1000.0 / static_effective;
                             let trimmed_duration_secs =
                                 (l.len() as f64) / self.target_sample_rate as f64;
-                            let effective_duration = source_duration_secs.min(trimmed_duration_secs);
+                            let effective_duration =
+                                source_duration_secs.min(trimmed_duration_secs);
                             let max_mix = (effective_duration * self.target_sample_rate as f64)
                                 .floor() as usize;
 
                             let clip_start_secs = clip.display.from / 1000.0;
                             self.mix_stereo(
-                                &mut all_l, &mut all_r, &l[..l.len().min(max_mix)],
-                                &r[..r.len().min(max_mix)], clip_start_secs,
+                                &mut all_l,
+                                &mut all_r,
+                                &l[..l.len().min(max_mix)],
+                                &r[..r.len().min(max_mix)],
+                                clip_start_secs,
                             );
 
                             let clip_end = clip_start_secs + effective_duration;
@@ -256,8 +268,15 @@ impl AudioMixer {
         );
 
         // Stage 15: Audio mix log (diag)
-        if std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false) {
-            let track_count = snapshot.clips.iter().filter(|c| c.clip_type == "audio").count();
+        if std::env::var("EXPORT_DIAG")
+            .map(|v| v == "1")
+            .unwrap_or(false)
+        {
+            let track_count = snapshot
+                .clips
+                .iter()
+                .filter(|c| c.clip_type == "audio")
+                .count();
             tracing::info!(
                 "[AUDIO] Mixing Complete\n  Audio Tracks: {}\n  Sample Rate: {} Hz\n  Channels: {}\n  Total Samples: {}\n  Duration: {:.2}s",
                 track_count, self.target_sample_rate, self.target_channels, samples.len(), max_duration_secs,
@@ -300,16 +319,12 @@ impl AudioMixer {
         let track_id = track.id;
         let codec_params = track.codec_params.clone();
 
-        let mut decoder: Box<dyn Decoder> =
-            symphonia::default::get_codecs()
-                .make(&codec_params, &DecoderOptions::default())
-                .context("Failed to create decoder")?;
+        let mut decoder: Box<dyn Decoder> = symphonia::default::get_codecs()
+            .make(&codec_params, &DecoderOptions::default())
+            .context("Failed to create decoder")?;
 
         let sample_rate = codec_params.sample_rate.unwrap_or(44100);
-        let channels = codec_params
-            .channels
-            .map(|c| c.count() as u16)
-            .unwrap_or(2);
+        let channels = codec_params.channels.map(|c| c.count() as u16).unwrap_or(2);
 
         let mut samples: Vec<f32> = Vec::new();
 
@@ -403,12 +418,7 @@ impl AudioMixer {
         }
     }
 
-    fn resample(
-        &self,
-        samples: &[f32],
-        src_rate: u32,
-        channels: u16,
-    ) -> Result<Vec<f32>> {
+    fn resample(&self, samples: &[f32], src_rate: u32, channels: u16) -> Result<Vec<f32>> {
         if samples.is_empty() || src_rate == self.target_sample_rate {
             return Ok(samples.to_vec());
         }
@@ -443,14 +453,8 @@ impl AudioMixer {
         };
 
         let ratio = self.target_sample_rate as f64 / src_rate as f64;
-        let mut resampler = SincFixedIn::<f32>::new(
-            ratio,
-            2.0,
-            params,
-            frame_count,
-            ch,
-        )
-        .context("Failed to create resampler")?;
+        let mut resampler = SincFixedIn::<f32>::new(ratio, 2.0, params, frame_count, ch)
+            .context("Failed to create resampler")?;
 
         let output = resampler
             .process(&deinterleaved, None)
@@ -533,12 +537,14 @@ fn inject_measurements(
     let peak_db = 20.0 * (peak.max(1e-6) as f64).log10();
     for e in effects.iter_mut() {
         if e.kind == "normalize" && !e.params.contains_key("__measuredPeakDb") {
-            e.params.insert("__measuredPeakDb".into(), serde_json::json!(peak_db));
+            e.params
+                .insert("__measuredPeakDb".into(), serde_json::json!(peak_db));
         }
         if e.kind == "loudness-normalize" && !e.params.contains_key("__measuredLufs") {
             let lufs = rack::measure_lufs_stereo(l, r, sample_rate as f64);
             if lufs.is_finite() {
-                e.params.insert("__measuredLufs".into(), serde_json::json!(lufs));
+                e.params
+                    .insert("__measuredLufs".into(), serde_json::json!(lufs));
             }
         }
     }
