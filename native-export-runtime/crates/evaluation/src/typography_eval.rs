@@ -25,7 +25,10 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
                         text,
                         start_ms: w.get("start").and_then(|v| v.as_f64()),
                         end_ms: w.get("end").and_then(|v| v.as_f64()),
-                        is_keyword: w.get("is_keyword").and_then(|v| v.as_bool()).unwrap_or(false),
+                        is_keyword: w
+                            .get("is_keyword")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
                         is_power: w.get("is_power").and_then(|v| v.as_bool()).unwrap_or(false),
                         color: w
                             .get("color")
@@ -40,7 +43,10 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
                         font_family: None,
                         background_color: None,
                         background_opacity: None,
-                        font_style: w.get("fontStyle").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        font_style: w
+                            .get("fontStyle")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string()),
                         decoration: None,
                         letter_spacing: None,
                         word_spacing: None,
@@ -71,8 +77,7 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
             .get("text")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        text
-            .split_whitespace()
+        text.split_whitespace()
             .map(|t| WordData {
                 text: t.to_string(),
                 start_ms: None,
@@ -198,11 +203,15 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
     // Multi-layer per-word overrides render their first layer (matching the
     // single-slot WordLayout fields).
     #[allow(clippy::borrowed_box)]
-    fn first_layer_obj(v: &serde_json::Value) -> Option<&serde_json::Map<String, serde_json::Value>> {
+    fn first_layer_obj(
+        v: &serde_json::Value,
+    ) -> Option<&serde_json::Map<String, serde_json::Value>> {
         if let Some(o) = v.as_object() {
             Some(o)
         } else {
-            v.as_array().and_then(|a| a.first()).and_then(|e| e.as_object())
+            v.as_array()
+                .and_then(|a| a.first())
+                .and_then(|e| e.as_object())
         }
     }
 
@@ -273,7 +282,9 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
                 x: o.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 y: o.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0),
                 blur: o.get("blur").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                color: parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
+                color: parse_css_color(
+                    o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000"),
+                ),
             });
         }
         if let Some((_, v)) = word_glows.iter().find(|(idx, _)| *idx == i) {
@@ -283,39 +294,82 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
             // derives the ×0.4 second pass from this entry (dual-stack).
             w.glow = first_layer_obj(v).map(|o| Glow {
                 amount: o.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                radius: o.get("blur").and_then(|v| v.as_f64()).unwrap_or(18.0)
+                radius: o
+                    .get("blur")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(18.0)
                     .min(14.0)
-                    * o.get("intensity").and_then(|v| v.as_f64()).unwrap_or(1.0).max(0.0)
-                    + o.get("spread").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0),
-                color: parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff")),
+                    * o.get("intensity")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0)
+                        .max(0.0)
+                    + o.get("spread")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0)
+                        .max(0.0),
+                color: parse_css_color(
+                    o.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff"),
+                ),
             });
         }
         if let Some((_, v)) = word_strokes.iter().find(|(idx, _)| *idx == i) {
             w.stroke = first_layer_obj(v).map(|o| Stroke {
                 width: o.get("width").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                color: parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
+                color: parse_css_color(
+                    o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000"),
+                ),
             });
         }
         if let Some((_, v)) = word_outlines.iter().find(|(idx, _)| *idx == i) {
             w.outline = first_layer_obj(v).map(|o| Stroke {
                 width: o.get("width").and_then(|v| v.as_f64()).unwrap_or(1.0),
-                color: parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
+                color: parse_css_color(
+                    o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000"),
+                ),
             });
         }
         if let Some((_, v)) = word_gradients.iter().find(|(idx, _)| *idx == i) {
             w.gradient = v.as_object().map(|o| {
-                let stops = o.get("stops").and_then(|v| v.as_array()).map(|a| {
-                    a.iter().filter_map(|s| {
-                        let pos = s.get("position").and_then(|v| v.as_f64())?;
-                        let col = parse_css_color(s.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff"));
-                        Some((pos, col))
-                    }).collect::<Vec<_>>()
-                }).unwrap_or_else(|| vec![
-                    (0.0, parse_css_color(o.get("colorA").and_then(|v| v.as_str()).unwrap_or("#ffffff"))),
-                    (1.0, parse_css_color(o.get("colorB").and_then(|v| v.as_str()).unwrap_or("#c4b5fd"))),
-                ]);
+                let stops = o
+                    .get("stops")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|s| {
+                                let pos = s.get("position").and_then(|v| v.as_f64())?;
+                                let col = parse_css_color(
+                                    s.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff"),
+                                );
+                                Some((pos, col))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_else(|| {
+                        vec![
+                            (
+                                0.0,
+                                parse_css_color(
+                                    o.get("colorA")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("#ffffff"),
+                                ),
+                            ),
+                            (
+                                1.0,
+                                parse_css_color(
+                                    o.get("colorB")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("#c4b5fd"),
+                                ),
+                            ),
+                        ]
+                    });
                 TextGradient {
-                    kind: o.get("type").and_then(|v| v.as_str()).unwrap_or("linear").to_string(),
+                    kind: o
+                        .get("type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("linear")
+                        .to_string(),
                     angle: o.get("angle").and_then(|v| v.as_f64()).unwrap_or(90.0),
                     stops,
                 }
@@ -364,7 +418,10 @@ pub(crate) fn resolve_word_box(
     // defaulted even though the box was clearly configured in the snapshot.
     // Try every candidate key (per-word object first, then clip-level
     // details) so both conventions resolve to the same WordBox.
-    let get_bool = |o: Option<&serde_json::Map<String, serde_json::Value>>, keys: &[&str], def: bool| -> bool {
+    let get_bool = |o: Option<&serde_json::Map<String, serde_json::Value>>,
+                    keys: &[&str],
+                    def: bool|
+     -> bool {
         for k in keys {
             if let Some(v) = o.and_then(|o| o.get(*k)).and_then(|v| v.as_bool()) {
                 return v;
@@ -375,7 +432,10 @@ pub(crate) fn resolve_word_box(
         }
         def
     };
-    let get_str = |o: Option<&serde_json::Map<String, serde_json::Value>>, keys: &[&str], def: &str| -> String {
+    let get_str = |o: Option<&serde_json::Map<String, serde_json::Value>>,
+                   keys: &[&str],
+                   def: &str|
+     -> String {
         for k in keys {
             if let Some(v) = o.and_then(|o| o.get(*k)).and_then(|v| v.as_str()) {
                 return v.to_string();
@@ -386,21 +446,26 @@ pub(crate) fn resolve_word_box(
         }
         def.to_string()
     };
-    let get_f64 = |o: Option<&serde_json::Map<String, serde_json::Value>>, keys: &[&str], def: f64| -> f64 {
-        for k in keys {
-            if let Some(v) = o.and_then(|o| o.get(*k)).and_then(|v| v.as_f64()) {
-                return v;
+    let get_f64 =
+        |o: Option<&serde_json::Map<String, serde_json::Value>>, keys: &[&str], def: f64| -> f64 {
+            for k in keys {
+                if let Some(v) = o.and_then(|o| o.get(*k)).and_then(|v| v.as_f64()) {
+                    return v;
+                }
+                if let Some(v) = details.get(*k).and_then(|v| v.as_f64()) {
+                    return v;
+                }
             }
-            if let Some(v) = details.get(*k).and_then(|v| v.as_f64()) {
-                return v;
-            }
-        }
-        def
-    };
+            def
+        };
 
     let enabled = if per_word.is_some() {
         // Explicit per-word box entry drives its own enable flag (default on).
-        get_bool(per_word, &["boxBackgroundEnabled", "box_background_enabled"], true)
+        get_bool(
+            per_word,
+            &["boxBackgroundEnabled", "box_background_enabled"],
+            true,
+        )
     } else {
         // Clip-level: same authority as the IR (`box_background_visible`) —
         // the flag or a non-transparent legacy `backgroundColor`, NEVER the
@@ -409,7 +474,11 @@ pub(crate) fn resolve_word_box(
         let clip_flag = details
             .get("boxBackgroundEnabled")
             .and_then(|v| v.as_bool())
-            .or_else(|| details.get("box_background_enabled").and_then(|v| v.as_bool()));
+            .or_else(|| {
+                details
+                    .get("box_background_enabled")
+                    .and_then(|v| v.as_bool())
+            });
         let legacy_bg = details.get("backgroundColor").and_then(|v| v.as_str());
         crate::text_render_ir::box_background_visible_from(clip_flag, legacy_bg)
     };
@@ -480,7 +549,11 @@ pub(crate) fn resolve_word_box(
         let bw = get_f64(per_word, &["boxBorderWidth", "box_border_width"], 0.0);
         (bw > 0.0).then(|| Border {
             width: bw,
-            color: parse_css_color(&get_str(per_word, &["boxBorderColor", "box_border_color"], "#ffffff")),
+            color: parse_css_color(&get_str(
+                per_word,
+                &["boxBorderColor", "box_border_color"],
+                "#ffffff",
+            )),
         })
     };
 
@@ -500,7 +573,9 @@ pub(crate) fn resolve_word_box(
                     x: o.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0),
                     y: o.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0),
                     blur: o.get("blur").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                    color: parse_css_color(o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000")),
+                    color: parse_css_color(
+                        o.get("color").and_then(|v| v.as_str()).unwrap_or("#000000"),
+                    ),
                 })
             })
         })
@@ -516,10 +591,15 @@ pub(crate) fn resolve_word_box(
         // boxStyle back to "solid") resurrected a gradient in exports that
         // neither the panel nor the preview showed.
         let colors_present = per_word
-            .map(|o| o.contains_key("boxGradientColorA") || o.contains_key("boxGradientColorB")).unwrap_or(false)
+            .map(|o| o.contains_key("boxGradientColorA") || o.contains_key("boxGradientColorB"))
+            .unwrap_or(false)
             || details.contains_key("boxGradientColorA")
             || details.contains_key("boxGradientColorB")
-            || per_word.map(|o| o.contains_key("box_gradient_color_a") || o.contains_key("box_gradient_color_b")).unwrap_or(false)
+            || per_word
+                .map(|o| {
+                    o.contains_key("box_gradient_color_a") || o.contains_key("box_gradient_color_b")
+                })
+                .unwrap_or(false)
             || details.contains_key("box_gradient_color_a")
             || details.contains_key("box_gradient_color_b");
         let has_gradient = fill_type == "gradient" && colors_present;
@@ -527,10 +607,22 @@ pub(crate) fn resolve_word_box(
             None
         } else {
             Some(BoxGradient {
-                kind: get_str(per_word, &["boxGradientType", "box_gradient_type"], "linear"),
+                kind: get_str(
+                    per_word,
+                    &["boxGradientType", "box_gradient_type"],
+                    "linear",
+                ),
                 angle: get_f64(per_word, &["boxGradientAngle", "box_gradient_angle"], 90.0),
-                color_a: get_str(per_word, &["boxGradientColorA", "box_gradient_color_a"], "#000000"),
-                color_b: get_str(per_word, &["boxGradientColorB", "box_gradient_color_b"], "#000000"),
+                color_a: get_str(
+                    per_word,
+                    &["boxGradientColorA", "box_gradient_color_a"],
+                    "#000000",
+                ),
+                color_b: get_str(
+                    per_word,
+                    &["boxGradientColorB", "box_gradient_color_b"],
+                    "#000000",
+                ),
             })
         }
     };
@@ -540,7 +632,11 @@ pub(crate) fn resolve_word_box(
     // boxPaddingX/Y fields are absent; backdropBlur = box blur.
     let blur = {
         let b = get_f64(per_word, &["boxBlur", "box_blur"], f64::NAN);
-        if b.is_finite() { b } else { get_f64(None, &["backdropBlur"], 0.0) }
+        if b.is_finite() {
+            b
+        } else {
+            get_f64(None, &["backdropBlur"], 0.0)
+        }
     };
     // Padding DEFAULTS are path-specific in Preview:
     //   • per-word background span: `${boxPaddingY ?? 4}px ${boxPaddingX ?? 8}px`
@@ -593,12 +689,38 @@ pub(crate) fn resolve_word_box(
 fn infer_font_family_from_postscript(post_script_name: &str) -> String {
     let ps = post_script_name.to_string();
     const STYLE_SUFFIXES: &[&str] = &[
-        "extrabolditalic", "extralightitalic", "ultrabolditalic", "ultralightitalic",
-        "semibolditalic", "semi-bolditalic", "demibolditalic", "demi-bolditalic",
-        "mediumitalic", "lightitalic", "bolditalic", "regularitalic", "thinitalic",
-        "blackitalic", "heavyitalic", "extrabold", "extralight", "ultrabold",
-        "ultralight", "semibold", "semi-bold", "demi-bold", "demibold", "medium",
-        "regular", "bold", "light", "thin", "black", "heavy", "book", "italic",
+        "extrabolditalic",
+        "extralightitalic",
+        "ultrabolditalic",
+        "ultralightitalic",
+        "semibolditalic",
+        "semi-bolditalic",
+        "demibolditalic",
+        "demi-bolditalic",
+        "mediumitalic",
+        "lightitalic",
+        "bolditalic",
+        "regularitalic",
+        "thinitalic",
+        "blackitalic",
+        "heavyitalic",
+        "extrabold",
+        "extralight",
+        "ultrabold",
+        "ultralight",
+        "semibold",
+        "semi-bold",
+        "demi-bold",
+        "demibold",
+        "medium",
+        "regular",
+        "bold",
+        "light",
+        "thin",
+        "black",
+        "heavy",
+        "book",
+        "italic",
     ];
     let lower = ps.to_lowercase();
     for suffix in STYLE_SUFFIXES {
@@ -651,7 +773,10 @@ fn infer_font_style_from_name(post_script_name: &str, name: &str) -> String {
 /// the clip's `fontFamily`; `None` otherwise. This is the fallback used when the
 /// editor didn't set an explicit `fontWeight`/`fontStyle` but shipped a face
 /// whose PostScript name encodes the intended weight/style.
-pub fn infer_clip_font(project: &ner_snapshot::ProjectState, clip: &ner_snapshot::Clip) -> Option<(u16, String)> {
+pub fn infer_clip_font(
+    project: &ner_snapshot::ProjectState,
+    clip: &ner_snapshot::Clip,
+) -> Option<(u16, String)> {
     use crate::text_renderer::canonical_family_key;
     let raw = clip.details.get("fontFamily").and_then(|v| v.as_str())?;
     let family = canonical_family_key(raw);
@@ -659,7 +784,12 @@ pub fn infer_clip_font(project: &ner_snapshot::ProjectState, clip: &ner_snapshot
         return None;
     }
     let mut matched: Option<(u16, String)> = None;
-    let wants_italic = clip.details.get("fontStyle").and_then(|v| v.as_str()).map(|s| s == "italic").unwrap_or(false);
+    let wants_italic = clip
+        .details
+        .get("fontStyle")
+        .and_then(|v| v.as_str())
+        .map(|s| s == "italic")
+        .unwrap_or(false);
     for f in &project.fonts {
         let fam = canonical_family_key(&infer_font_family_from_postscript(&f.post_script_name));
         if fam != family {
@@ -699,11 +829,19 @@ pub(crate) fn parse_css_color(hex: &str) -> [u8; 4] {
         if parts.len() >= 3 {
             let clamp_channel = |v: f64| v.round().clamp(0.0, 255.0) as u8;
             let a = if is_alpha {
-                parts.get(3).map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).unwrap_or(255)
+                parts
+                    .get(3)
+                    .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                    .unwrap_or(255)
             } else {
                 255
             };
-            return [clamp_channel(parts[0]), clamp_channel(parts[1]), clamp_channel(parts[2]), a];
+            return [
+                clamp_channel(parts[0]),
+                clamp_channel(parts[1]),
+                clamp_channel(parts[2]),
+                a,
+            ];
         }
     }
     let hex = hex.trim_start_matches('#');
@@ -830,7 +968,16 @@ pub fn layout_caption_with_style(
         background_gradient: None,
     };
     let measurer = HeuristicTextMeasurer;
-    layout_with_style(text, &style, canvas_width, canvas_height, clip, &measurer, 0.0, 30.0)
+    layout_with_style(
+        text,
+        &style,
+        canvas_width,
+        canvas_height,
+        clip,
+        &measurer,
+        0.0,
+        30.0,
+    )
 }
 
 /// Core layout output: box-relative words plus per-line metrics. Words are
@@ -854,8 +1001,17 @@ pub fn layout_with_style(
     time_ms: f64,
     fps: f64,
 ) -> Vec<WordLayout> {
-    layout_with_style_full(text, style, canvas_width, canvas_height, clip, measurer, time_ms, fps)
-        .words
+    layout_with_style_full(
+        text,
+        style,
+        canvas_width,
+        canvas_height,
+        clip,
+        measurer,
+        time_ms,
+        fps,
+    )
+    .words
 }
 
 /// Full layout (TRANSFORM_CONTRACT.md §2/§5): measure into a content-sized
@@ -888,22 +1044,47 @@ pub fn layout_with_style_full(
     };
 
     let font_size = style.font_size;
-    let letter_spacing = if style.letter_spacing.is_finite() { style.letter_spacing } else { 0.0 };
-    let word_spacing = if style.word_spacing.is_finite() { style.word_spacing } else { 0.0 };
+    let letter_spacing = if style.letter_spacing.is_finite() {
+        style.letter_spacing
+    } else {
+        0.0
+    };
+    let word_spacing = if style.word_spacing.is_finite() {
+        style.word_spacing
+    } else {
+        0.0
+    };
     // Natural inter-word space advance: the width of a space glyph. `word_spacing`
     // is EXTRA spacing on top of this; without the space advance, words render
     // stuck together ("New"+"Text" instead of "New Text"). `text.split_whitespace()`
     // discards the literal space, so we recover its width from the measurer.
-    let space_advance = measurer.measure(" ", style.font_size, style.font_weight as u16, &style.font_family);
+    let space_advance = measurer.measure(
+        " ",
+        style.font_size,
+        style.font_weight as u16,
+        &style.font_family,
+    );
 
     // Caption clips use TS-parity layout (center coords, lineBreaks, no width-wrap).
     let is_caption = clip.clip_type == ner_snapshot::ClipType::Caption
-        || clip.details.get("wordBehavior").and_then(|v| v.as_object()).is_some();
+        || clip
+            .details
+            .get("wordBehavior")
+            .and_then(|v| v.as_object())
+            .is_some();
 
     if is_caption {
         let (words, line_metrics) = layout_caption_ts_parity(
-            style, box_width, canvas_height, clip, measurer, time_ms, fps,
-            &parsed_words, letter_spacing, word_spacing,
+            style,
+            box_width,
+            canvas_height,
+            clip,
+            measurer,
+            time_ms,
+            fps,
+            &parsed_words,
+            letter_spacing,
+            word_spacing,
         );
         let total_height: f64 = line_metrics.iter().map(|m| m.height).sum();
         return LayoutOutput {
@@ -922,19 +1103,37 @@ pub fn layout_with_style_full(
     // content width. The old `box_width * 0.8` fallback wrapped at a width the
     // preview never used, so exports re-flowed lines (2 lines in Preview ↔
     // 1 line in export and vice versa).
-    let css_max_width = if style.max_width > 0.0 { style.max_width } else { 600.0 };
+    let css_max_width = if style.max_width > 0.0 {
+        style.max_width
+    } else {
+        600.0
+    };
     // Border-box parity: with the box background enabled the container's
     // padding sits INSIDE its width (the editor's global `box-sizing:
     // border-box` reset), so the wrap width shrinks by the horizontal
     // padding. Precedence matches resolve_word_box's plain-text defaults.
     let box_wrap_inset = {
-        let flag = clip.details.get("boxBackgroundEnabled").and_then(|v| v.as_bool())
-            .or_else(|| clip.details.get("box_background_enabled").and_then(|v| v.as_bool()));
+        let flag = clip
+            .details
+            .get("boxBackgroundEnabled")
+            .and_then(|v| v.as_bool())
+            .or_else(|| {
+                clip.details
+                    .get("box_background_enabled")
+                    .and_then(|v| v.as_bool())
+            });
         let legacy_bg = clip.details.get("backgroundColor").and_then(|v| v.as_str());
         if crate::text_render_ir::box_background_visible_from(flag, legacy_bg) {
-            let pad_x = clip.details.get("boxPaddingX").and_then(|v| v.as_f64())
+            let pad_x = clip
+                .details
+                .get("boxPaddingX")
+                .and_then(|v| v.as_f64())
                 .or_else(|| clip.details.get("box_padding_x").and_then(|v| v.as_f64()))
-                .or_else(|| clip.details.get("containerPaddingX").and_then(|v| v.as_f64()))
+                .or_else(|| {
+                    clip.details
+                        .get("containerPaddingX")
+                        .and_then(|v| v.as_f64())
+                })
                 .unwrap_or(16.0);
             2.0 * pad_x.max(0.0)
         } else {
@@ -1005,13 +1204,21 @@ pub fn layout_with_style_full(
                 outline: None,
                 gradient: None,
             };
-            item.width = measurer.measure_styled(&item.text, item.font_size, item.font_weight as u16, &item.font_style, &item.font_family)
-                + letter_spacing * item.text.chars().count() as f64;
+            item.width = measurer.measure_styled(
+                &item.text,
+                item.font_size,
+                item.font_weight as u16,
+                &item.font_style,
+                &item.font_family,
+            ) + letter_spacing * item.text.chars().count() as f64;
             items.push(item);
         }
     } else {
         for w in &parsed_words {
-            let transformed = apply_text_transform(&w.text, w.text_transform.as_deref().unwrap_or(&style.text_transform));
+            let transformed = apply_text_transform(
+                &w.text,
+                w.text_transform.as_deref().unwrap_or(&style.text_transform),
+            );
             let f_size = w.font_size.unwrap_or(style.font_size);
             let f_weight = w.font_weight.unwrap_or(style.font_weight);
             let mut item = Item {
@@ -1021,8 +1228,14 @@ pub fn layout_with_style_full(
                 opacity: w.opacity,
                 font_size: f_size,
                 font_weight: f_weight,
-                font_family: w.font_family.clone().unwrap_or_else(|| style.font_family.clone()),
-                font_style: w.font_style.clone().unwrap_or_else(|| style.font_style.clone()),
+                font_family: w
+                    .font_family
+                    .clone()
+                    .unwrap_or_else(|| style.font_family.clone()),
+                font_style: w
+                    .font_style
+                    .clone()
+                    .unwrap_or_else(|| style.font_style.clone()),
                 background_color: w.background_color.clone(),
                 background_opacity: w.background_opacity,
                 start_ms: w.start_ms,
@@ -1042,8 +1255,14 @@ pub fn layout_with_style_full(
                 outline: w.outline,
                 gradient: w.gradient.clone(),
             };
-            item.width = measurer.measure_styled(&item.text, item.font_size, item.font_weight as u16, &item.font_style, &item.font_family)
-                + (w.letter_spacing.unwrap_or(letter_spacing)) * item.text.chars().count() as f64;
+            item.width = measurer.measure_styled(
+                &item.text,
+                item.font_size,
+                item.font_weight as u16,
+                &item.font_style,
+                &item.font_family,
+            ) + (w.letter_spacing.unwrap_or(letter_spacing))
+                * item.text.chars().count() as f64;
             items.push(item);
         }
     }
@@ -1052,7 +1271,11 @@ pub fn layout_with_style_full(
     let mut lines: Vec<Vec<usize>> = vec![vec![]];
     let mut current_line_width = 0.0;
     for (i, item) in items.iter().enumerate() {
-        let gap = if lines.last().unwrap().is_empty() { 0.0 } else { space_advance + word_spacing };
+        let gap = if lines.last().unwrap().is_empty() {
+            0.0
+        } else {
+            space_advance + word_spacing
+        };
         let item_w = item.width + gap;
         if current_line_width + item_w > max_line_width && !lines.last().unwrap().is_empty() {
             lines.push(vec![]);
@@ -1077,16 +1300,22 @@ pub fn layout_with_style_full(
     // modes (parity with the TS headless evaluator). Plain text clips keep the
     // legacy color/opacity contract.
     let is_caption = clip.clip_type == ner_snapshot::ClipType::Caption
-        || clip.details.get("wordBehavior").and_then(|v| v.as_object()).is_some();
-    let caption_ctx: Option<(word_resolve::WordBehavior, word_resolve::WordBehaviorDefaults)> =
-        if is_caption {
-            Some((
-                word_resolve::read_word_behavior(clip),
-                word_resolve::read_word_defaults(clip),
-            ))
-        } else {
-            None
-        };
+        || clip
+            .details
+            .get("wordBehavior")
+            .and_then(|v| v.as_object())
+            .is_some();
+    let caption_ctx: Option<(
+        word_resolve::WordBehavior,
+        word_resolve::WordBehaviorDefaults,
+    )> = if is_caption {
+        Some((
+            word_resolve::read_word_behavior(clip),
+            word_resolve::read_word_defaults(clip),
+        ))
+    } else {
+        None
+    };
 
     let mut result = Vec::new();
     let mut line_metrics: Vec<LineMetric> = Vec::new();
@@ -1118,7 +1347,11 @@ pub fn layout_with_style_full(
         let mut x = start_x;
         for (pos, &i) in line.iter().enumerate() {
             let item = &items[i];
-            let gap_before = if pos == 0 { 0.0 } else { space_advance + word_spacing };
+            let gap_before = if pos == 0 {
+                0.0
+            } else {
+                space_advance + word_spacing
+            };
             x += gap_before;
 
             // Per-word animation timing (frame-based parity).
@@ -1196,7 +1429,10 @@ pub fn layout_with_style_full(
                 font_family_override: None,
                 background_color_override: item.background_color.clone(),
                 background_opacity_override: item.background_opacity,
-                text_align: item.text_align.clone().unwrap_or_else(|| style.text_align.clone()),
+                text_align: item
+                    .text_align
+                    .clone()
+                    .unwrap_or_else(|| style.text_align.clone()),
                 animation: state.meta,
                 anim_opacity: state.opacity,
                 anim_offset_x: state.offset_x,
@@ -1215,14 +1451,16 @@ pub fn layout_with_style_full(
                 anchor_y: 0.5,
                 // Per-word wordBlurAmount wins; backdropBlur is the legacy
                 // clip-level fallback (canonicalWord.blur parity with Preview).
-                blur: item.blur
+                blur: item
+                    .blur
                     .or_else(|| clip.details.get("backdropBlur").and_then(|v| v.as_f64()))
                     .unwrap_or(0.0),
                 word_box: resolve_word_box(
                     &clip.details,
                     i,
                     (
-                        item.background_color.as_deref()
+                        item.background_color
+                            .as_deref()
                             .or(style.background_color.as_deref()),
                         item.background_opacity.unwrap_or(style.background_opacity),
                     ),
@@ -1310,7 +1548,16 @@ pub fn build_layout(
         }
     } else {
         let style = parse_typography_style(clip, canvas_width);
-        layout_with_style_full(text, &style, canvas_width, canvas_height, clip, measurer, time_ms, fps)
+        layout_with_style_full(
+            text,
+            &style,
+            canvas_width,
+            canvas_height,
+            clip,
+            measurer,
+            time_ms,
+            fps,
+        )
     };
 
     let box_x = transform.x;
@@ -1360,7 +1607,10 @@ pub fn build_layout(
         layout_hash: String::new(),
     };
     layout.layout_hash = layout.compute_hash(&out.words);
-    BuiltLayout { layout, words: out.words }
+    BuiltLayout {
+        layout,
+        words: out.words,
+    }
 }
 
 // ─── Caption TS-parity layout ──────────────────────────────────────────────
@@ -1375,17 +1625,22 @@ fn compute_caption_lines(parsed_words: &[WordData], clip: &Clip) -> Vec<Vec<usiz
     let mut manual_breaks: Vec<usize> = details
         .get("lineBreaks")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_f64().map(|n| n as usize)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_f64().map(|n| n as usize))
+                .collect()
+        })
         .unwrap_or_default();
 
     // wordBehavior break-mode: if layoutMode == "break", insert breaks around
     // the keyword/power word (matching TS computeBreakLineBreaks).
     let wb = details.get("wordBehavior").and_then(|v| v.as_object());
-    let layout_mode = wb.and_then(|o| o.get("layoutMode")).and_then(|v| v.as_str()).unwrap_or("straight");
+    let layout_mode = wb
+        .and_then(|o| o.get("layoutMode"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("straight");
     if layout_mode == "break" && manual_breaks.is_empty() {
-        let power_idx = parsed_words
-            .iter()
-            .position(|w| w.is_power || w.is_keyword);
+        let power_idx = parsed_words.iter().position(|w| w.is_power || w.is_keyword);
         if let Some(idx) = power_idx {
             let before = idx;
             let after = parsed_words.len() - idx - 1;
@@ -1406,7 +1661,10 @@ fn compute_caption_lines(parsed_words: &[WordData], clip: &Clip) -> Vec<Vec<usiz
     let mut current_line: Vec<usize> = Vec::new();
     let mut break_idx = 0;
     for (i, _w) in parsed_words.iter().enumerate() {
-        if break_idx < manual_breaks.len() && i == manual_breaks[break_idx] && !current_line.is_empty() {
+        if break_idx < manual_breaks.len()
+            && i == manual_breaks[break_idx]
+            && !current_line.is_empty()
+        {
             lines.push(current_line);
             current_line = Vec::new();
             break_idx += 1;
@@ -1498,10 +1756,24 @@ fn layout_caption_ts_parity(
     // Natural inter-word space advance (width of a space glyph). `word_spacing` is
     // an EXTRA spacing; without the space advance, words render stuck together.
     // `text.split_whitespace()` discards the literal space, so recover its width.
-    let space_advance = measurer.measure(" ", style.font_size, style.font_weight as u16, &style.font_family);
-    let active_color = details.get("activeColor").and_then(|v| v.as_str()).unwrap_or("#FFD700");
-    let appeared_color = details.get("appearedColor").and_then(|v| v.as_str()).unwrap_or("#FFFFFF");
-    let is_keyword_color = details.get("isKeywordColor").and_then(|v| v.as_str()).unwrap_or("transparent");
+    let space_advance = measurer.measure(
+        " ",
+        style.font_size,
+        style.font_weight as u16,
+        &style.font_family,
+    );
+    let active_color = details
+        .get("activeColor")
+        .and_then(|v| v.as_str())
+        .unwrap_or("#FFD700");
+    let appeared_color = details
+        .get("appearedColor")
+        .and_then(|v| v.as_str())
+        .unwrap_or("#FFFFFF");
+    let is_keyword_color = details
+        .get("isKeywordColor")
+        .and_then(|v| v.as_str())
+        .unwrap_or("transparent");
     let inactive_word_opacity = details
         .get("wordBehavior")
         .and_then(|v| v.as_object())
@@ -1515,7 +1787,10 @@ fn layout_caption_ts_parity(
         .map(|s| s.to_string());
 
     let is_caption = clip.clip_type == ner_snapshot::ClipType::Caption
-        || details.get("wordBehavior").and_then(|v| v.as_object()).is_some();
+        || details
+            .get("wordBehavior")
+            .and_then(|v| v.as_object())
+            .is_some();
 
     // ── Build items with per-word font overrides from maps ─────────────────
     struct CaptionItem {
@@ -1562,16 +1837,25 @@ fn layout_caption_ts_parity(
             .and_then(|o| o.get(&key))
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
-            .unwrap_or_else(|| w.font_family.clone().unwrap_or_else(|| style.font_family.clone()));
+            .unwrap_or_else(|| {
+                w.font_family
+                    .clone()
+                    .unwrap_or_else(|| style.font_family.clone())
+            });
         let f_style = word_font_styles
             .and_then(|o| o.get(&key))
             .and_then(|v| v.as_str())
             .unwrap_or(&style.font_style)
             .to_string();
 
-        let item_text = apply_text_transform(&w.text, w.text_transform.as_deref().unwrap_or(&style.text_transform));
-        let width = measurer.measure_styled(&item_text, f_size, f_weight as u16, &f_style, &f_family)
-            + (w.letter_spacing.unwrap_or(eff_letter_spacing)) * item_text.chars().count() as f64;
+        let item_text = apply_text_transform(
+            &w.text,
+            w.text_transform.as_deref().unwrap_or(&style.text_transform),
+        );
+        let width =
+            measurer.measure_styled(&item_text, f_size, f_weight as u16, &f_style, &f_family)
+                + (w.letter_spacing.unwrap_or(eff_letter_spacing))
+                    * item_text.chars().count() as f64;
 
         items.push(CaptionItem {
             text: item_text,
@@ -1582,7 +1866,10 @@ fn layout_caption_ts_parity(
             font_weight: f_weight,
             font_family: f_family,
             font_style: f_style,
-            background_color: w.background_color.clone().or_else(|| style.background_color.clone()),
+            background_color: w
+                .background_color
+                .clone()
+                .or_else(|| style.background_color.clone()),
             background_opacity: w.background_opacity.or(Some(style.background_opacity)),
             start_ms: w.start_ms,
             end_ms: w.end_ms,
@@ -1666,13 +1953,13 @@ fn layout_caption_ts_parity(
                 &clip.details,
                 ordinal_base + pos,
                 (
-                    item.background_color.as_deref().or(style.background_color.as_deref()),
+                    item.background_color
+                        .as_deref()
+                        .or(style.background_color.as_deref()),
                     item.background_opacity.unwrap_or(style.background_opacity),
                 ),
             ) {
-                Some(b) => {
-                    2.0 * (b.padding_x + b.border.as_ref().map_or(0.0, |bd| bd.width))
-                }
+                Some(b) => 2.0 * (b.padding_x + b.border.as_ref().map_or(0.0, |bd| bd.width)),
                 None => 0.0,
             }
         };
@@ -1752,9 +2039,10 @@ fn layout_caption_ts_parity(
             });
 
             // Resolve opacity: wordOpacities map first, then mode logic.
-            let override_opacity = word_opacities
-                .and_then(|o| o.get(&key))
-                .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())));
+            let override_opacity = word_opacities.and_then(|o| o.get(&key)).and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+            });
             let resolved_opacity = override_opacity.unwrap_or_else(|| {
                 if is_caption {
                     crate::word_resolve::resolve_word_opacity(
@@ -1778,7 +2066,7 @@ fn layout_caption_ts_parity(
                 line_word_count: line.len() as u32,
                 start_ms: item.start_ms.unwrap_or(0.0),
                 end_ms: item.end_ms.unwrap_or(f64::MAX),
-                x: x + item.width / 2.0, // CENTER x
+                x: x + item.width / 2.0,         // CENTER x
                 y: line_top + line_height / 2.0, // CENTER y (box-relative)
                 width: item.width,
                 height: line_height,
@@ -1800,7 +2088,10 @@ fn layout_caption_ts_parity(
                 font_family_override: None,
                 background_color_override: item.background_color.clone(),
                 background_opacity_override: item.background_opacity,
-                text_align: item.text_align.clone().unwrap_or_else(|| style.text_align.clone()),
+                text_align: item
+                    .text_align
+                    .clone()
+                    .unwrap_or_else(|| style.text_align.clone()),
                 animation: state.meta,
                 anim_opacity: state.opacity,
                 anim_offset_x: state.offset_x,
@@ -1819,7 +2110,8 @@ fn layout_caption_ts_parity(
                 anchor_y: 0.5,
                 // Per-word wordBlurAmount wins; backdropBlur is the legacy
                 // clip-level fallback (canonicalWord.blur parity with Preview).
-                blur: item.blur
+                blur: item
+                    .blur
                     .or_else(|| clip.details.get("backdropBlur").and_then(|v| v.as_f64()))
                     .unwrap_or(0.0),
                 word_box: if suppress_per_word_bg {
@@ -1829,7 +2121,8 @@ fn layout_caption_ts_parity(
                         &clip.details,
                         global_idx,
                         (
-                            item.background_color.as_deref()
+                            item.background_color
+                                .as_deref()
                                 .or(style.background_color.as_deref()),
                             item.background_opacity.unwrap_or(style.background_opacity),
                         ),
@@ -2094,7 +2387,10 @@ mod tests {
                 {"word": "world", "start": 500.0, "end": 1000.0}
             ]
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let data = parse_word_data(&clip_with_details(map));
@@ -2121,13 +2417,23 @@ mod tests {
             "wordBehavior": {"mode": "plain"},
             "fontSize": 48.0
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
         let out = layout_with_style_full(
-            "New Text", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0,
+            "New Text",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
         );
         let words = &out.words;
         assert_eq!(words.len(), 2, "two words laid out");
@@ -2146,7 +2452,8 @@ mod tests {
         assert!(
             line_w > bare + 1.0,
             "line width must include space advance (line={}, bare={})",
-            line_w, bare
+            line_w,
+            bare
         );
     }
 
@@ -2161,7 +2468,10 @@ mod tests {
             "wordColors": {"0": "#ff0000"},
             "wordOpacities": {"1": 0.5}
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let data = parse_word_data(&clip_with_details(map));
@@ -2172,7 +2482,10 @@ mod tests {
     #[test]
     fn parse_word_data_falls_back_to_plain_text() {
         let details = serde_json::json!({ "text": "One two three" });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let data = parse_word_data(&clip_with_details(map));
@@ -2195,7 +2508,10 @@ mod tests {
             "writingMode": "horizontal-tb",
             "maxWidth": 800.0
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let style = parse_typography_style(&clip_with_details(map), 1920.0);
@@ -2211,7 +2527,10 @@ mod tests {
     fn parse_style_reads_string_font_weight() {
         // The editor serializes fontWeight as a string for some clips.
         let details = serde_json::json!({ "fontWeight": "700" });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let style = parse_typography_style(&clip_with_details(map), 1920.0);
@@ -2231,7 +2550,10 @@ mod tests {
             ("light", 300.0),
         ] {
             let details = serde_json::json!({ "fontWeight": kw, "text": "x" });
-            let map = details.as_object().unwrap().iter()
+            let map = details
+                .as_object()
+                .unwrap()
+                .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
             let style = parse_typography_style(&clip_with_details(map), 1920.0);
@@ -2245,17 +2567,25 @@ mod tests {
                        {"word": "b", "start": 500.0, "end": 1000.0} ]
         });
         let parsed = parse_word_data(&clip_with_details(
-            details.as_object().unwrap().iter()
+            details
+                .as_object()
+                .unwrap()
+                .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         ));
         assert_eq!(parsed[0].font_weight, Some(700.0));
-        let style = parse_typography_style(&clip_with_details(
-            serde_json::json!({ "text": "a b", "wordWeights": { "1": "semibold" } })
-                .as_object().unwrap().iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
-        ), 1920.0);
+        let style = parse_typography_style(
+            &clip_with_details(
+                serde_json::json!({ "text": "a b", "wordWeights": { "1": "semibold" } })
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            ),
+            1920.0,
+        );
         // Style-level stays default; the map is consumed at layout time —
         // just verify the helper path directly:
         assert_eq!(
@@ -2283,7 +2613,10 @@ mod tests {
             "box_radius_br": 120.0,
             "box_radius_bl": 0.0
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
@@ -2314,14 +2647,23 @@ mod tests {
             "boxRadiusTL": 120.0,
             "boxRadiusBR": 120.0
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
         assert_eq!(b.radius_tl, 120.0, "explicit TL must win");
         assert_eq!(b.radius_br, 120.0, "explicit BR must win");
-        assert_eq!(b.radius_tr, 8.0, "missing TR falls back to editor default 8");
-        assert_eq!(b.radius_bl, 8.0, "missing BL falls back to editor default 8");
+        assert_eq!(
+            b.radius_tr, 8.0,
+            "missing TR falls back to editor default 8"
+        );
+        assert_eq!(
+            b.radius_bl, 8.0,
+            "missing BL falls back to editor default 8"
+        );
     }
 
     #[test]
@@ -2337,7 +2679,10 @@ mod tests {
             "boxRadiusTL": 120.0,
             "boxRadiusBR": 120.0
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let b = resolve_word_box(&map, 0, (None, 0.0)).expect("box should be enabled");
@@ -2352,7 +2697,10 @@ mod tests {
             "borderWidth": 2.0,
             "borderColor": "#ff0000"
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let style = parse_typography_style(&clip_with_details(map), 1920.0);
@@ -2370,7 +2718,10 @@ mod tests {
             "textGradient": {"enabled": true, "colorA": "#ffffff", "colorB": "#ff0000", "angle": 45.0},
             "glow": {"enabled": true, "color": "#00ff00", "blur": 10.0, "opacity": 0.8}
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let style = parse_typography_style(&clip_with_details(map), 1920.0);
@@ -2390,16 +2741,31 @@ mod tests {
             "textAlign": "center",
             "textPosition": "center"
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         assert!(!words.is_empty());
         // Multiple lines are produced when wrapping at 300px.
         let ys: Vec<f64> = words.iter().map(|w| w.y).collect();
-        assert!(ys.windows(2).any(|w| w[0] != w[1]), "expected line wrapping");
+        assert!(
+            ys.windows(2).any(|w| w[0] != w[1]),
+            "expected line wrapping"
+        );
     }
 
     #[test]
@@ -2408,12 +2774,24 @@ mod tests {
             "text": "hello world",
             "textTransform": "uppercase"
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         assert_eq!(words[0].text, "HELLO");
         assert_eq!(words[1].text, "WORLD");
     }
@@ -2430,20 +2808,41 @@ mod tests {
                 {"word": "world", "start": 0.0, "end": 2000.0}
             ]
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
         // Mid-entry: opacity partial.
-        let mid = layout_with_style("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 100.0, 30.0);
+        let mid = layout_with_style(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            100.0,
+            30.0,
+        );
         assert!(mid[0].anim_opacity < 1.0);
         assert!(mid[0].opacity < 1.0);
         assert!(mid[0].is_active);
         assert!(mid[0].is_appeared);
         // Settled after animation window.
-        let settled = layout_with_style("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 1000.0, 30.0);
+        let settled = layout_with_style(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            1000.0,
+            30.0,
+        );
         assert_eq!(settled[0].anim_opacity, 1.0);
         assert_eq!(settled[0].opacity, 1.0);
     }
@@ -2461,14 +2860,26 @@ mod tests {
             "appearedColor": "#888888",
             "color": "#ffffff"
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
         // Word 0 is active at t=500ms → activeColor.
-        let words = layout_with_style("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 500.0, 30.0);
+        let words = layout_with_style(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            500.0,
+            30.0,
+        );
         assert_eq!(words[0].color, "#00ff00");
         assert_eq!(words[0].opacity, 1.0);
         // Word 1 not yet appeared → inactive opacity.
@@ -2489,12 +2900,24 @@ mod tests {
             "boxBorderColor": "#00ff00",
             "boxBlur": 3.0,
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let wb = words.words[0].word_box.as_ref().expect("word box resolved");
         assert_eq!(wb.color, [255, 0, 0, 255]);
         assert_eq!(wb.opacity, 0.5);
@@ -2520,12 +2943,24 @@ mod tests {
             "boxPaddingX": 6.0,
             "boxPaddingY": 4.0,
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let wb = words.words[0].word_box.as_ref().expect("word box resolved");
         // glass forces a white pill at opacity x 0.15.
         assert_eq!(wb.color, [255, 255, 255, 255]);
@@ -2540,12 +2975,24 @@ mod tests {
             "boxGradientColorB": "#0000ff",
             "boxGradientAngle": 45.0,
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let wb = words.words[0].word_box.as_ref().expect("word box resolved");
         let g = wb.gradient.as_ref().expect("gradient via boxStyle");
         assert_eq!(g.color_a, "#ff0000");
@@ -2562,12 +3009,24 @@ mod tests {
             "containerPaddingY": 8.0,
             "backdropBlur": 6.0,
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let wb = words.words[0].word_box.as_ref().expect("word box resolved");
         assert_eq!(wb.padding_x, 12.0);
         assert_eq!(wb.padding_y, 8.0);
@@ -2588,17 +3047,32 @@ mod tests {
                 "0": {"boxBackgroundEnabled": true, "boxColor": "#ff0000", "boxPaddingX": 10.0, "boxRadius": 4.0, "boxBorderWidth": 1.0}
             }
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let wb0 = words.words[0].word_box.as_ref().expect("word 0 box");
         assert_eq!(wb0.color, [255, 0, 0, 255]);
         assert_eq!(wb0.padding_x, 10.0);
         assert_eq!(wb0.radius_tl, 4.0);
-        let wb1 = words.words[1].word_box.as_ref().expect("word 1 inherits clip box");
+        let wb1 = words.words[1]
+            .word_box
+            .as_ref()
+            .expect("word 1 inherits clip box");
         assert_eq!(wb1.color, [255, 255, 255, 255]);
     }
 
@@ -2620,13 +3094,25 @@ mod tests {
             "wordGradients": {"0": {"type": "linear", "angle": 45.0, "colorA": "#ff0000", "colorB": "#00ff00"}},
             "wordBackgrounds": {"0": "#222222"},
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
-        let out = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let out = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let words = out.words;
         assert_eq!(words[0].rotation, 15.0);
         assert_eq!(words[0].font_style, "italic");
@@ -2648,7 +3134,10 @@ mod tests {
         let gr = words[0].word_gradient.as_ref().expect("gradient");
         assert_eq!(gr.angle, 45.0);
         assert_eq!(gr.stops.len(), 2);
-        assert_eq!(words[0].background_color_override.as_deref(), Some("#222222"));
+        assert_eq!(
+            words[0].background_color_override.as_deref(),
+            Some("#222222")
+        );
     }
 
     #[test]
@@ -2664,16 +3153,32 @@ mod tests {
             "text": "alpha beta gamma",
             "textDecoration": "underline",
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
         assert_eq!(style.text_decoration, "underline");
-        let out = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let out = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         assert!(style.text_decoration.contains("underline"));
         for w in &out.words {
-            assert!(w.decoration_override.is_none(), "word {} must not carry an explicit decoration override", w.index);
+            assert!(
+                w.decoration_override.is_none(),
+                "word {} must not carry an explicit decoration override",
+                w.index
+            );
         }
 
         // Explicit per-word decoration still lands on that word only.
@@ -2681,13 +3186,28 @@ mod tests {
             "text": "alpha beta gamma",
             "wordDecorations": {"1": "underline line-through"},
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let clip = clip_with_details(map);
         let style = parse_typography_style(&clip, 1920.0);
-        let out = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
-        assert_eq!(out.words[1].decoration_override.as_deref(), Some("underline line-through"));
+        let out = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
+        assert_eq!(
+            out.words[1].decoration_override.as_deref(),
+            Some("underline line-through")
+        );
         assert!(out.words[0].decoration_override.is_none());
         assert!(out.words[2].decoration_override.is_none());
     }
@@ -2706,13 +3226,25 @@ mod tests {
             "wordStrokes": {"2": [{"width": 4.0, "color": "#112233", "opacity": 0.5}]},
             "wordOutlines": {"2": [{"width": 6.0, "color": "#445566"}]}
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
-        let out = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let out = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         let words = out.words;
 
         let gl = words[0].word_glow.as_ref().expect("array glow must land");
@@ -2723,11 +3255,17 @@ mod tests {
         assert_eq!(gl.radius, 17.0, "radius = min(blur,14)*intensity + spread");
         assert_eq!(gl.color, [255, 255, 0, 255]);
 
-        let sh = words[1].word_shadow.as_ref().expect("array shadow must land");
+        let sh = words[1]
+            .word_shadow
+            .as_ref()
+            .expect("array shadow must land");
         assert_eq!(sh.x, 3.0);
         assert_eq!(sh.blur, 5.0);
 
-        let st = words[2].word_stroke.as_ref().expect("array stroke must land");
+        let st = words[2]
+            .word_stroke
+            .as_ref()
+            .expect("array stroke must land");
         assert_eq!(st.width, 4.0);
         let ol = words[2].outline.as_ref().expect("array outline must land");
         assert_eq!(ol.width, 6.0);
@@ -2747,13 +3285,26 @@ mod tests {
             "color": "#ffffff",
             "wordBehavior": { "mode": "plain" }
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 1500.0, 30.0).words;
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            1500.0,
+            30.0,
+        )
+        .words;
         for w in &words {
             assert_eq!(
                 crate::text_renderer::parse_color(&w.color),
@@ -2774,13 +3325,26 @@ mod tests {
             ],
             "wordBehavior": { "mode": "plain" }
         });
-        let map = timed.as_object().unwrap().iter()
+        let map = timed
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 500.0, 30.0).words;
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            500.0,
+            30.0,
+        )
+        .words;
         assert_eq!(
             crate::text_renderer::parse_color(&words[0].color),
             Some([255, 215, 0, 255]),
@@ -2807,18 +3371,34 @@ mod tests {
         };
         let eval = |clip: &Clip| {
             let style = parse_typography_style(clip, 1920.0);
-            layout_with_style_full("", &style, 1920.0, 1080.0, clip, &HeuristicTextMeasurer, 0.0, 30.0).words
+            layout_with_style_full(
+                "",
+                &style,
+                1920.0,
+                1080.0,
+                clip,
+                &HeuristicTextMeasurer,
+                0.0,
+                30.0,
+            )
+            .words
         };
 
         // Default: space-glyph advance (48 * 0.6 = 28.8px) between word boxes.
         let words = eval(&mk(0.0));
         let delta = (words[1].x - words[1].width * 0.5) - (words[0].x + words[0].width * 0.5);
-        assert!((delta - 28.8).abs() < 0.01, "gap must be fontSize*0.6, got {delta}");
+        assert!(
+            (delta - 28.8).abs() < 0.01,
+            "gap must be fontSize*0.6, got {delta}"
+        );
 
         // wordSpacing set: added on top of the space-glyph advance.
         let words = eval(&mk(10.0));
         let delta = (words[1].x - words[1].width * 0.5) - (words[0].x + words[0].width * 0.5);
-        assert!((delta - 38.8).abs() < 0.01, "gap must be fontSize*0.6 + wordSpacing, got {delta}");
+        assert!(
+            (delta - 38.8).abs() < 0.01,
+            "gap must be fontSize*0.6 + wordSpacing, got {delta}"
+        );
     }
 
     #[test]
@@ -2827,17 +3407,32 @@ mod tests {
             "text": "alpha beta",
             "wordLetterSpacings": {"0": 10.0}
         });
-        let map = details.as_object().unwrap().iter()
+        let map = details
+            .as_object()
+            .unwrap()
+            .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut clip = clip_with_details(map);
         clip.clip_type = ner_snapshot::ClipType::Caption;
         let style = parse_typography_style(&clip, 1920.0);
-        let words = layout_with_style_full("", &style, 1920.0, 1080.0, &clip, &HeuristicTextMeasurer, 0.0, 30.0);
+        let words = layout_with_style_full(
+            "",
+            &style,
+            1920.0,
+            1080.0,
+            &clip,
+            &HeuristicTextMeasurer,
+            0.0,
+            30.0,
+        );
         // "alpha" has 5 glyphs × 10px spacing added.
         let w0 = words.words[0].width;
         let w1 = words.words[1].width;
-        assert!((w0 - w1).abs() > 40.0, "letter-spaced word is wider by 5×10px");
+        assert!(
+            (w0 - w1).abs() > 40.0,
+            "letter-spaced word is wider by 5×10px"
+        );
     }
 
     #[test]
@@ -2884,12 +3479,19 @@ mod tests {
                         }
                     }
                     "color" => assert_eq!(style.color, *v.as_str().unwrap()),
-                    "borderRadius" => assert!((style.border_radius - v.as_f64().unwrap()).abs() < 1e-9),
+                    "borderRadius" => {
+                        assert!((style.border_radius - v.as_f64().unwrap()).abs() < 1e-9)
+                    }
                     "borderWidth" => {
                         let bw = v.as_f64().unwrap();
                         let stroke = style.stroke_layers.first().map(|s| s.width);
                         if bw > 0.0 {
-                            assert_eq!(stroke, Some(bw), "borderWidth {} must produce a stroke layer", bw);
+                            assert_eq!(
+                                stroke,
+                                Some(bw),
+                                "borderWidth {} must produce a stroke layer",
+                                bw
+                            );
                         }
                     }
                     "borderColor" => {
