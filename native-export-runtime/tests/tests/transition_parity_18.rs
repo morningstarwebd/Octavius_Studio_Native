@@ -31,8 +31,8 @@ use std::sync::Arc;
 use ner_decoder::FrameProvider;
 use ner_evaluation::{CancellationToken, EvaluationEngine, FrameContext};
 use ner_protocol::snapshot::{
-    Background, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading, TimeRange,
-    Transform,
+    Background, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform,
 };
 use ner_renderer::{Backend, RenderPipeline};
 use ner_snapshot::ProjectState;
@@ -79,7 +79,10 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> Ex
         // `trim.from` feeds the transition handle computation (transition_eval.rs:
         // compute_outgoing_handle / compute_incoming_handle). A non-zero handle is
         // required or the render window collapses to a zero-width point (hard cut).
-        trim: TimeRange { from: handle, to: handle + 2.0 * trim_len },
+        trim: TimeRange {
+            from: handle,
+            to: handle + 2.0 * trim_len,
+        },
         transform: default_transform(),
         details,
         applied_effects: vec![],
@@ -95,8 +98,24 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> Ex
 /// of the given kind. Clips overlap-free with generous handles so the transition
 /// window is interior to the scanned frames.
 fn transition_snapshot(kind: &str, params: HashMap<String, f64>) -> ExportSnapshot {
-    let out = colormatte_clip("out", "#FF0000", TimeRange { from: 0.0, to: 200.0 }, 200.0);
-    let inc = colormatte_clip("inc", "#0000FF", TimeRange { from: 200.0, to: 400.0 }, 200.0);
+    let out = colormatte_clip(
+        "out",
+        "#FF0000",
+        TimeRange {
+            from: 0.0,
+            to: 200.0,
+        },
+        200.0,
+    );
+    let inc = colormatte_clip(
+        "inc",
+        "#0000FF",
+        TimeRange {
+            from: 200.0,
+            to: 400.0,
+        },
+        200.0,
+    );
     ExportSnapshot {
         version: ner_protocol::snapshot::SNAPSHOT_VERSION,
         evaluator_version: 1,
@@ -110,7 +129,10 @@ fn transition_snapshot(kind: &str, params: HashMap<String, f64>) -> ExportSnapsh
         start_frame: 0,
         end_frame: 11,
         total_frames: 12,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -140,7 +162,10 @@ fn transition_snapshot(kind: &str, params: HashMap<String, f64>) -> ExportSnapsh
         }],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -160,7 +185,10 @@ fn single_clip_snapshot(id: &str, color: &str, display: TimeRange) -> ExportSnap
         start_frame: 0,
         end_frame: 11,
         total_frames: 12,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -176,7 +204,10 @@ fn single_clip_snapshot(id: &str, color: &str, display: TimeRange) -> ExportSnap
         transitions: vec![],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -199,7 +230,10 @@ async fn render_pipe_frame(
     };
     let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
     let rendered = pipe
-        .render_frame(&evaluated, &HashMap::<String, Arc<dyn FrameProvider>>::new())
+        .render_frame(
+            &evaluated,
+            &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+        )
         .expect("render_frame");
     rendered.rgba
 }
@@ -315,8 +349,22 @@ fn transition_parity_all_18() {
             let other_backend = if gpu_ok { Backend::Cpu } else { Backend::Gpu };
             let mut other_pipe = RenderPipeline::with_backend(W, H, Some(other_backend)).await;
 
-            let out_only = single_clip_snapshot("out", "#FF0000", TimeRange { from: 0.0, to: 200.0 });
-            let inc_only = single_clip_snapshot("inc", "#0000FF", TimeRange { from: 200.0, to: 400.0 });
+            let out_only = single_clip_snapshot(
+                "out",
+                "#FF0000",
+                TimeRange {
+                    from: 0.0,
+                    to: 200.0,
+                },
+            );
+            let inc_only = single_clip_snapshot(
+                "inc",
+                "#0000FF",
+                TimeRange {
+                    from: 200.0,
+                    to: 400.0,
+                },
+            );
             let out_ref = render_pipe_frame(&mut ref_pipe, &out_only, 0).await;
             let inc_ref = render_pipe_frame(&mut ref_pipe, &inc_only, 11).await;
 
@@ -434,7 +482,8 @@ fn transition_parity_all_18() {
                     let mut degrade_frames: Vec<u32> = Vec::new();
                     for f in ((lo + 1)..hi).map(|i| i as u32) {
                         let as_kind = render_pipe_frame(&mut other_pipe, &snap, f).await;
-                        let as_dissolve = render_pipe_frame(&mut other_pipe, &dissolve_snap, f).await;
+                        let as_dissolve =
+                            render_pipe_frame(&mut other_pipe, &dissolve_snap, f).await;
                         let mse = mse_rgb(&as_dissolve, &as_kind);
                         if mse >= 20.0 {
                             // This interior frame is distinguishable — the CPU
