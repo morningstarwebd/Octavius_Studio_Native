@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use ner_protocol::snapshot::ExportSnapshot;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
 use std::process::Stdio;
 use std::sync::Arc;
 use symphonia::core::audio::{AudioBufferRef, Signal};
@@ -10,7 +11,6 @@ use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
-use std::process::Command as StdCommand;
 use tokio::process::Command;
 use tracing::{debug, info, warn};
 
@@ -206,9 +206,13 @@ fn parse_video_info(output: &str) -> Result<VideoInfo> {
                     let before = &word[..x_pos];
                     let after = &word[x_pos + 1..];
                     // Strip trailing non-digit chars like "[SAR" or ","
-                    let before_clean: String = before.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    let after_clean: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    if let (Ok(w), Ok(h)) = (before_clean.parse::<u32>(), after_clean.parse::<u32>()) {
+                    let before_clean: String =
+                        before.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    let after_clean: String =
+                        after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    if let (Ok(w), Ok(h)) =
+                        (before_clean.parse::<u32>(), after_clean.parse::<u32>())
+                    {
                         if w > 0 && h > 0 {
                             width = w;
                             height = h;
@@ -250,7 +254,12 @@ fn parse_video_info(output: &str) -> Result<VideoInfo> {
     if width == 0 || height == 0 {
         anyhow::bail!("Could not parse video dimensions");
     }
-    Ok(VideoInfo { width, height, fps, duration_ms })
+    Ok(VideoInfo {
+        width,
+        height,
+        fps,
+        duration_ms,
+    })
 }
 
 fn parse_duration_ms(dur: &str) -> f64 {
@@ -284,16 +293,32 @@ fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &str, frame_id
     let _ = std::fs::write(&rgba_path, data);
 
     let n = data.len() / 4;
-    let mut r_min = 255u8; let mut r_max = 0u8; let mut r_sum = 0u64;
-    let mut g_min = 255u8; let mut g_max = 0u8; let mut g_sum = 0u64;
-    let mut b_min = 255u8; let mut b_max = 0u8; let mut b_sum = 0u64;
-    let mut a_min = 255u8; let mut a_max = 0u8; let mut a_sum = 0u64;
+    let mut r_min = 255u8;
+    let mut r_max = 0u8;
+    let mut r_sum = 0u64;
+    let mut g_min = 255u8;
+    let mut g_max = 0u8;
+    let mut g_sum = 0u64;
+    let mut b_min = 255u8;
+    let mut b_max = 0u8;
+    let mut b_sum = 0u64;
+    let mut a_min = 255u8;
+    let mut a_max = 0u8;
+    let mut a_sum = 0u64;
     for chunk in data.chunks(4) {
         let (r, g, b, a) = (chunk[0], chunk[1], chunk[2], chunk[3]);
-        r_min = r_min.min(r); r_max = r_max.max(r); r_sum += r as u64;
-        g_min = g_min.min(g); g_max = g_max.max(g); g_sum += g as u64;
-        b_min = b_min.min(b); b_max = b_max.max(b); b_sum += b as u64;
-        a_min = a_min.min(a); a_max = a_max.max(a); a_sum += a as u64;
+        r_min = r_min.min(r);
+        r_max = r_max.max(r);
+        r_sum += r as u64;
+        g_min = g_min.min(g);
+        g_max = g_max.max(g);
+        g_sum += g as u64;
+        b_min = b_min.min(b);
+        b_max = b_max.max(b);
+        b_sum += b as u64;
+        a_min = a_min.min(a);
+        a_max = a_max.max(a);
+        a_sum += a as u64;
     }
     let nf = n as f64;
     info!(
@@ -309,8 +334,12 @@ fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &str, frame_id
 pub trait FrameProvider: Send + Sync {
     fn dimensions(&self) -> (u32, u32);
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame>;
-    fn duration_ms(&self) -> f64 { 0.0 }
-    fn fps(&self) -> f64 { 0.0 }
+    fn duration_ms(&self) -> f64 {
+        0.0
+    }
+    fn fps(&self) -> f64 {
+        0.0
+    }
 }
 
 // ─── ImageProvider ───────────────────────────────────────────────────────────
@@ -337,7 +366,12 @@ impl ImageProvider {
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();
         Ok(Self {
-            frame: VideoFrame { width: w, height: h, data: rgba.into_raw(), pts_ms: 0.0 },
+            frame: VideoFrame {
+                width: w,
+                height: h,
+                data: rgba.into_raw(),
+                pts_ms: 0.0,
+            },
         })
     }
 }
@@ -367,8 +401,12 @@ fn detect_image_format(path: &Path) -> Option<image::ImageFormat> {
 }
 
 impl FrameProvider for ImageProvider {
-    fn dimensions(&self) -> (u32, u32) { (self.frame.width, self.frame.height) }
-    fn get_frame(&self, _time_ms: f64) -> Result<VideoFrame> { Ok(self.frame.clone()) }
+    fn dimensions(&self) -> (u32, u32) {
+        (self.frame.width, self.frame.height)
+    }
+    fn get_frame(&self, _time_ms: f64) -> Result<VideoFrame> {
+        Ok(self.frame.clone())
+    }
 }
 
 // ─── VideoProvider (ffmpeg CLI) ──────────────────────────────────────────────
@@ -388,23 +426,39 @@ impl VideoProvider {
 
     pub async fn open(path: &Path) -> Result<Self> {
         let info = probe_video(path).await?;
-        info!("Video: {}x{} @ {:.2}fps, {:.1}s", info.width, info.height, info.fps, info.duration_ms / 1000.0);
+        info!(
+            "Video: {}x{} @ {:.2}fps, {:.1}s",
+            info.width,
+            info.height,
+            info.fps,
+            info.duration_ms / 1000.0
+        );
         Ok(Self {
-            width: info.width, height: info.height, duration_ms: info.duration_ms,
-            fps: info.fps, path: path.to_path_buf(),
+            width: info.width,
+            height: info.height,
+            duration_ms: info.duration_ms,
+            fps: info.fps,
+            path: path.to_path_buf(),
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
         })
     }
 
-    pub fn with_cache_size(mut self, size: usize) -> Self { self.cache_size = size; self }
+    pub fn with_cache_size(mut self, size: usize) -> Self {
+        self.cache_size = size;
+        self
+    }
 
     fn decode_frame_sync(&self, target_ms: f64) -> Result<VideoFrame> {
         let ffmpeg = find_ffmpeg()?;
         let expected = (self.width * self.height * 4) as usize;
         let duration_sec = self.duration_ms / 1000.0;
 
-        let frame_duration_ms = if self.fps > 0.0 { 1000.0 / self.fps } else { 33.333 };
+        let frame_duration_ms = if self.fps > 0.0 {
+            1000.0 / self.fps
+        } else {
+            33.333
+        };
         let near_end_threshold_ms = frame_duration_ms * 3.0;
         let near_end = target_ms >= (self.duration_ms - near_end_threshold_ms).max(0.0);
 
@@ -427,12 +481,22 @@ impl VideoProvider {
             let output = if *offset == 0.0 {
                 // Direct input seek — current approach
                 StdCommand::new(&ffmpeg)
-                    .arg("-hide_banner").arg("-loglevel").arg("error")
-                    .arg("-ss").arg(format!("{:.6}", time_sec))
-                    .arg("-i").arg(&self.path)
-                    .arg("-frames:v").arg("1")
-                    .arg("-f").arg("rawvideo").arg("-pix_fmt").arg("rgba").arg("-")
-                    .stdout(Stdio::piped()).stderr(Stdio::piped())
+                    .arg("-hide_banner")
+                    .arg("-loglevel")
+                    .arg("error")
+                    .arg("-ss")
+                    .arg(format!("{:.6}", time_sec))
+                    .arg("-i")
+                    .arg(&self.path)
+                    .arg("-frames:v")
+                    .arg("1")
+                    .arg("-f")
+                    .arg("rawvideo")
+                    .arg("-pix_fmt")
+                    .arg("rgba")
+                    .arg("-")
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
                     .output()
                     .context("ffmpeg decode failed")?
             } else {
@@ -441,13 +505,24 @@ impl VideoProvider {
                 let early_sec = (time_sec - offset).max(0.0);
                 let fwd_sec = time_sec - early_sec;
                 StdCommand::new(&ffmpeg)
-                    .arg("-hide_banner").arg("-loglevel").arg("error")
-                    .arg("-ss").arg(format!("{:.6}", early_sec))
-                    .arg("-i").arg(&self.path)
-                    .arg("-ss").arg(format!("{:.6}", fwd_sec))
-                    .arg("-frames:v").arg("1")
-                    .arg("-f").arg("rawvideo").arg("-pix_fmt").arg("rgba").arg("-")
-                    .stdout(Stdio::piped()).stderr(Stdio::piped())
+                    .arg("-hide_banner")
+                    .arg("-loglevel")
+                    .arg("error")
+                    .arg("-ss")
+                    .arg(format!("{:.6}", early_sec))
+                    .arg("-i")
+                    .arg(&self.path)
+                    .arg("-ss")
+                    .arg(format!("{:.6}", fwd_sec))
+                    .arg("-frames:v")
+                    .arg("1")
+                    .arg("-f")
+                    .arg("rawvideo")
+                    .arg("-pix_fmt")
+                    .arg("rgba")
+                    .arg("-")
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
                     .output()
                     .context("ffmpeg decode failed")?
             };
@@ -456,7 +531,10 @@ impl VideoProvider {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 warn!(
                     "[DECODE] attempt={}/3 path={} target_ms={:.2} FAILED: {}",
-                    attempt + 1, self.path.display(), target_ms, stderr.trim()
+                    attempt + 1,
+                    self.path.display(),
+                    target_ms,
+                    stderr.trim()
                 );
                 continue;
             }
@@ -465,7 +543,9 @@ impl VideoProvider {
             if data.len() == expected {
                 let frame_data = data[..expected].to_vec();
                 diag_capture_rgba(
-                    &frame_data, self.width, self.height,
+                    &frame_data,
+                    self.width,
+                    self.height,
                     "pre_native_decoder_output",
                     &format!("t{:.0}", target_ms),
                 );
@@ -507,12 +587,22 @@ impl VideoProvider {
                 );
                 let time_sec = last_frame_ms / 1000.0;
                 let out = StdCommand::new(&ffmpeg)
-                    .arg("-hide_banner").arg("-loglevel").arg("error")
-                    .arg("-ss").arg(format!("{:.6}", time_sec))
-                    .arg("-i").arg(&self.path)
-                    .arg("-frames:v").arg("1")
-                    .arg("-f").arg("rawvideo").arg("-pix_fmt").arg("rgba").arg("-")
-                    .stdout(Stdio::piped()).stderr(Stdio::piped())
+                    .arg("-hide_banner")
+                    .arg("-loglevel")
+                    .arg("error")
+                    .arg("-ss")
+                    .arg(format!("{:.6}", time_sec))
+                    .arg("-i")
+                    .arg(&self.path)
+                    .arg("-frames:v")
+                    .arg("1")
+                    .arg("-f")
+                    .arg("rawvideo")
+                    .arg("-pix_fmt")
+                    .arg("rgba")
+                    .arg("-")
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
                     .output();
                 if let Ok(output) = out {
                     if output.status.success() && output.stdout.len() == expected {
@@ -521,7 +611,8 @@ impl VideoProvider {
                             self.path.display(), last_frame_ms,
                         );
                         return Ok(VideoFrame {
-                            width: self.width, height: self.height,
+                            width: self.width,
+                            height: self.height,
                             data: output.stdout[..expected].to_vec(),
                             pts_ms: target_ms,
                         });
@@ -537,7 +628,8 @@ impl VideoProvider {
             self.path.display(), target_ms, duration_sec,
         );
         Ok(VideoFrame {
-            width: self.width, height: self.height,
+            width: self.width,
+            height: self.height,
             data: vec![16u8; expected], // distinguishable gray fallback
             pts_ms: target_ms,
         })
@@ -545,9 +637,15 @@ impl VideoProvider {
 }
 
 impl FrameProvider for VideoProvider {
-    fn dimensions(&self) -> (u32, u32) { (self.width, self.height) }
-    fn duration_ms(&self) -> f64 { self.duration_ms }
-    fn fps(&self) -> f64 { self.fps }
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+    fn duration_ms(&self) -> f64 {
+        self.duration_ms
+    }
+    fn fps(&self) -> f64 {
+        self.fps
+    }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
         let frame_idx = (time_ms * self.fps / 1000.0).round() as i64;
@@ -588,10 +686,17 @@ impl AudioProvider {
             hint.with_extension(ext);
         }
         let probed = symphonia::default::get_probe()
-            .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+            .format(
+                &hint,
+                mss,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
             .context("Failed to probe audio format")?;
         let mut format = probed.format;
-        let track = format.tracks().iter()
+        let track = format
+            .tracks()
+            .iter()
             .find(|t| t.codec_params.sample_rate.is_some())
             .context("No audio track found")?;
         let codec_params = track.codec_params.clone();
@@ -606,21 +711,40 @@ impl AudioProvider {
             let packet = match format.next_packet() {
                 Ok(p) => p,
                 Err(symphonia::core::errors::Error::IoError(ref e))
-                    if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(e) => { warn!("Audio read error: {}", e); break; }
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break
+                }
+                Err(e) => {
+                    warn!("Audio read error: {}", e);
+                    break;
+                }
             };
             match decoder.decode(&packet) {
                 Ok(audio_buf) => extract_samples(&audio_buf, &mut all_samples),
-                Err(e) => { warn!("Audio decode error: {}", e); }
+                Err(e) => {
+                    warn!("Audio decode error: {}", e);
+                }
             }
         }
 
         let duration_secs = all_samples.len() as f64 / (sample_rate as f64 * channels as f64);
-        info!("Audio decoded: {}Hz, {}ch, {:.1}s", sample_rate, channels, duration_secs);
-        Ok(Self { decoded: DecodedAudio { sample_rate, channels, data: all_samples } })
+        info!(
+            "Audio decoded: {}Hz, {}ch, {:.1}s",
+            sample_rate, channels, duration_secs
+        );
+        Ok(Self {
+            decoded: DecodedAudio {
+                sample_rate,
+                channels,
+                data: all_samples,
+            },
+        })
     }
 
-    pub fn decoded(&self) -> &DecodedAudio { &self.decoded }
+    pub fn decoded(&self) -> &DecodedAudio {
+        &self.decoded
+    }
 }
 
 fn extract_samples(audio_buf: &AudioBufferRef, out: &mut Vec<f32>) {
@@ -629,31 +753,41 @@ fn extract_samples(audio_buf: &AudioBufferRef, out: &mut Vec<f32>) {
             let ch_count = buf.spec().channels.count();
             let frames = buf.frames();
             for f in 0..frames {
-                for ch in 0..ch_count { out.push(buf.chan(ch)[f]); }
+                for ch in 0..ch_count {
+                    out.push(buf.chan(ch)[f]);
+                }
             }
         }
         AudioBufferRef::F64(buf) => {
             let ch_count = buf.spec().channels.count();
             let frames = buf.frames();
             for f in 0..frames {
-                for ch in 0..ch_count { out.push(buf.chan(ch)[f] as f32); }
+                for ch in 0..ch_count {
+                    out.push(buf.chan(ch)[f] as f32);
+                }
             }
         }
         AudioBufferRef::S32(buf) => {
             let ch_count = buf.spec().channels.count();
             let frames = buf.frames();
             for f in 0..frames {
-                for ch in 0..ch_count { out.push(buf.chan(ch)[f] as f32 / i32::MAX as f32); }
+                for ch in 0..ch_count {
+                    out.push(buf.chan(ch)[f] as f32 / i32::MAX as f32);
+                }
             }
         }
         AudioBufferRef::S16(buf) => {
             let ch_count = buf.spec().channels.count();
             let frames = buf.frames();
             for f in 0..frames {
-                for ch in 0..ch_count { out.push(buf.chan(ch)[f] as f32 / i16::MAX as f32); }
+                for ch in 0..ch_count {
+                    out.push(buf.chan(ch)[f] as f32 / i16::MAX as f32);
+                }
             }
         }
-        _ => { warn!("Unsupported audio format"); }
+        _ => {
+            warn!("Unsupported audio format");
+        }
     }
 }
 
@@ -667,22 +801,36 @@ pub struct AssetStore {
 
 impl AssetStore {
     pub fn new(assets_dir: PathBuf) -> Self {
-        Self { assets_dir, resolved_paths: HashMap::new(), providers: HashMap::new() }
+        Self {
+            assets_dir,
+            resolved_paths: HashMap::new(),
+            providers: HashMap::new(),
+        }
     }
 
     pub fn resolve_path(&self, src: &str) -> Option<PathBuf> {
-        if let Some(p) = self.resolved_paths.get(src) { return Some(p.clone()); }
+        if let Some(p) = self.resolved_paths.get(src) {
+            return Some(p.clone());
+        }
         if let Some(hash) = src.strip_prefix("runtime://sha256:") {
             let p = self.assets_dir.join(hash);
-            if p.exists() { return Some(p); }
+            if p.exists() {
+                return Some(p);
+            }
             // Try common extensions if bare file not found
             for ext in &["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm"] {
                 let p_ext = self.assets_dir.join(format!("{}.{}", hash, ext));
-                if p_ext.exists() { return Some(p_ext); }
+                if p_ext.exists() {
+                    return Some(p_ext);
+                }
             }
         }
         let p = PathBuf::from(src);
-        if p.exists() { Some(p) } else { None }
+        if p.exists() {
+            Some(p)
+        } else {
+            None
+        }
     }
 
     pub async fn get_provider(&mut self, src: &str) -> Result<Arc<dyn FrameProvider>> {
@@ -696,7 +844,9 @@ impl AssetStore {
                 let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
                 tracing::info!(
                     "[ASSET_PROVIDER] uri={} lookup=true resolved={:?} exists=true size={}",
-                    src, path, size
+                    src,
+                    path,
+                    size
                 );
             }
             None => {
@@ -706,9 +856,12 @@ impl AssetStore {
                 );
             }
         }
-        let path = resolved
-            .ok_or_else(|| anyhow::anyhow!("Asset not found: {}", src))?;
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+        let path = resolved.ok_or_else(|| anyhow::anyhow!("Asset not found: {}", src))?;
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
         let provider: Arc<dyn FrameProvider> = match ext.as_str() {
             "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" | "tiff" | "tif" => {
                 Arc::new(ImageProvider::open(&path)?)
@@ -720,28 +873,31 @@ impl AssetStore {
                 // Try to detect type from file header (for extensionless assets)
                 let detected = detect_file_type(&path);
                 match detected.as_deref() {
-                    Some("png") | Some("jpg") => {
-                        Arc::new(ImageProvider::open(&path)?)
-                    }
-                    Some("mp4") => {
-                        Arc::new(VideoProvider::open(&path).await?)
-                    }
+                    Some("png") | Some("jpg") => Arc::new(ImageProvider::open(&path)?),
+                    Some("mp4") => Arc::new(VideoProvider::open(&path).await?),
                     _ => anyhow::bail!("Unsupported asset: {} ({})", ext, path.display()),
                 }
             }
         };
-        tracing::info!("[ASSET_PROVIDER] uri={} provider_created=true type={}", src, ext);
+        tracing::info!(
+            "[ASSET_PROVIDER] uri={} provider_created=true type={}",
+            src,
+            ext
+        );
         self.providers.insert(src.to_string(), provider.clone());
         Ok(provider)
     }
 
     pub fn get_audio_provider(&self, src: &str) -> Result<AudioProvider> {
-        let path = self.resolve_path(src)
+        let path = self
+            .resolve_path(src)
             .ok_or_else(|| anyhow::anyhow!("Audio asset not found: {}", src))?;
         AudioProvider::open(&path)
     }
 
-    pub fn has_asset(&self, src: &str) -> bool { self.resolve_path(src).is_some() }
+    pub fn has_asset(&self, src: &str) -> bool {
+        self.resolve_path(src).is_some()
+    }
 
     pub fn preload_paths(&mut self, snapshot: &ExportSnapshot) {
         for clip in &snapshot.clips {
@@ -757,5 +913,7 @@ impl AssetStore {
 }
 
 impl Default for AssetStore {
-    fn default() -> Self { Self::new(PathBuf::from(".")) }
+    fn default() -> Self {
+        Self::new(PathBuf::from("."))
+    }
 }
