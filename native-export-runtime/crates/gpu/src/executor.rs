@@ -1,10 +1,8 @@
-﻿use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use wgpu::{
-    self, CommandEncoderDescriptor, BufferUsages, TextureUsages, TextureFormat,
-};
+use wgpu::{self, BufferUsages, CommandEncoderDescriptor, TextureFormat, TextureUsages};
 
 use ner_decoder::FrameProvider;
 use ner_render_graph::types::*;
@@ -32,12 +30,14 @@ fn scale_box_geometry(b: &mut ner_evaluation::types::WordBox, rs: f64) {
 }
 
 use crate::device::GpuDevice;
-use crate::texture::TextureCache;
 use crate::shader_cache::ShaderCache;
 use crate::shaders;
+use crate::texture::TextureCache;
 
 fn diag_enabled() -> bool {
-    std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false)
+    std::env::var("EXPORT_DIAG")
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
 
 /// Rounded-rect containment test in pixel coordinates. `radius_px` is the
@@ -77,8 +77,13 @@ fn full_checksum(data: &[u8]) -> u32 {
 }
 
 fn average_rgba(data: &[u8]) -> (u8, u8, u8, u8) {
-    if data.is_empty() { return (0, 0, 0, 0); }
-    let mut r: u64 = 0; let mut g: u64 = 0; let mut b: u64 = 0; let mut a: u64 = 0;
+    if data.is_empty() {
+        return (0, 0, 0, 0);
+    }
+    let mut r: u64 = 0;
+    let mut g: u64 = 0;
+    let mut b: u64 = 0;
+    let mut a: u64 = 0;
     let pixels = data.len() / 4;
     for chunk in data.chunks_exact(4) {
         r += chunk[0] as u64;
@@ -86,11 +91,25 @@ fn average_rgba(data: &[u8]) -> (u8, u8, u8, u8) {
         b += chunk[2] as u64;
         a += chunk[3] as u64;
     }
-    ((r / pixels as u64) as u8, (g / pixels as u64) as u8, (b / pixels as u64) as u8, (a / pixels as u64) as u8)
+    (
+        (r / pixels as u64) as u8,
+        (g / pixels as u64) as u8,
+        (b / pixels as u64) as u8,
+        (a / pixels as u64) as u8,
+    )
 }
 
-fn log_texture_diag(frame_idx: u64, label: &str, node_id: &str, rgba: &[u8], width: u32, height: u32) {
-    if !diag_enabled() || !should_log_frame(frame_idx) { return; }
+fn log_texture_diag(
+    frame_idx: u64,
+    label: &str,
+    node_id: &str,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) {
+    if !diag_enabled() || !should_log_frame(frame_idx) {
+        return;
+    }
     let checksum = full_checksum(rgba);
     let (ar, ag, ab, aa) = average_rgba(rgba);
     tracing::info!(
@@ -108,10 +127,14 @@ fn min_max_rgba(pixels: &[u8]) -> (u8, u8, u8, u8, u8, u8, u8, u8) {
     let (mut b_min, mut b_max) = (255u8, 0u8);
     let (mut a_min, mut a_max) = (255u8, 0u8);
     for chunk in pixels.chunks(4) {
-        r_min = r_min.min(chunk[0]); r_max = r_max.max(chunk[0]);
-        g_min = g_min.min(chunk[1]); g_max = g_max.max(chunk[1]);
-        b_min = b_min.min(chunk[2]); b_max = b_max.max(chunk[2]);
-        a_min = a_min.min(chunk[3]); a_max = a_max.max(chunk[3]);
+        r_min = r_min.min(chunk[0]);
+        r_max = r_max.max(chunk[0]);
+        g_min = g_min.min(chunk[1]);
+        g_max = g_max.max(chunk[1]);
+        b_min = b_min.min(chunk[2]);
+        b_max = b_max.max(chunk[2]);
+        a_min = a_min.min(chunk[3]);
+        a_max = a_max.max(chunk[3]);
     }
     (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max)
 }
@@ -190,8 +213,11 @@ pub struct RenderGraphExecutor {
 /// (`MASK_WIPE_FRAGMENT`). Each maps to a core `variant` + default params.
 const CORE_WIPE_KINDS: &[&str] = &[
     "inset",
-    "pinwheel", "radial-wipe",
-    "spiral-boxes", "wedge-wipe", "center-split",
+    "pinwheel",
+    "radial-wipe",
+    "spiral-boxes",
+    "wedge-wipe",
+    "center-split",
 ];
 
 /// Maps a core-wipe kind to (variant, softness, direction, angle, bands,
@@ -216,10 +242,20 @@ fn mask_wipe_variant(kind: &str) -> (u32, f32, f32, f32, f32, f32, f32, f32, f32
 
 /// Transform-family kinds rendered by the parameterized Transform Core.
 const CORE_TRANSFORM_KINDS: &[&str] = &[
-    "whip", "band-slide", "cross-zoom",
-    "fi-block-motion", "fi-pop-motion", "fi-pull-motion", "fi-spring-motion",
-    "fi-stretch-impact", "fi-motion-camera",
-    "fi-motion-tween", "fi-film-roll", "fi-mirror-impact", "fi-slice", "fi-split-impact",
+    "whip",
+    "band-slide",
+    "cross-zoom",
+    "fi-block-motion",
+    "fi-pop-motion",
+    "fi-pull-motion",
+    "fi-spring-motion",
+    "fi-stretch-impact",
+    "fi-motion-camera",
+    "fi-motion-tween",
+    "fi-film-roll",
+    "fi-mirror-impact",
+    "fi-slice",
+    "fi-split-impact",
 ];
 
 /// Perspective-family kinds rendered by faithful, one-shader-per-kind ports of
@@ -227,8 +263,13 @@ const CORE_TRANSFORM_KINDS: &[&str] = &[
 /// Each entry point is the exact algorithm from `transition-shaders.ts`, so these
 /// are tracked as **verified** (preview-accurate), never approximated.
 const PERSPECTIVE_KINDS: &[&str] = &[
-    "fi-flip-motion", "fi-fold-motion", "fi-spin-motion",
-    "fi-3d-roll", "fi-3d-spin", "fi-louver", "fi-page-peel-impact",
+    "fi-flip-motion",
+    "fi-fold-motion",
+    "fi-spin-motion",
+    "fi-3d-roll",
+    "fi-3d-spin",
+    "fi-louver",
+    "fi-page-peel-impact",
 ];
 
 /// Distortion-family kinds rendered by faithful, one-shader-per-kind ports of
@@ -238,10 +279,13 @@ const PERSPECTIVE_KINDS: &[&str] = &[
 /// hard cut, a uniform brightness/noise modulation, or requires a third
 /// displacement texture are intentionally NOT registered here (left unsupported).
 const DISTORTION_KINDS: &[&str] = &[
-    "fi-glitch-2", "fi-blur-to-color",
+    "fi-glitch-2",
+    "fi-blur-to-color",
     "vr-spherical-blur",
-    "fi-earthquake", "fi-flicker",
-    "fi-liquid-distortion", "fi-vhs-damage",
+    "fi-earthquake",
+    "fi-flicker",
+    "fi-liquid-distortion",
+    "fi-vhs-damage",
 ];
 
 /// Maps a perspective kind to its WGSL entry point in `PERSPECTIVE_FRAGMENT`.
@@ -274,9 +318,7 @@ fn distortion_entry_point(kind: &str) -> &'static str {
 
 /// Editor-exposed Overlay family kinds (canonical picker). These are faithful,
 /// bespoke ports of the Preview GLSL â€” see `shaders::OVERLAY_FRAGMENT`.
-const OVERLAY_KINDS: &[&str] = &[
-    "vr-chroma-leaks",
-];
+const OVERLAY_KINDS: &[&str] = &["vr-chroma-leaks"];
 
 /// Maps an overlay kind to its WGSL entry point in `OVERLAY_FRAGMENT`.
 fn overlay_entry_point(kind: &str) -> &'static str {
@@ -291,7 +333,9 @@ fn overlay_entry_point(kind: &str) -> &'static str {
 /// Mask-Wipe Core and are now preview-accurate.
 const WIPE_KINDS: &[&str] = &[
     "checkerboard",
-    "random-blocks", "vr-random-blocks", "random-wipe",
+    "random-blocks",
+    "vr-random-blocks",
+    "random-wipe",
 ];
 
 /// Maps a wipe kind to its WGSL entry point in `WIPE_FRAGMENT`.
@@ -323,10 +367,19 @@ fn transform_variant(kind: &str) -> (u32, f32, f32, f32, f32) {
 /// Preview GLSL (see `shaders::TRANSFORM_TRANSITION_FRAGMENT`). Each entry point is the exact
 /// algorithm from `transition-shaders.ts` â€” preview-accurate, never approximated.
 const TRANSFORM_KINDS: &[&str] = &[
-    "slide", "whip", "cross-zoom",
-    "fi-pop-motion", "fi-pull-motion", "fi-spring-motion",
-    "fi-stretch-impact", "fi-motion-camera", "fi-motion-tween",
-    "fi-film-roll", "fi-mirror-impact", "fi-slice", "fi-split-impact",
+    "slide",
+    "whip",
+    "cross-zoom",
+    "fi-pop-motion",
+    "fi-pull-motion",
+    "fi-spring-motion",
+    "fi-stretch-impact",
+    "fi-motion-camera",
+    "fi-motion-tween",
+    "fi-film-roll",
+    "fi-mirror-impact",
+    "fi-slice",
+    "fi-split-impact",
     "fi-block-motion",
 ];
 
@@ -361,7 +414,6 @@ fn transform_entry_point(kind: &str) -> &'static str {
         _ => "fs_slide",
     }
 }
-
 
 impl RenderGraphExecutor {
     pub fn new(device: GpuDevice) -> Self {
@@ -438,13 +490,18 @@ impl RenderGraphExecutor {
     /// Set the font store used for CPU text rasterization. Text nodes are
     /// rasterized on CPU and uploaded as GPU textures; the executor never
     /// computes layout itself.
-    pub fn set_font_store(&mut self, store: std::sync::Arc<ner_evaluation::text_renderer::FontStore>) {
+    pub fn set_font_store(
+        &mut self,
+        store: std::sync::Arc<ner_evaluation::text_renderer::FontStore>,
+    ) {
         self.font_store = store;
     }
 
     /// Check whether execution has been cancelled.
     fn is_cancelled(&self) -> bool {
-        self.cancel_token.as_ref().map_or(false, |t| t.is_cancelled())
+        self.cancel_token
+            .as_ref()
+            .map_or(false, |t| t.is_cancelled())
     }
 
     pub fn execute(
@@ -462,15 +519,23 @@ impl RenderGraphExecutor {
 
         validate::validate(graph)?;
         {
-            let kinds: Vec<&str> = graph.nodes.iter().map(|n| match n {
-                RenderNode::SolidColor{..} => "SolidColor",
-                RenderNode::Transform{..} => "Transform",
-                RenderNode::Composite{..} => "Composite",
-                RenderNode::EffectStack{..} => "EffectStack",
-                RenderNode::Output{..} => "Output",
-                _ => "Other",
-            }).collect();
-            tracing::info!("[GRAPH_EXEC] nodes={:?} output={}", kinds, graph.output_node);
+            let kinds: Vec<&str> = graph
+                .nodes
+                .iter()
+                .map(|n| match n {
+                    RenderNode::SolidColor { .. } => "SolidColor",
+                    RenderNode::Transform { .. } => "Transform",
+                    RenderNode::Composite { .. } => "Composite",
+                    RenderNode::EffectStack { .. } => "EffectStack",
+                    RenderNode::Output { .. } => "Output",
+                    _ => "Other",
+                })
+                .collect();
+            tracing::info!(
+                "[GRAPH_EXEC] nodes={:?} output={}",
+                kinds,
+                graph.output_node
+            );
         }
 
         if self.device.is_lost() {
@@ -487,8 +552,8 @@ impl RenderGraphExecutor {
             anyhow::bail!("GPU execution cancelled");
         }
 
-        let node_map: HashMap<&str, &RenderNode> = graph
-            .nodes.iter().map(|n| (n.node_id(), n)).collect();
+        let node_map: HashMap<&str, &RenderNode> =
+            graph.nodes.iter().map(|n| (n.node_id(), n)).collect();
         let sorted = topological_order(graph)?;
 
         let mut outputs: HashMap<String, Arc<wgpu::Texture>> = HashMap::new();
@@ -501,7 +566,8 @@ impl RenderGraphExecutor {
                 anyhow::bail!("GPU execution cancelled");
             }
             let node = node_map[node_id];
-            let texture = self.execute_node(node, &outputs, graph, frame_providers, frame_idx, exec_idx)?;
+            let texture =
+                self.execute_node(node, &outputs, graph, frame_providers, frame_idx, exec_idx)?;
             outputs.insert(node_id.to_string(), texture);
         }
 
@@ -509,19 +575,36 @@ impl RenderGraphExecutor {
             .get(graph.output_node.as_str())
             .context("Output node produced no texture")?;
 
-        let rgba = self.readback_texture(output_texture, graph.frame_width, graph.frame_height, frame_idx)?;
+        let rgba = self.readback_texture(
+            output_texture,
+            graph.frame_width,
+            graph.frame_height,
+            frame_idx,
+        )?;
 
         // Forensic: record the GPU composited full frame (after readback).
         if let Some(f) = ner_forensic::forensic() {
             if f.should_capture(frame_idx) {
-                f.record_rgba("composite", ner_forensic::StageKind::Composite, frame_idx, &graph.output_node, &rgba, graph.frame_width, graph.frame_height, None);
+                f.record_rgba(
+                    "composite",
+                    ner_forensic::StageKind::Composite,
+                    frame_idx,
+                    &graph.output_node,
+                    &rgba,
+                    graph.frame_width,
+                    graph.frame_height,
+                    None,
+                );
 
                 // Record the text region cropped out of the GPU readback at each
                 // Text node's `bounds`, keyed by the same node_id as `cpu_raster`,
                 // so the forensic pair `cpu_raster â†” gpu_readback` diffs the CPU
                 // rasterized text against what actually landed in the frame.
                 for node in &graph.nodes {
-                    if let RenderNode::Text { node_id, bounds, .. } = node {
+                    if let RenderNode::Text {
+                        node_id, bounds, ..
+                    } = node
+                    {
                         if let Some((crop, cw, ch)) =
                             crop_rgba(&rgba, graph.frame_width, graph.frame_height, *bounds)
                         {
@@ -542,21 +625,49 @@ impl RenderGraphExecutor {
         }
         if frame_idx == 0 {
             let total_pixels = rgba.len() / 4;
-            let mut r_min = 255u8; let mut r_max = 0u8;
-            let mut g_min = 255u8; let mut g_max = 0u8;
-            let mut b_min = 255u8; let mut b_max = 0u8;
-            let mut a_min = 255u8; let mut a_max = 0u8;
+            let mut r_min = 255u8;
+            let mut r_max = 0u8;
+            let mut g_min = 255u8;
+            let mut g_max = 0u8;
+            let mut b_min = 255u8;
+            let mut b_max = 0u8;
+            let mut a_min = 255u8;
+            let mut a_max = 0u8;
             let mut rgba_zero = 0u32;
             let mut alpha_nonzero = 0u32;
             let mut luminance_sum = 0u64;
             for chunk in rgba.chunks_exact(4) {
                 let (r, g, b, a) = (chunk[0], chunk[1], chunk[2], chunk[3]);
-                if r < r_min { r_min = r; } if r > r_max { r_max = r; }
-                if g < g_min { g_min = g; } if g > g_max { g_max = g; }
-                if b < b_min { b_min = b; } if b > b_max { b_max = b; }
-                if a < a_min { a_min = a; } if a > a_max { a_max = a; }
-                if r == 0 && g == 0 && b == 0 && a == 0 { rgba_zero += 1; }
-                if a > 0 { alpha_nonzero += 1; }
+                if r < r_min {
+                    r_min = r;
+                }
+                if r > r_max {
+                    r_max = r;
+                }
+                if g < g_min {
+                    g_min = g;
+                }
+                if g > g_max {
+                    g_max = g;
+                }
+                if b < b_min {
+                    b_min = b;
+                }
+                if b > b_max {
+                    b_max = b;
+                }
+                if a < a_min {
+                    a_min = a;
+                }
+                if a > a_max {
+                    a_max = a;
+                }
+                if r == 0 && g == 0 && b == 0 && a == 0 {
+                    rgba_zero += 1;
+                }
+                if a > 0 {
+                    alpha_nonzero += 1;
+                }
                 luminance_sum += (0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64) as u64;
             }
             let zero_pct = (rgba_zero as f64 / total_pixels as f64) * 100.0;
@@ -600,12 +711,16 @@ impl RenderGraphExecutor {
         if frame_idx == 0 {
             tracing::info!(
                 "[NODE_EXEC_BEGIN] frame={} exec={} node={} kind={}",
-                frame_idx, exec_idx, node_id, kind,
+                frame_idx,
+                exec_idx,
+                node_id,
+                kind,
             );
         }
 
         let node_start = std::time::Instant::now();
-        let result = self.execute_node_inner(node, previous, graph, frame_providers, frame_idx, exec_idx);
+        let result =
+            self.execute_node_inner(node, previous, graph, frame_providers, frame_idx, exec_idx);
         let node_elapsed = node_start.elapsed().as_millis();
 
         // PER-NODE TIMING: log every 15 frames (frame 0 always)
@@ -613,7 +728,12 @@ impl RenderGraphExecutor {
             let status = if result.is_ok() { "OK" } else { "FAIL" };
             tracing::info!(
                 "[NODE_TIMING] frame={} exec={} node={} kind={} ms={} status={}",
-                frame_idx, exec_idx, node_id, kind, node_elapsed, status,
+                frame_idx,
+                exec_idx,
+                node_id,
+                kind,
+                node_elapsed,
+                status,
             );
         }
 
@@ -623,13 +743,18 @@ impl RenderGraphExecutor {
                 Ok(_) => {
                     tracing::info!(
                         "[NODE_EXEC_END] frame={} exec={} node={} status=OK",
-                        frame_idx, exec_idx, node_id,
+                        frame_idx,
+                        exec_idx,
+                        node_id,
                     );
                 }
                 Err(err) => {
                     tracing::error!(
                         "[NODE_EXEC_END] frame={} exec={} node={} status=FAIL error={:?}",
-                        frame_idx, exec_idx, node_id, err,
+                        frame_idx,
+                        exec_idx,
+                        node_id,
+                        err,
                     );
                 }
             }
@@ -638,19 +763,37 @@ impl RenderGraphExecutor {
             if let Ok(ref tex) = result {
                 let s = tex.size();
                 let input_info = match node {
-                    RenderNode::Media { .. } | RenderNode::SolidColor { .. } | RenderNode::Shape { .. } | RenderNode::Text { .. } => "input=NONE".to_string(),
-                    RenderNode::Copy { input, .. } | RenderNode::Transform { input, .. } | RenderNode::Crop { input, .. }
-                    | RenderNode::EffectStack { input, .. } | RenderNode::MaskNode { input, .. } | RenderNode::Output { input, .. }
-                    | RenderNode::Adjustment { input, .. } | RenderNode::GlobalGrading { input, .. } => format!("input_node={}", input.node_id),
-                    RenderNode::Transition { input_a, input_b, .. } => format!("input_nodes=[{}, {}]", input_a.node_id, input_b.node_id),
+                    RenderNode::Media { .. }
+                    | RenderNode::SolidColor { .. }
+                    | RenderNode::Shape { .. }
+                    | RenderNode::Text { .. } => "input=NONE".to_string(),
+                    RenderNode::Copy { input, .. }
+                    | RenderNode::Transform { input, .. }
+                    | RenderNode::Crop { input, .. }
+                    | RenderNode::EffectStack { input, .. }
+                    | RenderNode::MaskNode { input, .. }
+                    | RenderNode::Output { input, .. }
+                    | RenderNode::Adjustment { input, .. }
+                    | RenderNode::GlobalGrading { input, .. } => {
+                        format!("input_node={}", input.node_id)
+                    }
+                    RenderNode::Transition {
+                        input_a, input_b, ..
+                    } => format!("input_nodes=[{}, {}]", input_a.node_id, input_b.node_id),
                     RenderNode::Composite { layers, .. } => {
-                        let ids: Vec<&str> = layers.iter().map(|l| l.input.node_id.as_str()).collect();
+                        let ids: Vec<&str> =
+                            layers.iter().map(|l| l.input.node_id.as_str()).collect();
                         format!("input_nodes=[{}]", ids.join(", "))
                     }
                 };
                 tracing::info!(
                     "[TEX_FLOW] frame=0 exec={} node={} kind={} {} output_w={} output_h={}",
-                    exec_idx, node_id, kind, input_info, s.width, s.height,
+                    exec_idx,
+                    node_id,
+                    kind,
+                    input_info,
+                    s.width,
+                    s.height,
                 );
             }
         }
@@ -663,7 +806,11 @@ impl RenderGraphExecutor {
             };
             tracing::info!(
                 "[GPU] #{} {} ({}) frame={} Status: {}",
-                exec_idx, kind, node_id, frame_idx, status,
+                exec_idx,
+                kind,
+                node_id,
+                frame_idx,
+                status,
             );
 
             // Stage 10: Texture checkpoint after successful node execution
@@ -676,7 +823,11 @@ impl RenderGraphExecutor {
                     // For intermediate textures, we log the size only
                     tracing::info!(
                         "[GPU] Texture: frame={} node={} checkpoint=After {} size={}x{}",
-                        frame_idx, node_id, kind, size.width, size.height,
+                        frame_idx,
+                        node_id,
+                        kind,
+                        size.width,
+                        size.height,
                     );
                 }
             }
@@ -695,20 +846,48 @@ impl RenderGraphExecutor {
         _exec_idx: usize,
     ) -> Result<Arc<wgpu::Texture>> {
         match node {
-            RenderNode::Media { node_id, src, local_time_ms, width, height } => {
-                self.decode_and_upload(node_id, src, *local_time_ms, *width, *height, frame_providers, frame_idx)
-            }
-            RenderNode::Copy { node_id, input } => {
-                self.render_copy(node_id, input, previous)
-            }
-            RenderNode::SolidColor { node_id, color, width, height, .. } => {
+            RenderNode::Media {
+                node_id,
+                src,
+                local_time_ms,
+                width,
+                height,
+            } => self.decode_and_upload(
+                node_id,
+                src,
+                *local_time_ms,
+                *width,
+                *height,
+                frame_providers,
+                frame_idx,
+            ),
+            RenderNode::Copy { node_id, input } => self.render_copy(node_id, input, previous),
+            RenderNode::SolidColor {
+                node_id,
+                color,
+                width,
+                height,
+                ..
+            } => {
                 tracing::info!(
                     "[SOLID_COLOR] node={} rgba=[{:.2},{:.2},{:.2},{:.2}] width={} height={}",
-                    node_id, color[0], color[1], color[2], color[3], width, height,
+                    node_id,
+                    color[0],
+                    color[1],
+                    color[2],
+                    color[3],
+                    width,
+                    height,
                 );
                 self.create_solid_color(node_id, *color, *width, *height, 0.0)
             }
-            RenderNode::Shape { node_id, color, border_radius_norm, width, height } => {
+            RenderNode::Shape {
+                node_id,
+                color,
+                border_radius_norm,
+                width,
+                height,
+            } => {
                 tracing::info!(
                     "[SHAPE] node={} rgba=[{:.2},{:.2},{:.2},{:.2}] width={} height={} radius={:.2}",
                     node_id, color[0], color[1], color[2], color[3], width, height, border_radius_norm,
@@ -716,18 +895,51 @@ impl RenderGraphExecutor {
                 self.create_solid_color(node_id, *color, *width, *height, *border_radius_norm)
             }
 
-            RenderNode::Transform { node_id, input, x, y, scale_x, scale_y, rotate, anchor_x, anchor_y, flip_x, flip_y, source_width, source_height } => {
+            RenderNode::Transform {
+                node_id,
+                input,
+                x,
+                y,
+                scale_x,
+                scale_y,
+                rotate,
+                anchor_x,
+                anchor_y,
+                flip_x,
+                flip_y,
+                source_width,
+                source_height,
+            } => {
                 let tex = self.render_transform(
-                    node_id, input, *x, *y, *scale_x, *scale_y, *rotate, *anchor_x, *anchor_y,
-                    *flip_x, *flip_y, *source_width, *source_height, previous, frame_idx,
+                    node_id,
+                    input,
+                    *x,
+                    *y,
+                    *scale_x,
+                    *scale_y,
+                    *rotate,
+                    *anchor_x,
+                    *anchor_y,
+                    *flip_x,
+                    *flip_y,
+                    *source_width,
+                    *source_height,
+                    previous,
+                    frame_idx,
                 )?;
                 if let Some(f) = ner_forensic::forensic() {
                     if f.should_capture(frame_idx) {
                         let (tw, th) = (tex.size().width, tex.size().height);
                         if let Ok(pixels) = self.readback_texture(&tex, tw, th, frame_idx) {
                             f.record_rgba(
-                                "gpu_transform", ner_forensic::StageKind::Transform,
-                                frame_idx, node_id, &pixels, tw, th, None,
+                                "gpu_transform",
+                                ner_forensic::StageKind::Transform,
+                                frame_idx,
+                                node_id,
+                                &pixels,
+                                tw,
+                                th,
+                                None,
                             );
                         }
                     }
@@ -735,29 +947,59 @@ impl RenderGraphExecutor {
                 Ok(tex)
             }
 
-            RenderNode::Crop { node_id, input, top, right, bottom, left } => {
-                self.render_crop(node_id, input, *top, *right, *bottom, *left, previous)
-            }
+            RenderNode::Crop {
+                node_id,
+                input,
+                top,
+                right,
+                bottom,
+                left,
+            } => self.render_crop(node_id, input, *top, *right, *bottom, *left, previous),
 
-            RenderNode::EffectStack { node_id, input, effects } => {
-                self.render_effect_stack(node_id, input, effects, previous)
-            }
+            RenderNode::EffectStack {
+                node_id,
+                input,
+                effects,
+            } => self.render_effect_stack(node_id, input, effects, previous),
 
-            RenderNode::Transition { node_id, input_a, input_b, progress, kind, params } => {
+            RenderNode::Transition {
+                node_id,
+                input_a,
+                input_b,
+                progress,
+                kind,
+                params,
+            } => {
                 self.render_transition(node_id, input_a, input_b, *progress, kind, params, previous)
             }
 
             RenderNode::Composite { node_id, layers } => {
                 let tex = self.render_composite(
-                    node_id, layers, previous, graph.frame_width, graph.frame_height, frame_idx,
+                    node_id,
+                    layers,
+                    previous,
+                    graph.frame_width,
+                    graph.frame_height,
+                    frame_idx,
                     graph.background_color,
                 )?;
                 if let Some(f) = ner_forensic::forensic() {
                     if f.should_capture(frame_idx) {
-                        if let Ok(pixels) = self.readback_texture(&tex, graph.frame_width, graph.frame_height, frame_idx) {
+                        if let Ok(pixels) = self.readback_texture(
+                            &tex,
+                            graph.frame_width,
+                            graph.frame_height,
+                            frame_idx,
+                        ) {
                             f.record_rgba(
-                                "gpu_composite", ner_forensic::StageKind::Composite,
-                                frame_idx, node_id, &pixels, graph.frame_width, graph.frame_height, None,
+                                "gpu_composite",
+                                ner_forensic::StageKind::Composite,
+                                frame_idx,
+                                node_id,
+                                &pixels,
+                                graph.frame_width,
+                                graph.frame_height,
+                                None,
                             );
                         }
                     }
@@ -765,52 +1007,98 @@ impl RenderGraphExecutor {
                 Ok(tex)
             }
 
-            RenderNode::Adjustment { node_id, input, effects, opacity } => {
-                self.render_adjustment(node_id, input, effects, *opacity, previous, graph.frame_width, graph.frame_height)
-            }
+            RenderNode::Adjustment {
+                node_id,
+                input,
+                effects,
+                opacity,
+            } => self.render_adjustment(
+                node_id,
+                input,
+                effects,
+                *opacity,
+                previous,
+                graph.frame_width,
+                graph.frame_height,
+            ),
 
-            RenderNode::Text { node_id, typography, position_x, position_y, opacity, bounds, .. } => {
-                self.render_text_node(
-                    node_id, typography, *position_x, *position_y, *opacity, *bounds, graph, frame_idx,
-                )
-            }
+            RenderNode::Text {
+                node_id,
+                typography,
+                position_x,
+                position_y,
+                opacity,
+                bounds,
+                ..
+            } => self.render_text_node(
+                node_id,
+                typography,
+                *position_x,
+                *position_y,
+                *opacity,
+                *bounds,
+                graph,
+                frame_idx,
+            ),
 
-            RenderNode::MaskNode { node_id, input, masks } => {
-                self.render_mask(node_id, input, masks, previous, graph.frame_width, graph.frame_height)
-            }
+            RenderNode::MaskNode {
+                node_id,
+                input,
+                masks,
+            } => self.render_mask(
+                node_id,
+                input,
+                masks,
+                previous,
+                graph.frame_width,
+                graph.frame_height,
+            ),
 
-            RenderNode::GlobalGrading { node_id, input, params } => {
-                self.render_global_grading(node_id, input, params, previous)
-            }
+            RenderNode::GlobalGrading {
+                node_id,
+                input,
+                params,
+            } => self.render_global_grading(node_id, input, params, previous),
 
-            RenderNode::Output { node_id, input } => {
-                self.render_copy(node_id, input, previous)
-            }
+            RenderNode::Output { node_id, input } => self.render_copy(node_id, input, previous),
         }
     }
 
     // â”€â”€ Low-level helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     fn shader(&self, name: &str) -> Result<&wgpu::ShaderModule> {
-        self.shaders.get(name)
-            .with_context(|| format!("Shader '{}' not found â€” compilation may have failed", name))
+        self.shaders.get(name).with_context(|| {
+            format!(
+                "Shader '{}' not found â€” compilation may have failed",
+                name
+            )
+        })
     }
 
-    fn create_render_target(&self, width: u32, height: u32, label: &str)
-        -> (wgpu::Texture, wgpu::TextureView)
-    {
+    fn create_render_target(
+        &self,
+        width: u32,
+        height: u32,
+        label: &str,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
         let w = width.max(1);
         let h = height.max(1);
         let limit = self.device.limits.max_texture_dimension_2d;
         if w > limit || h > limit {
             tracing::warn!(
                 "[GPU] Texture {}x{} exceeds device limit {} â€” clamping",
-                w, h, limit,
+                w,
+                h,
+                limit,
             );
         }
         let w = w.min(limit).max(1);
         let h = h.min(limit).max(1);
-        let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+        let size = wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
         let texture = self.device.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size,
@@ -861,36 +1149,76 @@ impl RenderGraphExecutor {
             if diag_enabled() {
                 tracing::info!(
                     "[GPU] write_texture_aligned: {} {}x{} row_bytes={} padded_to={}",
-                    label, width, height, row_bytes, padded_row_bytes,
+                    label,
+                    width,
+                    height,
+                    row_bytes,
+                    padded_row_bytes,
                 );
             }
             self.device.queue.write_texture(
-                wgpu::ImageCopyTexture { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::ImageCopyTexture {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
                 &padded,
-                wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(padded_row_bytes), rows_per_image: Some(height) },
-                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_bytes),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
             );
             return;
         }
 
         self.device.queue.write_texture(
-            wgpu::ImageCopyTexture { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             data,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(row_bytes), rows_per_image: Some(height) },
-            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
         );
     }
 
     /// Write a CPU RGBA buffer to disk as a PNG (diagnostics only).
     fn dump_png_diag(label: &str, rgba: &[u8], width: u32, height: u32) {
-        if !diag_enabled() { return; }
-        let dir = std::env::current_dir().unwrap_or_default().join("diag_dump");
+        if !diag_enabled() {
+            return;
+        }
+        let dir = std::env::current_dir()
+            .unwrap_or_default()
+            .join("diag_dump");
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::warn!("[DIAG] failed to create diag_dump dir: {:?}", e);
             return;
         }
         let path = dir.join(format!("{}.png", label));
-        match image::save_buffer(&path, rgba, width.max(1), height.max(1), image::ColorType::Rgba8) {
+        match image::save_buffer(
+            &path,
+            rgba,
+            width.max(1),
+            height.max(1),
+            image::ColorType::Rgba8,
+        ) {
             Ok(()) => tracing::info!("[DIAG] wrote {}", path.display()),
             Err(e) => tracing::warn!("[DIAG] failed to write {}: {:?}", path.display(), e),
         }
@@ -904,9 +1232,12 @@ impl RenderGraphExecutor {
         _width: u32,
         _height: u32,
     ) {
-        let mut encoder = self.device.device.create_command_encoder(
-            &CommandEncoderDescriptor { label: Some("fullscreen_pass") },
-        );
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("fullscreen_pass"),
+            });
 
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -915,7 +1246,12 @@ impl RenderGraphExecutor {
                     view: target_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.0,
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -941,63 +1277,68 @@ impl RenderGraphExecutor {
         entry_point: &str,
         layout: &wgpu::BindGroupLayout,
     ) -> wgpu::RenderPipeline {
-        let pipeline_layout = self.device.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(&format!("{}_layout", label)),
-            bind_group_layouts: &[layout],
-            push_constant_ranges: &[],
-        });
-        self.device.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: vert_module,
-                entry_point: "vs_fullscreen_quad",
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: frag_module,
-                entry_point,
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: TextureFormat::Rgba8UnormSrgb,
-                    blend: Some(wgpu::BlendState {
-                        // Fullscreen passes render onto freshly-cleared targets
-                        // (load = Clear(0,0,0,0)) and every fragment shader below
-                        // computes the *complete* output pixel â€” i.e. the non-
-                        // premultiplied color AND alpha â€” and writes it back as
-                        // straight (non-premultiplied) data. Examples:
-                        //   fs_transform / fs_composite / fs_crop / fs_copy / fs_effect
-                        //   fs_mask       returns vec4(color.rgb, color.a * coverage)
-                        //   fs_dissolve   returns mix(color_a, color_b, progress)
-                        //
-                        // A source-over blend here would premultiply that result by
-                        // its own alpha on the cleared target, corrupting any pixel
-                        // with alpha < 1 â€” e.g. a half-alpha glyph edge written as
-                        // 0.5*0.5 = 0.25 instead of 0.5 (the transform parity bug).
-                        // The CPU renderer also emits straight-alpha data and
-                        // composites source-over by hand in linear space, so a
-                        // no-op (replace) blend keeps the two backends bit-close.
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::Zero,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::Zero,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-        })
+        let pipeline_layout =
+            self.device
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(&format!("{}_layout", label)),
+                    bind_group_layouts: &[layout],
+                    push_constant_ranges: &[],
+                });
+        self.device
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: vert_module,
+                    entry_point: "vs_fullscreen_quad",
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: frag_module,
+                    entry_point,
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: TextureFormat::Rgba8UnormSrgb,
+                        blend: Some(wgpu::BlendState {
+                            // Fullscreen passes render onto freshly-cleared targets
+                            // (load = Clear(0,0,0,0)) and every fragment shader below
+                            // computes the *complete* output pixel â€” i.e. the non-
+                            // premultiplied color AND alpha â€” and writes it back as
+                            // straight (non-premultiplied) data. Examples:
+                            //   fs_transform / fs_composite / fs_crop / fs_copy / fs_effect
+                            //   fs_mask       returns vec4(color.rgb, color.a * coverage)
+                            //   fs_dissolve   returns mix(color_a, color_b, progress)
+                            //
+                            // A source-over blend here would premultiply that result by
+                            // its own alpha on the cleared target, corrupting any pixel
+                            // with alpha < 1 â€” e.g. a half-alpha glyph edge written as
+                            // 0.5*0.5 = 0.25 instead of 0.5 (the transform parity bug).
+                            // The CPU renderer also emits straight-alpha data and
+                            // composites source-over by hand in linear space, so a
+                            // no-op (replace) blend keeps the two backends bit-close.
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::Zero,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::Zero,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+            })
     }
 
     // â”€â”€ Copy pipeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1007,55 +1348,84 @@ impl RenderGraphExecutor {
     /// coverage, as produced by the mask pipeline) over the un-masked input â€”
     /// i.e. `output = mix(input, effect(input), maskCoverage)`.
     fn create_over_blend_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("over_blend_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "copy_frag", shaders::COPY_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("over_blend_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "copy_frag", shaders::COPY_FRAGMENT);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("copy_frag")?;
-        let pipeline_layout = self.device.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("over_blend_pipeline_layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
-        let pipe = self.device.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("over_blend_pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: vert,
-                entry_point: "vs_fullscreen_quad",
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: frag,
-                entry_point: "fs_copy",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: TextureFormat::Rgba8UnormSrgb,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-        });
+        let pipeline_layout =
+            self.device
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("over_blend_pipeline_layout"),
+                    bind_group_layouts: &[&layout],
+                    push_constant_ranges: &[],
+                });
+        let pipe = self
+            .device
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("over_blend_pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: vert,
+                    entry_point: "vs_fullscreen_quad",
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: frag,
+                    entry_point: "fs_copy",
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: TextureFormat::Rgba8UnormSrgb,
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+            });
         self.over_blend_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
@@ -1075,39 +1445,58 @@ impl RenderGraphExecutor {
         if self.over_blend_pipeline.is_none() {
             self.create_over_blend_pipeline()?;
         }
-        let over_pair = self.over_blend_pipeline.as_ref()
-            .context("Over-blend pipeline not created")?.clone();
+        let over_pair = self
+            .over_blend_pipeline
+            .as_ref()
+            .context("Over-blend pipeline not created")?
+            .clone();
         let copy_pair = self.copy_pipeline()?.clone();
 
         // 1. Copy the pre-effect input into the composite target (replace blend).
-        let (target, target_view) = self.create_render_target(
-            w, h,
-            &format!("fxmask_out_{}_{}", node_id, i),
-        );
+        let (target, target_view) =
+            self.create_render_target(w, h, &format!("fxmask_out_{}_{}", node_id, i));
         {
             let pair = &copy_pair;
             let pre_view = pre.create_view(&wgpu::TextureViewDescriptor::default());
-            let bg = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("fxmask_copy_bg_{}_{}", node_id, i)),
-                layout: &pair.1,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&pre_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
-            });
+            let bg = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("fxmask_copy_bg_{}_{}", node_id, i)),
+                    layout: &pair.1,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&pre_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
             self.run_fullscreen_pass(&pair.0, &target_view, &bg, w, h);
         }
 
         // 2. Premultiplied source-over of the masked contribution (load pass).
         let src_view = effected_masked.create_view(&wgpu::TextureViewDescriptor::default());
-        let bg = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("fxmask_over_bg_{}_{}", node_id, i)),
-            layout: &over_pair.1,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-            ],
-        });
+        let bg = self
+            .device
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("fxmask_over_bg_{}_{}", node_id, i)),
+                layout: &over_pair.1,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
         self.run_blended_load_pass(&over_pair.0, &target_view, &bg, w, h);
         Ok(target)
     }
@@ -1120,9 +1509,12 @@ impl RenderGraphExecutor {
         _width: u32,
         _height: u32,
     ) {
-        let mut encoder = self.device.device.create_command_encoder(
-            &CommandEncoderDescriptor { label: Some("blended_load_pass") },
-        );
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("blended_load_pass"),
+            });
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("blended_load_render_pass"),
@@ -1149,24 +1541,39 @@ impl RenderGraphExecutor {
         if let Some(ref arc) = self.copy_pipeline {
             return Ok(arc.clone());
         }
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("copy_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0, visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1, visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("copy_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
         // Compile shaders sequentially to avoid double &mut borrow on self.shaders
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "copy_frag", shaders::COPY_FRAGMENT);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "copy_frag", shaders::COPY_FRAGMENT);
         // Retrieve cached references with immutable borrow
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("copy_frag")?;
@@ -1198,7 +1605,9 @@ impl RenderGraphExecutor {
                 if frame_idx == 0 || frame_idx % 60 == 0 {
                     tracing::info!(
                         "[MEDIA_DECODE] node={} src={} provider_found=true frame={}",
-                        node_id, src, frame_idx,
+                        node_id,
+                        src,
+                        frame_idx,
                     );
                 }
                 p
@@ -1270,14 +1679,22 @@ impl RenderGraphExecutor {
         if frame_idx == 0 {
             tracing::info!(
                 "[MEDIA_DECODE] node={} src={} uploading_texture width={} height={} bytes={}",
-                node_id, src, frame.width, frame.height, frame.data.len(),
+                node_id,
+                src,
+                frame.width,
+                frame.height,
+                frame.data.len(),
             );
         }
 
         // DIAGNOSTIC: CPU-side frame data before GPU upload
         if self.debug_first_frame {
-            let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&frame.data);
-            let first_pixels: Vec<String> = frame.data.chunks_exact(4).take(4)
+            let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                min_max_rgba(&frame.data);
+            let first_pixels: Vec<String> = frame
+                .data
+                .chunks_exact(4)
+                .take(4)
                 .map(|c| format!("[{},{},{},{}]", c[0], c[1], c[2], c[3]))
                 .collect();
             tracing::info!(
@@ -1287,7 +1704,9 @@ impl RenderGraphExecutor {
         }
 
         // VALIDATION: Ensure decoded frame dimensions match upload size
-        let expected_bytes = (frame.width as usize).saturating_mul(frame.height as usize).saturating_mul(4);
+        let expected_bytes = (frame.width as usize)
+            .saturating_mul(frame.height as usize)
+            .saturating_mul(4);
         let actual_w = frame.width as u32;
         let _actual_h = frame.height as u32;
         if frame.data.len() != expected_bytes {
@@ -1303,18 +1722,31 @@ impl RenderGraphExecutor {
                 node_id, src, frame.data.len(), expected_bytes, frame.width, frame.height, decoded_w, decoded_h,
             );
             // Use actual decoded dimensions for texture creation and upload
-            let (texture, _view) = self.create_render_target(decoded_w, decoded_h, &format!("media_{}", node_id));
-            self.write_texture_aligned(&texture, &frame.data, decoded_w, decoded_h, &format!("media_{}", node_id));
+            let (texture, _view) =
+                self.create_render_target(decoded_w, decoded_h, &format!("media_{}", node_id));
+            self.write_texture_aligned(
+                &texture,
+                &frame.data,
+                decoded_w,
+                decoded_h,
+                &format!("media_{}", node_id),
+            );
             if frame_idx == 0 {
                 tracing::info!(
                     "[MEDIA_DECODE] node={} src={} texture_uploaded width={} height={} (corrected)",
-                    node_id, src, decoded_w, decoded_h,
+                    node_id,
+                    src,
+                    decoded_w,
+                    decoded_h,
                 );
             }
             // DIAGNOSTIC: Stage readback for corrected Media upload
             if self.debug_first_frame {
-                if let Ok(pixels) = self.readback_texture(&texture, decoded_w.min(4), decoded_h.min(4), frame_idx) {
-                    let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                if let Ok(pixels) =
+                    self.readback_texture(&texture, decoded_w.min(4), decoded_h.min(4), frame_idx)
+                {
+                    let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                        min_max_rgba(&pixels);
                     tracing::info!(
                         "[STAGE_READBACK] frame=0 node={} kind=Media CORRECTED w={} h={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                         node_id, decoded_w, decoded_h, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
@@ -1327,7 +1759,9 @@ impl RenderGraphExecutor {
         }
 
         // Hard validation: frame data must match declared dimensions
-        let expected_bytes = (frame.width as usize).saturating_mul(frame.height as usize).saturating_mul(4);
+        let expected_bytes = (frame.width as usize)
+            .saturating_mul(frame.height as usize)
+            .saturating_mul(4);
         if frame.data.len() != expected_bytes {
             return Err(anyhow::anyhow!(
                 "[MEDIA_DECODE] node={} src={} DATA_SIZE_MISMATCH frame.data.len()={} expected={} (w={} h={})",
@@ -1335,14 +1769,24 @@ impl RenderGraphExecutor {
             ));
         }
 
-        let (texture, _view) = self.create_render_target(frame.width, frame.height, &format!("media_{}", node_id));
+        let (texture, _view) =
+            self.create_render_target(frame.width, frame.height, &format!("media_{}", node_id));
 
-        self.write_texture_aligned(&texture, &frame.data, frame.width, frame.height, &format!("media_{}", node_id));
+        self.write_texture_aligned(
+            &texture,
+            &frame.data,
+            frame.width,
+            frame.height,
+            &format!("media_{}", node_id),
+        );
 
         if frame_idx == 0 {
             tracing::info!(
                 "[MEDIA_DECODE] node={} src={} texture_uploaded width={} height={}",
-                node_id, src, frame.width, frame.height,
+                node_id,
+                src,
+                frame.width,
+                frame.height,
             );
         }
 
@@ -1352,15 +1796,19 @@ impl RenderGraphExecutor {
             let probe_w = (frame.width / 2).max(1);
             let probe_h = (frame.height / 2).max(1);
             if let Ok(pixels) = self.readback_texture(&texture, probe_w, probe_h, frame_idx) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
 
                 // Compare uploaded CPU data against GPU-readback bytes for the probe region
                 let probe_bytes = (probe_w as usize * probe_h as usize * 4).min(pixels.len());
                 let pixel_count = (probe_w as usize * probe_h as usize).min(frame.data.len() / 4);
                 let cpu_probe: &[u8] = &frame.data[..pixel_count * 4];
-                let matching = cpu_probe.iter().zip(pixels.iter())
+                let matching = cpu_probe
+                    .iter()
+                    .zip(pixels.iter())
                     .take(probe_bytes)
-                    .filter(|(a, b)| a == b).count();
+                    .filter(|(a, b)| a == b)
+                    .count();
                 let cpu_min_max = min_max_rgba(cpu_probe);
 
                 tracing::info!(
@@ -1430,8 +1878,10 @@ impl RenderGraphExecutor {
         input: &Port,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
     ) -> Result<Arc<wgpu::Texture>> {
-        let src_texture = previous.get(&input.node_id)
-            .context(format!("Copy '{}' input '{}' not found", node_id, input.node_id))?;
+        let src_texture = previous.get(&input.node_id).context(format!(
+            "Copy '{}' input '{}' not found",
+            node_id, input.node_id
+        ))?;
         let width = src_texture.size().width;
         let height = src_texture.size().height;
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1447,16 +1897,26 @@ impl RenderGraphExecutor {
         }
 
         let pair = self.copy_pipeline()?;
-        let (target, target_view) = self.create_render_target(width, height, &format!("copy_out_{}", node_id));
+        let (target, target_view) =
+            self.create_render_target(width, height, &format!("copy_out_{}", node_id));
 
-        let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("copy_bg_{}", node_id)),
-            layout: &pair.1,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-            ],
-        });
+        let bind_group = self
+            .device
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("copy_bg_{}", node_id)),
+                layout: &pair.1,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
 
         // DIAGNOSTIC: Post-bind-group creation verification
         if self.debug_first_frame {
@@ -1550,16 +2010,41 @@ impl RenderGraphExecutor {
         }
 
         ner_evaluation::text_renderer::render_text(
-            &mut rgba, bbox_w, bbox_h, &typography, opacity,
-            &self.font_store, frame_idx, frame_idx == 0, node_id,
+            &mut rgba,
+            bbox_w,
+            bbox_h,
+            &typography,
+            opacity,
+            &self.font_store,
+            frame_idx,
+            frame_idx == 0,
+            node_id,
         );
 
         // Forensic: capture the CPU-rasterized text buffer (before upload) and
         // the identical buffer handed to wgpu (upload). Pair `cpu_rasterâ†”gpu_upload`.
         if let Some(f) = ner_forensic::forensic() {
             if f.should_capture(frame_idx) {
-                f.record_rgba("cpu_raster", ner_forensic::StageKind::CpuRaster, frame_idx, node_id, &rgba, tex_w, tex_h, None);
-                f.record_rgba("gpu_upload", ner_forensic::StageKind::GpuUpload, frame_idx, node_id, &rgba, tex_w, tex_h, None);
+                f.record_rgba(
+                    "cpu_raster",
+                    ner_forensic::StageKind::CpuRaster,
+                    frame_idx,
+                    node_id,
+                    &rgba,
+                    tex_w,
+                    tex_h,
+                    None,
+                );
+                f.record_rgba(
+                    "gpu_upload",
+                    ner_forensic::StageKind::GpuUpload,
+                    frame_idx,
+                    node_id,
+                    &rgba,
+                    tex_w,
+                    tex_h,
+                    None,
+                );
             }
         }
 
@@ -1578,9 +2063,17 @@ impl RenderGraphExecutor {
                 tex_w as usize * tex_h as usize * 4,
                 bbox_w as usize * bbox_h as usize * 4,
             );
-            Self::dump_png_diag(&format!("text_{}_f{}", node_id, frame_idx), &rgba, tex_w, tex_h);
+            Self::dump_png_diag(
+                &format!("text_{}_f{}", node_id, frame_idx),
+                &rgba,
+                tex_w,
+                tex_h,
+            );
         }
-        let texture = Arc::new(self.create_render_target(tex_w, tex_h, &format!("text_{}", node_id)).0);
+        let texture = Arc::new(
+            self.create_render_target(tex_w, tex_h, &format!("text_{}", node_id))
+                .0,
+        );
         self.write_texture_aligned(&texture, &rgba, tex_w, tex_h, &format!("text_{}", node_id));
 
         // 2b. GPU readback verification (diag only): confirm the uploaded bytes
@@ -1607,17 +2100,37 @@ impl RenderGraphExecutor {
                         }
                     }
                 }
-                let (g_r_min, g_r_max, g_g_min, g_g_max, g_b_min, g_b_max, g_a_min, g_a_max) = min_max_rgba(&pixels);
-                let (c_r_min, c_r_max, c_g_min, c_g_max, c_b_min, c_b_max, c_a_min, c_a_max) = min_max_rgba(&rgba);
+                let (g_r_min, g_r_max, g_g_min, g_g_max, g_b_min, g_b_max, g_a_min, g_a_max) =
+                    min_max_rgba(&pixels);
+                let (c_r_min, c_r_max, c_g_min, c_g_max, c_b_min, c_b_max, c_a_min, c_a_max) =
+                    min_max_rgba(&rgba);
                 tracing::info!(
                     "[STAGE_READBACK] frame={} node={} kind=Text OUTPUT probe={}x{} \
                      GPU_R=[{},{}] GPU_G=[{},{}] GPU_B=[{},{}] GPU_A=[{},{}] \
                      CPU_R=[{},{}] CPU_G=[{},{}] CPU_B=[{},{}] CPU_A=[{},{}] \
                      gpu_cpu_match={}/{} aligned_upload=true stride_correct=true",
-                    frame_idx, node_id, probe_w, probe_h,
-                    g_r_min, g_r_max, g_g_min, g_g_max, g_b_min, g_b_max, g_a_min, g_a_max,
-                    c_r_min, c_r_max, c_g_min, c_g_max, c_b_min, c_b_max, c_a_min, c_a_max,
-                    matching, total,
+                    frame_idx,
+                    node_id,
+                    probe_w,
+                    probe_h,
+                    g_r_min,
+                    g_r_max,
+                    g_g_min,
+                    g_g_max,
+                    g_b_min,
+                    g_b_max,
+                    g_a_min,
+                    g_a_max,
+                    c_r_min,
+                    c_r_max,
+                    c_g_min,
+                    c_g_max,
+                    c_b_min,
+                    c_b_max,
+                    c_a_min,
+                    c_a_max,
+                    matching,
+                    total,
                 );
             }
         }
@@ -1692,38 +2205,89 @@ impl RenderGraphExecutor {
         &mut self,
         node_id: &str,
         input: &Port,
-        x: f64, y: f64,
-        scale_x: f64, scale_y: f64,
+        x: f64,
+        y: f64,
+        scale_x: f64,
+        scale_y: f64,
         rotate: f64,
-        anchor_x: f64, anchor_y: f64,
-        flip_x: bool, flip_y: bool,
-        source_width: f32, source_height: f32,
+        anchor_x: f64,
+        anchor_y: f64,
+        flip_x: bool,
+        flip_y: bool,
+        source_width: f32,
+        source_height: f32,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
         frame_idx: u64,
     ) -> Result<Arc<wgpu::Texture>> {
-        let src_texture = previous.get(&input.node_id)
-            .context(format!("Transform '{}' input '{}' not found", node_id, input.node_id))?;
+        let src_texture = previous.get(&input.node_id).context(format!(
+            "Transform '{}' input '{}' not found",
+            node_id, input.node_id
+        ))?;
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         // Create pipeline on first use
         if self.transform_pipeline.is_none() {
-            let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("transform_layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                ],
-            });
-            let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-            let _ = self.shaders.get_or_compile(&self.device.device, "transform_frag", shaders::TRANSFORM_FRAGMENT);
-        let vert = self.shader("fullscreen_quad")?;
-        let frag = self.shader("transform_frag")?;
-            let pipe = self.build_fullscreen_pipeline("transform_pipeline", vert, frag, "fs_transform", &layout);
+            let layout =
+                self.device
+                    .device
+                    .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("transform_layout"),
+                        entries: &[
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 0,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 2,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    has_dynamic_offset: false,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                        ],
+                    });
+            let _ = self.shaders.get_or_compile(
+                &self.device.device,
+                "fullscreen_quad",
+                shaders::FULLSCREEN_QUAD_VERT,
+            );
+            let _ = self.shaders.get_or_compile(
+                &self.device.device,
+                "transform_frag",
+                shaders::TRANSFORM_FRAGMENT,
+            );
+            let vert = self.shader("fullscreen_quad")?;
+            let frag = self.shader("transform_frag")?;
+            let pipe = self.build_fullscreen_pipeline(
+                "transform_pipeline",
+                vert,
+                frag,
+                "fs_transform",
+                &layout,
+            );
             self.transform_pipeline = Some(Arc::new((pipe, layout)));
         }
 
-        let arc = self.transform_pipeline.as_ref()
+        let arc = self
+            .transform_pipeline
+            .as_ref()
             .context("Transform pipeline not created")?;
         let (ref pipeline, ref layout) = **arc;
 
@@ -1741,12 +2305,16 @@ impl RenderGraphExecutor {
             let s = r.sin().abs();
             let ex = box_w * 0.5;
             let ey = box_h * 0.5;
-            (((ex * c + ey * s) * 2.0).max(1.0) as u32, ((ex * s + ey * c) * 2.0).max(1.0) as u32)
+            (
+                ((ex * c + ey * s) * 2.0).max(1.0) as u32,
+                ((ex * s + ey * c) * 2.0).max(1.0) as u32,
+            )
         } else {
             (box_w as u32, box_h as u32)
         };
 
-        let (target, target_view) = self.create_render_target(out_w, out_h, &format!("transform_out_{}", node_id));
+        let (target, target_view) =
+            self.create_render_target(out_w, out_h, &format!("transform_out_{}", node_id));
 
         // Build the transform uniform via the shared typed struct. Its
         // #[repr(C)] layout matches the WGSL `TransformParams` struct
@@ -1776,15 +2344,27 @@ impl RenderGraphExecutor {
         });
         self.device.queue.write_buffer(&uniform_buf, 0, param_data);
 
-        let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("transform_bg_{}", node_id)),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: uniform_buf.as_entire_binding() },
-            ],
-        });
+        let bind_group = self
+            .device
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("transform_bg_{}", node_id)),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                ],
+            });
 
         // DIAGNOSTIC: Pre-draw bind group and texture binding verification
         if self.debug_first_frame {
@@ -1822,14 +2402,16 @@ impl RenderGraphExecutor {
         if self.debug_first_frame {
             let (sw, sh) = (src_texture.size().width, src_texture.size().height);
             if let Ok(pixels) = self.readback_texture(src_texture, 4, 4, 0) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
                 tracing::info!(
                     "[STAGE_READBACK] frame=0 node={} kind=Transform INPUT w={} h={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     node_id, sw, sh, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
                 );
             }
             if let Ok(pixels) = self.readback_texture(&target, out_w, out_h, 0) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
                 tracing::info!(
                     "[STAGE_READBACK] frame=0 node={} kind=Transform OUTPUT(full) w={} h={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     node_id, out_w, out_h, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
@@ -1893,22 +2475,33 @@ impl RenderGraphExecutor {
             let test_src_view = test_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
             let pair = self.copy_pipeline()?;
-            let (test_target, test_target_view) = self.create_render_target(2, 2, &format!("test_copy_out_{}", node_id));
+            let (test_target, test_target_view) =
+                self.create_render_target(2, 2, &format!("test_copy_out_{}", node_id));
 
-            let test_bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("test_copy_bg_{}", node_id)),
-                layout: &pair.1,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&test_src_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
-            });
+            let test_bind_group =
+                self.device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("test_copy_bg_{}", node_id)),
+                        layout: &pair.1,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&test_src_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                        ],
+                    });
 
             self.run_fullscreen_pass(&pair.0, &test_target_view, &test_bind_group, 2, 2);
 
             // Read back the test texture output
             if let Ok(pixels) = self.readback_texture(&test_target, 2, 2, 0) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
                 tracing::info!(
                     "[TEST_TEXTURE] frame=0 node={} test_copy OUTPUT w=2 h=2 R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     node_id, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
@@ -1917,7 +2510,8 @@ impl RenderGraphExecutor {
 
             // Also read back the raw test texture to verify upload worked
             if let Ok(pixels) = self.readback_texture(&test_tex, 2, 2, 0) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
                 tracing::info!(
                     "[TEST_TEXTURE] frame=0 node={} test_texture RAW w=2 h=2 R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     node_id, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
@@ -1931,28 +2525,83 @@ impl RenderGraphExecutor {
             // If it's still black, the Transform pipeline (bindings, shader,
             // render pass) is broken regardless of the source texture.
             {
-                let test_tex2 = self.create_test_texture(&format!("test_transform_tex_{}", node_id));
+                let test_tex2 =
+                    self.create_test_texture(&format!("test_transform_tex_{}", node_id));
                 let test_src_view2 = test_tex2.create_view(&wgpu::TextureViewDescriptor::default());
 
                 // Get or create the transform pipeline
                 if self.transform_pipeline.is_none() {
-                    let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                        label: Some("test_transform_layout"),
-                        entries: &[
-                            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                        ],
-                    });
-                    let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-                    let _ = self.shaders.get_or_compile(&self.device.device, "transform_frag", shaders::TRANSFORM_FRAGMENT);
+                    let layout = self.device.device.create_bind_group_layout(
+                        &wgpu::BindGroupLayoutDescriptor {
+                            label: Some("test_transform_layout"),
+                            entries: &[
+                                wgpu::BindGroupLayoutEntry {
+                                    binding: 0,
+                                    visibility: wgpu::ShaderStages::FRAGMENT,
+                                    ty: wgpu::BindingType::Texture {
+                                        sample_type: wgpu::TextureSampleType::Float {
+                                            filterable: true,
+                                        },
+                                        view_dimension: wgpu::TextureViewDimension::D2,
+                                        multisampled: false,
+                                    },
+                                    count: None,
+                                },
+                                wgpu::BindGroupLayoutEntry {
+                                    binding: 1,
+                                    visibility: wgpu::ShaderStages::FRAGMENT,
+                                    ty: wgpu::BindingType::Sampler(
+                                        wgpu::SamplerBindingType::Filtering,
+                                    ),
+                                    count: None,
+                                },
+                                wgpu::BindGroupLayoutEntry {
+                                    binding: 2,
+                                    visibility: wgpu::ShaderStages::FRAGMENT,
+                                    ty: wgpu::BindingType::Buffer {
+                                        ty: wgpu::BufferBindingType::Uniform,
+                                        has_dynamic_offset: false,
+                                        min_binding_size: None,
+                                    },
+                                    count: None,
+                                },
+                                wgpu::BindGroupLayoutEntry {
+                                    binding: 3,
+                                    visibility: wgpu::ShaderStages::FRAGMENT,
+                                    ty: wgpu::BindingType::Buffer {
+                                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                        has_dynamic_offset: false,
+                                        min_binding_size: None,
+                                    },
+                                    count: None,
+                                },
+                            ],
+                        },
+                    );
+                    let _ = self.shaders.get_or_compile(
+                        &self.device.device,
+                        "fullscreen_quad",
+                        shaders::FULLSCREEN_QUAD_VERT,
+                    );
+                    let _ = self.shaders.get_or_compile(
+                        &self.device.device,
+                        "transform_frag",
+                        shaders::TRANSFORM_FRAGMENT,
+                    );
                     let vert = self.shader("fullscreen_quad")?;
                     let frag = self.shader("transform_frag")?;
-                    let pipe = self.build_fullscreen_pipeline("test_transform_pipeline", vert, frag, "fs_transform", &layout);
+                    let pipe = self.build_fullscreen_pipeline(
+                        "test_transform_pipeline",
+                        vert,
+                        frag,
+                        "fs_transform",
+                        &layout,
+                    );
                     self.transform_pipeline = Some(Arc::new((pipe, layout)));
                 }
-                let arc = self.transform_pipeline.as_ref()
+                let arc = self
+                    .transform_pipeline
+                    .as_ref()
                     .context("Test transform pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
 
@@ -1976,23 +2625,41 @@ impl RenderGraphExecutor {
                     usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&identity_ubo, 0, bytemuck::bytes_of(&identity_params));
+                self.device.queue.write_buffer(
+                    &identity_ubo,
+                    0,
+                    bytemuck::bytes_of(&identity_params),
+                );
 
-                let test_transform_bg = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("test_transform_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&test_src_view2) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 2, resource: identity_ubo.as_entire_binding() },
-                    ],
-                });
+                let test_transform_bg =
+                    self.device
+                        .device
+                        .create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some(&format!("test_transform_bg_{}", node_id)),
+                            layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::TextureView(&test_src_view2),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: identity_ubo.as_entire_binding(),
+                                },
+                            ],
+                        });
 
-                let (test_t_target, test_t_target_view) = self.create_render_target(2, 2, &format!("test_transform_out_{}", node_id));
+                let (test_t_target, test_t_target_view) =
+                    self.create_render_target(2, 2, &format!("test_transform_out_{}", node_id));
                 self.run_fullscreen_pass(pipeline, &test_t_target_view, &test_transform_bg, 2, 2);
 
                 if let Ok(pixels) = self.readback_texture(&test_t_target, 2, 2, 0) {
-                    let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                    let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                        min_max_rgba(&pixels);
                     tracing::info!(
                         "[TEST_TEXTURE] frame=0 node={} test_transform OUTPUT w=2 h=2 R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                         node_id, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
@@ -2022,19 +2689,26 @@ impl RenderGraphExecutor {
     /// Red, Green, Blue, White â€” no CPU upload involved.
     fn create_test_texture(&self, label: &str) -> wgpu::Texture {
         let pixel_data: [u8; 16] = [
-            255, 0, 0, 255,     // Red
-            0, 255, 0, 255,     // Green
-            0, 0, 255, 255,     // Blue
+            255, 0, 0, 255, // Red
+            0, 255, 0, 255, // Green
+            0, 0, 255, 255, // Blue
             255, 255, 255, 255, // White
         ];
         let texture = self.device.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
-            size: wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         self.device.queue.write_texture(
@@ -2050,7 +2724,11 @@ impl RenderGraphExecutor {
                 bytes_per_row: Some(8),
                 rows_per_image: None,
             },
-            wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
         );
         texture
     }
@@ -2060,26 +2738,63 @@ impl RenderGraphExecutor {
         &mut self,
         node_id: &str,
         input: &Port,
-        top: f64, right: f64, bottom: f64, left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+        left: f64,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
     ) -> Result<Arc<wgpu::Texture>> {
-        let src_texture = previous.get(&input.node_id)
-            .context(format!("Crop '{}' input '{}' not found", node_id, input.node_id))?;
+        let src_texture = previous.get(&input.node_id).context(format!(
+            "Crop '{}' input '{}' not found",
+            node_id, input.node_id
+        ))?;
 
         if top <= 0.0 && right <= 0.0 && bottom <= 0.0 && left <= 0.0 {
             return Ok(Arc::clone(src_texture));
         }
 
         if self.crop_pipeline.is_none() {
-            let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("crop_layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                ],
-            });
-            let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
+            let layout =
+                self.device
+                    .device
+                    .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("crop_layout"),
+                        entries: &[
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 0,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 2,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    has_dynamic_offset: false,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                        ],
+                    });
+            let _ = self.shaders.get_or_compile(
+                &self.device.device,
+                "fullscreen_quad",
+                shaders::FULLSCREEN_QUAD_VERT,
+            );
             let crop_frag = r"
 @group(0) @binding(0) var input_texture: texture_2d<f32>;
 @group(0) @binding(1) var input_sampler: sampler;
@@ -2098,14 +2813,19 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
     return textureSample(input_texture, input_sampler, src_uv);
 }
 ";
-            let _ = self.shaders.get_or_compile(&self.device.device, "crop_frag", crop_frag);
+            let _ = self
+                .shaders
+                .get_or_compile(&self.device.device, "crop_frag", crop_frag);
             let vert = self.shader("fullscreen_quad")?;
             let frag = self.shader("crop_frag")?;
-            let pipe = self.build_fullscreen_pipeline("crop_pipeline", vert, frag, "fs_crop", &layout);
+            let pipe =
+                self.build_fullscreen_pipeline("crop_pipeline", vert, frag, "fs_crop", &layout);
             self.crop_pipeline = Some(Arc::new((pipe, layout)));
         }
 
-        let arc = self.crop_pipeline.as_ref()
+        let arc = self
+            .crop_pipeline
+            .as_ref()
             .context("Crop pipeline not created")?;
         let (ref pipeline, ref layout) = **arc;
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -2120,25 +2840,41 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         let out_w = ((uv_max_x - uv_min_x) as f64 * src_w).max(1.0) as u32;
         let out_h = ((uv_max_y - uv_min_y) as f64 * src_h).max(1.0) as u32;
 
-        let (target, target_view) = self.create_render_target(out_w, out_h, &format!("crop_out_{}", node_id));
+        let (target, target_view) =
+            self.create_render_target(out_w, out_h, &format!("crop_out_{}", node_id));
 
         let params: [f32; 4] = [uv_min_x, uv_min_y, uv_max_x, uv_max_y];
         let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(&format!("crop_ubo_{}", node_id)),
-            size: 16, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            size: 16,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&params[..]));
+        self.device
+            .queue
+            .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&params[..]));
 
-        let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("crop_bg_{}", node_id)),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: uniform_buf.as_entire_binding() },
-            ],
-        });
+        let bind_group = self
+            .device
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("crop_bg_{}", node_id)),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                ],
+            });
 
         self.run_fullscreen_pass(pipeline, &target_view, &bind_group, out_w, out_h);
         Ok(Arc::new(target))
@@ -2152,8 +2888,10 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         effects: &[EffectOp],
         previous: &HashMap<String, Arc<wgpu::Texture>>,
     ) -> Result<Arc<wgpu::Texture>> {
-        let src_texture = previous.get(&input.node_id)
-            .context(format!("EffectStack '{}' input '{}' not found", node_id, input.node_id))?;
+        let src_texture = previous.get(&input.node_id).context(format!(
+            "EffectStack '{}' input '{}' not found",
+            node_id, input.node_id
+        ))?;
         let src_w = src_texture.size().width;
         let src_h = src_texture.size().height;
 
@@ -2162,21 +2900,31 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         }
 
         // Copy input to a mutable target for the effect chain
-        let (t0, v0) = self.create_render_target(src_w, src_h, &format!("effect_input_{}", node_id));
+        let (t0, v0) =
+            self.create_render_target(src_w, src_h, &format!("effect_input_{}", node_id));
         let mut current_tex: Arc<wgpu::Texture> = Arc::new(t0);
         let mut current_view = v0;
         // Copy source into the first target using a copy pass
         {
             let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let pair = self.copy_pipeline()?;
-            let bg = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("effect_copy_bg_{}", node_id)),
-                layout: &pair.1,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
-            });
+            let bg = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("effect_copy_bg_{}", node_id)),
+                    layout: &pair.1,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
             self.run_fullscreen_pass(&pair.0, &current_view, &bg, src_w, src_h);
         }
 
@@ -2189,10 +2937,8 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             let pair = self.effect_pipeline(effect)?;
             let (ref pipeline, ref layout) = *pair;
 
-            let (nt, nv) = self.create_render_target(
-                src_w, src_h,
-                &format!("effect_{}_{}", node_id, i),
-            );
+            let (nt, nv) =
+                self.create_render_target(src_w, src_h, &format!("effect_{}_{}", node_id, i));
             let next_tex: Arc<wgpu::Texture> = Arc::new(nt);
             let next_view = nv;
 
@@ -2206,15 +2952,27 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
 
             let input_view = current_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("effect_bg_{}_{}", node_id, i)),
-                layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&input_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 2, resource: uniform_buf.as_entire_binding() },
-                ],
-            });
+            let bind_group = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("effect_bg_{}_{}", node_id, i)),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&input_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: uniform_buf.as_entire_binding(),
+                        },
+                    ],
+                });
 
             self.run_fullscreen_pass(pipeline, &next_view, &bind_group, src_w, src_h);
 
@@ -2236,7 +2994,12 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     src_h,
                 )?;
                 Some(self.over_blend_composite(
-                    node_id, i, &current_tex, &effected_masked, src_w, src_h,
+                    node_id,
+                    i,
+                    &current_tex,
+                    &effected_masked,
+                    src_w,
+                    src_h,
                 )?)
             } else {
                 None
@@ -2246,8 +3009,13 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             if diag_enabled() {
                 tracing::info!(
                     "[GPU] Effect Chain: node={} [{}] {}\n  {}x{} â†’ {}x{}",
-                    node_id, i, effect.kind,
-                    src_w, src_h, src_w, src_h,
+                    node_id,
+                    i,
+                    effect.kind,
+                    src_w,
+                    src_h,
+                    src_w,
+                    src_h,
                 );
             }
 
@@ -2269,14 +3037,16 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if self.debug_first_frame {
             let (sw, sh) = (src_texture.size().width, src_texture.size().height);
             if let Ok(pixels) = self.readback_texture(src_texture, 4, 4, 0) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
                 tracing::info!(
                     "[STAGE_READBACK] frame=0 node={} kind=EffectStack INPUT w={} h={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     node_id, sw, sh, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
                 );
             }
             if let Ok(pixels) = self.readback_texture(&current_tex, 4, 4, 0) {
-                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) = min_max_rgba(&pixels);
+                let (r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max) =
+                    min_max_rgba(&pixels);
                 tracing::info!(
                     "[STAGE_READBACK] frame=0 node={} kind=EffectStack OUTPUT w={} h={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     node_id, sw, sh, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
@@ -2298,10 +3068,14 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         params: &HashMap<String, f64>,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
     ) -> Result<Arc<wgpu::Texture>> {
-        let tex_a = previous.get(&input_a.node_id)
-            .context(format!("Transition '{}' input_a '{}' not found", node_id, input_a.node_id))?;
-        let tex_b = previous.get(&input_b.node_id)
-            .context(format!("Transition '{}' input_b '{}' not found", node_id, input_b.node_id))?;
+        let tex_a = previous.get(&input_a.node_id).context(format!(
+            "Transition '{}' input_a '{}' not found",
+            node_id, input_a.node_id
+        ))?;
+        let tex_b = previous.get(&input_b.node_id).context(format!(
+            "Transition '{}' input_b '{}' not found",
+            node_id, input_b.node_id
+        ))?;
 
         let view_a = tex_a.create_view(&wgpu::TextureViewDescriptor::default());
         let view_b = tex_b.create_view(&wgpu::TextureViewDescriptor::default());
@@ -2309,7 +3083,8 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         let w = tex_a.size().width.max(tex_b.size().width);
         let h = tex_a.size().height.max(tex_b.size().height);
 
-        let (target, target_view) = self.create_render_target(w, h, &format!("transition_out_{}", node_id));
+        let (target, target_view) =
+            self.create_render_target(w, h, &format!("transition_out_{}", node_id));
 
         // Defensive safety net: never crash the export on an unknown transition
         // kind. The builder already substitutes unknown kinds with cross-dissolve,
@@ -2319,23 +3094,56 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
 
         match kind {
             _ if CORE_WIPE_KINDS.contains(&kind) => {
-                let (mut variant, mut softness, mut direction, mut angle, mut bands, mut blocks, mut orientation, mut blades, mut feather) =
-                    mask_wipe_variant(kind);
-                if let Some(v) = params.get("softness") { softness = *v as f32; }
-                if let Some(v) = params.get("direction") { direction = *v as f32; }
-                if let Some(v) = params.get("angle") { angle = *v as f32; }
-                if let Some(v) = params.get("startAngle") { angle = *v as f32; }
-                if let Some(v) = params.get("bands") { bands = *v as f32; }
-                if let Some(v) = params.get("u_blocks") { blocks = *v as f32; }
-                if let Some(v) = params.get("blocks") { blocks = *v as f32; }
-                if let Some(v) = params.get("orientation") { orientation = *v as f32; }
-                if let Some(v) = params.get("splitDir") { orientation = *v as f32; }
-                if let Some(v) = params.get("blades") { blades = *v as f32; }
-                if let Some(v) = params.get("feather") { feather = *v as f32; }
+                let (
+                    mut variant,
+                    mut softness,
+                    mut direction,
+                    mut angle,
+                    mut bands,
+                    mut blocks,
+                    mut orientation,
+                    mut blades,
+                    mut feather,
+                ) = mask_wipe_variant(kind);
+                if let Some(v) = params.get("softness") {
+                    softness = *v as f32;
+                }
+                if let Some(v) = params.get("direction") {
+                    direction = *v as f32;
+                }
+                if let Some(v) = params.get("angle") {
+                    angle = *v as f32;
+                }
+                if let Some(v) = params.get("startAngle") {
+                    angle = *v as f32;
+                }
+                if let Some(v) = params.get("bands") {
+                    bands = *v as f32;
+                }
+                if let Some(v) = params.get("u_blocks") {
+                    blocks = *v as f32;
+                }
+                if let Some(v) = params.get("blocks") {
+                    blocks = *v as f32;
+                }
+                if let Some(v) = params.get("orientation") {
+                    orientation = *v as f32;
+                }
+                if let Some(v) = params.get("splitDir") {
+                    orientation = *v as f32;
+                }
+                if let Some(v) = params.get("blades") {
+                    blades = *v as f32;
+                }
+                if let Some(v) = params.get("feather") {
+                    feather = *v as f32;
+                }
                 if self.mask_wipe_pipeline.is_none() {
                     self.create_mask_wipe_pipeline()?;
                 }
-                let arc = self.mask_wipe_pipeline.as_ref()
+                let arc = self
+                    .mask_wipe_pipeline
+                    .as_ref()
                     .context("Mask wipe pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 16] = [
@@ -2352,100 +3160,194 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     feather as f32,
                     w as f32,
                     h as f32,
-                    0.0, 0.0, 0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("mask_wipe_ubo_{}", node_id)),
-                    size: 64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 64,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("mask_wipe_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("mask_wipe_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
-            "slide" | "whip" | "cross-zoom"
-            | "fi-block-motion" | "fi-pop-motion" | "fi-pull-motion" | "fi-spring-motion"
-            | "fi-stretch-impact" | "fi-motion-camera"
-            | "fi-motion-tween" | "fi-film-roll" | "fi-mirror-impact" | "fi-slice" | "fi-split-impact"
-            | "fi-stretch-wipe" | "fi-panel-wipe" | "fi-plateau-wipe"
-            | "fi-shape-flow" | "fi-wave-impact" | "vr-gradient-wipe" | "vr-iris-wipe"
-            | "fi-burn-chroma" | "fi-star-wipe-impact"
-            | "fi-typewriter-impact" | "fi-chaos" => {
+            "slide"
+            | "whip"
+            | "cross-zoom"
+            | "fi-block-motion"
+            | "fi-pop-motion"
+            | "fi-pull-motion"
+            | "fi-spring-motion"
+            | "fi-stretch-impact"
+            | "fi-motion-camera"
+            | "fi-motion-tween"
+            | "fi-film-roll"
+            | "fi-mirror-impact"
+            | "fi-slice"
+            | "fi-split-impact"
+            | "fi-stretch-wipe"
+            | "fi-panel-wipe"
+            | "fi-plateau-wipe"
+            | "fi-shape-flow"
+            | "fi-wave-impact"
+            | "vr-gradient-wipe"
+            | "vr-iris-wipe"
+            | "fi-burn-chroma"
+            | "fi-star-wipe-impact"
+            | "fi-typewriter-impact"
+            | "fi-chaos" => {
                 if self.transform_pipelines.get(kind).is_none() {
                     self.get_or_create_transform_pipeline(kind)?;
                 }
-                let arc = self.transform_pipelines.get(kind)
+                let arc = self
+                    .transform_pipelines
+                    .get(kind)
                     .context("Transform pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let (p1, p2, p3) = match kind {
                     "slide" => (params.get("direction").copied().unwrap_or(1.0), 0.0, 0.0),
-                    "whip" => (params.get("direction").copied().unwrap_or(1.0), 0.0, params.get("blur").copied().unwrap_or(30.0)),
+                    "whip" => (
+                        params.get("direction").copied().unwrap_or(1.0),
+                        0.0,
+                        params.get("blur").copied().unwrap_or(30.0),
+                    ),
                     "cross-zoom" => (0.0, 0.0, params.get("zoomAmount").copied().unwrap_or(200.0)),
                     "fi-pop-motion" | "fi-pull-motion" | "fi-spring-motion" | "fi-block-motion"
                     | "fi-film-roll" | "fi-mirror-impact" | "fi-stretch-wipe"
-                    | "fi-plateau-wipe" =>
-                        (params.get("intensity").copied().unwrap_or(50.0), 0.0, 0.0),
-                    "fi-panel-wipe" =>
-                        (params.get("intensity").copied().unwrap_or(50.0),
-                         params.get("panels").copied().unwrap_or(4.0), 0.0),
-                    "fi-shape-flow" =>
-                        (0.0, params.get("shape").copied().unwrap_or(0.0), 0.0),
-                    "fi-wave-impact" =>
-                        (params.get("intensity").copied().unwrap_or(50.0),
-                         params.get("amplitude").copied().unwrap_or(50.0), 0.0),
-                    "vr-gradient-wipe" | "vr-iris-wipe" =>
-                        (params.get("intensity").copied().unwrap_or(50.0), 0.0, 0.0),
-                    "fi-motion-camera" => (0.0, params.get("cameraMove").copied().unwrap_or(0.0), 0.0),
-                    "fi-slice" => (params.get("intensity").copied().unwrap_or(50.0), params.get("slices").copied().unwrap_or(8.0), 0.0),
-                    "fi-split-impact" => (params.get("intensity").copied().unwrap_or(50.0), params.get("orientation").copied().unwrap_or(0.0), 0.0),
+                    | "fi-plateau-wipe" => {
+                        (params.get("intensity").copied().unwrap_or(50.0), 0.0, 0.0)
+                    }
+                    "fi-panel-wipe" => (
+                        params.get("intensity").copied().unwrap_or(50.0),
+                        params.get("panels").copied().unwrap_or(4.0),
+                        0.0,
+                    ),
+                    "fi-shape-flow" => (0.0, params.get("shape").copied().unwrap_or(0.0), 0.0),
+                    "fi-wave-impact" => (
+                        params.get("intensity").copied().unwrap_or(50.0),
+                        params.get("amplitude").copied().unwrap_or(50.0),
+                        0.0,
+                    ),
+                    "vr-gradient-wipe" | "vr-iris-wipe" => {
+                        (params.get("intensity").copied().unwrap_or(50.0), 0.0, 0.0)
+                    }
+                    "fi-motion-camera" => {
+                        (0.0, params.get("cameraMove").copied().unwrap_or(0.0), 0.0)
+                    }
+                    "fi-slice" => (
+                        params.get("intensity").copied().unwrap_or(50.0),
+                        params.get("slices").copied().unwrap_or(8.0),
+                        0.0,
+                    ),
+                    "fi-split-impact" => (
+                        params.get("intensity").copied().unwrap_or(50.0),
+                        params.get("orientation").copied().unwrap_or(0.0),
+                        0.0,
+                    ),
                     _ => (0.0, 0.0, 0.0),
                 };
                 let (p6, p7) = (0.0f32, 0.0f32);
                 let pp: [f32; 8] = [
                     progress.clamp(0.0, 1.0) as f32,
-                    p1 as f32, p2 as f32, p3 as f32,
-                    w as f32, h as f32, p6 as f32, p7 as f32,
+                    p1 as f32,
+                    p2 as f32,
+                    p3 as f32,
+                    w as f32,
+                    h as f32,
+                    p6 as f32,
+                    p7 as f32,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("transform_ubo_{}", node_id)),
-                    size: 32, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 32,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("transform_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("transform_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
             _ if CORE_TRANSFORM_KINDS.contains(&kind) => {
-                let (mut variant, mut softness, mut direction, mut angle, mut bands) = transform_variant(kind);
-                if let Some(v) = params.get("direction") { direction = *v as f32; }
-                if let Some(v) = params.get("blur") { softness = *v as f32; }
-                if let Some(v) = params.get("bands") { bands = *v as f32; }
-                if let Some(v) = params.get("zoomAmount") { angle = *v as f32; }
-                if let Some(v) = params.get("u_zoomAmount") { angle = *v as f32; }
+                let (mut variant, mut softness, mut direction, mut angle, mut bands) =
+                    transform_variant(kind);
+                if let Some(v) = params.get("direction") {
+                    direction = *v as f32;
+                }
+                if let Some(v) = params.get("blur") {
+                    softness = *v as f32;
+                }
+                if let Some(v) = params.get("bands") {
+                    bands = *v as f32;
+                }
+                if let Some(v) = params.get("zoomAmount") {
+                    angle = *v as f32;
+                }
+                if let Some(v) = params.get("u_zoomAmount") {
+                    angle = *v as f32;
+                }
                 if self.transform_core_pipeline.is_none() {
                     self.create_transform_core_pipeline()?;
                 }
-                let arc = self.transform_core_pipeline.as_ref()
+                let arc = self
+                    .transform_core_pipeline
+                    .as_ref()
                     .context("Transform core pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 16] = [
@@ -2455,28 +3357,51 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     direction as f32,
                     angle as f32,
                     bands as f32,
-                    0.0, 0.0, 0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                     (w as f32 / h as f32),
                     0.0,
-                    w as f32, h as f32,
-                    0.0, 0.0, 0.0,
+                    w as f32,
+                    h as f32,
+                    0.0,
+                    0.0,
+                    0.0,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("transform_core_ubo_{}", node_id)),
-                    size: 64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 64,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("transform_core_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("transform_core_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2484,48 +3409,86 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 // Faithful, bespoke ports of the Preview GLSL â€” see
                 // `shaders::DISTORTION_FRAGMENT`. These are preview-accurate
                 // (verified), not parameterized approximations.
-                let strength = if let Some(v) = params.get("intensity").or(params.get("u_intensity")) {
-                    (*v as f32) / 100.0
-                } else { 0.5 };
-                let segments = params.get("segments").or(params.get("u_segments"))
-                    .copied().unwrap_or(6.0) as f32;
-                let block_size = params.get("blockSize").or(params.get("u_blockSize"))
-                    .copied().unwrap_or(20.0) as f32;
-                let flicker_speed = params.get("flickerSpeed").or(params.get("u_flickerSpeed"))
-                    .copied().unwrap_or(5.0) as f32;
-                let zoom_amount = params.get("zoomAmount").or(params.get("u_zoomAmount"))
-                    .copied().unwrap_or(150.0) as f32;
+                let strength =
+                    if let Some(v) = params.get("intensity").or(params.get("u_intensity")) {
+                        (*v as f32) / 100.0
+                    } else {
+                        0.5
+                    };
+                let segments = params
+                    .get("segments")
+                    .or(params.get("u_segments"))
+                    .copied()
+                    .unwrap_or(6.0) as f32;
+                let block_size = params
+                    .get("blockSize")
+                    .or(params.get("u_blockSize"))
+                    .copied()
+                    .unwrap_or(20.0) as f32;
+                let flicker_speed = params
+                    .get("flickerSpeed")
+                    .or(params.get("u_flickerSpeed"))
+                    .copied()
+                    .unwrap_or(5.0) as f32;
+                let zoom_amount = params
+                    .get("zoomAmount")
+                    .or(params.get("u_zoomAmount"))
+                    .copied()
+                    .unwrap_or(150.0) as f32;
                 let arc = self.get_or_create_distortion_pipeline(kind)?;
                 let (ref pipeline, ref layout) = *arc;
                 let pp: [f32; 16] = [
                     progress.clamp(0.0, 1.0) as f32,
                     strength,
-                    w as f32, h as f32,
+                    w as f32,
+                    h as f32,
                     segments,
                     block_size,
                     flicker_speed,
-                    0.0, 0.0, 0.0, // dipR, dipG, dipB
-                    0.0,    // angle
+                    0.0,
+                    0.0,
+                    0.0, // dipR, dipG, dipB
+                    0.0, // angle
                     zoom_amount,
-                    0.0, 0.0, 0.0, // pad
+                    0.0,
+                    0.0,
+                    0.0, // pad
                     0.0,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("distortion_ubo_{}", node_id)),
-                    size: 64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 64,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("distortion_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("distortion_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2533,36 +3496,71 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 // Faithful, bespoke ports of the Preview GLSL â€” see
                 // `shaders::PERSPECTIVE_FRAGMENT`. These are preview-accurate
                 // (verified), not parameterized approximations.
-                let strength = if let Some(v) = params.get("intensity").or(params.get("u_intensity")) {
-                    (*v as f32) / 100.0
-                } else { 0.5 };
+                let strength =
+                    if let Some(v) = params.get("intensity").or(params.get("u_intensity")) {
+                        (*v as f32) / 100.0
+                    } else {
+                        0.5
+                    };
                 let panels = if let Some(v) = params.get("u_panels").or(params.get("panels")) {
                     *v as f32
-                } else { 8.0 };
+                } else {
+                    8.0
+                };
                 let arc = self.get_or_create_perspective_pipeline(kind)?;
                 let (ref pipeline, ref layout) = *arc;
                 let pp: [f32; 16] = [
                     progress.clamp(0.0, 1.0) as f32,
                     strength,
                     panels,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("perspective_ubo_{}", node_id)),
-                    size: 64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 64,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("perspective_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("perspective_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2576,34 +3574,66 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 // `u_flashColor_*`), so Preview always renders with its
                 // `defaultUniforms` (intensity=50, white flash). We feed the same
                 // default values so Preview == Native exactly.
-                let intensity = if let Some(v) = params.get("intensity").or(params.get("u_intensity")) {
-                    *v as f32
-                } else { 50.0 };
+                let intensity =
+                    if let Some(v) = params.get("intensity").or(params.get("u_intensity")) {
+                        *v as f32
+                    } else {
+                        50.0
+                    };
                 let arc = self.get_or_create_overlay_pipeline(kind)?;
                 let (ref pipeline, ref layout) = *arc;
                 let pp: [f32; 16] = [
                     progress.clamp(0.0, 1.0) as f32,
                     intensity,
-                    w as f32, h as f32,
-                    1.0, 1.0, 1.0, 1.0, // flashColor (white default, matches Preview)
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    w as f32,
+                    h as f32,
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0, // flashColor (white default, matches Preview)
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("overlay_ubo_{}", node_id)),
-                    size: 64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 64,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("overlay_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("overlay_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2618,36 +3648,85 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     "random-wipe" => (0.0, 0.0, 0.0, 0.0, 0.0),
                     _ => (4.0, 0.0, 0.0, 0.0, 0.0),
                 };
-                let bands = params.get("u_bands").or_else(|| params.get("bands")).map(|v| *v as f32).unwrap_or(def_bands);
-                let softness = params.get("u_softness").or_else(|| params.get("softness")).map(|v| *v as f32).unwrap_or(def_softness);
-                let orientation = params.get("u_orientation").or_else(|| params.get("orientation")).map(|v| *v as f32).unwrap_or(def_orientation);
-                let width = params.get("u_width").or_else(|| params.get("width")).map(|v| *v as f32).unwrap_or(def_width);
-                let height = params.get("u_height").or_else(|| params.get("height")).map(|v| *v as f32).unwrap_or(def_height);
+                let bands = params
+                    .get("u_bands")
+                    .or_else(|| params.get("bands"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(def_bands);
+                let softness = params
+                    .get("u_softness")
+                    .or_else(|| params.get("softness"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(def_softness);
+                let orientation = params
+                    .get("u_orientation")
+                    .or_else(|| params.get("orientation"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(def_orientation);
+                let width = params
+                    .get("u_width")
+                    .or_else(|| params.get("width"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(def_width);
+                let height = params
+                    .get("u_height")
+                    .or_else(|| params.get("height"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(def_height);
                 let arc = self.get_or_create_wipe_pipeline(kind)?;
                 let (ref pipeline, ref layout) = *arc;
                 let pp: [f32; 16] = [
                     progress.clamp(0.0, 1.0) as f32,
-                    bands, softness, orientation,
-                    w as f32, h as f32,
-                    width, height,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    bands,
+                    softness,
+                    orientation,
+                    w as f32,
+                    h as f32,
+                    width,
+                    height,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("wipe_ubo_{}", node_id)),
-                    size: 64, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 64,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("wipe_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("wipe_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2655,27 +3734,47 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.additive_dissolve_pipeline.is_none() {
                     self.create_dissolve_pipeline(true)?;
                 }
-                let arc = self.additive_dissolve_pipeline.as_ref()
+                let arc = self
+                    .additive_dissolve_pipeline
+                    .as_ref()
                     .context("Additive dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("transition_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
 
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("transition_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("transition_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2683,7 +3782,9 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.push_pipeline.is_none() {
                     self.create_push_pipeline()?;
                 }
-                let arc = self.push_pipeline.as_ref()
+                let arc = self
+                    .push_pipeline
+                    .as_ref()
                     .context("Push pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
 
@@ -2691,21 +3792,39 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 let pp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, direction as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("push_ubo_{}", node_id)),
-                    size: 8, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 8,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
 
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("push_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("push_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2713,27 +3832,47 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.dissolve_pipeline.is_none() {
                     self.create_dissolve_pipeline(false)?;
                 }
-                let arc = self.dissolve_pipeline.as_ref()
+                let arc = self
+                    .dissolve_pipeline
+                    .as_ref()
                     .context("Dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("transition_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
 
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("transition_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("transition_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2741,28 +3880,52 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.wipe_pipeline.is_none() {
                     self.create_wipe_pipeline()?;
                 }
-                let arc = self.wipe_pipeline.as_ref()
+                let arc = self
+                    .wipe_pipeline
+                    .as_ref()
                     .context("Wipe pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let direction = params.get("direction").copied().unwrap_or(0.0);
                 let softness = params.get("softness").copied().unwrap_or(0.0);
-                let pp: [f32; 3] = [progress.clamp(0.0, 1.0) as f32, direction as f32, softness as f32];
+                let pp: [f32; 3] = [
+                    progress.clamp(0.0, 1.0) as f32,
+                    direction as f32,
+                    softness as f32,
+                ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("wipe_ubo_{}", node_id)),
-                    size: 12, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 12,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("wipe_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("wipe_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2770,26 +3933,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.iris_circle_pipeline.is_none() {
                     self.create_iris_circle_pipeline()?;
                 }
-                let arc = self.iris_circle_pipeline.as_ref()
+                let arc = self
+                    .iris_circle_pipeline
+                    .as_ref()
                     .context("Iris circle pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("iris_circle_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("iris_circle_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("iris_circle_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2797,26 +3980,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.iris_box_pipeline.is_none() {
                     self.create_iris_box_pipeline()?;
                 }
-                let arc = self.iris_box_pipeline.as_ref()
+                let arc = self
+                    .iris_box_pipeline
+                    .as_ref()
                     .context("Iris box pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("iris_box_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("iris_box_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("iris_box_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2824,27 +4027,47 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.clock_wipe_pipeline.is_none() {
                     self.create_clock_wipe_pipeline()?;
                 }
-                let arc = self.clock_wipe_pipeline.as_ref()
+                let arc = self
+                    .clock_wipe_pipeline
+                    .as_ref()
                     .context("Clock wipe pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let start_angle = params.get("startAngle").copied().unwrap_or(-90.0);
                 let pp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, start_angle as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("clock_wipe_ubo_{}", node_id)),
-                    size: 8, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 8,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("clock_wipe_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("clock_wipe_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2852,26 +4075,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.dip_to_black_pipeline.is_none() {
                     self.create_dip_to_black_pipeline()?;
                 }
-                let arc = self.dip_to_black_pipeline.as_ref()
+                let arc = self
+                    .dip_to_black_pipeline
+                    .as_ref()
                     .context("Dip to black pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("dip_to_black_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("dip_to_black_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("dip_to_black_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2879,26 +4122,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.dip_to_white_pipeline.is_none() {
                     self.create_dip_to_white_pipeline()?;
                 }
-                let arc = self.dip_to_white_pipeline.as_ref()
+                let arc = self
+                    .dip_to_white_pipeline
+                    .as_ref()
                     .context("Dip to white pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("dip_to_white_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("dip_to_white_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("dip_to_white_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2906,26 +4169,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.star_pipeline.is_none() {
                     self.create_star_pipeline()?;
                 }
-                let arc = self.star_pipeline.as_ref()
+                let arc = self
+                    .star_pipeline
+                    .as_ref()
                     .context("Star pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("star_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("star_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("star_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2933,26 +4216,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.page_peel_pipeline.is_none() {
                     self.create_page_peel_pipeline()?;
                 }
-                let arc = self.page_peel_pipeline.as_ref()
+                let arc = self
+                    .page_peel_pipeline
+                    .as_ref()
                     .context("Page peel pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("page_peel_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("page_peel_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("page_peel_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2960,26 +4263,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.page_turn_pipeline.is_none() {
                     self.create_page_turn_pipeline()?;
                 }
-                let arc = self.page_turn_pipeline.as_ref()
+                let arc = self
+                    .page_turn_pipeline
+                    .as_ref()
                     .context("Page turn pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("page_turn_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("page_turn_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("page_turn_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -2987,26 +4310,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.iris_diamond_pipeline.is_none() {
                     self.create_iris_diamond_pipeline()?;
                 }
-                let arc = self.iris_diamond_pipeline.as_ref()
+                let arc = self
+                    .iris_diamond_pipeline
+                    .as_ref()
                     .context("Iris diamond pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("iris_diamond_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("iris_diamond_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("iris_diamond_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -3014,26 +4357,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.iris_cross_pipeline.is_none() {
                     self.create_iris_cross_pipeline()?;
                 }
-                let arc = self.iris_cross_pipeline.as_ref()
+                let arc = self
+                    .iris_cross_pipeline
+                    .as_ref()
                     .context("Iris cross pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("iris_cross_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("iris_cross_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&pp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("iris_cross_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -3041,26 +4404,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.dissolve_pipeline.is_none() {
                     self.create_dissolve_pipeline(false)?;
                 }
-                let arc = self.dissolve_pipeline.as_ref()
+                let arc = self
+                    .dissolve_pipeline
+                    .as_ref()
                     .context("Dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("transition_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("transition_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("transition_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -3068,26 +4451,46 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.non_additive_dissolve_pipeline.is_none() {
                     self.create_non_additive_pipeline()?;
                 }
-                let arc = self.non_additive_dissolve_pipeline.as_ref()
+                let arc = self
+                    .non_additive_dissolve_pipeline
+                    .as_ref()
                     .context("Non-additive dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let dp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("non_additive_ubo_{}", node_id)),
-                    size: 4, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 4,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("non_additive_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("non_additive_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -3095,27 +4498,47 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.film_dissolve_pipeline.is_none() {
                     self.create_film_dissolve_pipeline()?;
                 }
-                let arc = self.film_dissolve_pipeline.as_ref()
+                let arc = self
+                    .film_dissolve_pipeline
+                    .as_ref()
                     .context("Film dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let exposure = params.get("exposure").copied().unwrap_or(30.0);
                 let dp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, exposure as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("film_dissolve_ubo_{}", node_id)),
-                    size: 8, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 8,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("film_dissolve_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("film_dissolve_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -3123,27 +4546,47 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if self.fi_mosaic_impact_pipeline.is_none() {
                     self.create_fi_mosaic_impact_pipeline()?;
                 }
-                let arc = self.fi_mosaic_impact_pipeline.as_ref()
+                let arc = self
+                    .fi_mosaic_impact_pipeline
+                    .as_ref()
                     .context("FI mosaic impact pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let block_size = params.get("blockSize").copied().unwrap_or(30.0);
                 let dp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, block_size as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("fi_mosaic_impact_ubo_{}", node_id)),
-                    size: 8, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    size: 8,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
-                self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
-                let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some(&format!("fi_mosaic_impact_bg_{}", node_id)),
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view_a) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view_b) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                    ],
-                });
+                self.device
+                    .queue
+                    .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&dp[..]));
+                let bind_group = self
+                    .device
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(&format!("fi_mosaic_impact_bg_{}", node_id)),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&view_a),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&view_b),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: uniform_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
                 self.run_fullscreen_pass(pipeline, &target_view, &bind_group, w, h);
             }
 
@@ -3153,7 +4596,13 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     other_kind
                 );
                 return self.render_transition(
-                    node_id, input_a, input_b, progress, "cross-dissolve", params, previous,
+                    node_id,
+                    input_a,
+                    input_b,
+                    progress,
+                    "cross-dissolve",
+                    params,
+                    previous,
                 );
             }
         }
@@ -3185,8 +4634,10 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         frame_height: u32,
     ) -> Result<Arc<wgpu::Texture>> {
         if masks.is_empty() {
-            let t = previous.get(&input.node_id)
-                .context(format!("MaskNode '{}' input '{}' not found", node_id, input.node_id))?;
+            let t = previous.get(&input.node_id).context(format!(
+                "MaskNode '{}' input '{}' not found",
+                node_id, input.node_id
+            ))?;
             return Ok(Arc::clone(t));
         }
 
@@ -3194,22 +4645,31 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             self.create_mask_pipeline()?;
         }
 
-        let arc = self.mask_pipeline.as_ref()
+        let arc = self
+            .mask_pipeline
+            .as_ref()
             .context("Mask pipeline not created")?;
         let (ref pipeline, ref layout) = **arc;
 
         // Start with the input texture; accumulate UNION (max) coverage across all
         // masks into a running coverage texture so the original color is preserved
         // (chaining premultiplied outputs would intersect instead of union).
-        let original = previous.get(&input.node_id)
-            .context(format!("MaskNode '{}' input '{} not found", node_id, input.node_id))?
+        let original = previous
+            .get(&input.node_id)
+            .context(format!(
+                "MaskNode '{}' input '{} not found",
+                node_id, input.node_id
+            ))?
             .clone();
-        let mut current = self.mask_zero.clone()
+        let mut current = self
+            .mask_zero
+            .clone()
             .context("Mask zero texture not created")?;
 
         for (i, mask) in masks.iter().enumerate() {
             let (target, target_view) = self.create_render_target(
-                frame_width, frame_height,
+                frame_width,
+                frame_height,
                 &format!("mask_out_{}_{}", node_id, i),
             );
 
@@ -3239,7 +4699,9 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.device.queue.write_buffer(&uniform_buf, 0, uniform_bytes);
+            self.device
+                .queue
+                .write_buffer(&uniform_buf, 0, uniform_bytes);
 
             // Polygon vertex storage buffer. Bound only when the mask is a
             // custom polygon (at least 3 points); otherwise a 1-point dummy is
@@ -3266,23 +4728,49 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 });
                 (b, vec![0.0f32, 0.0])
             };
-            self.device.queue.write_buffer(&poly_buf, 0, bytemuck::cast_slice(&poly_bytes[..]));
+            self.device
+                .queue
+                .write_buffer(&poly_buf, 0, bytemuck::cast_slice(&poly_bytes[..]));
 
             let src_view = original.create_view(&wgpu::TextureViewDescriptor::default());
             let cov_view = current.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("mask_bg_{}_{}", node_id, i)),
-                layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 2, resource: uniform_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: poly_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&cov_view) },
-                ],
-            });
+            let bind_group = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("mask_bg_{}_{}", node_id, i)),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: uniform_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: poly_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::TextureView(&cov_view),
+                        },
+                    ],
+                });
 
-            self.run_fullscreen_pass(pipeline, &target_view, &bind_group, frame_width, frame_height);
+            self.run_fullscreen_pass(
+                pipeline,
+                &target_view,
+                &bind_group,
+                frame_width,
+                frame_height,
+            );
             current = Arc::new(target);
         }
 
@@ -3300,9 +4788,12 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         frame_idx: u64,
         background_color: [f32; 4],
     ) -> Result<Arc<wgpu::Texture>> {
-        
         if layers.is_empty() {
-            let (tex, _) = self.create_render_target(frame_width, frame_height, &format!("composite_empty_{}", node_id));
+            let (tex, _) = self.create_render_target(
+                frame_width,
+                frame_height,
+                &format!("composite_empty_{}", node_id),
+            );
             return Ok(Arc::new(tex));
         }
 
@@ -3310,10 +4801,12 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if frame_idx == 0 {
             tracing::info!(
                 "[COMPOSITE_LAYERS] frame=0 node={} count={}",
-                node_id, layers.len(),
+                node_id,
+                layers.len(),
             );
             for (idx, layer) in layers.iter().enumerate() {
-                let tex_info = previous.get(&layer.input.node_id)
+                let tex_info = previous
+                    .get(&layer.input.node_id)
                     .map(|t| {
                         let s = t.size();
                         format!("tex_w={} tex_h={}", s.width, s.height)
@@ -3326,26 +4819,83 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             }
             tracing::info!(
                 "[COMPOSITE_DRAW_ORDER] frame=0 order=[{}]",
-                layers.iter().map(|l| l.input.node_id.as_str()).collect::<Vec<_>>().join(", "),
+                layers
+                    .iter()
+                    .map(|l| l.input.node_id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
             );
         }
 
         // Create composite pipeline on first use
         if self.composite_pipeline.is_none() {
-            let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("composite_layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                    wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                ],
-            });
-            let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-            let _ = self.shaders.get_or_compile(&self.device.device, "composite_frag", shaders::COMPOSITE_FRAGMENT);
+            let layout =
+                self.device
+                    .device
+                    .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                        label: Some("composite_layout"),
+                        entries: &[
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 0,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 1,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Texture {
+                                    sample_type: wgpu::TextureSampleType::Float {
+                                        filterable: true,
+                                    },
+                                    view_dimension: wgpu::TextureViewDimension::D2,
+                                    multisampled: false,
+                                },
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 2,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                                count: None,
+                            },
+                            wgpu::BindGroupLayoutEntry {
+                                binding: 3,
+                                visibility: wgpu::ShaderStages::FRAGMENT,
+                                ty: wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    has_dynamic_offset: false,
+                                    min_binding_size: None,
+                                },
+                                count: None,
+                            },
+                        ],
+                    });
+            let _ = self.shaders.get_or_compile(
+                &self.device.device,
+                "fullscreen_quad",
+                shaders::FULLSCREEN_QUAD_VERT,
+            );
+            let _ = self.shaders.get_or_compile(
+                &self.device.device,
+                "composite_frag",
+                shaders::COMPOSITE_FRAGMENT,
+            );
             let vert = self.shader("fullscreen_quad")?;
             let frag = self.shader("composite_frag")?;
-            let pipe = self.build_fullscreen_pipeline("composite_pipeline", vert, frag, "fs_composite", &layout);
+            let pipe = self.build_fullscreen_pipeline(
+                "composite_pipeline",
+                vert,
+                frag,
+                "fs_composite",
+                &layout,
+            );
             self.composite_pipeline = Some(Arc::new((pipe, layout)));
         }
 
@@ -3359,8 +4909,10 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         // transparent and that layer composites with its source/destination
         // rect. Every layer after the seed runs through the same placement-aware
         // composite pass.
-        let src0 = previous.get(&layers[0].input.node_id)
-            .context(format!("Composite '{}' layer '{}' not found", node_id, layers[0].input.node_id))?;
+        let src0 = previous.get(&layers[0].input.node_id).context(format!(
+            "Composite '{}' layer '{}' not found",
+            node_id, layers[0].input.node_id
+        ))?;
         let seed_w = src0.size().width;
         let seed_h = src0.size().height;
         // Invariant: any texture smaller than the canvas MUST specify its
@@ -3377,7 +4929,11 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             || layers[0].source_rect.is_some()
             || layers[0].source_has_alpha;
 
-        let (mut accum, mut accum_view) = self.create_render_target(frame_width, frame_height, &format!("composite_acc_{}", node_id));
+        let (mut accum, mut accum_view) = self.create_render_target(
+            frame_width,
+            frame_height,
+            &format!("composite_acc_{}", node_id),
+        );
         if placed_seed {
             // Seed the accumulator with the SCENE BACKGROUND (not transparent
             // black): uncovered regions and glyph-edge matting must composite
@@ -3394,18 +4950,33 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             for chunk in clear.chunks_exact_mut(4) {
                 chunk.copy_from_slice(&bg_bytes);
             }
-            self.write_texture_aligned(&accum, &clear, frame_width, frame_height, &format!("composite_clear_{}", node_id));
+            self.write_texture_aligned(
+                &accum,
+                &clear,
+                frame_width,
+                frame_height,
+                &format!("composite_clear_{}", node_id),
+            );
         } else {
             let src_view = src0.create_view(&wgpu::TextureViewDescriptor::default());
             let pair = self.copy_pipeline()?;
-            let bg = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("composite_copy_bg_{}", node_id)),
-                layout: &pair.1,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
-            });
+            let bg = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("composite_copy_bg_{}", node_id)),
+                    layout: &pair.1,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
             self.run_fullscreen_pass(&pair.0, &accum_view, &bg, frame_width, frame_height);
         }
 
@@ -3417,10 +4988,14 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 let (mut b_min, mut b_max) = (255u8, 0u8);
                 let (mut a_min, mut a_max) = (255u8, 0u8);
                 for chunk in pixels.chunks(4) {
-                    r_min = r_min.min(chunk[0]); r_max = r_max.max(chunk[0]);
-                    g_min = g_min.min(chunk[1]); g_max = g_max.max(chunk[1]);
-                    b_min = b_min.min(chunk[2]); b_max = b_max.max(chunk[2]);
-                    a_min = a_min.min(chunk[3]); a_max = a_max.max(chunk[3]);
+                    r_min = r_min.min(chunk[0]);
+                    r_max = r_max.max(chunk[0]);
+                    g_min = g_min.min(chunk[1]);
+                    g_max = g_max.max(chunk[1]);
+                    b_min = b_min.min(chunk[2]);
+                    b_max = b_max.max(chunk[2]);
+                    a_min = a_min.min(chunk[3]);
+                    a_max = a_max.max(chunk[3]);
                 }
                 tracing::info!(
                     "[COMPOSITE_READBACK] frame=0 after_seed src={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
@@ -3429,11 +5004,17 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
 
-        let (tex_b, view_b) = self.create_render_target(frame_width, frame_height, &format!("composite_buf_b_{}", node_id));
+        let (tex_b, view_b) = self.create_render_target(
+            frame_width,
+            frame_height,
+            &format!("composite_buf_b_{}", node_id),
+        );
         let mut accum2 = tex_b;
         let mut accum2_view = view_b;
 
-        let arc = self.composite_pipeline.as_ref()
+        let arc = self
+            .composite_pipeline
+            .as_ref()
             .context("Composite pipeline not created")?;
         let (ref pipeline, ref layout) = **arc;
 
@@ -3442,8 +5023,10 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         let start_idx = if placed_seed { 0 } else { 1 };
         for (loop_idx, layer) in layers[start_idx..].iter().enumerate() {
             let idx = start_idx + loop_idx;
-            let src_tex = previous.get(&layer.input.node_id)
-                .context(format!("Composite '{}' layer '{}' not found", node_id, layer.input.node_id))?;
+            let src_tex = previous.get(&layer.input.node_id).context(format!(
+                "Composite '{}' layer '{}' not found",
+                node_id, layer.input.node_id
+            ))?;
             let src_w = src_tex.size().width;
             let src_h = src_tex.size().height;
 
@@ -3473,7 +5056,10 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             } else {
                 match layer.blend_mode {
                     BlendMode::Dissolve => 0.5,
-                    BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity => 0.5,
+                    BlendMode::Hue
+                    | BlendMode::Saturation
+                    | BlendMode::Color
+                    | BlendMode::Luminosity => 0.5,
                     _ => 0.0,
                 }
             };
@@ -3492,20 +5078,43 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::bytes_of(&params));
+            self.device
+                .queue
+                .write_buffer(&uniform_buf, 0, bytemuck::bytes_of(&params));
 
-            let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("composite_bg_{}", node_id)),
-                layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&dst_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&src_view) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 3, resource: uniform_buf.as_entire_binding() },
-                ],
-            });
+            let bind_group = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("composite_bg_{}", node_id)),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&dst_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: uniform_buf.as_entire_binding(),
+                        },
+                    ],
+                });
 
-            self.run_fullscreen_pass(pipeline, &accum2_view, &bind_group, frame_width, frame_height);
+            self.run_fullscreen_pass(
+                pipeline,
+                &accum2_view,
+                &bind_group,
+                frame_width,
+                frame_height,
+            );
             std::mem::swap(&mut accum, &mut accum2);
             std::mem::swap(&mut accum_view, &mut accum2_view);
 
@@ -3517,10 +5126,14 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     let (mut b_min, mut b_max) = (255u8, 0u8);
                     let (mut a_min, mut a_max) = (255u8, 0u8);
                     for chunk in pixels.chunks(4) {
-                        r_min = r_min.min(chunk[0]); r_max = r_max.max(chunk[0]);
-                        g_min = g_min.min(chunk[1]); g_max = g_max.max(chunk[1]);
-                        b_min = b_min.min(chunk[2]); b_max = b_max.max(chunk[2]);
-                        a_min = a_min.min(chunk[3]); a_max = a_max.max(chunk[3]);
+                        r_min = r_min.min(chunk[0]);
+                        r_max = r_max.max(chunk[0]);
+                        g_min = g_min.min(chunk[1]);
+                        g_max = g_max.max(chunk[1]);
+                        b_min = b_min.min(chunk[2]);
+                        b_max = b_max.max(chunk[2]);
+                        a_min = a_min.min(chunk[3]);
+                        a_max = a_max.max(chunk[3]);
                     }
                     tracing::info!(
                         "[COMPOSITE_READBACK] frame=0 after_layer{} src={} dst=({:.0},{:.0},{:.0},{:.0}) R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
@@ -3549,23 +5162,35 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             return self.render_copy(node_id, input, previous);
         }
         // Create a copy of the input and apply effects (same pattern as effect_stack)
-        let src_texture = previous.get(&input.node_id)
-            .context(format!("Adjustment '{}' input '{}' not found", node_id, input.node_id))?;
+        let src_texture = previous.get(&input.node_id).context(format!(
+            "Adjustment '{}' input '{}' not found",
+            node_id, input.node_id
+        ))?;
         let src_w = frame_width;
         let src_h = frame_height;
 
-        let (mut current_tex, mut current_view) = self.create_render_target(src_w, src_h, &format!("adj_input_{}", node_id));
+        let (mut current_tex, mut current_view) =
+            self.create_render_target(src_w, src_h, &format!("adj_input_{}", node_id));
         {
             let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
             let pair = self.copy_pipeline()?;
-            let bg = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("adj_copy_bg_{}", node_id)),
-                layout: &pair.1,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
-            });
+            let bg = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("adj_copy_bg_{}", node_id)),
+                    layout: &pair.1,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
             self.run_fullscreen_pass(&pair.0, &current_view, &bg, src_w, src_h);
         }
 
@@ -3573,10 +5198,8 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             let pair = self.effect_pipeline(effect)?;
             let (ref pipeline, ref layout) = *pair;
 
-            let (next_tex, next_view) = self.create_render_target(
-                src_w, src_h,
-                &format!("adj_effect_{}_{}", node_id, i),
-            );
+            let (next_tex, next_view) =
+                self.create_render_target(src_w, src_h, &format!("adj_effect_{}_{}", node_id, i));
 
             let params_vec = self.build_effect_params(effect);
             let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
@@ -3588,15 +5211,27 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             self.device.queue.write_buffer(&uniform_buf, 0, &params_vec);
 
             let input_view = current_tex.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(&format!("adj_effect_bg_{}_{}", node_id, i)),
-                layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&input_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 2, resource: uniform_buf.as_entire_binding() },
-                ],
-            });
+            let bind_group = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("adj_effect_bg_{}_{}", node_id, i)),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&input_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: uniform_buf.as_entire_binding(),
+                        },
+                    ],
+                });
 
             self.run_fullscreen_pass(pipeline, &next_view, &bind_group, src_w, src_h);
             drop(current_view);
@@ -3616,8 +5251,10 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         params: &GlobalGradingParams,
         previous: &HashMap<String, Arc<wgpu::Texture>>,
     ) -> Result<Arc<wgpu::Texture>> {
-        let src_texture = previous.get(&input.node_id)
-            .context(format!("GlobalGrading '{}' input '{}' not found", node_id, input.node_id))?;
+        let src_texture = previous.get(&input.node_id).context(format!(
+            "GlobalGrading '{}' input '{}' not found",
+            node_id, input.node_id
+        ))?;
         let src_w = src_texture.size().width;
         let src_h = src_texture.size().height;
 
@@ -3627,7 +5264,8 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             return Ok(Arc::clone(src_texture));
         }
 
-        let (target, target_view) = self.create_render_target(src_w, src_h, &format!("grading_out_{}", node_id));
+        let (target, target_view) =
+            self.create_render_target(src_w, src_h, &format!("grading_out_{}", node_id));
 
         let pair = self.grading_pipeline()?;
         let (ref pipeline, ref layout) = *pair;
@@ -3639,18 +5277,32 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.device.queue.write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&uniform_vec[..]));
+        self.device
+            .queue
+            .write_buffer(&uniform_buf, 0, bytemuck::cast_slice(&uniform_vec[..]));
 
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = self.device.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("grading_bg_{}", node_id)),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: uniform_buf.as_entire_binding() },
-            ],
-        });
+        let bind_group = self
+            .device
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("grading_bg_{}", node_id)),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                ],
+            });
 
         self.run_fullscreen_pass(pipeline, &target_view, &bind_group, src_w, src_h);
         Ok(Arc::new(target))
@@ -3662,27 +5314,73 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if let Some(arc) = self.perspective_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("perspective_layout_{}", kind)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("perspective_layout_{}", kind)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
         let fs_source = shaders::PERSPECTIVE_FRAGMENT.to_string();
         let frag_name = format!("perspective_frag_{}", kind);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, &frag_name, &fs_source);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
         let entry = perspective_entry_point(kind);
         let pipe = self.build_fullscreen_pipeline(
-            &format!("perspective_pipeline_{}", kind), vert, frag, entry, &layout,
+            &format!("perspective_pipeline_{}", kind),
+            vert,
+            frag,
+            entry,
+            &layout,
         );
         let pair = Arc::new((pipe, layout));
-        self.perspective_pipelines.insert(kind.to_string(), pair.clone());
+        self.perspective_pipelines
+            .insert(kind.to_string(), pair.clone());
         Ok(pair)
     }
 
@@ -3690,27 +5388,73 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if let Some(arc) = self.distortion_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("distortion_layout_{}", kind)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("distortion_layout_{}", kind)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
         let fs_source = shaders::DISTORTION_FRAGMENT.to_string();
         let frag_name = format!("distortion_frag_{}", kind);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, &frag_name, &fs_source);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
         let entry = distortion_entry_point(kind);
         let pipe = self.build_fullscreen_pipeline(
-            &format!("distortion_pipeline_{}", kind), vert, frag, entry, &layout,
+            &format!("distortion_pipeline_{}", kind),
+            vert,
+            frag,
+            entry,
+            &layout,
         );
         let pair = Arc::new((pipe, layout));
-        self.distortion_pipelines.insert(kind.to_string(), pair.clone());
+        self.distortion_pipelines
+            .insert(kind.to_string(), pair.clone());
         Ok(pair)
     }
 
@@ -3718,27 +5462,73 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if let Some(arc) = self.overlay_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("overlay_layout_{}", kind)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("overlay_layout_{}", kind)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
         let fs_source = shaders::OVERLAY_FRAGMENT.to_string();
         let frag_name = format!("overlay_frag_{}", kind);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, &frag_name, &fs_source);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
         let entry = overlay_entry_point(kind);
         let pipe = self.build_fullscreen_pipeline(
-            &format!("overlay_pipeline_{}", kind), vert, frag, entry, &layout,
+            &format!("overlay_pipeline_{}", kind),
+            vert,
+            frag,
+            entry,
+            &layout,
         );
         let pair = Arc::new((pipe, layout));
-        self.overlay_pipelines.insert(kind.to_string(), pair.clone());
+        self.overlay_pipelines
+            .insert(kind.to_string(), pair.clone());
         Ok(pair)
     }
 
@@ -3746,24 +5536,69 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if let Some(arc) = self.wipe_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("wipe_layout_{}", kind)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("wipe_layout_{}", kind)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
         let fs_source = shaders::WIPE_PORTS_FRAGMENT.to_string();
         let frag_name = format!("wipe_frag_{}", kind);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, &frag_name, &fs_source);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
         let entry = wipe_entry_point(kind);
         let pipe = self.build_fullscreen_pipeline(
-            &format!("wipe_pipeline_{}", kind), vert, frag, entry, &layout,
+            &format!("wipe_pipeline_{}", kind),
+            vert,
+            frag,
+            entry,
+            &layout,
         );
         let pair = Arc::new((pipe, layout));
         self.wipe_pipelines.insert(kind.to_string(), pair.clone());
@@ -3774,27 +5609,73 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         if let Some(arc) = self.transform_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("transform_layout_{}", kind)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("transform_layout_{}", kind)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
         let fs_source = shaders::TRANSFORM_TRANSITION_FRAGMENT.to_string();
         let frag_name = format!("transform_frag_{}", kind);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, &frag_name, &fs_source);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
         let entry = transform_entry_point(kind);
         let pipe = self.build_fullscreen_pipeline(
-            &format!("transform_pipeline_{}", kind), vert, frag, entry, &layout,
+            &format!("transform_pipeline_{}", kind),
+            vert,
+            frag,
+            entry,
+            &layout,
         );
         let pair = Arc::new((pipe, layout));
-        self.transform_pipelines.insert(kind.to_string(), pair.clone());
+        self.transform_pipelines
+            .insert(kind.to_string(), pair.clone());
         Ok(pair)
     }
 
@@ -3803,20 +5684,55 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             return Ok(Arc::clone(arc));
         }
 
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("grading_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("grading_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
 
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "global_grading_frag", shaders::GLOBAL_GRADING_FRAG);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "global_grading_frag",
+            shaders::GLOBAL_GRADING_FRAG,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("global_grading_frag")?;
-        let pipe = self.build_fullscreen_pipeline("grading_pipeline", vert, frag, "fs_grading", &layout);
+        let pipe =
+            self.build_fullscreen_pipeline("grading_pipeline", vert, frag, "fs_grading", &layout);
 
         let pair = Arc::new((pipe, layout));
         self.grading_pipeline = Some(pair.clone());
@@ -3825,31 +5741,66 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // â”€â”€ Effect pipeline helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-    fn effect_pipeline(
-        &mut self,
-        effect: &EffectOp,
-    ) -> Result<Arc<PipelinePair>> {
+    fn effect_pipeline(&mut self, effect: &EffectOp) -> Result<Arc<PipelinePair>> {
         let key = effect.kind.clone();
         if let Some(ref arc) = self.effect_pipelines.get(&key) {
             return Ok(Arc::clone(arc));
         }
 
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("effect_layout_{}", key)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("effect_layout_{}", key)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
 
         let fs_source = Self::effect_fragment_shader(effect)?;
         let frag_name = format!("effect_frag_{}", &key);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, &frag_name, &fs_source);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, &frag_name, &fs_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(&frag_name)?;
-        let pipe = self.build_fullscreen_pipeline(&format!("effect_pipeline_{}", key), vert, frag, "fs_effect", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            &format!("effect_pipeline_{}", key),
+            vert,
+            frag,
+            "fs_effect",
+            &layout,
+        );
 
         let pair = Arc::new((pipe, layout));
         self.effect_pipelines.insert(key, pair.clone());
@@ -3927,24 +5878,31 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
 ";
 
         let body = match effect.kind.as_str() {
-            "brightness" => r"
+            "brightness" => {
+                r"
     let c = sample_byte(input.uv);
     let amount = params.p0;
     return emit_byte(clamp(c.rgb * amount, vec3(0.0), vec3(1.0)), c.a);
-",
-            "contrast" => r"
+"
+            }
+            "contrast" => {
+                r"
     let c = sample_byte(input.uv);
     let amount = params.p0;
     let midpoint = vec3(0.5);
     return emit_byte(clamp(midpoint + (c.rgb - midpoint) * amount, vec3(0.0), vec3(1.0)), c.a);
-",
-            "saturate" | "saturation" => r"
+"
+            }
+            "saturate" | "saturation" => {
+                r"
     let c = sample_byte(input.uv);
     let amount = params.p0;
     let gray = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
     return emit_byte(clamp(mix(vec3(gray), c.rgb, amount), vec3(0.0), vec3(1.0)), c.a);
-",
-            "hue-rotate" => r"
+"
+            }
+            "hue-rotate" => {
+                r"
     let c = sample_byte(input.uv);
     let angle = params.p0 * 3.14159265 / 180.0;
     let cos_a = cos(angle);
@@ -3964,8 +5922,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     );
     let rotated = c.rgb * hue_mat;
     return emit_byte(clamp(rotated, vec3(0.0), vec3(1.0)), c.a);
-",
-            "sepia" => r"
+"
+            }
+            "sepia" => {
+                r"
     let c = sample_byte(input.uv);
     let amount = params.p0;
     let sepia = vec3(
@@ -3974,19 +5934,25 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
         dot(c.rgb, vec3(0.272, 0.534, 0.131))
     );
     return emit_byte(clamp(mix(c.rgb, sepia, amount), vec3(0.0), vec3(1.0)), c.a);
-",
-            "grayscale" => r"
+"
+            }
+            "grayscale" => {
+                r"
     let c = sample_byte(input.uv);
     let amount = params.p0;
     let gray = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
     return emit_byte(mix(c.rgb, vec3(gray), amount), c.a);
-",
-            "invert" => r"
+"
+            }
+            "invert" => {
+                r"
     let c = sample_byte(input.uv);
     let amount = params.p0;
     return emit_byte(mix(c.rgb, vec3(1.0) - c.rgb, amount), c.a);
-",
-            "tint" => r"
+"
+            }
+            "tint" => {
+                r"
     let c = sample_byte(input.uv);
     // Duotone mapping identical to the browser preview (applyTintEffect):
     // luminance 0 -> tintBlack, luminance 1 -> tintWhite, blended by amount.
@@ -3996,8 +5962,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     let l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
     let tinted = mix(tint_black, tint_white, l);
     return emit_byte(mix(c.rgb, tinted, amount), c.a);
-",
-            "blur" | "gaussian-blur" => r"
+"
+            }
+            "blur" | "gaussian-blur" => {
+                r"
     // Ported 1:1 from the preview's applyGaussianBlur (gpu-video-wrapper.tsx).
     // True-PSF kernel: weights come from the tap's ACTUAL texel distance
     // (d = |offset| * spacing), spacing = max(0.5, sigma/2) keeps >= 2 taps per
@@ -4045,8 +6013,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     let tw = max(total, 0.001);
     return emit_byte(sum.rgb / tw, sum.a / tw);
-",
-            "sharpen" => r"
+"
+            }
+            "sharpen" => {
+                r"
     // Ported 1:1 from the preview's standalone sharpen: 2-texel Laplacian,
     // amount = sharpenAmount * 0.1 (canonical sharpen is sharpenAmount/100,
     // so the preview scale is sharpen * 10 * 0.1 = sharpen).
@@ -4060,8 +6030,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     let laplacian = c.rgb - (l.rgb + r.rgb + t.rgb + b.rgb) * 0.25;
     let amount = params.p0 * 10.0;
     return emit_byte(clamp(c.rgb + laplacian * amount, vec3(0.0), vec3(1.0)), c.a);
-",
-            "color-balance" => r"
+"
+            }
+            "color-balance" => {
+                r"
     // Ported 1:1 from the preview's color-balance section: smoothstep tonal
     // masks (Rec.709 luma), normalized weights, additive offsets in -1..1.
     let c = sample_byte(input.uv);
@@ -4078,8 +6050,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     highlight_mask = highlight_mask / total_weight;
     let out = c.rgb + shadow_off * shadow_mask + midtone_off * midtone_mask + highlight_off * highlight_mask;
     return emit_byte(clamp(out, vec3(0.0), vec3(1.0)), c.a);
-",
-            "extract" => r"
+"
+            }
+            "extract" => {
+                r"
     let c = sample_byte(input.uv);
     let black_input = params.p0;
     let white_input = params.p1;
@@ -4098,8 +6072,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     let alpha = select(low_mask * high_mask, 1.0 - low_mask * high_mask, inv > 0.5);
     let out = l * alpha;
     return emit_byte(vec3(out), c.a);
-",
-            "lumetri-color" => r"
+"
+            }
+            "lumetri-color" => {
+                r"
     // ═══ Lumetri Color — full per-clip pipeline (preview order) ═══
     // Ported 1:1 from gpu-video-wrapper.tsx: temp → tint → exposure →
     // contrast → saturation → RGB curves → hue/sat curves → creative
@@ -4388,8 +6364,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     return emit_byte(clamp(rgb, vec3(0.0), vec3(1.0)), c.a);
-",
-"asc-cdl" => r"
+"
+            }
+            "asc-cdl" => {
+                r"
      let c = sample_byte(input.uv);
      let slope_r = params.p0; let slope_g = params.p1; let slope_b = params.p2;
      let offset_r = params.p3; let offset_g = params.p4; let offset_b = params.p5;
@@ -4400,8 +6378,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let b = pow(max(slope_b * c.b + offset_b, 0.0), power_b);
      let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
      return emit_byte(clamp(mix(vec3(gray), vec3(r, g, b), saturation), vec3(0.0), vec3(1.0)), c.a);
- ",
-             "brightness-contrast" => r"
+ "
+            }
+            "brightness-contrast" => {
+                r"
      let c = sample_byte(input.uv);
      let brightness = params.p0;
      let contrast = params.p1;
@@ -4412,8 +6392,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      // preview filter contrast(N).
      let contrasted = contrast * (brightened - 0.5) + 0.5;
      return emit_byte(clamp(contrasted, vec3(0.0), vec3(1.0)), c.a);
- ",
-             "levels" => r"
+ "
+            }
+            "levels" => {
+                r"
      let c = sample_byte(input.uv);
      let input_black = params.p0 / 255.0;
      let input_white = params.p1 / 255.0;
@@ -4428,8 +6410,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let g = clamp(pow(max((c.g - input_black) / range, 0.0), gamma_inv) * (output_white - output_black) + output_black, 0.0, 1.0);
      let b = clamp(pow(max((c.b - input_black) / range, 0.0), gamma_inv) * (output_white - output_black) + output_black, 0.0, 1.0);
      return emit_byte(vec3(r, g, b), c.a);
- ",
-             "procamp" => r"
+ "
+            }
+            "procamp" => {
+                r"
      let c = sample_byte(input.uv);
      let brightness = params.p0;
      let contrast = params.p1;
@@ -4456,8 +6440,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      );
      let rotated = saturated * hue_mat;
      return emit_byte(clamp(rotated, vec3(0.0), vec3(1.0)), c.a);
- ",
-             "posterize" => r"
+ "
+            }
+            "posterize" => {
+                r"
      let c = sample_byte(input.uv);
      let levels = max(params.p0, 2.0);
      let step = 255.0 / (levels - 1.0);
@@ -4465,8 +6451,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let g = floor(c.g / step + 0.5) * step;
      let b = floor(c.b / step + 0.5) * step;
      return emit_byte(vec3(r, g, b), c.a);
- ",
-             "video-limiter" => r"
+ "
+            }
+            "video-limiter" => {
+                r"
      let c = sample_byte(input.uv);
      let max_luma = clamp(params.p0 / 100.0, 0.0, 1.09);
      let min_luma = clamp(params.p1 / 100.0, -0.07, 0.075);
@@ -4474,8 +6462,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let target_lum = clamp(lum, min_luma * 255.0, max_luma * 255.0);
      let scale = select(1.0, target_lum / max(lum, 0.001), lum > 0.0);
      return emit_byte(clamp(c.rgb * scale, vec3(0.0), vec3(1.0)), c.a);
- ",
-            "lighting-effects" => r"
+ "
+            }
+            "lighting-effects" => {
+                r"
     // Typed lighting shared with the preview WebGL path (identical formulas):
     // gain(uv) = clamp(ambient + intensity * 0.7 * falloff, floor) per channel,
     // tinted by the light color. Type 0 = spot (radial falloff from center),
@@ -4495,8 +6485,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     var gain = vec3<f32>(ambient) + intensity * 0.7 * falloff * light_rgb;
     gain = max(gain, vec3<f32>(0.05));
     return emit_byte(clamp(c.rgb * gain, vec3(0.0), vec3(1.0)), c.a);
-",
-             "glow" => r"
+"
+            }
+            "glow" => {
+                r"
      let c = sample_byte(input.uv);
      let amount = params.p0;
      let radius = params.p1;
@@ -4515,8 +6507,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let glow = sum.rgb / weight;
      let result = c.rgb + glow * amount * 0.5;
      return emit_byte(clamp(result, vec3(0.0), vec3(1.0)), c.a);
- ",
-            "camera-blur" => r"
+ "
+            }
+            "camera-blur" => {
+                r"
     // Ported 1:1 from the preview's applyCameraBlur: radial disc blur from
     // center with linear falloff, radius = blurPercent * 0.1. True-PSF kernel:
     // the 13x13 tap lattice is spaced radius/6 texels apart so it tiles the
@@ -4546,8 +6540,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     let tw = max(total, 0.001);
     return emit_byte(sum.rgb / tw, sum.a / tw);
-",
-            "directional-blur" => r"
+"
+            }
+            "directional-blur" => {
+                r"
     // Ported 1:1 from the preview's applyDirectionalBlur: 41 samples spread
     // evenly across ±blurLength with linear weights; out-of-bounds samples
     // are SKIPPED (no edge stretch, no discrete ghost copies).
@@ -4579,8 +6575,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
         return emit_byte(c0.rgb, c0.a);
     }
     return emit_byte(sum.rgb / total_weight, sum.a / total_weight);
-",
-            "unsharp-mask" => r"
+"
+            }
+            "unsharp-mask" => {
+                r"
     // Ported 1:1 from the preview's applyUnsharpMask: Gaussian edge-extract
     // (sigma = radius, 1-texel taps), threshold compared against the
     // MAX-channel difference normalized to 0..1, amount scale 0..5.
@@ -4610,8 +6608,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     let amount_scale = params.p0;
     let sharpened = original.rgb + edge_mask * amount_scale * threshold_mask;
     return emit_byte(clamp(sharpened, vec3(0.0), vec3(1.0)), original.a);
-",
-             "reduce-interlace-flicker" => r"
+"
+            }
+            "reduce-interlace-flicker" => {
+                r"
      let c = sample_byte(input.uv);
      let softness = params.p0;
      let tex_size = vec2<f32>(textureDimensions(input_texture));
@@ -4629,15 +6629,22 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let blurred = sum.rgb / weight;
      let result = c.rgb * 0.7 + blurred * 0.3;
      return emit_byte(clamp(result, vec3(0.0), vec3(1.0)), c.a);
- ",
-             // â”€â”€ CSS-FX family (distort + FilmImpact looks) â”€â”€
+ "
+            }
+            // â”€â”€ CSS-FX family (distort + FilmImpact looks) â”€â”€
             // One generic body reproducing the browser's CSS buildFilter
             // semantics; per-kind differences live entirely in the packed
             // params. Stage order matches the CPU apply_css_fx chain:
             // geometry â†’ corner alpha â†’ mosaic â†’ blur â†’ color â†’ vignette â†’
             // ring â†’ opacity.
-            "lens-distortion" | "magnify" | "mirror" | "offset" | "spherize"
-            | "turbulent-displace" | "twirl" | "wave-warp"
+            "lens-distortion"
+            | "magnify"
+            | "mirror"
+            | "offset"
+            | "spherize"
+            | "turbulent-displace"
+            | "twirl"
+            | "wave-warp"
             | "fi-camera-shake-fx"
             | "fi-alpha-fx"
             | "fi-blur-fx"
@@ -4654,7 +6661,8 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
             | "fi-glint-fx"
             | "fi-light-leaks-fx"
             | "fi-volumetric-rays-fx"
-            | "fi-wonder-glow-fx" => r"
+            | "fi-wonder-glow-fx" => {
+                r"
     let tex = vec2<f32>(textureDimensions(input_texture));
     var uv = input.uv;
     let needs_geom = (params.p1 != 1.0) || (params.p2 > 0.5) || (params.p3 != 0.0) || (params.p4 != 0.0) || (params.p5 != 0.0);
@@ -4757,15 +6765,17 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     // Output opacity.
     if (params.p0 < 1.0) { c_a = c_a * params.p0; }
     return emit_byte(clamp(c_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), c_a);
-",
-             other_kind => {
-                  bail!("[GPU] Unsupported effect '{}'. Preflight bug.", other_kind)
-              }
-         };
+"
+            }
+            other_kind => {
+                bail!("[GPU] Unsupported effect '{}'. Preflight bug.", other_kind)
+            }
+        };
 
         // Lumetri Phase B helper functions — emitted ONLY for the lumetri arm
         // (other kinds share the same uniform struct but never call these).
-        let lumetri_helpers = if effect.kind == "lumetri-color" { r"
+        let lumetri_helpers = if effect.kind == "lumetri-color" {
+            r"
 // ── Lumetri Phase B helpers (port of gpu-video-wrapper.tsx per-clip math) ──
 
 fn lc_hue2rgb(tIn: f32, p: f32, q: f32) -> f32 {
@@ -4990,7 +7000,10 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     }
     return select(lc_hsl_key_mask(uv, hueMin, hueMax, satMin, satMax, lumMin, lumMax), sum / count, count > 0.0);
 }
-" } else { "" };
+"
+        } else {
+            ""
+        };
 
         // Helpers must be declared BEFORE the `@fragment fn` (WGSL has no
         // nested functions) — inject at the header's `@fragment` marker.
@@ -5198,8 +7211,14 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
             // p6 blur px, p7 brightness, p8 saturation-1, p9 hue deg,
             // p10 mosaic px, p11 corner %, p12 vig amount, p13 vig mid,
             // p14 ring px, p15 spare, p16-18 ring RGB.
-            "lens-distortion" | "magnify" | "mirror" | "offset" | "spherize"
-            | "turbulent-displace" | "twirl" | "wave-warp"
+            "lens-distortion"
+            | "magnify"
+            | "mirror"
+            | "offset"
+            | "spherize"
+            | "turbulent-displace"
+            | "twirl"
+            | "wave-warp"
             | "fi-camera-shake-fx"
             | "fi-alpha-fx"
             | "fi-blur-fx"
@@ -5242,23 +7261,82 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     }
 
     fn create_dissolve_pipeline(&mut self, additive: bool) -> Result<()> {
-        let label = if additive { "additive_dissolve" } else { "dissolve" };
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("{}_layout", label)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let frag_source = if additive { shaders::ADDITIVE_DISSOLVE_FRAGMENT } else { shaders::DISSOLVE_FRAGMENT };
-        let _ = self.shaders.get_or_compile(&self.device.device, label, frag_source);
+        let label = if additive {
+            "additive_dissolve"
+        } else {
+            "dissolve"
+        };
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some(&format!("{}_layout", label)),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let frag_source = if additive {
+            shaders::ADDITIVE_DISSOLVE_FRAGMENT
+        } else {
+            shaders::DISSOLVE_FRAGMENT
+        };
+        let _ = self
+            .shaders
+            .get_or_compile(&self.device.device, label, frag_source);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(label)?;
-        let entry_point = if additive { "fs_additive_dissolve" } else { "fs_dissolve" };
-        let pipe = self.build_fullscreen_pipeline(&format!("{}_pipeline", label), vert, frag, entry_point, &layout);
+        let entry_point = if additive {
+            "fs_additive_dissolve"
+        } else {
+            "fs_dissolve"
+        };
+        let pipe = self.build_fullscreen_pipeline(
+            &format!("{}_pipeline", label),
+            vert,
+            frag,
+            entry_point,
+            &layout,
+        );
         let pair = Arc::new((pipe, layout));
         if additive {
             self.additive_dissolve_pipeline = Some(pair);
@@ -5270,25 +7348,73 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
 
     /// Standard blend bind-group layout: texture_a, texture_b, sampler, uniform.
     fn blend_layout(&self, label: &str) -> wgpu::BindGroupLayout {
-        self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(&format!("{}_layout", label)),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        })
+        self.device
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(&format!("{}_layout", label)),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            })
     }
 
     fn create_non_additive_pipeline(&mut self) -> Result<()> {
         let label = "non_additive_dissolve";
         let layout = self.blend_layout(label);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, label, shaders::NON_ADDITIVE_DISSOLVE_FRAGMENT);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            label,
+            shaders::NON_ADDITIVE_DISSOLVE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(label)?;
-        let pipe = self.build_fullscreen_pipeline(&format!("{}_pipeline", label), vert, frag, "fs_non_additive", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            &format!("{}_pipeline", label),
+            vert,
+            frag,
+            "fs_non_additive",
+            &layout,
+        );
         self.non_additive_dissolve_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
@@ -5296,11 +7422,25 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     fn create_film_dissolve_pipeline(&mut self) -> Result<()> {
         let label = "film_dissolve";
         let layout = self.blend_layout(label);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, label, shaders::FILM_DISSOLVE_FRAGMENT);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            label,
+            shaders::FILM_DISSOLVE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(label)?;
-        let pipe = self.build_fullscreen_pipeline(&format!("{}_pipeline", label), vert, frag, "fs_film_dissolve", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            &format!("{}_pipeline", label),
+            vert,
+            frag,
+            "fs_film_dissolve",
+            &layout,
+        );
         self.film_dissolve_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
@@ -5308,27 +7448,82 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     fn create_fi_mosaic_impact_pipeline(&mut self) -> Result<()> {
         let label = "fi_mosaic_impact";
         let layout = self.blend_layout(label);
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, label, shaders::FI_MOSAIC_IMPACT_FRAGMENT);
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            label,
+            shaders::FI_MOSAIC_IMPACT_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader(label)?;
-        let pipe = self.build_fullscreen_pipeline(&format!("{}_pipeline", label), vert, frag, "fs_fi_mosaic_impact", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            &format!("{}_pipeline", label),
+            vert,
+            frag,
+            "fs_fi_mosaic_impact",
+            &layout,
+        );
         self.fi_mosaic_impact_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_push_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("push_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "push_frag", shaders::PUSH_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("push_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "push_frag", shaders::PUSH_FRAGMENT);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("push_frag")?;
         let pipe = self.build_fullscreen_pipeline("push_pipeline", vert, frag, "fs_push", &layout);
@@ -5337,36 +7532,119 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     }
 
     fn create_slide_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("slide_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "slide_frag", shaders::SLIDE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("slide_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "slide_frag", shaders::SLIDE_FRAGMENT);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("slide_frag")?;
-        let pipe = self.build_fullscreen_pipeline("slide_pipeline", vert, frag, "fs_slide", &layout);
+        let pipe =
+            self.build_fullscreen_pipeline("slide_pipeline", vert, frag, "fs_slide", &layout);
         self.slide_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_wipe_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("wipe_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "wipe_frag", shaders::WIPE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("wipe_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "wipe_frag", shaders::WIPE_FRAGMENT);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("wipe_frag")?;
         let pipe = self.build_fullscreen_pipeline("wipe_pipeline", vert, frag, "fs_wipe", &layout);
@@ -5375,112 +7653,393 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     }
 
     fn create_iris_circle_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("iris_circle_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "iris_circle_frag", shaders::IRIS_CIRCLE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("iris_circle_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "iris_circle_frag",
+            shaders::IRIS_CIRCLE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("iris_circle_frag")?;
-        let pipe = self.build_fullscreen_pipeline("iris_circle_pipeline", vert, frag, "fs_iris_circle", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "iris_circle_pipeline",
+            vert,
+            frag,
+            "fs_iris_circle",
+            &layout,
+        );
         self.iris_circle_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_iris_box_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("iris_box_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "iris_box_frag", shaders::IRIS_BOX_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("iris_box_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "iris_box_frag",
+            shaders::IRIS_BOX_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("iris_box_frag")?;
-        let pipe = self.build_fullscreen_pipeline("iris_box_pipeline", vert, frag, "fs_iris_box", &layout);
+        let pipe =
+            self.build_fullscreen_pipeline("iris_box_pipeline", vert, frag, "fs_iris_box", &layout);
         self.iris_box_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_clock_wipe_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("clock_wipe_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "clock_wipe_frag", shaders::CLOCK_WIPE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("clock_wipe_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "clock_wipe_frag",
+            shaders::CLOCK_WIPE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("clock_wipe_frag")?;
-        let pipe = self.build_fullscreen_pipeline("clock_wipe_pipeline", vert, frag, "fs_clock_wipe", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "clock_wipe_pipeline",
+            vert,
+            frag,
+            "fs_clock_wipe",
+            &layout,
+        );
         self.clock_wipe_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_dip_to_black_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("dip_to_black_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "dip_to_black_frag", shaders::DIP_TO_BLACK_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("dip_to_black_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "dip_to_black_frag",
+            shaders::DIP_TO_BLACK_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("dip_to_black_frag")?;
-        let pipe = self.build_fullscreen_pipeline("dip_to_black_pipeline", vert, frag, "fs_dip_to_black", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "dip_to_black_pipeline",
+            vert,
+            frag,
+            "fs_dip_to_black",
+            &layout,
+        );
         self.dip_to_black_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_dip_to_white_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("dip_to_white_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "dip_to_white_frag", shaders::DIP_TO_WHITE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("dip_to_white_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "dip_to_white_frag",
+            shaders::DIP_TO_WHITE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("dip_to_white_frag")?;
-        let pipe = self.build_fullscreen_pipeline("dip_to_white_pipeline", vert, frag, "fs_dip_to_white", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "dip_to_white_pipeline",
+            vert,
+            frag,
+            "fs_dip_to_white",
+            &layout,
+        );
         self.dip_to_white_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_star_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("star_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "star_frag", shaders::STAR_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("star_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "star_frag", shaders::STAR_FRAGMENT);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("star_frag")?;
         let pipe = self.build_fullscreen_pipeline("star_pipeline", vert, frag, "fs_star", &layout);
@@ -5489,131 +8048,471 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
     }
 
     fn create_page_peel_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("page_peel_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "page_peel_frag", shaders::PAGE_PEEL_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("page_peel_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "page_peel_frag",
+            shaders::PAGE_PEEL_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("page_peel_frag")?;
-        let pipe = self.build_fullscreen_pipeline("page_peel_pipeline", vert, frag, "fs_page_peel", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "page_peel_pipeline",
+            vert,
+            frag,
+            "fs_page_peel",
+            &layout,
+        );
         self.page_peel_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_page_turn_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("page_turn_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "page_turn_frag", shaders::PAGE_TURN_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("page_turn_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "page_turn_frag",
+            shaders::PAGE_TURN_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("page_turn_frag")?;
-        let pipe = self.build_fullscreen_pipeline("page_turn_pipeline", vert, frag, "fs_page_turn", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "page_turn_pipeline",
+            vert,
+            frag,
+            "fs_page_turn",
+            &layout,
+        );
         self.page_turn_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_iris_diamond_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("iris_diamond_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "iris_diamond_frag", shaders::IRIS_DIAMOND_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("iris_diamond_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "iris_diamond_frag",
+            shaders::IRIS_DIAMOND_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("iris_diamond_frag")?;
-        let pipe = self.build_fullscreen_pipeline("iris_diamond_pipeline", vert, frag, "fs_iris_diamond", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "iris_diamond_pipeline",
+            vert,
+            frag,
+            "fs_iris_diamond",
+            &layout,
+        );
         self.iris_diamond_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_iris_cross_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("iris_cross_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "iris_cross_frag", shaders::IRIS_CROSS_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("iris_cross_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "iris_cross_frag",
+            shaders::IRIS_CROSS_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("iris_cross_frag")?;
-        let pipe = self.build_fullscreen_pipeline("iris_cross_pipeline", vert, frag, "fs_iris_cross", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "iris_cross_pipeline",
+            vert,
+            frag,
+            "fs_iris_cross",
+            &layout,
+        );
         self.iris_cross_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_mask_wipe_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mask_wipe_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "mask_wipe_frag", shaders::MASK_WIPE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("mask_wipe_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "mask_wipe_frag",
+            shaders::MASK_WIPE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("mask_wipe_frag")?;
-        let pipe = self.build_fullscreen_pipeline("mask_wipe_pipeline", vert, frag, "fs_mask_wipe", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "mask_wipe_pipeline",
+            vert,
+            frag,
+            "fs_mask_wipe",
+            &layout,
+        );
         self.mask_wipe_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_transform_core_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("transform_core_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "transform_core_frag", shaders::TRANSFORM_CORE_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("transform_core_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "transform_core_frag",
+            shaders::TRANSFORM_CORE_FRAGMENT,
+        );
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("transform_core_frag")?;
-        let pipe = self.build_fullscreen_pipeline("transform_core_pipeline", vert, frag, "fs_transform_core", &layout);
+        let pipe = self.build_fullscreen_pipeline(
+            "transform_core_pipeline",
+            vert,
+            frag,
+            "fs_transform_core",
+            &layout,
+        );
         self.transform_core_pipeline = Some(Arc::new((pipe, layout)));
         Ok(())
     }
 
     fn create_mask_pipeline(&mut self) -> Result<()> {
-        let layout = self.device.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mask_layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-                wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None }, count: None },
-                wgpu::BindGroupLayoutEntry { binding: 4, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
-            ],
-        });
-        let _ = self.shaders.get_or_compile(&self.device.device, "fullscreen_quad", shaders::FULLSCREEN_QUAD_VERT);
-        let _ = self.shaders.get_or_compile(&self.device.device, "mask_frag", shaders::MASK_FRAGMENT);
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("mask_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 4,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "mask_frag", shaders::MASK_FRAGMENT);
         let vert = self.shader("fullscreen_quad")?;
         let frag = self.shader("mask_frag")?;
         let pipe = self.build_fullscreen_pipeline("mask_pipeline", vert, frag, "fs_mask", &layout);
@@ -5635,7 +8534,13 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         Ok(Arc::new(texture))
     }
 
-    fn readback_texture(&self, texture: &wgpu::Texture, width: u32, height: u32, frame_idx: u64) -> Result<Vec<u8>> {
+    fn readback_texture(
+        &self,
+        texture: &wgpu::Texture,
+        width: u32,
+        height: u32,
+        frame_idx: u64,
+    ) -> Result<Vec<u8>> {
         // Clamp readback dimensions to actual texture size to avoid GPU copy errors
         let tex_w = texture.size().width;
         let tex_h = texture.size().height;
@@ -5654,21 +8559,42 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
             mapped_at_creation: false,
         });
 
-        let mut encoder = self.device.device.create_command_encoder(
-            &CommandEncoderDescriptor { label: Some("readback") },
-        );
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("readback"),
+            });
 
         encoder.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::ImageCopyBuffer { buffer: &buffer, layout: wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(padded_row_pitch), rows_per_image: Some(readback_h) } },
-            wgpu::Extent3d { width: readback_w, height: readback_h, depth_or_array_layers: 1 },
+            wgpu::ImageCopyTexture {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &buffer,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_pitch),
+                    rows_per_image: Some(readback_h),
+                },
+            },
+            wgpu::Extent3d {
+                width: readback_w,
+                height: readback_h,
+                depth_or_array_layers: 1,
+            },
         );
 
         self.device.queue.submit(Some(encoder.finish()));
 
         let buffer_slice = buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
-        buffer_slice.map_async(wgpu::MapMode::Read, move |result| { tx.send(result).ok(); });
+        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+            tx.send(result).ok();
+        });
         self.device.device.poll(wgpu::Maintain::Wait);
         rx.recv().context("Failed to receive map notification")??;
 
@@ -5682,7 +8608,9 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         buffer.unmap();
 
         // Stage 10: Final Output texture stats
-        log_texture_diag(frame_idx, "readback", "readback", &rgba, readback_w, readback_h);
+        log_texture_diag(
+            frame_idx, "readback", "readback", &rgba, readback_w, readback_h,
+        );
 
         Ok(rgba)
     }
@@ -5690,9 +8618,7 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
 
 // â”€â”€ Topological sort â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-fn topological_order(
-    graph: &ner_render_graph::RenderGraph,
-) -> Result<Vec<&str>> {
+fn topological_order(graph: &ner_render_graph::RenderGraph) -> Result<Vec<&str>> {
     let n = graph.nodes.len();
     let mut in_degree: HashMap<&str, u32> = HashMap::new();
     let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -5710,7 +8636,9 @@ fn topological_order(
             RenderNode::Crop { input, .. } => vec![&input.node_id],
             RenderNode::Copy { input, .. } => vec![&input.node_id],
             RenderNode::EffectStack { input, .. } => vec![&input.node_id],
-            RenderNode::Transition { input_a, input_b, .. } => {
+            RenderNode::Transition {
+                input_a, input_b, ..
+            } => {
                 vec![&input_a.node_id, &input_b.node_id]
             }
             RenderNode::Composite { layers, .. } => {
@@ -5718,7 +8646,9 @@ fn topological_order(
             }
             RenderNode::Adjustment { input, .. } => vec![&input.node_id],
             RenderNode::MaskNode { input, .. } => vec![&input.node_id],
-            RenderNode::GlobalGrading { input, .. } | RenderNode::Output { input, .. } => vec![&input.node_id],
+            RenderNode::GlobalGrading { input, .. } | RenderNode::Output { input, .. } => {
+                vec![&input.node_id]
+            }
             _ => vec![],
         };
 
@@ -5731,25 +8661,36 @@ fn topological_order(
     }
 
     let mut queue: Vec<&str> = in_degree
-        .iter().filter(|(_, &deg)| deg == 0).map(|(&id, _)| id).collect();
+        .iter()
+        .filter(|(_, &deg)| deg == 0)
+        .map(|(&id, _)| id)
+        .collect();
     let mut sorted = Vec::with_capacity(n);
     let mut visited = HashSet::new();
 
     while let Some(id) = queue.pop() {
-        if !visited.insert(id) { continue; }
+        if !visited.insert(id) {
+            continue;
+        }
         sorted.push(id);
         if let Some(neighbors) = adj.get(id) {
             for &next in neighbors {
                 if let Some(deg) = in_degree.get_mut(next) {
                     *deg -= 1;
-                    if *deg == 0 { queue.push(next); }
+                    if *deg == 0 {
+                        queue.push(next);
+                    }
                 }
             }
         }
     }
 
     if sorted.len() != n {
-        anyhow::bail!("Cycle in RenderGraph: sorted {} of {} nodes", sorted.len(), n);
+        anyhow::bail!(
+            "Cycle in RenderGraph: sorted {} of {} nodes",
+            sorted.len(),
+            n
+        );
     }
     Ok(sorted)
 }
@@ -5814,7 +8755,8 @@ fn crop_rgba(
     for row in 0..ch as usize {
         let src_start = ((y0 + row) * frame_w as usize + x0) * 4;
         let dst_start = row * row_bytes;
-        crop[dst_start..dst_start + row_bytes].copy_from_slice(&frame[src_start..src_start + row_bytes]);
+        crop[dst_start..dst_start + row_bytes]
+            .copy_from_slice(&frame[src_start..src_start + row_bytes]);
     }
     Some((crop, cw, ch))
 }
@@ -5915,17 +8857,26 @@ impl RenderGraphExecutor {
         let make_src = |exec: &RenderGraphExecutor, r: u8, g: u8, b: u8| -> Arc<wgpu::Texture> {
             let tex = exec.device.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("parity_src"),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             let mut data = vec![0u8; (w * h * 4) as usize];
             for px in data.chunks_mut(4) {
-                px[0] = r; px[1] = g; px[2] = b; px[3] = 255;
+                px[0] = r;
+                px[1] = g;
+                px[2] = b;
+                px[3] = 255;
             }
             exec.write_texture_aligned(&tex, &data, w, h, "parity_src");
             Arc::new(tex)
@@ -6017,26 +8968,64 @@ mod transition_parity_probe_tests {
 #[cfg(test)]
 mod effect_shader_validation_tests {
     use super::*;
-    use ner_render_graph::types::EffectOp;
     use ner_evaluation::types::{EffectParams, PipelineStage};
+    use ner_render_graph::types::EffectOp;
 
     /// One representative kind per `effect_fragment_shader` match arm (each
     /// arm in the CSS-FX family shares one body, but every kind is listed so a
     /// future per-kind arm can never skip validation).
     const ALL_EFFECT_KINDS: &[&str] = &[
-        "brightness", "contrast", "saturate", "saturation", "hue-rotate",
-        "sepia", "grayscale", "invert", "tint", "blur", "gaussian-blur",
-        "sharpen", "color-balance", "extract", "lumetri-color", "asc-cdl",
-        "brightness-contrast", "levels", "procamp", "posterize",
-        "video-limiter", "lighting-effects", "glow", "camera-blur",
-        "directional-blur", "unsharp-mask", "reduce-interlace-flicker",
-        "lens-distortion", "magnify", "mirror", "offset", "spherize",
-        "turbulent-displace", "twirl", "wave-warp",
-        "fi-camera-shake-fx", "fi-alpha-fx", "fi-blur-fx", "fi-vignette-fx",
-        "fi-mosaic-fx", "fi-rounded-crop-fx", "fi-stroke-fx",
-        "fi-long-shadow-fx", "fi-echo-glow-fx", "fi-edge-glow-fx",
-        "fi-rgb-split-fx", "fi-bokeh-blur-fx", "fi-focus-blur-fx",
-        "fi-glint-fx", "fi-light-leaks-fx", "fi-volumetric-rays-fx",
+        "brightness",
+        "contrast",
+        "saturate",
+        "saturation",
+        "hue-rotate",
+        "sepia",
+        "grayscale",
+        "invert",
+        "tint",
+        "blur",
+        "gaussian-blur",
+        "sharpen",
+        "color-balance",
+        "extract",
+        "lumetri-color",
+        "asc-cdl",
+        "brightness-contrast",
+        "levels",
+        "procamp",
+        "posterize",
+        "video-limiter",
+        "lighting-effects",
+        "glow",
+        "camera-blur",
+        "directional-blur",
+        "unsharp-mask",
+        "reduce-interlace-flicker",
+        "lens-distortion",
+        "magnify",
+        "mirror",
+        "offset",
+        "spherize",
+        "turbulent-displace",
+        "twirl",
+        "wave-warp",
+        "fi-camera-shake-fx",
+        "fi-alpha-fx",
+        "fi-blur-fx",
+        "fi-vignette-fx",
+        "fi-mosaic-fx",
+        "fi-rounded-crop-fx",
+        "fi-stroke-fx",
+        "fi-long-shadow-fx",
+        "fi-echo-glow-fx",
+        "fi-edge-glow-fx",
+        "fi-rgb-split-fx",
+        "fi-bokeh-blur-fx",
+        "fi-focus-blur-fx",
+        "fi-glint-fx",
+        "fi-light-leaks-fx",
+        "fi-volumetric-rays-fx",
         "fi-wonder-glow-fx",
     ];
 
@@ -6064,7 +9053,11 @@ mod effect_shader_validation_tests {
             let module = match naga::front::wgsl::parse_str(&source) {
                 Ok(m) => m,
                 Err(e) => {
-                    failures.push(format!("{}: parse error: {}", kind, e.emit_to_string(&source)));
+                    failures.push(format!(
+                        "{}: parse error: {}",
+                        kind,
+                        e.emit_to_string(&source)
+                    ));
                     continue;
                 }
             };
@@ -6073,7 +9066,11 @@ mod effect_shader_validation_tests {
                 naga::valid::Capabilities::default(),
             );
             if let Err(e) = validator.validate(&module) {
-                failures.push(format!("{}: validation error: {}", kind, e.emit_to_string(&source)));
+                failures.push(format!(
+                    "{}: validation error: {}",
+                    kind,
+                    e.emit_to_string(&source)
+                ));
             }
         }
         assert!(
@@ -6089,4 +9086,3 @@ mod effect_shader_validation_tests {
         assert!(err.is_err(), "unknown kind must bail");
     }
 }
-
