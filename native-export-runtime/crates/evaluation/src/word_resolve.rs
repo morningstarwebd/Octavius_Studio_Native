@@ -14,9 +14,8 @@ use ner_snapshot::Clip;
 use std::collections::HashMap;
 
 use super::canonical::{
-    CanonicalAnimationMeta, CanonicalAnimOutput, CanonicalColor, CanonicalGradient,
-    CanonicalGradientStop, CanonicalGlow, CanonicalShadow, CanonicalStroke, CanonicalWord,
-    CanonicalWordInput,
+    CanonicalAnimOutput, CanonicalAnimationMeta, CanonicalColor, CanonicalGlow, CanonicalGradient,
+    CanonicalGradientStop, CanonicalShadow, CanonicalStroke, CanonicalWord, CanonicalWordInput,
 };
 use super::types::{Border, BoxGradient, TypographyStyle, WordBox, WordLayout};
 use super::word_animation::{self, evaluate_word_animation_at_frame};
@@ -49,12 +48,14 @@ pub fn parse_color(color: &str) -> CanonicalColor {
         };
         let parsed = match chars.len() {
             3 => pair(chars[0], chars[0]).and_then(|r| {
-                pair(chars[1], chars[1])
-                    .and_then(|g| pair(chars[2], chars[2]).map(|b| CanonicalColor { r, g, b, a: 255 }))
+                pair(chars[1], chars[1]).and_then(|g| {
+                    pair(chars[2], chars[2]).map(|b| CanonicalColor { r, g, b, a: 255 })
+                })
             }),
             6 => pair(chars[0], chars[1]).and_then(|r| {
-                pair(chars[2], chars[3])
-                    .and_then(|g| pair(chars[4], chars[5]).map(|b| CanonicalColor { r, g, b, a: 255 }))
+                pair(chars[2], chars[3]).and_then(|g| {
+                    pair(chars[4], chars[5]).map(|b| CanonicalColor { r, g, b, a: 255 })
+                })
             }),
             8 => pair(chars[0], chars[1]).and_then(|r| {
                 pair(chars[2], chars[3]).and_then(|g| {
@@ -315,7 +316,10 @@ pub fn caption_group_box_for(clip: &Clip) -> Option<WordBox> {
         ([c.r, c.g, c.b, c.a], op)
     };
     let radius = d.get("boxRadius").and_then(|v| v.as_f64()).unwrap_or(8.0);
-    let pad_x = d.get("boxPaddingX").and_then(|v| v.as_f64()).unwrap_or(16.0);
+    let pad_x = d
+        .get("boxPaddingX")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(16.0);
     let pad_y = d.get("boxPaddingY").and_then(|v| v.as_f64()).unwrap_or(8.0);
     let border_w = d
         .get("boxBorderWidth")
@@ -436,10 +440,14 @@ fn canonical_glow(style: &TypographyStyle) -> Option<CanonicalGlow> {
 fn canonical_gradient(style: &TypographyStyle) -> Option<CanonicalGradient> {
     style.text_gradient.as_ref().map(|g| CanonicalGradient {
         angle: g.angle,
-        stops: g.stops.iter().map(|(pos, c)| CanonicalGradientStop {
-            position: *pos,
-            color: color_from_rgba(*c),
-        }).collect(),
+        stops: g
+            .stops
+            .iter()
+            .map(|(pos, c)| CanonicalGradientStop {
+                position: *pos,
+                color: color_from_rgba(*c),
+            })
+            .collect(),
     })
 }
 
@@ -497,11 +505,8 @@ pub(crate) struct GlyphPaint {
     pub fill_gradient: Option<CanonicalGradient>,
 }
 
-pub(crate) fn glyph_paint_from_details(
-    details: &HashMap<String, serde_json::Value>,
-) -> GlyphPaint {
-    let get_obj =
-        |key: &str| details.get(key).and_then(|v| v.as_object()).cloned();
+pub(crate) fn glyph_paint_from_details(details: &HashMap<String, serde_json::Value>) -> GlyphPaint {
+    let get_obj = |key: &str| details.get(key).and_then(|v| v.as_object()).cloned();
 
     // Stroke: effects.stroke.layers[0] (enabled) else borderWidth/borderColor.
     let stroke = get_obj("effects")
@@ -515,16 +520,32 @@ pub(crate) fn glyph_paint_from_details(
                 .and_then(|l| l.as_object())
                 .map(|layer| {
                     let width = layer.get("width").and_then(|v| v.as_f64()).unwrap_or(1.0);
-                    let color = parse_color(layer.get("color").and_then(|v| v.as_str()).unwrap_or("#000000"));
+                    let color = parse_color(
+                        layer
+                            .get("color")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("#000000"),
+                    );
                     let opacity = layer.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0);
-                    CanonicalStroke { width, color: with_alpha(color, opacity) }
+                    CanonicalStroke {
+                        width,
+                        color: with_alpha(color, opacity),
+                    }
                 })
         })
         .or_else(|| {
-            let bw = details.get("borderWidth").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let bw = details
+                .get("borderWidth")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
             (bw > 0.0).then(|| CanonicalStroke {
                 width: bw,
-                color: parse_color(details.get("borderColor").and_then(|v| v.as_str()).unwrap_or("#000000")),
+                color: parse_color(
+                    details
+                        .get("borderColor")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("#000000"),
+                ),
             })
         });
 
@@ -552,7 +573,12 @@ pub(crate) fn glyph_paint_from_details(
                         .map(|layer| CanonicalGlow {
                             amount: layer.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0),
                             radius: layer.get("blur").and_then(|v| v.as_f64()).unwrap_or(18.0),
-                            color: parse_color(layer.get("color").and_then(|v| v.as_str()).unwrap_or("#ffffff")),
+                            color: parse_color(
+                                layer
+                                    .get("color")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("#ffffff"),
+                            ),
                         })
                 })
         });
@@ -609,11 +635,19 @@ pub(crate) fn glyph_paint_from_details(
                     vec![
                         CanonicalGradientStop {
                             position: 0.0,
-                            color: parse_color(t.get("colorA").and_then(|v| v.as_str()).unwrap_or("#ffffff")),
+                            color: parse_color(
+                                t.get("colorA")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("#ffffff"),
+                            ),
                         },
                         CanonicalGradientStop {
                             position: 1.0,
-                            color: parse_color(t.get("colorB").and_then(|v| v.as_str()).unwrap_or("#c4b5fd")),
+                            color: parse_color(
+                                t.get("colorB")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("#c4b5fd"),
+                            ),
                         },
                     ]
                 });
@@ -623,7 +657,12 @@ pub(crate) fn glyph_paint_from_details(
             }
         });
 
-    GlyphPaint { stroke, glow, shadow, fill_gradient }
+    GlyphPaint {
+        stroke,
+        glow,
+        shadow,
+        fill_gradient,
+    }
 }
 
 fn with_alpha(color: CanonicalColor, opacity: f64) -> CanonicalColor {
@@ -631,7 +670,10 @@ fn with_alpha(color: CanonicalColor, opacity: f64) -> CanonicalColor {
         return color;
     }
     let clamped = opacity.clamp(0.0, 1.0);
-    CanonicalColor { a: ((color.a as f64 * clamped).round() as u8).clamp(0, 255), ..color }
+    CanonicalColor {
+        a: ((color.a as f64 * clamped).round() as u8).clamp(0, 255),
+        ..color
+    }
 }
 
 /// Resolved per-word box/background state (F3 contract item 2).
@@ -653,7 +695,12 @@ pub(crate) fn word_box_state_from_details(
         .get("wordBoxes")
         .and_then(|v| v.as_object())
         .cloned()
-        .or_else(|| details.get("wordBackgrounds").and_then(|v| v.as_object()).cloned());
+        .or_else(|| {
+            details
+                .get("wordBackgrounds")
+                .and_then(|v| v.as_object())
+                .cloned()
+        });
     let wo = overrides
         .as_ref()
         .and_then(|o| o.get(&index.to_string()))
@@ -665,16 +712,16 @@ pub(crate) fn word_box_state_from_details(
     ) -> Option<&'a str> {
         o.and_then(|o| o.get(key)).and_then(|v| v.as_str())
     }
-    fn num_of(
-        o: Option<&serde_json::Map<String, serde_json::Value>>,
-        key: &str,
-    ) -> Option<f64> {
+    fn num_of(o: Option<&serde_json::Map<String, serde_json::Value>>, key: &str) -> Option<f64> {
         o.and_then(|o| o.get(key)).and_then(|v| v.as_f64())
     }
     let det_num = |key: &str| details.get(key).and_then(|v| v.as_f64());
     let det_str = |key: &str| details.get(key).and_then(|v| v.as_str());
 
-    let box_enabled = details.get("boxBackgroundEnabled").and_then(|v| v.as_bool()) == Some(true);
+    let box_enabled = details
+        .get("boxBackgroundEnabled")
+        .and_then(|v| v.as_bool())
+        == Some(true);
 
     // Color chain + visibility gate: box-scoped only.
     let raw = str_of(wo, "color")
@@ -861,14 +908,22 @@ pub fn resolve_canonical_words(
                 // Effective letter-spacing (retroPixel forces 2px when the
                 // clip spacing is unset) — mirrors TS resolvedLetterSpacing.
                 letter_spacing: {
-                    let raw = if style.letter_spacing.is_finite() { style.letter_spacing } else { 0.0 };
+                    let raw = if style.letter_spacing.is_finite() {
+                        style.letter_spacing
+                    } else {
+                        0.0
+                    };
                     let mode = details
                         .get("wordBehavior")
                         .and_then(|v| v.as_object())
                         .and_then(|o| o.get("mode"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("plain");
-                    if raw == 0.0 && mode == "retroPixel" { 2.0 } else { raw }
+                    if raw == 0.0 && mode == "retroPixel" {
+                        2.0
+                    } else {
+                        raw
+                    }
                 },
                 line_height: word.height,
                 word_spacing: if style.word_spacing.is_finite() {
@@ -941,9 +996,9 @@ pub fn resolve_canonical_words(
 mod tests {
     use super::*;
     use crate::types::HeuristicTextMeasurer;
-use ner_snapshot::Clip;
+    use ner_snapshot::Clip;
 
-use std::collections::HashMap;
+    use std::collections::HashMap;
 
     fn clip_with_details(details: serde_json::Value) -> Clip {
         let mut map = HashMap::new();
@@ -954,8 +1009,14 @@ use std::collections::HashMap;
             id: "c1".to_string(),
             clip_type: ner_snapshot::ClipType::Caption,
             track_id: String::new(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 4000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: map,
             effects: Vec::new(),
@@ -978,23 +1039,48 @@ use std::collections::HashMap;
     fn parse_color_matches_ts() {
         assert_eq!(
             parse_color("#fff"),
-            CanonicalColor { r: 255, g: 255, b: 255, a: 255 }
+            CanonicalColor {
+                r: 255,
+                g: 255,
+                b: 255,
+                a: 255
+            }
         );
         assert_eq!(
             parse_color("#ff0000"),
-            CanonicalColor { r: 255, g: 0, b: 0, a: 255 }
+            CanonicalColor {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 255
+            }
         );
         assert_eq!(
             parse_color("#ff000080"),
-            CanonicalColor { r: 255, g: 0, b: 0, a: 128 }
+            CanonicalColor {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 128
+            }
         );
         assert_eq!(
             parse_color("rgba(10, 20, 30, 0.5)"),
-            CanonicalColor { r: 10, g: 20, b: 30, a: 128 }
+            CanonicalColor {
+                r: 10,
+                g: 20,
+                b: 30,
+                a: 128
+            }
         );
         assert_eq!(
             parse_color("rgb(1.5, 2.5, 3.5)"),
-            CanonicalColor { r: 2, g: 3, b: 4, a: 255 }
+            CanonicalColor {
+                r: 2,
+                g: 3,
+                b: 4,
+                a: 255
+            }
         );
         // Unknown → white (frozen resolved default).
         assert_eq!(parse_color("transparent"), WHITE);
@@ -1050,12 +1136,8 @@ use std::collections::HashMap;
             "boxPaddingY": 12.0,
             "wordBehavior": { "mode": "plain" },
         }));
-        let box_ = resolve_text_group_box(
-            &clip,
-            (None, 0.0),
-            /* has_per_word_bg */ false,
-        )
-        .expect("plain-text run box should resolve");
+        let box_ = resolve_text_group_box(&clip, (None, 0.0), /* has_per_word_bg */ false)
+            .expect("plain-text run box should resolve");
         assert!(box_.enabled);
         assert_eq!(box_.color, [0xff, 0x00, 0x00, 0xff]);
         assert_eq!(box_.radius_tl, 16.0);
@@ -1122,9 +1204,18 @@ use std::collections::HashMap;
             appeared_color: "#888888".to_string(),
             is_keyword_color: "transparent".to_string(),
         };
-        assert_eq!(resolve_word_color(false, true, true, &wb, &defaults), "#ff0000");
-        assert_eq!(resolve_word_color(false, false, true, &wb, &defaults), "#888888");
-        assert_eq!(resolve_word_color(false, false, false, &wb, &defaults), "#000000");
+        assert_eq!(
+            resolve_word_color(false, true, true, &wb, &defaults),
+            "#ff0000"
+        );
+        assert_eq!(
+            resolve_word_color(false, false, true, &wb, &defaults),
+            "#888888"
+        );
+        assert_eq!(
+            resolve_word_color(false, false, false, &wb, &defaults),
+            "#000000"
+        );
     }
 
     #[test]
@@ -1139,11 +1230,20 @@ use std::collections::HashMap;
             appeared_color: "#ffffff".to_string(),
             is_keyword_color: "transparent".to_string(),
         };
-        assert_eq!(resolve_word_color(true, false, false, &bubble, &defaults), "#FFFFFF");
+        assert_eq!(
+            resolve_word_color(true, false, false, &bubble, &defaults),
+            "#FFFFFF"
+        );
 
         let plain = WordBehavior::default();
-        assert_eq!(resolve_word_color(false, true, false, &plain, &defaults), "#ffd700");
-        assert_eq!(resolve_word_color(false, false, true, &plain, &defaults), "#ffffff");
+        assert_eq!(
+            resolve_word_color(false, true, false, &plain, &defaults),
+            "#ffd700"
+        );
+        assert_eq!(
+            resolve_word_color(false, false, true, &plain, &defaults),
+            "#ffffff"
+        );
     }
 
     #[test]
@@ -1154,11 +1254,23 @@ use std::collections::HashMap;
         assert_eq!(resolve_word_opacity("glass", true, true, 1.0, None), 1.0);
         assert_eq!(resolve_word_opacity("glass", false, true, 1.0, None), 0.7);
         // blurInactive: respect running entry animation.
-        assert_eq!(resolve_word_opacity("blurInactive", false, false, 0.3, None), 0.3);
+        assert_eq!(
+            resolve_word_opacity("blurInactive", false, false, 0.3, None),
+            0.3
+        );
         // blurInactive settled: future words dim.
-        assert_eq!(resolve_word_opacity("blurInactive", false, false, 1.0, None), 0.4);
-        assert_eq!(resolve_word_opacity("blurInactive", false, false, 1.0, Some(0.6)), 0.6);
-        assert_eq!(resolve_word_opacity("blurInactive", false, true, 1.0, None), 1.0);
+        assert_eq!(
+            resolve_word_opacity("blurInactive", false, false, 1.0, None),
+            0.4
+        );
+        assert_eq!(
+            resolve_word_opacity("blurInactive", false, false, 1.0, Some(0.6)),
+            0.6
+        );
+        assert_eq!(
+            resolve_word_opacity("blurInactive", false, true, 1.0, None),
+            1.0
+        );
     }
 
     #[test]
@@ -1194,12 +1306,8 @@ use std::collections::HashMap;
         assert_eq!(canonical.len(), 2);
 
         let json = serde_json::to_value(&canonical[0]).expect("word serializes");
-        let actual: std::collections::BTreeSet<String> = json
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect();
+        let actual: std::collections::BTreeSet<String> =
+            json.as_object().unwrap().keys().cloned().collect();
 
         // Gate: key-set identical to field-inventory.json wordFields.
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1218,7 +1326,8 @@ use std::collections::HashMap;
             .collect();
 
         assert_eq!(
-            actual, expected,
+            actual,
+            expected,
             "canonical word key-set must match field-inventory.json (missing: {:?}, extra: {:?})",
             expected.difference(&actual).collect::<Vec<_>>(),
             actual.difference(&expected).collect::<Vec<_>>()
@@ -1256,7 +1365,10 @@ use std::collections::HashMap;
         assert_eq!(meta.delay_ms, 0.0);
         assert_eq!(meta.duration_ms, 200.0);
         assert!(meta.progress >= 0.0 && meta.progress < 1.0);
-        assert!(canonical[0].anim_output.opacity < 1.0, "mid-entry opacity is partial");
+        assert!(
+            canonical[0].anim_output.opacity < 1.0,
+            "mid-entry opacity is partial"
+        );
         assert!(canonical[0].opacity < 1.0);
     }
 
