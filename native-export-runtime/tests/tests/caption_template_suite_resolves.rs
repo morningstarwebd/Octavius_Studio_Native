@@ -14,9 +14,7 @@
 
 mod common;
 
-use common::canonical::{
-    build_clip_from_suite_entry, build_rust_canonical, deep_eq,
-};
+use common::canonical::{build_clip_from_suite_entry, build_rust_canonical, deep_eq};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -36,7 +34,9 @@ fn caption_template_suite_resolves() {
     let path = suite_path();
     if !path.exists() {
         eprintln!("SKIP: suite snapshot not found: {:?}", path);
-        eprintln!("  regenerate via: node --import tsx --test tests/caption-template-suite.test.ts");
+        eprintln!(
+            "  regenerate via: node --import tsx --test tests/caption-template-suite.test.ts"
+        );
         return;
     }
 
@@ -64,8 +64,14 @@ fn caption_template_suite_resolves() {
             .and_then(|v| v.as_str())
             .unwrap_or("?")
             .to_string();
-        let canvas_w = entry.get("canvasWidth").and_then(|v| v.as_f64()).unwrap_or(1920.0);
-        let canvas_h = entry.get("canvasHeight").and_then(|v| v.as_f64()).unwrap_or(1080.0);
+        let canvas_w = entry
+            .get("canvasWidth")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1920.0);
+        let canvas_h = entry
+            .get("canvasHeight")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1080.0);
         let fps = entry.get("fps").and_then(|v| v.as_f64()).unwrap_or(30.0);
 
         let clip = build_clip_from_suite_entry(entry);
@@ -77,7 +83,10 @@ fn caption_template_suite_resolves() {
 
         for (si, sample) in samples.iter().enumerate() {
             let time_ms = sample.get("timeMs").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let expected_count = sample.get("wordCount").and_then(|v| v.as_u64()).unwrap_or(0);
+            let expected_count = sample
+                .get("wordCount")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
             let golden_frame = match sample.get("canonicalFrame") {
                 Some(v) => v,
                 None => continue,
@@ -95,8 +104,8 @@ fn caption_template_suite_resolves() {
                     continue;
                 }
             };
-            let rust_value = serde_json::to_value(&rust_canonical)
-                .expect("Failed to serialize Rust canonical");
+            let rust_value =
+                serde_json::to_value(&rust_canonical).expect("Failed to serialize Rust canonical");
 
             let mut diffs: Vec<String> = Vec::new();
             deep_eq(golden_frame, &rust_value, "$", &mut diffs);
