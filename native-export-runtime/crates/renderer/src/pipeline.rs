@@ -7,12 +7,14 @@ use ner_evaluation::types::EvaluatedFrame;
 use ner_render_graph::builder::RenderGraphBuilder;
 use ner_render_graph::types::ColorSpace;
 
-use crate::{TimelineRenderer, RenderedFrame};
+use crate::{RenderedFrame, TimelineRenderer};
 
 use ner_forensic::StageKind;
 
 fn diag_enabled() -> bool {
-    std::env::var("EXPORT_DIAG").map(|v| v == "1").unwrap_or(false)
+    std::env::var("EXPORT_DIAG")
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
 
 fn should_log_frame(frame_idx: u64) -> bool {
@@ -61,11 +63,7 @@ impl RenderPipeline {
     /// * `None` — auto-detect (GPU preferred, CPU fallback on failure).
     /// * `Some(Backend::Gpu)` — require GPU; fail if unavailable.
     /// * `Some(Backend::Cpu)` — skip GPU unconditionally.
-    pub async fn with_backend(
-        width: u32,
-        height: u32,
-        prefer_backend: Option<Backend>,
-    ) -> Self {
+    pub async fn with_backend(width: u32, height: u32, prefer_backend: Option<Backend>) -> Self {
         let force_cpu = matches!(prefer_backend, Some(Backend::Cpu));
 
         if !force_cpu {
@@ -117,7 +115,8 @@ impl RenderPipeline {
 
     pub fn with_font_store(mut self, font_store: std::sync::Arc<crate::FontStore>) -> Self {
         // Recreate TimelineRenderer with the given font store
-        self.cpu = TimelineRenderer::new(self.width, self.height).with_font_store(font_store.clone());
+        self.cpu =
+            TimelineRenderer::new(self.width, self.height).with_font_store(font_store.clone());
         // Pass the same font store to the GPU executor for CPU text rasterization
         if let Some(ref mut gpu) = self.gpu {
             gpu.set_font_store(font_store);
@@ -169,11 +168,23 @@ impl RenderPipeline {
                                 "clipId": clip.clip_id,
                                 "canonicalWords": canonical_words,
                             })) {
-                                f.record_json("canonical", StageKind::Canonical, evaluated.frame_index, &clip.clip_id, json);
+                                f.record_json(
+                                    "canonical",
+                                    StageKind::Canonical,
+                                    evaluated.frame_index,
+                                    &clip.clip_id,
+                                    json,
+                                );
                             }
                         }
                         if let Ok(json) = serde_json::to_value(typo) {
-                            f.record_json("renderer_input", StageKind::RendererInput, evaluated.frame_index, &clip.clip_id, json);
+                            f.record_json(
+                                "renderer_input",
+                                StageKind::RendererInput,
+                                evaluated.frame_index,
+                                &clip.clip_id,
+                                json,
+                            );
                         }
                     }
                 }
@@ -202,22 +213,36 @@ impl RenderPipeline {
             );
             let graph_build_ms = t_graph.elapsed().as_millis();
             {
-                let kinds: Vec<&str> = graph.nodes.iter().map(|n| match n {
-                    ner_render_graph::types::RenderNode::SolidColor{..} => "SolidColor",
-                    ner_render_graph::types::RenderNode::Transform{..} => "Transform",
-                    ner_render_graph::types::RenderNode::Composite{..} => "Composite",
-                    ner_render_graph::types::RenderNode::EffectStack{..} => "EffectStack",
-                    ner_render_graph::types::RenderNode::Output{..} => "Output",
-                    _ => "Other",
-                }).collect();
-                tracing::info!("[GRAPH_BUILT] nodes={:?} output={}", kinds, graph.output_node);
+                let kinds: Vec<&str> = graph
+                    .nodes
+                    .iter()
+                    .map(|n| match n {
+                        ner_render_graph::types::RenderNode::SolidColor { .. } => "SolidColor",
+                        ner_render_graph::types::RenderNode::Transform { .. } => "Transform",
+                        ner_render_graph::types::RenderNode::Composite { .. } => "Composite",
+                        ner_render_graph::types::RenderNode::EffectStack { .. } => "EffectStack",
+                        ner_render_graph::types::RenderNode::Output { .. } => "Output",
+                        _ => "Other",
+                    })
+                    .collect();
+                tracing::info!(
+                    "[GRAPH_BUILT] nodes={:?} output={}",
+                    kinds,
+                    graph.output_node
+                );
             }
 
             // Forensic: RenderNode stage (serialized RenderGraph)
             if let Some(f) = ner_forensic::forensic() {
                 if f.should_capture(evaluated.frame_index) {
                     if let Ok(json) = serde_json::to_value(&graph) {
-                        f.record_json("rendernode", StageKind::RenderNode, evaluated.frame_index, "", json);
+                        f.record_json(
+                            "rendernode",
+                            StageKind::RenderNode,
+                            evaluated.frame_index,
+                            "",
+                            json,
+                        );
                     }
                 }
             }
@@ -225,9 +250,8 @@ impl RenderPipeline {
             // Stage 7: RenderGraph Dump (diag)
             if diag_enabled() && should_log_frame(evaluated.frame_index) {
                 use ner_render_graph::types::RenderNode;
-                let node_map: HashMap<&str, &RenderNode> = graph.nodes.iter()
-                    .map(|n| (n.node_id(), n))
-                    .collect();
+                let node_map: HashMap<&str, &RenderNode> =
+                    graph.nodes.iter().map(|n| (n.node_id(), n)).collect();
 
                 // Topological order for display
                 let mut in_degree: HashMap<&str, u32> = HashMap::new();
@@ -244,8 +268,12 @@ impl RenderPipeline {
                         RenderNode::Crop { input, .. } => vec![&input.node_id],
                         RenderNode::Copy { input, .. } => vec![&input.node_id],
                         RenderNode::EffectStack { input, .. } => vec![&input.node_id],
-                        RenderNode::Transition { input_a, input_b, .. } => vec![&input_a.node_id, &input_b.node_id],
-                        RenderNode::Composite { layers, .. } => layers.iter().map(|l| l.input.node_id.as_str()).collect(),
+                        RenderNode::Transition {
+                            input_a, input_b, ..
+                        } => vec![&input_a.node_id, &input_b.node_id],
+                        RenderNode::Composite { layers, .. } => {
+                            layers.iter().map(|l| l.input.node_id.as_str()).collect()
+                        }
                         RenderNode::Adjustment { input, .. } => vec![&input.node_id],
                         RenderNode::MaskNode { input, .. } => vec![&input.node_id],
                         RenderNode::Output { input, .. } => vec![&input.node_id],
@@ -258,17 +286,25 @@ impl RenderPipeline {
                         }
                     }
                 }
-                let mut queue: Vec<&str> = in_degree.iter().filter(|(_, &deg)| deg == 0).map(|(&id, _)| id).collect();
+                let mut queue: Vec<&str> = in_degree
+                    .iter()
+                    .filter(|(_, &deg)| deg == 0)
+                    .map(|(&id, _)| id)
+                    .collect();
                 let mut sorted = Vec::new();
                 let mut visited = std::collections::HashSet::new();
                 while let Some(id) = queue.pop() {
-                    if !visited.insert(id) { continue; }
+                    if !visited.insert(id) {
+                        continue;
+                    }
                     sorted.push(id);
                     if let Some(neighbors) = adj.get(id) {
                         for &next in neighbors {
                             if let Some(deg) = in_degree.get_mut(next) {
                                 *deg -= 1;
-                                if *deg == 0 { queue.push(next); }
+                                if *deg == 0 {
+                                    queue.push(next);
+                                }
                             }
                         }
                     }
@@ -309,7 +345,14 @@ impl RenderPipeline {
                 tracing::info!(
                     "[PIPELINE] GPU render: frame=0 nodes={} layers={}",
                     graph.nodes.len(),
-                    graph.nodes.iter().filter(|n| matches!(n, ner_render_graph::types::RenderNode::Composite { .. })).count(),
+                    graph
+                        .nodes
+                        .iter()
+                        .filter(|n| matches!(
+                            n,
+                            ner_render_graph::types::RenderNode::Composite { .. }
+                        ))
+                        .count(),
                 );
             }
 
@@ -326,7 +369,9 @@ impl RenderPipeline {
                     if evaluated.frame_index == 0 {
                         tracing::info!(
                             "[PIPELINE] GPU render OK: frame=0 size={}x{} rgba_bytes={}",
-                            self.width, self.height, rgba.len()
+                            self.width,
+                            self.height,
+                            rgba.len()
                         );
                         tracing::info!("[DIAG] frame=0 RENDERER EXIT backend=GPU");
                     }
@@ -339,7 +384,8 @@ impl RenderPipeline {
                 Err(e) => {
                     tracing::warn!(
                         "[PIPELINE] GPU render failed for frame {}: {:?} — falling back to CPU",
-                        evaluated.frame_index, e
+                        evaluated.frame_index,
+                        e
                     );
                     // Fall through to CPU
                 }
@@ -350,17 +396,44 @@ impl RenderPipeline {
         if let Some(frame) = &result {
             if let Some(f) = ner_forensic::forensic() {
                 if f.should_capture(evaluated.frame_index) {
-                    f.record_rgba("gpu_readback", StageKind::GpuReadback, evaluated.frame_index, "", &frame.rgba, frame.width, frame.height, None);
+                    f.record_rgba(
+                        "gpu_readback",
+                        StageKind::GpuReadback,
+                        evaluated.frame_index,
+                        "",
+                        &frame.rgba,
+                        frame.width,
+                        frame.height,
+                        None,
+                    );
                     // CPU reference render of the same evaluated frame
                     if let Ok(cpu_ref) = self.cpu.render_frame(evaluated, providers) {
-                        f.record_rgba("cpu_reference", StageKind::Reference, evaluated.frame_index, "", &cpu_ref.rgba, cpu_ref.width, cpu_ref.height, None);
+                        f.record_rgba(
+                            "cpu_reference",
+                            StageKind::Reference,
+                            evaluated.frame_index,
+                            "",
+                            &cpu_ref.rgba,
+                            cpu_ref.width,
+                            cpu_ref.height,
+                            None,
+                        );
                     }
                 }
             }
             let rendered = result.take().unwrap();
             if let Some(f) = ner_forensic::forensic() {
                 if f.should_capture(evaluated.frame_index) {
-                    f.record_rgba("final_frame", StageKind::FinalFrame, evaluated.frame_index, "", &rendered.rgba, rendered.width, rendered.height, None);
+                    f.record_rgba(
+                        "final_frame",
+                        StageKind::FinalFrame,
+                        evaluated.frame_index,
+                        "",
+                        &rendered.rgba,
+                        rendered.width,
+                        rendered.height,
+                        None,
+                    );
                 }
             }
             return Ok(rendered);
@@ -372,7 +445,8 @@ impl RenderPipeline {
         if log_timing {
             tracing::info!(
                 "[PIPELINE_TIMING] frame={} backend=CPU render_ms={}",
-                frame_idx, t_cpu.elapsed().as_millis(),
+                frame_idx,
+                t_cpu.elapsed().as_millis(),
             );
         }
         if evaluated.frame_index == 0 {
@@ -381,7 +455,16 @@ impl RenderPipeline {
         if let Some(f) = ner_forensic::forensic() {
             if f.should_capture(evaluated.frame_index) {
                 if let Ok(frame) = &result {
-                    f.record_rgba("final_frame", StageKind::FinalFrame, evaluated.frame_index, "", &frame.rgba, frame.width, frame.height, None);
+                    f.record_rgba(
+                        "final_frame",
+                        StageKind::FinalFrame,
+                        evaluated.frame_index,
+                        "",
+                        &frame.rgba,
+                        frame.width,
+                        frame.height,
+                        None,
+                    );
                 }
             }
         }
