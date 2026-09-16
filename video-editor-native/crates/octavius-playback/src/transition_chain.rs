@@ -178,9 +178,13 @@ mod tests {
             .find(|c| c.transition_kind.as_deref() == Some("wipe"))
             .map(|c| c.transition_progress)
             .unwrap();
+        // Exact parity assertion: TS `ease-in-out` is the smoothstep
+        // `3r^2 - 2r^3` (transition-overlap.ts:73). At r = 0.25 that is
+        // exactly 0.15625 — a tolerance this tight would have failed under the
+        // old CSS cubic-bezier approximation (≈0.129).
         assert!(
-            (ep - 0.156).abs() < 0.03,
-            "ease-in-out(0.25) lags linear: {ep}"
+            (ep - 0.15625).abs() < 1e-6,
+            "ease-in-out(0.25) must equal the TS smoothstep 0.15625: {ep}"
         );
         assert!(ep < lp);
     }
