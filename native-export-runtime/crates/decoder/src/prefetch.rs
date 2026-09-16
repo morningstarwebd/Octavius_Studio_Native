@@ -1,9 +1,9 @@
+use crate::{FrameProvider, VideoFrame};
+use anyhow::Result;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use anyhow::Result;
-use crate::{FrameProvider, VideoFrame};
 
 /// A prefetch buffer that decodes frames in the background.
 /// This helps hide ffmpeg decode latency by pre-decoding upcoming frames.
@@ -72,7 +72,11 @@ impl PrefetchBuffer {
                         }
                     }
                     Err(e) => {
-                        tracing::warn!("[PREFETCH] Failed to decode frame at {:.2}ms: {}", time_ms, e);
+                        tracing::warn!(
+                            "[PREFETCH] Failed to decode frame at {:.2}ms: {}",
+                            time_ms,
+                            e
+                        );
                         break;
                     }
                 }
@@ -94,7 +98,10 @@ impl PrefetchBuffer {
         let mut buffer = self.buffer.lock().unwrap();
 
         // Find the frame with the closest timestamp
-        if let Some(idx) = buffer.iter().position(|f| (f.pts_ms - time_ms).abs() < self.frame_duration_ms / 2.0) {
+        if let Some(idx) = buffer
+            .iter()
+            .position(|f| (f.pts_ms - time_ms).abs() < self.frame_duration_ms / 2.0)
+        {
             let frame = buffer.remove(idx).unwrap();
             return Some(frame);
         }
