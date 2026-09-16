@@ -8,9 +8,11 @@
 
 use anyhow::Result;
 use octavius_app::app_state::{AppState, DEFAULT_PROJECT_NAME, LARGE_SCREEN_MIN_PX};
-use octavius_desktop::{bind_timeline, refresh, TimelineController};
+use octavius_desktop::{
+    apply_effects_panel, apply_transitions_panel, bind_effects, bind_player, bind_timeline,
+    bind_transitions, push_monitor, refresh, PlaybackController, TimelineController, TransitionsUi,
+};
 use octavius_media::registry::AssetRegistry;
-use octavius_playback::engine::PlaybackEngine;
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -40,16 +42,23 @@ fn main() -> Result<()> {
         app.borrow_mut().compact = true;
     }
     let ctl = Rc::new(RefCell::new(TimelineController::new(DEFAULT_PROJECT_NAME)));
+    let player = Rc::new(RefCell::new(PlaybackController::new()));
+    let transitions_ui = Rc::new(RefCell::new(TransitionsUi::new()));
     let _registry = AssetRegistry::new();
-    let _playback = PlaybackEngine::new();
 
     let window = octavius_desktop::MainWindow::new()?;
     octavius_desktop::pin_window(&window);
     refresh(&window, &app.borrow(), &ctl.borrow());
+    apply_effects_panel(&window, &ctl.borrow());
+    apply_transitions_panel(&window, &ctl.borrow(), &transitions_ui.borrow());
+    push_monitor(&window, &ctl.borrow().store.project, &player.borrow());
     window.set_wide(true);
 
     // All shell + timeline callbacks share one wiring authority.
     bind_timeline(&window, &app, &ctl);
+    bind_player(&window, &app, &ctl, &player);
+    bind_effects(&window, &app, &ctl, &player);
+    bind_transitions(&window, &app, &ctl, &player, &transitions_ui);
 
     let weak_timer = window.as_weak();
     let app_timer = app.clone();
@@ -90,8 +99,47 @@ fn main() -> Result<()> {
         },
     );
 
+    // N5 playback clock (~30Hz): the engine is the per-frame authority while
+    // playing (live-playhead split); the store mirrors it via SET_PLAYHEAD.
+    // When paused, the clock follows the store (ruler/timeline seeks) and the
+    // monitor re-renders only when the playhead actually moved.
+    let play_weak = window.as_weak();
+    let play_app = app.clone();
+    let play_ctl = ctl.clone();
+    let play_player = player.clone();
+    let last_tick = Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let last_pushed = Rc::new(std::cell::Cell::new(f64::NAN));
+    let play_timer = slint::Timer::default();
+    play_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(33),
+        move || {
+            let Some(w) = play_weak.upgrade() else {
+                return;
+            };
+            let dt = last_tick.get().elapsed().as_secs_f64() * 1000.0;
+            last_tick.set(std::time::Instant::now());
+            // Store is the play/pause authority; the engine is the clock.
+            let playing = play_player
+                .borrow_mut()
+                .reconcile(&mut play_ctl.borrow_mut(), dt.min(250.0));
+            if playing {
+                refresh(&w, &play_app.borrow(), &play_ctl.borrow());
+                push_monitor(&w, &play_ctl.borrow().store.project, &play_player.borrow());
+                last_pushed.set(play_player.borrow().engine.transport.playhead_ms);
+            } else {
+                let t = play_player.borrow().engine.transport.playhead_ms;
+                if t != last_pushed.get() {
+                    push_monitor(&w, &play_ctl.borrow().store.project, &play_player.borrow());
+                    last_pushed.set(t);
+                }
+            }
+        },
+    );
+
     window.run()?;
     drop(timer);
+    drop(play_timer);
     let _ = LARGE_SCREEN_MIN_PX;
     Ok(())
 }
