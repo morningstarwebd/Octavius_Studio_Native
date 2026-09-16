@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 
 use ner_evaluation::{
-    EvaluationEngine, FrameContext, PipelineStage, TechnologyFamily,
-    Mask, MaskShape,
+    EvaluationEngine, FrameContext, Mask, MaskShape, PipelineStage, TechnologyFamily,
 };
 use ner_preflight::PreflightChecker;
 use ner_protocol::snapshot::{
-    ExportSnapshot, ExportClip, ExportTransition, Effect, TimeRange, Transform,
-    Background, ExportTrack, GlobalGrading, SNAPSHOT_VERSION,
+    Background, Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, GlobalGrading,
+    TimeRange, Transform, SNAPSHOT_VERSION,
 };
 use ner_snapshot::ProjectState;
 
@@ -25,7 +24,10 @@ fn make_test_snapshot() -> ExportSnapshot {
         start_frame: 0,
         end_frame: 149,
         total_frames: 150,
-        background: Background { bg_type: "color".into(), value: "#000000".into() },
+        background: Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
         tracks: vec![ExportTrack {
             id: "track-1".into(),
             track_type: "video".into(),
@@ -43,16 +45,32 @@ fn make_test_snapshot() -> ExportSnapshot {
                 clip_type: "video".into(),
                 track_id: "track-1".into(),
                 name: "Video 1".into(),
-                display: TimeRange { from: 0.0, to: 5000.0 },
-                trim: TimeRange { from: 0.0, to: 5500.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 5000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 5500.0,
+                },
                 transform: Transform {
-                    x: 0.0, y: 0.0, scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-                    anchor_x: 0.5, anchor_y: 0.5,
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    opacity: 1.0,
+                    flip_x: false,
+                    flip_y: false,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
                 },
                 details: {
                     let mut m = HashMap::new();
-                    m.insert("src".into(), serde_json::Value::String("runtime://sha256:abc123".into()));
+                    m.insert(
+                        "src".into(),
+                        serde_json::Value::String("runtime://sha256:abc123".into()),
+                    );
                     m.insert("width".into(), serde_json::Value::Number(1920.into()));
                     m.insert("height".into(), serde_json::Value::Number(1080.into()));
                     m
@@ -61,13 +79,21 @@ fn make_test_snapshot() -> ExportSnapshot {
                     Effect {
                         id: "effect-brightness".into(),
                         kind: "brightness".into(),
-                        params: { let mut p = HashMap::new(); p.insert("brightness".into(), serde_json::json!(120.0)); p },
+                        params: {
+                            let mut p = HashMap::new();
+                            p.insert("brightness".into(), serde_json::json!(120.0));
+                            p
+                        },
                         enabled: true,
                     },
                     Effect {
                         id: "effect-contrast".into(),
                         kind: "contrast".into(),
-                        params: { let mut p = HashMap::new(); p.insert("contrast".into(), serde_json::json!(110.0)); p },
+                        params: {
+                            let mut p = HashMap::new();
+                            p.insert("contrast".into(), serde_json::json!(110.0));
+                            p
+                        },
                         enabled: true,
                     },
                 ],
@@ -82,17 +108,36 @@ fn make_test_snapshot() -> ExportSnapshot {
                 clip_type: "text".into(),
                 track_id: "track-1".into(),
                 name: "Text Overlay".into(),
-                display: TimeRange { from: 1000.0, to: 4000.0 },
-                trim: TimeRange { from: 0.0, to: 3000.0 },
+                display: TimeRange {
+                    from: 1000.0,
+                    to: 4000.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 3000.0,
+                },
                 transform: Transform {
-                    x: 960.0, y: 540.0, scale_x: 1.0, scale_y: 1.0,
-                    rotate: 0.0, opacity: 1.0, flip_x: false, flip_y: false,
-                    anchor_x: 0.5, anchor_y: 0.5,
+                    x: 960.0,
+                    y: 540.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    opacity: 1.0,
+                    flip_x: false,
+                    flip_y: false,
+                    anchor_x: 0.5,
+                    anchor_y: 0.5,
                 },
                 details: {
                     let mut m = HashMap::new();
-                    m.insert("text".into(), serde_json::Value::String("Hello World".into()));
-                    m.insert("fontFamily".into(), serde_json::Value::String("Arial".into()));
+                    m.insert(
+                        "text".into(),
+                        serde_json::Value::String("Hello World".into()),
+                    );
+                    m.insert(
+                        "fontFamily".into(),
+                        serde_json::Value::String("Arial".into()),
+                    );
                     m.insert("fontSize".into(), serde_json::json!(48));
                     m.insert("color".into(), serde_json::Value::String("#ffffff".into()));
                     m
@@ -105,26 +150,27 @@ fn make_test_snapshot() -> ExportSnapshot {
                 merged_clip_data: None,
             },
         ],
-        transitions: vec![
-            ExportTransition {
-                id: "trans-1".into(),
-                kind: "cross-dissolve".into(),
-                outgoing_clip_id: "clip-1".into(),
-                incoming_clip_id: None,
-                duration_ms: 500.0,
-                alignment: "center".into(),
-                easing: "ease-in-out".into(),
-                params: HashMap::new(),
-                resolved_controls: Default::default(),
-                family: Default::default(),
-                shader: Default::default(),
-                reverse: false,
+        transitions: vec![ExportTransition {
+            id: "trans-1".into(),
+            kind: "cross-dissolve".into(),
+            outgoing_clip_id: "clip-1".into(),
+            incoming_clip_id: None,
+            duration_ms: 500.0,
+            alignment: "center".into(),
+            easing: "ease-in-out".into(),
+            params: HashMap::new(),
+            resolved_controls: Default::default(),
+            family: Default::default(),
+            shader: Default::default(),
+            reverse: false,
             placement: None,
-            },
-        ],
+        }],
         keyframes_by_clip: HashMap::new(),
         fonts: vec![],
-        global_grading: GlobalGrading { enabled: false, params: HashMap::new() },
+        global_grading: GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
     }
 }
 
@@ -161,7 +207,10 @@ fn test_preflight_unsupported_effect_blocked() {
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(report.has_blocking_issues(), "Drop shadow should be blocked");
+    assert!(
+        report.has_blocking_issues(),
+        "Drop shadow should be blocked"
+    );
     assert!(!report.valid);
 }
 
@@ -217,16 +266,24 @@ fn test_evaluation_frame_production() {
     let frame = engine.evaluate(&project, &ctx);
     assert_eq!(frame.frame_index, 0);
     assert_eq!(frame.time_ms, 0.0);
-    assert!(!frame.clips.is_empty(), "Should have visible clips at frame 0");
+    assert!(
+        !frame.clips.is_empty(),
+        "Should have visible clips at frame 0"
+    );
 
     // At frame 0, clip-1 should be visible (starts at 0ms)
     let clip1 = frame.clips.iter().find(|c| c.clip_id == "clip-1");
     assert!(clip1.is_some(), "clip-1 should be present");
-    assert!(clip1.unwrap().visible, "clip-1 should be visible at frame 0");
+    assert!(
+        clip1.unwrap().visible,
+        "clip-1 should be visible at frame 0"
+    );
 
     // Text clip starts at 1000ms, should NOT be present at frame 0
-    assert!(frame.clips.iter().all(|c| c.clip_id != "clip-text"),
-        "Text clip should not appear at frame 0 (outside time range)");
+    assert!(
+        frame.clips.iter().all(|c| c.clip_id != "clip-text"),
+        "Text clip should not appear at frame 0 (outside time range)"
+    );
 }
 
 #[test]
@@ -247,8 +304,14 @@ fn test_evaluation_mid_frame() {
 
     let frame = engine.evaluate(&project, &ctx);
     // At 2000ms: clip-1 visible (0-5000ms), text visible (1000-4000ms)
-    assert!(frame.clips.iter().any(|c| c.clip_id == "clip-1" && c.visible));
-    assert!(frame.clips.iter().any(|c| c.clip_id == "clip-text" && c.visible));
+    assert!(frame
+        .clips
+        .iter()
+        .any(|c| c.clip_id == "clip-1" && c.visible));
+    assert!(frame
+        .clips
+        .iter()
+        .any(|c| c.clip_id == "clip-text" && c.visible));
 }
 
 #[test]
@@ -258,8 +321,11 @@ fn test_evaluation_effect_technology_and_stage() {
     let engine = EvaluationEngine::new();
 
     let ctx = FrameContext {
-        frame_index: 0, time_ms: 0.0, fps: 30.0,
-        width: 1920, height: 1080,
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: 30.0,
+        width: 1920,
+        height: 1080,
         cancel_token: Default::default(),
         measurer: None,
     };
@@ -272,7 +338,10 @@ fn test_evaluation_effect_technology_and_stage() {
     assert_eq!(brightness.kind, "brightness");
     assert_eq!(brightness.technology_family, TechnologyFamily::CssFilter);
     assert_eq!(brightness.pipeline_stage, PipelineStage::PreCrop);
-    assert_eq!(brightness.params.brightness, 1.2, "brightness 120% → factor 1.2");
+    assert_eq!(
+        brightness.params.brightness, 1.2,
+        "brightness 120% → factor 1.2"
+    );
 
     let contrast = &clip1.effects[1];
     assert_eq!(contrast.kind, "contrast");
@@ -289,12 +358,21 @@ fn test_evaluation_transition_applies_easing() {
         clip_type: "video".into(),
         track_id: "track-1".into(),
         name: "Incoming".into(),
-        display: TimeRange { from: 4500.0, to: 9500.0 },
-        trim: TimeRange { from: 500.0, to: 5500.0 },
+        display: TimeRange {
+            from: 4500.0,
+            to: 9500.0,
+        },
+        trim: TimeRange {
+            from: 500.0,
+            to: 5500.0,
+        },
         transform: Transform::default(),
         details: {
             let mut m = HashMap::new();
-            m.insert("src".into(), serde_json::Value::String("runtime://sha256:def456".into()));
+            m.insert(
+                "src".into(),
+                serde_json::Value::String("runtime://sha256:def456".into()),
+            );
             m.insert("width".into(), serde_json::Value::Number(1920.into()));
             m.insert("height".into(), serde_json::Value::Number(1080.into()));
             m
@@ -320,7 +398,7 @@ fn test_evaluation_transition_applies_easing() {
         family: Default::default(),
         shader: Default::default(),
         reverse: false,
-            placement: None,
+        placement: None,
     });
 
     let project = ProjectState::from_snapshot(snapshot).expect("ProjectState");
@@ -328,27 +406,43 @@ fn test_evaluation_transition_applies_easing() {
 
     // Test at midpoint of transition
     let ctx = FrameContext {
-        frame_index: 150, time_ms: 5000.0, fps: 30.0,
-        width: 1920, height: 1080,
+        frame_index: 150,
+        time_ms: 5000.0,
+        fps: 30.0,
+        width: 1920,
+        height: 1080,
         cancel_token: Default::default(),
         measurer: None,
     };
 
     let frame = engine.evaluate(&project, &ctx);
     let outgoing = frame.clips.iter().find(|c| c.clip_id == "clip-1").unwrap();
-    let incoming = frame.clips.iter().find(|c| c.clip_id == "clip-incoming").unwrap();
+    let incoming = frame
+        .clips
+        .iter()
+        .find(|c| c.clip_id == "clip-incoming")
+        .unwrap();
 
     // Ease-out means progress > 0.5 at raw midpoint
     // So outgoing opacity = 1 - eased_progress < 0.5
-    assert!(outgoing.transition_opacity < 0.5,
-        "Ease-out outgoing should have opacity < 0.5, got {}", outgoing.transition_opacity);
-    assert!(incoming.transition_opacity > 0.5,
-        "Ease-out incoming should have opacity > 0.5, got {}", incoming.transition_opacity);
+    assert!(
+        outgoing.transition_opacity < 0.5,
+        "Ease-out outgoing should have opacity < 0.5, got {}",
+        outgoing.transition_opacity
+    );
+    assert!(
+        incoming.transition_opacity > 0.5,
+        "Ease-out incoming should have opacity > 0.5, got {}",
+        incoming.transition_opacity
+    );
 
     // Verify they sum to approximately 1.0 (normalized cross-fade)
     let sum = outgoing.transition_opacity + incoming.transition_opacity;
-    assert!((sum - 1.0).abs() < 0.001,
-        "Transition opacities should sum to 1.0, got {}", sum);
+    assert!(
+        (sum - 1.0).abs() < 0.001,
+        "Transition opacities should sum to 1.0, got {}",
+        sum
+    );
 }
 
 // ─── Mask integration ───
@@ -357,8 +451,12 @@ fn test_evaluation_transition_applies_easing() {
 fn test_mask_is_pixel_inside_various_shapes() {
     let rect = Mask {
         mask_type: MaskShape::Rectangle,
-        x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-        rotation: 0.0, inverted: false,
+        x: 0.5,
+        y: 0.5,
+        width: 0.5,
+        height: 0.5,
+        rotation: 0.0,
+        inverted: false,
         ..Default::default()
     };
     assert!(rect.is_pixel_inside(0.5, 0.5));
@@ -366,8 +464,12 @@ fn test_mask_is_pixel_inside_various_shapes() {
 
     let oval = Mask {
         mask_type: MaskShape::Oval,
-        x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-        rotation: 0.0, inverted: false,
+        x: 0.5,
+        y: 0.5,
+        width: 0.5,
+        height: 0.5,
+        rotation: 0.0,
+        inverted: false,
         ..Default::default()
     };
     assert!(oval.is_pixel_inside(0.5, 0.5));
@@ -375,8 +477,12 @@ fn test_mask_is_pixel_inside_various_shapes() {
 
     let inverted = Mask {
         mask_type: MaskShape::Rectangle,
-        x: 0.5, y: 0.5, width: 0.5, height: 0.5,
-        rotation: 0.0, inverted: true,
+        x: 0.5,
+        y: 0.5,
+        width: 0.5,
+        height: 0.5,
+        rotation: 0.0,
+        inverted: true,
         ..Default::default()
     };
     assert!(!inverted.is_pixel_inside(0.5, 0.5));
@@ -418,35 +524,115 @@ fn test_blend_mode_variants() {
 #[test]
 fn test_all_effect_kinds_have_consistent_classification() {
     let kinds = [
-        ("brightness", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("contrast", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("saturate", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("hue-rotate", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
+        (
+            "brightness",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "contrast",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "saturate",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "hue-rotate",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
         ("sepia", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("grayscale", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("invert", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
+        (
+            "grayscale",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "invert",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
         ("blur", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("gaussian-blur", TechnologyFamily::CssFilter, PipelineStage::PreCrop),
-        ("sharpen", TechnologyFamily::GpuCompute, PipelineStage::PreCrop),
+        (
+            "gaussian-blur",
+            TechnologyFamily::CssFilter,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "sharpen",
+            TechnologyFamily::GpuCompute,
+            PipelineStage::PreCrop,
+        ),
         ("tint", TechnologyFamily::Native, PipelineStage::PreCrop),
-        ("color-balance", TechnologyFamily::Native, PipelineStage::PreCrop),
+        (
+            "color-balance",
+            TechnologyFamily::Native,
+            PipelineStage::PreCrop,
+        ),
         ("extract", TechnologyFamily::Native, PipelineStage::PreCrop),
-        ("lumetri-color", TechnologyFamily::Native, PipelineStage::PreCrop),
+        (
+            "lumetri-color",
+            TechnologyFamily::Native,
+            PipelineStage::PreCrop,
+        ),
         ("asc-cdl", TechnologyFamily::Native, PipelineStage::PreCrop),
-        ("drop-shadow", TechnologyFamily::Native, PipelineStage::Compositing),
-        ("flip", TechnologyFamily::Native, PipelineStage::TransformSpace),
-        ("offset", TechnologyFamily::Native, PipelineStage::TransformSpace),
-        ("camera-blur", TechnologyFamily::GpuCompute, PipelineStage::PreCrop),
-        ("directional-blur", TechnologyFamily::GpuCompute, PipelineStage::PreCrop),
-        ("unsharp-mask", TechnologyFamily::GpuCompute, PipelineStage::PreCrop),
-        ("basic-3d", TechnologyFamily::Native, PipelineStage::TransformSpace),
-        ("reduce-interlace-flicker", TechnologyFamily::GpuCompute, PipelineStage::PreCrop),
+        (
+            "drop-shadow",
+            TechnologyFamily::Native,
+            PipelineStage::Compositing,
+        ),
+        (
+            "flip",
+            TechnologyFamily::Native,
+            PipelineStage::TransformSpace,
+        ),
+        (
+            "offset",
+            TechnologyFamily::Native,
+            PipelineStage::TransformSpace,
+        ),
+        (
+            "camera-blur",
+            TechnologyFamily::GpuCompute,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "directional-blur",
+            TechnologyFamily::GpuCompute,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "unsharp-mask",
+            TechnologyFamily::GpuCompute,
+            PipelineStage::PreCrop,
+        ),
+        (
+            "basic-3d",
+            TechnologyFamily::Native,
+            PipelineStage::TransformSpace,
+        ),
+        (
+            "reduce-interlace-flicker",
+            TechnologyFamily::GpuCompute,
+            PipelineStage::PreCrop,
+        ),
     ];
 
     for (kind, expected_family, expected_stage) in &kinds {
-        assert_eq!(&TechnologyFamily::classify(kind), expected_family,
-            "TechnologyFamily mismatch for {}", kind);
-        assert_eq!(&PipelineStage::for_effect(kind), expected_stage,
-            "PipelineStage mismatch for {}", kind);
+        assert_eq!(
+            &TechnologyFamily::classify(kind),
+            expected_family,
+            "TechnologyFamily mismatch for {}",
+            kind
+        );
+        assert_eq!(
+            &PipelineStage::for_effect(kind),
+            expected_stage,
+            "PipelineStage mismatch for {}",
+            kind
+        );
     }
 }
