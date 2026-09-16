@@ -45,7 +45,9 @@ use crate::model::{
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
-fn clamp_playhead_to_content(project: &Project, time_ms: f64) -> f64 {
+/// TS `clampPlayheadToContent` (engine-core.ts:654) — the single playhead
+/// clamp authority. N5 transport reuses this; do not duplicate the rule.
+pub fn clamp_playhead_to_content(project: &Project, time_ms: f64) -> f64 {
     let seq_duration = project
         .sequences
         .get(&project.root_sequence_id)
