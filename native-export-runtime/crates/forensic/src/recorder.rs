@@ -16,8 +16,8 @@ use crate::compare::{alpha_stats, diff_rgba, RgbaDiff};
 use crate::config::{ForensicConfig, RgbaPair};
 use crate::hash;
 use crate::validators::{
-    validate_canonical, validate_renderer_input, validate_rendernode, validate_rgba,
-    Severity, ValidationIssue, ValidationReport,
+    validate_canonical, validate_renderer_input, validate_rendernode, validate_rgba, Severity,
+    ValidationIssue, ValidationReport,
 };
 
 /// Classifies a pipeline stage so the right validator runs and the report can
@@ -172,7 +172,11 @@ impl ForensicRecorder {
             return;
         }
         let report = Self::validate_for(kind, Some(&json));
-        let status = if report.pass() { StageStatus::Pass } else { StageStatus::Fail };
+        let status = if report.pass() {
+            StageStatus::Pass
+        } else {
+            StageStatus::Fail
+        };
         self.records.lock().unwrap().push(StageRecord {
             order: self.next_order(),
             stage,
@@ -208,7 +212,11 @@ impl ForensicRecorder {
             return;
         }
         let report = validate_rgba(bytes, width, height);
-        let status = if report.pass() { StageStatus::Pass } else { StageStatus::Fail };
+        let status = if report.pass() {
+            StageStatus::Pass
+        } else {
+            StageStatus::Fail
+        };
         let rgba = if self.level() >= 2 {
             Some(RgbaBuffer {
                 width,
@@ -315,7 +323,8 @@ impl ForensicRecorder {
                     if a_buf.width != b_buf.width || a_buf.height != b_buf.height {
                         continue;
                     }
-                    if let Some(diff) = diff_rgba(&a_buf.bytes, &b_buf.bytes, a_buf.width, a_buf.height)
+                    if let Some(diff) =
+                        diff_rgba(&a_buf.bytes, &b_buf.bytes, a_buf.width, a_buf.height)
                     {
                         results.push(PairResult {
                             pair: pair.clone(),
@@ -367,7 +376,11 @@ impl ForensicRecorder {
                         a.frame, b.frame
                     ),
                     expected: Some(format!("hash differs from frame {}", a.frame)),
-                    actual: Some(format!("hash {} == frame {} hash", a.hash.as_deref().unwrap_or("?"), a.frame)),
+                    actual: Some(format!(
+                        "hash {} == frame {} hash",
+                        a.hash.as_deref().unwrap_or("?"),
+                        a.frame
+                    )),
                 });
             }
         }
@@ -476,12 +489,9 @@ impl ForensicRecorder {
                 files.rgba = Some(name);
                 if self.level() >= 3 {
                     let png_name = format!("{base}{suffix}.png");
-                    if let Err(e) = Self::write_png(
-                        &dir.join(&png_name),
-                        &rgba.bytes,
-                        rgba.width,
-                        rgba.height,
-                    ) {
+                    if let Err(e) =
+                        Self::write_png(&dir.join(&png_name), &rgba.bytes, rgba.width, rgba.height)
+                    {
                         tracing::warn!("[FORENSIC] PNG write failed for {}: {e}", png_name);
                     } else {
                         files.png = Some(png_name);
@@ -525,7 +535,13 @@ impl ForensicRecorder {
 
 fn sanitize(s: &str) -> String {
     s.chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
