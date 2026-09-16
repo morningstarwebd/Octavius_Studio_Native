@@ -1,0 +1,341 @@
+//! N12 media import — the user-reachable entry point for the media registry.
+//!
+//! The audit's N12 HIGH finding was that the media registry (probe, hash,
+//! thumbnail, `AssetRegistry`) existed in `octavius-media` but was **not
+//! reachable from the shipped application**: "Media import therefore has no
+//! user-reachable entry point at all." This module is that entry point.
+//!
+//! TS authority for the import contract:
+//!   - `store/upload-store.ts` `handleFileUpload` — a picked file is probed
+//!     for real metadata and becomes a media asset; nothing is fabricated.
+//!   - `panels/project-panel.tsx` — the browser lists the assets and shows
+//!     name / type / duration / size.
+//!
+//! Every value written here comes from a real probe of a real file on disk.
+//! When probing fails the import is reported as a failure; the asset is never
+//! inserted with invented metadata (NO-FAKE-PARITY).
+
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use octavius_core::commands::add_media_asset;
+use octavius_core::model::MediaAsset;
+
+use crate::dispatch::Store;
+
+/// Outcome of importing one file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportedAsset {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub duration_ms: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// Map a file extension to the TS media kind.
+///
+/// Mirrors `upload-store.ts`'s classification: video / image / audio, with
+/// anything unrecognised falling back to `video` exactly as the TS drop path
+/// does (`getFileTypeFromDrag` defaults to `"video"`).
+pub fn kind_for_extension(ext: &str) -> &'static str {
+    match ext.to_ascii_lowercase().as_str() {
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" => "video",
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "avif" => "image",
+        "mp3" | "wav" | "aac" | "m4a" | "flac" | "ogg" | "opus" | "aiff" => "audio",
+        _ => "video",
+    }
+}
+
+/// Import a media file into the project's media library.
+///
+/// Probes the file for real metadata (duration / dimensions) and inserts a
+/// `MediaAsset` through the normal command path so it participates in
+/// undo/redo like every other edit. Returns the created asset.
+///
+/// The import is transactional: if probing fails, nothing is written.
+pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset> {
+    if !path.is_file() {
+        anyhow::bail!("import failed: '{}' is not a file", path.display());
+    }
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let kind = kind_for_extension(ext);
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("asset")
+        .to_string();
+    let id = uuid::Uuid::new_v4().to_string();
+
+    // Real probe. `probe_to_record` shells out to ffprobe for audio/video and
+    // reads image headers directly; it never invents numbers.
+    let record = octavius_media::media_probe::probe_to_record(path, &id, "")
+        .with_context(|| format!("probe '{}'", path.display()))?;
+
+    let asset = MediaAsset {
+        id: id.clone(),
+        name: name.clone(),
+        kind: kind.to_string(),
+        duration: record.duration_ms,
+        width: record.width,
+        height: record.height,
+        fps: None,
+        probe: None,
+        persist_status: None,
+        asset_ref: Some(id.clone()),
+        decode_strategy: None,
+        // The native editor addresses media by filesystem path (plan §N12:
+        // "N12 replaces object URLs with FS paths + rfd").
+        native_path: Some(path.to_string_lossy().into_owned()),
+        source_url: None,
+    };
+
+    if !store.dispatch(add_media_asset(asset.clone())) {
+        anyhow::bail!("import failed: reducer rejected the media asset");
+    }
+
+    Ok(ImportedAsset {
+        id,
+        name,
+        kind: kind.to_string(),
+        duration_ms: record.duration_ms,
+        width: record.width,
+        height: record.height,
+    })
+}
+
+/// One row for the Project panel's media list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    /// Human-readable duration, e.g. `"1.5s"`; empty for stills.
+    pub duration: String,
+    /// `"1920×1080"` when known, else empty.
+    pub dimensions: String,
+    /// Filesystem path when the asset is backed by a real file.
+    pub path: String,
+}
+
+/// Format a duration in ms the way the TS browser label does (`1.5s`).
+pub fn format_duration(ms: Option<f64>) -> String {
+    match ms {
+        Some(v) if v.is_finite() && v > 0.0 => format!("{:.1}s", v / 1000.0),
+        _ => String::new(),
+    }
+}
+
+/// Project the media library into panel rows, newest first.
+///
+/// Ordering matches the reducer, which inserts at index 0
+/// (`AddMediaAsset` → `media_assets.insert(0, asset)`), so the most recently
+/// imported asset is first — the same order TS shows.
+pub fn media_rows(store: &Store) -> Vec<MediaRow> {
+    store
+        .project
+        .media_assets
+        .iter()
+        .map(|a| MediaRow {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            kind: a.kind.clone(),
+            duration: format_duration(a.duration),
+            dimensions: match (a.width, a.height) {
+                (Some(w), Some(h)) if w > 0 && h > 0 => format!("{w}×{h}"),
+                _ => String::new(),
+            },
+            path: a.native_path.clone().unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// Case-insensitive substring filter over name + kind, matching the TS
+/// browser's search box (`project-panel.tsx` filters on the query).
+pub fn filter_media_rows(rows: &[MediaRow], query: &str) -> Vec<MediaRow> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return rows.to_vec();
+    }
+    rows.iter()
+        .filter(|r| {
+            r.name.to_ascii_lowercase().contains(&q) || r.kind.to_ascii_lowercase().contains(&q)
+        })
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dispatch::Store;
+
+    /// Write a real, decodable RGBA PNG of the requested size.
+    ///
+    /// `ffprobe` reads the dimensions from the *decoded* image, so a PNG with
+    /// only an IHDR and no IDAT reports `width=0, height=0`. The IDAT here is
+    /// a zlib stream using a single *stored* (uncompressed) deflate block, so
+    /// no compression dependency is needed.
+    fn write_png(path: &Path, w: u32, h: u32) {
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+
+        // ── IHDR ──
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA, no interlace
+        push_chunk(&mut bytes, b"IHDR", &ihdr);
+
+        // ── IDAT: one stored deflate block wrapping the raw scanlines ──
+        let mut raw: Vec<u8> = Vec::with_capacity((h * (1 + w * 4)) as usize);
+        for _ in 0..h {
+            raw.push(0); // filter type 0 (None)
+            raw.extend(std::iter::repeat(0u8).take((w * 4) as usize));
+        }
+        let mut zlib: Vec<u8> = vec![0x78, 0x01];
+        let len = raw.len() as u16;
+        zlib.push(0x01); // BFINAL=1, BTYPE=00 (stored)
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(&raw);
+        zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+        push_chunk(&mut bytes, b"IDAT", &zlib);
+
+        // ── IEND ──
+        push_chunk(&mut bytes, b"IEND", &[]);
+
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let mut crc = Crc32::new();
+        crc.update(kind);
+        crc.update(data);
+        out.extend_from_slice(&crc.finish().to_be_bytes());
+    }
+
+    fn adler32(data: &[u8]) -> u32 {
+        let (mut a, mut b) = (1u32, 0u32);
+        for &byte in data {
+            a = (a + byte as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        (b << 16) | a
+    }
+
+    struct Crc32(u32);
+    impl Crc32 {
+        fn new() -> Self {
+            Crc32(0xFFFF_FFFF)
+        }
+        fn update(&mut self, data: &[u8]) {
+            for &b in data {
+                self.0 ^= b as u32;
+                for _ in 0..8 {
+                    let mask = (self.0 & 1).wrapping_neg();
+                    self.0 = (self.0 >> 1) ^ (0xEDB8_8320 & mask);
+                }
+            }
+        }
+        fn finish(self) -> u32 {
+            self.0 ^ 0xFFFF_FFFF
+        }
+    }
+
+    #[test]
+    fn kind_classification_matches_ts_drop_defaults() {
+        assert_eq!(kind_for_extension("mp4"), "video");
+        assert_eq!(kind_for_extension("MOV"), "video");
+        assert_eq!(kind_for_extension("png"), "image");
+        assert_eq!(kind_for_extension("wav"), "audio");
+        // TS `getFileTypeFromDrag` defaults unknown types to "video".
+        assert_eq!(kind_for_extension("xyz"), "video");
+        assert_eq!(kind_for_extension(""), "video");
+    }
+
+    #[test]
+    fn import_missing_file_is_rejected_without_writing_anything() {
+        let mut s = Store::new("media");
+        let before = s.project.media_assets.len();
+        let err = import_media_file(&mut s, Path::new("definitely/not/here.mp4"))
+            .expect_err("missing file must fail");
+        assert!(format!("{err:?}").contains("is not a file"));
+        assert_eq!(
+            s.project.media_assets.len(),
+            before,
+            "a failed import must not insert an asset"
+        );
+    }
+
+    #[test]
+    fn import_image_records_real_dimensions_and_lists_newest_first() {
+        let dir = std::env::temp_dir().join("octavius-n12-import");
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("first.png");
+        let b = dir.join("second.png");
+        write_png(&a, 64, 32);
+        write_png(&b, 128, 96);
+
+        let mut s = Store::new("media");
+        let ia = import_media_file(&mut s, &a).expect("import first");
+        assert_eq!(ia.kind, "image");
+        assert_eq!(ia.width, Some(64));
+        assert_eq!(ia.height, Some(32));
+
+        let ib = import_media_file(&mut s, &b).expect("import second");
+        assert_eq!(ib.width, Some(128));
+
+        let rows = media_rows(&s);
+        assert_eq!(rows.len(), 2);
+        // Reducer inserts at 0 → newest first, like the TS browser.
+        assert_eq!(rows[0].name, "second.png");
+        assert_eq!(rows[1].name, "first.png");
+        assert_eq!(rows[0].dimensions, "128×96");
+        assert_eq!(rows[0].kind, "image");
+        assert!(rows[0].path.ends_with("second.png"));
+
+        // Undo removes the import like any other edit (command path, not a
+        // direct field write).
+        assert!(s.undo());
+        assert_eq!(media_rows(&s).len(), 1);
+    }
+
+    #[test]
+    fn search_filters_on_name_and_kind() {
+        let rows = vec![
+            MediaRow {
+                id: "1".into(),
+                name: "Beach.mp4".into(),
+                kind: "video".into(),
+                duration: "1.5s".into(),
+                dimensions: "1920×1080".into(),
+                path: "/x/Beach.mp4".into(),
+            },
+            MediaRow {
+                id: "2".into(),
+                name: "Logo.png".into(),
+                kind: "image".into(),
+                duration: String::new(),
+                dimensions: "512×512".into(),
+                path: "/x/Logo.png".into(),
+            },
+        ];
+        assert_eq!(filter_media_rows(&rows, "").len(), 2);
+        assert_eq!(filter_media_rows(&rows, "beach").len(), 1);
+        assert_eq!(filter_media_rows(&rows, "IMAGE").len(), 1);
+        assert_eq!(filter_media_rows(&rows, "nomatch").len(), 0);
+    }
+
+    #[test]
+    fn duration_formatting_matches_panel_label() {
+        assert_eq!(format_duration(Some(1500.0)), "1.5s");
+        assert_eq!(format_duration(Some(0.0)), "");
+        assert_eq!(format_duration(None), "");
+        assert_eq!(format_duration(Some(f64::NAN)), "");
+    }
+}
