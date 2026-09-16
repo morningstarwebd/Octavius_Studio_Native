@@ -44,8 +44,7 @@ impl CancellationToken {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled
-            .load(std::sync::atomic::Ordering::SeqCst)
+        self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -143,7 +142,12 @@ pub fn parse_hex_color(hex: &str) -> Option<[u8; 4]> {
     let hex = hex.trim_start_matches('#');
     let parse = |s: &str| u8::from_str_radix(s, 16).ok();
     match hex.len() {
-        6 => Some([parse(&hex[0..2])?, parse(&hex[2..4])?, parse(&hex[4..6])?, 255]),
+        6 => Some([
+            parse(&hex[0..2])?,
+            parse(&hex[2..4])?,
+            parse(&hex[4..6])?,
+            255,
+        ]),
         8 => Some([
             parse(&hex[0..2])?,
             parse(&hex[2..4])?,
@@ -223,16 +227,27 @@ impl TechnologyFamily {
     pub fn classify(kind: &str) -> Self {
         match kind {
             // CSS filter equivalents — implemented natively but conceptually CSS filters
-            "brightness" | "contrast" | "saturate" | "saturation"
-            | "hue-rotate" | "sepia" | "grayscale" | "invert" | "blur"
-            | "gaussian-blur" => TechnologyFamily::CssFilter,
+            "brightness" | "contrast" | "saturate" | "saturation" | "hue-rotate" | "sepia"
+            | "grayscale" | "invert" | "blur" | "gaussian-blur" => TechnologyFamily::CssFilter,
             // GPU-class effects — currently run on CPU but belong in GPU pipeline
-            "sharpen" | "unsharp-mask" | "camera-blur" | "directional-blur"
+            "sharpen"
+            | "unsharp-mask"
+            | "camera-blur"
+            | "directional-blur"
             | "reduce-interlace-flicker" => TechnologyFamily::GpuCompute,
             // Color grading — native matrix ops
-            "tint" | "color-balance" | "extract" | "lumetri-color" | "asc-cdl"
-            | "brightness-contrast" | "levels" | "procamp" | "posterize"
-            | "video-limiter" | "lighting-effects" | "glow" => TechnologyFamily::Native,
+            "tint"
+            | "color-balance"
+            | "extract"
+            | "lumetri-color"
+            | "asc-cdl"
+            | "brightness-contrast"
+            | "levels"
+            | "procamp"
+            | "posterize"
+            | "video-limiter"
+            | "lighting-effects"
+            | "glow" => TechnologyFamily::Native,
             // Post-process / compositing-level
             "drop-shadow" | "offset" | "basic-3d" | "flip" => TechnologyFamily::Native,
             _ => TechnologyFamily::Native,
@@ -257,13 +272,33 @@ impl PipelineStage {
     pub fn for_effect(kind: &str) -> Self {
         match kind {
             // All CSS filter effects run in the filter pipeline (pre-crop for inner div)
-            "brightness" | "contrast" | "saturate" | "saturation"
-            | "hue-rotate" | "sepia" | "grayscale" | "invert"
-            | "blur" | "gaussian-blur" | "sharpen" | "unsharp-mask"
-            | "camera-blur" | "directional-blur" | "reduce-interlace-flicker"
-            | "tint" | "color-balance" | "extract" | "lumetri-color" | "asc-cdl"
-            | "brightness-contrast" | "levels" | "procamp" | "posterize"
-            | "video-limiter" | "lighting-effects" | "glow" => PipelineStage::PreCrop,
+            "brightness"
+            | "contrast"
+            | "saturate"
+            | "saturation"
+            | "hue-rotate"
+            | "sepia"
+            | "grayscale"
+            | "invert"
+            | "blur"
+            | "gaussian-blur"
+            | "sharpen"
+            | "unsharp-mask"
+            | "camera-blur"
+            | "directional-blur"
+            | "reduce-interlace-flicker"
+            | "tint"
+            | "color-balance"
+            | "extract"
+            | "lumetri-color"
+            | "asc-cdl"
+            | "brightness-contrast"
+            | "levels"
+            | "procamp"
+            | "posterize"
+            | "video-limiter"
+            | "lighting-effects"
+            | "glow" => PipelineStage::PreCrop,
             // Transform-space effects
             "flip" | "offset" | "basic-3d" => PipelineStage::TransformSpace,
             // Compositing effects
@@ -897,7 +932,8 @@ impl EffectParams {
             "fi-long-shadow-fx" => {}
             "fi-echo-glow-fx" => {}
             "fi-edge-glow-fx" => {
-                p.fx_opacity = (0.5 + get("glowIntensity", 50.0) / 100.0 * 0.5).clamp(0.0, 1.0) as f32;
+                p.fx_opacity =
+                    (0.5 + get("glowIntensity", 50.0) / 100.0 * 0.5).clamp(0.0, 1.0) as f32;
             }
             "fi-rgb-split-fx" => {
                 let amt = get("amount", 0.0);
@@ -1286,7 +1322,11 @@ impl Mask {
             }
         };
 
-        if self.inverted { !inside } else { inside }
+        if self.inverted {
+            !inside
+        } else {
+            inside
+        }
     }
 
     /// Per-pixel VISIBILITY in 0..1 (the share of the pixel the mask leaves
@@ -1438,9 +1478,7 @@ pub fn point_in_polygon(points: impl Iterator<Item = (f64, f64)>, px: f64, py: f
     for i in 0..pts.len() {
         let (xi, yi) = pts[i];
         let (xj, yj) = pts[j];
-        if (yi > py) != (yj > py)
-            && px < (xj - xi) * (py - yi) / (yj - yi) + xi
-        {
+        if (yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi {
             inside = !inside;
         }
         j = i;
@@ -1456,8 +1494,7 @@ pub fn erf(x: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.3275911 * ax);
     let poly = t
         * (0.254829592
-            + t * (-0.284496736
-                + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+            + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
     let y = 1.0 - poly * (-ax * ax).exp();
     sign * y
 }
@@ -1708,15 +1745,9 @@ impl LayoutResult {
         use sha2::{Digest, Sha256};
         let mut parts: Vec<String> = Vec::new();
         parts.push(format!("v={}", self.version));
-        parts.push(format!(
-            "box={:.6},{:.6}",
-            self.box_width, self.box_height
-        ));
+        parts.push(format!("box={:.6},{:.6}", self.box_width, self.box_height));
         parts.push(format!("baseline={:.6}", self.baseline));
-        parts.push(format!(
-            "pivot={:.6},{:.6}",
-            self.pivot.x, self.pivot.y
-        ));
+        parts.push(format!("pivot={:.6},{:.6}", self.pivot.x, self.pivot.y));
         parts.push(format!(
             "bounds={:.6},{:.6},{:.6},{:.6}",
             self.content_bounds.x0,
@@ -1754,7 +1785,14 @@ pub trait TextMeasurer {
     /// parity with the browser requires this — measuring an italic run with
     /// the upright face mis-positions glyphs and mis-triggers wrapping.
     /// Defaults to [`Self::measure`] for measurers that cannot resolve style.
-    fn measure_styled(&self, text: &str, font_size: f64, weight: u16, style: &str, family: &str) -> f64 {
+    fn measure_styled(
+        &self,
+        text: &str,
+        font_size: f64,
+        weight: u16,
+        style: &str,
+        family: &str,
+    ) -> f64 {
         let _ = style;
         self.measure(text, font_size, weight, family)
     }
@@ -1894,51 +1932,51 @@ pub const SUPPORTED_TRANSITION_KINDS: &[&str] = &[
     // ── Blend family (Phase 5B port) ──
     "non-additive-dissolve",
     "film-dissolve",
-"fi-mosaic-impact",
-// ── Wipe family (Mask-Wipe Core) ──
-"checkerboard",
-"inset",
-"pinwheel",
-"radial-wipe",
-"random-blocks",
-"random-wipe",
-"spiral-boxes",
-"wedge-wipe",
-"center-split",
-"fi-typewriter-impact",
-"fi-burn-chroma",
-"fi-chaos",
-"fi-star-wipe-impact",
-"fi-shape-flow",
-"fi-panel-wipe",
-"fi-plateau-wipe",
-"fi-stretch-wipe",
-"fi-wave-impact",
-"vr-gradient-wipe",
-"vr-iris-wipe",
-"vr-random-blocks",
-// ── Transform family (Transform Core) ──
-"whip",
-"band-slide",
-"cross-zoom",
-"fi-block-motion",
-"fi-pop-motion",
-"fi-pull-motion",
-"fi-spring-motion",
-"fi-stretch-impact",
-"fi-motion-camera",
-"fi-motion-tween",
-"fi-film-roll",
-"fi-mirror-impact",
- "fi-slice",
- "fi-split-impact",
-  // ── Perspective family: faithful bespoke ports (Phase 5C) ──
- "fi-flip-motion",
- "fi-fold-motion",
- "fi-spin-motion",
- "fi-3d-roll",
- "fi-3d-spin",
- "fi-louver",
+    "fi-mosaic-impact",
+    // ── Wipe family (Mask-Wipe Core) ──
+    "checkerboard",
+    "inset",
+    "pinwheel",
+    "radial-wipe",
+    "random-blocks",
+    "random-wipe",
+    "spiral-boxes",
+    "wedge-wipe",
+    "center-split",
+    "fi-typewriter-impact",
+    "fi-burn-chroma",
+    "fi-chaos",
+    "fi-star-wipe-impact",
+    "fi-shape-flow",
+    "fi-panel-wipe",
+    "fi-plateau-wipe",
+    "fi-stretch-wipe",
+    "fi-wave-impact",
+    "vr-gradient-wipe",
+    "vr-iris-wipe",
+    "vr-random-blocks",
+    // ── Transform family (Transform Core) ──
+    "whip",
+    "band-slide",
+    "cross-zoom",
+    "fi-block-motion",
+    "fi-pop-motion",
+    "fi-pull-motion",
+    "fi-spring-motion",
+    "fi-stretch-impact",
+    "fi-motion-camera",
+    "fi-motion-tween",
+    "fi-film-roll",
+    "fi-mirror-impact",
+    "fi-slice",
+    "fi-split-impact",
+    // ── Perspective family: faithful bespoke ports (Phase 5C) ──
+    "fi-flip-motion",
+    "fi-fold-motion",
+    "fi-spin-motion",
+    "fi-3d-roll",
+    "fi-3d-spin",
+    "fi-louver",
     "fi-page-peel-impact",
     // ── Distortion family: faithful bespoke ports (verified) ──
     "fi-glitch-2",
@@ -2046,9 +2084,8 @@ pub const VERIFIED_TRANSITION_KINDS: &[&str] = &[
     "wipe",
     // ── Transform family: deterministic-hash ports (cross-backend ihash) ──
     "fi-typewriter-impact",
-    "fi-chaos"
+    "fi-chaos",
 ];
-
 
 /// The transition used when an unsupported (or corrupted/empty) kind is
 /// encountered. Cross-dissolve preserves duration, timing, overlap and
@@ -2171,7 +2208,10 @@ mod transition_support_tests {
 
     #[test]
     fn unknown_kind_falls_back_to_cross_dissolve() {
-        assert_eq!(normalize_transition_kind("fi-unknown-kind-xyz"), "cross-dissolve");
+        assert_eq!(
+            normalize_transition_kind("fi-unknown-kind-xyz"),
+            "cross-dissolve"
+        );
         assert_eq!(normalize_transition_kind(""), "cross-dissolve");
         assert_eq!(normalize_transition_kind("garbage"), "cross-dissolve");
     }
@@ -2181,10 +2221,7 @@ mod transition_support_tests {
     /// and WGSL) and pass parity — they must be exportable.
     #[test]
     fn former_hash_noise_kinds_are_now_exportable() {
-        for k in [
-            "fi-chaos",
-            "fi-typewriter-impact",
-        ] {
+        for k in ["fi-chaos", "fi-typewriter-impact"] {
             assert!(
                 validate_transition_supported(k).is_ok(),
                 "{} passed parity and must be exportable",
@@ -2210,6 +2247,9 @@ mod transition_support_tests {
     #[test]
     fn known_kind_passthrough() {
         assert_eq!(normalize_transition_kind("wipe"), "wipe");
-        assert_eq!(normalize_transition_kind("cross-dissolve"), "cross-dissolve");
+        assert_eq!(
+            normalize_transition_kind("cross-dissolve"),
+            "cross-dissolve"
+        );
     }
 }
