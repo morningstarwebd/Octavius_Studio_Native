@@ -1,5 +1,5 @@
-use rayon::prelude::*;
 use ner_evaluation::types::*;
+use rayon::prelude::*;
 
 /// Parallel compositing operations using rayon for row-level parallelism.
 /// This module provides optimized versions of the most performance-critical
@@ -63,14 +63,24 @@ pub fn parallel_composite_clip(
                 let sx_f = rel_x * scale_x + src_w as f64 / 2.0;
                 let sy_f = rel_y * scale_y + src_h as f64 / 2.0;
 
-                let sx_f = if flip_x { src_w as f64 - 1.0 - sx_f } else { sx_f };
-                let sy_f = if flip_y { src_h as f64 - 1.0 - sy_f } else { sy_f };
+                let sx_f = if flip_x {
+                    src_w as f64 - 1.0 - sx_f
+                } else {
+                    sx_f
+                };
+                let sy_f = if flip_y {
+                    src_h as f64 - 1.0 - sy_f
+                } else {
+                    sy_f
+                };
 
                 let sx = sx_f as i64;
                 let sy = sy_f as i64;
 
-                if sx < crop_left_px || sx >= src_w - crop_right_px
-                    || sy < crop_top_px || sy >= src_h - crop_bottom_px
+                if sx < crop_left_px
+                    || sx >= src_w - crop_right_px
+                    || sy < crop_top_px
+                    || sy >= src_h - crop_bottom_px
                 {
                     continue;
                 }
@@ -80,7 +90,8 @@ pub fn parallel_composite_clip(
                 if !masks.is_empty() {
                     let nx = sx as f64 / src_w as f64;
                     let ny = sy as f64 / src_h as f64;
-                    mask_coverage = Mask::combined_coverage(masks, nx, ny, src_w as f64, src_h as f64);
+                    mask_coverage =
+                        Mask::combined_coverage(masks, nx, ny, src_w as f64, src_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -93,14 +104,17 @@ pub fn parallel_composite_clip(
                 let canvas_px_x = dx + canvas_origin_x;
                 let canvas_px_y = dy + canvas_origin_y;
 
-                if canvas_px_x < 0 || canvas_px_x >= canvas_w
-                    || canvas_px_y < 0 || canvas_px_y >= canvas_h
+                if canvas_px_x < 0
+                    || canvas_px_x >= canvas_w
+                    || canvas_px_y < 0
+                    || canvas_px_y >= canvas_h
                 {
                     continue;
                 }
 
                 let src_idx = ((sy as u32 * src_w as u32 + sx as u32) * 4) as usize;
-                let dst_idx = ((canvas_px_y as u32 * canvas_w as u32 + canvas_px_x as u32) * 4) as usize;
+                let dst_idx =
+                    ((canvas_px_y as u32 * canvas_w as u32 + canvas_px_x as u32) * 4) as usize;
 
                 if src_idx + 3 >= src_pixels.len() || dst_idx + 3 >= canvas_row.len() {
                     continue;
@@ -136,8 +150,14 @@ pub fn parallel_composite_clip(
                     let dst_a = canvas_row[dst_idx + 3] as f64 / 255.0;
 
                     let (out_r, out_g, out_b, out_a) = composite_blend(
-                        dst_r, dst_g, dst_b, dst_a,
-                        src_r, src_g, src_b, src_a,
+                        dst_r,
+                        dst_g,
+                        dst_b,
+                        dst_a,
+                        src_r,
+                        src_g,
+                        src_b,
+                        src_a,
                         blend_mode,
                         blend_param,
                     );
@@ -185,7 +205,13 @@ pub fn parallel_render_shape(
                     continue;
                 }
 
-                if !pixel_in_rounded_rect(dx as f64, dy as f64, shape_w as f64, shape_h as f64, radius_px) {
+                if !pixel_in_rounded_rect(
+                    dx as f64,
+                    dy as f64,
+                    shape_w as f64,
+                    shape_h as f64,
+                    radius_px,
+                ) {
                     continue;
                 }
 
@@ -193,7 +219,8 @@ pub fn parallel_render_shape(
                 if !masks.is_empty() {
                     let nx = px as f64 / canvas_w as f64;
                     let ny = py as f64 / canvas_h as f64;
-                    mask_coverage = Mask::combined_coverage(masks, nx, ny, canvas_w as f64, canvas_h as f64);
+                    mask_coverage =
+                        Mask::combined_coverage(masks, nx, ny, canvas_w as f64, canvas_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -258,8 +285,14 @@ fn linear_to_srgb(c: f64) -> f64 {
 }
 
 fn composite_blend(
-    _dst_r: f64, _dst_g: f64, _dst_b: f64, _dst_a: f64,
-    _src_r: f64, _src_g: f64, _src_b: f64, _src_a: f64,
+    _dst_r: f64,
+    _dst_g: f64,
+    _dst_b: f64,
+    _dst_a: f64,
+    _src_r: f64,
+    _src_g: f64,
+    _src_b: f64,
+    _src_a: f64,
     _blend_mode: BlendMode,
     _blend_param: f64,
 ) -> (f64, f64, f64, f64) {
