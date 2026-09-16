@@ -1,5 +1,5 @@
 use ner_encoder::EncodedChunk;
-use ner_muxer::{Mp4Muxer, find_ffprobe};
+use ner_muxer::{find_ffprobe, Mp4Muxer};
 
 #[test]
 fn test_muxer_produces_mp4_from_frames() {
@@ -43,7 +43,11 @@ fn test_muxer_produces_mp4_from_frames() {
     // Verify file exists and is non-empty
     let metadata = std::fs::metadata(&output_path).expect("Output file not found");
     assert!(metadata.len() > 0, "Output file is empty");
-    assert!(metadata.len() > 1000, "Output file too small for valid MP4: {} bytes", metadata.len());
+    assert!(
+        metadata.len() > 1000,
+        "Output file too small for valid MP4: {} bytes",
+        metadata.len()
+    );
 
     println!("PASS: Muxer produced MP4: {} bytes", metadata.len());
 
@@ -61,9 +65,18 @@ fn test_muxer_produces_mp4_from_frames() {
 
     if let Ok(output) = probe {
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("codec_type") && stdout.contains("video"), "No video stream found in MP4");
-        assert!(stdout.contains("width") && stdout.contains("32"), "Width mismatch in MP4");
-        assert!(stdout.contains("height") && stdout.contains("32"), "Height mismatch in MP4");
+        assert!(
+            stdout.contains("codec_type") && stdout.contains("video"),
+            "No video stream found in MP4"
+        );
+        assert!(
+            stdout.contains("width") && stdout.contains("32"),
+            "Width mismatch in MP4"
+        );
+        assert!(
+            stdout.contains("height") && stdout.contains("32"),
+            "Height mismatch in MP4"
+        );
         println!("PASS: ffprobe confirms valid MP4 with correct dimensions");
     }
 
@@ -90,7 +103,9 @@ fn test_muxer_with_audio() {
     // Generate 1 second of 440Hz sine wave
     let sample_rate = 44100u32;
     let samples: Vec<f32> = (0..sample_rate)
-        .map(|i| (2.0 * std::f64::consts::PI * 440.0 * i as f64 / sample_rate as f64).sin() as f32 * 0.5)
+        .map(|i| {
+            (2.0 * std::f64::consts::PI * 440.0 * i as f64 / sample_rate as f64).sin() as f32 * 0.5
+        })
         .collect();
 
     let output_dir = std::env::temp_dir().join("ner_muxer_test_audio");
@@ -109,7 +124,11 @@ fn test_muxer_with_audio() {
         None,
     );
 
-    assert!(result.is_ok(), "Muxer with audio failed: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Muxer with audio failed: {:?}",
+        result.err()
+    );
 
     let metadata = std::fs::metadata(&output_path).expect("Output file not found");
     assert!(metadata.len() > 0, "Output file is empty");
@@ -127,8 +146,14 @@ fn test_muxer_with_audio() {
 
     if let Ok(output) = probe {
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("codec_type") && stdout.contains("audio"), "No audio stream found");
-        println!("PASS: Muxer produced MP4 with audio: {} bytes", metadata.len());
+        assert!(
+            stdout.contains("codec_type") && stdout.contains("audio"),
+            "No audio stream found"
+        );
+        println!(
+            "PASS: Muxer produced MP4 with audio: {} bytes",
+            metadata.len()
+        );
     }
 
     let _ = std::fs::remove_file(&output_path);
@@ -159,7 +184,10 @@ fn test_muxer_atomic_write() {
     let _ = muxer.mux(&frames, None, 0, 0, output_path.to_str().unwrap(), None);
 
     // After successful mux, tmp file should NOT exist (renamed to final)
-    assert!(!tmp_path.exists(), "Temp file should be cleaned up after atomic rename");
+    assert!(
+        !tmp_path.exists(),
+        "Temp file should be cleaned up after atomic rename"
+    );
     assert!(output_path.exists(), "Final output file should exist");
 
     println!("PASS: Atomic write completed (no .tmp file left behind)");
