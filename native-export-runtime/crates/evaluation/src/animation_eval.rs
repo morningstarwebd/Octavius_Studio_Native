@@ -379,9 +379,7 @@ impl AnimationConfig {
                         .and_then(|v| v.as_str())
                         .map(String::from),
                     duration_ms: details.get("animDurationMs").and_then(|v| v.as_f64()),
-                    per_word_stagger_ms: details
-                        .get("perWordStaggerMs")
-                        .and_then(|v| v.as_f64()),
+                    per_word_stagger_ms: details.get("perWordStaggerMs").and_then(|v| v.as_f64()),
                     animated_word_indices: details
                         .get("animatedWordIndices")
                         .and_then(|v| v.as_array())
@@ -469,7 +467,11 @@ pub fn gallery_whole_text_name(
 
 /// Evaluate the whole-text gallery animation at clip-relative time `rel`.
 /// Port of `getAnimationOverlayStyle` in AnimationOverlay.tsx.
-pub fn evaluate_gallery_whole_text(g: &GalleryAnimation, rel: f64, clip_duration_ms: f64) -> FrameStyle {
+pub fn evaluate_gallery_whole_text(
+    g: &GalleryAnimation,
+    rel: f64,
+    clip_duration_ms: f64,
+) -> FrameStyle {
     let (phase, anim_name, is_reverse) = pick_phase(g, rel, clip_duration_ms);
     let Some(anim_name) = anim_name else {
         return FrameStyle::STATIC;
@@ -554,7 +556,13 @@ pub fn evaluate_gallery_per_word(
     } else {
         (delayed_rel / effective_duration).min(1.0)
     };
-    compute_frame_based_style(resolved, progress, is_out, g.impact_intensity, g.motion_variability)
+    compute_frame_based_style(
+        resolved,
+        progress,
+        is_out,
+        g.impact_intensity,
+        g.motion_variability,
+    )
 }
 
 /// Canonical `AnimationKind` for a resolved frame-based name (gallery
@@ -666,11 +674,20 @@ mod tests {
 
     #[test]
     fn resolve_gallery_animation_aliases() {
-        assert_eq!(resolve_gallery_animation("slideInRight"), Some("slideRight"));
-        assert_eq!(resolve_gallery_animation("slideOutRight"), Some("slideRight"));
+        assert_eq!(
+            resolve_gallery_animation("slideInRight"),
+            Some("slideRight")
+        );
+        assert_eq!(
+            resolve_gallery_animation("slideOutRight"),
+            Some("slideRight")
+        );
         assert_eq!(resolve_gallery_animation("slideInLeft"), Some("slideLeft"));
         assert_eq!(resolve_gallery_animation("slideInTop"), Some("slideUp"));
-        assert_eq!(resolve_gallery_animation("slideInBottom"), Some("slideDown"));
+        assert_eq!(
+            resolve_gallery_animation("slideInBottom"),
+            Some("slideDown")
+        );
         assert_eq!(resolve_gallery_animation("scaleIn"), Some("zoomIn"));
         assert_eq!(resolve_gallery_animation("scaleOut"), Some("zoomOut"));
         assert_eq!(resolve_gallery_animation("fadeOut"), Some("fadeIn"));
@@ -686,7 +703,13 @@ mod tests {
     fn frame_style_fade_in_ends_visible() {
         let start = compute_frame_based_style("fadeIn", 0.0, false, 0.5, 0.5);
         assert_eq!(start.opacity, 0.0);
-        assert_eq!(start, FrameStyle { opacity: 0.0, ..FrameStyle::STATIC });
+        assert_eq!(
+            start,
+            FrameStyle {
+                opacity: 0.0,
+                ..FrameStyle::STATIC
+            }
+        );
         let end = compute_frame_based_style("fadeIn", 1.0, false, 0.5, 0.5);
         assert_eq!(end, FrameStyle::STATIC);
     }
@@ -756,19 +779,34 @@ mod tests {
 
     #[test]
     fn frame_style_spin_full_rotation() {
-        assert!((compute_frame_based_style("spin", 0.25, false, 0.5, 0.5).rotation_deg - 90.0).abs() < 1e-9);
-        assert!((compute_frame_based_style("spin", 0.5, false, 0.5, 0.5).rotation_deg - 180.0).abs() < 1e-9);
-        assert!((compute_frame_based_style("spin", 1.0, false, 0.5, 0.5).rotation_deg - 360.0).abs() < 1e-9);
+        assert!(
+            (compute_frame_based_style("spin", 0.25, false, 0.5, 0.5).rotation_deg - 90.0).abs()
+                < 1e-9
+        );
+        assert!(
+            (compute_frame_based_style("spin", 0.5, false, 0.5, 0.5).rotation_deg - 180.0).abs()
+                < 1e-9
+        );
+        assert!(
+            (compute_frame_based_style("spin", 1.0, false, 0.5, 0.5).rotation_deg - 360.0).abs()
+                < 1e-9
+        );
     }
 
     #[test]
     fn frame_style_typewriter_is_static() {
-        assert_eq!(compute_frame_based_style("typewriter", 0.0, false, 0.5, 0.5), FrameStyle::STATIC);
+        assert_eq!(
+            compute_frame_based_style("typewriter", 0.0, false, 0.5, 0.5),
+            FrameStyle::STATIC
+        );
     }
 
     #[test]
     fn frame_style_unknown_is_static() {
-        assert_eq!(compute_frame_based_style("bogus", 0.5, false, 0.5, 0.5), FrameStyle::STATIC);
+        assert_eq!(
+            compute_frame_based_style("bogus", 0.5, false, 0.5, 0.5),
+            FrameStyle::STATIC
+        );
     }
 
     // ── Config parsing ───────────────────────────────────────────────────
@@ -841,7 +879,10 @@ mod tests {
             "animationDuration": 400.0,
             "animations": { "in": { "name": "fadeIn" } }
         })));
-        assert!(config.gallery.is_some(), "gallery must win when both shapes exist");
+        assert!(
+            config.gallery.is_some(),
+            "gallery must win when both shapes exist"
+        );
         assert_eq!(config.template.kind, "slideUp", "template is still parsed");
     }
 
@@ -853,8 +894,17 @@ mod tests {
             in_name: Some("fadeIn".to_string()),
             ..GalleryAnimation::default()
         };
-        assert_eq!(evaluate_gallery_whole_text(&g, 0.0, 2000.0), FrameStyle { opacity: 0.0, ..FrameStyle::STATIC });
-        assert_eq!(evaluate_gallery_whole_text(&g, 280.0, 2000.0), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_whole_text(&g, 0.0, 2000.0),
+            FrameStyle {
+                opacity: 0.0,
+                ..FrameStyle::STATIC
+            }
+        );
+        assert_eq!(
+            evaluate_gallery_whole_text(&g, 280.0, 2000.0),
+            FrameStyle::STATIC
+        );
         let mid = evaluate_gallery_whole_text(&g, 100.0, 2000.0);
         assert!(mid.opacity > 0.0 && mid.opacity < 1.0);
     }
@@ -865,7 +915,10 @@ mod tests {
             loop_name: Some("spin".to_string()),
             ..GalleryAnimation::default()
         };
-        assert_eq!(evaluate_gallery_whole_text(&g, 1200.0, 5000.0), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_whole_text(&g, 1200.0, 5000.0),
+            FrameStyle::STATIC
+        );
         assert!((evaluate_gallery_whole_text(&g, 300.0, 5000.0).rotation_deg - 90.0).abs() < 1e-9);
     }
 
@@ -876,15 +929,27 @@ mod tests {
             ..GalleryAnimation::default()
         };
         // rel=0.5: out just starts → fully visible (reverse).
-        assert_eq!(evaluate_gallery_whole_text(&g, 1000.0, 2000.0), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_whole_text(&g, 1000.0, 2000.0),
+            FrameStyle::STATIC
+        );
         // rel=clip end → fully hidden.
-        assert_eq!(evaluate_gallery_whole_text(&g, 2000.0, 2000.0), FrameStyle { opacity: 0.0, ..FrameStyle::STATIC });
+        assert_eq!(
+            evaluate_gallery_whole_text(&g, 2000.0, 2000.0),
+            FrameStyle {
+                opacity: 0.0,
+                ..FrameStyle::STATIC
+            }
+        );
     }
 
     #[test]
     fn whole_text_inactive_without_animation() {
         let g = GalleryAnimation::default();
-        assert_eq!(evaluate_gallery_whole_text(&g, 500.0, 2000.0), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_whole_text(&g, 500.0, 2000.0),
+            FrameStyle::STATIC
+        );
     }
 
     #[test]
@@ -893,7 +958,10 @@ mod tests {
             in_name: Some("slideInRight".to_string()),
             ..GalleryAnimation::default()
         };
-        assert_eq!(gallery_whole_text_name(&g, 100.0, 2000.0), Some("slideRight"));
+        assert_eq!(
+            gallery_whole_text_name(&g, 100.0, 2000.0),
+            Some("slideRight")
+        );
         let g = GalleryAnimation::default();
         assert_eq!(gallery_whole_text_name(&g, 100.0, 2000.0), None);
     }
@@ -909,11 +977,26 @@ mod tests {
             ..GalleryAnimation::default()
         };
         // Word 0 at rel=0 → progress 0.
-        assert_eq!(evaluate_gallery_per_word(&g, 0.0, 2000.0, 0), FrameStyle { opacity: 0.0, ..FrameStyle::STATIC });
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 0.0, 2000.0, 0),
+            FrameStyle {
+                opacity: 0.0,
+                ..FrameStyle::STATIC
+            }
+        );
         // Word 1 still not started at rel=40 (its delay is 40ms).
-        assert_eq!(evaluate_gallery_per_word(&g, 40.0, 2000.0, 1), FrameStyle { opacity: 0.0, ..FrameStyle::STATIC });
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 40.0, 2000.0, 1),
+            FrameStyle {
+                opacity: 0.0,
+                ..FrameStyle::STATIC
+            }
+        );
         // Word 0 done at rel=280.
-        assert_eq!(evaluate_gallery_per_word(&g, 280.0, 2000.0, 0), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 280.0, 2000.0, 0),
+            FrameStyle::STATIC
+        );
         // Word 1 mid-progress.
         let mid = evaluate_gallery_per_word(&g, 200.0, 2000.0, 1);
         assert!(mid.opacity > 0.0 && mid.opacity < 1.0);
@@ -928,14 +1011,26 @@ mod tests {
             ..GalleryAnimation::default()
         };
         // is_out → reverse: visible at out start.
-        assert_eq!(evaluate_gallery_per_word(&g, 1000.0, 2000.0, 0), FrameStyle::STATIC);
-        assert_eq!(evaluate_gallery_per_word(&g, 2000.0, 2000.0, 0), FrameStyle { opacity: 0.0, ..FrameStyle::STATIC });
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 1000.0, 2000.0, 0),
+            FrameStyle::STATIC
+        );
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 2000.0, 2000.0, 0),
+            FrameStyle {
+                opacity: 0.0,
+                ..FrameStyle::STATIC
+            }
+        );
     }
 
     #[test]
     fn per_word_no_animation_is_static() {
         let g = GalleryAnimation::default();
-        assert_eq!(evaluate_gallery_per_word(&g, 500.0, 2000.0, 3), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 500.0, 2000.0, 3),
+            FrameStyle::STATIC
+        );
     }
 
     #[test]
@@ -944,7 +1039,10 @@ mod tests {
             in_name: Some("mystery".to_string()),
             ..GalleryAnimation::default()
         };
-        assert_eq!(evaluate_gallery_per_word(&g, 500.0, 2000.0, 0), FrameStyle::STATIC);
+        assert_eq!(
+            evaluate_gallery_per_word(&g, 500.0, 2000.0, 0),
+            FrameStyle::STATIC
+        );
     }
 
     #[test]
@@ -1010,137 +1108,1306 @@ mod tests {
     }
 
     const BROWSER_REFS: &[BrowserRef] = &[
-        BrowserRef { name: "fadeIn", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.25, reverse: false, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.5, reverse: false, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.5, reverse: true, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "fadeIn", progress: 0.75, reverse: true, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 60.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 60.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.25, reverse: false, opacity: 0.077273303671000659, offset_x: 0.0, offset_y: 55.363601779739959, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.5, reverse: false, opacity: 0.42499999999999993, offset_x: 0.0, offset_y: 34.5, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.5, reverse: true, opacity: 0.42499999999999993, offset_x: 0.0, offset_y: 34.5, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideUp", progress: 0.75, reverse: true, opacity: 0.077273303671000659, offset_x: 0.0, offset_y: 55.363601779739959, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: -60.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: -60.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.25, reverse: false, opacity: 0.077273303671000659, offset_x: 0.0, offset_y: -55.363601779739959, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.5, reverse: false, opacity: 0.42499999999999993, offset_x: 0.0, offset_y: -34.5, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.5, reverse: true, opacity: 0.42499999999999993, offset_x: 0.0, offset_y: -34.5, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideDown", progress: 0.75, reverse: true, opacity: 0.077273303671000659, offset_x: 0.0, offset_y: -55.363601779739959, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 60.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 60.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.25, reverse: false, opacity: 0.077273303671000659, offset_x: 55.363601779739959, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.5, reverse: false, opacity: 0.42499999999999993, offset_x: 34.5, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.5, reverse: true, opacity: 0.42499999999999993, offset_x: 34.5, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideLeft", progress: 0.75, reverse: true, opacity: 0.077273303671000659, offset_x: 55.363601779739959, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.0, reverse: false, opacity: 0.0, offset_x: -60.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 1.0, reverse: true, opacity: 0.0, offset_x: -60.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.25, reverse: false, opacity: 0.077273303671000659, offset_x: -55.363601779739959, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.5, reverse: false, opacity: 0.42499999999999993, offset_x: -34.5, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.5, reverse: true, opacity: 0.42499999999999993, offset_x: -34.5, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "slideRight", progress: 0.75, reverse: true, opacity: 0.077273303671000659, offset_x: -55.363601779739959, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.80000000000000004, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.80000000000000004, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.25, reverse: false, opacity: 0.75876297675628179, offset_x: 0.0, offset_y: 0.0, scale: 1.0698098211438958, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0001232013639614, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.5, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.003125, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.5, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.003125, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0001232013639614, rotation_deg: 0.0 },
-        BrowserRef { name: "popUp", progress: 0.75, reverse: true, opacity: 0.75876297675628179, offset_x: 0.0, offset_y: 0.0, scale: 1.0698098211438958, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.80000000000000004, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.80000000000000004, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.25, reverse: false, opacity: 0.75876297675628179, offset_x: 0.0, offset_y: 0.0, scale: 1.0698098211438958, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0001232013639614, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.5, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.003125, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.5, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.003125, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0001232013639614, rotation_deg: 0.0 },
-        BrowserRef { name: "popDown", progress: 0.75, reverse: true, opacity: 0.75876297675628179, offset_x: 0.0, offset_y: 0.0, scale: 1.0698098211438958, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.84999999999999998, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.84999999999999998, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.25, reverse: false, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0523573658579219, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.000092401022971, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.5, reverse: false, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0023437500000001, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.5, reverse: true, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0023437500000001, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.000092401022971, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomIn", progress: 0.75, reverse: true, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0523573658579219, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.84999999999999998, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.84999999999999998, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.25, reverse: false, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0523573658579219, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.000092401022971, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.5, reverse: false, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0023437500000001, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.5, reverse: true, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0023437500000001, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.000092401022971, rotation_deg: 0.0 },
-        BrowserRef { name: "zoomOut", progress: 0.75, reverse: true, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0523573658579219, rotation_deg: 0.0 },
-        BrowserRef { name: "rotation", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.94999999999999996, rotation_deg: -12.0 },
-        BrowserRef { name: "rotation", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "rotation", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "rotation", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 0.94999999999999996, rotation_deg: -12.0 },
-        BrowserRef { name: "rotation", progress: 0.25, reverse: false, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0174524552859741, rotation_deg: 4.1885892686337485 },
-        BrowserRef { name: "rotation", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0000308003409903, rotation_deg: 0.0073920818376880248 },
-        BrowserRef { name: "rotation", progress: 0.5, reverse: false, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.00078125, rotation_deg: 0.1875 },
-        BrowserRef { name: "rotation", progress: 0.5, reverse: true, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.00078125, rotation_deg: 0.1875 },
-        BrowserRef { name: "rotation", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0000308003409903, rotation_deg: 0.0073920818376880248 },
-        BrowserRef { name: "rotation", progress: 0.75, reverse: true, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0174524552859741, rotation_deg: 4.1885892686337485 },
-        BrowserRef { name: "flipEntry", progress: 0.0, reverse: false, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: -35.0 },
-        BrowserRef { name: "flipEntry", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "flipEntry", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "flipEntry", progress: 1.0, reverse: true, opacity: 0.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: -35.0 },
-        BrowserRef { name: "flipEntry", progress: 0.25, reverse: false, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 12.216718700181772 },
-        BrowserRef { name: "flipEntry", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.021560238693254519 },
-        BrowserRef { name: "flipEntry", progress: 0.5, reverse: false, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.546875 },
-        BrowserRef { name: "flipEntry", progress: 0.5, reverse: true, opacity: 0.85909009742330267, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.546875 },
-        BrowserRef { name: "flipEntry", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.021560238693254519 },
-        BrowserRef { name: "flipEntry", progress: 0.75, reverse: true, opacity: 0.42512917428386976, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 12.216718700181772 },
-        BrowserRef { name: "spin", progress: 0.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "spin", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 360.0 },
-        BrowserRef { name: "spin", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 360.0 },
-        BrowserRef { name: "spin", progress: 1.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "spin", progress: 0.25, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 90.0 },
-        BrowserRef { name: "spin", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 270.0 },
-        BrowserRef { name: "spin", progress: 0.5, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 180.0 },
-        BrowserRef { name: "spin", progress: 0.5, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 180.0 },
-        BrowserRef { name: "spin", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 270.0 },
-        BrowserRef { name: "spin", progress: 0.75, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 90.0 },
-        BrowserRef { name: "flip", progress: 0.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "flip", progress: 0.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 360.0 },
-        BrowserRef { name: "flip", progress: 1.0, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 360.0 },
-        BrowserRef { name: "flip", progress: 1.0, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 0.0 },
-        BrowserRef { name: "flip", progress: 0.25, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 90.0 },
-        BrowserRef { name: "flip", progress: 0.25, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 270.0 },
-        BrowserRef { name: "flip", progress: 0.5, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 180.0 },
-        BrowserRef { name: "flip", progress: 0.5, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 180.0 },
-        BrowserRef { name: "flip", progress: 0.75, reverse: false, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 270.0 },
-        BrowserRef { name: "flip", progress: 0.75, reverse: true, opacity: 1.0, offset_x: 0.0, offset_y: 0.0, scale: 1.0, rotation_deg: 90.0 },
-
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "fadeIn",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 60.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 60.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.077273303671000659,
+            offset_x: 0.0,
+            offset_y: 55.363601779739959,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.42499999999999993,
+            offset_x: 0.0,
+            offset_y: 34.5,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.42499999999999993,
+            offset_x: 0.0,
+            offset_y: 34.5,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideUp",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.077273303671000659,
+            offset_x: 0.0,
+            offset_y: 55.363601779739959,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: -60.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: -60.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.077273303671000659,
+            offset_x: 0.0,
+            offset_y: -55.363601779739959,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.42499999999999993,
+            offset_x: 0.0,
+            offset_y: -34.5,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.42499999999999993,
+            offset_x: 0.0,
+            offset_y: -34.5,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideDown",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.077273303671000659,
+            offset_x: 0.0,
+            offset_y: -55.363601779739959,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 60.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 60.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.077273303671000659,
+            offset_x: 55.363601779739959,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.42499999999999993,
+            offset_x: 34.5,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.42499999999999993,
+            offset_x: 34.5,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideLeft",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.077273303671000659,
+            offset_x: 55.363601779739959,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: -60.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: -60.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.077273303671000659,
+            offset_x: -55.363601779739959,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.42499999999999993,
+            offset_x: -34.5,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.42499999999999993,
+            offset_x: -34.5,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "slideRight",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.077273303671000659,
+            offset_x: -55.363601779739959,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.80000000000000004,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.80000000000000004,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.75876297675628179,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0698098211438958,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0001232013639614,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.5,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.003125,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.5,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.003125,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0001232013639614,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popUp",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.75876297675628179,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0698098211438958,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.80000000000000004,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.80000000000000004,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.75876297675628179,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0698098211438958,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0001232013639614,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.5,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.003125,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.5,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.003125,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0001232013639614,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "popDown",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.75876297675628179,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0698098211438958,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.84999999999999998,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.84999999999999998,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0523573658579219,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.000092401022971,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0023437500000001,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0023437500000001,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.000092401022971,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomIn",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0523573658579219,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.84999999999999998,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.84999999999999998,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0523573658579219,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.000092401022971,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0023437500000001,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0023437500000001,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.000092401022971,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "zoomOut",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0523573658579219,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.94999999999999996,
+            rotation_deg: -12.0,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 0.94999999999999996,
+            rotation_deg: -12.0,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0174524552859741,
+            rotation_deg: 4.1885892686337485,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0000308003409903,
+            rotation_deg: 0.0073920818376880248,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.00078125,
+            rotation_deg: 0.1875,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.00078125,
+            rotation_deg: 0.1875,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0000308003409903,
+            rotation_deg: 0.0073920818376880248,
+        },
+        BrowserRef {
+            name: "rotation",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0174524552859741,
+            rotation_deg: 4.1885892686337485,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.0,
+            reverse: false,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: -35.0,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 1.0,
+            reverse: true,
+            opacity: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: -35.0,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.25,
+            reverse: false,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 12.216718700181772,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.021560238693254519,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.5,
+            reverse: false,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.546875,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.5,
+            reverse: true,
+            opacity: 0.85909009742330267,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.546875,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.021560238693254519,
+        },
+        BrowserRef {
+            name: "flipEntry",
+            progress: 0.75,
+            reverse: true,
+            opacity: 0.42512917428386976,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 12.216718700181772,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 360.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 360.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 1.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.25,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 90.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 270.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.5,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 180.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.5,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 180.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 270.0,
+        },
+        BrowserRef {
+            name: "spin",
+            progress: 0.75,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 90.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 360.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 1.0,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 360.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 1.0,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 0.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.25,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 90.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.25,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 270.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.5,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 180.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.5,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 180.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.75,
+            reverse: false,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 270.0,
+        },
+        BrowserRef {
+            name: "flip",
+            progress: 0.75,
+            reverse: true,
+            opacity: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            scale: 1.0,
+            rotation_deg: 90.0,
+        },
     ];
 
     #[test]
