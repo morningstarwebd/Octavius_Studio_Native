@@ -42,13 +42,38 @@
     Preserved out-of-node boundaries: transition visuals N7, menus/dialogs
     N14, waveform peaks N12/N10, text creation N8, transport N5,
     keyframes/curves N11, persistence N12, motion N1.
-- [ ] **N5 Scene+Player** — `scene/*` + `player/*` → wgpu program monitor +
+- [x] **N5 Scene+Player** — `scene/*` + `player/*` → wgpu program monitor +
   source monitor + playback frame path + N1-F6 center empty band.
-- [ ] **N6 Effects** — transcribe `data/video-effects.ts` registry EXACTLY
+  CLOSED cycle-13 (evidence: `CHECKPOINTS/cycle-13-n5-scene-player.md`,
+  `MIGRATION_AUDIT.md` N5–N7 state): live evaluation context (single
+  live-Project→`ner` bridge), transport play/pause/stop/seek/±1f, engine
+  clock + store mirror (live-playhead split), end-pause + clamp parity,
+  program monitor rasterizing real evaluated frames in the generated
+  window (>5000-px red raster test). Media providers stay N12 (transparent,
+  never fake); `SET_PLAYER_REF` → RESOLVED_BY_NATIVE_ARCHITECTURE;
+  source-monitor panel chrome stays N14 (transport authority unified).
+- [x] **N6 Effects** — transcribe `data/video-effects.ts` registry EXACTLY
   (count = TS entries) → Effects Browser → add → controls → command → eval.
-- [ ] **N7 Transitions** — transcribe `data/video-transitions.ts` + shader
+  CLOSED cycle-14 (evidence: `CHECKPOINTS/cycle-14-n6-effects.md`,
+  `EFFECT_INVENTORY.json`, generated `effects_registry.rs`): 46 entries +
+  order asserted from the frozen source; disabled gate ported (panel-level
+  like TS); every kind evaluated through `ner-evaluation` and rendered via
+  `ner-renderer` (parameter-change pixel tests + window-raster brightness
+  proof). Keyframe-param interaction stays the N11 interface (no fake).
+- [x] **N7 Transitions** — transcribe `data/video-transitions.ts` + shader
   registries EXACTLY → picker → bridge → inspector (placement/align/easing)
   → render → serialize → undo.
+  CLOSED cycle-15 (evidence: `CHECKPOINTS/cycle-15-n7-transitions.md`,
+  `TRANSITION_INVENTORY.json`, generated `transitions_registry.rs`): 67
+  entries (15 disabled / 52 enabled) measured from source — the stale
+  "104" prose in transition-tools.ts contradicts its own code and was NOT
+  obeyed; overlap/progress/easing consumed from `ner-evaluation` (single
+  canonical authority, nothing re-ported); TS pair-resolution + guards +
+  numeric defaults ported; timeline bridge visual + click-select +
+  handle-resize per `timeline.tsx:2267-2366` (N4 deferred seam closed);
+  evaluation order effects→transition source-derived + pixel-tested;
+  dissolve blend rasterizes in the real window; serialize (Project serde)
+  + undo/redo proven.
 - [ ] **N8 Text/captions/fonts/animations** — transcribe `data/fonts.ts`,
   `font-definitions.ts`, caption templates, animation registries EXACTLY
   (categories + counts from the TS arrays themselves) → font library UI +
@@ -139,6 +164,21 @@ stays N12; player/scene refs stay N5.
 `docs/native/PARTIAL_COMMAND_AUDIT.json` is the second-level evidence map for all
 80 PARTIAL commands. `docs/native/N3_PARTIAL_DEPENDENCY_MAP.md` gives the actual
 behavioral dependency ordering and next chunk.
+
+## N5→N7 campaign checkpoint (cycles 13-15)
+
+Current executable counts (re-run evidence): `octavius-core 67`,
+`octavius-app 97`, `octavius-playback 23`, desktop: `timeline_wiring` 1/19
+scenarios, `player_monitor` 1, `effects_panel` 1, `transitions_panel` 1,
+`preview_pipeline` 1 (six cross-node pipelines), kit 20 / icons 5 /
+color_picker 3. Only pre-existing unrelated failure:
+`render::navbar_rail_and_media_icons_rasterize` (145≠900).
+Status: **N5 CLOSED, N6 CLOSED, N7 CLOSED** (checkpoints cycle-13/14/15).
+Transport/effect/transition command families are now WIRED through the
+Store bridge; remaining `WIRING_INCOMPLETE` commands await their owning
+panel nodes (N8-N14). Native action-layer dispatch sites: ruler seek,
+transport strip, effects panel (4 ops), transitions panel (apply/
+update/remove) + timeline bridge (select/resize).
 
 `docs/native/COMMAND_PARITY_MATRIX.md` is the authoritative command-level
 status map. `COMPLETE` now means the command contract/reducer behavior has been
