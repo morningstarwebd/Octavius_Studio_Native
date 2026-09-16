@@ -59,7 +59,10 @@ fn canonical_parity_all_fixtures() {
         let relative = fixture_path
             .strip_prefix(&fixtures_dir)
             .unwrap_or(fixture_path.as_path());
-        let fixture_name = relative.to_string_lossy().replace('\\', "/").replace(".json", "");
+        let fixture_name = relative
+            .to_string_lossy()
+            .replace('\\', "/")
+            .replace(".json", "");
 
         let raw = fs::read_to_string(fixture_path).expect("Failed to read fixture");
         let fixture: Value = serde_json::from_str(&raw).expect("Invalid fixture JSON");
@@ -104,7 +107,10 @@ fn canonical_parity_all_fixtures() {
 
             let rust_canonical = build_rust_canonical_from_fixture(&fixture_with_time);
             if rust_canonical.is_none() {
-                eprintln!("  WARN: Rust returned None for {} sample {}", fixture_name, si);
+                eprintln!(
+                    "  WARN: Rust returned None for {} sample {}",
+                    fixture_name, si
+                );
                 continue;
             }
             let rust_value = serde_json::to_value(&rust_canonical.unwrap())
