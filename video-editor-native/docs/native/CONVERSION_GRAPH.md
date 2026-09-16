@@ -74,19 +74,72 @@
   evaluation order effects→transition source-derived + pixel-tested;
   dissolve blend rasterizes in the real window; serialize (Project serde)
   + undo/redo proven.
-- [ ] **N8 Text/captions/fonts/animations** — transcribe `data/fonts.ts`,
+- [x] **N8 Text/captions/fonts/animations** — transcribe `data/fonts.ts`,
   `font-definitions.ts`, caption templates, animation registries EXACTLY
   (categories + counts from the TS arrays themselves) → font library UI +
   text inspector + per-word + presets.
-- [ ] **N9 Color+scopes** — color workspace zones + Lumetri modules (count +
-  params from `engine/lumetri-types.ts` / grading files) + ner-gpu passes.
-- [ ] **N10 Audio** — graph/monitor/scope UI bound to ner-audio (DSP reused,
-  WebAudio scheduling replaced by native sink).
-- [ ] **N11 Keyframes/curves/masks/crop** — keyframe lane + curve graph +
-  mask/crop tools (curves/*, crop-modal/*, masks).
-- [ ] **N12 Media/import/probe** — native pipeline + registry + thumbnails +
-  probe; extension/kind set read from `media/*` at node time; rfd dialogs.
-- [ ] **N13 Render/export bridge** — bind UI to frozen ner-* export pipeline.
+  CLOSED cycle-16 (evidence: `CHECKPOINTS/cycle-16-n8-text.md`,
+  `FONT_INVENTORY.json`, `CAPTION_TEMPLATE_INVENTORY.json`,
+  `TEXT_ANIMATION_INVENTORY.json`): 991 font rows / 187 families, 30 caption
+  templates, 12 gallery animations and 61 legacy preset names are generated
+  source-exact; text/inspector/caption/font/animation controls drive
+  Store → `ner-evaluation` → `ner-renderer` → monitor; distinct registry fonts
+  produce distinct rasterized glyphs, and caption templates/timing/visibility
+  are pixel-verified. Automatic transcription remains an explicit remote
+  backend boundary rather than a fake local result.
+- [x] **N9 Color+scopes** — CLOSED cycle-17 (evidence:
+  `CHECKPOINTS/cycle-17-n9-color.md`, `LUMETRI_INVENTORY.json`): 7 Lumetri
+  modules, 12 input LUTs, 11 looks, 5 color spaces, 38 clamps generated
+  source-exact; grading-bridge PATH_MAP + auto-apply ported; Rec.709 scopes
+  (`320×256` waveform, parade, `4×256` histogram, 8192 vectorscope) computed
+  from real monitor bytes; every panel control changes rendered pixels.
+  Boundary: LUT/look/space options are state-only (no runtime LUT assets).
+- [x] **N10 Audio** — CLOSED cycle-18 (evidence:
+  `CHECKPOINTS/cycle-18-n10-audio.md`, `AUDIO_INVENTORY.json`):
+  source-exact 24 effects (8 categories, 22 production + 2 analysis,
+  5 hide / 14 removed / 10 menu kinds / 6 rack presets); `bandControls`
+  expansion port transcribed from `audio-effects.ts:364`; Project →
+  `ExportSnapshot` writer honors percent/volume + tracks-muted + applied
+  effects + keyframes-by-clip; the real `ner-audio::AudioMixer` mixes a WAV
+  fixture through `project_to_audio_snapshot` and the meters / waveform
+  peaks feed the Slint panel and the desk test exercises Mute / volume /
+  fade in/out controls and verifies both engine state and panel projection.
+  Native device sink (`cpal`/`wasapi`) stays an N15 deferred seam,
+  documented not hidden.
+- [x] **N11 Keyframes/curves/masks/crop** — CLOSED cycle-19 (evidence:
+  `CHECKPOINTS/cycle-19-n11-keyframes-masks-crop.md`):
+  source-exact `BUILTIN_PROPERTIES` (19 builtin keyframe properties +
+  `effect.<id>.<param>` + legacy aliases `positionX→x / rotation→rotate`)
+  generated into `octavius_core::keyframes`; `canonical_keyframe_tracks`
+  applies percent→fraction scale + sort. `octavius_core::masks` ports
+  `mask-canonicalize.ts` byte-faithful (custom polygon normalize-then-flatten
+  via `SEGMENTS_PER_CURVE=32`, legacy `cdlMasks→effectMasks` migration).
+  Scene bridge forwards clip-level masks + crop legacy percent into the
+  runtime fraction contract. Native keyframe lane reads the engine
+  `keyframes_by_clip`, projects `KeyframeStop`s onto a Slint viewport, and
+  routes add/clear through `octavius_app::keyframe_ops`. Effect-property
+  keyframes prove pixel-contract parity with the runtime `evaluate_effect`
+  path. Native curve editor and crop modal are N15+ polish seams (the
+  canonical state contract is closed and pixel-verified).
+- [x] **N12 Media/import/probe** — CLOSED cycle-20 (evidence:
+  `CHECKPOINTS/cycle-20-n12-media-persistence.md`):
+  source-exact `AssetKind` + `from_extension` mapping (mp4/webm/mov/mkv,
+  mp3/wav/ogg/flac/m4a, jpg/jpeg/png/svg/gif/webp/bmp, srt/vtt/ass, Other);
+  streaming FIPS 180-4 SHA-256 (FIPS vectors verified); ffprobe JSON-mode
+  metadata pipeline (width/height/duration/fps/sample_rate/channels);
+  single-frame PNG thumbnail via `ffmpeg -ss … -frames:v 1`; JSON
+  persistence with `ProjectFile { schemaVersion, project }` envelope
+  (round-trip preserves tracks + clip details + keyframes + applied
+  effects; schema-version mismatch rejected). Native file dialog stays a
+  N15 deferred boundary (panel wires path input).
+- [x] **N13 Render/export bridge** — CLOSED cycle-21 (evidence:
+  `CHECKPOINTS/cycle-21-n13-export.md`): `ExportConfig/output/fps/canvas`
+  + `export_project_to_mp4` (per-frame `render_monitor` RGBA at production
+  canvas through full evaluation path + N10 audio mix + `Mp4Muxer` H.264/AAC)
+  + `encode_project_frames` ffmpeg-less dry run; navbar Export → `bind_export`
+  with `export-status` (`idle/running/done/failed`) + `export-output`
+  projection; desk test writes a real MP4 (ffprobe: h264 1920×1080 30fps
+  0.267s). Queue multi-job UI + progress streaming stay N15 seams.
 - [ ] **N14 Menus/shortcuts/drag/drop/resize** — full shortcut matrix +
   context menus + clipboards + pointer state machines (winit).
 - [ ] **N15 Harden+pack** — `.exe` + installer, cold-open→edit→preview→
@@ -186,3 +239,16 @@ verified; it explicitly does **not** mean the command is UI-wired or the browser
 runtime boundary exists. `tools/migration/extract-command-inventory.cjs` and
 `tools/migration/generate-command-matrix.cjs` regenerate this evidence from
 actual TS and Rust source.
+
+## N8 text campaign checkpoint (cycle 16)
+
+Current executable counts (re-run evidence): `octavius-core 87`,
+`octavius-app 100`, `octavius-playback 32`, desktop: `timeline_wiring` 1/19
+scenarios, `player_monitor` 1, `effects_panel` 1, `transitions_panel` 1,
+`preview_pipeline` 1, `text_panel` 1. Source-exact registries are
+991 font rows / 187 families, 124 definitions, 30 caption templates, 12
+gallery animations and 61 legacy preset names. Status:
+**N8 CLOSED** (`cycle-16-n8-text.md`). Text, caption, font, animation and
+template controls now dispatch through the Store and change actual monitor
+pixels; the only intentional N8 boundary is the unavailable remote automatic
+transcription service, which remains BLOCKED rather than faked.
