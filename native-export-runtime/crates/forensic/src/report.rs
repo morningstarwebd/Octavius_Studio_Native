@@ -117,10 +117,8 @@ fn collect_word_preservation(records: &[StageRecord]) -> Vec<WordPreservation> {
     for e in &mut out {
         e.rendernode_eq_renderer_input = e.rendernode == e.renderer_input;
         if !e.canonical.is_empty() {
-            e.canonical_subset_of_renderer_input = e
-                .canonical
-                .iter()
-                .all(|idx| e.renderer_input.contains(idx));
+            e.canonical_subset_of_renderer_input =
+                e.canonical.iter().all(|idx| e.renderer_input.contains(idx));
         } else {
             e.canonical_subset_of_renderer_input = true;
         }
@@ -179,10 +177,16 @@ pub fn render_html(
                 .collect();
             let mut s = String::new();
             if !fatal.is_empty() {
-                s.push_str(&format!("<span class=\"fail\">✗ {}</span> ", fatal.join("; ")));
+                s.push_str(&format!(
+                    "<span class=\"fail\">✗ {}</span> ",
+                    fatal.join("; ")
+                ));
             }
             if !warns.is_empty() {
-                s.push_str(&format!("<span class=\"warn\">△ {}</span> ", warns.join("; ")));
+                s.push_str(&format!(
+                    "<span class=\"warn\">△ {}</span> ",
+                    warns.join("; ")
+                ));
             }
             s
         };
@@ -215,7 +219,10 @@ pub fn render_html(
     let mut pair_rows = String::new();
     for p in pair_results {
         let (status, detail) = if p.skipped {
-            ("skipped", "no matching RGBA records for this frame".to_string())
+            (
+                "skipped",
+                "no matching RGBA records for this frame".to_string(),
+            )
         } else if let Some(d) = &p.diff {
             (
                 if p.passed { "pass" } else { "fail" },
@@ -242,8 +249,16 @@ pub fn render_html(
     // ── Word preservation ──
     let mut word_rows = String::new();
     for w in collect_word_preservation(records) {
-        let rn = if w.rendernode_eq_renderer_input { "pass" } else { "fail" };
-        let sub = if w.canonical_subset_of_renderer_input { "pass" } else { "fail" };
+        let rn = if w.rendernode_eq_renderer_input {
+            "pass"
+        } else {
+            "fail"
+        };
+        let sub = if w.canonical_subset_of_renderer_input {
+            "pass"
+        } else {
+            "fail"
+        };
         word_rows.push_str(&format!(
             "<tr><td>{}</td><td>{} / {}</td><td>{} / {}</td>\
              <td class=\"{}\">{}</td><td class=\"{}\">{}</td></tr>",
@@ -253,9 +268,17 @@ pub fn render_html(
             w.canonical.len(),
             w.renderer_input.len(),
             rn,
-            if w.rendernode_eq_renderer_input { "OK" } else { "MISMATCH" },
+            if w.rendernode_eq_renderer_input {
+                "OK"
+            } else {
+                "MISMATCH"
+            },
             sub,
-            if w.canonical_subset_of_renderer_input { "OK" } else { "MISSING WORDS" },
+            if w.canonical_subset_of_renderer_input {
+                "OK"
+            } else {
+                "MISSING WORDS"
+            },
         ));
     }
 
@@ -350,7 +373,12 @@ pub fn render_html(
 </body>
 </html>"#,
         level = config.level,
-        frames = config.frames.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(","),
+        frames = config
+            .frames
+            .iter()
+            .map(|f| f.to_string())
+            .collect::<Vec<_>>()
+            .join(","),
         out = esc(&config.out_dir.display().to_string()),
         count = records.len(),
         verdict_css = verdict_css,
