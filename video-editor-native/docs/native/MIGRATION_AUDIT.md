@@ -272,17 +272,29 @@ UNDO/REDO classification:
 
 ## Current verification
 
-- `cargo test -p octavius-core`: `55 passed; 0 failed`
-- `cargo test -p octavius-app`: `90 passed; 0 failed` (42 existing + 5
-  `dispatch` bridge tests + 40 `timeline_ops` N4 tests + 3 `timeline_view`
-  projection tests, incl. all six cycle-11 mismatch regressions)
-- `cargo test -p octavius-desktop --test timeline_wiring`: `1 passed`
-  (19 headless scenarios through the real generated `MainWindow`: projection,
-  click-select, razor-cut, empty-click seek+clear, delete+undo, live drag
-  with single-undo, drag-cancel restore, trim session, track controls,
-  trackSelect+pan, ticks+guide, preview-lane commit, drop-error notice,
-  marks/clipboard/marker-drag, pointer geometry, split/marker/zoom)
-- `cargo test --workspace`: currently fails in
+- `cargo test -p octavius-core`: `67 passed; 0 failed` (55 engine + 6 N6
+  effects-registry + 6 N7 transitions-registry)
+- `cargo test -p octavius-app`: `97 passed; 0 failed` (+46 timeline_ops
+  era baseline, +6 timeline_view incl. bridge projection, +5 N7
+  transition_ops pair resolution, +1 transient-dispatch test)
+- `cargo test -p octavius-playback`: `23 passed; 0 failed` (N5 scene bridge
+  6 + transport 2 + N6 effect_chain 6 + N7 transition_chain 9)
+- `cargo test -p octavius-desktop`: color_picker 3, icons 5, kit 20,
+  `timeline_wiring` 1 passed (19 headless scenarios, unchanged),
+  `player_monitor` 1 (transport through the real `MainWindow` + software
+  snapshot showing >5000 rasterized red monitor pixels),
+  `effects_panel` 1 (browser 46 + gate + apply/slider/clamp/toggle/remove
+  with pixel assertions + window snapshot brightness raster),
+  `transitions_panel` 1 (browser 67 + gate + apply/duration/alignment/
+  easing/reverse/remove + undo×6/redo + bridge geometry/click-select/
+  handle-resize + dissolve blend raster in the real window),
+  `preview_pipeline` 1 (six cross-node timelines→player→effects→
+  transitions→monitor pipelines incl. seek-reproduces-exact-frame).
+- `ner-renderer` 56 passed, `ner-evaluation` 246+71+2+3 passed after the
+  minimal N7 runtime fix (colormatte/shape/adjustment renderers now apply
+  `transition_opacity`, matching `composite_clip` — dissolves previously
+  painted opaque for those kinds).
+- `cargo test -p octavius-desktop --test render`: currently fails in
   `octavius-desktop::render::navbar_rail_and_media_icons_rasterize`
   because the software-render snapshot height is `145` instead of `900`.
   This failure is unrelated to the command contract changes and must not be
@@ -291,7 +303,68 @@ UNDO/REDO classification:
   separate from N3 and uses no command reducer path.
 - TTR compatibility was rechecked for RIPPLE_DELETE modules; actual source still
   fails the strict dialect, so behavior was ported manually after adaptation
-  analysis. No command behavior was inferred from a placeholder.
+  analysis. No command behavior was inferred from a placeholder. N5–N7 TTR
+  attempts (all failures recorded): `filter-active-clips.ts` (import escapes
+  entry dir — overlap math stays in ner), `player/transitions/timings/*`
+  (bare `remotion` import), `data/video-effects.ts` +
+  `data/video-transitions.ts` (`Unsupported ExportNamedDeclaration` —
+  replaced by generator scripts that transcribe the frozen files verbatim
+  with count/order tests).
+
+## N5–N7 execution state (cycle-13/14/15)
+
+- **N5 Scene+Player — COMPLETE** (`cycle-13-n5-scene-player.md`). Live
+  `Project` → `ner_snapshot::ProjectState` bridge is the single evaluation
+  context (N6/N7 consume it; no duplicate timeline discovery). Transport
+  play/pause/stop/seek/±1f wired through `Store.dispatch_transient`
+  (TS `skipHistory` parity at every transport call site — play/pause never
+  burns history). Engine clock is per-frame authority while playing; the
+  store mirror lands every tick (native equivalent of the 10Hz
+  live-playhead throttle, lossless). Scrub pauses playback (player-bus SEEK
+  parity). End-of-content pauses exactly at the clamped boundary;
+  play-after-end restarts. Duration = `player.tsx computedDuration`
+  (naturalEnd > 0 ? naturalEnd : duration fallback); playhead clamps via
+  the promoted `clamp_playhead_to_content` (reused, not duplicated).
+  `SET_PLAYER_REF` resolved as `RESOLVED_BY_NATIVE_ARCHITECTURE` (controller
+  ownership supersedes DOM refs; `RUNTIME_REF_BOUNDARIES.md` updated);
+  `SET_SCENE_MOVEABLE_REF` stays N11. Media providers empty until N12 —
+  provider-less media renders transparent, never fake.
+- **N6 Effects — COMPLETE** (`cycle-14-n6-effects.md`). Registry extracted
+  EXACT: 46 entries / `EFFECT_INVENTORY.json` / generated
+  `effects_registry.rs`, count+order+defaults asserted. Panel gate mirrors
+  `effects-tab.tsx:254` (disabled kinds still apply/render — old-project
+  behavior preserved). Every user-facing control drives the real chain:
+  slider → `UPDATE_EFFECT` → ner canonical params → renderer pixels
+  (parameter-change tests assert rendered frames change; window snapshot
+  proves the UI raster changes). Keyframe-interpolated params remain the
+  N11 interface boundary (empty track map, documented).
+- **N7 Transitions — COMPLETE** (`cycle-15-n7-transitions.md`). Registry
+  extracted EXACT: 67 entries / 15 disabled / 52 enabled (the stale "104"
+  prose in transition-tools.ts contradicts its own code — recorded).
+  Pair resolution + guards ported from `transition-panel.tsx` verbatim
+  (1ms tolerances, numeric control defaults, auto-closest-junction).
+  Progress/easing/overlap/direction are consumed from `ner-evaluation`
+  (single canonical authority; `filter-active-clips` NOT re-ported).
+  Evaluation order source-derived + tested: effects evaluate in the clip
+  pass, the transition pass wraps them, the renderer composites attenuated
+  (`evaluation_order_effects_then_transition_per_runtime_authority`).
+  Timeline bridge (N4 deferred seam) implemented to `timeline.tsx`
+  geometry/handles/click-select; duration changes observably move the real
+  transition interval in the monitor; dissolve blends in the window raster.
+  Unsupported render kinds normalize to `cross-dissolve` per the runtime
+  contract (recorded, not hidden).
+
+## Command wiring progress (N5–N7)
+
+Dispatch sites now exist in the native action layer for: `SET_PLAYING`,
+`SET_PLAYHEAD` (ruler/empty-click/transport/timer), `APPLY_EFFECT`,
+`REMOVE_EFFECT`, `UPDATE_EFFECT`, `TOGGLE_EFFECT` (effects panel),
+`APPLY_TRANSITION`, `UPDATE_TRANSITION`, `REMOVE_TRANSITION` (transition
+panel + bridge click/resize). Remaining `WIRING_INCOMPLETE` commands await
+their owning panel nodes (N8 text, N9 color, N10 audio, N11 keyframes/crop,
+N12 media/load, N13 export, N14 menus/dialogs) — bridge authority exists
+since N3.5.
+
 
 ## Chunk 001 status
 
