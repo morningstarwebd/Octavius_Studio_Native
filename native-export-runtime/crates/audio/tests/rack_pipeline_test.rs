@@ -48,8 +48,14 @@ fn audio_clip(id: &str, from_ms: f64, to_ms: f64, src: &str, effects: Vec<Effect
         clip_type: "audio".into(),
         track_id: "t0".into(),
         name: "audio".into(),
-        display: TimeRange { from: from_ms, to: to_ms },
-        trim: TimeRange { from: 0.0, to: (to_ms - from_ms) },
+        display: TimeRange {
+            from: from_ms,
+            to: to_ms,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: (to_ms - from_ms),
+        },
         transform: Default::default(),
         details,
         applied_effects: effects,
@@ -136,7 +142,13 @@ fn test_rack_keyframed_gain_drives_output() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a1", 0.0, 2000.0, src.to_str().unwrap(), vec![gain_effect])];
+    snap.clips = vec![audio_clip(
+        "a1",
+        0.0,
+        2000.0,
+        src.to_str().unwrap(),
+        vec![gain_effect],
+    )];
     snap.keyframes_by_clip.insert(
         "a1".into(),
         HashMap::from([(
@@ -152,7 +164,11 @@ fn test_rack_keyframed_gain_drives_output() {
 
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
-    assert!(result.duration_secs >= 2.0, "duration {}", result.duration_secs);
+    assert!(
+        result.duration_secs >= 2.0,
+        "duration {}",
+        result.duration_secs
+    );
 
     let frames = result.samples.len() / 2;
     let quarter = frames / 4;
@@ -192,7 +208,13 @@ fn test_rack_limiter_holds_ceiling() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a2", 0.0, 500.0, src.to_str().unwrap(), vec![limiter])];
+    snap.clips = vec![audio_clip(
+        "a2",
+        0.0,
+        500.0,
+        src.to_str().unwrap(),
+        vec![limiter],
+    )];
 
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
@@ -264,7 +286,13 @@ fn test_unsupported_audio_effect_is_hard_error() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a9", 0.0, 300.0, src.to_str().unwrap(), vec![mystery])];
+    snap.clips = vec![audio_clip(
+        "a9",
+        0.0,
+        300.0,
+        src.to_str().unwrap(),
+        vec![mystery],
+    )];
 
     let mixer = AudioMixer::new(48000, 2);
     let err = mixer
@@ -397,7 +425,13 @@ fn test_de_hum_zero_reduction_is_bypass() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a4", 0.0, 400.0, src.to_str().unwrap(), vec![dehum])];
+    snap.clips = vec![audio_clip(
+        "a4",
+        0.0,
+        400.0,
+        src.to_str().unwrap(),
+        vec![dehum],
+    )];
 
     let mixer = AudioMixer::new(48000, 2);
     let processed = mixer.render_audio(&snap, &dir).unwrap();
@@ -471,7 +505,13 @@ fn test_rack_unlinked_gain_is_per_channel() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a6", 0.0, 300.0, src.to_str().unwrap(), vec![gain])];
+    snap.clips = vec![audio_clip(
+        "a6",
+        0.0,
+        300.0,
+        src.to_str().unwrap(),
+        vec![gain],
+    )];
 
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
@@ -506,7 +546,13 @@ fn test_rack_linked_gain_moves_both_channels() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a7", 0.0, 300.0, src.to_str().unwrap(), vec![gain])];
+    snap.clips = vec![audio_clip(
+        "a7",
+        0.0,
+        300.0,
+        src.to_str().unwrap(),
+        vec![gain],
+    )];
 
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
@@ -514,7 +560,11 @@ fn test_rack_linked_gain_moves_both_channels() {
     let l = result.samples[mid].abs();
     let r = result.samples[mid + 1].abs();
     assert!((l - 0.4).abs() < 0.03, "linked gain boosts L, got {}", l);
-    assert!((r - 0.4).abs() < 0.03, "linked gain boosts R equally, got {}", r);
+    assert!(
+        (r - 0.4).abs() < 0.03,
+        "linked gain boosts R equally, got {}",
+        r
+    );
 }
 
 /// Phase 1 hardening (reviewer contract): a stage that emits non-finite
@@ -573,7 +623,11 @@ fn test_rack_fails_loudly_on_non_finite_stage_output() {
     let err2 = rack2
         .process(&mut buf2, 48000.0)
         .expect_err("Inf stage output must fail the export");
-    assert!(err2.contains("effect g2"), "error names the effect: {}", err2);
+    assert!(
+        err2.contains("effect g2"),
+        "error names the effect: {}",
+        err2
+    );
 
     // Clean audio passes.
     let mut buf3 = StereoBuf {
@@ -639,7 +693,13 @@ fn test_gate_fixture_open_passes() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a12", 0.0, 400.0, src.to_str().unwrap(), vec![gate])];
+    snap.clips = vec![audio_clip(
+        "a12",
+        0.0,
+        400.0,
+        src.to_str().unwrap(),
+        vec![gate],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
     let mid = 12000 * 2;
@@ -668,7 +728,13 @@ fn test_gate_fixture_closed_floors() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a13", 0.0, 400.0, src.to_str().unwrap(), vec![gate])];
+    snap.clips = vec![audio_clip(
+        "a13",
+        0.0,
+        400.0,
+        src.to_str().unwrap(),
+        vec![gate],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
     let frames = result.samples.len() / 2;
@@ -701,7 +767,13 @@ fn test_gate_fixture_extreme_threshold_floor() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a14", 0.0, 400.0, src.to_str().unwrap(), vec![gate])];
+    snap.clips = vec![audio_clip(
+        "a14",
+        0.0,
+        400.0,
+        src.to_str().unwrap(),
+        vec![gate],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
     let frames = result.samples.len() / 2;
@@ -748,7 +820,13 @@ fn test_limiter_fixture_hot_input_holds_ceiling() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a8", 0.0, 400.0, src.to_str().unwrap(), vec![gain, limiter])];
+    snap.clips = vec![audio_clip(
+        "a8",
+        0.0,
+        400.0,
+        src.to_str().unwrap(),
+        vec![gain, limiter],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
     let ceiling = 10f64.powf(-6.0 / 20.0) as f32;
@@ -785,7 +863,13 @@ fn test_limiter_fixture_quiet_input_is_transparent() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a10", 0.0, 300.0, src.to_str().unwrap(), vec![limiter])];
+    snap.clips = vec![audio_clip(
+        "a10",
+        0.0,
+        300.0,
+        src.to_str().unwrap(),
+        vec![limiter],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
     let mid = 10000 * 2;
@@ -813,7 +897,13 @@ fn test_limiter_fixture_mild_over_attenuates() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("a11", 0.0, 300.0, src.to_str().unwrap(), vec![limiter])];
+    snap.clips = vec![audio_clip(
+        "a11",
+        0.0,
+        300.0,
+        src.to_str().unwrap(),
+        vec![limiter],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     let result = mixer.render_audio(&snap, &dir).unwrap();
     let ceiling = 10f64.powf(-6.0 / 20.0) as f32;
