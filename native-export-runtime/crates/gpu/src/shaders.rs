@@ -989,7 +989,6 @@ fn fs_fi_vhs_damage(input: VertexOutput) -> @location(0) vec4<f32> {
 
 ";
 
-
 /// Perspective-family transitions: faithful, one-shader-per-kind ports of the
 /// Preview (browser) GLSL. These are NOT a parameterized core — each is the
 /// exact algorithm from `transitions-shaders.ts` (fi-flip-motion, fi-fold-motion,
@@ -1831,10 +1830,6 @@ struct VertexOutput {
       return vec4<f32>(srgb_to_lin3(raw_out), 1.0);
   }
   ";
-
-
-
-
 
 /// FI: Mosaic Impact — block-quantized (pixelated) cross-dissolve, blockiness
 /// peaks at the midpoint.
