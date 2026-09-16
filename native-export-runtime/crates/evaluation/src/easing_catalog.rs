@@ -338,13 +338,34 @@ pub fn is_known_preset_id(id: &str) -> bool {
 
 /// Transition easing (string enum) — separate from keyframe segment easing.
 /// Kept for transition_eval.rs; keyframe paths must use `segment_progress`.
+///
+/// This is the SAME mapping as `transition_eval::apply_easing` (an intentional
+/// duplicate that previously drifted). It must stay in lockstep with
+/// `engine/transition-overlap.ts:67-82` — the frozen TS polynomial set, NOT
+/// CSS cubic-bezier:
+/// ```ts
+/// case "ease-in":          return raw * raw;
+/// case "ease-out":         return 1 - (1 - raw) * (1 - raw);
+/// case "ease-in-out":      return 3*raw*raw - 2*raw*raw*raw;
+/// case "ease-in-out-cubic":return raw < 0.5 ? 4*raw*raw*raw
+///                                           : 1 - Math.pow(-2*raw + 2, 3) / 2;
+/// default:                 return raw;
+/// ```
+/// (`spring` from `render/transition-engine.ts:38-39`.)
 pub fn apply_transition_easing(t: f64, easing: &str) -> f64 {
     match easing {
         "linear" => t,
-        "ease" => cubic_bezier(t, 0.25, 0.1, 0.25, 1.0),
-        "ease-in" => cubic_bezier(t, 0.42, 0.0, 1.0, 1.0),
-        "ease-out" => cubic_bezier(t, 0.0, 0.0, 0.58, 1.0),
-        "ease-in-out" => cubic_bezier(t, 0.42, 0.0, 0.58, 1.0),
+        "ease-in" => t * t,
+        "ease-out" => 1.0 - (1.0 - t) * (1.0 - t),
+        "ease-in-out" => 3.0 * t * t - 2.0 * t * t * t,
+        "ease-in-out-cubic" => {
+            if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            }
+        }
+        "spring" => 1.0 - (t * std::f64::consts::PI * 2.5).cos() * (-t * 4.0).exp(),
         _ => t,
     }
 }
