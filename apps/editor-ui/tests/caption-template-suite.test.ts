@@ -27,7 +27,7 @@ import {
 import { templates } from "../src/features/editor/data/caption-templates";
 import { buildTemplateDetailsPatch } from "../src/features/editor/data/caption-template-apply";
 
-const REPO_ROOT = path.resolve(__dirname, "../..");
+const REPO_ROOT = path.resolve(__dirname, "../../..");
 const SNAPSHOT_PATH = path.join(
   REPO_ROOT,
   "specs/canonical-text-schema/caption-template-suite.json",

@@ -42,7 +42,7 @@ export interface Fixture {
 
 // ─── Path helpers ──────────────────────────────────────────────────────────
 
-const REPO_ROOT = path.resolve(__dirname, "../../..");
+const REPO_ROOT = path.resolve(__dirname, "../../../..");
 export const FIXTURES_DIR = path.join(REPO_ROOT, "specs/canonical-text-schema/fixtures");
 export const GOLDENS_DIR = path.join(REPO_ROOT, "specs/canonical-text-schema/goldens");
 
