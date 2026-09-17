@@ -1,0 +1,15 @@
+{
+  "name": "octavius-tauri-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tauri shell wrapping the EXACT React UI (../video-editor). No UI rebuild.",
+  "scripts": {
+    "dev:web": "pnpm --dir ../editor-ui dev",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,0 +1,37 @@
+[package]
+name = "octavius-tauri-shell"
+version = "0.1.0"
+edition = "2021"
+description = "Tauri shell wrapping the EXACT React UI (../editor-ui) with the existing Rust engine crates. No UI rebuild, no visual changes."
+license = "MIT"
+
+[[bin]]
+name = "octavius-tauri-shell"
+path = "src/main.rs"
+
+[lib]
+name = "octavius_tauri_shell"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+rfd = "0.14"
+
+# Existing engine crates — reused as-is, never forked.
+# NOTE: deliberately NOT depending on octavius-desktop (Slint/winit shell)
+# to avoid nesting two window runtimes in one process.
+octavius-core = { path = "../../../rust/engine/crates/octavius-core" }
+octavius-app = { path = "../../../rust/engine/crates/octavius-app" }
+octavius-media = { path = "../../../rust/engine/crates/octavius-media" }
+octavius-playback = { path = "../../../rust/engine/crates/octavius-playback" }
+ner-protocol = { path = "../../../native-export-runtime/crates/protocol" }
+ner-capabilities = { path = "../../../native-export-runtime/crates/capabilities" }
