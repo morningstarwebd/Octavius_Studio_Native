@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "source": "mediainfo",
+  "container": "mp4",
+  "containerName": "MPEG-4",
+  "streams": [
+    {
+      "index": 0,
+      "kind": "video",
+      "codec": "h264",
+      "codecName": "AVC",
+      "width": 320,
+      "height": 240,
+      "profile": "High",
+      "level": "1.3",
+      "bitrate": {
+        "value": 45976,
+        "source": "mediainfo",
+        "confidence": "exact"
+      },
+      "frameRate": {
+        "value": 30,
+        "source": "mediainfo",
+        "confidence": "exact"
+      },
+      "frameRateMode": {
+        "value": "CFR",
+        "source": "mediainfo",
+        "confidence": "exact"
+      },
+      "rotation": {
+        "value": 0,
+        "source": "mediainfo",
+        "confidence": "exact"
+      }
+    },
+    {
+      "index": 0,
+      "kind": "audio",
+      "codec": "aac",
+      "codecName": "AAC",
+      "channels": 1,
+      "sampleRate": 44100,
+      "default": true,
+      "bitrate": {
+        "value": 69698,
+        "source": "mediainfo",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "durationMs": {
+    "value": 2,
+    "source": "mediainfo",
+    "confidence": "exact"
+  },
+  "frameRate": {
+    "value": 30,
+    "source": "mediainfo",
+    "confidence": "exact"
+  },
+  "vfr": {
+    "value": false,
+    "source": "mediainfo",
+    "confidence": "exact"
+  },
+  "rotation": {
+    "value": 0,
+    "source": "mediainfo",
+    "confidence": "exact"
+  },
+  "color": {
+    "colorSpace": "YUV",
+    "pixelAspectRatio": {
+      "value": {
+        "x": 1,
+        "y": 1
+      },
+      "source": "mediainfo",
+      "confidence": "exact"
+    }
+  },
+  "bitrate": {
+    "value": 130900,
+    "source": "mediainfo",
+    "confidence": "exact"
+  },
+  "diagnostics": [
+    {
+      "code": "OK",
+      "severity": "info",
+      "message": "Media metadata extracted by deep probe.",
+      "container": "mp4"
+    }
+  ]
+}
