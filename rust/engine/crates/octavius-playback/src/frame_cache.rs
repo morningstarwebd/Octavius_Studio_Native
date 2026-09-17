@@ -1,8 +1,47 @@
-//! Frame cache tiers — port of `preview-cache/*` invalidation rules.
+//! Frame cache — tiers + real RGBA frame storage.
 //!
-//! TS colors (N4): green baked / yellow cached / red uncached. Tiers stay the
-//! same; storage moves from OPFS/IDB to native FS (N12/N13).
+//! Port of `preview-cache/*` invalidation rules (N4). TS colors are preserved:
+//! green baked / yellow cached / red uncached. Storage moves from OPFS/IDB to
+//! native memory (native FS backing is a later N12/N13 step) and — unlike the
+//! TS stub this replaces — actually *holds* rasterized frames so the preview
+//! loop can skip re-rendering.
+//!
+//! TS sources (frozen): `render/preview-cache/*` (invalidation + tiers),
+//! `render/frame-cache.ts`. Behaviour mirrored: any clip edit drops baked/
+//! cached coverage at/after the edit time.
+//!
+//! Frames are keyed by *quantized frame index* + render size, because video is
+//! discrete: the preview shows the frame for its index, and two different
+//! preview sizes must never collide.
 
+use std::collections::{HashMap, VecDeque};
+
+use crate::scene::DEFAULT_FPS;
+
+/// One cached rasterized frame (mirrors `ner_renderer::RenderedFrame`'s payload).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RgbaFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl RgbaFrame {
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            rgba,
+        }
+    }
+
+    /// Bytes held by this frame (memory accounting for stats).
+    pub fn byte_len(&self) -> usize {
+        self.rgba.len()
+    }
+}
+
+/// N4 cache-bar colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CacheTier {
     Baked,
@@ -10,18 +49,166 @@ pub enum CacheTier {
     Uncached,
 }
 
-#[derive(Debug, Default)]
+/// Identity of one cached frame: the quantized frame index plus render size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FrameKey {
+    pub frame_index: i64,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl FrameKey {
+    pub fn new(frame_index: i64, width: u32, height: u32) -> Self {
+        Self {
+            frame_index,
+            width,
+            height,
+        }
+    }
+
+    /// Quantize an absolute time onto the project's frame grid.
+    ///
+    /// Video is discrete, so the preview serves the frame for its index rather
+    /// than a unique key per continuous timestamp — that is what makes the
+    /// cache hit at all during scrub/playback.
+    pub fn at_time(time_ms: f64, fps: f64, width: u32, height: u32) -> Self {
+        let safe_fps = if fps > 0.0 { fps } else { DEFAULT_FPS };
+        Self::new((time_ms / 1000.0 * safe_fps).round() as i64, width, height)
+    }
+}
+
+/// Default number of frames retained (~55 MB at 640×360 RGBA).
+pub const DEFAULT_FRAME_CACHE_CAPACITY: usize = 60;
+
+/// Bounded, keyed frame store with tier reporting and edit invalidation.
+#[derive(Debug)]
 pub struct FrameCache {
+    frames: HashMap<FrameKey, RgbaFrame>,
+    /// Insertion order, used for FIFO eviction.
+    order: VecDeque<FrameKey>,
+    capacity: usize,
     baked_up_to_ms: f64,
     cached_ranges: Vec<(f64, f64)>,
+    /// Project revision; bumping it invalidates everything (native stand-in for
+    /// TS hash invalidation — cheaper than hashing the whole project).
+    revision: u64,
+}
+
+impl Default for FrameCache {
+    fn default() -> Self {
+        Self::new(DEFAULT_FRAME_CACHE_CAPACITY)
+    }
 }
 
 impl FrameCache {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            frames: HashMap::new(),
+            order: VecDeque::new(),
+            capacity: capacity.max(1),
+            baked_up_to_ms: 0.0,
+            cached_ranges: Vec::new(),
+            revision: 0,
+        }
     }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub fn len(&self) -> usize {
+        self.frames.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    /// Approximate bytes held by all cached frames.
+    pub fn byte_len(&self) -> usize {
+        self.frames.values().map(|f| f.byte_len()).sum()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Cached coverage ranges for the UI cache bar.
+    pub fn cached_ranges(&self) -> &[(f64, f64)] {
+        &self.cached_ranges
+    }
+
+    pub fn baked_up_to_ms(&self) -> f64 {
+        self.baked_up_to_ms
+    }
+
+    /// Change capacity, evicting oldest entries if it shrank.
+    pub fn set_capacity(&mut self, capacity: usize) {
+        self.capacity = capacity.max(1);
+        self.evict_if_needed();
+    }
+
+    /// Bump the project revision. Any change drops ALL cached coverage — the
+    /// native equivalent of TS hash invalidation.
+    pub fn set_revision(&mut self, revision: u64) {
+        if revision != self.revision {
+            self.revision = revision;
+            self.clear();
+        }
+    }
+
+    pub fn get(&self, key: FrameKey) -> Option<&RgbaFrame> {
+        self.frames.get(&key)
+    }
+
+    pub fn contains(&self, key: FrameKey) -> bool {
+        self.frames.contains_key(&key)
+    }
+
+    /// Insert a rendered frame, extending cached coverage by that frame's span.
+    pub fn insert(&mut self, key: FrameKey, frame: RgbaFrame, fps: f64) {
+        let safe_fps = if fps > 0.0 { fps } else { DEFAULT_FPS };
+        let start = key.frame_index as f64 / safe_fps * 1000.0;
+        let end = (key.frame_index + 1) as f64 / safe_fps * 1000.0;
+
+        if self.frames.insert(key, frame).is_none() {
+            // New key: track it for eviction. Re-inserts keep their position.
+            self.order.push_back(key);
+        }
+        self.mark_cached(start, end);
+        self.evict_if_needed();
+    }
+
+    /// Drop everything (project closed, revision bumped, undo/redo).
+    pub fn clear(&mut self) {
+        self.frames.clear();
+        self.order.clear();
+        self.baked_up_to_ms = 0.0;
+        self.cached_ranges.clear();
+    }
+
+    /// TS invalidation: an edit drops baked/cached coverage at/after `t_ms`,
+    /// and any cached frame at/after that time is now stale.
+    pub fn invalidate_from_ms(&mut self, t_ms: f64, fps: f64) {
+        self.baked_up_to_ms = self.baked_up_to_ms.min(t_ms);
+        self.cached_ranges.retain(|(_, b)| *b <= t_ms);
+        let idx = FrameKey::at_time(t_ms, fps, 0, 0).frame_index;
+        self.frames.retain(|k, _| k.frame_index < idx);
+        self.order.retain(|k| k.frame_index < idx);
+    }
+
+    /// Mark a bake pass as covering everything up to `t_ms` (green tier).
+    pub fn mark_baked_up_to(&mut self, t_ms: f64) {
+        self.baked_up_to_ms = self.baked_up_to_ms.max(t_ms);
+    }
+
+    /// Tier at a time — drives the N4 cache-bar colors.
+    ///
+    /// `baked_up_to_ms` is an EXCLUSIVE end, matching the `[a, b)` semantics of
+    /// `cached_ranges`. (Using `<=` made `t == 0` report Baked even when the
+    /// default `baked_up_to_ms == 0` meant nothing was baked yet.)
     pub fn tier_at(&self, t_ms: f64) -> CacheTier {
-        if t_ms <= self.baked_up_to_ms {
+        if t_ms < self.baked_up_to_ms {
             CacheTier::Baked
         } else if self
             .cached_ranges
@@ -33,9 +220,158 @@ impl FrameCache {
             CacheTier::Uncached
         }
     }
-    /// TS invalidation: any clip edit drops baked/cached coverage at/after t.
-    pub fn invalidate_from(&mut self, t_ms: f64) {
-        self.baked_up_to_ms = self.baked_up_to_ms.min(t_ms);
-        self.cached_ranges.retain(|(_, b)| *b <= t_ms);
+
+    fn evict_if_needed(&mut self) {
+        while self.frames.len() > self.capacity {
+            let Some(key) = self.order.pop_front() else {
+                break;
+            };
+            self.frames.remove(&key);
+        }
+    }
+
+    /// Extend cached coverage with `[a,b)`, merging overlapping/adjacent ranges.
+    /// Adjacency uses a small epsilon because consecutive frame boundaries are
+    /// computed from floats (`n/fps*1000` will not always touch exactly).
+    fn mark_cached(&mut self, a: f64, b: f64) {
+        const EPS: f64 = 1e-6;
+        let mut lo = a;
+        let mut hi = b;
+        let mut i = 0;
+        while i < self.cached_ranges.len() {
+            let (ra, rb) = self.cached_ranges[i];
+            if ra <= hi + EPS && rb + EPS >= lo {
+                lo = lo.min(ra);
+                hi = hi.max(rb);
+                self.cached_ranges.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        self.cached_ranges.push((lo, hi));
+        self.cached_ranges
+            .sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(w: u32, h: u32, fill: u8) -> RgbaFrame {
+        RgbaFrame::new(w, h, vec![fill; (w * h * 4) as usize])
+    }
+
+    #[test]
+    fn frame_key_quantizes_time_onto_the_frame_grid() {
+        // 30 fps => 33.333 ms per frame.
+        let k0 = FrameKey::at_time(0.0, 30.0, 640, 360);
+        let k1 = FrameKey::at_time(33.0, 30.0, 640, 360);
+        let k2 = FrameKey::at_time(50.0, 30.0, 640, 360);
+        assert_eq!(0, k0.frame_index);
+        assert_eq!(1, k1.frame_index);
+        // 50 ms is closer to frame 2 (66.6 ms) than frame 1 (33.3 ms)? No:
+        // 50/1000*30 = 1.5 => rounds to 2.
+        assert_eq!(2, k2.frame_index);
+        // Size is part of the identity.
+        assert_ne!(k1, FrameKey::at_time(33.0, 30.0, 320, 180));
+    }
+
+    #[test]
+    fn insert_then_get_round_trips_the_frame() {
+        let mut cache = FrameCache::new(8);
+        let key = FrameKey::new(3, 64, 64);
+        cache.insert(key, frame(64, 64, 7), 30.0);
+        let got = cache.get(key).expect("cache hit");
+        assert_eq!(64, got.width);
+        assert_eq!(7, got.rgba[0]);
+        assert_eq!((64 * 64 * 4) as usize, got.byte_len());
+        assert!(cache.contains(key));
+        assert_eq!(1, cache.len());
+    }
+
+    #[test]
+    fn capacity_evicts_oldest_frames_first() {
+        let mut cache = FrameCache::new(3);
+        for i in 0..5 {
+            cache.insert(FrameKey::new(i, 32, 32), frame(32, 32, i as u8), 30.0);
+        }
+        // Over capacity: only the newest 3 survive (0 and 1 evicted).
+        assert_eq!(3, cache.len());
+        assert!(!cache.contains(FrameKey::new(0, 32, 32)));
+        assert!(!cache.contains(FrameKey::new(1, 32, 32)));
+        assert!(cache.contains(FrameKey::new(4, 32, 32)));
+    }
+
+    #[test]
+    fn shrinking_capacity_evicts_immediately() {
+        let mut cache = FrameCache::new(10);
+        for i in 0..6 {
+            cache.insert(FrameKey::new(i, 32, 32), frame(32, 32, 0), 30.0);
+        }
+        assert_eq!(6, cache.len());
+        cache.set_capacity(2);
+        assert_eq!(2, cache.len());
+    }
+
+    #[test]
+    fn tiers_report_baked_cached_and_uncached() {
+        let mut cache = FrameCache::new(8);
+        // Before anything: uncached.
+        assert_eq!(CacheTier::Uncached, cache.tier_at(0.0));
+        // Cover frames 0..3 at 30 fps (0 -> 133 ms).
+        for i in 0..4 {
+            cache.insert(FrameKey::new(i, 32, 32), frame(32, 32, 0), 30.0);
+        }
+        assert_eq!(CacheTier::Cached, cache.tier_at(50.0));
+        assert_eq!(CacheTier::Uncached, cache.tier_at(5000.0));
+        // Baking up to 200 ms turns that span green.
+        cache.mark_baked_up_to(200.0);
+        assert_eq!(CacheTier::Baked, cache.tier_at(50.0));
+        // Beyond both the baked range and the cached span: still uncached.
+        assert_eq!(CacheTier::Uncached, cache.tier_at(4000.0));
+    }
+
+    #[test]
+    fn invalidate_from_drops_coverage_and_stale_frames() {
+        // Capacity 16 so all 10 frames fit (otherwise eviction trims the set
+        // before we can assert on invalidation).
+        let mut cache = FrameCache::new(16);
+        for i in 0..10 {
+            cache.insert(FrameKey::new(i, 32, 32), frame(32, 32, 0), 30.0);
+        }
+        assert_eq!(10, cache.len());
+        // Edit at 100 ms (frame 3 at 30 fps): keep 0..2, drop 3+.
+        cache.invalidate_from_ms(100.0, 30.0);
+        assert_eq!(3, cache.len(), "frames at/after the edit are stale");
+        assert!(cache.contains(FrameKey::new(2, 32, 32)));
+        assert!(!cache.contains(FrameKey::new(3, 32, 32)));
+        // Coverage after the edit point is gone.
+        assert_eq!(CacheTier::Uncached, cache.tier_at(4000.0));
+    }
+
+    #[test]
+    fn revision_bump_clears_everything() {
+        let mut cache = FrameCache::new(8);
+        cache.insert(FrameKey::new(0, 32, 32), frame(32, 32, 0), 30.0);
+        assert_eq!(1, cache.len());
+        // Same revision: no-op.
+        cache.set_revision(0);
+        assert_eq!(1, cache.len());
+        // New revision: full invalidation (TS hash-invalidation equivalent).
+        cache.set_revision(1);
+        assert!(cache.is_empty());
+        assert_eq!(1, cache.revision());
+    }
+
+    #[test]
+    fn clear_resets_frames_and_coverage() {
+        let mut cache = FrameCache::new(8);
+        cache.insert(FrameKey::new(0, 32, 32), frame(32, 32, 0), 30.0);
+        cache.mark_baked_up_to(1000.0);
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(0.0, cache.baked_up_to_ms());
+        assert!(cache.cached_ranges().is_empty());
     }
 }
