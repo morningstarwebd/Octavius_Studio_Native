@@ -1,0 +1,134 @@
+{
+  "generatedAt": "2026-09-17T15:18:05.877Z",
+  "verdict": "PASS",
+  "diffCount": 0,
+  "shapeDiffCount": 58,
+  "counts": {
+    "web": {
+      "clips": 4,
+      "tracks": 2,
+      "effects": 0,
+      "transitions": 1,
+      "keyframes": 0
+    },
+    "native": {
+      "clips": 4,
+      "tracks": 2,
+      "effects": 0,
+      "transitions": 1,
+      "keyframes": 0
+    }
+  },
+  "diffs": [],
+  "shapeDiffs": [
+    "$.clips[0].assetId: missing in WEB (has null)",
+    "$.clips[0].insertionIn: missing in WEB (has null)",
+    "$.clips[0].insertionOut: missing in WEB (has null)",
+    "$.clips[0].isMerged: missing in WEB (has false)",
+    "$.clips[0].isRotoscopeSubject: missing in WEB (has false)",
+    "$.clips[0].label: missing in WEB (has null)",
+    "$.clips[0].linkGroupId: missing in WEB (has null)",
+    "$.clips[0].mergedClipData: missing in WEB (has null)",
+    "$.clips[0].metadata: missing in WEB (has null)",
+    "$.clips[0].rotoscopeMatteQuality: missing in WEB (has null)",
+    "$.clips[0].rotoscopeMatteSetId: missing in WEB (has null)",
+    "$.clips[0].rotoscopeMatteVersion: missing in WEB (has null)",
+    "$.clips[0].rotoscopeSourceTrackId: missing in WEB (has null)",
+    "$.clips[0].sourceDuration: missing in WEB (has null)",
+    "$.clips[0].sourceFps: missing in WEB (has null)",
+    "$.clips[1].assetId: missing in WEB (has null)",
+    "$.clips[1].insertionIn: missing in WEB (has null)",
+    "$.clips[1].insertionOut: missing in WEB (has null)",
+    "$.clips[1].isMerged: missing in WEB (has false)",
+    "$.clips[1].isRotoscopeSubject: missing in WEB (has false)",
+    "$.clips[1].linkGroupId: missing in WEB (has null)",
+    "$.clips[1].mergedClipData: missing in WEB (has null)",
+    "$.clips[1].metadata: missing in WEB (has null)",
+    "$.clips[1].rotoscopeMatteQuality: missing in WEB (has null)",
+    "$.clips[1].rotoscopeMatteSetId: missing in WEB (has null)",
+    "$.clips[1].rotoscopeMatteVersion: missing in WEB (has null)",
+    "$.clips[1].rotoscopeSourceTrackId: missing in WEB (has null)",
+    "$.clips[2].assetId: missing in WEB (has null)",
+    "$.clips[2].insertionIn: missing in WEB (has null)",
+    "$.clips[2].insertionOut: missing in WEB (has null)",
+    "$.clips[2].isMerged: missing in WEB (has false)",
+    "$.clips[2].isRotoscopeSubject: missing in WEB (has false)",
+    "$.clips[2].linkGroupId: missing in WEB (has null)",
+    "$.clips[2].mergedClipData: missing in WEB (has null)",
+    "$.clips[2].metadata: missing in WEB (has null)",
+    "$.clips[2].rotoscopeMatteQuality: missing in WEB (has null)",
+    "$.clips[2].rotoscopeMatteSetId: missing in WEB (has null)",
+    "$.clips[2].rotoscopeMatteVersion: missing in WEB (has null)",
+    "$.clips[2].rotoscopeSourceTrackId: missing in WEB (has null)",
+    "$.clips[3].assetId: missing in WEB (has null)"
+  ],
+  "features": [
+    {
+      "feature": "Timeline positioning",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Trim / split",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Clip CRUD",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Transforms / opacity",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Effects",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Transitions",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Keyframes",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Markers / playhead",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Canvas / fps",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Undo / redo",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    },
+    {
+      "feature": "Selection / label",
+      "web": "PASS",
+      "native": "PASS",
+      "difference": "None"
+    }
+  ],
+  "maskedIdPaths": 12
+}
