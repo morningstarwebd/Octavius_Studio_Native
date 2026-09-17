@@ -19,3 +19,11 @@ ner-decoder.workspace = true
 ner-encoder.workspace = true
 ner-muxer.workspace = true
 ner-audio.workspace = true
+cpal = { workspace = true, optional = true }
+
+[features]
+# `audio-device` enables the real native output sink (Windows WASAPI via cpal).
+# Off by default so the headless/CI path compiles without the platform audio
+# stack and no device is required. The Tauri shell enables it (see its manifest).
+default = []
+audio-device = ["cpal"]
