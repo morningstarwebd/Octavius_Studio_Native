@@ -44,28 +44,18 @@ pub fn extract_thumbnail(src: &Path, time_ms: f64, out_png: &Path) -> Result<()>
     Ok(())
 }
 
+/// Resolve the `ffmpeg` binary through the canonical native resolver.
+///
+/// This used to be a second, weaker copy of the discovery ladder (env var →
+/// raw `PATH` scan → two unix paths). That copy had no well-known-install
+/// locations, no `where`/`which` fallback, and — critically — no tolerance for
+/// a quoted/glued `PATH`, which is the real Windows condition that the
+/// ffprobe resolver (`ner_decoder::find_ffprobe`) already handles. `ffprobe`
+/// delegated to the decoder years ago; this makes `ffmpeg` do the same so the
+/// two tools resolve identically. Divergence #5 (audit: thumbnail resolver
+/// drift) is closed by this single delegation.
 fn find_ffmpeg() -> Result<String> {
-    if let Ok(env) = std::env::var("OCTAVIUS_FFMPEG") {
-        if !env.is_empty() {
-            return Ok(env);
-        }
-    }
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            for name in ["ffmpeg.exe", "ffmpeg"] {
-                let p = dir.join(name);
-                if p.is_file() {
-                    return Ok(p.to_string_lossy().into_owned());
-                }
-            }
-        }
-    }
-    for candidate in ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"] {
-        if Path::new(candidate).is_file() {
-            return Ok(candidate.to_string());
-        }
-    }
-    anyhow::bail!("ffmpeg not found; set OCTAVIUS_FFMPEG or update PATH")
+    ner_decoder::find_ffmpeg()
 }
 
 #[cfg(test)]
