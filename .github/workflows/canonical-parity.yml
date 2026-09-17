@@ -4,9 +4,9 @@ on:
   push:
     paths:
       - 'specs/canonical-text-schema/**'
-      - 'video-editor/src/features/editor/render/shared/canonical*.ts'
-      - 'video-editor/src/features/editor/render/shared/caption-word-evaluator.ts'
-      - 'video-editor/src/features/editor/render/shared/caption-layout.ts'
+      - 'apps/editor-ui/src/features/editor/render/shared/canonical*.ts'
+      - 'apps/editor-ui/src/features/editor/render/shared/caption-word-evaluator.ts'
+      - 'apps/editor-ui/src/features/editor/render/shared/caption-layout.ts'
       - 'native-export-runtime/crates/evaluation/src/canonical.rs'
       - 'native-export-runtime/crates/evaluation/src/word_resolve.rs'
       - 'native-export-runtime/crates/evaluation/src/typography_eval.rs'
@@ -17,9 +17,9 @@ on:
   pull_request:
     paths:
       - 'specs/canonical-text-schema/**'
-      - 'video-editor/src/features/editor/render/shared/canonical*.ts'
-      - 'video-editor/src/features/editor/render/shared/caption-word-evaluator.ts'
-      - 'video-editor/src/features/editor/render/shared/caption-layout.ts'
+      - 'apps/editor-ui/src/features/editor/render/shared/canonical*.ts'
+      - 'apps/editor-ui/src/features/editor/render/shared/caption-word-evaluator.ts'
+      - 'apps/editor-ui/src/features/editor/render/shared/caption-layout.ts'
       - 'native-export-runtime/crates/evaluation/src/canonical.rs'
       - 'native-export-runtime/crates/evaluation/src/word_resolve.rs'
       - 'native-export-runtime/crates/evaluation/src/typography_eval.rs'
@@ -49,7 +49,7 @@ jobs:
         with:
           node-version: '20'
           cache: 'pnpm'
-          cache-dependency-path: video-editor/pnpm-lock.yaml
+          cache-dependency-path: apps/editor-ui/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: Generate goldens
         run: CANONICAL_GOLDEN_WRITE=1 node --import tsx --test tests/canonical-golden-write.test.ts
@@ -115,7 +115,7 @@ jobs:
         with:
           node-version: '20'
           cache: 'pnpm'
-          cache-dependency-path: video-editor/pnpm-lock.yaml
+          cache-dependency-path: apps/editor-ui/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: video-editor
       - name: Check TS evaluator perf budget (1000ms)
