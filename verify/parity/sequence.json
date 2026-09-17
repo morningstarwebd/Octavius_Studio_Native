@@ -1,0 +1,37 @@
+{
+  "note": "Neutral {type,payload} edit sequence replayed on BOTH the web TS reducer and the native Rust Store. EditorCommand is serde tag=type/content=payload SCREAMING_SNAKE == TS-exact, so one file drives both engines. @video/@audio are placeholders resolved by each runner to its own default V1/A1 track id (those are nanoid/uuid at init, so they can't be hardcoded).",
+  "actions": [
+    { "type": "ADD_CLIP", "payload": { "trackId": "@video", "clip": { "id": "c1", "type": "video", "trackId": "@video", "name": "Clip A", "display": { "from": 0, "to": 3000 }, "trim": { "from": 0, "to": 3000 }, "transform": { "x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotate": 0, "opacity": 1, "flipX": false, "flipY": false, "anchorX": 0.5, "anchorY": 0.5 }, "details": {}, "appliedEffects": [], "effectIds": [], "keyframeIds": [], "sourceFps": 30, "sourceDuration": 30 } } },
+    { "type": "ADD_CLIP", "payload": { "trackId": "@video", "clip": { "id": "c2", "type": "video", "trackId": "@video", "name": "Clip B", "display": { "from": 3000, "to": 6000 }, "trim": { "from": 0, "to": 3000 }, "transform": { "x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotate": 0, "opacity": 1, "flipX": false, "flipY": false, "anchorX": 0.5, "anchorY": 0.5 }, "details": {}, "appliedEffects": [], "effectIds": [], "keyframeIds": [], "sourceFps": 30, "sourceDuration": 30 } } },
+    { "type": "ADD_CLIP", "payload": { "trackId": "@audio", "clip": { "id": "a1", "type": "audio", "trackId": "@audio", "name": "Audio A", "display": { "from": 0, "to": 4000 }, "trim": { "from": 0, "to": 4000 }, "transform": { "x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotate": 0, "opacity": 1, "flipX": false, "flipY": false, "anchorX": 0.5, "anchorY": 0.5 }, "details": {}, "appliedEffects": [], "effectIds": [], "keyframeIds": [] } } },
+
+    { "type": "UPDATE_CLIP", "payload": { "clipId": "c2", "transform": { "x": 10, "y": 20, "scaleX": 1.5, "rotate": 45, "opacity": 0.5 } } },
+    { "type": "SET_CLIP_LABEL", "payload": { "clipId": "c1", "label": "aqua" } },
+
+    { "type": "APPLY_EFFECT", "payload": { "clipId": "c2", "effect": { "id": "e1", "kind": "blur", "params": { "radius": 5 }, "enabled": true } } },
+    { "type": "UPDATE_EFFECT", "payload": { "clipId": "c2", "effectId": "e1", "params": { "radius": 12 } } },
+    { "type": "TOGGLE_EFFECT", "payload": { "clipId": "c2", "effectId": "e1", "enabled": false } },
+
+    { "type": "APPLY_TRANSITION", "payload": { "outgoingClipId": "c1", "incomingClipId": "c2", "kind": "cross-dissolve", "durationMs": 500, "alignment": "center" } },
+
+    { "type": "SET_KEYFRAME_TRACK", "payload": { "clipId": "c2", "property": "opacity", "track": { "property": "opacity", "defaultValue": 1, "keyframes": [ { "id": "k1", "time": 0, "value": 1 }, { "id": "k2", "time": 1500, "value": 0.25 } ] } } },
+
+    { "type": "TRIM_CLIP_EDGE", "payload": { "clipId": "c1", "edge": "right", "newTrim": { "from": 0, "to": 1200 }, "ripple": false } },
+    { "type": "TRIM_CLIP_EDGE", "payload": { "clipId": "c2", "edge": "left", "newTrim": { "from": 200, "to": 3000 }, "ripple": true } },
+    { "type": "MOVE_CLIP", "payload": { "clipId": "c2", "newStart": 3500 } },
+    { "type": "SPLIT_CLIP", "payload": { "clipId": "c1", "splitTimeMs": 800 } },
+
+    { "type": "SET_PLAYHEAD", "payload": { "timeMs": 1500 } },
+    { "type": "SET_PLAYING", "payload": { "playing": true } },
+    { "type": "SET_MARK_IN", "payload": { "timeMs": 500 } },
+    { "type": "SET_MARK_OUT", "payload": { "timeMs": 4000 } },
+    { "type": "SET_SELECTION", "payload": { "clipIds": ["c2"] } },
+
+    { "type": "SET_CANVAS", "payload": { "width": 1920, "height": 1080 } },
+    { "type": "SET_FPS", "payload": { "fps": 24 } },
+
+    { "type": "UNDO" },
+    { "type": "UNDO" },
+    { "type": "REDO" }
+  ]
+}
