@@ -1,0 +1,8 @@
+{
+  "channels": 1,
+  "durationMs": 2000.0,
+  "fps": 30.0,
+  "height": 240,
+  "sampleRate": 44100,
+  "width": 320
+}
