@@ -6,7 +6,7 @@
   "build": {
     "devUrl": "http://localhost:3000",
     "frontendDist": "../../editor-ui/out",
-    "beforeDevCommand": "pnpm --dir ../../editor-ui dev",
+    "beforeDevCommand": "pnpm --dir ../editor-ui dev",
     "beforeBuildCommand": ""
   },
   "app": {
