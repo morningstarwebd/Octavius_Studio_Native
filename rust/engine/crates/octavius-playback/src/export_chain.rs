@@ -58,10 +58,17 @@ fn export_canvas(project: &Project, cfg: &ExportConfig) -> (u32, u32) {
 
 /// Run the export end-to-end and return the on-disk mp4 path plus a
 /// summary of what was rendered (frame count + audio sample count).
-pub fn export_project_to_mp4(
+///
+/// `on_progress(frames_done, total_frames)` is called after every encoded
+/// frame; **returning `false` aborts the export** (the function then returns
+/// an "export cancelled" error). That is the cancellation channel the
+/// JobManager uses — it cannot kill the thread mid-`render_monitor`, so the
+/// cooperative check between frames is the only safe place to stop.
+pub fn export_project_to_mp4_with_progress(
     project: &Project,
     asset_dir: &Path,
     config: ExportConfig,
+    on_progress: &mut dyn FnMut(u32, u32) -> bool,
 ) -> Result<ExportSummary> {
     // ── Transition renderability gate (NO-FAKE-PARITY) ───────────────────
     // Every export path funnels through here, so this is the ONE place that
@@ -111,6 +118,12 @@ pub fn export_project_to_mp4(
         encoder
             .encode_frame(&rgba, i as u64)
             .with_context(|| format!("encode frame {i}"))?;
+        // Report (frames_done, total_frames) so a host can drive a progress
+        // bar without blocking on the whole render. `false` = user cancelled:
+        // stop before any further render/encode/mux work.
+        if !on_progress(i + 1, total_frames) {
+            anyhow::bail!("export cancelled after {}/{total_frames} frames", i + 1);
+        }
     }
 
     // Audio path: write mixed PCM into a temp WAV (the muxer writes audio
@@ -163,6 +176,16 @@ pub fn export_project_to_mp4(
         height,
         fps,
     })
+}
+
+/// Export without progress reporting. Thin wrapper that keeps the original
+/// signature (used by the existing tests and by non-interactive callers).
+pub fn export_project_to_mp4(
+    project: &Project,
+    asset_dir: &Path,
+    config: ExportConfig,
+) -> Result<ExportSummary> {
+    export_project_to_mp4_with_progress(project, asset_dir, config, &mut |_, _| true)
 }
 
 /// Drive the export without invoking `Mp4Muxer::mux` so callers (and tests)
@@ -347,8 +370,84 @@ mod tests {
         assert!(summary.frame_count > 0);
     }
 
+    /// Progress must be reported per frame so a host can drive a progress bar
+    /// (and keep the UI responsive) during a long export.
     #[test]
-    fn encode_project_frames_emits_one_chunk_per_frame_for_250ms_at_30fps() {        let p = minimal_project();
+    fn export_with_progress_reports_monotonic_frame_counts() {
+        let p = minimal_project();
+        let dir = std::env::temp_dir().join("octavius-n13-export-progress");
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("progress.mp4");
+        let cfg = ExportConfig::new(&out, 30);
+
+        let mut seen: Vec<(u32, u32)> = Vec::new();
+        let result = export_project_to_mp4_with_progress(&p, &dir, cfg, &mut |done, total| {
+            seen.push((done, total));
+            true
+        });
+
+        match result {
+            Ok(summary) => {
+                assert!(!seen.is_empty(), "progress must be reported");
+                assert_eq!(
+                    summary.frame_count,
+                    seen.last().map(|(d, _)| *d as usize).unwrap_or(0),
+                    "final progress must match the encoded frame count"
+                );
+            }
+            Err(e) => {
+                // Without ffmpeg the mux fails, but frames were still encoded
+                // and reported before that point.
+                let msg = format!("{e:?}");
+                assert!(
+                    msg.contains("ffmpeg") || msg.contains("ffprobe"),
+                    "unexpected export error: {msg}"
+                );
+                assert!(!seen.is_empty(), "progress is reported before the mux");
+            }
+        }
+
+        // Reports must be monotonic and never exceed the total.
+        let mut last = 0u32;
+        for (done, total) in &seen {
+            assert!(*done >= last, "progress must be monotonic");
+            assert!(*done <= *total, "done ({done}) must never exceed total ({total})");
+            last = *done;
+        }
+    }
+
+    #[test]
+    fn export_aborts_when_the_progress_callback_returns_false() {
+        // Phase 13: this is the JobManager's cancellation channel. The worker
+        // cannot kill the render mid-frame, so it stops between frames and the
+        // export must fail loudly rather than write a truncated mp4.
+        let p = minimal_project();
+        let dir = std::env::temp_dir().join("octavius-n13-export-cancel");
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("cancelled.mp4");
+
+        let mut calls = 0u32;
+        let result = export_project_to_mp4_with_progress(
+            &p,
+            &dir,
+            ExportConfig::new(&out, 30),
+            &mut |_, _| {
+                calls += 1;
+                false // cancel on the very first frame
+            },
+        );
+
+        assert_eq!(1, calls, "cancelling stops after the first report");
+        let err = result.expect_err("a cancelled export must not succeed");
+        assert!(
+            format!("{err:?}").contains("cancelled"),
+            "expected a cancellation error, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn encode_project_frames_emits_one_chunk_per_frame_for_250ms_at_30fps() {
+        let p = minimal_project();
         let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
         let fps = 30u32;
         let (w, h) = (64u32, 36u32); // small canvas — keep the test fast.
