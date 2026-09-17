@@ -24,6 +24,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
+parking_lot = "0.12"
 rfd = "0.14"
 
 # Existing engine crates — reused as-is, never forked.
@@ -32,6 +33,11 @@ rfd = "0.14"
 octavius-core = { path = "../../../rust/engine/crates/octavius-core" }
 octavius-app = { path = "../../../rust/engine/crates/octavius-app" }
 octavius-media = { path = "../../../rust/engine/crates/octavius-media" }
-octavius-playback = { path = "../../../rust/engine/crates/octavius-playback" }
+octavius-playback = { path = "../../../rust/engine/crates/octavius-playback", features = ["audio-device"] }
 ner-protocol = { path = "../../../native-export-runtime/crates/protocol" }
 ner-capabilities = { path = "../../../native-export-runtime/crates/capabilities" }
+ner-evaluation = { path = "../../../native-export-runtime/crates/evaluation" }
+
+# PNG/base64 for shipping rendered preview frames over the IPC boundary.
+png = "0.17"
+base64 = "0.21"
