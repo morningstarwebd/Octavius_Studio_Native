@@ -126,8 +126,8 @@ importers:
         specifier: 0.10.18
         version: 0.10.18
       '@octavius/connector':
-        specifier: file:../connector
-        version: file:../connector
+        specifier: file:../../connector
+        version: file:../../connector
       '@radix-ui/react-accordion':
         specifier: ^1.2.11
         version: 1.2.14(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -1321,8 +1321,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@octavius/connector@file:../connector':
-    resolution: {directory: ../connector, type: directory}
+  '@octavius/connector@file:../../connector':
+    resolution: {directory: ../../connector, type: directory}
 
   '@protobufjs/aspromise@1.1.2':
     resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
@@ -5074,7 +5074,7 @@ snapshots:
   '@next/swc-win32-x64-msvc@16.2.9':
     optional: true
 
-  '@octavius/connector@file:../connector': {}
+  '@octavius/connector@file:../../connector': {}
 
   '@protobufjs/aspromise@1.1.2': {}
 
