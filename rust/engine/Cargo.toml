@@ -44,3 +44,4 @@ ner-effects = { path = "../../native-export-runtime/crates/effects" }
 ner-preflight = { path = "../../native-export-runtime/crates/preflight" }
 ner-render-graph = { path = "../../native-export-runtime/crates/render-graph" }
 ner-forensic = { path = "../../native-export-runtime/crates/forensic" }
+cpal = "0.15"
