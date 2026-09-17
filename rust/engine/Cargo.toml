@@ -5,8 +5,11 @@ members = [
     "crates/octavius-app",
     "crates/octavius-media",
     "crates/octavius-playback",
-    "apps/desktop",
 ]
+# NOTE (2026-09-17): the Slint window shell (`apps/desktop` + `ui/*.slint`,
+# the old "rebuild the UI" road) was retired. The Tauri shell in
+# `apps/desktop` (repo root) is the one native window; these crates are the
+# backend library it borrows from. History preserved in git.
 
 # NOTE: native-export-runtime is NOT a member — it is reused via path
 # dependencies (plan §4: reuse engine as-is, never fork, no second engine).
@@ -25,19 +28,19 @@ thiserror = "1"
 anyhow = "1"
 parking_lot = "0.12"
 
-# Reused execution engine (frozen, upstream): see ../native-export-runtime/Cargo.toml
+# Reused execution engine (frozen, upstream): see ../../native-export-runtime/Cargo.toml
 # Path deps are declared per-crate so versions stay locked to the workspace above.
-ner-protocol = { path = "../native-export-runtime/crates/protocol" }
-ner-snapshot = { path = "../native-export-runtime/crates/snapshot" }
-ner-decoder = { path = "../native-export-runtime/crates/decoder" }
-ner-renderer = { path = "../native-export-runtime/crates/renderer" }
-ner-gpu = { path = "../native-export-runtime/crates/gpu" }
-ner-encoder = { path = "../native-export-runtime/crates/encoder" }
-ner-audio = { path = "../native-export-runtime/crates/audio" }
-ner-muxer = { path = "../native-export-runtime/crates/muxer" }
-ner-capabilities = { path = "../native-export-runtime/crates/capabilities" }
-ner-evaluation = { path = "../native-export-runtime/crates/evaluation" }
-ner-effects = { path = "../native-export-runtime/crates/effects" }
-ner-preflight = { path = "../native-export-runtime/crates/preflight" }
-ner-render-graph = { path = "../native-export-runtime/crates/render-graph" }
-ner-forensic = { path = "../native-export-runtime/crates/forensic" }
+ner-protocol = { path = "../../native-export-runtime/crates/protocol" }
+ner-snapshot = { path = "../../native-export-runtime/crates/snapshot" }
+ner-decoder = { path = "../../native-export-runtime/crates/decoder" }
+ner-renderer = { path = "../../native-export-runtime/crates/renderer" }
+ner-gpu = { path = "../../native-export-runtime/crates/gpu" }
+ner-encoder = { path = "../../native-export-runtime/crates/encoder" }
+ner-audio = { path = "../../native-export-runtime/crates/audio" }
+ner-muxer = { path = "../../native-export-runtime/crates/muxer" }
+ner-capabilities = { path = "../../native-export-runtime/crates/capabilities" }
+ner-evaluation = { path = "../../native-export-runtime/crates/evaluation" }
+ner-effects = { path = "../../native-export-runtime/crates/effects" }
+ner-preflight = { path = "../../native-export-runtime/crates/preflight" }
+ner-render-graph = { path = "../../native-export-runtime/crates/render-graph" }
+ner-forensic = { path = "../../native-export-runtime/crates/forensic" }
