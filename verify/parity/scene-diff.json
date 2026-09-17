@@ -1,0 +1,21 @@
+{
+  "generatedAt": "2026-09-17T16:50:43.181Z",
+  "threshold": 4,
+  "pixels": 4096,
+  "mse": 21675,
+  "maxChannelDiff": 255,
+  "differingPixels": 4096,
+  "status": "FAIL",
+  "nativeFirstPixel": [
+    255,
+    0,
+    0,
+    255
+  ],
+  "webFirstPixel": [
+    0,
+    0,
+    0,
+    0
+  ]
+}
