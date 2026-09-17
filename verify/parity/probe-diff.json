@@ -1,0 +1,42 @@
+{
+  "generatedAt": "2026-09-17T16:29:31.730Z",
+  "verdict": "DIFFERENCE",
+  "rows": [
+    {
+      "field": "duration (ms)",
+      "web": 2,
+      "native": 2000,
+      "status": "DIFFERENCE"
+    },
+    {
+      "field": "width",
+      "web": 320,
+      "native": 320,
+      "status": "PASS"
+    },
+    {
+      "field": "height",
+      "web": 240,
+      "native": 240,
+      "status": "PASS"
+    },
+    {
+      "field": "frame rate",
+      "web": 30,
+      "native": 30,
+      "status": "PASS"
+    },
+    {
+      "field": "sample rate",
+      "web": 44100,
+      "native": 44100,
+      "status": "PASS"
+    },
+    {
+      "field": "channels",
+      "web": 1,
+      "native": 1,
+      "status": "PASS"
+    }
+  ]
+}
