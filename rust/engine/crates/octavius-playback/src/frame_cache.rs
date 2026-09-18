@@ -41,6 +41,20 @@ impl RgbaFrame {
     }
 }
 
+/// One cache entry: the rasterized frame plus its **lazily-produced PNG bytes**.
+///
+/// I.4 sets the removal condition for the per-frame base64 loop: the diagnostic
+/// transport may stay, but it must not re-encode on every cache hit. Keeping the
+/// encoding next to the frame (rather than in a side table) means eviction,
+/// invalidation and `clear` cannot leave the two out of sync — a stale encoded
+/// blob is impossible by construction.
+#[derive(Debug, Clone)]
+struct CacheEntry {
+    frame: RgbaFrame,
+    /// PNG encoding of `frame.rgba`. `None` until the first consumer asks for it.
+    png: Option<Vec<u8>>,
+}
+
 /// N4 cache-bar colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CacheTier {
@@ -83,7 +97,7 @@ pub const DEFAULT_FRAME_CACHE_CAPACITY: usize = 60;
 /// Bounded, keyed frame store with tier reporting and edit invalidation.
 #[derive(Debug)]
 pub struct FrameCache {
-    frames: HashMap<FrameKey, RgbaFrame>,
+    frames: HashMap<FrameKey, CacheEntry>,
     /// Insertion order, used for FIFO eviction.
     order: VecDeque<FrameKey>,
     capacity: usize,
@@ -124,9 +138,14 @@ impl FrameCache {
         self.frames.is_empty()
     }
 
-    /// Approximate bytes held by all cached frames.
+    /// Approximate bytes held by all cached frames, **including** any PNG
+    /// encodings. Counting only RGBA would under-report by roughly the encoded
+    /// size of every frame that has been streamed at least once.
     pub fn byte_len(&self) -> usize {
-        self.frames.values().map(|f| f.byte_len()).sum()
+        self.frames
+            .values()
+            .map(|e| e.frame.byte_len() + e.png.as_ref().map_or(0, |p| p.len()))
+            .sum()
     }
 
     pub fn revision(&self) -> u64 {
@@ -158,20 +177,60 @@ impl FrameCache {
     }
 
     pub fn get(&self, key: FrameKey) -> Option<&RgbaFrame> {
-        self.frames.get(&key)
+        self.frames.get(&key).map(|e| &e.frame)
     }
 
     pub fn contains(&self, key: FrameKey) -> bool {
         self.frames.contains_key(&key)
     }
 
+    /// The PNG bytes for a cached frame, if they have already been produced.
+    ///
+    /// `None` means "cached but never encoded" — a consumer should encode once
+    /// and call [`FrameCache::set_encoded`] so the next hit is free.
+    pub fn get_encoded(&self, key: FrameKey) -> Option<&[u8]> {
+        self.frames.get(&key).and_then(|e| e.png.as_deref())
+    }
+
+    /// Encoded PNG **plus** its dimensions, in one lookup.
+    ///
+    /// This is the preview loop's fast path: it needs the size for the IPC
+    /// payload but must not clone the RGBA buffer to get it. Returns `None`
+    /// when the frame is absent *or* not yet encoded.
+    pub fn get_encoded_frame(&self, key: FrameKey) -> Option<(u32, u32, &[u8])> {
+        self.frames.get(&key).and_then(|e| {
+            e.png
+                .as_deref()
+                .map(|png| (e.frame.width, e.frame.height, png))
+        })
+    }
+
+    /// Attach the PNG encoding of an already-cached frame.
+    ///
+    /// Returns `false` if the key is not cached — the caller must not create an
+    /// entry for a frame it did not render (that would break eviction ordering,
+    /// since `order` is only appended in [`FrameCache::insert`]).
+    pub fn set_encoded(&mut self, key: FrameKey, png: Vec<u8>) -> bool {
+        match self.frames.get_mut(&key) {
+            Some(entry) => {
+                entry.png = Some(png);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Insert a rendered frame, extending cached coverage by that frame's span.
+    ///
+    /// The frame arrives un-encoded (`png: None`); the first consumer to need
+    /// the encoded form stores it via [`FrameCache::set_encoded`].
     pub fn insert(&mut self, key: FrameKey, frame: RgbaFrame, fps: f64) {
         let safe_fps = if fps > 0.0 { fps } else { DEFAULT_FPS };
         let start = key.frame_index as f64 / safe_fps * 1000.0;
         let end = (key.frame_index + 1) as f64 / safe_fps * 1000.0;
 
-        if self.frames.insert(key, frame).is_none() {
+        let entry = CacheEntry { frame, png: None };
+        if self.frames.insert(key, entry).is_none() {
             // New key: track it for eviction. Re-inserts keep their position.
             self.order.push_back(key);
         }
@@ -373,5 +432,111 @@ mod tests {
         assert!(cache.is_empty());
         assert_eq!(0.0, cache.baked_up_to_ms());
         assert!(cache.cached_ranges().is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // I.4 removal condition: encode once, serve bytes on every later hit.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn a_fresh_frame_is_unencoded_and_stores_its_png_once() {
+        let mut cache = FrameCache::new(8);
+        let key = FrameKey::new(0, 32, 32);
+        cache.insert(key, frame(32, 32, 0), 30.0);
+
+        // Inserted un-encoded: the first consumer must do the work.
+        assert_eq!(None, cache.get_encoded(key));
+        assert_eq!(None, cache.get_encoded_frame(key));
+
+        assert!(cache.set_encoded(key, vec![1, 2, 3]));
+        assert_eq!(Some(&[1u8, 2, 3][..]), cache.get_encoded(key));
+        // The fast path also hands back the dimensions without an RGBA clone.
+        let (w, h, png) = cache.get_encoded_frame(key).expect("encoded");
+        assert_eq!((32, 32), (w, h));
+        assert_eq!(&[1u8, 2, 3][..], png);
+    }
+
+    #[test]
+    fn set_encoded_refuses_to_create_an_entry_for_an_unknown_frame() {
+        let mut cache = FrameCache::new(8);
+        // Creating an entry here would break eviction (only `insert` appends to
+        // `order`), so it must be refused rather than silently accepted.
+        assert!(!cache.set_encoded(FrameKey::new(0, 32, 32), vec![9]));
+        assert!(cache.is_empty());
+        assert_eq!(0, cache.len());
+    }
+
+    #[test]
+    fn byte_len_counts_encoded_bytes_not_just_rgba() {
+        let mut cache = FrameCache::new(8);
+        let key = FrameKey::new(0, 4, 4);
+        cache.insert(key, frame(4, 4, 0), 30.0);
+        let rgba_only = 4 * 4 * 4;
+        assert_eq!(rgba_only, cache.byte_len());
+        cache.set_encoded(key, vec![0u8; 100]);
+        assert_eq!(rgba_only + 100, cache.byte_len());
+    }
+
+    #[test]
+    fn eviction_drops_the_encoding_with_the_frame() {
+        let mut cache = FrameCache::new(2);
+        for i in 0..2 {
+            let key = FrameKey::new(i, 32, 32);
+            cache.insert(key, frame(32, 32, 0), 30.0);
+            cache.set_encoded(key, vec![i as u8; 10]);
+        }
+        // Push frame 0 out.
+        cache.insert(FrameKey::new(2, 32, 32), frame(32, 32, 0), 30.0);
+        assert!(!cache.contains(FrameKey::new(0, 32, 32)));
+
+        // No orphaned bytes: the evicted frame's encoding went with its RGBA.
+        assert_eq!(None, cache.get_encoded(FrameKey::new(0, 32, 32)));
+        assert!(cache.get_encoded(FrameKey::new(1, 32, 32)).is_some());
+        // Frame 2 was inserted after the loop, so it carries no encoding.
+        assert_eq!(None, cache.get_encoded(FrameKey::new(2, 32, 32)));
+
+        // `byte_len` covers RGBA *and* encodings for exactly the two survivors:
+        // 2 x (32*32*4) RGBA + 10 bytes of encoding on frame 1 only.
+        let rgba = (32 * 32 * 4) as usize;
+        assert_eq!(rgba * 2 + 10, cache.byte_len());
+    }
+
+    #[test]
+    fn invalidation_and_clear_drop_encodings_too() {
+        let mut cache = FrameCache::new(16);
+        for i in 0..10 {
+            let key = FrameKey::new(i, 32, 32);
+            cache.insert(key, frame(32, 32, 0), 30.0);
+            cache.set_encoded(key, vec![7u8; 8]);
+        }
+        // Edit at 100 ms => frame 3 at 30 fps, so 0..2 survive.
+        cache.invalidate_from_ms(100.0, 30.0);
+        assert!(cache.get_encoded(FrameKey::new(2, 32, 32)).is_some());
+        assert_eq!(None, cache.get_encoded(FrameKey::new(3, 32, 32)));
+
+        cache.clear();
+        assert_eq!(0, cache.byte_len(), "clear must not leave encoded bytes behind");
+    }
+
+    /// The behaviour the preview loop depends on: the second hit is free.
+    #[test]
+    fn second_hit_serves_cached_bytes_without_re_encoding() {
+        let mut cache = FrameCache::new(4);
+        let key = FrameKey::new(0, 8, 8);
+        cache.insert(key, frame(8, 8, 3), 30.0);
+
+        let mut encodes = 0;
+        // First hit: no bytes yet, so a consumer encodes once.
+        if cache.get_encoded_frame(key).is_none() {
+            encodes += 1;
+            cache.set_encoded(key, vec![0xAB; 16]);
+        }
+        // Second and third hits: bytes present, no encode.
+        for _ in 0..2 {
+            if cache.get_encoded_frame(key).is_none() {
+                encodes += 1;
+            }
+        }
+        assert_eq!(1, encodes, "exactly one encode across three hits");
     }
 }
