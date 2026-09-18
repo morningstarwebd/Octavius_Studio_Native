@@ -94,6 +94,17 @@ fn default_enabled() -> bool {
     true
 }
 
+/// `skip_serializing_if` predicate for default-false flags.
+///
+/// TS declares `isMerged?: boolean` / `isRotoscopeSubject?: boolean`, so a clip
+/// that is *not* merged/subject simply omits the key (`undefined`); TS never
+/// writes `isMerged: false`. Emitting `false` explicitly was one of the 58 shape
+/// diffs. Omitting `false` matches the TS writer exactly, and `#[serde(default)]`
+/// turns the absent key back into `false` on load.
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// TS `Clip` (engine-core.ts:189). `details` is an open record; volume
 /// percent + text/caption fields ride there (see `volume_percent()`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -103,7 +114,21 @@ pub struct Clip {
     #[serde(rename = "type")]
     pub clip_type: ClipType,
     pub track_id: String,
-    #[serde(default)]
+    // ── Optional fields: OMITTED when absent, matching TS `JSON.stringify` ──
+    // The frozen TS `Clip` (engine-core.ts:189) declares these as `field?: T`
+    // (undefined-able), and `JSON.stringify` DROPS `undefined` properties. So a
+    // clip saved by the web editor simply has no `assetId`/`label`/… key when
+    // unset. Serde, by default, emits `None` as `null` — which made the native
+    // project JSON 58 shape-diffs away from the web's (measured in
+    // `verify/parity/PARITY_REPORT.md`). Plan N4's acceptance is *identical*
+    // project JSON, so each of these 15 fields skips serialization when absent.
+    //
+    // This is deliberately field-selective: fields the TS type declares as
+    // `T | null` (e.g. `Transition.incomingClipId`, `UiState.markIn`) must KEEP
+    // emitting `null`, so they are NOT given `skip_serializing_if`. Deserialization
+    // is unaffected — `#[serde(default)]` already turns a missing key into the
+    // default, so files written by either editor still load in the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<String>,
     #[serde(default)]
     pub name: String,
@@ -119,33 +144,33 @@ pub struct Clip {
     pub effect_ids: Vec<String>,
     #[serde(default)]
     pub keyframe_ids: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_group_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub is_rotoscope_subject: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotoscope_source_track_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotoscope_matte_set_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotoscope_matte_version: Option<u64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotoscope_matte_quality: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub is_merged: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_clip_data: Option<Vec<Clip>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_fps: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_duration: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insertion_in: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insertion_out: Option<f64>,
 }
 
@@ -430,7 +455,7 @@ pub enum ActiveTool {
 pub struct UiState {
     #[serde(default)]
     pub selection: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_track_id: Option<String>,
     #[serde(default)]
     pub playhead_time: f64,
@@ -530,11 +555,11 @@ pub struct UiState {
     pub rotoscope_panel_open: bool,
     #[serde(default)]
     pub send_text_behind_rotoscope_subject: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotoscope_panel_position: Option<Position>,
     #[serde(default)]
     pub audio_graph_panel_open: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_graph_panel_position: Option<Position>,
     /// Preview guide overlays (composition/aspect/safe/custom) — N5.
     /// Defaults to the full TS `ui.guides` object, never `null`.
@@ -805,12 +830,32 @@ pub struct FontData {
 }
 
 /// TS `GlobalGradingState` (engine-core.ts:70). Params transcribed in N9.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+///
+/// `params` is a non-optional `Record<string, unknown>` in TS, initialised to
+/// `{}` (engine-core.ts:612) — so the web writer ALWAYS emits `params: {}` when
+/// ungraded. `serde_json::Value::default()` is `Null`, which made the native
+/// emit `params: null` and showed up as a shape diff in the parity harness. The
+/// manual `Default` below emits `{}` instead, matching the TS writer. (`enabled`
+/// keeps its `false` default; TS emits it, so it is not skipped.)
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GlobalGradingState {
     #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
+    #[serde(default = "empty_json_object")]
     pub params: serde_json::Value,
+}
+
+fn empty_json_object() -> serde_json::Value {
+    serde_json::json!({})
+}
+
+impl Default for GlobalGradingState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            params: empty_json_object(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -982,6 +1027,158 @@ pub fn create_empty_project_without_lanes(name: &str) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clip with every optional field absent/default — the shape TS produces
+    /// for a freshly created clip.
+    fn bare_clip() -> Clip {
+        Clip {
+            id: "c1".into(),
+            clip_type: ClipType::Video,
+            track_id: "v1".into(),
+            asset_id: None,
+            name: "c1".into(),
+            display: TimeRange { from: 0.0, to: 1000.0 },
+            trim: TimeRange { from: 0.0, to: 1000.0 },
+            transform: Transform::default(),
+            details: serde_json::json!({}),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        }
+    }
+
+    /// The 15 fields TS declares as `field?: T` and therefore OMITS via
+    /// `JSON.stringify` when unset. Plan N4's acceptance is *identical* project
+    /// JSON (PARITY_REPORT.md), so none of these may appear as `null`/`false`.
+    const TS_OMITTED_CLIP_KEYS: [&str; 15] = [
+        "assetId",
+        "metadata",
+        "linkGroupId",
+        "isRotoscopeSubject",
+        "rotoscopeSourceTrackId",
+        "rotoscopeMatteSetId",
+        "rotoscopeMatteVersion",
+        "rotoscopeMatteQuality",
+        "label",
+        "isMerged",
+        "mergedClipData",
+        "sourceFps",
+        "sourceDuration",
+        "insertionIn",
+        "insertionOut",
+    ];
+
+    #[test]
+    fn absent_optional_clip_fields_are_omitted_like_ts_json_stringify() {
+        let v = serde_json::to_value(bare_clip()).unwrap();
+        let obj = v.as_object().unwrap();
+        for key in TS_OMITTED_CLIP_KEYS {
+            assert!(
+                !obj.contains_key(key),
+                "absent `{key}` must be OMITTED (TS JSON.stringify drops undefined), \
+                 but native emitted {:?}",
+                obj.get(key)
+            );
+        }
+    }
+
+    #[test]
+    fn present_optional_clip_fields_are_still_emitted() {
+        // The other half: setting a field must make it appear (no over-omission).
+        let mut clip = bare_clip();
+        clip.asset_id = Some("asset-1".into());
+        clip.label = Some("blue".into());
+        clip.is_merged = true;
+        clip.is_rotoscope_subject = true;
+        clip.source_fps = Some(30.0);
+        clip.insertion_in = Some(0.0);
+        let v = serde_json::to_value(&clip).unwrap();
+        let obj = v.as_object().unwrap();
+        assert_eq!(obj["assetId"], serde_json::json!("asset-1"));
+        assert_eq!(obj["label"], serde_json::json!("blue"));
+        assert_eq!(obj["isMerged"], serde_json::json!(true));
+        assert_eq!(obj["isRotoscopeSubject"], serde_json::json!(true));
+        assert_eq!(obj["sourceFps"], serde_json::json!(30.0));
+        assert_eq!(obj["insertionIn"], serde_json::json!(0.0));
+    }
+
+    #[test]
+    fn omitted_optional_fields_still_round_trip() {
+        // Deserialization is unaffected: a TS-shaped clip that omits the keys
+        // loads back to the same defaults, so files stay interchangeable.
+        let clip = bare_clip();
+        let v = serde_json::to_value(&clip).unwrap();
+        let back: Clip = serde_json::from_value(v).unwrap();
+        assert_eq!(back, clip);
+    }
+
+    #[test]
+    fn null_nullable_fields_are_not_affected() {
+        // Guard against over-application: a field TS declares as `T | null`
+        // (here a transition's incomingClipId for an edge transition) must KEEP
+        // emitting null — `skip_serializing_if` must NOT have been added to it.
+        let t = Transition {
+            id: "t1".into(),
+            kind: "crossDissolve".into(),
+            outgoing_clip_id: "c1".into(),
+            incoming_clip_id: None,
+            placement: TransitionPlacement::Out,
+            duration_ms: 500.0,
+            alignment: TransitionAlignment::Center,
+            easing: TransitionEasing::Linear,
+            params: std::collections::HashMap::new(),
+            reverse: false,
+            handles: TransitionHandles {
+                left_available_ms: 0.0,
+                right_available_ms: 0.0,
+                warning: false,
+            },
+        };
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!(
+            v.get("incomingClipId"),
+            Some(&serde_json::Value::Null),
+            "a nullable-by-design field must still serialize as null (TS emits null here)"
+        );
+    }
+
+    #[test]
+    fn absent_optional_ui_fields_are_omitted_like_ts_json_stringify() {
+        // TS `UiState` declares these `?` (engine-core.ts:341,400,403) → omitted.
+        let v = serde_json::to_value(UiState::default()).unwrap();
+        let obj = v.as_object().unwrap();
+        for key in ["activeTrackId", "rotoscopePanelPosition", "audioGraphPanelPosition"] {
+            assert!(
+                !obj.contains_key(key),
+                "absent ui.{key} must be OMITTED, got {:?}",
+                obj.get(key)
+            );
+        }
+    }
+
+    #[test]
+    fn global_grading_params_serialize_as_empty_object_not_null() {
+        // TS initialises `globalGrading.params` to `{}` (engine-core.ts:612) and
+        // always emits it — `null` here was a shape diff in the parity harness.
+        let v = serde_json::to_value(GlobalGradingState::default()).unwrap();
+        assert_eq!(v["params"], serde_json::json!({}));
+        assert_eq!(v["enabled"], serde_json::json!(false));
+    }
+
     /// N1/N3 parity: empty project matches TS `createEmptyProject` shape.
     #[test]
     fn empty_project_matches_ts_shape() {
