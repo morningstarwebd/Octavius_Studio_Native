@@ -1,21 +1,90 @@
 {
-  "generatedAt": "2026-09-17T16:50:43.181Z",
+  "generatedAt": "2026-09-18T18:58:46.746Z",
   "threshold": 4,
-  "pixels": 4096,
-  "mse": 21675,
-  "maxChannelDiff": 255,
-  "differingPixels": 4096,
-  "status": "FAIL",
-  "nativeFirstPixel": [
-    255,
-    0,
-    0,
-    255
-  ],
-  "webFirstPixel": [
-    0,
-    0,
-    0,
-    0
+  "status": "PARTIAL",
+  "cases": [
+    {
+      "name": "solid",
+      "status": "PASS",
+      "pixels": 4096,
+      "mse": 0,
+      "maxChannelDiff": 0,
+      "differingPixels": 0,
+      "nativeFirstPixel": [
+        255,
+        0,
+        0,
+        255
+      ],
+      "webFirstPixel": [
+        255,
+        0,
+        0,
+        255
+      ]
+    },
+    {
+      "name": "scaled",
+      "status": "BLOCKED",
+      "reason": "D-29: web scene evaluator drops static transform",
+      "pixels": 4096,
+      "mse": 16256.25,
+      "maxChannelDiff": 255,
+      "differingPixels": 3072,
+      "nativeFirstPixel": [
+        0,
+        0,
+        0,
+        255
+      ],
+      "webFirstPixel": [
+        255,
+        0,
+        0,
+        255
+      ]
+    },
+    {
+      "name": "offset",
+      "status": "BLOCKED",
+      "reason": "D-29: web scene evaluator drops static transform",
+      "pixels": 4096,
+      "mse": 5418.75,
+      "maxChannelDiff": 255,
+      "differingPixels": 1024,
+      "nativeFirstPixel": [
+        0,
+        0,
+        0,
+        255
+      ],
+      "webFirstPixel": [
+        255,
+        0,
+        0,
+        255
+      ]
+    },
+    {
+      "name": "opacity",
+      "status": "BLOCKED",
+      "reason": "D-29: web scene evaluator drops static opacity",
+      "pixels": 4096,
+      "mse": 5461.3333,
+      "maxChannelDiff": 128,
+      "differingPixels": 4096,
+      "nativeFirstPixel": [
+        127,
+        0,
+        0,
+        255
+      ],
+      "webFirstPixel": [
+        255,
+        0,
+        0,
+        255
+      ]
+    }
   ]
 }
