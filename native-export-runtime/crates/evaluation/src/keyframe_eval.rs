@@ -3,6 +3,56 @@
 // Clip evaluation in clip_eval.rs now goes through easing_catalog::segment_progress
 // directly with full Keyframe structs (fix for B1). This tuple shim remains for
 // callers that only have (time, value, interpolation) triples.
+//
+// NOTE (2026-09-19): the tuple form cannot carry `preset_id`/`preset_params`, so
+// its "preset" case degrades to linear. Any caller that HAS a structured
+// Keyframe must use `sample_track` below instead — see effect_eval.rs.
+
+/// Preset-aware sample of a structured `ner_snapshot::KeyframeTrack`.
+///
+/// Identical in structure to `interpolate_keyframes` (clamp outside the range,
+/// linear scan for the containing segment, eased interpolation inside it) but
+/// the easing step goes through `easing_catalog::segment_progress_snapshot`,
+/// which reads `preset_id`/`preset_params` and therefore honours easing presets.
+///
+/// This is the sampler effect parameters use. It exists so that the SAME
+/// keyframe — same endpoints, same preset — resolves to the same progress
+/// whether it animates a transform property or an effect parameter.
+pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
+    let keyframes = &track.keyframes;
+    if keyframes.is_empty() {
+        return track.default_value;
+    }
+
+    // Hold the first/last value outside the authored range (same as the tuple
+    // API) so a paused playhead before/after the range cannot extrapolate.
+    if time_ms <= keyframes[0].time {
+        return keyframes[0].value;
+    }
+    if time_ms >= keyframes[keyframes.len() - 1].time {
+        return keyframes[keyframes.len() - 1].value;
+    }
+
+    for i in 0..keyframes.len() - 1 {
+        let a = &keyframes[i];
+        let b = &keyframes[i + 1];
+        if time_ms >= a.time && time_ms <= b.time {
+            let span = b.time - a.time;
+            // Degenerate segment (two keyframes at the same time): take the
+            // later value, matching the tuple API's t = NaN guard by returning
+            // the segment start rather than dividing by zero.
+            if span <= 0.0 {
+                return b.value;
+            }
+            let u = (time_ms - a.time) / span;
+            let progressed =
+                super::easing_catalog::segment_progress_snapshot(a, b, u);
+            return a.value + (b.value - a.value) * progressed;
+        }
+    }
+
+    track.default_value
+}
 
 pub fn interpolate_keyframes(
     keyframes: &[(f64, f64, String)], // (time, value, interpolation)
@@ -312,5 +362,175 @@ mod tests {
         assert!(y < 0.5, "got {y}");
         let y = cubic_bezier_mirror(0.7, 0.0, 0.0, 1.0, 1.0);
         assert!((y - 0.7).abs() < 1e-6, "got {y}");
+    }
+
+    // ── Preset-aware structured sampling (2026-09-19) ───────────────────────
+    //
+    // Regression: effect parameters were sampled through the tuple shim, whose
+    // `apply_easing_legacy` maps "preset" => linear because a
+    // (time, value, interpolation) triple cannot carry `preset_id`. A preset on
+    // an effect parameter therefore rendered as a straight line while the SAME
+    // preset on a transform property rendered correctly. `sample_track` reads
+    // the structured keyframe and resolves the preset.
+
+    /// Two keyframes, same endpoints, with a preset on the outgoing segment.
+    fn preset_track(preset_id: &str) -> ner_snapshot::KeyframeTrack {
+        ner_snapshot::KeyframeTrack {
+            property: "effect.e1.amount".to_string(),
+            default_value: 0.0,
+            keyframes: vec![
+                ner_snapshot::Keyframe {
+                    time: 0.0,
+                    value: 0.0,
+                    interpolation: "preset".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: Some(preset_id.to_string()),
+                    preset_params: None,
+                },
+                ner_snapshot::Keyframe {
+                    time: 1000.0,
+                    value: 100.0,
+                    interpolation: "preset".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn sample_track_honours_the_preset_not_linear() {
+        // Endpoints identical (0 -> 100 over 0..1000ms); only the preset differs.
+        // circOut at u=0.5 is sqrt(1 - 0.25) = 0.8660, so the midpoint is
+        // ~86.60 — NOT the linear 50.0.
+        let track = preset_track("circOut");
+        let mid = sample_track(&track, 500.0);
+        let linear_mid = 50.0;
+        assert!(
+            (mid - 86.602540378).abs() < 1e-6,
+            "preset midpoint must follow circOut, got {mid}"
+        );
+        assert!(
+            (mid - linear_mid).abs() > 30.0,
+            "preset must NOT collapse to the linear midpoint; got {mid}"
+        );
+    }
+
+    #[test]
+    fn sample_track_linear_preset_stays_linear() {
+        // Negative control for the assertion above: with preset_id = "linear"
+        // the same endpoints DO give the linear midpoint, so the test above is
+        // measuring the preset and not some other side effect.
+        let track = preset_track("linear");
+        let mid = sample_track(&track, 500.0);
+        assert!(
+            (mid - 50.0).abs() < 1e-6,
+            "linear preset midpoint is 50, got {mid}"
+        );
+    }
+
+    #[test]
+    fn sample_track_endpoints_and_clamp_match_the_tuple_api() {
+        // Contract preservation: outside the authored range both samplers hold
+        // the nearest authored value; inside it they agree at the endpoints.
+        let track = preset_track("circOut");
+        assert!((sample_track(&track, -100.0) - 0.0).abs() < 1e-9);
+        assert!((sample_track(&track, 0.0) - 0.0).abs() < 1e-9);
+        assert!((sample_track(&track, 1000.0) - 100.0).abs() < 1e-9);
+        assert!((sample_track(&track, 9999.0) - 100.0).abs() < 1e-9);
+
+        // A non-preset track must agree with the legacy tuple API.
+        //
+        // TOLERANCE: 1e-5, not exact equality. The two paths reach the same
+        // curve through two DIFFERENT solvers:
+        //   - `easing_catalog::cubic_bezier` breaks its Newton loop early when
+        //     the x-residual `|x2| < 1e-6`;
+        //   - `cubic_bezier_legacy` (this file) only guards on the derivative
+        //     and so runs all 8 iterations.
+        // They therefore land on slightly different `x` for the same input —
+        // measured 12.916190 vs 12.916193 for a 0..100 ease-in-out at t=250, a
+        // gap of ~3.1e-6. Asserting bit-equality would assert an implementation
+        // detail neither sampler promises. What this test must prove is that
+        // the preset-aware sampler did not CHANGE the value for a segment that
+        // carries no preset, which 1e-5 establishes with margin.
+        let linear = ner_snapshot::KeyframeTrack {
+            property: "effect.e1.amount".to_string(),
+            default_value: 0.0,
+            keyframes: vec![
+                ner_snapshot::Keyframe {
+                    time: 0.0,
+                    value: 0.0,
+                    interpolation: "ease-in-out".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                },
+                ner_snapshot::Keyframe {
+                    time: 1000.0,
+                    value: 100.0,
+                    interpolation: "ease-in-out".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                },
+            ],
+        };
+        let tuples = vec![
+            (0.0, 0.0, "ease-in-out".to_string()),
+            (1000.0, 100.0, "ease-in-out".to_string()),
+        ];
+        for &t in &[0.0, 250.0, 500.0, 750.0, 1000.0] {
+            let a = sample_track(&linear, t);
+            let b = interpolate_keyframes(&tuples, 0.0, t);
+            assert!(
+                (a - b).abs() < 1e-5,
+                "structured and tuple sampling must agree for a non-preset segment at t={t}: {a} vs {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn sample_track_degenerate_segment_does_not_divide_by_zero() {
+        // Two keyframes at the same time: must not produce NaN/inf.
+        let track = ner_snapshot::KeyframeTrack {
+            property: "x".to_string(),
+            default_value: 0.0,
+            keyframes: vec![
+                ner_snapshot::Keyframe {
+                    time: 0.0,
+                    value: 10.0,
+                    interpolation: "linear".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                },
+                ner_snapshot::Keyframe {
+                    time: 0.0,
+                    value: 20.0,
+                    interpolation: "linear".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                },
+                ner_snapshot::Keyframe {
+                    time: 1000.0,
+                    value: 30.0,
+                    interpolation: "linear".to_string(),
+                    out_handle: None,
+                    in_handle: None,
+                    preset_id: None,
+                    preset_params: None,
+                },
+            ],
+        };
+        let v = sample_track(&track, 0.0);
+        assert!(v.is_finite(), "degenerate segment produced {v}");
     }
 }

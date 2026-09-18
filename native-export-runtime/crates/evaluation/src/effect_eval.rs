@@ -336,13 +336,17 @@ pub fn evaluate_effect(
         for (prop_name, _default_val) in params.clone().iter() {
             let kf_property = format!("effect.{}.{}", effect.id, prop_name);
             if let Some(track) = tracks.get(&kf_property) {
-                let kfs: Vec<(f64, f64, String)> = track
-                    .keyframes
-                    .iter()
-                    .map(|k| (k.time, k.value, k.interpolation.clone()))
-                    .collect();
-                let resolved =
-                    keyframe_eval::interpolate_keyframes(&kfs, track.default_value, clip_time_ms);
+                // Preset-aware sampling. The legacy tuple shim
+                // (`interpolate_keyframes`) flattens each keyframe to
+                // (time, value, interpolation) and therefore cannot see
+                // `preset_id`/`preset_params`; its `apply_easing_legacy` maps
+                // "preset" => linear, so an effect parameter animated with a
+                // preset silently rendered as a straight line while the SAME
+                // preset on a transform property (clip_eval →
+                // easing_catalog::segment_progress) rendered correctly. Effect
+                // parameters, transform parameters and export all resolve
+                // through one preset-aware sampler now.
+                let resolved = keyframe_eval::sample_track(track, clip_time_ms);
                 if is_representative {
                     tracing::info!(
                         "[EFFECT_KEYFRAME] frame={} clip={} effect={} param={} time_ms={:.2} resolved={}",
