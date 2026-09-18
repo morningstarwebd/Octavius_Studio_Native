@@ -127,6 +127,25 @@ import usePlayerEngineSync from "./hooks/use-player-engine-sync";
 import { useShortcut } from "./hooks/use-shortcuts";
 import { useMarkerShortcuts } from "./panels/timeline-markers";
 
+// Native transport surface (GATE 1.2). Read-only observer of the Rust playback
+// clock; a no-op outside the Tauri shell, so the web editor is unaffected.
+import {
+	installNativeTransport,
+	uninstallNativeTransport,
+} from "./player/native-transport";
+// W7.1: routes transport intents to the Rust engine and lets its clock own the
+// playhead. Also a no-op outside the Tauri shell.
+import {
+	installNativeTransportDriver,
+	uninstallNativeTransportDriver,
+} from "./player/native-transport-driver";
+// Native program-monitor surface (GATE 1.3). Read-only observer of the Rust
+// render loop's `octavius://preview-frame`; a no-op outside the Tauri shell.
+import {
+	installNativePreview,
+	uninstallNativePreview,
+} from "./player/native-preview";
+
 // Layout
 import {
 	ResizableHandle,
@@ -1454,6 +1473,47 @@ function EditorShell() {
 				engineStore.dispatch(removeUpload(upload.id));
 			});
 		}
+	}, []);
+
+	// Native transport surface (GATE 1.2, ledger W7.1). Subscribes to the Rust
+	// shell's `octavius://playback-tick` so the native playback clock is
+	// observable from React. Deliberately READ-ONLY: it mirrors the transport and
+	// notifies in-process subscribers, and writes no playhead — taking over the
+	// playhead write is the authority handoff and belongs with the native
+	// play/pause/seek wiring (GATE 1.3), otherwise two clocks would race on
+	// `livePlayheadRef` and break I.1.
+	//
+	// Outside the Tauri shell this is inert: nothing is subscribed, no timer is
+	// created, and the effect's cleanup is a no-op — so the web editor boots and
+	// behaves exactly as before (I.6).
+	useEffect(() => {
+		installNativeTransport();
+		// W7.1: put the Rust playback engine in charge of the transport. Install
+		// order matters — the driver subscribes to the mirror, so the mirror must
+		// exist first. Teardown releases the playhead latch, which restores the
+		// web drivers exactly (GATE 1 constraint f).
+		installNativeTransportDriver();
+		return () => {
+			uninstallNativeTransportDriver();
+			uninstallNativeTransport();
+		};
+	}, []);
+
+	// Native program-monitor surface (GATE 1.3). Subscribes to the Rust render
+	// loop's `octavius://preview-frame` so the native pipeline's pixels are
+	// observable from React. Deliberately READ-ONLY and separate from the
+	// transport effect above: it has no playhead semantics, so it needs no
+	// ordering relative to the authority handoff. The loop only streams while
+	// preview is enabled AND playing, so this is idle otherwise.
+	//
+	// Outside the Tauri shell this is inert: nothing is subscribed, no timer is
+	// created, and teardown only drops the mirror — the local composition keeps
+	// rendering, so the web editor is unaffected (I.6).
+	useEffect(() => {
+		installNativePreview();
+		return () => {
+			uninstallNativePreview();
+		};
 	}, []);
 
 	// Auto-save engine state to localStorage â€” DEBOUNCED.
