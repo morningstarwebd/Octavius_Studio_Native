@@ -1,0 +1,332 @@
+/**
+ * tests/native-preview-scrub-contract.test.ts
+ *
+ * Contract tests for the on-demand frame path — the thing that stops the native
+ * preview from freezing the moment the user pauses.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * `octavius://preview-frame` only streams while the transport is **playing**. The
+ * gap is invisible in every other test: the mirror is correct, the consumer
+ * paints correctly, and the monitor still shows a stale frame whenever the user
+ * is not playing. Only the *trigger rule* and the *coalescing* can be wrong here,
+ * so those are what is pinned — with every dependency injected, because a
+ * module-level coalescer that cannot be driven from a test is a module-level
+ * coalescer nobody has ever seen work.
+ *
+ * RUN: node --import tsx --test tests/native-preview-scrub-contract.test.ts
+ */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+	createNativePreviewScrubber,
+	noteNativePreviewTransport,
+	refreshNativePreviewNow,
+	type NativePreviewScrubDeps,
+} from "../src/features/editor/player/native-preview-scrub";
+import type { NativePreviewImage } from "../src/features/editor/player/native-preview";
+import type { NativePlaybackTransport } from "../src/features/editor/player/native-transport";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = join(HERE, "../src/features/editor");
+const SCRUB_SRC = join(SRC, "player/native-preview-scrub.ts");
+const TRANSPORT_DRIVER_SRC = join(SRC, "player/native-transport-driver.ts");
+const PREVIEW_SRC = join(SRC, "player/native-preview.ts");
+
+const TINY_PNG_B64 =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+const IMAGE: NativePreviewImage = {
+	width: 640,
+	height: 360,
+	png_base64: TINY_PNG_B64,
+};
+
+function transport(playing: boolean, playhead_ms: number): NativePlaybackTransport {
+	return {
+		playing,
+		playhead_ms,
+		playback_rate: 1,
+		loop_enabled: false,
+		loop_in_ms: 0,
+		loop_out_ms: 5000,
+	};
+}
+
+interface Harness {
+	deps: NativePreviewScrubDeps;
+	requests: number[];
+	published: NativePreviewImage[];
+	errors: unknown[];
+	/** Resolve the n-th outstanding request. */
+	settle(index: number, image?: NativePreviewImage | null): void;
+	reject(index: number, err?: unknown): void;
+	outstanding(): number;
+}
+
+function harness(overrides: Partial<NativePreviewScrubDeps> = {}): Harness {
+	const requests: number[] = [];
+	const published: NativePreviewImage[] = [];
+	const errors: unknown[] = [];
+	const pending: Array<{
+		resolve: (v: NativePreviewImage | null) => void;
+		reject: (e: unknown) => void;
+	}> = [];
+
+	const deps: NativePreviewScrubDeps = {
+		requestFrame: (ms: number) => {
+			requests.push(ms);
+			return new Promise<NativePreviewImage | null>((resolve, reject) => {
+				pending.push({ resolve, reject });
+			});
+		},
+		publish: (image) => {
+			published.push(image);
+		},
+		isEnabled: () => true,
+		isInstalled: () => true,
+		playheadMs: () => 0,
+		onError: (err) => {
+			errors.push(err);
+		},
+		...overrides,
+	};
+
+	return {
+		deps,
+		requests,
+		published,
+		errors,
+		settle(index, image = IMAGE) {
+			const entry = pending[index];
+			assert.ok(entry, `no outstanding request at index ${index}`);
+			entry.resolve(image);
+		},
+		reject(index, err = new Error("ipc exploded")) {
+			const entry = pending[index];
+			assert.ok(entry, `no outstanding request at index ${index}`);
+			entry.reject(err);
+		},
+		outstanding: () => pending.length,
+	};
+}
+
+/** Drain microtasks so the drain loop can pick up its queued target. */
+function flush(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// ---------------------------------------------------------------------------
+// The trigger rule — "request only when the stream is silent"
+// ---------------------------------------------------------------------------
+
+test("requests a frame when the transport is paused", () => {
+	const h = harness();
+	createNativePreviewScrubber(h.deps).noteTransport(transport(false, 1234.5));
+	assert.deepEqual(h.requests, [1234.5]);
+});
+
+test("does NOT request while playing — the stream already covers it", () => {
+	const h = harness();
+	createNativePreviewScrubber(h.deps).noteTransport(transport(true, 1234.5));
+	assert.deepEqual(
+		h.requests,
+		[],
+		"requesting during playback would render the same pixels twice",
+	);
+});
+
+test("does not request when preview is switched off", () => {
+	const h = harness({ isEnabled: () => false });
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport(transport(false, 500));
+	scrubber.refreshAt(900);
+	assert.deepEqual(h.requests, [], "a disabled preview must not render frames");
+});
+
+test("does not request when the mirror is not installed", () => {
+	const h = harness({ isInstalled: () => false });
+	createNativePreviewScrubber(h.deps).refreshAt(900);
+	assert.deepEqual(h.requests, []);
+});
+
+test("publishes the rendered frame into the mirror", async () => {
+	const h = harness();
+	createNativePreviewScrubber(h.deps).refreshAt(700);
+	h.settle(0, IMAGE);
+	await flush();
+	assert.deepEqual(h.published, [IMAGE]);
+});
+
+test("refreshNow uses the authoritative playhead", () => {
+	const h = harness({ playheadMs: () => 4321 });
+	createNativePreviewScrubber(h.deps).refreshNow();
+	assert.deepEqual(h.requests, [4321]);
+});
+
+// ---------------------------------------------------------------------------
+// Coalescing — a drag-scrub must not queue dozens of renders
+// ---------------------------------------------------------------------------
+
+test("while one request is in flight, only the LATEST target survives", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	assert.deepEqual(h.requests, [100], "the first request starts immediately");
+
+	// A drag emits a seek per pointer move.
+	scrubber.refreshAt(200);
+	scrubber.refreshAt(300);
+	assert.deepEqual(h.requests, [100], "nothing new is requested while one is in flight");
+
+	h.settle(0);
+	await flush();
+	assert.deepEqual(
+		h.requests,
+		[100, 300],
+		"the intermediate position 200 is dropped — only the newest is worth rendering",
+	);
+});
+
+test("the queue is bounded at one however many updates arrive", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(1);
+	for (let ms = 2; ms <= 50; ms += 1) scrubber.refreshAt(ms);
+
+	h.settle(0);
+	await flush();
+	assert.deepEqual(h.requests, [1, 50], "50 updates must not become 50 renders");
+});
+
+test("a new request starts once the queue is empty again", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(10);
+	h.settle(0);
+	await flush();
+	assert.equal(scrubber.isBusy(), false, "the drain must finish when nothing is queued");
+
+	scrubber.refreshAt(20);
+	assert.deepEqual(h.requests, [10, 20]);
+});
+
+// ---------------------------------------------------------------------------
+// Failure handling (I.3 — never silently pretend it worked)
+// ---------------------------------------------------------------------------
+
+test("a rejected request is reported and stops the drain", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	scrubber.refreshAt(200);
+	h.reject(0, new Error("ipc exploded"));
+	await flush();
+
+	assert.equal(h.errors.length, 1, "the failure must be surfaced, not swallowed");
+	assert.deepEqual(h.requests, [100], "a dead pipe must not be retried in a loop");
+	assert.equal(scrubber.isBusy(), false, "the scrubber must not stay stuck busy");
+});
+
+test("a target captured before a failure is not resurrected", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	scrubber.refreshAt(200); // queued behind the failing request
+	h.reject(0);
+	await flush();
+	assert.deepEqual(h.requests, [100], "the queued 200 must be dropped with the failure");
+
+	// The next user action must still work.
+	scrubber.refreshAt(300);
+	assert.deepEqual(h.requests, [100, 300]);
+});
+
+test("a null frame (no shell) publishes nothing", async () => {
+	const h = harness();
+	createNativePreviewScrubber(h.deps).refreshAt(700);
+	h.settle(0, null);
+	await flush();
+	assert.deepEqual(h.published, []);
+});
+
+// ---------------------------------------------------------------------------
+// Structural guards
+// ---------------------------------------------------------------------------
+
+test("the scrubber never writes the playhead, the store or the project", () => {
+	const source = readFileSync(SCRUB_SRC, "utf8")
+		.replace(/\/\*[\s\S]*?\*\//g, " ")
+		.replace(/(^|[^:])\/\/.*$/gm, "$1 ");
+
+	for (const forbidden of [
+		"engine-core",
+		"engine-provider",
+		"engine/commands",
+		"setNativePlayheadAuthority",
+		"pushLivePlayhead",
+		"setInterval",
+		"setTimeout",
+		"requestAnimationFrame",
+	]) {
+		assert.ok(
+			!source.includes(forbidden),
+			`the scrub path produces pixels only; it must not reference "${forbidden}"`,
+		);
+	}
+	// It reads the playhead — that is the point — but only as a source of truth.
+	assert.ok(source.includes("livePlayheadRef.current"));
+});
+
+test("the transport driver feeds the scrubber from the one place a transport lands", () => {
+	const source = readFileSync(TRANSPORT_DRIVER_SRC, "utf8");
+	assert.ok(
+		source.includes("noteNativePreviewTransport(t)"),
+		"applyNativeTransport must notify the scrubber",
+	);
+	// One call site, so pause / seek-while-paused / step-while-paused are all
+	// covered by the same rule rather than by three hand-written hooks.
+	const calls = source.match(/noteNativePreviewTransport\(/g) ?? [];
+	assert.equal(calls.length, 1, "exactly one call — no scattered hooks");
+	assert.ok(
+		source.includes('from "./native-preview-scrub"'),
+		"and it must come from the scrub module",
+	);
+});
+
+test("the mirror has exactly one publisher per source", () => {
+	const scrub = readFileSync(SCRUB_SRC, "utf8");
+	const preview = readFileSync(PREVIEW_SRC, "utf8");
+	assert.ok(
+		scrub.includes("publish: publishNativePreviewImage"),
+		"the scrub path must publish through the mirror's writer, not its own slot",
+	);
+	assert.ok(
+		preview.includes("export function publishNativePreviewImage"),
+		"and that writer must live in the mirror",
+	);
+	// A second storage slot for scrub frames is the failure mode this guards.
+	assert.ok(
+		!scrub.includes("let latest") && !scrub.includes("let currentImage"),
+		"the scrubber must not keep its own copy of the pixels",
+	);
+});
+
+test("the production exports are wired to the real dependencies", () => {
+	// Outside the shell these must be inert rather than throwing — the same
+	// property every other native surface has.
+	assert.doesNotThrow(() => {
+		refreshNativePreviewNow();
+		noteNativePreviewTransport(transport(false, 123));
+	});
+});
