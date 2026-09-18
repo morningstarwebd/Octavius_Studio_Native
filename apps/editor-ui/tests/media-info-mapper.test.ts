@@ -1,6 +1,11 @@
 /**
  * Tests for the MediaInfo → MediaProbeResult mapper.
  * Run with: node --import tsx --test tests/media-info-mapper.test.ts
+ *
+ * ⚠ FIXTURE UNIT RULE (GATE 3A.1): MediaInfo's `Duration` is in **SECONDS**.
+ * These fixtures used to pass millisecond-shaped values (`Duration: 12_345`)
+ * and assert them back verbatim, which is precisely why the seconds→ms bug
+ * survived: the test agreed with the bug. Feed realistic seconds, assert ms.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +21,7 @@ const result = (tracks: Array<Record<string, unknown>>): MediaInfoResult =>
 test("maps an MP4 with H.264 video and AAC audio", () => {
   const mapped = mapMediaInfoResult(
     result([
-      { "@type": "General", Format: "MPEG-4", OverallBitRate: 1_000_000, Duration: 12_345 },
+      { "@type": "General", Format: "MPEG-4", OverallBitRate: 1_000_000, Duration: 12.345 },
       {
         "@type": "Video",
         Format: "AVC",
@@ -45,6 +50,7 @@ test("maps an MP4 with H.264 video and AAC audio", () => {
   assert.equal(mapped.container, "mp4");
   assert.equal(mapped.containerName, "MPEG-4");
   assert.equal(mapped.fileSize, 2_000_000);
+  // 12.345 SECONDS of MediaInfo output must surface as 12_345 MILLISECONDS.
   assert.equal(mapped.durationMs.value, 12_345);
   assert.equal(mapped.durationMs.confidence, "exact");
 
@@ -73,7 +79,7 @@ test("maps an MP4 with H.264 video and AAC audio", () => {
 test("maps VFR with estimated frame rate", () => {
   const mapped = mapMediaInfoResult(
     result([
-      { "@type": "General", Format: "Matroska", Duration: 9000 },
+      { "@type": "General", Format: "Matroska", Duration: 9 },
       {
         "@type": "Video",
         Format: "HEVC",
@@ -97,7 +103,7 @@ test("maps VFR with estimated frame rate", () => {
 test("maps rotation, HDR, and color metadata", () => {
   const mapped = mapMediaInfoResult(
     result([
-      { "@type": "General", Format: "QuickTime", Duration: 5000, TimeCode_FirstFrame: "01:00:00:00" },
+      { "@type": "General", Format: "QuickTime", Duration: 5, TimeCode_FirstFrame: "01:00:00:00" },
       {
         "@type": "Video",
         Format: "ProRes",
@@ -131,7 +137,7 @@ test("maps rotation, HDR, and color metadata", () => {
 test("maps DNxHR profiles to dnxhr", () => {
   const mapped = mapMediaInfoResult(
     result([
-      { "@type": "General", Format: "MXF", Duration: 4000 },
+      { "@type": "General", Format: "MXF", Duration: 4 },
       {
         "@type": "Video",
         Format: "VC-3",
@@ -156,7 +162,7 @@ test("falls back to unknown and emits diagnostics for empty input", () => {
 test("maps subtitles", () => {
   const mapped = mapMediaInfoResult(
     result([
-      { "@type": "General", Format: "Matroska", Duration: 3000 },
+      { "@type": "General", Format: "Matroska", Duration: 3 },
       { "@type": "Video", Format: "AVC", Width: 1280, Height: 720 },
       { "@type": "Text", Format: "SubRip", Language: "fr" },
     ]),
@@ -165,4 +171,68 @@ test("maps subtitles", () => {
   assert.ok(subtitle && subtitle.kind === "subtitle");
   assert.equal(subtitle.codec, "srt");
   assert.equal(subtitle.language, "fr");
+});
+
+// ---------------------------------------------------------------------------
+// GATE 3A.1 — MediaInfo `Duration` is SECONDS, the schema field is MILLISECONDS.
+//
+// These are the regression tests for the bug the fixtures above used to agree
+// with. The canonical case is the parity clip: `probe_parity.rs` proves the
+// native side reports 2000 ms for `verify/parity/media/clip.mp4`, and the web
+// side reported 2 — a 1000× understatement that made a 2-second clip import as
+// 2 ms.
+// ---------------------------------------------------------------------------
+
+test("converts MediaInfo seconds to the schema's milliseconds (parity clip)", () => {
+  // The exact reproduction: verify/parity/media/clip.mp4 is 2 s long.
+  const mapped = mapMediaInfoResult(result([{ "@type": "General", Format: "MPEG-4", Duration: 2 }]));
+  assert.equal(mapped.durationMs.value, 2000);
+  assert.equal(mapped.durationMs.confidence, "exact");
+});
+
+test("keeps sub-second precision when converting", () => {
+  const mapped = mapMediaInfoResult(
+    result([{ "@type": "General", Format: "MPEG-4", Duration: 0.04 }]),
+  );
+  assert.equal(mapped.durationMs.value, 40);
+});
+
+test("converts a video-track fallback duration too", () => {
+  // Some containers carry the duration only on the video track. The fallback
+  // chain must convert as well — a conversion applied to only the General
+  // branch would leave this path 1000× wrong.
+  const mapped = mapMediaInfoResult(
+    result([
+      { "@type": "General", Format: "Matroska" },
+      { "@type": "Video", Format: "AVC", Width: 640, Height: 480, Duration: 1.5 },
+    ]),
+  );
+  assert.equal(mapped.durationMs.value, 1500);
+});
+
+test("converts an audio-track fallback duration too", () => {
+  const mapped = mapMediaInfoResult(
+    result([
+      { "@type": "General", Format: "Wave" },
+      { "@type": "Audio", Format: "PCM", Channels: 1, SamplingRate: 44_100, Duration: 3.25 },
+    ]),
+  );
+  assert.equal(mapped.durationMs.value, 3250);
+});
+
+test("reports 0 ms (not 0 s or NaN) when no duration is present anywhere", () => {
+  const mapped = mapMediaInfoResult(result([{ "@type": "General", Format: "MPEG-4" }]));
+  assert.equal(mapped.durationMs.value, 0);
+  assert.equal(Number.isFinite(mapped.durationMs.value), true);
+});
+
+test("the mapped duration is what an importing asset stores, in seconds", () => {
+  // upload-store.ts does `probe.durationMs.value / 1000` to get the seconds it
+  // puts on the asset, so the round trip must land back on MediaInfo's value.
+  const mapped = mapMediaInfoResult(
+    result([{ "@type": "General", Format: "MPEG-4", Duration: 12.345 }]),
+  );
+  const storedSeconds = (mapped.durationMs.value ?? 0) / 1000;
+  assert.equal(storedSeconds, 12.345);
+  assert.equal(Math.round(mapped.durationMs.value ?? 0), 12_345); // normalize.ts path
 });
