@@ -43,7 +43,8 @@ export interface SemanticWarning {
     | "unknown_transition_kind"
     | "invalid_effect_params"
     | "parameter_out_of_range"
-    | "unknown_animation_kind";
+    | "unknown_animation_kind"
+    | "deferred_keyframe_property";
   readonly message: string;
   readonly clipId?: string;
   readonly transitionId?: string;
@@ -253,13 +254,55 @@ function validateShape(
 
 const CANONICAL_KEYFRAME_NAMES = new Set<string>(Object.values(CANONICAL_KEYFRAME_PROPERTIES));
 
-/** True if `name` is a canonical keyframe property or an effect-param track. */
-function isKnownKeyframeName(name: string): boolean {
-  if (CANONICAL_KEYFRAME_NAMES.has(name)) return true;
-  if (name.startsWith(EFFECT_PARAM_KEY_PREFIX)) return true;
-  // Deferred audio/timing properties (Phase 1A) — known but not yet canonicalized
-  if (name === "volume" || name === "playbackRate" || name === "timeRemap") return true;
-  return false;
+/**
+ * Deferred keyframe track *names* (Phase 1A) — known, but not yet canonical.
+ *
+ * Exactly one name, and that is not an oversight. `volume` and `timeRemap`
+ * already appear in `CANONICAL_KEYFRAME_PROPERTIES`, so they are canonical at
+ * the *name* level. The original carve-out listed all three
+ * (`name === "volume" || name === "playbackRate" || name === "timeRemap"`) but
+ * ran *after* the canonical check, so two of its three branches were
+ * unreachable: `volume`/`timeRemap` were already accepted as canonical, and
+ * only `playbackRate` ever reached the carve-out. The ledger recorded the
+ * three together (as does Rust's evaluator, which groups them for *value*
+ * handling), which is how the dead branches stayed invisible.
+ *
+ * This set mirrors `DEFERRED_KEYFRAME_NAMES` in
+ * `native-export-runtime/crates/snapshot/src/validate.rs` and is pinned to it by
+ * `tests/snapshot-validator.test.ts`.
+ *
+ * Do NOT confuse it with `DEFERRED_PASSTHROUGH_PROPERTIES` in
+ * `snapshot-canonicalize.ts`, which legitimately has three names. That one is a
+ * *value* deferral — the writer passes those tracks through unscaled because
+ * audio canonicalization is Phase 1A — and is deliberately a different set.
+ * This one is a *name* deferral, which is all a validator can observe.
+ *
+ * Why warn instead of staying silent: F.4's decision was "close carve-out
+ * (validate warns)". A track the writer emits but the validator cannot check
+ * used to look identical to one the validator had checked and approved. It
+ * stays out of `structural`, so `ValidationResult.valid` is unaffected and no
+ * export that works today starts failing.
+ *
+ * Exported so the TS↔Rust parity pin can compare the two sets directly.
+ */
+export const DEFERRED_KEYFRAME_NAMES = new Set<string>(["playbackRate"]);
+
+/** How a keyframe track name is judged. Four outcomes, deliberately distinct. */
+export type KeyframeNameVerdict = "canonical" | "effect-param" | "deferred" | "unknown";
+
+/**
+ * Classify a keyframe track name.
+ *
+ * `deferred` must stay distinguishable from both `canonical` and `unknown`:
+ * collapsing it into either one is exactly how the carve-out became invisible in
+ * the first place (as `canonical`, it was silently accepted; as `unknown`, it
+ * would abort every export carrying a playbackRate keyframe).
+ */
+export function classifyKeyframeName(name: string): KeyframeNameVerdict {
+  if (CANONICAL_KEYFRAME_NAMES.has(name)) return "canonical";
+  if (name.startsWith(EFFECT_PARAM_KEY_PREFIX)) return "effect-param";
+  if (DEFERRED_KEYFRAME_NAMES.has(name)) return "deferred";
+  return "unknown";
 }
 
 // ─── Validation ─────────────────────────────────────────────────────────────
@@ -309,10 +352,18 @@ export function validateSnapshot(snapshot: ExportSnapshot): ValidationResult {
         });
       }
       for (const propName of Object.keys(propMap)) {
-        if (!isKnownKeyframeName(propName)) {
+        const verdict = classifyKeyframeName(propName);
+        if (verdict === "unknown") {
           structural.push({
             type: "unknown_keyframe_property",
             message: `Unknown keyframe property "${propName}" for clip "${clipId}" — not a canonical name`,
+            clipId,
+          });
+        } else if (verdict === "deferred") {
+          // Accepted (Phase 1A deferral) but never silent — see DEFERRED_KEYFRAME_NAMES.
+          semantic.push({
+            type: "deferred_keyframe_property",
+            message: `Keyframe track "${propName}" for clip "${clipId}" is a deferred audio/timing property — accepted, but not yet canonicalized (Phase 1A)`,
             clipId,
           });
         }
