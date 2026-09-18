@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-09-17T16:29:31.730Z",
-  "verdict": "DIFFERENCE",
+  "generatedAt": "2026-09-18T09:13:45.269Z",
+  "verdict": "PASS",
   "rows": [
     {
       "field": "duration (ms)",
-      "web": 2,
+      "web": 2000,
       "native": 2000,
-      "status": "DIFFERENCE"
+      "status": "PASS"
     },
     {
       "field": "width",
