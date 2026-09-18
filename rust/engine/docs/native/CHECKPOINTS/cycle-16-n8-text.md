@@ -118,7 +118,14 @@ port follows behavior:
   - inspector fields and controls for text, font, size, color, alignment,
     opacity, X/Y, scale, rotate, stroke, background;
   - font browser + search;
-  - 12 animation gallery actions;
+  - 12 animation gallery actions; **of these, `flip` / `flipEntry` (and the
+    `flipIn` / `flipOut` aliases) are DEGRADED** — they render as a fade fallback
+    because true 3D `rotateY` (TS `perspective(600px) rotateY(θ)`) has no native
+    geometric equivalent. `gallery.rs::capability_for` marks them
+    `parity_verified: false` and the runtime never advertises them as verified. A
+    faithful 2D projection (`scale_x = cos θ`) is deferred pending a non-uniform
+    `scale_x` field on `GalleryStyle`/`FrameStyle` (see D-21 in IMPLEMENTATION_CHECKLIST.md).
+    All other 10 gallery modes are parity-verified.
   - 30 caption templates and caption creation/edit controls;
   - all controls route through Rust callbacks.
 - `apps/desktop/src/lib.rs`
