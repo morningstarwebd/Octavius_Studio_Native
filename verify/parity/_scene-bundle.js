@@ -11914,15 +11914,37 @@ function toBase64(bytes) {
 }
 async function renderSceneRef(spec) {
   const snapshot = createExportSnapshot(spec.project);
-  const rgba = await renderSnapshotFrameToRgba(snapshot, spec.frameIndex);
+  const resolveMedia = async (nodeId) => {
+    if (nodeId !== "img1") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "rgb(255,0,0)";
+    ctx.fillRect(0, 0, 64, 64);
+    return canvas;
+  };
+  const rgba = await renderSnapshotFrameToRgba(snapshot, spec.frameIndex, resolveMedia);
   const input = new SnapshotEvaluationInput(snapshot);
   const timeMs = spec.frameIndex / snapshot.fps * 1e3;
   const evaluated = evaluateSceneAtTime(input, timeMs);
+  const first = (evaluated.clips ?? [])[0];
+  const snapFirst = Object.values(snapshot.clips ?? {})[0];
+  const scene = compileScene(input);
+  const node = Array.from(scene.nodeIndex?.values?.() ?? [])[0];
   const diag = {
     fps: snapshot.fps,
     timeMs,
     snapshotClips: Object.keys(snapshot.clips ?? {}).length,
-    evaluatedClips: (evaluated.clips ?? []).map((c) => `${c.type}:${c.clipId}`)
+    evaluatedClips: (evaluated.clips ?? []).map((c) => `${c.type}:${c.clipId}`),
+    snapshotFirstTransform: snapFirst?.transform,
+    compiledNodeTracks: node?.tracks ? {
+      scaleX: node.tracks.scaleX?.staticValue,
+      x: node.tracks.x?.staticValue,
+      opacity: node.tracks.opacity?.staticValue
+    } : void 0,
+    firstTransform: first?.transform,
+    firstCompositing: first?.compositing
   };
   return { b64: toBase64(rgba), w: snapshot.width, h: snapshot.height, diag };
 }
