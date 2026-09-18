@@ -1,0 +1,167 @@
+"use client";
+
+/**
+ * scene/native-preview-toggle.tsx — the native preview control (GATE 1.4).
+ *
+ * THE USER-FACING HALF OF GATE 1.4
+ * --------------------------------
+ * `octavius_preview_config` is the only way the native render loop ever streams
+ * (there is no compiled-in "on"), and `native-preview-driver.ts` made it
+ * callable. Until this file existed nothing called it, so the toggle the gate
+ * requires was reachable only from tests. This is the control.
+ *
+ * WHY IT LIVES IN THE MONITOR STRIP (recorded I.6 decision, 2026-09-18)
+ * ---------------------------------------------------------------------
+ * The placement was an explicit decision, not a guess: the strip's VIEW zone is
+ * where "what the monitor shows" already lives (`GuidesPopover`, `ScaleControl`),
+ * and this switch changes exactly that — which pipeline paints the program
+ * monitor. The menu bar was the alternative; the strip won because the parity
+ * protocol needs the switch next to the picture it changes.
+ *
+ * INERT IN THE BROWSER (I.6)
+ * --------------------------
+ * `isNativeShell()` is false outside the shell, so this renders **nothing** and
+ * the frozen web DOM is unchanged. That is proven by a test, not asserted here.
+ *
+ * HYDRATION
+ * ---------
+ * `isNativeShell()` reads `window.__TAURI_INTERNALS__`. The editor is
+ * prerendered, so a server render reports "no shell" — and if the first *client*
+ * render in the shell disagreed, React would report a hydration mismatch. The
+ * `clientReady` flag keeps the server HTML and the first client render identical
+ * (both empty) and reveals the control on the following pass. This is why
+ * availability is NOT read during the initial render.
+ *
+ * WHY THE DECISION IS A SEPARATE FUNCTION
+ * ---------------------------------------
+ * `renderToStaticMarkup` does not run effects, so the mount gate above makes the
+ * painted state unreachable from a DOM-free test. Rather than assert nothing,
+ * the part that can be wrong is extracted and tested directly: the rule that the
+ * control mirrors **what the shell stored**, not what was asked for, and that a
+ * rejected command leaves it exactly where it was (I.3 — no silent success).
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { setNativePreviewEnabled } from "../player/native-preview-driver";
+import { refreshNativePreviewNow } from "../player/native-preview-scrub";
+import { dbg } from "../utils/debug-logger";
+
+const ACCENT = "#9B73FF";
+const IDLE_BG = "#15171D";
+const IDLE_BORDER = "rgba(255,255,255,0.065)";
+
+/** Marks the control in the DOM. Matches the codebase's `data-*` convention. */
+export const NATIVE_PREVIEW_TOGGLE_ATTR = "data-native-preview-toggle" as const;
+
+/** What the control should show after one attempt. */
+export interface NativePreviewToggleOutcome {
+	/** The state to display — taken from the shell, never from the request. */
+	enabled: boolean;
+	/** Whether the last attempt was rejected, so the dot can say so. */
+	failed: boolean;
+}
+
+/** The command call, injectable so the decision can be tested without a shell. */
+export type NativePreviewApply = (
+	enabled: boolean,
+) => Promise<{ enabled: boolean } | null>;
+
+/** The immediate-paint call, injectable for the same reason. */
+export type NativePreviewRefresh = () => void;
+
+/**
+ * Decide the next control state from one toggle attempt.
+ *
+ * Three rules that are easy to get wrong and invisible when they are:
+ *   - the displayed state comes from the shell's answer, so a command that
+ *     resolved with `enabled: false` (or with no shell at all) does not light
+ *     the control up;
+ *   - a rejection keeps the previous state and reports the failure, instead of
+ *     optimistically showing "on" for a loop that never started;
+ *   - turning it **on** immediately asks for a frame, because the stream only
+ *     runs while *playing* — without this, enabling the preview while paused
+ *     would show nothing at all until the user pressed play, which reads as a
+ *     broken switch.
+ */
+export async function applyNativePreviewToggle(
+	current: boolean,
+	apply: NativePreviewApply = setNativePreviewEnabled,
+	refresh: NativePreviewRefresh = refreshNativePreviewNow,
+): Promise<NativePreviewToggleOutcome> {
+	try {
+		const applied = await apply(!current);
+		const enabled = applied?.enabled ?? false;
+		if (enabled) refresh();
+		return { enabled, failed: false };
+	} catch (err) {
+		// `"render"` because this switches the render pipeline; there is no
+		// `"native"` debug category and adding one would widen a frozen type
+		// union for a single call site.
+		dbg("render", "native preview toggle failed", { error: String(err) });
+		return { enabled: current, failed: true };
+	}
+}
+
+export default function NativePreviewToggle() {
+	// Client-only availability. See HYDRATION above — do not fold this into the
+	// render body.
+	const [clientReady, setClientReady] = useState(false);
+	useEffect(() => {
+		setClientReady(true);
+	}, []);
+
+	const [enabled, setEnabled] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState(false);
+
+	const toggle = useCallback(async () => {
+		setBusy(true);
+		try {
+			const outcome = await applyNativePreviewToggle(enabled);
+			setEnabled(outcome.enabled);
+			setFailed(outcome.failed);
+		} finally {
+			setBusy(false);
+		}
+	}, [enabled]);
+
+	if (!clientReady || !isNativeShell()) return null;
+
+	const label = failed
+		? "Native preview — the shell rejected the last change"
+		: enabled
+			? "Native preview ON — the monitor shows the Rust render pipeline"
+			: "Native preview OFF — the monitor shows the web renderer";
+
+	return (
+		<button
+			type="button"
+			onClick={toggle}
+			disabled={busy}
+			aria-pressed={enabled}
+			{...{ [NATIVE_PREVIEW_TOGGLE_ATTR]: "" }}
+			title={label}
+			className="flex h-[30px] flex-none items-center gap-1.5 rounded-[7px] px-2.5 text-[11px] font-medium transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(155,115,255,0.55)] disabled:opacity-60"
+			style={{
+				background: enabled ? "rgba(155,115,255,0.16)" : IDLE_BG,
+				border: `1px solid ${enabled ? "rgba(155,115,255,0.55)" : IDLE_BORDER}`,
+				color: enabled ? "#C9A9FF" : "#96929E",
+			}}
+		>
+			{/* State dot, not decoration — the label alone does not change. */}
+			<span
+				aria-hidden
+				className="h-1.5 w-1.5 flex-none rounded-full"
+				style={{
+					background: failed
+						? "#E5484D"
+						: enabled
+							? ACCENT
+							: "rgba(255,255,255,0.22)",
+				}}
+			/>
+			<span>Native</span>
+		</button>
+	);
+}
