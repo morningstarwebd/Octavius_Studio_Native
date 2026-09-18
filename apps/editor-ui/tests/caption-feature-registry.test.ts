@@ -24,7 +24,7 @@ function readJson(relative: string): unknown {
   return JSON.parse(readFileSync(fileURLToPath(url), "utf8"));
 }
 
-const registry = readJson("../../specs/canonical-text-schema/feature-registry.json") as {
+const registry = readJson("../../../specs/canonical-text-schema/feature-registry.json") as {
   features: { editorKey: string; canonicalTarget: string; type: string; source: string; status: string }[];
 };
 

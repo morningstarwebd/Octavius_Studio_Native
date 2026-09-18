@@ -27,11 +27,11 @@ function readJson(relative: string): unknown {
   return JSON.parse(readFileSync(fileURLToPath(url), "utf8"));
 }
 
-const schema = readJson("../../specs/canonical-text-schema/canonical.schema.json") as Record<
+const schema = readJson("../../../specs/canonical-text-schema/canonical.schema.json") as Record<
   string,
   unknown
 >;
-const inventory = readJson("../../specs/canonical-text-schema/field-inventory.json") as {
+const inventory = readJson("../../../specs/canonical-text-schema/field-inventory.json") as {
   typographyFields: { name: string; type: string; source: string; default: unknown }[];
   wordFields: { name: string; type: string; source: string; default: unknown }[];
   layoutFields: { name: string; type: string; source: string; default: unknown }[];

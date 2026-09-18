@@ -9,6 +9,7 @@ import { Eye, EyeOff, Grid3x3, Upload, Trash2, RotateCcw } from "lucide-react";
 import React, { useCallback, useRef, useState } from "react";
 import { setGuides } from "../../engine/commands";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
+import { promptEditorText } from "../../editor-notice";
 import { ASPECT_PRESETS, SAFE_ZONE_PRESETS } from "./guide-constants";
 import type { CompositionGuideType, PreviewGuideState } from "./types";
 
@@ -211,8 +212,11 @@ const GuidesPopover: React.FC<{
                 })}
                 <button
                   type="button"
-                  onClick={() => {
-                    const raw = window.prompt("Custom aspect ratio (e.g. 21:9 or 2.35)", "21:9");
+                  onClick={async () => {
+                    const raw = await promptEditorText(
+                      "Custom aspect ratio (e.g. 21:9 or 2.35)",
+                      "21:9",
+                    );
                     if (!raw) return;
                     const r = parseCustomRatio(raw);
                     if (!r) return;

@@ -271,7 +271,7 @@ function readJson(relative: string): unknown {
 }
 
 test("canonical word carries the full inventory key set", () => {
-  const inventory = readJson("../../specs/canonical-text-schema/field-inventory.json") as {
+  const inventory = readJson("../../../specs/canonical-text-schema/field-inventory.json") as {
     wordFields: { name: string }[];
   };
   const expectedKeys = inventory.wordFields.map((f) => f.name).sort();
