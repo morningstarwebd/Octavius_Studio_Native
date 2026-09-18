@@ -48,6 +48,12 @@ impl EffectRegistry {
         registry.register(Box::new(definitions::ReduceInterlaceFlickerEffect));
         registry.register(Box::new(definitions::LumetriColorEffect));
         registry.register(Box::new(definitions::AscCdlEffect));
+        // §4 color family: `ExtractEffect` had a full CPU definition but was
+        // never registered, so any registry consumer would report it missing.
+        // (Finding 2026-09-18: `EffectRegistry` currently has ZERO consumers —
+        // the live path is `evaluation::from_browser` + `renderer::apply_effects`.
+        // Registered anyway so the gap cannot resurface when a consumer lands.)
+        registry.register(Box::new(definitions::ExtractEffect));
         registry
     }
 
@@ -63,5 +69,33 @@ impl EffectRegistry {
 impl Default for EffectRegistry {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    /// §4: every effect with a CPU definition must be reachable from the
+    /// registry (the `extract` omission is the regression this locks).
+    #[test]
+    fn registry_exposes_extract_with_ts_defaults() {
+        let r = EffectRegistry::new();
+        let def = r.get("extract").expect("extract registered");
+        let defaults = def.default_params();
+        assert_eq!(defaults.get("blackInput"), Some(&0.0));
+        assert_eq!(defaults.get("whiteInput"), Some(&255.0));
+        assert_eq!(defaults.get("softness"), Some(&0.0));
+        assert_eq!(defaults.get("invert"), Some(&0.0));
+        assert!(!def.param_ranges().is_empty());
+    }
+
+    #[test]
+    fn registry_lookup_is_stable_for_known_kinds() {
+        let r = EffectRegistry::new();
+        for kind in ["blur", "brightness", "contrast", "saturate", "extract"] {
+            assert!(r.get(kind).is_some(), "{kind} must be registered");
+        }
+        assert!(r.get("not-a-real-effect").is_none());
     }
 }
