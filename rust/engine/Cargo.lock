@@ -2106,6 +2106,7 @@ dependencies = [
 name = "octavius-core"
 version = "0.1.0"
 dependencies = [
+ "ner-evaluation",
  "ner-snapshot",
  "parking_lot",
  "serde",
