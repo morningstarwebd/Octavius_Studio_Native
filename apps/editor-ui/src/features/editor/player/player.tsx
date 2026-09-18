@@ -17,6 +17,7 @@ import Composition from "./composition";
 import { Player as RemotionPlayer, PlayerRef } from "@remotion/player";
 import { useIsBaking } from "../render/preview-cache/bake-playhead-context";
 import { useSegmentCache } from "../render/preview-cache/use-segment-cache";
+import NativePreviewOverlay from "./native-preview-overlay";
 import { setSkipLiveRender } from "./playhead-context";
 import { useMediaPacing } from "./use-media-pacing";
 import { handoffTelemetry, startupTelemetry, resetStartupTelemetry, logStartupSummary, cutReleaseTelemetry, resetCutReleaseTelemetry, notePlayhead, emitLoopStateNow } from "./handoff-telemetry";
@@ -1891,6 +1892,13 @@ const setHoldCachedFrameSafe = (v: boolean) => {
           />
         </div>
       ) : null}
+
+      {/* Native preview overlay — GATE 1.3 consumer. The Rust render loop's
+          PNG, painted above both the live tree and the cached video. It is the
+          topmost raster because it comes from the authoritative pipeline; when
+          the shell is not streaming it renders NOTHING, so the two paths above
+          are untouched and the web build is unaffected (I.6). */}
+      <NativePreviewOverlay />
     </div>
   );
 };
