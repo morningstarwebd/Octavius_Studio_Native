@@ -7,8 +7,16 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateSnapshot } from "../src/features/editor/render/shared/snapshot-validator";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  validateSnapshot,
+  classifyKeyframeName,
+  DEFERRED_KEYFRAME_NAMES,
+} from "../src/features/editor/render/shared/snapshot-validator";
 import type { ExportSnapshot, ExportClip, ExportTransition } from "../src/features/editor/render/export/types";
+import { CANONICAL_KEYFRAME_PROPERTIES } from "../src/features/editor/render/export/types";
 import { getFamily } from "../src/features/editor/transitions/family-map";
 import { resolveParameters } from "../src/features/editor/transitions/pipeline";
 
@@ -442,4 +450,362 @@ test("unknown animation kind is a semantic warning", () => {
   const result = validateSnapshot(snap);
   assert.equal(result.valid, true, "unknown animation kind must not block export");
   assert.ok(result.semantic.some((w) => w.type === "unknown_animation_kind"));
+});
+
+// ─── GATE 3A.3 — the gate actually gates, and the F.4 carve-out is closed ───
+//
+// PREMISE CHECKED FIRST. The ledger said "snapshot-validator.ts never called in
+// the pipeline". That is **false**: `export-controller.ts` calls
+// `validateSnapshot` and throws on `!validation.valid`. What was genuinely
+// missing:
+//   (a) no test that the ENFORCEMENT exists — the throw could be deleted and
+//       every test in this file would still pass;
+//   (b) the App. F.4 carve-out at `:260-261`, where volume/playbackRate/timeRemap
+//       keyframe tracks were accepted *silently*.
+// A third gap was found and is deliberately NOT fixed here: the connector export
+// path (`interchange/adapter.ts`, 2 sites, reachable from
+// `connector-export-modal.tsx`) builds a snapshot with no validation at all.
+// Making that path start rejecting is a behaviour change on a working export, so
+// it is recorded as **D-13** for an explicit decision instead of being changed
+// under the guise of this item (I.6).
+
+/** Snapshot with one keyframe track per entry (`name` → default value). */
+function makeKeyframeSnapshot(tracks: Record<string, number>): ExportSnapshot {
+  const propMap: Record<string, unknown> = {};
+  let i = 0;
+  for (const [name, value] of Object.entries(tracks)) {
+    propMap[name] = {
+      property: name,
+      keyframes: [{ id: `kf-${i}`, time: 0, value, interpolation: "linear" }],
+      defaultValue: value,
+    };
+    i += 1;
+  }
+  return makeSnapshot({ keyframesByClip: { "clip-1": propMap } } as Partial<ExportSnapshot>);
+}
+
+test("a semantic warning can never block export (valid is structural-only)", () => {
+  // This invariant is what makes closing the carve-out safe. `valid` is
+  // `structural.length === 0`, so reporting a deferred track cannot abort an
+  // export that works today. If this ever inverts, the warn-only fix becomes a
+  // breaking change and this test is the alarm.
+  const result = validateSnapshot(makeKeyframeSnapshot({ playbackRate: 1 }));
+  assert.equal(result.valid, true, "a warning must never abort an export");
+  assert.equal(result.structural.length, 0, "a deferred track must not be a structural error");
+  assert.ok(result.semantic.length > 0, "precondition: this snapshot does warn");
+});
+
+test("deferred audio/timing tracks are reported, not silently accepted (F.4 closed)", () => {
+  // Only `playbackRate` is genuinely deferred at the *name* level. See
+  // "volume and timeRemap are already canonical names" below for why listing
+  // them here was a stale premise, not a fix.
+  for (const name of ["playbackRate"]) {
+    const result = validateSnapshot(makeKeyframeSnapshot({ [name]: 1 }));
+    assert.equal(
+      result.valid,
+      true,
+      `${name} must still be ACCEPTED — the carve-out is closed warn-only, not by rejecting`,
+    );
+    assert.ok(
+      result.semantic.some((w) => w.type === "deferred_keyframe_property" && w.message.includes(name)),
+      `${name} must produce a deferred_keyframe_property warning naming it (was silent before GATE 3A.3)`,
+    );
+    assert.equal(
+      result.structural.some((e) => e.type === "unknown_keyframe_property"),
+      false,
+      `${name} must not be reclassified as unknown — that would abort every export carrying it`,
+    );
+  }
+});
+
+test("volume and timeRemap are already canonical NAMES (the value deferral is the writer's)", () => {
+  // The staleness pin. The original carve-out claimed all three deferred
+  // properties were "accepted WITHOUT validation", but it ran after the
+  // canonical check — so for these two the carve-out branch was dead code and
+  // the comment was wrong. Asserting the canonical verdict here means the
+  // comment cannot silently rot back into that state.
+  for (const name of ["volume", "timeRemap"]) {
+    assert.equal(
+      classifyKeyframeName(name),
+      "canonical",
+      `${name} is in CANONICAL_KEYFRAME_PROPERTIES — it must classify as canonical, not deferred`,
+    );
+    const result = validateSnapshot(makeKeyframeSnapshot({ [name]: 1 }));
+    assert.equal(result.valid, true, `${name} must be accepted`);
+    assert.equal(
+      result.semantic.some((w) => w.type === "deferred_keyframe_property"),
+      false,
+      `${name} is canonical by name — warning on it would be a false positive`,
+    );
+  }
+  // The two deferral sets are different on purpose and must stay different:
+  // validator = name-level (1 name), writer = value-level (3 names).
+  assert.deepEqual(
+    [...DEFERRED_KEYFRAME_NAMES].sort(),
+    ["playbackRate"],
+    "the validator's deferred set is name-level; the writer's 3-name passthrough set is a value-level concern",
+  );
+});
+
+test("canonical and effect-param tracks do NOT warn (no false positives)", () => {
+  const canonical = validateSnapshot(makeKeyframeSnapshot({ x: 100, opacity: 0.5 }));
+  assert.equal(canonical.valid, true);
+  assert.equal(
+    canonical.semantic.some((w) => w.type === "deferred_keyframe_property"),
+    false,
+    "a canonical track must stay silent",
+  );
+
+  const effectParam = validateSnapshot(
+    makeSnapshot({
+      keyframesByClip: {
+        "clip-1": {
+          "effect.fx-1.amount": {
+            property: "effect.fx-1.amount",
+            keyframes: [{ id: "kf-1", time: 0, value: 1, interpolation: "linear" }],
+            defaultValue: 1,
+          },
+        },
+      },
+    } as Partial<ExportSnapshot>),
+  );
+  assert.equal(effectParam.valid, true);
+  assert.equal(
+    effectParam.semantic.some((w) => w.type === "deferred_keyframe_property"),
+    false,
+    "an effect-param track must stay silent",
+  );
+});
+
+test("an unknown track is still structural, and is NOT reported as deferred", () => {
+  // The discrimination that matters: `deferred` must not swallow `unknown`, or
+  // the validator would stop catching genuinely bogus properties.
+  const result = validateSnapshot(makeKeyframeSnapshot({ bogusProp: 1 }));
+  assert.equal(result.valid, false, "an unknown property must still abort the export");
+  assert.ok(result.structural.some((e) => e.type === "unknown_keyframe_property"));
+  assert.equal(
+    result.semantic.some((w) => w.type === "deferred_keyframe_property"),
+    false,
+    "an unknown property must not be downgraded to a warning",
+  );
+});
+
+test("classifyKeyframeName returns four distinct verdicts", () => {
+  // The four-way distinction IS the fix. Collapsing `deferred` into either
+  // neighbour is exactly how the carve-out became invisible: as `canonical` it
+  // was silently accepted; as `unknown` it would abort every export with a
+  // playbackRate keyframe.
+  assert.equal(classifyKeyframeName("x"), "canonical");
+  assert.equal(classifyKeyframeName("opacity"), "canonical");
+  // volume/timeRemap are canonical by NAME — the writer defers their VALUES.
+  assert.equal(classifyKeyframeName("volume"), "canonical");
+  assert.equal(classifyKeyframeName("timeRemap"), "canonical");
+  assert.equal(classifyKeyframeName("effect.fx-1.amount"), "effect-param");
+  // playbackRate is the one name that is not canonical at all.
+  assert.equal(classifyKeyframeName("playbackRate"), "deferred");
+  assert.equal(classifyKeyframeName("bogusProp"), "unknown");
+  assert.equal(classifyKeyframeName(""), "unknown");
+  // Case sensitivity: the snapshot writer emits these exact names, so a
+  // differently-cased variant is genuinely unknown rather than deferred.
+  assert.equal(classifyKeyframeName("Volume"), "unknown");
+});
+
+// ---------------------------------------------------------------------------
+// The enforcement itself, pinned at the call site.
+//
+// The tests above prove `validateSnapshot` *reports* correctly. None of them
+// prove the export pipeline *acts* on the report: deleting the `throw` in
+// `export-controller.ts` would leave all 30+ of them green while the gate
+// stopped gating. That is the specific gap item 3 names ("the contract gate must
+// actually gate").
+//
+// The scan is a pure function over source text so the guard is negatively
+// testable by feeding it mutated copies — the frozen file is never modified to
+// prove its guard fires. Comments are stripped first: prose is not a call.
+// ---------------------------------------------------------------------------
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const EXPORT_CONTROLLER = join(
+  HERE,
+  "..",
+  "src",
+  "features",
+  "editor",
+  "render",
+  "export",
+  "export-controller.ts",
+);
+
+function stripComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/(^|[^:])\/\/.*$/gm, "$1 ");
+}
+
+/** An invalid snapshot must abort the export, not merely be noticed. */
+// No `s` flag: this pattern matches newlines via `[^}]*`, not `.`, so the flag
+// would be a no-op that only trips TS1501 under this tsconfig.
+const ENFORCES_RE = /if\s*\(\s*!\s*validation\.valid\s*\)\s*\{[^}]*throw\b/;
+
+function assertExportPipelineEnforcesValidation(code: string): void {
+  if (!/const\s+validation\s*=\s*validateSnapshot\(/.test(code)) {
+    throw new Error("the export pipeline no longer calls validateSnapshot — nothing gates the snapshot");
+  }
+  if (!ENFORCES_RE.test(code)) {
+    throw new Error("an invalid snapshot does not abort the export — the gate does not gate");
+  }
+}
+
+const REAL_EXPORT_CONTROLLER = stripComments(readFileSync(EXPORT_CONTROLLER, "utf8"));
+
+test("the export pipeline enforces validation (throws on an invalid snapshot)", () => {
+  assertExportPipelineEnforcesValidation(REAL_EXPORT_CONTROLLER);
+});
+
+test("the enforcement guard FIRES when the throw is removed", () => {
+  // Negative test for the guard: without it, a guard that never throws is
+  // indistinguishable from an export path that genuinely enforces.
+  const noThrow = REAL_EXPORT_CONTROLLER.replace(
+    /if\s*\(\s*!\s*validation\.valid\s*\)\s*\{[\s\S]*?\n  \}/,
+    "if (!validation.valid) { logValidationResult(validation); }",
+  );
+  assert.notEqual(
+    noThrow,
+    REAL_EXPORT_CONTROLLER,
+    "precondition: the mutation actually changed the source",
+  );
+  assert.throws(
+    () => assertExportPipelineEnforcesValidation(noThrow),
+    /does not abort the export/,
+    "a validation result that is inspected but not enforced must be caught",
+  );
+});
+
+test("the enforcement guard FIRES when the validator is not called at all", () => {
+  const noCall = REAL_EXPORT_CONTROLLER.replace(/const\s+validation\s*=\s*validateSnapshot\([^)]*\);/, "");
+  assert.notEqual(noCall, REAL_EXPORT_CONTROLLER, "precondition: the mutation actually changed the source");
+  assert.throws(
+    () => assertExportPipelineEnforcesValidation(noCall),
+    /no longer calls validateSnapshot/,
+    "an unvalidated export path must be caught",
+  );
+});
+
+test("the enforcement guard does NOT accept an enforcement mentioned only in a comment", () => {
+  const commented = REAL_EXPORT_CONTROLLER.replace(
+    /if\s*\(\s*!\s*validation\.valid\s*\)\s*\{[\s\S]*?\n  \}/,
+    "/* if (!validation.valid) { throw new Error('Invalid snapshot') } */",
+  );
+  assert.throws(
+    () => assertExportPipelineEnforcesValidation(stripComments(commented)),
+    /does not abort the export/,
+    "a commented-out throw must not satisfy the guard",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The TS ↔ Rust boundary: the name sets must agree.
+//
+// `snapshot-validator.ts` is a declared mirror of the Rust validator, and the
+// canonical-name set is the frozen contract shared with the native runtime
+// (types.ts: "the SINGLE source of truth"). The two sets agreeing is the whole
+// point of the boundary — if TS starts accepting a track Rust rejects (or vice
+// versa) the same project exports on one side and aborts on the other, with no
+// test anywhere else to notice.
+//
+// The scan is a pure function over source text, so the guard is negatively
+// testable by feeding it mutated copies — the Rust file is never edited to prove
+// its guard fires. This is the same pattern as the export-controller guard above.
+// ---------------------------------------------------------------------------
+
+const RUST_VALIDATOR_SRC = join(
+  HERE,
+  "..",
+  "..",
+  "..",
+  "native-export-runtime",
+  "crates",
+  "snapshot",
+  "src",
+  "validate.rs",
+);
+
+/** Drop Rust line comments (`//` and `///`) so prose can never be read as data. */
+function stripRustComments(text: string): string {
+  return text.replace(/\/\/.*$/gm, " ");
+}
+
+/**
+ * Extract a `const NAME: &[&str] = &[...];` string-array literal from Rust source.
+ * Throws if the constant is gone, so a rename surfaces as a failure rather than
+ * a silently empty comparison.
+ */
+function parseRustStringArray(code: string, constName: string): string[] {
+  const re = new RegExp(`const\\s+${constName}\\s*:\\s*&\\[&str\\]\\s*=\\s*&\\[([\\s\\S]*?)\\];`);
+  const match = re.exec(code);
+  if (!match) {
+    throw new Error(
+      `"${constName}" not found in ${RUST_VALIDATOR_SRC} — renamed or removed? update this guard`,
+    );
+  }
+  return [...match[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+}
+
+const REAL_RUST_VALIDATOR = stripRustComments(readFileSync(RUST_VALIDATOR_SRC, "utf8"));
+
+test("the TS canonical keyframe set equals the Rust validator's", () => {
+  const ts = Object.values(CANONICAL_KEYFRAME_PROPERTIES);
+  const rust = parseRustStringArray(REAL_RUST_VALIDATOR, "CANONICAL_KEYFRAME_NAMES");
+  assert.deepEqual(
+    [...ts].sort(),
+    [...rust].sort(),
+    "the canonical keyframe contract has drifted across the TS↔Rust boundary",
+  );
+});
+
+test("the TS deferred keyframe set equals the Rust validator's", () => {
+  // The specific thing GATE 3A.3 corrected: TS listed three deferred names while
+  // Rust lists one, because two of the three were already canonical.
+  const rust = parseRustStringArray(REAL_RUST_VALIDATOR, "DEFERRED_KEYFRAME_NAMES");
+  assert.deepEqual(
+    [...DEFERRED_KEYFRAME_NAMES].sort(),
+    [...rust].sort(),
+    "the deferred keyframe set has drifted across the TS↔Rust boundary",
+  );
+  assert.deepEqual(rust, ["playbackRate"], "Rust's deferred set is name-level and single");
+});
+
+test("the Rust-source guard is falsifiable (a mutated source changes the verdict)", () => {
+  // Negative control. Without this, a parser that always returned the expected
+  // value would pass the parity tests above no matter what the Rust file said.
+  const mutated = REAL_RUST_VALIDATOR.replace(
+    /const\s+DEFERRED_KEYFRAME_NAMES\s*:\s*&\[&str\]\s*=\s*&\[[^\]]*\]/,
+    'const DEFERRED_KEYFRAME_NAMES: &[&str] = &["playbackRate", "volume"]',
+  );
+  assert.notEqual(mutated, REAL_RUST_VALIDATOR, "precondition: the mutation actually changed the source");
+  assert.deepEqual(
+    parseRustStringArray(mutated, "DEFERRED_KEYFRAME_NAMES"),
+    ["playbackRate", "volume"],
+    "the parser must reflect the source it is given, not a hardcoded expectation",
+  );
+
+  const renamed = REAL_RUST_VALIDATOR.replace(/DEFERRED_KEYFRAME_NAMES/g, "SOMETHING_ELSE");
+  assert.throws(
+    () => parseRustStringArray(renamed, "DEFERRED_KEYFRAME_NAMES"),
+    /renamed or removed/,
+    "a renamed constant must fail loudly, not compare against an empty list",
+  );
+});
+
+test("Rust comments cannot satisfy the parity guard", () => {
+  // A commented-out entry must not count as a real one — otherwise deleting a
+  // name and leaving a comment about it would keep the boundary looking intact.
+  const withComment = [
+    'const DEFERRED_KEYFRAME_NAMES: &[&str] = &["playbackRate"];',
+    '// const DEFERRED_KEYFRAME_NAMES: &[&str] = &["volume", "timeRemap"];',
+  ].join("\n");
+  assert.deepEqual(
+    parseRustStringArray(stripRustComments(withComment), "DEFERRED_KEYFRAME_NAMES"),
+    ["playbackRate"],
+  );
 });
