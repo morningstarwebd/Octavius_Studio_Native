@@ -1,0 +1,252 @@
+/**
+ * tests/native-preview-driver-contract.test.ts
+ *
+ * Contract tests for GATE 1.3 / 1.4 — the native preview write half
+ * (ledger I.10.2 / App. H.11).
+ *
+ * WHAT THESE PROVE
+ * ----------------
+ *   - the toggle reaches `octavius_preview_config` and the scrub path reaches
+ *     `octavius_render_frame`, with the right argument NAMES (Tauri renames
+ *     command args to camelCase, so Rust's `time_ms` must be sent as `timeMs` —
+ *     an easy and silent failure);
+ *   - a default size of `0` is sent explicitly, so the shell derives the frame
+ *     size from the sequence canvas rather than the UI guessing one;
+ *   - outside the Tauri shell nothing is issued and every call resolves to
+ *     `null`, which is the caller's signal to leave the web path in charge;
+ *   - the two payload shapes match the Rust structs field-for-field;
+ *   - the call sites stay VISIBLE to the bridge-wiring gate;
+ *   - no timers, and no project serialization.
+ *
+ * RUN: node --import tsx --test tests/native-preview-driver-contract.test.ts
+ */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+	NATIVE_PREVIEW_CONFIG_FIELDS,
+	NATIVE_RENDERED_FRAME_FIELDS,
+	createNativePreviewRouter,
+	requestNativeFrame,
+	setNativePreviewEnabled,
+	type NativePreviewConfig,
+	type NativePreviewInvoke,
+	type NativeRenderedFrame,
+} from "../src/features/editor/player/native-preview-driver";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DRIVER_SRC = join(HERE, "../src/features/editor/player/native-preview-driver.ts");
+
+const SAMPLE_CONFIG: NativePreviewConfig = { enabled: true, width: 640, height: 360 };
+
+const TINY_PNG_B64 =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+const SAMPLE_FRAME: NativeRenderedFrame = {
+	width: 640,
+	height: 360,
+	png_base64: TINY_PNG_B64,
+};
+
+interface RecordedCall {
+	command: string;
+	args?: Record<string, unknown>;
+}
+
+/**
+ * A recording `invoke`. The response is chosen per command so the two routes
+ * cannot accidentally assert against each other's payload.
+ */
+function recordingInvoke(): {
+	calls: RecordedCall[];
+	invoke: NativePreviewInvoke;
+} {
+	const calls: RecordedCall[] = [];
+	const invoke = ((command: string, args?: Record<string, unknown>) => {
+		calls.push({ command, args });
+		if (command === "octavius_preview_config") {
+			return Promise.resolve(SAMPLE_CONFIG);
+		}
+		return Promise.resolve(SAMPLE_FRAME);
+	}) as NativePreviewInvoke;
+	return { calls, invoke };
+}
+
+/** An `invoke` that reports "not in the native shell". */
+const absentInvoke: NativePreviewInvoke = () => null;
+
+// ---------------------------------------------------------------------------
+// routing + argument names
+// ---------------------------------------------------------------------------
+
+test("configure issues octavius_preview_config with enabled and an explicit 0 size", async () => {
+	const { calls, invoke } = recordingInvoke();
+	const router = createNativePreviewRouter(invoke);
+
+	const result = await router.configure(true);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].command, "octavius_preview_config");
+	// `0` must be sent explicitly rather than omitted: it is the shell's
+	// "follow the sequence canvas" signal, and the shell clamps/derives from it.
+	assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0 });
+	assert.deepEqual(result, SAMPLE_CONFIG);
+});
+
+test("configure passes an explicit size through unchanged", async () => {
+	const { calls, invoke } = recordingInvoke();
+	const router = createNativePreviewRouter(invoke);
+
+	await router.configure(false, 1280, 720);
+	assert.deepEqual(calls[0].args, { enabled: false, width: 1280, height: 720 });
+});
+
+test("renderFrame sends camelCase timeMs — not the Rust snake_case name", async () => {
+	const { calls, invoke } = recordingInvoke();
+	const router = createNativePreviewRouter(invoke);
+
+	const result = await router.renderFrame(2500.5);
+	assert.equal(calls[0].command, "octavius_render_frame");
+	// THE trap: Tauri renames command args to camelCase, so Rust's
+	// `time_ms: f64` is reached only via `timeMs`. Sending `time_ms` fails at
+	// the boundary with no compile-time signal on either side.
+	assert.deepEqual(calls[0].args, { timeMs: 2500.5, width: 0, height: 0 });
+	assert.ok(
+		!Object.hasOwn(calls[0].args as object, "time_ms"),
+		"snake_case time_ms must never be sent",
+	);
+	assert.deepEqual(result, SAMPLE_FRAME);
+});
+
+test("renderFrame carries an explicit size when given one", async () => {
+	const { calls, invoke } = recordingInvoke();
+	const router = createNativePreviewRouter(invoke);
+
+	await router.renderFrame(0, 32, 32);
+	assert.deepEqual(calls[0].args, { timeMs: 0, width: 32, height: 32 });
+});
+
+test("the exported helpers drive the production router, not a private copy", async () => {
+	// `setNativePreviewEnabled` / `requestNativeFrame` are bound to the REAL
+	// `invokeNative`, so an injected router cannot observe them. Install a fake
+	// Tauri host instead and assert what actually reaches the wire.
+	const calls: RecordedCall[] = [];
+	(globalThis as unknown as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string, args?: Record<string, unknown>) {
+				calls.push({ command, args });
+				if (command === "octavius_preview_config") {
+					return Promise.resolve(SAMPLE_CONFIG);
+				}
+				return Promise.resolve(SAMPLE_FRAME);
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+	try {
+		const cfg = await setNativePreviewEnabled(true);
+		assert.deepEqual(cfg, SAMPLE_CONFIG, "the helper must return the shell's config");
+
+		const frame = await requestNativeFrame(1000);
+		assert.deepEqual(frame, SAMPLE_FRAME, "the helper must return the shell's frame");
+
+		assert.deepEqual(
+			calls.map((c) => c.command),
+			["octavius_preview_config", "octavius_render_frame"],
+		);
+		assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0 });
+		assert.deepEqual(calls[1].args, { timeMs: 1000, width: 0, height: 0 });
+	} finally {
+		delete (globalThis as unknown as { window?: unknown }).window;
+	}
+});
+
+test("the helpers are inert when no shell is present", async () => {
+	// Same production path, no host: nothing must be issued and nothing thrown.
+	assert.equal(await setNativePreviewEnabled(true), null);
+	assert.equal(await requestNativeFrame(1000), null);
+});
+
+// ---------------------------------------------------------------------------
+// inert outside the native shell
+// ---------------------------------------------------------------------------
+
+test("outside the shell every route resolves to null and issues nothing", async () => {
+	const router = createNativePreviewRouter(absentInvoke);
+	assert.equal(await router.configure(true), null);
+	assert.equal(await router.renderFrame(1000), null);
+});
+
+// ---------------------------------------------------------------------------
+// payload contracts
+// ---------------------------------------------------------------------------
+
+test("the config payload is exactly the three Rust PreviewConfig fields", () => {
+	assert.deepEqual([...NATIVE_PREVIEW_CONFIG_FIELDS], ["enabled", "width", "height"]);
+	assert.deepEqual([...NATIVE_PREVIEW_CONFIG_FIELDS].sort(), Object.keys(SAMPLE_CONFIG).sort());
+});
+
+test("the rendered-frame payload is exactly the three Rust RenderedFrameView fields", () => {
+	assert.deepEqual([...NATIVE_RENDERED_FRAME_FIELDS], ["width", "height", "png_base64"]);
+	assert.deepEqual(
+		[...NATIVE_RENDERED_FRAME_FIELDS].sort(),
+		Object.keys(SAMPLE_FRAME).sort(),
+	);
+	// The body must stay bare — the UI adds the data-url prefix exactly once.
+	assert.ok(!SAMPLE_FRAME.png_base64.startsWith("data:"));
+});
+
+test("a rendered frame decodes to a real PNG", () => {
+	const decoded = Buffer.from(SAMPLE_FRAME.png_base64, "base64");
+	assert.equal(decoded.subarray(1, 4).toString("latin1"), "PNG");
+});
+
+// ---------------------------------------------------------------------------
+// structural guards
+// ---------------------------------------------------------------------------
+
+test("the driver does not poll", () => {
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	for (const token of ["setInterval", "setTimeout", "requestAnimationFrame", "setImmediate"]) {
+		assert.ok(!src.includes(token), `must not use ${token} — the shell pushes frames`);
+	}
+});
+
+test("the driver cannot touch the store, the playhead or the project", () => {
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	for (const forbidden of [
+		"engine-core",
+		"engine/commands",
+		"live-playhead",
+		"native-transport-driver",
+		"engineStore",
+		"JSON.stringify",
+		"dispatch(",
+	]) {
+		assert.ok(
+			!src.includes(forbidden),
+			`native-preview-driver.ts must not reference ${forbidden}`,
+		);
+	}
+
+	// Only the bridge may be imported, so outside the shell this module has no
+	// reachable effect at all.
+	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
+	assert.deepEqual(froms, ["../bridge/native-event-bridge"]);
+});
+
+test("the gate's own pattern can see both command literals", () => {
+	// The bridge-wiring gate scans for `invoke("<command>")`. Routing these
+	// through a constants map would blind the tripwire for this surface.
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	for (const command of ["octavius_preview_config", "octavius_render_frame"]) {
+		assert.ok(
+			src.includes(`"${command}"`),
+			`the gate must see the literal ${command}`,
+		);
+	}
+});
