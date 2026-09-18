@@ -50,7 +50,7 @@
     }
   ],
   "durationMs": {
-    "value": 2,
+    "value": 2000,
     "source": "mediainfo",
     "confidence": "exact"
   },
