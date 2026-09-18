@@ -29,7 +29,7 @@
 use crate::dispatch::Store;
 use crate::timeline::TimelineMetrics;
 use octavius_core::commands::{
-    add_clip, add_marker, add_track, clone_clip, delete_clips, link_clips, move_clip,
+    add_marker, add_track, clone_clip, delete_clips, link_clips, move_clip,
     remove_marker, remove_track, remove_transition, ripple_delete, set_mark_in, set_mark_out,
     set_playhead, set_selection, set_tool, set_zoom, split_clip, trim_clip_edge, unlink_clips,
     unmerge_clip, update_marker, update_track, RippleScope, TrimEdge, TrimRecovery,
@@ -39,6 +39,7 @@ use octavius_core::model::{
     TrackType,
 };
 use octavius_core::ripple_delete::{plan_ripple_delete, ripple_plan_has_change, RippleOperation};
+use octavius_core::time::js_round;
 use octavius_core::selectors::{
     select_clip_at_playhead, select_fps, select_ordered_tracks, select_track_clips,
 };
@@ -414,7 +415,7 @@ impl SnapEngine {
         if self.snap_to_grid {
             let frame_ms = 1000.0 / fps.max(1.0);
             let grid = frame_ms * 5.0;
-            let snapped = (position / grid).round() * grid;
+            let snapped = js_round(position / grid) * grid;
             if (position - snapped).abs() <= threshold {
                 return SnapResult {
                     position: snapped,
@@ -527,7 +528,7 @@ pub fn razor_split_at(store: &mut Store, clip_id: &str, cursor_ms: f64) -> bool 
         return false;
     };
     let fps = select_fps(&store.project).max(1.0);
-    let cut = (cursor_ms / 1000.0 * fps).round() / fps * 1000.0;
+    let cut = js_round(cursor_ms / 1000.0 * fps) / fps * 1000.0;
     if !(clip.display.from < cut && cut < clip.display.to) {
         return false;
     }
@@ -707,7 +708,7 @@ pub fn commit_trim(
     };
     let fps = select_fps(&store.project).max(1.0);
     let frame_ms = 1000.0 / fps;
-    let delta = (raw_delta_ms / frame_ms).round() * frame_ms;
+    let delta = js_round(raw_delta_ms / frame_ms) * frame_ms;
     let new_trim = match edge {
         TrimEdge::Right => TimeRange {
             from: origin_trim.from,
@@ -738,56 +739,174 @@ pub fn commit_trim(
 
 /// Copy: buffer deep copies of the selected clips (menu-clip fallback omitted
 /// — native emitters always pass explicit selection; empty → 0).
+///
+/// Delegates to [`Store::copy_to_clipboard`] so the command path
+/// (`COPY_SELECTION`) and the ops path can never drift.
 pub fn copy_selection(store: &mut Store) -> usize {
-    let sel = store.project.ui.selection.clone();
-    store.clipboard = sel
-        .iter()
-        .filter_map(|id| store.project.clips.get(id).cloned())
-        .collect();
+    store.copy_to_clipboard(&[]);
     store.clipboard.len()
 }
 
 /// Paste: `offset = playhead - minFrom`, fresh ids, link groups stripped,
 /// same source lanes, then select the new clips (TS handlePaste exactly).
-/// NOTE: TS wraps the fan-out in one undo batch; the native store has no
-/// batch API yet, so each ADD_CLIP is its own history entry. Per-step undo
-/// stays correct; single-entry paste undo is a future store refinement.
+///
+/// **ONE history entry** — the fan-out runs inside a store batch. TS writes N
+/// entries today; batching is a shared-contract fix (ledger §10.1 + I.6).
 pub fn paste_at_playhead(store: &mut Store) -> Vec<String> {
-    if store.clipboard.is_empty() {
+    if !store.paste_from_clipboard(None) {
         return vec![];
     }
-    let buffered = store.clipboard.clone();
-    let min_from = buffered
-        .iter()
-        .map(|c| c.display.from)
-        .fold(f64::INFINITY, f64::min);
-    let playhead = store.project.ui.playhead_time;
-    let mut new_ids = Vec::new();
-    for src in &buffered {
-        let id = uuid::Uuid::new_v4().to_string();
-        let offset = playhead - min_from;
-        let from = (src.display.from + offset).max(0.0);
-        let to = from + src.duration_ms();
-        let mut clip = src.clone();
-        clip.id = id.clone();
-        clip.display = TimeRange { from, to };
-        clip.link_group_id = None;
-        store.dispatch(add_clip(clip, Some(src.track_id.clone())));
-        new_ids.push(id);
-    }
-    if !new_ids.is_empty() {
-        store.dispatch(set_selection(new_ids.clone()));
-    }
-    new_ids
+    // Newly pasted ids are exactly the selection the paste installed.
+    store.project.ui.selection.clone()
 }
 
 /// Cut: copy, then delete via the transition-aware path (menu-bar parity:
 /// `setClipboard` + `DELETE_CLIP` + `removeTransition`).
 pub fn cut_selection(store: &mut Store) -> bool {
-    if copy_selection(store) == 0 {
-        return false;
+    store.cut_to_clipboard(&[])
+}
+
+// ---------------------------------------------------------------------------
+// Shape tool (`§2 rectangle`) — real `ClipType::Shape`
+//
+// The TS tool created a text clip flagged as a shape with dead size/colour
+// fields, so the native `render_shape` never received `backgroundColor` /
+// `borderRadius` / `width` / `height`. Native emits a REAL shape clip through
+// `SHAPE_ADD` carrying exactly the keys `clip_eval::shape_style` reads.
+// ---------------------------------------------------------------------------
+
+/// Default shape geometry (TS rectangle tool drag-to-size starts here).
+pub const DEFAULT_SHAPE_WIDTH: f64 = 100.0;
+pub const DEFAULT_SHAPE_HEIGHT: f64 = 100.0;
+/// Preview default solid fill (`clip_eval.rs` falls back to `#808080`).
+pub const DEFAULT_SHAPE_COLOR: &str = "#808080";
+/// TS rectangle tool creates a 5 s clip like the text tool.
+pub const DEFAULT_SHAPE_DURATION_MS: f64 = 5000.0;
+
+/// Build a real Shape clip. `x`/`y` are the box top-left in canvas px (the
+/// v4 TRANSFORM_CONTRACT semantics `render_shape` reads), `width`/`height` the
+/// element box used for `borderRadius` normalization and click-position.
+#[allow(clippy::too_many_arguments)]
+pub fn make_shape_clip(
+    clip_id: &str,
+    track_id: &str,
+    start_ms: f64,
+    duration_ms: f64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    background_color: &str,
+    border_radius: f64,
+) -> Clip {
+    let mut transform = octavius_core::model::Transform::default();
+    transform.x = x;
+    transform.y = y;
+    Clip {
+        id: clip_id.to_string(),
+        clip_type: ClipType::Shape,
+        track_id: track_id.to_string(),
+        asset_id: None,
+        name: "Shape".to_string(),
+        display: TimeRange {
+            from: start_ms,
+            to: start_ms + duration_ms.max(1.0),
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: duration_ms.max(1.0),
+        },
+        transform,
+        details: serde_json::json!({
+            "backgroundColor": background_color,
+            "borderRadius": border_radius,
+            "width": width,
+            "height": height,
+        }),
+        applied_effects: vec![],
+        effect_ids: vec![],
+        keyframe_ids: vec![],
+        metadata: None,
+        link_group_id: None,
+        is_rotoscope_subject: false,
+        rotoscope_source_track_id: None,
+        rotoscope_matte_set_id: None,
+        rotoscope_matte_version: None,
+        rotoscope_matte_quality: None,
+        label: None,
+        is_merged: false,
+        merged_clip_data: None,
+        source_fps: None,
+        source_duration: None,
+        insertion_in: None,
+        insertion_out: None,
     }
-    delete_selection(store)
+}
+
+/// `rectangle` tool: create a real shape at `start_ms` on `track_id`.
+/// Returns the new clip id, or `None` when the track does not exist.
+#[allow(clippy::too_many_arguments)]
+pub fn add_shape_at(
+    store: &mut Store,
+    track_id: &str,
+    start_ms: f64,
+    duration_ms: f64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    background_color: &str,
+    border_radius: f64,
+) -> Option<String> {
+    if !store.project.tracks.contains_key(track_id) {
+        return None;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let clip = make_shape_clip(
+        &id,
+        track_id,
+        start_ms,
+        duration_ms,
+        x,
+        y,
+        width,
+        height,
+        background_color,
+        border_radius,
+    );
+    store.dispatch(octavius_core::commands::EditorCommand::ShapeAdd {
+        clip,
+        trackId: Some(track_id.to_string()),
+    })
+    .then_some(id)
+}
+
+/// `rectangle` tool with drag-to-size: `drag_end` is the pointer release
+/// position, so the box is normalized (negative drags flip to a positive box).
+#[allow(clippy::too_many_arguments)]
+pub fn add_shape_drag(
+    store: &mut Store,
+    track_id: &str,
+    start_ms: f64,
+    drag_start: (f64, f64),
+    drag_end: (f64, f64),
+) -> Option<String> {
+    let x = drag_start.0.min(drag_end.0);
+    let y = drag_start.1.min(drag_end.1);
+    let w = (drag_end.0 - drag_start.0).abs().max(1.0);
+    let h = (drag_end.1 - drag_start.1).abs().max(1.0);
+    add_shape_at(
+        store,
+        track_id,
+        start_ms,
+        DEFAULT_SHAPE_DURATION_MS,
+        x,
+        y,
+        w,
+        h,
+        DEFAULT_SHAPE_COLOR,
+        0.0,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1441,7 +1560,7 @@ pub fn commit_preview_lane(store: &mut Store, clip_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octavius_core::commands::add_track;
+    use octavius_core::commands::{add_clip, add_track};
     use octavius_core::model::{ClipType, TrackGroup, TrackType};
 
     fn mk_track(id: &str, order: i32) -> Track {
@@ -1798,6 +1917,130 @@ mod tests {
         assert_eq!(s.history.depth(), 0);
     }
 
+    // -- GATE 3A.2: "one paste = ONE history entry" (shared contract) --
+    //
+    // The web side is pinned by
+    // `apps/editor-ui/tests/clipboard-batch-contract.test.ts`. Both sides must
+    // write exactly one entry, because the web caps history at 10 (`MAX_HISTORY`)
+    // — an unbatched paste of 10+ clips would evict the entire undo stack in a
+    // single gesture. Native caps at 120, so the count is a *shared contract*
+    // rather than a local detail of either store.
+
+    #[test]
+    fn paste_of_n_clips_costs_exactly_one_history_entry() {
+        let mut s = seeded();
+        select_clip(&mut s, "a", false);
+        select_clip(&mut s, "b", true);
+        assert_eq!(copy_selection(&mut s), 2);
+        // Copy buffers; it does not edit (TS keeps the buffer outside engine state).
+        assert_eq!(s.history.depth(), 0, "copy must not enter history");
+
+        s.dispatch(set_playhead(5000.0));
+        let ids = paste_at_playhead(&mut s);
+        assert_eq!(ids.len(), 2, "precondition: two clips pasted");
+        assert_eq!(s.history.depth(), 1, "N clips must cost ONE history entry");
+
+        // ONE undo removes the whole paste and stops there. If the paste had
+        // written N entries, this undo would have removed only the last clip and
+        // left depth at N-1.
+        assert!(s.undo());
+        for id in &ids {
+            assert!(
+                !s.project.clips.contains_key(id),
+                "paste did not fully undo: {id}"
+            );
+        }
+        assert_eq!(s.history.depth(), 0, "the paste was more than one entry");
+        assert!(s.project.clips.contains_key("a"), "one undo reached past the paste");
+        assert!(s.project.clips.contains_key("b"), "one undo reached past the paste");
+
+        // Redo restores the whole paste as one step too.
+        assert!(s.redo());
+        for id in &ids {
+            assert!(s.project.clips.contains_key(id), "redo lost a pasted clip: {id}");
+        }
+        assert_eq!(s.history.depth(), 1);
+    }
+
+    #[test]
+    fn paste_larger_than_the_web_history_cap_still_costs_one_entry() {
+        // 12 is chosen to sit just past the WEB's cap (10), because that is the
+        // boundary where batching stops being cosmetic: unbatched, 12 clips
+        // would push 12 entries and evict all prior history. Native's own cap is
+        // 120, so this number is about the shared contract, not native's limit.
+        let mut s = Store::new_without_default_lanes("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        for i in 0..12 {
+            let id = format!("c{i}");
+            s.dispatch(add_clip(
+                mk_clip(&id, "v1", i as f64 * 1000.0, i as f64 * 1000.0 + 500.0),
+                Some("v1".to_string()),
+            ));
+        }
+        s.history = octavius_core::history::History::new();
+        s.project.ui.selection = (0..12).map(|i| format!("c{i}")).collect();
+        assert_eq!(copy_selection(&mut s), 12);
+
+        let ids = paste_at_playhead(&mut s);
+        assert_eq!(ids.len(), 12, "precondition: twelve clips pasted");
+        assert_eq!(s.history.depth(), 1, "12 clips must still cost ONE entry");
+
+        assert!(s.undo());
+        assert_eq!(s.history.depth(), 0);
+        for id in &ids {
+            assert!(
+                !s.project.clips.contains_key(id),
+                "paste did not fully undo: {id}"
+            );
+        }
+        for i in 0..12 {
+            assert!(
+                s.project.clips.contains_key(&format!("c{i}")),
+                "an original clip was lost by the paste/undo round trip"
+            );
+        }
+    }
+
+    #[test]
+    fn paste_inside_an_outer_batch_is_absorbed_into_one_entry() {
+        // `paste_from_clipboard` opens a batch unconditionally, so calling it
+        // from inside another batch must not push a second entry — the depth
+        // counter collapses them. This is what makes a future paste-while-
+        // dragging path safe by construction rather than by discipline.
+        let mut s = seeded();
+        select_clip(&mut s, "a", false);
+        copy_selection(&mut s);
+
+        s.begin_batch();
+        s.dispatch(add_clip(
+            mk_clip("outer", "v1", 6000.0, 6500.0),
+            Some("v1".to_string()),
+        ));
+        let ids = paste_at_playhead(&mut s);
+        // A SECOND edit after the paste, still inside the outer batch. This is
+        // what makes the test sensitive to depth mismanagement rather than just
+        // to ordering: if the inner paste had closed the outer batch (underflow),
+        // this dispatch would land outside it and push its own entry, leaving
+        // depth at 2 instead of 1.
+        s.dispatch(add_clip(
+            mk_clip("outer2", "v1", 7000.0, 7500.0),
+            Some("v1".to_string()),
+        ));
+        s.end_batch();
+
+        assert_eq!(s.history.depth(), 1, "the inner paste must not push its own entry");
+        assert!(s.undo());
+        assert!(!s.project.clips.contains_key("outer"), "the outer edit should undo");
+        assert!(!s.project.clips.contains_key("outer2"), "the outer batch closed early");
+        for id in &ids {
+            assert!(
+                !s.project.clips.contains_key(id),
+                "the paste should undo together with the outer edit"
+            );
+        }
+        assert!(s.project.clips.contains_key("a"), "one undo reached past the batch");
+    }
+
     // -- markers / zoom / ripple --
     #[test]
     fn marker_add_and_next_prev_seek() {
@@ -2043,4 +2286,79 @@ mod tests {
         assert!(s.project.tracks[&track_id].name.starts_with('V'));
         assert!(!commit_preview_lane(&mut s, "missing"));
     }
+
+    // -- shape tool (§2 rectangle → real ClipType::Shape) --
+    #[test]
+    fn add_shape_at_emits_real_shape_with_render_fields() {
+        let mut s = seeded();
+        let id = add_shape_at(
+            &mut s,
+            "v1",
+            1000.0,
+            DEFAULT_SHAPE_DURATION_MS,
+            40.0,
+            60.0,
+            320.0,
+            180.0,
+            "#ff0000",
+            12.0,
+        )
+        .expect("shape created");
+        let clip = &s.project.clips[&id];
+        assert_eq!(clip.clip_type, ClipType::Shape);
+        assert_eq!(clip.display.from, 1000.0);
+        assert_eq!(clip.display.to, 6000.0);
+        assert_eq!(clip.details["backgroundColor"], "#ff0000");
+        assert_eq!(clip.details["borderRadius"].as_f64().unwrap(), 12.0);
+        assert_eq!(clip.transform.x, 40.0);
+        assert_eq!(clip.transform.y, 60.0);
+        assert!(s.project.tracks["v1"].clip_ids.contains(&id));
+        // Creating a shape is one undoable gesture.
+        assert!(s.undo());
+        assert!(!s.project.clips.contains_key(&id));
+    }
+
+    #[test]
+    fn add_shape_at_guards_missing_track() {
+        let mut s = seeded();
+        assert!(add_shape_at(
+            &mut s, "nope", 0.0, 5000.0, 0.0, 0.0, 100.0, 100.0, DEFAULT_SHAPE_COLOR, 0.0
+        )
+        .is_none());
+    }
+
+    /// Drag-to-size normalizes a negative drag into a positive box.
+    #[test]
+    fn add_shape_drag_normalizes_negative_drag() {
+        let mut s = seeded();
+        let id = add_shape_drag(&mut s, "v1", 0.0, (400.0, 300.0), (100.0, 50.0))
+            .expect("shape created");
+        let clip = &s.project.clips[&id];
+        assert_eq!(clip.transform.x, 100.0);
+        assert_eq!(clip.transform.y, 50.0);
+        assert_eq!(clip.details["width"].as_f64().unwrap(), 300.0);
+        assert_eq!(clip.details["height"].as_f64().unwrap(), 250.0);
+    }
+
+    /// Track-select forward: boundary is the clicked clip's `display.from`,
+    /// never the playhead; linked companions travel with the selection.
+    #[test]
+    fn track_forward_selection_uses_clip_start_as_boundary() {
+        let mut s = seeded();
+        s.dispatch(set_playhead(9000.0)); // must NOT influence the boundary
+        let ids = track_forward_selection(&s, Some("b"), 0.0, false);
+        assert_eq!(ids, vec!["b".to_string()]);
+        // Empty-area click uses the click time across every track.
+        let ids = track_forward_selection(&s, None, 1500.0, true);
+        assert_eq!(ids, vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn track_forward_selection_includes_linked_companions() {
+        let mut s = seeded();
+        s.dispatch(link_clips(vec!["a".to_string(), "b".to_string()]));
+        let ids = track_forward_selection(&s, Some("a"), 0.0, false);
+        assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
+    }
+
 }
