@@ -29,7 +29,7 @@ use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{import_media_file, kind_for_extension, media_rows};
 use octavius_app::persistence_ops;
 use octavius_core::commands::EditorCommand;
-use octavius_core::selectors::{select_duration, select_fps};
+use octavius_core::selectors::{select_canvas, select_duration, select_fps};
 use octavius_playback::audio_sink::{AudioSink, PreviewAudioSink};
 use octavius_playback::export_chain::ExportConfig;
 use octavius_playback::frame_cache::{FrameCache, FrameKey, RgbaFrame};
@@ -203,23 +203,92 @@ impl From<TransportState> for PlaybackTransport {
 
 /// Preview-render configuration surfaced to the UI (Phase 9). The native render
 /// loop streams frames only while this is enabled AND the transport is playing.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+///
+/// `enabled` defaults to `false` and is only ever set through
+/// `octavius_preview_config` — i.e. by a real user action, never by a build-time
+/// constant. The default is "off" so the verified transport behaviour is
+/// unchanged until someone deliberately opts in.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct PreviewConfig {
     pub enabled: bool,
     pub width: u32,
     pub height: u32,
 }
 
+/// Longest edge of a *streamed* preview frame.
+///
+/// This is the streaming budget, deliberately independent of
+/// [`PreviewConfig::MAX_DIMENSION`] (which bounds a one-shot
+/// `octavius_render_frame` request). The render loop allocates
+/// `w * h * 4` bytes per frame and then encodes a PNG, so the streaming size has
+/// to stay cheap enough to sustain ~30fps.
+pub const PREVIEW_LONGEST_EDGE: u32 = 640;
+
+impl PreviewConfig {
+    /// Smallest accepted preview edge. Below this the preview conveys nothing
+    /// and the per-frame encode cost stops being worth paying.
+    pub const MIN_DIMENSION: u32 = 16;
+    /// Largest accepted preview edge. 4K is the widest program monitor we
+    /// support, and it bounds worst-case allocation at ~33 MB/frame.
+    pub const MAX_DIMENSION: u32 = 3840;
+
+    /// Clamp a requested size into the renderable range.
+    ///
+    /// Applied at the command boundary (I.3): the render loop is then entitled
+    /// to trust its config instead of defending against a bad size deep inside a
+    /// hot loop. An unbounded size here is a memory hazard, not a cosmetic
+    /// issue — `width.max(1)` alone would happily accept 100_000×100_000.
+    pub fn clamp_dimensions(width: u32, height: u32) -> (u32, u32) {
+        (
+            width.clamp(Self::MIN_DIMENSION, Self::MAX_DIMENSION),
+            height.clamp(Self::MIN_DIMENSION, Self::MAX_DIMENSION),
+        )
+    }
+
+    /// Bytes one rendered frame occupies at this size (RGBA8).
+    pub fn frame_bytes(&self) -> usize {
+        (self.width as usize) * (self.height as usize) * 4
+    }
+}
+
 impl Default for PreviewConfig {
     fn default() -> Self {
-        // Modest preview size; the renderer scales the full canvas down, so this
-        // stays cheap enough to stream continuously without a GPU guarantee.
+        // 640x360 is `preview_size_for_canvas` applied to a 16:9 canvas — the
+        // default is the 16:9 case of the general rule, not a separate constant.
         Self {
             enabled: false,
             width: 640,
             height: 360,
         }
     }
+}
+
+/// Pick a streamed-preview size that **follows the sequence canvas aspect**
+/// while staying within the streaming budget.
+///
+/// A fixed 640x360 default letterboxes a 9:16 or 1:1 project, so the program
+/// monitor's framing would differ from the export. Deriving the size from the
+/// canvas keeps framing identical at every aspect ratio:
+///
+/// | canvas | preview |
+/// |---|---|
+/// | 1920x1080 | 640x360 (unchanged default) |
+/// | 1080x1920 | 360x640 |
+/// | 1080x1080 | 640x640 |
+/// | 640x360 | 640x360 (1:1, no upscale) |
+///
+/// `(0, 0)` means "canvas unknown" and falls back to 16:9.
+fn preview_size_for_canvas(canvas_w: u32, canvas_h: u32) -> (u32, u32) {
+    let (cw, ch) = if canvas_w == 0 || canvas_h == 0 {
+        (16, 9)
+    } else {
+        (canvas_w, canvas_h)
+    };
+    let longest = cw.max(ch);
+    let scale = PREVIEW_LONGEST_EDGE as f64 / longest as f64;
+    let w = ((cw as f64 * scale).round() as u32).max(PreviewConfig::MIN_DIMENSION);
+    let h = ((ch as f64 * scale).round() as u32).max(PreviewConfig::MIN_DIMENSION);
+    PreviewConfig::clamp_dimensions(w, h)
 }
 
 /// One streamed preview frame: the transport at the moment of render plus the
@@ -451,8 +520,221 @@ fn octavius_redo(state: State<AppState>) -> bool {
     ok
 }
 
-/// Current undo/redo availability (drives the UI's disabled-state, like TS
-/// `canUndo`/`canRedo`).
+// ---------------------------------------------------------------------------
+// §10.1 native command endpoints (2026-09-18)
+//
+// Clipboard / keyframe / mask / effect-clipboard surfaces. These are THIN
+// wrappers over the SAME `Store::dispatch` path the wire commands use, so
+// there is exactly one command architecture (ledger I.1) and no duplicated
+// reducer logic. Content edits drop the frame cache exactly like
+// `octavius_dispatch` does.
+// ---------------------------------------------------------------------------
+
+/// Content edit through the store: dispatch, then drop every cached frame
+/// (identical invalidation rule to `octavius_dispatch`).
+fn dispatch_content(state: &State<AppState>, cmd: EditorCommand) -> bool {
+    let applied = state.store.lock().dispatch(cmd);
+    if applied {
+        state.frame_cache.lock().clear();
+    }
+    applied
+}
+
+/// `COPY_SELECTION` — buffer deep copies of `clip_ids` (empty ⇒ current
+/// selection). Store-local: never touches history or the project.
+#[tauri::command]
+fn octavius_clipboard_copy(state: State<AppState>, clip_ids: Vec<String>) -> bool {
+    state.store.lock().copy_to_clipboard(&clip_ids)
+}
+
+/// `PASTE_AT_PLAYHEAD` — paste the clipboard; ONE undo entry. `playhead_ms`
+/// overrides the store playhead when present.
+#[tauri::command]
+fn octavius_clipboard_paste(state: State<AppState>, playhead_ms: Option<f64>) -> bool {
+    dispatch_content(&state, EditorCommand::PasteAtPlayhead { playheadMs: playhead_ms })
+}
+
+/// `CUT_SELECTION` — copy, then transition-aware delete.
+#[tauri::command]
+fn octavius_clipboard_cut(state: State<AppState>, clip_ids: Vec<String>) -> bool {
+    dispatch_content(&state, EditorCommand::CutSelection { clipIds: clip_ids })
+}
+
+/// `EFFECT_COPY` — buffer the named effects of one clip.
+#[tauri::command]
+fn octavius_effect_copy(state: State<AppState>, clip_id: String, effect_ids: Vec<String>) -> bool {
+    state.store.lock().copy_effects_to_clipboard(&clip_id, Some(&effect_ids))
+}
+
+/// `EFFECT_COPY_ALL` — buffer every effect of one clip.
+#[tauri::command]
+fn octavius_effect_copy_all(state: State<AppState>, clip_id: String) -> bool {
+    state.store.lock().copy_effects_to_clipboard(&clip_id, None)
+}
+
+/// `EFFECT_PASTE` — append the buffered effects with fresh ids (force-enabled).
+#[tauri::command]
+fn octavius_effect_paste(state: State<AppState>, clip_id: String) -> bool {
+    dispatch_content(&state, EditorCommand::EffectPaste { clipId: clip_id })
+}
+
+/// `KEYFRAME_ADD` — add/replace one clip-local keyframe.
+#[tauri::command]
+fn octavius_keyframe_add(
+    state: State<AppState>,
+    clip_id: String,
+    property: String,
+    time_ms: f64,
+    value: serde_json::Value,
+    interpolation: Option<String>,
+    keyframe_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::KeyframeAdd {
+            clipId: clip_id,
+            property,
+            timeMs: time_ms,
+            value,
+            interpolation,
+            keyframeId: keyframe_id,
+        },
+    )
+}
+
+/// `KEYFRAME_UPDATE` — retarget one keyframe's value and/or interpolation.
+#[tauri::command]
+fn octavius_keyframe_update(
+    state: State<AppState>,
+    clip_id: String,
+    property: String,
+    keyframe_id: String,
+    value: Option<serde_json::Value>,
+    interpolation: Option<String>,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::KeyframeUpdate {
+            clipId: clip_id,
+            property,
+            keyframeId: keyframe_id,
+            value,
+            interpolation,
+        },
+    )
+}
+
+/// `KEYFRAME_REMOVE` — drop one keyframe.
+#[tauri::command]
+fn octavius_keyframe_remove(
+    state: State<AppState>,
+    clip_id: String,
+    property: String,
+    keyframe_id: String,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::KeyframeRemove {
+            clipId: clip_id,
+            property,
+            keyframeId: keyframe_id,
+        },
+    )
+}
+
+/// `KEYFRAME_MOVE` — retime one keyframe.
+#[tauri::command]
+fn octavius_keyframe_move(
+    state: State<AppState>,
+    clip_id: String,
+    property: String,
+    keyframe_id: String,
+    time_ms: f64,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::KeyframeMove {
+            clipId: clip_id,
+            property,
+            keyframeId: keyframe_id,
+            timeMs: time_ms,
+        },
+    )
+}
+
+/// `MASK_ADD` — append a canonicalized mask to the clip (or effect) bag.
+#[tauri::command]
+fn octavius_mask_add(
+    state: State<AppState>,
+    clip_id: String,
+    mask: serde_json::Value,
+    effect_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::MaskAdd {
+            clipId: clip_id,
+            mask,
+            effectId: effect_id,
+        },
+    )
+}
+
+/// `MASK_UPDATE` — replace the mask carrying `mask_id`.
+#[tauri::command]
+fn octavius_mask_update(
+    state: State<AppState>,
+    clip_id: String,
+    mask_id: String,
+    mask: serde_json::Value,
+    effect_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::MaskUpdate {
+            clipId: clip_id,
+            maskId: mask_id,
+            mask,
+            effectId: effect_id,
+        },
+    )
+}
+
+/// `MASK_REMOVE` — drop the mask carrying `mask_id`.
+#[tauri::command]
+fn octavius_mask_remove(
+    state: State<AppState>,
+    clip_id: String,
+    mask_id: String,
+    effect_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &state,
+        EditorCommand::MaskRemove {
+            clipId: clip_id,
+            maskId: mask_id,
+            effectId: effect_id,
+        },
+    )
+}
+
+/// `SHAPE_ADD` — emit a real `ClipType::Shape` clip (§2 rectangle tool).
+/// Rejects a non-Shape payload loudly instead of silently mis-typing a clip.
+#[tauri::command]
+fn octavius_shape_add(
+    state: State<AppState>,
+    clip: serde_json::Value,
+    track_id: Option<String>,
+) -> Result<bool, String> {
+    let clip: octavius_core::model::Clip =
+        serde_json::from_value(clip).map_err(|e| format!("invalid shape clip: {e:#}"))?;
+    Ok(dispatch_content(
+        &state,
+        EditorCommand::ShapeAdd { clip, trackId: track_id },
+    ))
+}
+
+/// Current undo/redo availability (drives the UI's disabled-state, like TS/// `canUndo`/`canRedo`).
 #[tauri::command]
 fn octavius_undo_redo_state(state: State<AppState>) -> UndoRedoState {
     let store = state.store.lock();
@@ -528,122 +810,295 @@ fn content_fps(state: &AppState) -> f64 {
     select_fps(&state.store.lock().project)
 }
 
+// ---------------------------------------------------------------------------
+// Transport command bodies.
+//
+// These live on `AppState` rather than inline in the `#[tauri::command]` fns so
+// that the *real* path is unit-testable. A `#[tauri::command]` fn takes
+// `State<'_, AppState>`, which cannot be constructed without a running Tauri
+// app — so an inline body can only be tested by **restating** it, and a
+// restated test keeps passing while the command drifts underneath it. That is
+// the same trap `cached_frame_png` was extracted to avoid (see GATE 1.5).
+//
+// Each method does three things, in this order:
+//   1. drives the engine (the per-frame clock),
+//   2. mirrors the authoritative result into the Store (I.1: the Store stays the
+//      single source of truth; the engine is a clock, never a second project
+//      writer),
+//   3. drives the native audio sink where the transport implies it.
+// The two locks (`playback`, `store`) are never held at the same time.
+// ---------------------------------------------------------------------------
+
+impl AppState {
+    /// Play. Restarts from 0 when parked at/past the end (TS play-after-end).
+    fn transport_play(&self) -> TransportState {
+        let upper = content_upper_ms(self);
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.play(upper);
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlaying { playing: true });
+            s.dispatch(EditorCommand::SetPlayhead {
+                timeMs: t.playhead_ms,
+            });
+        }
+        // Phase 10: start native audio from the new playhead.
+        {
+            let mut a = self.audio.lock();
+            a.seek(t.playhead_ms);
+            a.play();
+        }
+        t
+    }
+
+    /// Pause (transport truth).
+    fn transport_pause(&self) -> TransportState {
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.pause();
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlaying { playing: false });
+        }
+        // Phase 10: pause native audio alongside the transport.
+        self.audio.lock().pause();
+        t
+    }
+
+    /// Stop: pause + return playhead to 0.
+    fn transport_stop(&self) -> TransportState {
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.stop();
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlaying { playing: false });
+            s.dispatch(EditorCommand::SetPlayhead { timeMs: 0.0 });
+        }
+        // Phase 10: rewind native audio to the top with the transport.
+        {
+            let mut a = self.audio.lock();
+            a.pause();
+            a.seek(0.0);
+        }
+        t
+    }
+
+    /// Seek to an absolute time (ms). Clamps into content and pauses (TS SEEK).
+    fn transport_seek(&self, time_ms: f64) -> TransportState {
+        let upper = content_upper_ms(self);
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.seek(time_ms, upper);
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlayhead {
+                timeMs: t.playhead_ms,
+            });
+        }
+        // Phase 10: scrub native audio to the same absolute playhead.
+        self.audio.lock().seek(t.playhead_ms);
+        t
+    }
+
+    /// Frame step: ±1 frame (±1000/fps). A seek, so it pauses.
+    fn transport_step_frame(&self, direction: i32) -> TransportState {
+        let upper = content_upper_ms(self);
+        let fps = content_fps(self);
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.step_frame(direction, fps, upper);
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlayhead {
+                timeMs: t.playhead_ms,
+            });
+        }
+        t
+    }
+
+    /// Set playback rate, clamped once.
+    ///
+    /// The **clamped** value goes to both the engine and the Store, because they
+    /// used to disagree. The engine received `clamp_playback_rate(rate)` (which
+    /// maps NaN to `1.0` via an explicit guard) while the Store received the raw
+    /// `rate` and the reducer's `rate.max(0.1).min(4.0)` mapped NaN to `0.1` —
+    /// Rust's `f64::max`/`min` return the *other* operand when one is NaN. One
+    /// action therefore produced two different rates, and the UI reads
+    /// `playback_rate` from the Store while the clock uses the engine's.
+    /// Clamping once here makes them agree by construction rather than by
+    /// coincidence. (The reducer is shared contract and is left untouched; the
+    /// command simply stops feeding it NaN.)
+    fn transport_set_rate(&self, rate: f64) -> TransportState {
+        let clamped = clamp_playback_rate(rate);
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.transport.playback_rate = clamped;
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlaybackRate { rate: clamped });
+        }
+        t
+    }
+
+    /// Configure mark-in/out loop. Transport-local — there is no Store command
+    /// for loop, so it is intentionally not mirrored into the project.
+    fn transport_set_loop(&self, enabled: bool, in_ms: f64, out_ms: f64) -> TransportState {
+        let mut pb = self.playback.lock();
+        pb.transport.loop_enabled = enabled;
+        pb.transport.loop_in_ms = in_ms.max(0.0);
+        pb.transport.loop_out_ms = out_ms.max(0.0);
+        pb.transport
+    }
+
+    /// One manual clock tick (the UI-driven alternative to the clock thread).
+    /// Returns the engine's post-tick `playing` flag alongside the transport.
+    fn transport_tick(&self, dt_ms: f64) -> (bool, TransportState) {
+        let upper = content_upper_ms(self);
+        let (playing, t) = {
+            let mut pb = self.playback.lock();
+            let playing = pb.tick(dt_ms, upper);
+            (playing, pb.transport)
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlayhead {
+                timeMs: t.playhead_ms,
+            });
+            s.dispatch(EditorCommand::SetPlaying { playing });
+        }
+        (playing, t)
+    }
+
+    /// Push an externally-asserted store truth into the native clock so the two
+    /// cannot diverge. Rate is clamped once, for the same reason as
+    /// [`AppState::transport_set_rate`].
+    fn transport_sync_from_store(
+        &self,
+        playhead_ms: f64,
+        playing: bool,
+        rate: f64,
+    ) -> TransportState {
+        let clamped = clamp_playback_rate(rate);
+        let t = {
+            let mut pb = self.playback.lock();
+            pb.sync_from_store(playhead_ms, playing, clamped);
+            pb.transport
+        };
+        {
+            let mut s = self.store.lock();
+            s.dispatch(EditorCommand::SetPlayhead {
+                timeMs: playhead_ms,
+            });
+            s.dispatch(EditorCommand::SetPlaying { playing });
+            s.dispatch(EditorCommand::SetPlaybackRate { rate: clamped });
+        }
+        t
+    }
+
+    /// Configure the render-preview loop (Phase 9 / GATE 1.4).
+    ///
+    /// `width`/`height` of `0` mean "follow the sequence canvas" — the **same
+    /// convention** [`AppState::render_frame_png`] uses, so the two surfaces
+    /// cannot disagree about what `0` means. Any other size is clamped into
+    /// `[MIN_DIMENSION, MAX_DIMENSION]` here, at the boundary, never deeper: the
+    /// render loop allocates `w*h*4` bytes per frame *plus* a PNG, so an
+    /// unbounded size is a memory hazard in a hot loop, not a cosmetic issue.
+    fn preview_configure(&self, enabled: bool, width: u32, height: u32) -> PreviewConfig {
+        let (w, h) = if width == 0 || height == 0 {
+            let (cw, ch) = {
+                let s = self.store.lock();
+                select_canvas(&s.project)
+            };
+            preview_size_for_canvas(cw, ch)
+        } else {
+            PreviewConfig::clamp_dimensions(width, height)
+        };
+        let cfg = PreviewConfig {
+            enabled,
+            width: w,
+            height: h,
+        };
+        *self.preview.lock() = cfg;
+        cfg
+    }
+
+    /// Render one program-monitor frame at `time_ms` to a base64 PNG.
+    ///
+    /// Reads the project from the store — the store stays the single writer
+    /// (I.1) — and runs the full native pipeline (`render_monitor`: evaluate →
+    /// rasterize, CPU + GPU). `width`/`height` of `0` mean "follow the canvas".
+    ///
+    /// The returned body carries **no** `data:` prefix; the UI adds it. Both
+    /// facts are pinned by tests, because a prefix on both sides paints nothing.
+    fn render_frame_png(
+        &self,
+        time_ms: f64,
+        width: u32,
+        height: u32,
+    ) -> Result<RenderedFrameView, String> {
+        let rendered = {
+            let s = self.store.lock();
+            octavius_playback::scene::render_monitor(&s.project, time_ms, width, height)
+                .map_err(|e| format!("{e:#}"))?
+        };
+        let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
+            .map_err(|e| format!("{e:#}"))?;
+        Ok(RenderedFrameView {
+            width: rendered.width,
+            height: rendered.height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+        })
+    }
+}
+
 /// Play. Restarts from 0 when parked at/past the end (TS play-after-end).
 #[tauri::command]
 fn octavius_playback_play(state: State<AppState>) -> PlaybackTransport {
-    let upper = content_upper_ms(state.inner());
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.play(upper);
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlaying { playing: true });
-        s.dispatch(EditorCommand::SetPlayhead {
-            timeMs: t.playhead_ms,
-        });
-    }
-    // Phase 10: start native audio from the new playhead.
-    {
-        let mut a = state.audio.lock();
-        a.seek(t.playhead_ms);
-        a.play();
-    }
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_play())
 }
 
 /// Pause (transport truth).
 #[tauri::command]
 fn octavius_playback_pause(state: State<AppState>) -> PlaybackTransport {
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.pause();
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlaying { playing: false });
-    }
-    // Phase 10: pause native audio alongside the transport.
-    state.audio.lock().pause();
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_pause())
 }
 
 /// Stop: pause + return playhead to 0.
 #[tauri::command]
 fn octavius_playback_stop(state: State<AppState>) -> PlaybackTransport {
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.stop();
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlaying { playing: false });
-        s.dispatch(EditorCommand::SetPlayhead { timeMs: 0.0 });
-    }
-    // Phase 10: rewind native audio to the top with the transport.
-    {
-        let mut a = state.audio.lock();
-        a.pause();
-        a.seek(0.0);
-    }
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_stop())
 }
 
 /// Seek to an absolute time (ms). Clamps into content and pauses (TS SEEK).
 #[tauri::command]
 fn octavius_playback_seek(state: State<AppState>, time_ms: f64) -> PlaybackTransport {
-    let upper = content_upper_ms(state.inner());
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.seek(time_ms, upper);
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlayhead {
-            timeMs: t.playhead_ms,
-        });
-    }
-    // Phase 10: scrub native audio to the same absolute playhead.
-    state.audio.lock().seek(t.playhead_ms);
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_seek(time_ms))
 }
 
 /// Frame step: ±1 frame (±1000/fps). A seek, so it pauses.
 #[tauri::command]
 fn octavius_playback_step_frame(state: State<AppState>, direction: i32) -> PlaybackTransport {
-    let upper = content_upper_ms(state.inner());
-    let fps = content_fps(state.inner());
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.step_frame(direction, fps, upper);
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlayhead {
-            timeMs: t.playhead_ms,
-        });
-    }
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_step_frame(direction))
 }
 
 /// Set playback rate (clamped to [0.1, 4] like the SET_PLAYBACK_RATE reducer).
 #[tauri::command]
 fn octavius_playback_set_rate(state: State<AppState>, rate: f64) -> PlaybackTransport {
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.transport.playback_rate = clamp_playback_rate(rate);
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlaybackRate { rate });
-    }
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_set_rate(rate))
 }
 
 /// Configure mark-in/out loop. Transport-local — there is no Store command for
@@ -655,14 +1110,7 @@ fn octavius_playback_set_loop(
     in_ms: f64,
     out_ms: f64,
 ) -> PlaybackTransport {
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.transport.loop_enabled = enabled;
-        pb.transport.loop_in_ms = in_ms.max(0.0);
-        pb.transport.loop_out_ms = out_ms.max(0.0);
-        pb.transport
-    };
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_set_loop(enabled, in_ms, out_ms))
 }
 
 /// Read the current transport (UI hydration / polling fallback).
@@ -675,20 +1123,7 @@ fn octavius_playback_get_transport(state: State<AppState>) -> PlaybackTransport 
 /// native clock thread). Advances and pauses at content end, mirrors to store.
 #[tauri::command]
 fn octavius_playback_tick(state: State<AppState>, dt_ms: f64) -> PlaybackTransport {
-    let upper = content_upper_ms(state.inner());
-    let (playing, t) = {
-        let mut pb = state.playback.lock();
-        let playing = pb.tick(dt_ms, upper);
-        (playing, pb.transport)
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlayhead {
-            timeMs: t.playhead_ms,
-        });
-        s.dispatch(EditorCommand::SetPlaying { playing });
-    }
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_tick(dt_ms).1)
 }
 
 /// Push an externally-asserted store truth (e.g. the UI set playhead/rate
@@ -700,18 +1135,7 @@ fn octavius_playback_sync_from_store(
     playing: bool,
     rate: f64,
 ) -> PlaybackTransport {
-    let t = {
-        let mut pb = state.playback.lock();
-        pb.sync_from_store(playhead_ms, playing, rate);
-        pb.transport
-    };
-    {
-        let mut s = state.store.lock();
-        s.dispatch(EditorCommand::SetPlayhead { timeMs: playhead_ms });
-        s.dispatch(EditorCommand::SetPlaying { playing });
-        s.dispatch(EditorCommand::SetPlaybackRate { rate });
-    }
-    PlaybackTransport::from(t)
+    PlaybackTransport::from(state.transport_sync_from_store(playhead_ms, playing, rate))
 }
 
 // ---------------------------------------------------------------------------
@@ -942,23 +1366,21 @@ fn octavius_render_frame(
     width: u32,
     height: u32,
 ) -> Result<RenderedFrameView, String> {
-    let rendered = {
-        let s = state.store.lock();
-        octavius_playback::scene::render_monitor(&s.project, time_ms, width, height)
-            .map_err(|e| format!("{e:#}"))?
-    };
-    let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
-        .map_err(|e| format!("{e:#}"))?;
-    Ok(RenderedFrameView {
-        width: rendered.width,
-        height: rendered.height,
-        png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
-    })
+    state.render_frame_png(time_ms, width, height)
 }
 
 /// Configure the native render-preview loop (Phase 9). When `enabled`, the
 /// render loop streams frames at `width`×`height` while the transport is
 /// playing. Scrub/seek frames are requested on demand via `octavius_render_frame`.
+///
+/// `width`/`height` of `0` mean "follow the sequence canvas" — the same
+/// convention `octavius_render_frame` uses — scaled to the streaming budget so
+/// the preview keeps the project's framing without paying full-resolution cost.
+/// Any other size is clamped into
+/// `[PreviewConfig::MIN_DIMENSION, PreviewConfig::MAX_DIMENSION]`.
+///
+/// This is the *only* way `enabled` becomes true: the toggle is a real user
+/// action, never a compiled-in default.
 #[tauri::command]
 fn octavius_preview_config(
     state: State<AppState>,
@@ -966,11 +1388,7 @@ fn octavius_preview_config(
     width: u32,
     height: u32,
 ) -> PreviewConfig {
-    let mut p = state.preview.lock();
-    p.enabled = enabled;
-    p.width = width.max(1);
-    p.height = height.max(1);
-    *p
+    state.preview_configure(enabled, width, height)
 }
 
 /// Read the current preview configuration.
@@ -1390,6 +1808,49 @@ fn spawn_playback_clock(app: tauri::AppHandle) {
     });
 }
 
+/// Resolve the PNG bytes for a **cached** frame, encoding at most once.
+///
+/// This is the I.4 removal condition ("encode once, cache bytes") expressed as a
+/// single function. The render loop's hot path used to re-encode the RGBA buffer
+/// to PNG and re-base64 it on *every* cache hit; here the encoding is stored next
+/// to the frame, so the steady state costs one lookup and one copy.
+///
+/// Returns `None` if the key is not cached, or if encoding fails — the caller
+/// then simply emits nothing, matching the loop's existing best-effort contract
+/// (a dropped preview frame is recoverable; the next tick retries).
+///
+/// Extracted from the render loop so the contract is unit-testable without a
+/// running Tauri app, a GPU, or a real render pass.
+fn cached_frame_png(
+    cache: &parking_lot::Mutex<FrameCache>,
+    key: FrameKey,
+) -> Option<(u32, u32, Vec<u8>)> {
+    // Fast path — bytes already produced. Bound explicitly so the guard is not
+    // held across the slow path's second lock.
+    let fast = {
+        let guard = cache.lock();
+        guard
+            .get_encoded_frame(key)
+            .map(|(w, h, png)| (w, h, png.to_vec()))
+    };
+    if let Some(hit) = fast {
+        return Some(hit);
+    }
+
+    // Slow path — runs at most once per frame.
+    let source = {
+        let guard = cache.lock();
+        guard
+            .get(key)
+            .map(|f| (f.width, f.height, f.rgba.clone()))
+    };
+    let (width, height, rgba) = source?;
+    let bytes = encode_rgba_to_png(&rgba, width, height).ok()?;
+    // Store before returning so every later hit takes the fast path.
+    cache.lock().set_encoded(key, bytes.clone());
+    Some((width, height, bytes))
+}
+
 /// Native render-preview loop (Phase 9) — the boundary where the desktop stops
 /// being "just a React app in Tauri" and gains a real native editing/rendering
 /// backend. A best-effort ~30fps thread reads the mirrored store playhead while
@@ -1424,14 +1885,13 @@ fn spawn_render_loop(app: tauri::AppHandle) {
             let key = FrameKey::at_time(time_ms, fps, cfg.width, cfg.height);
 
             // Cache hit: skip the expensive `render_monitor` pass entirely.
-            let hit = { state.frame_cache.lock().get(key).cloned() };
-            if let Some(frame) = hit {
-                if let Ok(png) = encode_rgba_to_png(&frame.rgba, frame.width, frame.height) {
+            if state.frame_cache.lock().contains(key) {
+                if let Some((width, height, bytes)) = cached_frame_png(&state.frame_cache, key) {
                     let payload = PreviewFrame {
                         transport: PlaybackTransport::from(state.playback.lock().transport),
-                        width: frame.width,
-                        height: frame.height,
-                        png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+                        width,
+                        height,
+                        png_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
                     };
                     let _ = app.emit("octavius://preview-frame", payload);
                 }
@@ -1457,6 +1917,9 @@ fn spawn_render_loop(app: tauri::AppHandle) {
                     if let Ok(png) =
                         encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
                     {
+                        // Store the encoding alongside the frame so the NEXT hit
+                        // on this frame takes the zero-encode path (I.4).
+                        state.frame_cache.lock().set_encoded(key, png.clone());
                         let payload = PreviewFrame {
                             transport: PlaybackTransport::from(state.playback.lock().transport),
                             width: rendered.width,
@@ -1531,6 +1994,20 @@ pub fn run() {
             octavius_export_status,
             octavius_export_cancel,
             octavius_export_clear,
+            octavius_clipboard_copy,
+            octavius_clipboard_paste,
+            octavius_clipboard_cut,
+            octavius_effect_copy,
+            octavius_effect_copy_all,
+            octavius_effect_paste,
+            octavius_keyframe_add,
+            octavius_keyframe_update,
+            octavius_keyframe_remove,
+            octavius_keyframe_move,
+            octavius_mask_add,
+            octavius_mask_update,
+            octavius_mask_remove,
+            octavius_shape_add,
         ])
         .run(tauri::generate_context!())
         .expect("octavius tauri shell failed to run");
@@ -1626,6 +2103,61 @@ mod tests {
     }
 
     #[test]
+    fn cached_frame_png_encodes_once_then_serves_stored_bytes() {
+        // I.4 removal condition: a cache hit must not re-encode. `cached_frame_png`
+        // is the render loop's hot path, so the contract is asserted directly
+        // rather than through the thread closure.
+        let app = AppState::new();
+        let key = FrameKey::new(0, 8, 8);
+        app.frame_cache
+            .lock()
+            .insert(key, RgbaFrame::new(8, 8, vec![0u8; 8 * 8 * 4]), 30.0);
+
+        // An uncached key yields nothing (the loop then renders normally).
+        assert!(cached_frame_png(&app.frame_cache, FrameKey::new(99, 8, 8)).is_none());
+        // Cached but never encoded: still nothing *stored* yet.
+        assert!(app.frame_cache.lock().get_encoded(key).is_none());
+
+        // First call does the one-time encode and stores the result.
+        let (w, h, first) = cached_frame_png(&app.frame_cache, key).expect("encoded");
+        assert_eq!((8, 8), (w, h));
+        assert!(!first.is_empty());
+        assert_eq!(Some(&first[..]), app.frame_cache.lock().get_encoded(key));
+
+        // Every later call is the fast path and returns identical bytes.
+        for _ in 0..3 {
+            let (w2, h2, again) = cached_frame_png(&app.frame_cache, key).expect("cached");
+            assert_eq!((w, h), (w2, h2));
+            assert_eq!(first, again);
+        }
+    }
+
+    #[test]
+    fn cached_frame_png_stops_serving_after_invalidation() {
+        // An edit invalidates the frame; its encoding must go with it, otherwise
+        // the preview would stream a frame the cache no longer holds.
+        let app = AppState::new();
+        let key = FrameKey::new(0, 8, 8);
+        app.frame_cache
+            .lock()
+            .insert(key, RgbaFrame::new(8, 8, vec![0u8; 8 * 8 * 4]), 30.0);
+        assert!(cached_frame_png(&app.frame_cache, key).is_some());
+
+        app.frame_cache.lock().invalidate_from_ms(0.0, 30.0);
+        assert!(cached_frame_png(&app.frame_cache, key).is_none());
+        assert!(app.frame_cache.lock().get_encoded(key).is_none());
+
+        // A revision bump (project-level change) must also drop it.
+        let key2 = FrameKey::new(5, 8, 8);
+        app.frame_cache
+            .lock()
+            .insert(key2, RgbaFrame::new(8, 8, vec![0u8; 8 * 8 * 4]), 30.0);
+        assert!(cached_frame_png(&app.frame_cache, key2).is_some());
+        app.frame_cache.lock().set_revision(1);
+        assert!(cached_frame_png(&app.frame_cache, key2).is_none());
+    }
+
+    #[test]
     fn export_queue_starts_empty_and_round_trips_a_job() {
         // Phase 13: the render-queue panel binds to `octavius_export_status`,
         // which returns engine `ExportJob`s. Assert the shell's queue starts
@@ -1708,40 +2240,407 @@ mod tests {
         assert_eq!("export cancelled", d["error"]);
     }
 
+    // -----------------------------------------------------------------------
+    // Transport command contract (GATE 1.2 → the surface the UI is about to
+    // depend on). These call the REAL `AppState::transport_*` methods that the
+    // `octavius_playback_*` commands wrap — not a restatement of their bodies.
+    //
+    // Why that matters: a `#[tauri::command]` fn takes `State<'_, AppState>`,
+    // which cannot be built without a Tauri runtime. The previous version of
+    // this test re-implemented the command body inline, so it kept passing while
+    // the command could drift underneath it. Extracting the bodies made the real
+    // path reachable — the same move `cached_frame_png` made for the render loop.
+    // -----------------------------------------------------------------------
+
+    /// `AppState` backed by a Store with real content (0..1000 ms), so
+    /// `content_upper_ms` is non-zero and the transport has somewhere to go.
+    fn seeded_app() -> AppState {
+        let app = AppState::new();
+        *app.store.lock() = seeded_store();
+        app
+    }
+
+    /// The content duration the transport clamps and pauses against.
+    fn content_end(app: &AppState) -> f64 {
+        content_upper_ms(app)
+    }
+
     #[test]
     fn playback_clock_mirrors_into_store_on_tick() {
-        // Exercises the exact mirror path the playback commands use, without a
-        // Tauri runtime: drive the engine, mirror into the store, assert the
-        // authoritative playhead advanced.
-        let app = AppState::new();
-        {
-            let mut pb = app.playback.lock();
-            pb.play(1000.0);
-        }
-        {
-            let mut s = app.store.lock();
-            s.dispatch(EditorCommand::SetPlaying { playing: true });
-            s.dispatch(EditorCommand::SetPlayhead {
-                timeMs: app.playback.lock().transport.playhead_ms,
-            });
-        }
+        // Drive the real tick path and assert the authoritative playhead moved.
+        // `transport_seek(0.0)` normalizes BOTH sides — `seeded_store()` leaves
+        // the store's playhead at 4000 while the engine's is 0, so a raw store
+        // dispatch would compare two different starting points.
+        let app = seeded_app();
+        app.transport_seek(0.0);
+        app.transport_play();
+
         let before = app.store.lock().project.ui.playhead_time;
-        {
-            let mut pb = app.playback.lock();
-            pb.tick(500.0, 1000.0);
-        }
-        {
-            let mut s = app.store.lock();
-            s.dispatch(EditorCommand::SetPlayhead {
-                timeMs: app.playback.lock().transport.playhead_ms,
-            });
-        }
+        let (playing, t) = app.transport_tick(500.0);
         let after = app.store.lock().project.ui.playhead_time;
+
+        assert!(playing, "still playing 500ms into a 1000ms timeline");
+        assert!((t.playhead_ms - 500.0).abs() < 1e-6, "engine advanced, got {}", t.playhead_ms);
         assert!(after > before, "playhead must advance on tick");
         assert!(
             (after - 500.0).abs() < 1e-6,
             "playhead ~= 500ms after one 500ms tick, got {after}"
         );
+        assert_eq!(
+            after, t.playhead_ms,
+            "the store mirrors the engine, so the two can never disagree"
+        );
+    }
+
+    #[test]
+    fn transport_play_mirrors_both_playing_and_playhead_into_the_store() {
+        // I.1: the Store is the single source of truth. Play must publish BOTH
+        // facts — a playhead without `playing` leaves the UI's transport UI
+        // showing "paused" while the clock runs.
+        //
+        // Park the ENGINE (not just the store): the engine owns the clock, and a
+        // raw store dispatch would leave the two out of step, which is precisely
+        // the divergence these tests exist to catch.
+        let app = seeded_app();
+        app.transport_seek(250.0);
+
+        let t = app.transport_play();
+
+        assert!(t.playing, "engine transport reports playing");
+        assert_eq!(250.0, t.playhead_ms, "play continues from where we parked");
+        let ui = app.store.lock().project.ui.clone();
+        assert!(ui.is_playing, "store must mirror playing=true");
+        assert!(
+            (ui.playhead_time - t.playhead_ms).abs() < 1e-6,
+            "store playhead {} must equal engine playhead {}",
+            ui.playhead_time,
+            t.playhead_ms
+        );
+    }
+
+    #[test]
+    fn transport_play_restarts_from_zero_when_parked_at_the_end() {
+        // TS play-after-end parity: pressing play while parked at/past the end
+        // replays from the top instead of sitting paused at the boundary.
+        let app = seeded_app();
+        let end = content_end(&app);
+        assert!(end > 0.0, "seeded content must have a non-zero duration");
+        // Park the engine AT the end, so the rewind is genuinely exercised.
+        let parked = app.transport_seek(end);
+        assert_eq!(end, parked.playhead_ms, "seek parks exactly at the end");
+
+        let t = app.transport_play();
+
+        assert_eq!(0.0, t.playhead_ms, "play at the end must rewind to 0");
+        assert!(t.playing);
+        assert_eq!(
+            0.0,
+            app.store.lock().project.ui.playhead_time,
+            "the rewind must reach the store, not just the engine"
+        );
+    }
+
+    #[test]
+    fn transport_play_does_not_rewind_when_parked_mid_timeline() {
+        // The complement of the test above: the rewind must be conditional, or
+        // every play would restart from zero.
+        let app = seeded_app();
+        let parked = app.transport_seek(400.0);
+        assert_eq!(400.0, parked.playhead_ms);
+
+        let t = app.transport_play();
+
+        assert_eq!(400.0, t.playhead_ms, "mid-timeline play must not rewind");
+    }
+
+    #[test]
+    fn transport_pause_freezes_the_clock_and_mirrors_playing_false() {
+        let app = seeded_app();
+        app.transport_play();
+        app.transport_tick(200.0);
+
+        let t = app.transport_pause();
+        let frozen = t.playhead_ms;
+
+        assert!(!t.playing);
+        assert!(
+            !app.store.lock().project.ui.is_playing,
+            "store must mirror playing=false"
+        );
+
+        // A tick while paused must not advance, and must report not-playing.
+        let (playing, after) = app.transport_tick(500.0);
+        assert!(!playing, "tick while paused reports not playing");
+        assert_eq!(frozen, after.playhead_ms, "paused clock must not advance");
+    }
+
+    #[test]
+    fn transport_stop_rewinds_to_zero_and_pauses() {
+        let app = seeded_app();
+        app.transport_play();
+        app.transport_tick(300.0);
+
+        let t = app.transport_stop();
+
+        assert!(!t.playing);
+        assert_eq!(0.0, t.playhead_ms);
+        let ui = app.store.lock().project.ui.clone();
+        assert!(!ui.is_playing, "store mirrors playing=false");
+        assert_eq!(0.0, ui.playhead_time, "store mirrors the rewind to 0");
+    }
+
+    #[test]
+    fn transport_seek_clamps_into_content_and_pauses() {
+        // TS SEEK semantics: clamp into [0, duration] and pause.
+        let app = seeded_app();
+        let end = content_end(&app);
+
+        // Negative → 0.
+        assert_eq!(0.0, app.transport_seek(-500.0).playhead_ms);
+        // Past the end → duration.
+        let t = app.transport_seek(end + 10_000.0);
+        assert!(
+            (t.playhead_ms - end).abs() < 1e-6,
+            "seek past the end clamps to {end}, got {}",
+            t.playhead_ms
+        );
+
+        // A mid-timeline seek while playing must pause.
+        app.transport_play();
+        assert!(app.store.lock().project.ui.is_playing);
+        let t = app.transport_seek(end / 2.0);
+        assert!(!t.playing, "a seek pauses, per TS SEEK");
+        assert!(
+            (t.playhead_ms - end / 2.0).abs() < 1e-6,
+            "seek lands exactly, got {}",
+            t.playhead_ms
+        );
+        assert!(
+            (app.store.lock().project.ui.playhead_time - end / 2.0).abs() < 1e-6,
+            "the seek reaches the store"
+        );
+    }
+
+    #[test]
+    fn transport_step_frame_moves_one_frame_and_pauses() {
+        let app = seeded_app();
+        let fps = content_fps(&app);
+        assert!(fps > 0.0, "seeded project must report an fps");
+        let frame = 1000.0 / fps;
+
+        app.transport_seek(10.0 * frame);
+        let forward = app.transport_step_frame(1);
+        assert!(
+            (forward.playhead_ms - 11.0 * frame).abs() < 1e-6,
+            "forward step must move exactly one frame ({frame}ms), got {}",
+            forward.playhead_ms
+        );
+
+        let back = app.transport_step_frame(-1);
+        assert!(
+            (back.playhead_ms - 10.0 * frame).abs() < 1e-6,
+            "backward step must undo exactly one frame, got {}",
+            back.playhead_ms
+        );
+
+        // A step is a seek, so it pauses.
+        app.transport_play();
+        assert!(!app.transport_step_frame(1).playing, "a step pauses");
+    }
+
+    #[test]
+    fn transport_step_frame_clamps_at_the_start_of_the_timeline() {
+        let app = seeded_app();
+        app.transport_seek(0.0);
+        let t = app.transport_step_frame(-1);
+        assert_eq!(0.0, t.playhead_ms, "stepping back from 0 must not go negative");
+    }
+
+    #[test]
+    fn transport_set_rate_clamps_once_so_engine_and_store_agree() {
+        // Regression: the engine got `clamp_playback_rate(rate)` while the Store
+        // got the RAW rate, and the reducer's `rate.max(0.1).min(4.0)` turned NaN
+        // into 0.1 (Rust's f64 max/min return the *other* operand for NaN) while
+        // the engine's explicit guard turned it into 1.0. One action, two rates —
+        // and the UI reads the rate from the Store while the clock uses the
+        // engine's. Both must now report the same clamped number.
+        let app = seeded_app();
+
+        for requested in [0.001_f64, 0.1, 1.0, 2.5, 4.0, 99.0, -3.0, f64::NAN] {
+            let t = app.transport_set_rate(requested);
+            let stored = app.store.lock().project.ui.playback_rate;
+            assert_eq!(
+                t.playback_rate, stored,
+                "engine rate {} must equal store rate {} for requested {requested}",
+                t.playback_rate, stored
+            );
+            assert!(
+                (0.1..=4.0).contains(&t.playback_rate),
+                "rate must stay inside [0.1, 4], got {} for requested {requested}",
+                t.playback_rate
+            );
+        }
+
+        // Spot-check the clamp boundaries and the NaN guard explicitly.
+        assert_eq!(0.1, app.transport_set_rate(0.0).playback_rate);
+        assert_eq!(4.0, app.transport_set_rate(1000.0).playback_rate);
+        assert_eq!(
+            1.0,
+            app.transport_set_rate(f64::NAN).playback_rate,
+            "NaN rate falls back to real-time, not to the lower clamp bound"
+        );
+    }
+
+    #[test]
+    fn transport_set_loop_is_transport_local_and_clamps_negatives() {
+        // Loop has no Store command, so it must NOT leak into the project; and
+        // negative marks must not survive.
+        let app = seeded_app();
+        let before = app.store.lock().project.ui.clone();
+
+        let t = app.transport_set_loop(true, -100.0, 800.0);
+
+        assert!(t.loop_enabled);
+        assert_eq!(0.0, t.loop_in_ms, "negative in-point clamps to 0");
+        assert_eq!(800.0, t.loop_out_ms);
+        let after = app.store.lock().project.ui.clone();
+        assert_eq!(
+            before.playhead_time, after.playhead_time,
+            "loop config must not touch the project playhead"
+        );
+    }
+
+    #[test]
+    fn transport_tick_pauses_exactly_at_the_content_end() {
+        // Remotion `loop={false}` parity: reaching the end clamps to the
+        // duration and stops, rather than overrunning.
+        let app = seeded_app();
+        let end = content_end(&app);
+        app.transport_play();
+
+        // One tick far longer than the timeline.
+        let (playing, t) = app.transport_tick(end + 5_000.0);
+
+        assert!(!playing, "the tick that reaches the end reports not-playing");
+        assert_eq!(end, t.playhead_ms, "playhead clamps exactly to the duration");
+        let ui = app.store.lock().project.ui.clone();
+        assert!(!ui.is_playing, "store mirrors the auto-pause");
+        assert_eq!(end, ui.playhead_time, "store mirrors the clamped playhead");
+    }
+
+    #[test]
+    fn transport_loop_keeps_playing_past_the_loop_out_point() {
+        // With a valid loop armed, the tick must wrap instead of pausing at the
+        // content end.
+        let app = seeded_app();
+        let end = content_end(&app);
+        app.transport_set_loop(true, 0.0, 200.0);
+        app.transport_play();
+
+        let (playing, t) = app.transport_tick(300.0);
+
+        assert!(playing, "a looping transport must not auto-pause");
+        assert!(
+            t.playhead_ms < 200.0,
+            "the playhead must wrap back into the loop, got {}",
+            t.playhead_ms
+        );
+        assert!(t.playhead_ms <= end);
+    }
+
+    #[test]
+    fn transport_sync_from_store_pushes_store_truth_into_the_clock() {
+        let app = seeded_app();
+
+        let t = app.transport_sync_from_store(700.0, true, 2.0);
+
+        assert_eq!(700.0, t.playhead_ms);
+        assert!(t.playing);
+        assert_eq!(2.0, t.playback_rate);
+        let ui = app.store.lock().project.ui.clone();
+        assert_eq!(700.0, ui.playhead_time);
+        assert!(ui.is_playing);
+        assert_eq!(2.0, ui.playback_rate);
+    }
+
+    #[test]
+    fn transport_sync_from_store_clamps_rate_the_same_way_as_set_rate() {
+        // Same NaN trap as `transport_set_rate`: the sync path must not be the
+        // one place that lets engine and store disagree.
+        let app = seeded_app();
+        let t = app.transport_sync_from_store(0.0, false, f64::NAN);
+        assert_eq!(1.0, t.playback_rate);
+        assert_eq!(1.0, app.store.lock().project.ui.playback_rate);
+    }
+
+    #[test]
+    fn every_transport_command_returns_the_engine_transport() {
+        // The IPC contract: every command returns `PlaybackTransport` built from
+        // the engine's own transport, so the UI can trust the return value
+        // instead of issuing a follow-up read.
+        //
+        // Each call is compared IMMEDIATELY: building a Vec of all the returns
+        // and comparing them at the end would compare stale values against the
+        // final engine state, which is a false pass.
+        let app = seeded_app();
+
+        macro_rules! returns_engine_transport {
+            ($name:literal, $call:expr) => {{
+                let returned = $call;
+                let engine = app.playback.lock().transport;
+                assert_eq!(
+                    returned, engine,
+                    "{} must return the engine's transport verbatim",
+                    $name
+                );
+            }};
+        }
+
+        returns_engine_transport!("play", app.transport_play());
+        returns_engine_transport!("pause", app.transport_pause());
+        returns_engine_transport!("stop", app.transport_stop());
+        returns_engine_transport!("seek", app.transport_seek(123.0));
+        returns_engine_transport!("step_frame", app.transport_step_frame(1));
+        returns_engine_transport!("set_rate", app.transport_set_rate(1.5));
+        returns_engine_transport!("set_loop", app.transport_set_loop(false, 0.0, 0.0));
+        returns_engine_transport!("tick", app.transport_tick(16.0).1);
+        returns_engine_transport!("sync_from_store", app.transport_sync_from_store(50.0, false, 1.0));
+    }
+
+    #[test]
+    fn transport_commands_never_leave_engine_and_store_disagreeing_on_playing() {
+        // The single-writer invariant, exercised across a realistic sequence.
+        // If any command updates one side without the other, the UI's transport
+        // UI and the native clock diverge — the exact failure I.1 forbids.
+        let app = seeded_app();
+
+        let steps: Vec<(&str, Box<dyn Fn(&AppState)>)> = vec![
+            ("play", Box::new(|a: &AppState| { a.transport_play(); })),
+            ("tick", Box::new(|a: &AppState| { a.transport_tick(100.0); })),
+            ("pause", Box::new(|a: &AppState| { a.transport_pause(); })),
+            ("seek", Box::new(|a: &AppState| { a.transport_seek(500.0); })),
+            ("step", Box::new(|a: &AppState| { a.transport_step_frame(1); })),
+            ("stop", Box::new(|a: &AppState| { a.transport_stop(); })),
+            ("play-again", Box::new(|a: &AppState| { a.transport_play(); })),
+            ("tick-to-end", Box::new(|a: &AppState| { a.transport_tick(99_999.0); })),
+        ];
+
+        for (name, step) in steps {
+            step(&app);
+            let engine = app.playback.lock().transport;
+            let ui = app.store.lock().project.ui.clone();
+            assert_eq!(
+                engine.playing, ui.is_playing,
+                "after {name}: engine playing={} but store is_playing={}",
+                engine.playing, ui.is_playing
+            );
+            assert!(
+                (engine.playhead_ms - ui.playhead_time).abs() < 1e-6,
+                "after {name}: engine playhead {} != store playhead {}",
+                engine.playhead_ms,
+                ui.playhead_time
+            );
+        }
     }
 
     #[test]
@@ -1762,6 +2661,52 @@ mod tests {
         assert!(
             view.background_color.is_some(),
             "scene must carry a background color"
+        );
+    }
+
+    #[test]
+    fn scene_evaluation_follows_the_store_playhead() {
+        // GATE 1.3: `octavius_evaluate_scene_at_playhead` reads the playhead from
+        // the store rather than taking it as an argument, so the store really is
+        // the single writer (I.1). Prove the evaluated frame tracks it.
+        let app = AppState::new();
+        for t in [0.0_f64, 1000.0, 2500.5] {
+            app.store
+                .lock()
+                .dispatch(EditorCommand::SetPlayhead { timeMs: t });
+            let view = {
+                let s = app.store.lock();
+                evaluated_frame_to_view(&evaluate_scene(&s.project, s.project.ui.playhead_time))
+            };
+            assert_eq!(
+                view.time_ms, t,
+                "evaluated frame must report the store playhead"
+            );
+        }
+    }
+
+    #[test]
+    fn scene_evaluation_is_deterministic_for_the_same_time() {
+        // The scene surface is read-only and must not depend on call order or
+        // hidden state — the preview loop calls it ~30x/second.
+        let app = AppState::new();
+        let first = {
+            let s = app.store.lock();
+            evaluated_frame_to_view(&evaluate_scene(&s.project, 1234.0))
+        };
+        // Interleave an unrelated evaluation at another time.
+        {
+            let s = app.store.lock();
+            let _ = evaluated_frame_to_view(&evaluate_scene(&s.project, 9999.0));
+        }
+        let second = {
+            let s = app.store.lock();
+            evaluated_frame_to_view(&evaluate_scene(&s.project, 1234.0))
+        };
+        assert_eq!(
+            serde_json::to_value(&first).unwrap(),
+            serde_json::to_value(&second).unwrap(),
+            "evaluating the same project at the same time must be stable"
         );
     }
 
@@ -1787,17 +2732,486 @@ mod tests {
 
     #[test]
     fn preview_config_defaults_and_updates() {
-        // The render loop is gated by `preview.enabled` (off by default) so the
-        // verified transport behavior is unchanged until the UI opts in.
+        // GATE 1.4: the render loop is gated by `preview.enabled`, which is off
+        // until a real user toggle arrives via `octavius_preview_config` — there
+        // is no compiled-in "on".
         let app = AppState::new();
-        assert!(!app.preview.lock().enabled);
-        assert_eq!(app.preview.lock().width, 640);
-        let mut p = app.preview.lock();
-        p.enabled = true;
-        p.width = 800;
-        p.height = 450;
-        drop(p);
-        assert!(app.preview.lock().enabled);
-        assert_eq!(app.preview.lock().width, 800);
+        let cfg = *app.preview.lock();
+        assert!(!cfg.enabled, "preview must start disabled");
+        // 640x360 is the 16:9 case of `preview_size_for_canvas`, not a separate
+        // constant, so the default and the derived value agree by construction.
+        assert_eq!((640, 360), (cfg.width, cfg.height));
+        assert_eq!(preview_size_for_canvas(1920, 1080), (cfg.width, cfg.height));
+
+        // The update half now goes through the real command body rather than
+        // writing the managed cell directly — a test that pokes the cell proves
+        // nothing about the command. (`preview_config_writes_the_state_the_render_loop_reads`
+        // covers the write path in full.)
+        let cfg = app.preview_configure(true, 800, 450);
+        assert!(cfg.enabled);
+        assert_eq!((800, 450), (cfg.width, cfg.height));
+        // One lock per statement: `parking_lot::Mutex` is NOT reentrant, and a
+        // tuple like `(m.lock().a, m.lock().b)` deadlocks — the first guard lives
+        // until the end of the statement.
+        let live = *app.preview.lock();
+        assert_eq!((800, 450), (live.width, live.height));
     }
+
+    #[test]
+    fn preview_dimensions_are_clamped_at_the_boundary() {
+        // An unbounded size is a memory hazard, not a cosmetic problem: the loop
+        // allocates w*h*4 bytes per frame plus the PNG. `width.max(1)` (the old
+        // behaviour) would have accepted 100_000x100_000.
+        assert_eq!(
+            (PreviewConfig::MAX_DIMENSION, PreviewConfig::MAX_DIMENSION),
+            PreviewConfig::clamp_dimensions(100_000, 100_000)
+        );
+        assert_eq!(
+            (PreviewConfig::MIN_DIMENSION, PreviewConfig::MIN_DIMENSION),
+            PreviewConfig::clamp_dimensions(0, 0)
+        );
+        // A sane request passes through untouched.
+        assert_eq!((1280, 720), PreviewConfig::clamp_dimensions(1280, 720));
+
+        // Worst case is bounded and survivable.
+        let worst = PreviewConfig {
+            enabled: true,
+            width: PreviewConfig::MAX_DIMENSION,
+            height: PreviewConfig::MAX_DIMENSION,
+        };
+        assert_eq!(
+            3840 * 3840 * 4,
+            worst.frame_bytes(),
+            "worst-case RGBA per frame"
+        );
+        assert!(
+            worst.frame_bytes() < 64 * 1024 * 1024,
+            "worst-case frame must stay under 64 MB"
+        );
+    }
+
+    #[test]
+    fn preview_size_follows_canvas_aspect_within_budget() {
+        // A fixed 16:9 preview letterboxes a portrait or square project, so the
+        // program monitor's framing would differ from the export. Deriving from
+        // the canvas keeps framing identical at every aspect ratio.
+        assert_eq!((640, 360), preview_size_for_canvas(1920, 1080));
+        assert_eq!((360, 640), preview_size_for_canvas(1080, 1920));
+        assert_eq!((640, 640), preview_size_for_canvas(1080, 1080));
+        // Already within budget: no upscaling.
+        assert_eq!((640, 360), preview_size_for_canvas(640, 360));
+        // Small canvas is raised to the floor, never to zero.
+        let (w, h) = preview_size_for_canvas(8, 4);
+        assert!(w >= PreviewConfig::MIN_DIMENSION && h >= PreviewConfig::MIN_DIMENSION);
+        // Unknown canvas falls back to 16:9 rather than 0x0.
+        assert_eq!((640, 360), preview_size_for_canvas(0, 0));
+
+        // Every result is inside the accepted range and preserves the aspect
+        // ratio to within one rounding step.
+        for (cw, ch) in [(1920u32, 1080u32), (1080, 1920), (1080, 1080), (3840, 2160)] {
+            let (w, h) = preview_size_for_canvas(cw, ch);
+            assert!(w <= PreviewConfig::MAX_DIMENSION && h <= PreviewConfig::MAX_DIMENSION);
+            let want = cw as f64 / ch as f64;
+            let got = w as f64 / h as f64;
+            assert!(
+                (want - got).abs() < 0.01,
+                "aspect drifted for {cw}x{ch}: want {want}, got {got}"
+            );
+            assert!(
+                w.max(h) <= PREVIEW_LONGEST_EDGE,
+                "streamed preview must stay within the streaming budget"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_frame_payload_matches_the_ui_contract() {
+        // GATE 1.3 (scene surface, UI half). The program monitor paints this
+        // payload directly as `data:image/png;base64,…`, so its JSON field names
+        // are a real cross-boundary contract, not an implementation detail.
+        // Nothing pinned it before: `PreviewFrame` is only ever built inside
+        // `spawn_render_loop`, which needs a live `AppHandle`. A rename on
+        // either side would therefore blank the monitor *silently*. Pin the
+        // shape here so it fails loudly instead.
+        let payload = PreviewFrame {
+            transport: PlaybackTransport {
+                playing: true,
+                playhead_ms: 1234.5,
+                playback_rate: 1.0,
+                loop_enabled: false,
+                loop_in_ms: 0.0,
+                loop_out_ms: 0.0,
+            },
+            width: 640,
+            height: 360,
+            png_base64: "iVBORw0KGgo=".to_string(),
+        };
+        let v = serde_json::to_value(&payload).unwrap();
+
+        // Top level: exactly these four keys, snake_case, nothing extra.
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            vec!["height", "png_base64", "transport", "width"],
+            keys,
+            "PreviewFrame field names ARE the UI contract"
+        );
+        assert_eq!(640, v["width"].as_u64().unwrap());
+        assert_eq!(360, v["height"].as_u64().unwrap());
+
+        // Nested transport: exactly the six snake_case fields the UI mirrors.
+        let mut tkeys: Vec<&str> = v["transport"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|k| k.as_str())
+            .collect();
+        tkeys.sort_unstable();
+        assert_eq!(
+            vec![
+                "loop_enabled",
+                "loop_in_ms",
+                "loop_out_ms",
+                "playback_rate",
+                "playhead_ms",
+                "playing",
+            ],
+            tkeys,
+            "the nested transport shape must match the playback-tick surface"
+        );
+        assert!(v["transport"]["playing"].as_bool().unwrap());
+        assert_eq!(1234.5, v["transport"]["playhead_ms"].as_f64().unwrap());
+
+        // The UI decodes what we emit, so the round-trip must hold.
+        let back: PreviewFrame = serde_json::from_value(v).unwrap();
+        assert_eq!(640, back.width);
+        assert_eq!(1234.5, back.transport.playhead_ms);
+        assert!(back.transport.playing);
+    }
+
+    #[test]
+    fn preview_frame_png_is_a_paintable_data_url_body() {
+        // The UI paints `data:image/png;base64,${png_base64}`. Prove the body is
+        // a real PNG and carries NO data-url prefix — a prefix here would be
+        // doubled by the UI and paint nothing. This is the only thing that
+        // catches a broken encoder masquerading as a working preview.
+        let app = AppState::new();
+        let rendered = {
+            let s = app.store.lock();
+            octavius_playback::scene::render_monitor(&s.project, 0.0, 32, 32).unwrap()
+        };
+        let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height).unwrap();
+        let payload = PreviewFrame {
+            transport: PlaybackTransport::from(app.playback.lock().transport),
+            width: rendered.width,
+            height: rendered.height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+        };
+        let v = serde_json::to_value(&payload).unwrap();
+        let encoded = v["png_base64"].as_str().unwrap();
+
+        assert!(
+            !encoded.starts_with("data:"),
+            "png_base64 must be the bare body; the UI adds the data-url prefix"
+        );
+        assert_eq!(32, v["width"].as_u64().unwrap());
+        assert_eq!(32, v["height"].as_u64().unwrap());
+
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("png_base64 must be valid standard base64");
+        assert_eq!(decoded, png, "the encoded body must round-trip byte-for-byte");
+        assert!(
+            decoded.len() > 8 && &decoded[1..4] == b"PNG",
+            "decoded body must be a PNG"
+        );
+    }
+
+    #[test]
+    fn render_frame_view_payload_matches_the_ui_contract() {
+        // `octavius_render_frame` returns this on the scrub/seek path. Same
+        // argument as `PreviewFrame`: it is a cross-boundary contract (the UI
+        // paints `data:image/png;base64,${png_base64}`) that nothing pinned.
+        let view = RenderedFrameView {
+            width: 64,
+            height: 48,
+            png_base64: "iVBORw0KGgo=".to_string(),
+        };
+        let v = serde_json::to_value(&view).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            vec!["height", "png_base64", "width"],
+            keys,
+            "RenderedFrameView field names ARE the UI contract"
+        );
+        let back: RenderedFrameView = serde_json::from_value(v).unwrap();
+        assert_eq!((64, 48), (back.width, back.height));
+    }
+
+    #[test]
+    fn render_frame_png_returns_a_paintable_body() {
+        // The scrub path's payload, produced through the REAL command body
+        // (`AppState::render_frame_png`), not by restating it.
+        let app = AppState::new();
+        let view = app
+            .render_frame_png(0.0, 32, 32)
+            .expect("the empty project must render");
+        assert_eq!((32, 32), (view.width, view.height));
+        assert!(
+            !view.png_base64.starts_with("data:"),
+            "png_base64 must be the bare body; the UI adds the data-url prefix"
+        );
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&view.png_base64)
+            .expect("png_base64 must be valid standard base64");
+        assert!(
+            decoded.len() > 8 && &decoded[1..4] == b"PNG",
+            "the scrub payload must decode to a PNG"
+        );
+    }
+
+    #[test]
+    fn render_frame_png_follows_the_canvas_when_given_zero() {
+        // `0` means "follow the sequence canvas" here AND in
+        // `preview_configure`. Derive the expectation from `select_canvas` so a
+        // canvas change cannot make this pass for the wrong reason.
+        let app = seeded_app();
+        let (cw, ch) = {
+            let s = app.store.lock();
+            select_canvas(&s.project)
+        };
+        assert!(cw > 0 && ch > 0, "precondition: the seeded project has a canvas");
+        let view = app.render_frame_png(0.0, 0, 0).expect("renders");
+        assert_eq!(
+            (cw, ch),
+            (view.width, view.height),
+            "0x0 must resolve to the sequence canvas, not to a 0-sized frame"
+        );
+    }
+
+    #[test]
+    fn preview_config_writes_the_state_the_render_loop_reads() {
+        // GATE 1.4: the loop gates on `state.preview`, so the command must write
+        // the SAME managed cell the loop reads. A config returned-but-not-stored
+        // would look correct to the caller and leave the loop disabled forever.
+        let app = seeded_app();
+        let (cw, ch) = {
+            let s = app.store.lock();
+            select_canvas(&s.project)
+        };
+        let want = preview_size_for_canvas(cw, ch);
+
+        let returned = app.preview_configure(true, 0, 0);
+        assert!(returned.enabled, "the toggle must be honoured");
+
+        let stored = *app.preview.lock();
+        assert!(stored.enabled, "the loop reads this cell — it must be enabled");
+        assert_eq!(
+            (returned.width, returned.height),
+            (stored.width, stored.height),
+            "the returned config and the stored config must be the same fact"
+        );
+        assert_eq!(
+            want,
+            (stored.width, stored.height),
+            "0x0 must follow the canvas at the streaming budget"
+        );
+
+        // And it can be turned back off.
+        app.preview_configure(false, 0, 0);
+        assert!(!app.preview.lock().enabled);
+    }
+
+    #[test]
+    fn preview_config_clamps_a_hostile_size_at_the_boundary() {
+        // A non-zero size is taken literally but bounded — the loop allocates
+        // w*h*4 bytes per frame plus a PNG.
+        let app = AppState::new();
+        let cfg = app.preview_configure(true, 100_000, 100_000);
+        assert_eq!(
+            (PreviewConfig::MAX_DIMENSION, PreviewConfig::MAX_DIMENSION),
+            (cfg.width, cfg.height)
+        );
+        assert!(
+            cfg.frame_bytes() < 64 * 1024 * 1024,
+            "worst-case frame must stay survivable"
+        );
+        // A sane request passes through untouched.
+        let ok = app.preview_configure(true, 1280, 720);
+        assert_eq!((1280, 720), (ok.width, ok.height));
+    }
+
+    // -----------------------------------------------------------------------
+    // §10.1 native endpoints — engine-contract tests (2026-09-18)
+    //
+    // Per the bridge doctrine, tests exercise the engine fn the command wraps
+    // (constructing `tauri::State` in a unit test is not supported), so each
+    // test proves the exact behaviour the endpoint exposes.
+    // -----------------------------------------------------------------------
+
+    fn seeded_store() -> octavius_app::dispatch::Store {
+        use octavius_core::commands::{add_clip, set_playhead, EditorCommand};
+        use octavius_core::model::{Clip, ClipType, TimeRange, Track, TrackGroup, TrackType};
+        let mut s = octavius_app::dispatch::Store::new("t");
+        s.project.tracks.clear();
+        for seq in s.project.sequences.values_mut() {
+            seq.track_ids.clear();
+        }
+        s.dispatch(EditorCommand::AddTrack(Track {
+            id: "v1".into(),
+            track_type: TrackType::Video,
+            group: TrackGroup::Video,
+            name: "V1".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+        }));
+        let clip = Clip {
+            id: "a".into(),
+            clip_type: ClipType::Video,
+            track_id: "v1".into(),
+            asset_id: None,
+            name: "a".into(),
+            display: TimeRange { from: 0.0, to: 1000.0 },
+            trim: TimeRange { from: 0.0, to: 1000.0 },
+            transform: Default::default(),
+            details: serde_json::json!({"volume": 100}),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        };
+        s.dispatch(add_clip(clip, Some("v1".to_string())));
+        s.dispatch(set_playhead(4000.0));
+        s.history = octavius_core::history::History::new();
+        s
+    }
+
+    /// Clipboard copy → paste is ONE undo entry through the endpoint path.
+    #[test]
+    fn clipboard_endpoint_contract_paste_is_one_undo_entry() {
+        use octavius_core::commands::EditorCommand;
+        let mut s = seeded_store();
+        assert!(s.copy_to_clipboard(&["a".to_string()]));
+        let h0 = s.history.depth();
+        assert!(s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: None }));
+        assert_eq!(s.history.depth(), h0 + 1);
+        assert_eq!(s.project.clips.len(), 2);
+    }
+
+    /// Keyframe endpoint contract: add → update → move → remove on one key.
+    #[test]
+    fn keyframe_endpoint_contract_round_trip() {
+        use octavius_core::commands::EditorCommand;
+        let mut s = seeded_store();
+        assert!(s.dispatch(EditorCommand::KeyframeAdd {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            timeMs: 0.0,
+            value: serde_json::json!(100.0),
+            interpolation: None,
+            keyframeId: Some("k1".into()),
+        }));
+        assert!(s.dispatch(EditorCommand::KeyframeUpdate {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            keyframeId: "k1".into(),
+            value: Some(serde_json::json!(50.0)),
+            interpolation: None,
+        }));
+        assert!(s.dispatch(EditorCommand::KeyframeMove {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            keyframeId: "k1".into(),
+            timeMs: 400.0,
+        }));
+        let k = &s.project.keyframes_by_clip["a"]["opacity"]["keyframes"][0];
+        assert_eq!(k["value"].as_f64().unwrap(), 50.0);
+        assert_eq!(k["time"].as_f64().unwrap(), 400.0);
+        assert!(s.dispatch(EditorCommand::KeyframeRemove {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            keyframeId: "k1".into(),
+        }));
+    }
+
+    /// Mask endpoint contract: the bag is canonicalized into element fractions.
+    #[test]
+    fn mask_endpoint_contract_canonicalizes_into_details() {
+        use octavius_core::commands::EditorCommand;
+        let mut s = seeded_store();
+        assert!(s.dispatch(EditorCommand::MaskAdd {
+            clipId: "a".into(),
+            mask: serde_json::json!({
+                "id": "m1", "enabled": true, "type": "oval",
+                "centerX": 540.0, "centerY": 960.0, "radiusX": 108.0, "radiusY": 192.0
+            }),
+            effectId: None,
+        }));
+        let arr = s.project.clips["a"].details["masks"]["masks"]
+            .as_array()
+            .unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["id"], "m1");
+        // Root-sequence canvas is 1080x1920 → centre lands at (0.5, 0.5).
+        assert!((arr[0]["x"].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    }
+
+    /// Shape endpoint contract: a real Shape clip carrying the render keys.
+    #[test]
+    fn shape_endpoint_contract_emits_real_shape() {
+        use octavius_core::model::ClipType;
+        use octavius_app::timeline_ops::{add_shape_at, DEFAULT_SHAPE_COLOR};
+        let mut s = seeded_store();
+        let id = add_shape_at(
+            &mut s, "v1", 1000.0, 5000.0, 10.0, 20.0, 300.0, 150.0, DEFAULT_SHAPE_COLOR, 8.0,
+        )
+        .expect("shape created");
+        let clip = &s.project.clips[&id];
+        assert_eq!(clip.clip_type, ClipType::Shape);
+        assert_eq!(clip.details["width"].as_f64().unwrap(), 300.0);
+        assert_eq!(clip.details["height"].as_f64().unwrap(), 150.0);
+        assert_eq!(clip.details["borderRadius"].as_f64().unwrap(), 8.0);
+        assert_eq!(clip.transform.x, 10.0);
+        assert_eq!(clip.transform.y, 20.0);
+    }
+
+    /// Effect-clipboard endpoint contract: fresh ids, force-enabled, no __preset.
+    #[test]
+    fn effect_clipboard_endpoint_contract_fresh_ids() {
+        use octavius_core::commands::EditorCommand;
+        use octavius_core::model::AppliedEffect;
+        let mut s = seeded_store();
+        s.project.clips.get_mut("a").unwrap().applied_effects.push(AppliedEffect {
+            id: "e1".into(),
+            kind: "blur".into(),
+            params: serde_json::json!({"radius": 2.0, "__preset": "x"}),
+            enabled: false,
+        });
+        assert!(s.copy_effects_to_clipboard("a", None));
+        assert!(s.dispatch(EditorCommand::EffectPaste { clipId: "a".into() }));
+        let fx = &s.project.clips["a"].applied_effects;
+        assert_eq!(fx.len(), 2);
+        assert_ne!(fx[1].id, "e1");
+        assert!(fx[1].enabled);
+        assert!(fx[1].params.get("__preset").is_none());
+    }
+
 }
