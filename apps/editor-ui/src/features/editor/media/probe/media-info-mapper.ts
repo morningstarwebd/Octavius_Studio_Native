@@ -29,6 +29,25 @@ import type { MediaInfoResult } from "mediainfo.js";
 
 const SOURCE = "mediainfo" as const;
 
+/**
+ * MediaInfo reports `Duration` in **seconds** (a float — `2` for a 2-second
+ * clip), but the canonical schema field is `durationMs` and every consumer
+ * reads it as **milliseconds**: `pipeline/normalize.ts` rounds it, and
+ * `store/upload-store.ts` divides by 1000 to get the seconds an asset stores.
+ * The conversion therefore belongs here, at the single mapping boundary, and
+ * nowhere else.
+ *
+ * This was wrong until GATE 3A.1: the raw seconds value was stored verbatim, so
+ * a 2-second clip imported as **2 ms**. Reproduction: `verify/parity/probe-native.json`
+ * (`durationMs: 2000`) vs `probe-web.json` (`durationMs.value: 2`) for the same
+ * clip, with `probe_parity.rs` on the native side.
+ *
+ * Note the direction of the bug — the mapper was the *only* violator. Neither
+ * consumer compensated, so there is no second place to change and no
+ * double-conversion risk.
+ */
+const MEDIAINFO_DURATION_SECONDS_TO_MS = 1000;
+
 /** Narrow view over a MediaInfo track; all fields optional & stringly-typed. */
 interface MediaInfoTrackFields {
   "@type"?: "General" | "Video" | "Audio" | "Text" | "Image" | "Menu" | "Other" | string;
@@ -374,8 +393,15 @@ export function mapMediaInfoResult(raw: MediaInfoResult | null | undefined, opti
 
   const firstVideo = streams.find((s): s is MediaVideoStreamInfo => s.kind === "video");
 
-  const rawDuration = num(general?.Duration) ?? num(videos[0]?.Duration) ?? num(audios[0]?.Duration) ?? 0;
-  const durationMs: ProbeValue<number> = exactValue(rawDuration, SOURCE);
+  // MediaInfo's `Duration` is in seconds; the schema field is in milliseconds.
+  // Fall back across tracks because some containers carry the duration only on
+  // the video or audio track rather than on General.
+  const rawDurationSeconds =
+    num(general?.Duration) ?? num(videos[0]?.Duration) ?? num(audios[0]?.Duration) ?? 0;
+  const durationMs: ProbeValue<number> = exactValue(
+    rawDurationSeconds * MEDIAINFO_DURATION_SECONDS_TO_MS,
+    SOURCE,
+  );
   const frameRate = firstVideo?.frameRate;
 
   let vfr: ProbeValue<boolean> | undefined;
