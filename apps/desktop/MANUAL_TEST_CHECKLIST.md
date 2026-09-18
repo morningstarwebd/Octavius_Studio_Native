@@ -6,10 +6,22 @@
 
 ## Setup
 
-- [ ] `pnpm --dir apps/editor-ui dev` → reference UI at http://localhost:3000
-- [ ] `pnpm --dir apps/desktop dev` → same UI in the Tauri window
+`tauri dev` starts the frontend **itself** (`beforeDevCommand: pnpm --dir ../editor-ui dev`,
+`devUrl: http://localhost:3000` in `tauri.conf.json`). **Do NOT start the editor-ui dev
+server separately** — two `next dev` processes race for port 3000; the loser silently moves
+to 3001, so the browser and the shell window can end up on *different* servers and the whole
+A/B becomes meaningless.
+
+- [ ] From the repo root: `pnpm --dir apps/desktop dev`
+      → builds the shell, starts the editor-ui dev server on http://localhost:3000, and opens
+        the Tauri window **already pointed at that URL**.
+- [ ] In a normal browser, open **http://localhost:3000** → this is the frozen web reference.
+      It is the *same server* the shell is showing — that is the point ("same URL, native window").
+- [ ] Wait for BOTH to finish their first compile before comparing. The first `next dev`
+      compile is slow; a half-compiled page shows blank and reads as a false parity failure.
 - [ ] Same fixture project loaded in both (same clips, tracks, transitions)
-- [ ] Same viewport size (1600×900) for both windows
+- [ ] Same viewport size (1600×900) for both windows — the shell is 1600×900 by config
+      (`tauri.conf.json`); size the browser to match.
 
 ## What changed since this checklist was written (GATE 1)
 
@@ -129,6 +141,39 @@ Two consequences for how you run this:
 | # | Flow | Expected | Result | Pass? |
 |---|---|---|---|---|
 | E16 | Make the preview command fail (e.g. toggle with the engine in a bad state) | The switch shows the failure — red dot, explanatory tooltip — and **stays where it was**. It must never read "on" for a preview that never started | | |
+
+## What section E already has behind it (contract tests, not hardware)
+
+Before you run §E, know which rows are *already* guaranteed by source-level contract tests
+(130 assertions across 7 files, all green as of 2026-09-19) and which genuinely need the
+GUI/audio device. A row that is contract-covered can only fail here for a hardware/webview
+reason — report it as such, not as a logic defect:
+
+| §E row | Behaviour | Contract test that already pins it |
+|---|---|---|
+| E1 | Control lives in the VIEW zone | `native-preview-toggle-contract`: "the monitor strip renders the toggle in its VIEW zone" |
+| E2 | Control is absent in the browser | `native-preview-toggle-contract`: "renders nothing when there is no shell" + hydration test |
+| E3 | Toggle while playing doesn't interrupt | `native-preview-toggle-contract`: "mirrors what the shell stored, not what was asked for" |
+| E4 | Toggle while **paused** paints a frame | `native-preview-toggle-contract`: "turning it on immediately asks for a frame" |
+| E5/E7 | Drag settles on latest, skips intermediates | `native-preview-scrub-contract`: "only the LATEST target survives", "queue is bounded at one" |
+| E6 | One frame per key press | `native-transport-driver-contract`: "a single-frame step issues one step_frame call" |
+| E8 | Pause lands on the pause frame | `native-transport-driver-contract`: "a tick reporting playing=false hands the playhead back" |
+| E9 | Switching off restores the web renderer | `native-preview-overlay-contract`: "renders nothing when no frame has streamed", "stops painting after teardown" |
+| E10 | Streaming softness | expected — see the 640px budget note |
+| E11 | Portrait/square fills the monitor | **not** contract-covered — visual, hardware-only |
+| E12/E14 | Playhead smooth, no jitter/drift | `native-transport-driver-contract`: "while the native clock drives, web drivers cannot write the playhead" |
+| E16 | Failure is visible, not silent | `native-preview-toggle-contract`: "a rejected command keeps the previous state and reports the failure" |
+
+Reproduce the contract layer with:
+
+```
+cd apps/editor-ui && ./node_modules/.bin/tsx --test tests/native-preview-*.test.ts \
+  tests/native-transport-*.test.ts
+```
+
+If a §E row fails here while its contract test passes, the defect is in the **webview or the
+device** (real rendering, real pointer, real audio), which is precisely what this gate exists
+to catch.
 
 ## How to read a failure in section E
 
