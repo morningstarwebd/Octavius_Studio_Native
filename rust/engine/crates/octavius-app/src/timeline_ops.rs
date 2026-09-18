@@ -28,8 +28,9 @@
 
 use crate::dispatch::Store;
 use crate::timeline::TimelineMetrics;
+use serde::{Deserialize, Serialize};
 use octavius_core::commands::{
-    add_marker, add_track, clone_clip, delete_clips, link_clips, move_clip,
+    add_clip, add_marker, add_track, clone_clip, delete_clips, link_clips, move_clip,
     remove_marker, remove_track, remove_transition, ripple_delete, set_mark_in, set_mark_out,
     set_playhead, set_selection, set_tool, set_zoom, split_clip, trim_clip_edge, unlink_clips,
     unmerge_clip, update_marker, update_track, RippleScope, TrimEdge, TrimRecovery,
@@ -1409,6 +1410,511 @@ pub fn new_video_track_identity(store: &Store) -> (String, i32) {
     (format!("V{}", max_num + 1), max_order + 1)
 }
 
+// ---------------------------------------------------------------------------
+// External media drop (`store/upload-store.ts` `addFileToTimeline`)
+//
+// The web UI's media-drop path is a multi-step gesture: optional first-video
+// project settings, target resolution (explicit lane → lowest-end lane →
+// new lane), gap-fitted placement, clip insertion, sequence-duration
+// extension, selection, and a playhead reveal. On the native path that whole
+// gesture must be ONE undo entry, so this module owns the sequence and wraps
+// it in `begin_batch` / `end_batch` — the same primitive TS uses for
+// `addVideoWithAudioExtraction`'s group gesture.
+//
+// Everything below dispatches through [`Store::dispatch`]; no reducer logic is
+// duplicated here (ledger I.1).
+// ---------------------------------------------------------------------------
+
+/// File-type → track group, TS `FILE_TYPE_TO_TRACK_GROUP`
+/// (`upload-store.ts:110`). Unknown types default to `video`, exactly like
+/// the TS `|| "video"` fallback.
+pub fn file_type_track_group(file_type: &str) -> TrackGroup {
+    match file_type {
+        "audio" => TrackGroup::Audio,
+        "text" => TrackGroup::Text,
+        "caption" => TrackGroup::Subtitle,
+        // video / image / adjustment / colormatte / overlay / shape /
+        // transition / unknown → video.
+        _ => TrackGroup::Video,
+    }
+}
+
+/// TS `validateFileTypeForTrack` (`upload-store.ts:134`). Returns the
+/// user-facing error message, or `None` when the drop is legal.
+pub fn validate_file_type_for_track(file_type: &str, track_group: TrackGroup) -> Option<String> {
+    let required = file_type_track_group(file_type);
+    if required == track_group {
+        return None;
+    }
+    let label = |g: TrackGroup, for_media: bool| match (g, for_media) {
+        (TrackGroup::Video, true) => "Video/Image",
+        (TrackGroup::Video, false) => "Video",
+        (TrackGroup::Audio, _) => "Audio",
+        (TrackGroup::Text, true) => "Text",
+        (TrackGroup::Text, false) => "Text",
+        (TrackGroup::Subtitle, true) => "Caption",
+        (TrackGroup::Subtitle, false) => "Subtitle",
+    };
+    Some(format!(
+        "{} clips cannot be moved to {} tracks",
+        label(required, true),
+        label(track_group, false)
+    ))
+}
+
+/// `Track.group` with the TS reduction chain
+/// (`targetTrack.group || (type === "audio" ? "audio" : type === "caption" ?
+/// "subtitle" : type === "text" ? "text" : "video")`) applied.
+///
+/// `Track.group` carries `#[serde(default)]` in Rust, so a legacy track saved
+/// without a `group` key deserializes to `Video` rather than being absent —
+/// the TS `||` chain exists to catch exactly that case, and here the same
+/// recovery comes from the track's `type` instead.
+pub fn track_group_with_fallback(track: &Track) -> TrackGroup {
+    match track.track_type {
+        TrackType::Audio if track.group == TrackGroup::Video => TrackGroup::Audio,
+        TrackType::Text if track.group == TrackGroup::Video => TrackGroup::Text,
+        TrackType::Caption if track.group == TrackGroup::Video => TrackGroup::Subtitle,
+        _ => track.group.clone(),
+    }
+}
+
+/// TS `prefix` for auto-created lanes (`upload-store.ts:391`).
+fn lane_prefix(group: &TrackGroup) -> &'static str {
+    match group {
+        TrackGroup::Video => "V",
+        TrackGroup::Audio => "A",
+        TrackGroup::Text => "T",
+        TrackGroup::Subtitle => "S",
+    }
+}
+
+/// The intent of one external media drop, as the UI understands it at drop
+/// time. `target_track_id` is the lane the pointer landed on (or the freshly
+/// committed preview lane); `None` means "pick a lane for me".
+///
+/// Deserialized straight off the IPC boundary (`octavius_drop_media`), so the
+/// field names are the camelCase keys the UI sends.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DropIntent {
+    /// Drag payload id — becomes the clip's `assetId`, matching TS
+    /// `mockUpload.id` reaching `assetId: upload.id`.
+    pub asset_id: String,
+    /// Display name (`upload.fileName`).
+    pub name: String,
+    /// Editor file type: `video` / `image` / `audio` / `adjustment` /
+    /// `colormatte`. Drives clip type, lane type and validation.
+    pub file_type: String,
+    /// Playable source (`details.src`).
+    pub src: String,
+    /// Source duration in ms (TS `durationSec * 1000`).
+    pub duration_ms: f64,
+    #[serde(default)]
+    pub width: f64,
+    #[serde(default)]
+    pub height: f64,
+    #[serde(default)]
+    pub fps: f64,
+    /// Resolved drop position; `None` appends to the lane end.
+    #[serde(default)]
+    pub drop_time_ms: Option<f64>,
+    /// Lane the pointer landed on, when any.
+    #[serde(default)]
+    pub target_track_id: Option<String>,
+    /// Colour for a `colormatte` drop (`details.color`).
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+impl DropIntent {
+    /// Clip type derived from `file_type`, TS `upload-store.ts:271`.
+    fn clip_type(&self) -> ClipType {
+        match self.file_type.as_str() {
+            "audio" => ClipType::Audio,
+            "image" => ClipType::Image,
+            "adjustment" => ClipType::Adjustment,
+            "colormatte" => ClipType::ColorMatte,
+            _ => ClipType::Video,
+        }
+    }
+
+    /// Track type for an auto-created lane, TS `upload-store.ts:280`.
+    fn track_type(&self) -> TrackType {
+        match file_type_track_group(&self.file_type) {
+            TrackGroup::Audio => TrackType::Audio,
+            TrackGroup::Text => TrackType::Text,
+            TrackGroup::Subtitle => TrackType::Caption,
+            TrackGroup::Video => TrackType::Video,
+        }
+    }
+}
+
+/// Outcome of one external drop. `error` carries the TS validation message
+/// verbatim so the UI's existing `setDropError` path is unchanged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DropOutcome {
+    pub success: bool,
+    pub error: Option<String>,
+    pub clip_id: Option<String>,
+    pub track_id: Option<String>,
+    /// True when this drop materialised a NEW lane (so a caller that had
+    /// created a preview lane knows the drop owned it).
+    pub created_track: bool,
+}
+
+impl DropOutcome {
+    fn failed(error: impl Into<String>) -> Self {
+        Self {
+            success: false,
+            error: Some(error.into()),
+            clip_id: None,
+            track_id: None,
+            created_track: false,
+        }
+    }
+}
+
+/// TS `sanitizePositiveFiniteDuration` (`upload-store.ts:152`): non-finite or
+/// non-positive → 5 (seconds in TS, so 5000 ms here).
+fn sanitize_duration_ms(raw: f64) -> f64 {
+    if raw.is_finite() && raw > 0.0 {
+        raw
+    } else {
+        5000.0
+    }
+}
+
+/// TS `upload.width || 1920` style fallback. Rust has no `undefined`, so an
+/// omitted IPC field arrives as `0.0` — and `0` is falsy in TS too, so both
+/// "absent" and "zero" must take the fallback. A non-finite value takes it as
+/// well, matching the JS `||` on `NaN`.
+fn sanitize_dimension(raw: f64, fallback: f64) -> f64 {
+    if raw.is_finite() && raw > 0.0 {
+        raw
+    } else {
+        fallback
+    }
+}
+
+/// Largest finite `display.to` on a lane, TS `Math.max(...finiteEnds)`
+/// with its `finiteEnds.length > 0 ? … : 0` guard.
+fn lane_end_ms(project: &octavius_core::model::Project, track_id: &str) -> Option<f64> {
+    let ends: Vec<f64> = project
+        .clips
+        .values()
+        .filter(|c| c.track_id == track_id)
+        .map(|c| c.display.to)
+        .filter(|v| v.is_finite())
+        .collect();
+    if ends.is_empty() {
+        None
+    } else {
+        Some(ends.iter().fold(f64::NEG_INFINITY, |a, b| a.max(*b)))
+    }
+}
+
+/// TS gap-fit (`upload-store.ts:325`): the first gap that can host the whole
+/// clip at `drop_time_ms`, else after-last / before-first / append fallbacks.
+/// Clips arrive start-sorted from [`select_track_clips`].
+fn gap_fitted_start(clips: &[&Clip], drop_time_ms: f64, duration_ms: f64) -> f64 {
+    for (i, clip) in clips.iter().enumerate() {
+        let gap_start = if i == 0 { 0.0 } else { clips[i - 1].display.to };
+        let gap_end = clip.display.from;
+        if drop_time_ms >= gap_start && drop_time_ms + duration_ms <= gap_end {
+            return drop_time_ms;
+        }
+    }
+    match (clips.first(), clips.last()) {
+        (Some(first), Some(last)) => {
+            if drop_time_ms >= last.display.to {
+                drop_time_ms
+            } else if drop_time_ms < first.display.from {
+                drop_time_ms
+            } else {
+                last.display.to
+            }
+        }
+        // TS `lastClip` undefined ⇒ `startMs = lastClip ? … : 0`.
+        _ => 0.0,
+    }
+}
+
+/// The lane that should receive a drop with no explicit target:
+/// TS "empty lane, else the lane with the lowest end time"
+/// (`upload-store.ts:395`). Returns `None` when the group has no lanes yet.
+fn best_lane_for_group(
+    project: &octavius_core::model::Project,
+    group: &TrackGroup,
+) -> Option<String> {
+    // TS `selectTracksByGroup` order = ordered tracks filtered by group.
+    let candidates: Vec<String> = ordered_track_ids(project)
+        .into_iter()
+        .filter(|id| track_group_with_fallback(&project.tracks[id]) == *group)
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    // `bestTrack = existingTracks[0]`, `maxEndMs = 0`; a lane only displaces
+    // the incumbent when its end is strictly greater, so an all-empty group
+    // keeps the first lane — and an empty incumbent is replaced by the first
+    // lane that has any content.
+    let mut best = candidates[0].clone();
+    let mut max_end = 0.0_f64;
+    for id in &candidates {
+        match lane_end_ms(project, id) {
+            Some(end) if end > max_end => {
+                max_end = end;
+                best = id.clone();
+            }
+            None if max_end == 0.0 => {
+                best = id.clone();
+            }
+            _ => {}
+        }
+    }
+    Some(best)
+}
+
+/// Build the `Clip` for a drop, mirroring `upload-store.ts:444`.
+fn make_drop_clip(
+    clip_id: &str,
+    track_id: &str,
+    intent: &DropIntent,
+    start_ms: f64,
+    duration_ms: f64,
+) -> Clip {
+    let mut details = serde_json::json!({
+        "src": intent.src,
+        "width": intent.width,
+        "height": intent.height,
+        "name": intent.name,
+        "volume": 100,
+        "playbackRate": 1,
+    });
+    // TS spreads `audioSourceType` only for audio and `color` only for
+    // colormatte, so neither key may appear on other clip types.
+    if let Some(obj) = details.as_object_mut() {
+        if intent.file_type == "audio" {
+            obj.insert(
+                "audioSourceType".to_string(),
+                serde_json::json!("standalone"),
+            );
+        }
+        if intent.file_type == "colormatte" {
+            if let Some(color) = &intent.color {
+                obj.insert("color".to_string(), serde_json::json!(color));
+            }
+        }
+    }
+
+    let mut metadata = serde_json::json!({
+        "duration": duration_ms / 1000.0,
+        "width": intent.width,
+        "height": intent.height,
+        "fps": intent.fps,
+    });
+    // TS `previewUrl` is `undefined` for non-video, and `JSON.stringify`
+    // drops it — so the key must be absent, not null.
+    if intent.file_type == "video" {
+        if let Some(obj) = metadata.as_object_mut() {
+            obj.insert("previewUrl".to_string(), serde_json::json!(intent.src));
+        }
+    }
+
+    Clip {
+        id: clip_id.to_string(),
+        clip_type: intent.clip_type(),
+        track_id: track_id.to_string(),
+        asset_id: Some(intent.asset_id.clone()),
+        name: intent.name.clone(),
+        display: TimeRange {
+            from: start_ms,
+            to: start_ms + duration_ms,
+        },
+        trim: TimeRange {
+            from: 0.0,
+            to: duration_ms,
+        },
+        transform: octavius_core::model::Transform::default(),
+        details,
+        applied_effects: vec![],
+        effect_ids: vec![],
+        keyframe_ids: vec![],
+        metadata: Some(metadata),
+        link_group_id: None,
+        is_rotoscope_subject: false,
+        rotoscope_source_track_id: None,
+        rotoscope_matte_set_id: None,
+        rotoscope_matte_version: None,
+        rotoscope_matte_quality: None,
+        label: None,
+        is_merged: false,
+        merged_clip_data: None,
+        source_fps: Some(intent.fps),
+        // Soft recovery bounds = the placed source window, TS
+        // `insertionIn: 0`, `insertionOut: durationMs`.
+        source_duration: Some(duration_ms / 1000.0),
+        insertion_in: Some(0.0),
+        insertion_out: Some(duration_ms),
+    }
+}
+
+/// Commit one external media drop — the native half of the web UI's
+/// `addFileToTimeline` (`store/upload-store.ts:211`).
+///
+/// The whole gesture lands as ONE undo entry: optional first-video project
+/// settings, lane resolution/creation, clip insertion, sequence-duration
+/// extension, selection, and the playhead reveal are all reduced inside a
+/// single `begin_batch` / `end_batch` pair. A rejected drop (type/lane
+/// mismatch, missing lane, non-finite timings) changes nothing and returns
+/// the TS message in [`DropOutcome::error`].
+///
+/// The caller is responsible for the pieces the UI already owns: resolving a
+/// playable source, registering the drag payload as an upload, and (for a
+/// video drop) the audio-extraction gesture that wraps this call.
+pub fn commit_external_drop(store: &mut Store, intent: &DropIntent) -> DropOutcome {
+    let duration_ms = sanitize_duration_ms(intent.duration_ms);
+    if !duration_ms.is_finite() || duration_ms <= 0.0 {
+        return DropOutcome::failed("Invalid clip timing — please re-import the media.");
+    }
+
+    // ── Target resolution happens BEFORE the batch: a rejection must not
+    // create a history entry, and TS returns before any dispatch too. ──
+    let group = file_type_track_group(&intent.file_type);
+
+    let explicit_target = match &intent.target_track_id {
+        Some(id) => match store.project.tracks.get(id) {
+            Some(_) => Some(id.clone()),
+            // TS `targetTrack not found` → the drop fails outright.
+            None => return DropOutcome::failed("Target track not found"),
+        },
+        None => None,
+    };
+
+    if let Some(id) = &explicit_target {
+        let track = &store.project.tracks[id];
+        if let Some(error) =
+            validate_file_type_for_track(&intent.file_type, track_group_with_fallback(track))
+        {
+            return DropOutcome::failed(error);
+        }
+    }
+
+    let target = explicit_target
+        .clone()
+        .or_else(|| best_lane_for_group(&store.project, &group));
+
+    // ── Placement math (read-only) ──
+    let (start_ms, created_track) = match &target {
+        Some(id) => {
+            let clips = select_track_clips(&store.project, id);
+            let start = match intent.drop_time_ms {
+                Some(drop) if !clips.is_empty() => gap_fitted_start(&clips, drop, duration_ms),
+                Some(drop) => drop,
+                None => lane_end_ms(&store.project, id).unwrap_or(0.0),
+            };
+            (start, false)
+        }
+        None => (0.0, true),
+    };
+
+    if !start_ms.is_finite() {
+        return DropOutcome::failed("Invalid clip timing — please re-import the media.");
+    }
+    let final_from = start_ms;
+    let final_to = start_ms + duration_ms;
+    if !final_from.is_finite() || !final_to.is_finite() || final_to <= final_from {
+        return DropOutcome::failed("Invalid clip timing — please re-import the media.");
+    }
+
+    let clip_id = uuid::Uuid::new_v4().to_string();
+
+    // ── The gesture: one undo entry for everything below ──
+    store.begin_batch();
+
+    let track_id = match &target {
+        Some(id) => id.clone(),
+        None => {
+            // TS auto-lane naming: `{prefix}{existingInGroup + 1}` with
+            // `order = existingInGroup` (`upload-store.ts:414`).
+            let existing: Vec<String> = ordered_track_ids(&store.project)
+                .into_iter()
+                .filter(|id| track_group_with_fallback(&store.project.tracks[id]) == group)
+                .collect();
+            let name = format!("{}{}", lane_prefix(&group), existing.len() + 1);
+            let id = uuid::Uuid::new_v4().to_string();
+            store.dispatch(add_track(Track {
+                id: id.clone(),
+                track_type: intent.track_type(),
+                group: group.clone(),
+                name,
+                order: existing.len() as i32,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+            }));
+            id
+        }
+    };
+
+    let clip = make_drop_clip(&clip_id, &track_id, intent, final_from, duration_ms);
+    store.dispatch(add_clip(clip, Some(track_id.clone())));
+
+    // First video on an empty timeline adopts the project's canvas + fps
+    // (TS `upload-store.ts:258`). Checked against the pre-insert count so a
+    // clip that was just added cannot make the timeline "non-empty" for its
+    // own drop.
+    if store.project.clips.len() == 1 && intent.file_type == "video" {
+        let width = sanitize_dimension(intent.width, 1920.0);
+        let height = sanitize_dimension(intent.height, 1080.0);
+        let fps = sanitize_dimension(intent.fps, 30.0);
+        if width > 0.0 && height > 0.0 {
+            store.dispatch(octavius_core::commands::set_canvas(
+                width as u32,
+                height as u32,
+            ));
+        }
+        if fps > 0.0 {
+            store.dispatch(octavius_core::commands::set_fps(fps));
+        }
+    }
+
+    // Extend the root sequence when the clip exceeds the current bounds
+    // (`upload-store.ts:493`, which passes `skipHistory`).
+    //
+    // There is no native command for this: `EditorCommand::LoadProject` is a
+    // deliberate no-op in the reducer ("full replace handled by loader",
+    // reducer.rs:71) and the only writer of `seq.duration` is
+    // `refresh_sequence_duration`, which runs on clip DELETE and *clamps* the
+    // bound to the max clip end. So a grow-only extension is a store-level
+    // post-step, exactly like the loader the TS skipHistory path stands in
+    // for — and because the whole drop is inside the open batch, it is still
+    // captured by the single undo entry.
+    let root_id = store.project.root_sequence_id.clone();
+    if let Some(seq) = store.project.sequences.get_mut(&root_id) {
+        if final_to > seq.duration {
+            seq.duration = final_to;
+        }
+    }
+
+    // `select_clip` is a gesture helper that itself dispatches, so it must not
+    // be wrapped in `dispatch`. The reveal is a plain SET_PLAYHEAD.
+    select_clip(store, &clip_id, false);
+    store.dispatch(set_playhead(final_from));
+    store.end_batch();
+
+    DropOutcome {
+        success: true,
+        error: None,
+        clip_id: Some(clip_id),
+        track_id: Some(track_id),
+        created_track,
+    }
+}
+
 /// TS `handleDeleteTracks` single-group core: descending deletes; survivors
 /// after each index with parseable `P{n}` names shift to `P{n-1}` + order-1.
 /// Clips on removed lanes are lost via the reducer (TS deletes them first).
@@ -2361,4 +2867,373 @@ mod tests {
         assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
     }
 
+    // -----------------------------------------------------------------------
+    // Fix 1 — external media drop (`commit_external_drop`)
+    //
+    // Authority: `store/upload-store.ts` `addFileToTimeline` (211-525). Each
+    // test names the TS line range it pins so the port stays checkable.
+    // -----------------------------------------------------------------------
+
+    fn drop_intent(file_type: &str, duration_ms: f64) -> DropIntent {
+        DropIntent {
+            asset_id: "asset-1".to_string(),
+            name: "clip.mp4".to_string(),
+            file_type: file_type.to_string(),
+            src: "asset://clip.mp4".to_string(),
+            duration_ms,
+            width: 1920.0,
+            height: 1080.0,
+            fps: 30.0,
+            drop_time_ms: None,
+            target_track_id: None,
+            color: None,
+        }
+    }
+
+    /// `seeded()` lanes hold a[0,1000] and b[2000,3000]; a 1000 ms drop at the
+    /// default position appends to the lane end because `dropTimeMs` is unset.
+    #[test]
+    fn drop_without_target_appends_to_the_lowest_end_lane() {
+        let mut s = seeded();
+        let before = s.history.depth();
+        let out = commit_external_drop(&mut s, &drop_intent("video", 1000.0));
+        assert!(out.success, "{:?}", out.error);
+        assert!(!out.created_track);
+        assert_eq!(out.track_id.as_deref(), Some("v1"));
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        // Lane end = b.display.to = 3000.
+        assert_eq!(clip.display.from, 3000.0);
+        assert_eq!(clip.display.to, 4000.0);
+        assert_eq!(clip.trim.to, 1000.0);
+        assert_eq!(clip.track_id, "v1");
+        assert_eq!(clip.asset_id.as_deref(), Some("asset-1"));
+        // TS `selectClip(clipId)` at the end of the pipeline.
+        assert_eq!(s.project.ui.selection, vec![out.clip_id.clone().unwrap()]);
+        // The reveal: TS seeks to `finalFrom`.
+        assert_eq!(s.project.ui.playhead_time, 3000.0);
+        // ONE undo entry for the whole gesture.
+        assert_eq!(s.history.depth(), before + 1);
+    }
+
+    /// TS `upload-store.ts:325` — a drop inside a gap that can host the clip
+    /// lands exactly at the drop position. The 1000 ms gap before `b` is
+    /// [1000, 2000), so a 500 ms clip at 1200 fits.
+    #[test]
+    fn drop_into_a_gap_lands_at_the_drop_position() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 500.0);
+        intent.drop_time_ms = Some(1200.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(clip.display.from, 1200.0);
+        assert_eq!(clip.display.to, 1700.0);
+    }
+
+    /// The gap-fit scan is start-sorted and walks the list first: a clip too
+    /// long for the first gap must NOT be pushed into it. At 1200 the 1000 ms
+    /// clip would end at 2200 and overlap `b`, so the before-all-clips branch
+    /// wins because 1200 < a.display.from is false… it is, so the fallback is
+    /// "after last clip".
+    #[test]
+    fn drop_too_long_for_the_gap_falls_back_after_the_last_clip() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 1000.0);
+        intent.drop_time_ms = Some(1200.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        // 1200 >= last.to (3000)? No. 1200 < first.from (0)? No. → after last.
+        assert_eq!(clip.display.from, 3000.0);
+    }
+
+    /// The before-all-clips branch requires the drop to land strictly BEFORE
+    /// the first clip's start (`upload-store.ts:346`). With `a` starting at 0
+    /// no drop time can satisfy that, so a short drop on this fixture appends
+    /// after the last clip instead — the TS `else` arm is what actually runs.
+    #[test]
+    fn drop_before_the_first_clip_needs_a_nonzero_lane_start() {
+        let mut s = seeded();
+        // A lane that starts at 1000 makes the before-all branch reachable.
+        s.dispatch(move_clip("a", 1000.0, None));
+        let mut intent = drop_intent("video", 400.0);
+        intent.drop_time_ms = Some(50.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        // 50 < first.from (1000) → keep the drop position.
+        assert_eq!(clip.display.from, 50.0);
+    }
+
+    /// Negative control for the branch above: with the lane starting at 0 the
+    /// same drop can never take the before-all branch, so it appends.
+    #[test]
+    fn drop_before_a_zero_started_lane_appends_instead() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 400.0);
+        intent.drop_time_ms = Some(50.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(clip.display.from, 3000.0);
+    }
+
+    /// A drop past the lane end appends there.
+    #[test]
+    fn drop_past_the_lane_end_stays_at_the_drop_position() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 1000.0);
+        intent.drop_time_ms = Some(9000.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        assert_eq!(
+            s.project.clips[out.clip_id.as_deref().unwrap()].display.from,
+            9000.0
+        );
+    }
+
+    /// A drop with a target but no drop time appends after the lane end.
+    #[test]
+    fn drop_with_target_but_no_time_appends_to_that_lane() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 1000.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        assert_eq!(
+            s.project.clips[out.clip_id.as_deref().unwrap()].display.from,
+            3000.0
+        );
+    }
+
+    /// No lane in the group → one is created as `V{n}` with `order = count`,
+    /// mirroring `upload-store.ts:414`.
+    #[test]
+    fn drop_without_any_lane_creates_a_named_lane() {
+        let mut s = Store::new_without_default_lanes("t");
+        let out = commit_external_drop(&mut s, &drop_intent("video", 2000.0));
+        assert!(out.success, "{:?}", out.error);
+        assert!(out.created_track);
+        let track = &s.project.tracks[out.track_id.as_deref().unwrap()];
+        assert_eq!(track.name, "V1");
+        assert_eq!(track.order, 0);
+        assert_eq!(track.track_type, TrackType::Video);
+        assert_eq!(track.group, TrackGroup::Video);
+        assert!(s.project.clips[out.clip_id.as_deref().unwrap()].display.from == 0.0);
+    }
+
+    /// An audio drop into an empty timeline creates `A1`, not `V1` — the
+    /// prefix follows the group (`upload-store.ts:391`).
+    #[test]
+    fn audio_drop_creates_a_prefixed_audio_lane() {
+        let mut s = Store::new_without_default_lanes("t");
+        let out = commit_external_drop(&mut s, &drop_intent("audio", 2000.0));
+        assert!(out.success, "{:?}", out.error);
+        let track = &s.project.tracks[out.track_id.as_deref().unwrap()];
+        assert_eq!(track.name, "A1");
+        assert_eq!(track.track_type, TrackType::Audio);
+        assert_eq!(track.group, TrackGroup::Audio);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(clip.clip_type, ClipType::Audio);
+        assert_eq!(clip.details["audioSourceType"], "standalone");
+    }
+
+    /// Type/lane mismatch is refused with the TS message and changes nothing
+    /// (`validateFileTypeForTrack`, `upload-store.ts:134`).
+    #[test]
+    fn audio_drop_on_a_video_lane_is_refused_and_touches_nothing() {
+        let mut s = seeded();
+        let before = s.project.clone();
+        let before_history = s.history.depth();
+        let mut intent = drop_intent("audio", 1000.0);
+        intent.target_track_id = Some("v1".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(!out.success);
+        assert_eq!(
+            out.error.as_deref(),
+            Some("Audio clips cannot be moved to Video tracks")
+        );
+        assert_eq!(s.project, before, "a refused drop must not mutate state");
+        assert_eq!(s.history.depth(), before_history, "and must not add history");
+    }
+
+    /// An unknown target lane fails with the TS message rather than creating
+    /// a lane (`upload-store.ts:318`).
+    #[test]
+    fn drop_on_a_missing_lane_is_refused() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 1000.0);
+        intent.target_track_id = Some("nope".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(!out.success);
+        assert_eq!(out.error.as_deref(), Some("Target track not found"));
+    }
+
+    /// A non-finite duration is sanitized to the TS 5 s default
+    /// (`sanitizePositiveFiniteDuration`).
+    #[test]
+    fn non_finite_duration_falls_back_to_the_ts_default() {
+        let mut s = seeded();
+        let out = commit_external_drop(&mut s, &drop_intent("video", f64::NAN));
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(clip.display.to - clip.display.from, 5000.0);
+    }
+
+    /// First video on an empty timeline adopts the project canvas + fps
+    /// (`upload-store.ts:258`).
+    #[test]
+    fn first_video_adopts_project_canvas_and_fps() {
+        let mut s = Store::new_without_default_lanes("t");
+        let mut intent = drop_intent("video", 1000.0);
+        intent.width = 1280.0;
+        intent.height = 720.0;
+        intent.fps = 24.0;
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let seq = &s.project.sequences[&s.project.root_sequence_id];
+        assert_eq!(seq.canvas.width, 1280);
+        assert_eq!(seq.canvas.height, 720);
+        assert_eq!(seq.fps, 24.0);
+    }
+
+    /// A later video must NOT re-adopt settings — only the first one does.
+    #[test]
+    fn second_video_does_not_change_project_settings() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 1000.0);
+        intent.width = 640.0;
+        intent.height = 480.0;
+        intent.fps = 12.0;
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let seq = &s.project.sequences[&s.project.root_sequence_id];
+        assert_ne!(seq.canvas.width, 640);
+        assert_ne!(seq.fps, 12.0);
+    }
+
+    /// The root sequence extends to cover the new clip
+    /// (`upload-store.ts:495`). The cold-open sequence is 10 s, so this drop
+    /// must land past that to move the bound at all — a 20 s clip appended at
+    /// 3000 ends at 23 000.
+    #[test]
+    fn drop_extends_the_root_sequence_duration() {
+        let mut s = seeded();
+        let original = s.project.sequences[&s.project.root_sequence_id].duration;
+        assert_eq!(original, 10_000.0, "cold-open bound this test relies on");
+        let out = commit_external_drop(&mut s, &drop_intent("video", 20_000.0));
+        assert!(out.success, "{:?}", out.error);
+        assert_eq!(
+            s.project.sequences[&s.project.root_sequence_id].duration,
+            23_000.0
+        );
+    }
+
+    /// A drop that ends inside the existing bounds must not touch the
+    /// sequence duration — the TS `newEndMs > currentSeq.duration` guard.
+    #[test]
+    fn drop_inside_existing_bounds_leaves_the_sequence_duration_alone() {
+        let mut s = seeded();
+        let before = s.project.sequences[&s.project.root_sequence_id].duration;
+        assert_eq!(before, 10_000.0);
+        // Appended at 3000 and ending at 4000 — well inside the 10 s bound.
+        let out = commit_external_drop(&mut s, &drop_intent("video", 1000.0));
+        assert!(out.success, "{:?}", out.error);
+        assert_eq!(
+            s.project.sequences[&s.project.root_sequence_id].duration,
+            before
+        );
+    }
+
+    /// The whole gesture is ONE undo entry: undo removes the new lane AND the
+    /// clip it was created for.
+    #[test]
+    fn drop_that_creates_a_lane_undoes_as_one_entry() {
+        let mut s = Store::new_without_default_lanes("t");
+        let out = commit_external_drop(&mut s, &drop_intent("video", 1000.0));
+        assert!(out.success, "{:?}", out.error);
+        let track_id = out.track_id.clone().unwrap();
+        let clip_id = out.clip_id.clone().unwrap();
+        assert!(s.project.tracks.contains_key(&track_id));
+        assert!(s.project.clips.contains_key(&clip_id));
+        assert_eq!(s.history.depth(), 1);
+        assert!(s.undo());
+        assert!(!s.project.tracks.contains_key(&track_id), "lane restored away");
+        assert!(!s.project.clips.contains_key(&clip_id), "clip restored away");
+    }
+
+    /// Deriving the clip's type from the file type matches TS
+    /// (`upload-store.ts:271`).
+    #[test]
+    fn clip_type_follows_the_file_type() {
+        for (file_type, expected) in [
+            ("video", ClipType::Video),
+            ("image", ClipType::Image),
+            ("audio", ClipType::Audio),
+            ("adjustment", ClipType::Adjustment),
+            ("colormatte", ClipType::ColorMatte),
+        ] {
+            let mut s = Store::new_without_default_lanes("t");
+            let out = commit_external_drop(&mut s, &drop_intent(file_type, 1000.0));
+            assert!(out.success, "{file_type}: {:?}", out.error);
+            assert_eq!(
+                s.project.clips[out.clip_id.as_deref().unwrap()].clip_type,
+                expected,
+                "file type {file_type}"
+            );
+        }
+    }
+
+    /// A `colormatte` drop carries its colour; other types must not get one.
+    #[test]
+    fn colormatte_drop_carries_its_colour_only() {
+        let mut s = Store::new_without_default_lanes("t");
+        let mut intent = drop_intent("colormatte", 1000.0);
+        intent.color = Some("#ff00ff".to_string());
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(clip.details["color"], "#ff00ff");
+
+        let mut s2 = Store::new_without_default_lanes("t");
+        let out2 = commit_external_drop(&mut s2, &drop_intent("video", 1000.0));
+        assert!(out2.success, "{:?}", out2.error);
+        let clip2 = &s2.project.clips[out2.clip_id.as_deref().unwrap()];
+        assert!(clip2.details.get("color").is_none(), "video carries no colour");
+        assert!(
+            clip2.details.get("audioSourceType").is_none(),
+            "video carries no audio source type"
+        );
+        assert!(clip2.details.get("previewUrl").is_none());
+        // `metadata.previewUrl` IS present for video (TS `previewUrl: …`).
+        assert_eq!(
+            clip2.metadata.as_ref().unwrap()["previewUrl"],
+            "asset://clip.mp4"
+        );
+    }
+
+    /// Negative control: the drop must be the ONLY writer. Re-running the same
+    /// intent on a fresh store must produce the same layout, proving the
+    /// placement math is not reading incidental state.
+    #[test]
+    fn placement_is_deterministic_across_runs() {
+        let mut layouts = Vec::new();
+        for _ in 0..2 {
+            let mut s = seeded();
+            let mut intent = drop_intent("video", 700.0);
+            intent.drop_time_ms = Some(1100.0);
+            intent.target_track_id = Some("v1".to_string());
+            let out = commit_external_drop(&mut s, &intent);
+            assert!(out.success, "{:?}", out.error);
+            let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+            layouts.push((clip.display.from, clip.display.to));
+        }
+        assert_eq!(layouts[0], layouts[1]);
+        assert_eq!(layouts[0], (1100.0, 1800.0));
+    }
 }

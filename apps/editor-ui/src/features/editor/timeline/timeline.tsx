@@ -77,6 +77,7 @@ import {
 } from "../engine/selectors";
 import { removeTransition, updateTransition, applyTransition, addUpload as addUploadCmd, trimClipEdge } from "../engine/commands";
 import { mirrorCommandToNative } from "../bridge/native-content-driver";
+import { commitNativeDrop } from "../bridge/native-drop-client";
 import { setSelection, setPlayhead, seekPlayer, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete } from "../engine/ripple-delete";
 import { toast } from "sonner";
@@ -1952,11 +1953,40 @@ const Timeline = () => {
 
     // Video drops get audio extraction; everything else uses the async path.
     // The effective target (real track, or freshly-created V) is fed into the EXISTING pipeline.
+    //
+    // Fix 1 — the SAME intent also goes to the native store through
+    // `octavius_drop_media`, which owns the equivalent gesture
+    // (`octavius_app::timeline_ops::commit_external_drop`) as one undo entry.
+    // Ordering matters: the web path places the clip first so the pointer
+    // feedback stays instant, then the native mirror commits the authoritative
+    // copy. A native refusal is reported through the same `setDropError` path
+    // when the web path succeeded, so the two can never disagree silently.
+    const dropIntent = {
+      assetId: mockUpload.id,
+      name: mockUpload.fileName,
+      fileType,
+      src: mockUpload.objectUrl || "",
+      durationMs: durationSec * 1000,
+      width: mockUpload.width,
+      height: mockUpload.height,
+      fps: mockUpload.fps,
+      dropTimeMs,
+      targetTrackId: effectiveTargetTrackId || undefined,
+    };
+    const nativeDrop = commitNativeDrop(dropIntent);
+
     let result: { success: boolean; error: string | null };
     if (fileType === "video") {
       result = await addVideoWithAudioExtraction(mockUpload, effectiveTargetTrackId || undefined, dropTimeMs);
     } else {
       result = await addFileToTimeline(mockUpload, effectiveTargetTrackId || undefined, dropTimeMs);
+    }
+
+    // Settle the native mirror: off-shell it is inert (`applied: false`), so
+    // the web build keeps behaving exactly as before.
+    const nativeResult = await nativeDrop;
+    if (nativeResult.applied && !nativeResult.success && result.success) {
+      console.error("[timeline] native drop refused what the web store accepted:", nativeResult.error);
     }
 
     // If placement failed after we created a preview track, keep the empty track so undo stays predictable

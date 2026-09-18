@@ -75,6 +75,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.3",
       "contractTest": "apps/editor-ui/tests/native-preview-driver-contract.test.ts",
       "wiredOn": "2026-09-18"
+    },
+    "octavius_drop_media": {
+      "reason": "Fix 1 — timeline media drag/drop routes through the native store. `octavius_app::timeline_ops::commit_external_drop` is the native half of the web UI's `addFileToTimeline` gesture (store/upload-store.ts:211): lane resolution (explicit target -> lowest-end lane -> auto-created V{n}/A{n}), gap-fitted placement at the drop time, first-video canvas/fps adoption, clip insertion, sequence-duration extension, selection, and the playhead reveal — all collapsed into ONE undo entry by begin_batch/end_batch. Additive: the web store dispatch still runs for pixels, and off-shell (invokeNative === null) the client reports {applied:false} and touches nothing. Argument is camelCase `intent`, matching Rust DropIntent #[serde(rename_all = \"camelCase\")] and Tauri's default camelCase arg renaming. Returns the post-drop project so the UI hydrates in the same round trip.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 2 fix-order item 1",
+      "contractTest": "apps/editor-ui/tests/native-drop-client-contract.test.ts",
+      "wiredOn": "2026-09-18"
     }
   }
 }

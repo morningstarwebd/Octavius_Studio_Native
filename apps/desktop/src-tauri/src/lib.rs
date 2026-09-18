@@ -28,6 +28,7 @@ use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{import_media_file, kind_for_extension, media_rows};
 use octavius_app::persistence_ops;
+use octavius_app::timeline_ops::DropIntent;
 use octavius_core::commands::EditorCommand;
 use octavius_core::selectors::{select_canvas, select_duration, select_fps};
 use octavius_playback::audio_sink::{AudioSink, PreviewAudioSink};
@@ -155,6 +156,21 @@ pub struct ImportResult {
     pub duration_ms: Option<f64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+}
+
+/// Result of `octavius_drop_media`: the committed clip/lane plus the project
+/// snapshot, so the UI hydrates in the same round trip. A rejected drop still
+/// returns `Ok` with `success: false` and the user-facing `error` (the drop is
+/// a *validation* outcome, not an IPC fault).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DropMediaResult {
+    pub success: bool,
+    pub error: Option<String>,
+    pub clip_id: Option<String>,
+    pub track_id: Option<String>,
+    /// True when the drop materialised a new lane.
+    pub created_track: bool,
+    pub project: serde_json::Value,
 }
 
 /// One row for the Project panel's media list (mirrors `media_ops::MediaRow`).
@@ -496,6 +512,43 @@ fn octavius_dispatch(state: State<AppState>, command: serde_json::Value) -> Resu
         state.frame_cache.lock().clear();
     }
     Ok(applied)
+}
+
+/// Commit one external media drop onto the timeline.
+///
+/// The native half of the web UI's `addFileToTimeline` gesture
+/// (`store/upload-store.ts:211`): lane resolution (explicit target → lowest-end
+/// lane → auto-created `V{n}`/`A{n}`), gap-fitted placement at the drop time,
+/// clip insertion, first-video project settings, sequence-duration extension,
+/// selection, and the playhead reveal — all collapsed into ONE undo entry by
+/// `octavius_app::timeline_ops::commit_external_drop`.
+///
+/// Returns the committed clip/track plus the project snapshot the UI needs to
+/// hydrate, so the caller never has to issue a second round trip.
+#[tauri::command]
+fn octavius_drop_media(
+    state: State<AppState>,
+    intent: serde_json::Value,
+) -> Result<DropMediaResult, String> {
+    let intent: DropIntent = serde_json::from_value(intent)
+        .map_err(|e| format!("invalid drop intent: {e:#}"))?;
+    let mut store = state.store.lock();
+    let outcome = octavius_app::timeline_ops::commit_external_drop(&mut store, &intent);
+    // A content edit can change any frame, so drop all coverage — same rule as
+    // `octavius_dispatch`. A rejected drop changed nothing, so it must NOT
+    // flush the cache.
+    if outcome.success {
+        state.frame_cache.lock().clear();
+    }
+    let project = serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?;
+    Ok(DropMediaResult {
+        success: outcome.success,
+        error: outcome.error,
+        clip_id: outcome.clip_id,
+        track_id: outcome.track_id,
+        created_track: outcome.created_track,
+        project,
+    })
 }
 
 /// Undo the last undoable gesture on the managed store.
@@ -1957,6 +2010,7 @@ pub fn run() {
             octavius_import_media,
             octavius_extract_thumbnail,
             octavius_dispatch,
+            octavius_drop_media,
             octavius_undo,
             octavius_redo,
             octavius_undo_redo_state,
