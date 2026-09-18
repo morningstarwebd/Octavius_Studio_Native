@@ -50,6 +50,7 @@ import {
 } from "../engine/selectors";
 import ScaleControl from "./scale-control";
 import GuidesPopover from "./guides/GuidesPopover";
+import NativePreviewToggle from "./native-preview-toggle";
 
 const ACCENT = "#9B73FF";
 const TRACK = "#292B32";
@@ -303,6 +304,10 @@ const PreviewTransport: React.FC<{
 					{/* Guides + clip-scale utility (VIEW zone) */}
 					<GuidesPopover />
 					<ScaleControl />
+					{/* Native preview switch (GATE 1.4) — the only caller of
+					    `octavius_preview_config`. Renders nothing on the web
+					    build, so this row is unchanged in the browser (I.6). */}
+					<NativePreviewToggle />
 				</div>
 			</div>
 		</div>
