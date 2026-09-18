@@ -377,3 +377,245 @@ pub fn evaluate_effect(
         masks,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ner_protocol::snapshot::Effect;
+    use serde_json::json;
+
+    /// The property key convention `evaluate_effect` reads.
+    fn prop(effect_id: &str, param: &str) -> String {
+        format!("effect.{effect_id}.{param}")
+    }
+
+    fn kf(
+        time: f64,
+        value: f64,
+        interpolation: &str,
+        preset_id: Option<&str>,
+    ) -> ner_snapshot::Keyframe {
+        ner_snapshot::Keyframe {
+            time,
+            value,
+            interpolation: interpolation.to_string(),
+            out_handle: None,
+            in_handle: None,
+            preset_id: preset_id.map(|s| s.to_string()),
+            preset_params: None,
+        }
+    }
+
+    fn track(property: &str, default_value: f64, keyframes: Vec<ner_snapshot::Keyframe>) -> KeyframeTrack {
+        KeyframeTrack {
+            property: property.to_string(),
+            default_value,
+            keyframes,
+        }
+    }
+
+    /// A 0 -> 100 ramp on `param`, eased with `preset_id` on the outgoing
+    /// segment. Browser-space values, exactly as the panel would persist them.
+    fn ramp_track(effect_id: &str, param: &str, preset_id: &str) -> (String, KeyframeTrack) {
+        let key = prop(effect_id, param);
+        let t = track(
+            &key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "preset", Some(preset_id)),
+                kf(1000.0, 100.0, "preset", None),
+            ],
+        );
+        (key, t)
+    }
+
+    fn brightness_effect(effect_id: &str, brightness: f64) -> Effect {
+        Effect {
+            id: effect_id.to_string(),
+            kind: "brightness".to_string(),
+            params: [("brightness".to_string(), json!(brightness))]
+                .into_iter()
+                .collect(),
+            enabled: true,
+        }
+    }
+
+    fn tracks_with(key: String, t: KeyframeTrack) -> HashMap<String, KeyframeTrack> {
+        let mut m = HashMap::new();
+        m.insert(key, t);
+        m
+    }
+
+    #[test]
+    fn an_effect_param_preset_renders_its_curve_not_a_line() {
+        // The effect half of the B-regression. `brightness` animated 0 -> 100
+        // with circOut must resolve at 500 ms to circOut(0.5) * 100 = 86.6025,
+        // then be normalized by from_browser into a factor:
+        //   86.6025 / 100 = 0.866025
+        // The pre-fix behavior (the legacy tuple shim's "preset" => linear)
+        // would have produced exactly 0.5. That difference IS the bug.
+        let effect = brightness_effect("fx-1", 0.0);
+        let (key, t) = ramp_track("fx-1", "brightness", "circOut");
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(key, t)),
+            500.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            (out.params.brightness - 0.866_025_4).abs() < 1e-5,
+            "brightness must follow circOut (0.866025), got {}",
+            out.params.brightness
+        );
+        // Negative control in the same assertion: a straight line would be 0.5.
+        assert!(
+            (out.params.brightness - 0.5).abs() > 0.3,
+            "brightness must not be the linear midpoint"
+        );
+    }
+
+    #[test]
+    fn an_effect_param_linear_preset_still_renders_the_line() {
+        // Negative control for the preceding test: with `linear` the SAME ramp
+        // must land exactly on the midpoint, so the previous assertion cannot
+        // be passing for an unrelated reason.
+        let effect = brightness_effect("fx-1", 0.0);
+        let (key, t) = ramp_track("fx-1", "brightness", "linear");
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(key, t)),
+            500.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            (out.params.brightness - 0.5).abs() < 1e-6,
+            "linear must stay linear, got {}",
+            out.params.brightness
+        );
+    }
+
+    #[test]
+    fn an_effect_param_hold_segment_holds_then_releases() {
+        // `hold`/`step` must resolve to the segment START for the whole
+        // segment (progress 0.0), then jump at the next keyframe.
+        let effect = brightness_effect("fx-1", 0.0);
+        let key = prop("fx-1", "brightness");
+        let t = track(
+            &key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "hold", None),
+                kf(1000.0, 80.0, "hold", None),
+            ],
+        );
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(key, t)),
+            999.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            out.params.brightness.abs() < 1e-6,
+            "hold must hold the 0.0 start value, got {}",
+            out.params.brightness
+        );
+    }
+
+    #[test]
+    fn an_effect_param_keeps_its_static_value_when_unrelated_tracks_exist() {
+        // A track for a DIFFERENT effect must not leak into this one: the
+        // property key is namespaced by effect id, which is also what keeps
+        // two same-kind effect instances independent (fix 5's data half).
+        let effect = brightness_effect("fx-1", 140.0);
+        let (other_key, other) = ramp_track("fx-2", "brightness", "circOut");
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(other_key, other)),
+            500.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            (out.params.brightness - 1.4).abs() < 1e-6,
+            "an unmatched effect id must leave the static param alone, got {}",
+            out.params.brightness
+        );
+    }
+
+    #[test]
+    fn an_effect_param_without_a_track_reads_the_static_value() {
+        let effect = brightness_effect("fx-1", 55.0);
+        let out = evaluate_effect(&effect, 0, None, 500.0, "clip-1", 15, false);
+        assert!(
+            (out.params.brightness - 0.55).abs() < 1e-6,
+            "no tracks means the static param, got {}",
+            out.params.brightness
+        );
+    }
+
+    #[test]
+    fn two_effect_instances_of_the_same_kind_resolve_independently() {
+        // Fix 5's data guarantee, asserted at the evaluation layer: two
+        // brightness instances on one clip, each with its OWN animated ramp,
+        // must not collapse to a single shared value. If the property key were
+        // ever kind-keyed instead of id-keyed, these two would be identical.
+        let a = brightness_effect("fx-a", 0.0);
+        let b = brightness_effect("fx-b", 0.0);
+        let (ka, ta) = ramp_track("fx-a", "brightness", "circOut");
+        let (kb, tb) = ramp_track("fx-b", "brightness", "circIn");
+
+        let mut tracks = HashMap::new();
+        tracks.insert(ka, ta);
+        tracks.insert(kb, tb);
+
+        let out_a = evaluate_effect(&a, 0, Some(&tracks), 500.0, "clip-1", 15, false);
+        let out_b = evaluate_effect(&b, 1, Some(&tracks), 500.0, "clip-1", 15, false);
+
+        let linear = 0.5_f32;
+        assert!(
+            (out_a.params.brightness - linear).abs() > 0.05,
+            "circOut instance must leave the midpoint, got {}",
+            out_a.params.brightness
+        );
+        assert!(
+            (out_b.params.brightness - linear).abs() > 0.05,
+            "circIn instance must leave the midpoint, got {}",
+            out_b.params.brightness
+        );
+        // circIn(0.5) = 1 - sqrt(1 - 0.25) = 0.133975; circOut = 0.866025.
+        // Their sum is 1.0 — a property of this particular pair, asserted so a
+        // future swap of either instance's track would be caught.
+        assert!(
+            (out_a.params.brightness + out_b.params.brightness - 1.0).abs() < 1e-4,
+            "the two instances must resolve to their own curves, got {} and {}",
+            out_a.params.brightness,
+            out_b.params.brightness
+        );
+        assert_ne!(
+            out_a.params.brightness, out_b.params.brightness,
+            "same-kind instances must not collapse to one value"
+        );
+    }
+
+    #[test]
+    fn the_evaluated_effect_carries_the_instance_id_and_kind() {
+        // The render graph keys per-instance state off `effect_id`; this pins
+        // that the id survives evaluation rather than being replaced by kind.
+        let effect = brightness_effect("fx-42", 100.0);
+        let out = evaluate_effect(&effect, 3, None, 0.0, "clip-1", 0, false);
+        assert_eq!(out.effect_id, "fx-42");
+        assert_eq!(out.kind, "brightness");
+        assert_eq!(out.order, 3);
+    }
+}

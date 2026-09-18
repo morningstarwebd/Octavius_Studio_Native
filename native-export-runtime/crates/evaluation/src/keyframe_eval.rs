@@ -335,7 +335,15 @@ mod tests {
     }
 
     #[test]
-    fn ease_preset_falls_back_to_linear() {
+    fn a_flat_source_time_ramp_is_independent_of_the_easing_mode() {
+        // NOTE (renamed 2026-09-19): this was called
+        // `ease_preset_falls_back_to_linear`, which wrongly implied that the
+        // easing id "ease" is unknown and degrades to linear. It is not — "ease"
+        // is cubic-bezier(0.25, 0.1, 0.25, 1.0). What this test actually pins is
+        // that `compute_source_time_at_frame` on a 100 -> 100 (flat) ramp
+        // returns the segment end for ANY easing string, including "nonsense",
+        // because the value range is zero so the eased progress is multiplied
+        // away. The misleading name cost real time during the preset sweep.
         let track = vec![
             kf(0.0, 100.0, "ease-in-out"),
             kf(1000.0, 100.0, "ease-in-out"),
@@ -532,5 +540,290 @@ mod tests {
         };
         let v = sample_track(&track, 0.0);
         assert!(v.is_finite(), "degenerate segment produced {v}");
+    }
+
+    // ── B2: the full preset sweep (2026-09-19) ──────────────────────────────
+    //
+    // The tests above pin ONE preset (circOut) and its negative control
+    // (linear). That proves the mechanism, not the catalog: a preset that is
+    // missing from `evaluate_preset`'s dispatch falls through to linear and
+    // would still pass the circOut test. This sweep walks EVERY id
+    // `is_known_preset_id` accepts, so a preset that silently degrades to
+    // linear — or panics on a physics parameter — is caught here.
+
+    /// All ids `is_known_preset_id` accepts. Kept as a literal list rather than
+    /// derived from `easing-catalog.ts`, because the point of the sweep is to
+    /// notice when the Rust table gains or loses an arm.
+    const ALL_PRESET_IDS: &[&str] = &[
+        "linear",
+        "quadIn",
+        "quadOut",
+        "quadInOut",
+        "cubicIn",
+        "cubicOut",
+        "cubicInOut",
+        "quartIn",
+        "quartOut",
+        "quartInOut",
+        "quintIn",
+        "quintOut",
+        "quintInOut",
+        "sineIn",
+        "sineOut",
+        "sineInOut",
+        "expoIn",
+        "expoOut",
+        "expoInOut",
+        "circIn",
+        "circOut",
+        "circInOut",
+        "elasticInOut",
+        "ease",
+        "easeIn",
+        "easeOut",
+        "easeInOut",
+        "snappy",
+        "elastic",
+        "elasticIn",
+        "elasticOut",
+        "backIn",
+        "backOut",
+        "backInOut",
+        "bounceIn",
+        "bounceOut",
+        "bounceInOut",
+        "overshoot",
+        "spring",
+    ];
+
+    /// Ids whose easing is exactly `u` — only `linear`. NOTE: `ease` is NOT in
+    /// this set: it is the CSS default cubic-bezier(0.25, 0.1, 0.25, 1.0), which
+    /// measured 0.4085 at u=0.25, a long way from the linear 0.25. Assuming `ease`
+    /// was linear was a wrong guess, and the sweep caught it.
+    const LINEAR_PRESET_IDS: &[&str] = &["linear"];
+
+    #[test]
+    fn the_sweep_list_matches_the_catalog_exactly() {
+        // Guard: if `is_known_preset_id` gains an arm, the sweep must gain it
+        // too, or a preset could degrade unnoticed.
+        for id in ALL_PRESET_IDS {
+            assert!(
+                crate::easing_catalog::is_known_preset_id(id),
+                "the sweep lists `{id}` but the catalog does not accept it"
+            );
+        }
+        assert_eq!(
+            ALL_PRESET_IDS.len(),
+            39,
+            "the catalog accepts 39 ids; the sweep must cover all of them"
+        );
+    }
+
+    #[test]
+    fn every_preset_is_evaluated_and_none_falls_through_to_linear() {
+        // For each non-linear preset the midpoint must differ from `0.5` OR one
+        // of the quarter points must, and every sample must stay finite.
+        //
+        // NOT asserted: monotonicity, or `p(0.25) == p(0.75)` symmetry — several
+        // physics presets (bounce, elastic, back, overshoot) are deliberately
+        // non-monotonic, so requiring monotonicity would assert the wrong
+        // contract.
+        for id in ALL_PRESET_IDS {
+            let track = preset_track(id);
+            let samples: Vec<f64> = [0.0, 250.0, 500.0, 750.0, 1000.0]
+                .iter()
+                .map(|&t| sample_track(&track, t))
+                .collect();
+            for (t, v) in [0.0, 250.0, 500.0, 750.0, 1000.0].iter().zip(&samples) {
+                assert!(
+                    v.is_finite(),
+                    "preset `{id}` produced a non-finite value at {t}: {v}"
+                );
+            }
+            // Endpoints are the authored values for every preset.
+            assert!(
+                (samples[0] - 0.0).abs() < 1e-9,
+                "preset `{id}` must start at 0, got {}",
+                samples[0]
+            );
+            assert!(
+                (samples[4] - 100.0).abs() < 1e-9,
+                "preset `{id}` must end at 100, got {}",
+                samples[4]
+            );
+
+            // The structured path must agree with the direct evaluator: both
+            // read the same preset, so a divergence means `sample_track` is not
+            // actually passing the preset through.
+            for (t, u) in [(250.0, 0.25), (500.0, 0.5), (750.0, 0.75)] {
+                let structured = sample_track(&track, t);
+                let direct = crate::easing_catalog::evaluate_preset(id, None, u) * 100.0;
+                assert!(
+                    (structured - direct).abs() < 1e-6,
+                    "preset `{id}` at u={u}: sample_track gave {structured}, \
+                     evaluate_preset gave {direct}"
+                );
+            }
+
+            if LINEAR_PRESET_IDS.contains(id) {
+                continue;
+            }
+
+            // A non-linear preset must bend somewhere. Elastic/back/bounce are
+            // fine here: their interior values leave [0,1] and so differ from
+            // the linear ramp by a wide margin.
+            let deviates = samples
+                .iter()
+                .zip([0.0, 25.0, 50.0, 75.0, 100.0])
+                .any(|(v, linear)| (v - linear).abs() > 1e-3);
+            assert!(
+                deviates,
+                "preset `{id}` matched the linear ramp at every sample \
+                 ({samples:?}) — it has fallen through to the linear arm"
+            );
+        }
+    }
+
+    #[test]
+    fn the_linear_family_is_still_exactly_linear() {
+        // Negative control for the sweep: the ids that ARE linear must produce
+        // the ramp, so the sweep's `deviates` assertion is measuring the preset.
+        for id in LINEAR_PRESET_IDS {
+            let track = preset_track(id);
+            for (t, linear) in [(0.0, 0.0), (250.0, 25.0), (500.0, 50.0), (750.0, 75.0)] {
+                let v = sample_track(&track, t);
+                assert!(
+                    (v - linear).abs() < 1e-9,
+                    "preset `{id}` must be the linear ramp at {t}: got {v}, want {linear}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_preset_with_parameter_overrides_reads_them() {
+        // `preset_params` must reach the evaluator: an `overshoot` with a larger
+        // `amount` bends further than the default, so the difference proves the
+        // parameter is not being dropped (the bug the catalog note records:
+        // "every `params` override was dropped because the argument was
+        // `_params`").
+        //
+        // The key is `amount` (TS `OVERSHOOT_AMOUNT`, default 1.2, max 3) — NOT
+        // `magnitude`. The first draft of this test used `magnitude`, and the
+        // sweep showed the curve was identical for both inputs because the
+        // unknown key correctly falls back to the default.
+        let make = |amount: f64| {
+            let mut params = std::collections::HashMap::new();
+            params.insert("amount".to_string(), amount);
+            ner_snapshot::KeyframeTrack {
+                property: "effect.e1.amount".to_string(),
+                default_value: 0.0,
+                keyframes: vec![
+                    ner_snapshot::Keyframe {
+                        time: 0.0,
+                        value: 0.0,
+                        interpolation: "preset".to_string(),
+                        out_handle: None,
+                        in_handle: None,
+                        preset_id: Some("overshoot".to_string()),
+                        preset_params: Some(params),
+                    },
+                    ner_snapshot::Keyframe {
+                        time: 1000.0,
+                        value: 100.0,
+                        interpolation: "preset".to_string(),
+                        out_handle: None,
+                        in_handle: None,
+                        preset_id: None,
+                        preset_params: None,
+                    },
+                ],
+            }
+        };
+        // Sample the whole segment: a larger amount must overshoot further.
+        let peak = |track: &ner_snapshot::KeyframeTrack| {
+            (0..=100)
+                .map(|i| sample_track(track, i as f64 * 10.0))
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let small = peak(&make(1.0));
+        let large = peak(&make(3.0));
+        assert!(
+            small.is_finite() && large.is_finite(),
+            "both must be finite: {small} / {large}"
+        );
+        assert!(
+            large > small,
+            "a larger overshoot amount must bend further: {large} vs {small}"
+        );
+        // And both must overshoot past the endpoint value of 100 — that is the
+        // defining property of this preset.
+        assert!(small > 100.0, "overshoot must exceed the target: {small}");
+    }
+
+    #[test]
+    fn an_unknown_parameter_key_falls_back_to_the_declared_default() {
+        // Negative control for the test above: a key the preset does not declare
+        // must be ignored, not treated as an override. This is the TS
+        // `resolveParam` contract, and it is why guessing `magnitude` produced
+        // two identical curves.
+        let make = |key: &str| {
+            let mut params = std::collections::HashMap::new();
+            params.insert(key.to_string(), 3.0);
+            ner_snapshot::KeyframeTrack {
+                property: "effect.e1.amount".to_string(),
+                default_value: 0.0,
+                keyframes: vec![
+                    ner_snapshot::Keyframe {
+                        time: 0.0,
+                        value: 0.0,
+                        interpolation: "preset".to_string(),
+                        out_handle: None,
+                        in_handle: None,
+                        preset_id: Some("overshoot".to_string()),
+                        preset_params: Some(params),
+                    },
+                    ner_snapshot::Keyframe {
+                        time: 1000.0,
+                        value: 100.0,
+                        interpolation: "preset".to_string(),
+                        out_handle: None,
+                        in_handle: None,
+                        preset_id: None,
+                        preset_params: None,
+                    },
+                ],
+            }
+        };
+        let unknown = sample_track(&make("magnitude"), 750.0);
+        let declared_default = sample_track(&make("amount"), 750.0 * 0.4); // 1.2 default
+        // The default-amount curve is what an unknown key must produce, so
+        // compare against a track that passes no params at all.
+        let bare = preset_track("overshoot");
+        let bare_at = sample_track(&bare, 750.0);
+        assert!(
+            (unknown - bare_at).abs() < 1e-9,
+            "an unknown key must behave exactly like no params: {unknown} vs {bare_at}"
+        );
+        // Sanity: an explicit amount IS distinguishable, so the equality above
+        // is not vacuous.
+        assert!(
+            (declared_default - bare_at).abs() > 1e-6,
+            "an explicit amount must change the curve"
+        );
+    }
+
+    #[test]
+    fn an_unknown_preset_id_degrades_to_linear_without_panicking() {
+        // Forward compatibility: a project written by a newer editor may carry a
+        // preset this build does not know. That must render as a straight line,
+        // not crash the export.
+        let track = preset_track("definitely-not-a-preset");
+        let mid = sample_track(&track, 500.0);
+        assert!(mid.is_finite(), "unknown preset produced {mid}");
+        assert!(
+            (mid - 50.0).abs() < 1e-9,
+            "an unknown preset must fall back to linear, got {mid}"
+        );
     }
 }

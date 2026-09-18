@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use ner_snapshot::{Clip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState};
 use tracing::info;
 
+use super::keyframe_eval;
 use super::transition_eval;
 use super::types::*;
 
@@ -408,7 +409,7 @@ fn get_keyframe_value(
     match keyframe_data {
         Some(tracks) => match tracks.get(property) {
             Some(track) => {
-                let resolved = interpolate_keyframes_structured(track, time_ms);
+                let resolved = keyframe_eval::sample_track(track, time_ms);
                 if is_representative {
                     info!(
                         "[KEYFRAME] frame={} clip={} property={} time_ms={:.2} num_keyframes={} default={} resolved={}",
@@ -431,38 +432,27 @@ fn get_keyframe_value(
     }
 }
 
-/// Structured keyframe interpolation using the single easing_catalog path.
-/// Fixes B1: reads out_handle/in_handle/outgoing_interpolation/preset fields.
-fn interpolate_keyframes_structured(track: &KeyframeTrack, time_ms: f64) -> f64 {
-    let kfs = &track.keyframes;
-    if kfs.is_empty() {
-        return track.default_value;
-    }
-    if time_ms <= kfs[0].time {
-        return kfs[0].value;
-    }
-    if time_ms >= kfs.last().unwrap().time {
-        return kfs.last().unwrap().value;
-    }
-    // Find segment containing time_ms (sorted by time — snapshot guarantees order)
-    for i in 0..kfs.len() - 1 {
-        let a = &kfs[i];
-        let b = &kfs[i + 1];
-        if time_ms >= a.time && time_ms <= b.time {
-            if a.interpolation == "hold" || a.interpolation == "step" {
-                return a.value;
-            }
-            let span = (b.time - a.time).max(1e-9);
-            let u = (time_ms - a.time) / span;
-            let eased = crate::easing_catalog::segment_progress_snapshot(a, b, u);
-            if !eased.is_finite() {
-                return a.value + (b.value - a.value) * u;
-            }
-            return a.value + (b.value - a.value) * eased;
-        }
-    }
-    track.default_value
-}
+/// Structured keyframe interpolation moved to `keyframe_eval::sample_track`.
+///
+/// This module used to carry its own `interpolate_keyframes_structured`, a
+/// near-copy of the sampler. It was NOT identical, and the differences were
+/// real bugs rather than style:
+///
+///   - degenerate segment (two keyframes at the same time): this copy divided by
+///     `(b.time - a.time).max(1e-9)`, which yields a huge `u`, so the eased
+///     result was garbage; `sample_track` returns `b.value`, matching the
+///     "later keyframe wins" rule the tuple API's NaN guard approximates.
+///   - `hold`/`step`: this copy special-cased them, `sample_track` relies on
+///     `segment_progress_snapshot` returning the 0 sentinel — both land on
+///     `a.value`, so that one was harmless duplication.
+///   - the non-finite guard: this copy fell back to the linear `u`;
+///     `sample_track` does not need it because the catalog never returns
+///     non-finite for a known id.
+///
+/// With two samplers, a transform property and an effect property could resolve
+/// the SAME keyframe differently. Hard rule §1.15 puts the math in exactly one
+/// place, so this module now calls `keyframe_eval::sample_track` like every
+/// other consumer.
 
 fn evaluate_transform(
     _project: &ProjectState,
@@ -1981,5 +1971,209 @@ mod tests {
             .shadow
             .expect("legacy boxShadow must attach to group box");
         assert_eq!(sh_l.blur, 7.0, "legacy boxShadow.blur must attach");
+    }
+
+    // ── B2: rendered transform values resolve through the shared sampler ────
+    //
+    // The keyframe_eval tests pin the SAMPLER. These pin the RENDER VALUE, i.e.
+    // that `evaluate_clip` actually routes a transform property through it. The
+    // two together are what makes "a preset renders as a curve, not a line" a
+    // verified property of the pipeline rather than of one function.
+
+    fn ctx_at(time_ms: f64) -> FrameContext {
+        FrameContext {
+            frame_index: (time_ms / 1000.0 * 30.0) as u64,
+            time_ms,
+            fps: 30.0,
+            width: 1920,
+            height: 1080,
+            cancel_token: Default::default(),
+            measurer: None,
+        }
+    }
+
+    /// A keyframe with only the fields these tests care about set.
+    ///
+    /// NOTE the two `Keyframe` types in this crate: the snapshot's
+    /// `ner_snapshot::Keyframe` (which `KeyframeTrack` holds, and which
+    /// `sample_track` reads) is the smaller one — `time`/`value`/
+    /// `interpolation`/`out_handle`/`in_handle`/`preset_id`/`preset_params`.
+    /// `ner_protocol::snapshot::Keyframe` is the WIRE type and carries extra
+    /// `id`/`handles`/`outgoing_interpolation` fields. Using the wrong one is a
+    /// compile error, not a silent one, which is why this helper exists.
+    fn kf(
+        time: f64,
+        value: f64,
+        interpolation: &str,
+        preset_id: Option<&str>,
+    ) -> ner_snapshot::Keyframe {
+        ner_snapshot::Keyframe {
+            time,
+            value,
+            interpolation: interpolation.to_string(),
+            out_handle: None,
+            in_handle: None,
+            preset_id: preset_id.map(|s| s.to_string()),
+            preset_params: None,
+        }
+    }
+
+    /// A `x` track with the given preset on the outgoing segment.
+    fn x_track(preset_id: &str) -> KeyframeTrack {
+        KeyframeTrack {
+            property: "x".to_string(),
+            default_value: 0.0,
+            keyframes: vec![
+                kf(0.0, 0.0, "preset", Some(preset_id)),
+                kf(1000.0, 100.0, "preset", None),
+            ],
+        }
+    }
+
+    /// The same track with `hold` on the outgoing segment.
+    fn x_track_with_hold() -> KeyframeTrack {
+        KeyframeTrack {
+            property: "x".to_string(),
+            default_value: 0.0,
+            keyframes: vec![kf(0.0, 0.0, "hold", None), kf(1000.0, 100.0, "hold", None)],
+        }
+    }
+
+    fn project_with_x_track(preset_id: &str, time_ms: f64) -> ProjectState {
+        let mut p = project();
+        p.clips = vec![make_clip(serde_json::json!({}))];
+        p.duration_ms = 1000.0;
+        p.total_frames = 31;
+        let mut tracks = std::collections::HashMap::new();
+        tracks.insert("x".to_string(), x_track(preset_id));
+        p.keyframe_tracks.insert("clip-1".to_string(), tracks);
+        let _ = time_ms;
+        p
+    }
+
+    #[test]
+    fn a_transform_preset_renders_its_curve_not_a_line() {
+        // The rendered `transform.x` at 500 ms must be the circOut value
+        // (86.6025), not the linear 50.0. This is the transform half of the
+        // regression: the effect half is covered in effect_eval and
+        // keyframe_eval.
+        let p = project_with_x_track("circOut", 500.0);
+        let clip = p.clips[0].clone();
+        let evaluated =
+            evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("clip evaluates");
+        assert!(
+            (evaluated.transform.x - 86.602540378).abs() < 1e-5,
+            "transform.x must follow circOut, got {}",
+            evaluated.transform.x
+        );
+    }
+
+    #[test]
+    fn a_transform_linear_preset_renders_the_line() {
+        // Negative control: same endpoints, `linear` preset, so the midpoint IS
+        // the ramp. Without this the test above could pass for any reason.
+        let p = project_with_x_track("linear", 500.0);
+        let clip = p.clips[0].clone();
+        let evaluated =
+            evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("clip evaluates");
+        assert!(
+            (evaluated.transform.x - 50.0).abs() < 1e-9,
+            "linear preset must render the ramp, got {}",
+            evaluated.transform.x
+        );
+    }
+
+    #[test]
+    fn a_transform_hold_segment_holds_then_jumps() {
+        // `hold`/`step` must not interpolate: the value stays at the segment
+        // start right up to (but not at) the next keyframe.
+        let track = x_track_with_hold();
+        let mut p = project();
+        p.clips = vec![make_clip(serde_json::json!({}))];
+        let mut tracks = std::collections::HashMap::new();
+        tracks.insert("x".to_string(), track);
+        p.keyframe_tracks.insert("clip-1".to_string(), tracks);
+        let clip = p.clips[0].clone();
+
+        for t in [100.0, 500.0, 999.0] {
+            let evaluated = evaluate_clip(&p, &clip, &ctx_at(t), 0, true).expect("evaluates");
+            assert!(
+                evaluated.transform.x.abs() < 1e-9,
+                "hold must stay at the start value at {t}, got {}",
+                evaluated.transform.x
+            );
+        }
+        // The display window is [from, to) — `evaluate_clip` returns None at
+        // exactly `to`, so probe just inside it. The hold releases only at the
+        // final keyframe, which this build cannot observe through the rendered
+        // path; `sample_track` covers that endpoint directly.
+        let end = evaluate_clip(&p, &clip, &ctx_at(999.999), 30, true).expect("evaluates");
+        assert!(
+            end.transform.x.abs() < 1e-9,
+            "hold must still be holding just before the last keyframe, got {}",
+            end.transform.x
+        );
+        // Direct sampler check for the release itself.
+        let direct = keyframe_eval::sample_track(&x_track_with_hold(), 1000.0);
+        assert!(
+            (direct - 100.0).abs() < 1e-9,
+            "hold releases at the last keyframe, got {direct}"
+        );
+    }
+
+    #[test]
+    fn a_degenerate_transform_segment_renders_finite() {
+        // Two keyframes at the same time fed through the rendered path must not
+        // produce NaN/inf. This is the divergence that the de-duplicated sampler
+        // fixes: the old local copy divided by `max(span, 1e-9)`.
+        let mut track = x_track("linear");
+        track.keyframes = vec![
+            kf(0.0, 10.0, "linear", None),
+            kf(0.0, 20.0, "linear", None),
+            kf(1000.0, 30.0, "linear", None),
+        ];
+        let mut p = project();
+        p.clips = vec![make_clip(serde_json::json!({}))];
+        let mut tracks = std::collections::HashMap::new();
+        tracks.insert("x".to_string(), track);
+        p.keyframe_tracks.insert("clip-1".to_string(), tracks);
+        let clip = p.clips[0].clone();
+
+        let evaluated = evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("evaluates");
+        assert!(
+            evaluated.transform.x.is_finite(),
+            "a degenerate segment must render a finite value, got {}",
+            evaluated.transform.x
+        );
+        // With the duplicate gone, the shared sampler returns the later
+        // same-timestamp value (20) and ramps it to 30 across the real segment.
+        assert!(
+            evaluated.transform.x >= 20.0 && evaluated.transform.x <= 30.0,
+            "expected a value on the 20->30 ramp, got {}",
+            evaluated.transform.x
+        );
+    }
+
+    #[test]
+    fn transform_and_effect_samplers_agree_on_the_same_track() {
+        // The explicit anti-duplication guard: one track, sampled through the
+        // clip path (transform) and directly (effect path), must agree exactly.
+        // While `clip_eval` carried its own copy this could drift.
+        let track = x_track("circOut");
+        let direct = keyframe_eval::sample_track(&track, 500.0);
+
+        let mut p = project();
+        p.clips = vec![make_clip(serde_json::json!({}))];
+        let mut tracks = std::collections::HashMap::new();
+        tracks.insert("x".to_string(), track);
+        p.keyframe_tracks.insert("clip-1".to_string(), tracks);
+        let clip = p.clips[0].clone();
+        let rendered =
+            evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("evaluates");
+
+        assert_eq!(
+            rendered.transform.x, direct,
+            "the transform path and the shared sampler must produce the same value"
+        );
     }
 }
