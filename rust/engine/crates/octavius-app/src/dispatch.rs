@@ -15,7 +15,7 @@
 
 use octavius_core::commands::EditorCommand;
 use octavius_core::history::History;
-use octavius_core::model::{create_empty_project, Clip, Project};
+use octavius_core::model::{create_empty_project, AppliedEffect, Clip, Project};
 use octavius_core::reducer::{is_undoable, reduce};
 
 /// Engine store: project + undo history with TS-exact dispatch ordering.
@@ -32,6 +32,9 @@ pub struct Store {
     /// clips (ids reassigned at paste). Lives on the store so every native
     /// emitter (menu, shortcut, context menu) shares one clipboard.
     pub clipboard: Vec<Clip>,
+    /// TS `hooks/use-effect-clipboard.ts` buffer: copies of copied effects.
+    /// Pasting assigns FRESH ids and forces `enabled`, mirroring TS paste.
+    pub effect_clipboard: Vec<AppliedEffect>,
     batch_depth: usize,
     batch_before: Option<Project>,
 }
@@ -42,6 +45,7 @@ impl Store {
             project: create_empty_project(name),
             history: History::new(),
             clipboard: Vec::new(),
+            effect_clipboard: Vec::new(),
             batch_depth: 0,
             batch_before: None,
         }
@@ -71,6 +75,9 @@ impl Store {
     /// Inside a batch, per-dispatch pushes are suspended — `end_batch`
     /// records one entry for the whole gesture.
     pub fn dispatch(&mut self, cmd: EditorCommand) -> bool {
+        if let Some(handled) = self.dispatch_store_local(&cmd) {
+            return handled;
+        }
         if !is_undoable(&cmd) {
             return reduce(&mut self.project, cmd);
         }
@@ -78,6 +85,145 @@ impl Store {
         if !reduce(&mut self.project, cmd) {
             return false;
         }
+        if self.batch_depth == 0 {
+            self.history.push(&before);
+        }
+        true
+    }
+
+    /// Store-local commands (§10.1): their buffers live on `Store`, not in
+    /// project state — TS keeps `clip-clipboard.ts` module-level and the effect
+    /// clipboard inside `use-effect-clipboard.ts`, so the reducer cannot own
+    /// them. Handled here, before the reducer/history path. Returns `Some`
+    /// when the command was consumed.
+    fn dispatch_store_local(&mut self, cmd: &EditorCommand) -> Option<bool> {
+        match cmd {
+            EditorCommand::CopySelection { clipIds } => {
+                Some(self.copy_to_clipboard(clipIds))
+            }
+            EditorCommand::PasteAtPlayhead { playheadMs } => {
+                Some(self.paste_from_clipboard(*playheadMs))
+            }
+            EditorCommand::CutSelection { clipIds } => Some(self.cut_to_clipboard(clipIds)),
+            EditorCommand::EffectCopy { clipId, effectIds } => {
+                Some(self.copy_effects_to_clipboard(clipId, Some(effectIds)))
+            }
+            EditorCommand::EffectCopyAll { clipId } => {
+                Some(self.copy_effects_to_clipboard(clipId, None))
+            }
+            EditorCommand::EffectPaste { clipId } => Some(self.paste_effects_from_clipboard(clipId)),
+            _ => None,
+        }
+    }
+
+    /// `COPY_SELECTION`: buffer deep copies of `clip_ids` (empty ⇒ current
+    /// selection). Returns whether anything was buffered.
+    pub fn copy_to_clipboard(&mut self, clip_ids: &[String]) -> bool {
+        let ids: Vec<String> = if clip_ids.is_empty() {
+            self.project.ui.selection.clone()
+        } else {
+            clip_ids.to_vec()
+        };
+        self.clipboard = ids
+            .iter()
+            .filter_map(|id| self.project.clips.get(id).cloned())
+            .collect();
+        !self.clipboard.is_empty()
+    }
+
+    /// `PASTE_AT_PLAYHEAD`: offset = playhead − min(from), fresh ids, link
+    /// groups stripped, same source lanes, new clips selected.
+    ///
+    /// **ONE history entry** — the whole fan-out runs inside a batch. TS writes
+    /// N entries today; batching is a shared-contract fix (ledger §10.1 + I.6).
+    pub fn paste_from_clipboard(&mut self, playhead_override: Option<f64>) -> bool {
+        if self.clipboard.is_empty() {
+            return false;
+        }
+        let playhead = playhead_override.unwrap_or(self.project.ui.playhead_time);
+        let buffered = self.clipboard.clone();
+        let min_from = buffered
+            .iter()
+            .map(|c| c.display.from)
+            .fold(f64::INFINITY, f64::min);
+        let offset = playhead - min_from;
+
+        self.begin_batch();
+        let mut new_ids = Vec::with_capacity(buffered.len());
+        for src in &buffered {
+            let mut clip = src.clone();
+            let id = uuid::Uuid::new_v4().to_string();
+            clip.id = id.clone();
+            clip.display = octavius_core::model::TimeRange {
+                from: (src.display.from + offset).max(0.0),
+                to: (src.display.from + offset).max(0.0) + src.duration_ms(),
+            };
+            clip.link_group_id = None;
+            let track_id = src.track_id.clone();
+            self.dispatch(octavius_core::commands::add_clip(clip, Some(track_id)));
+            new_ids.push(id);
+        }
+        if !new_ids.is_empty() {
+            self.dispatch(octavius_core::commands::set_selection(new_ids));
+        }
+        self.end_batch();
+        true
+    }
+
+    /// `CUT_SELECTION`: copy, then delete through the transition-aware path.
+    pub fn cut_to_clipboard(&mut self, clip_ids: &[String]) -> bool {
+        if !self.copy_to_clipboard(clip_ids) {
+            return false;
+        }
+        let ids: Vec<String> = if clip_ids.is_empty() {
+            self.project.ui.selection.clone()
+        } else {
+            clip_ids.to_vec()
+        };
+        self.dispatch(EditorCommand::DeleteClip { clipIds: ids })
+    }
+
+    /// `EFFECT_COPY` / `EFFECT_COPY_ALL`: buffer deep copies of the named
+    /// effects (None ⇒ every effect on the clip). Not undoable — TS keeps the
+    /// buffer outside engine state.
+    pub fn copy_effects_to_clipboard(&mut self, clip_id: &str, effect_ids: Option<&Vec<String>>) -> bool {
+        let Some(clip) = self.project.clips.get(clip_id) else {
+            return false;
+        };
+        self.effect_clipboard = match effect_ids {
+            Some(ids) => clip
+                .applied_effects
+                .iter()
+                .filter(|e| ids.iter().any(|id| id == &e.id))
+                .cloned()
+                .collect(),
+            None => clip.applied_effects.clone(),
+        };
+        !self.effect_clipboard.is_empty()
+    }
+
+    /// `EFFECT_PASTE`: append buffered effects with FRESH ids, force-enabled,
+    /// `__preset` stripped (mirrors the TS paste semantics). One history entry.
+    pub fn paste_effects_from_clipboard(&mut self, clip_id: &str) -> bool {
+        if self.effect_clipboard.is_empty() || !self.project.clips.contains_key(clip_id) {
+            return false;
+        }
+        let buffered = self.effect_clipboard.clone();
+        let mut appended = Vec::with_capacity(buffered.len());
+        for src in &buffered {
+            let mut effect = src.clone();
+            effect.id = uuid::Uuid::new_v4().to_string();
+            effect.enabled = true;
+            if let Some(obj) = effect.params.as_object_mut() {
+                obj.remove("__preset");
+            }
+            appended.push(effect);
+        }
+        let before = self.project.clone();
+        let Some(clip) = self.project.clips.get_mut(clip_id) else {
+            return false;
+        };
+        clip.applied_effects.extend(appended);
         if self.batch_depth == 0 {
             self.history.push(&before);
         }
@@ -165,7 +311,8 @@ impl Store {
 mod tests {
     use super::*;
     use crate::timeline::TimelineMetrics;
-    use octavius_core::commands::{set_playhead, set_selection, EditorCommand};
+    use octavius_core::commands::{add_clip, set_playhead, set_selection, EditorCommand};
+    use octavius_core::model::{Clip, ClipType, TimeRange, Track, TrackGroup, TrackType};
 
     /// Mutating dispatch pushes a history entry and mutates (N3.5 bridge).
     #[test]
@@ -301,4 +448,224 @@ mod tests {
         assert!(!s.dispatch(EditorCommand::Undo));
         assert_eq!(s.history.depth(), 0);
     }
+
+    // -----------------------------------------------------------------------
+    // §10.1 store-local clipboard commands (2026-09-18)
+    // -----------------------------------------------------------------------
+
+    fn mk_track(id: &str, order: i32) -> Track {
+        Track {
+            id: id.into(),
+            track_type: TrackType::Video,
+            group: TrackGroup::Video,
+            name: id.into(),
+            order,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+        }
+    }
+
+    fn mk_clip(id: &str, track_id: &str, from: f64, to: f64) -> Clip {
+        Clip {
+            id: id.into(),
+            clip_type: ClipType::Video,
+            track_id: track_id.into(),
+            asset_id: None,
+            name: id.into(),
+            display: TimeRange { from, to },
+            trim: TimeRange {
+                from: 0.0,
+                to: to - from,
+            },
+            transform: Default::default(),
+            details: serde_json::json!({"volume": 100}),
+            applied_effects: vec![],
+            effect_ids: vec![],
+            keyframe_ids: vec![],
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        }
+    }
+
+    fn seeded() -> Store {
+        let mut s = Store::new_without_default_lanes("t");
+        s.dispatch(EditorCommand::AddTrack(mk_track("v1", 0)));
+        s.dispatch(add_clip(
+            mk_clip("a", "v1", 0.0, 1000.0),
+            Some("v1".to_string()),
+        ));
+        s.dispatch(add_clip(
+            mk_clip("b", "v1", 2000.0, 3000.0),
+            Some("v1".to_string()),
+        ));
+        s.history = octavius_core::history::History::new();
+        s
+    }
+
+    /// H.2: copy → paste writes exactly ONE history entry, offsets to the
+    /// playhead, strips link groups, and re-selects the pasted clips.
+    #[test]
+    fn copy_paste_cut_round_trip_single_history_entry() {
+        let mut s = seeded();
+        s.dispatch(set_selection(vec!["a".to_string()]));
+        assert!(s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".to_string()]
+        }));
+        assert_eq!(s.clipboard.len(), 1);
+
+        let h0 = s.history.depth();
+        s.dispatch(set_playhead(5000.0));
+        assert!(s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: None }));
+        assert_eq!(s.history.depth(), h0 + 1, "paste is ONE undo entry");
+
+        let pasted: Vec<&octavius_core::model::Clip> = s
+            .project
+            .clips
+            .values()
+            .filter(|c| c.id != "a" && c.id != "b")
+            .collect();
+        assert_eq!(pasted.len(), 1);
+        assert!(pasted[0].link_group_id.is_none());
+        assert_eq!(s.project.ui.selection, vec![pasted[0].id.clone()]);
+
+        // One undo removes the whole paste (the batching contract).
+        assert!(s.undo());
+        assert_eq!(s.project.clips.len(), 2);
+    }
+
+    /// Empty clipboard is a no-op and never touches history.
+    #[test]
+    fn paste_with_empty_clipboard_is_a_noop() {
+        let mut s = seeded();
+        assert!(!s.dispatch(EditorCommand::PasteAtPlayhead { playheadMs: None }));
+        assert_eq!(s.history.depth(), 0);
+        assert_eq!(s.project.clips.len(), 2);
+    }
+
+    /// `playheadMs` overrides the store playhead (native-only convenience).
+    #[test]
+    fn paste_playhead_override_is_honoured() {
+        let mut s = seeded();
+        s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".to_string()],
+        });
+        s.dispatch(EditorCommand::PasteAtPlayhead {
+            playheadMs: Some(7000.0),
+        });
+        let pasted = s
+            .project
+            .clips
+            .values()
+            .find(|c| c.id != "a" && c.id != "b")
+            .unwrap();
+        assert_eq!(pasted.display.from, 7000.0);
+    }
+
+    /// Copy with an explicit id list ignores the current selection; cut removes
+    /// exactly what it buffered.
+    #[test]
+    fn copy_and_cut_use_the_explicit_id_list() {
+        let mut s = seeded();
+        s.dispatch(set_selection(vec!["b".to_string()]));
+        assert!(s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".to_string()]
+        }));
+        assert_eq!(s.clipboard.len(), 1);
+        assert_eq!(s.clipboard[0].id, "a");
+
+        assert!(s.dispatch(EditorCommand::CutSelection {
+            clipIds: vec!["a".to_string()]
+        }));
+        assert!(!s.project.clips.contains_key("a"));
+        assert!(s.project.clips.contains_key("b"));
+        assert_eq!(s.clipboard.len(), 1);
+    }
+
+    /// §10.1 EFFECT_COPY / COPY_ALL / PASTE: fresh ids, force-enabled,
+    /// `__preset` stripped.
+    #[test]
+    fn effect_clipboard_paste_reassigns_ids_and_strips_preset() {
+        use octavius_core::model::AppliedEffect;
+        let mut s = seeded();
+        let clip = s.project.clips.get_mut("a").unwrap();
+        clip.applied_effects.push(AppliedEffect {
+            id: "e1".into(),
+            kind: "blur".into(),
+            params: serde_json::json!({"radius": 4.0, "__preset": "soft"}),
+            enabled: false,
+        });
+        s.history = octavius_core::history::History::new();
+
+        assert!(s.dispatch(EditorCommand::EffectCopy {
+            clipId: "a".into(),
+            effectIds: vec!["e1".into()],
+        }));
+        assert_eq!(s.effect_clipboard.len(), 1);
+
+        let h0 = s.history.depth();
+        assert!(s.dispatch(EditorCommand::EffectPaste {
+            clipId: "b".into()
+        }));
+        assert_eq!(s.history.depth(), h0 + 1);
+
+        let pasted = &s.project.clips["b"].applied_effects;
+        assert_eq!(pasted.len(), 1);
+        assert_ne!(pasted[0].id, "e1", "fresh id");
+        assert!(pasted[0].enabled, "paste force-enables");
+        assert!(pasted[0].params.get("__preset").is_none(), "__preset stripped");
+        assert_eq!(pasted[0].kind, "blur");
+        // The source clip is untouched.
+        assert_eq!(s.project.clips["a"].applied_effects.len(), 1);
+    }
+
+    /// COPY_ALL buffers every effect on the clip; pasting into a missing clip
+    /// is a guarded no-op.
+    #[test]
+    fn effect_copy_all_and_missing_target_guard() {
+        use octavius_core::model::AppliedEffect;
+        let mut s = seeded();
+        let clip = s.project.clips.get_mut("a").unwrap();
+        for (id, kind) in [("e1", "blur"), ("e2", "invert")] {
+            clip.applied_effects.push(AppliedEffect {
+                id: id.into(),
+                kind: kind.into(),
+                params: serde_json::json!({}),
+                enabled: true,
+            });
+        }
+        assert!(s.dispatch(EditorCommand::EffectCopyAll { clipId: "a".into() }));
+        assert_eq!(s.effect_clipboard.len(), 2);
+        assert!(!s.dispatch(EditorCommand::EffectPaste {
+            clipId: "missing".into()
+        }));
+        assert!(!s.dispatch(EditorCommand::EffectCopyAll {
+            clipId: "missing".into()
+        }));
+    }
+
+    /// Store-local commands never enter project history on their own.
+    #[test]
+    fn copy_does_not_push_history() {
+        let mut s = seeded();
+        s.dispatch(EditorCommand::CopySelection {
+            clipIds: vec!["a".to_string()],
+        });
+        assert_eq!(s.history.depth(), 0);
+    }
+
 }
