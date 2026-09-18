@@ -32,7 +32,7 @@ if (!existsSync(EDGE)) {
 }
 
 async function main() {
-  const project = JSON.parse(readFileSync(join(dir, "scene-project.json"), "utf8"));
+  const cases = JSON.parse(readFileSync(join(dir, "scene-cases.json"), "utf8"));
 
   await build({
     entryPoints: [join(HERE, "scene-harness.ts")],
@@ -104,15 +104,16 @@ async function main() {
   await page.goto(`http://127.0.0.1:${port}/_scene.html`, { waitUntil: "load" });
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
 
-  const out = await page.evaluate(
-    (spec) => window.renderSceneRef(spec),
-    { project, frameIndex: FRAME_INDEX },
-  );
-
-  const buf = Buffer.from(out.b64, "base64");
-  writeFileSync(join(dir, "preview_scene.rgba"), buf);
-  console.log(`[SCENE-PREVIEW] ${out.w}x${out.h} -> ${buf.length} bytes`);
-  console.log("[SCENE-DIAG]", JSON.stringify(out.diag));
+  for (const c of cases) {
+    const out = await page.evaluate(
+      (spec) => window.renderSceneRef(spec),
+      { project: c.project, frameIndex: c.frameIndex },
+    );
+    const buf = Buffer.from(out.b64, "base64");
+    writeFileSync(join(dir, `preview_scene_${c.name}.rgba`), buf);
+    console.log(`[SCENE-PREVIEW] ${c.name} ${out.w}x${out.h} -> ${buf.length} bytes`);
+    console.log("[SCENE-DIAG]", c.name, JSON.stringify(out.diag));
+  }
 
   await browser.close();
   server.close();
