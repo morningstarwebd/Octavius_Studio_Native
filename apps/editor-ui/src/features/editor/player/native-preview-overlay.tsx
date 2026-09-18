@@ -1,0 +1,100 @@
+"use client";
+
+/**
+ * player/native-preview-overlay.tsx
+ *
+ * GATE 1.3 — the CONSUMER for the `octavius://preview-frame` surface.
+ *
+ * THE MISSING HALF
+ * ----------------
+ * `native-preview.ts` makes the native render loop's pixels *available*; this
+ * file is the only thing that *paints* them. Until it existed the shell streamed
+ * frames that nothing read, so the program monitor always drew the local React
+ * composition even in the shell.
+ *
+ * WHY AN OVERLAY AND NOT A REPLACEMENT
+ * ------------------------------------
+ * `player.tsx` already solves exactly this problem one level down: the live
+ * Remotion tree is ALWAYS mounted (so audio, overlays and transition logic stay
+ * alive) and the cached `<video>` raster is painted ON TOP when it is valid.
+ * The native frame is the same shape of thing — a raster of the same frame from
+ * a more authoritative pipeline — so it takes the same treatment, one layer
+ * higher: the native PNG is the topmost raster, and when it is absent the two
+ * existing paths below are untouched.
+ *
+ * That is what makes the change I.6-safe. This component renders **`null`**
+ * whenever there are no native pixels, and outside the Tauri shell there never
+ * are: `installNativePreview` subscribes to nothing, the mirror stays `null`,
+ * and the store never notifies. So the browser DOM is byte-identical to before
+ * — not asserted in prose, but proven by a test that renders this component
+ * with no `window` at all and asserts empty output.
+ *
+ * WHY THE PREFIX IS NOT HERE
+ * --------------------------
+ * `nativePreviewDataUrl` owns the `data:image/png;base64,` prefix, and the Rust
+ * side asserts its body carries none. Adding it here too would double it and
+ * paint nothing.
+ *
+ * KNOWN COST (recorded, not hidden)
+ * ---------------------------------
+ * The shell streams at a 640px longest edge (`PREVIEW_LONGEST_EDGE`), so this
+ * raster is upscaled to the monitor's CSS size and is deliberately softer than
+ * the live tree. That is the streaming budget, not a bug here; raising it is the
+ * I.4 low-copy-path decision (base64-over-IPC is still the transport). A new
+ * frame also re-renders this one component, which is the price of the
+ * store-driven path and disappears with the same fix.
+ */
+
+import React, { useSyncExternalStore } from "react";
+import {
+	getNativePreviewImage,
+	nativePreviewDataUrl,
+	subscribeNativePreview,
+} from "./native-preview";
+
+/**
+ * Marks the raster layer in the DOM. Follows the codebase's descriptive
+ * `data-*` convention (cf. `data-mask-overlay`) rather than `data-testid`.
+ */
+export const NATIVE_PREVIEW_OVERLAY_ATTR = "data-native-preview-overlay" as const;
+
+const NativePreviewOverlay: React.FC = () => {
+	// `useSyncExternalStore` is the right primitive here: `native-preview.ts`
+	// is an external store, and this avoids a torn read if a frame lands
+	// mid-render. Both snapshot functions are the same module read — the third
+	// argument is the SSR snapshot, which is also `null`, so server rendering
+	// and the browser agree.
+	const frame = useSyncExternalStore(
+		subscribeNativePreview,
+		getNativePreviewImage,
+		getNativePreviewImage,
+	);
+
+	// No native pixels → paint nothing and let the layers below show. This is
+	// the normal state in the browser, and in the shell until the user enables
+	// preview and starts playback.
+	if (!frame) return null;
+
+	return (
+		<img
+			{...{ [NATIVE_PREVIEW_OVERLAY_ATTR]: "" }}
+			alt=""
+			draggable={false}
+			src={nativePreviewDataUrl(frame)}
+			style={{
+				position: "absolute",
+				inset: 0,
+				width: "100%",
+				height: "100%",
+				// The streamed size is derived from the sequence canvas aspect, so
+				// it matches this container; `contain` guarantees a 1px rounding
+				// difference letterboxes rather than crops.
+				objectFit: "contain",
+				// Purely visual: never intercept scrubbing or selection.
+				pointerEvents: "none",
+			}}
+		/>
+	);
+};
+
+export default NativePreviewOverlay;
