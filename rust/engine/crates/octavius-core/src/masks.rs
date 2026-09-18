@@ -379,6 +379,109 @@ pub fn canonicalize_effect_masks(params: &mut Value, elem_w: f64, elem_h: f64) {
 
 use serde_json::Value;
 
+/// Resolve the `{ masks: [ ... ] }` bag under `holder[key]`, creating it when
+/// absent. Returns `None` when `holder` is not an object.
+fn mask_bag_mut<'a>(holder: &'a mut Value, key: &str) -> Option<&'a mut Vec<Value>> {
+    let obj = holder.as_object_mut()?;
+    let entry = obj
+        .entry(key.to_string())
+        .or_insert_with(|| serde_json::json!({ "masks": [] }));
+    if !entry.is_object() {
+        *entry = serde_json::json!({ "masks": [] });
+    }
+    let bag = entry.as_object_mut()?;
+    if !bag.get("masks").map(Value::is_array).unwrap_or(false) {
+        bag.insert("masks".into(), Value::Array(Vec::new()));
+    }
+    bag.get_mut("masks")?.as_array_mut()
+}
+
+/// Read-only twin of [`mask_bag_mut`] for guards.
+fn mask_bag_len(holder: &Value, key: &str) -> usize {
+    holder
+        .get(key)
+        .and_then(|b| b.get("masks"))
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0)
+}
+
+/// `MASK_ADD` — canonicalize `mask` and append it to `holder[key].masks`.
+///
+/// Guards mirror the TS editor: an un-canonicalizable mask (disabled, unknown
+/// `type`, `< 3` custom points) is rejected, and a duplicate `id` is rejected
+/// so the bag never grows two entries with the same identity. Returns `false`
+/// when the bag was not changed.
+pub fn mask_bag_add(holder: &mut Value, key: &str, mask: &Value, elem_w: f64, elem_h: f64) -> bool {
+    let Some(canonical) = canonicalize_mask(mask, elem_w, elem_h) else {
+        return false;
+    };
+    let id = mask.get("id").and_then(Value::as_str).map(str::to_string);
+    if let Some(id) = id.as_deref() {
+        let duplicate = holder
+            .get(key)
+            .and_then(|b| b.get("masks"))
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(id)))
+            .unwrap_or(false);
+        if duplicate {
+            return false;
+        }
+    }
+    let Some(bag) = mask_bag_mut(holder, key) else {
+        return false;
+    };
+    let mut entry = canonical;
+    if let (Some(id), Some(obj)) = (id, entry.as_object_mut()) {
+        obj.insert("id".into(), Value::String(id));
+    }
+    bag.push(entry);
+    true
+}
+
+/// `MASK_UPDATE` — canonicalize `mask`, force its identity to `mask_id`, and
+/// replace the matching entry in `holder[key].masks`. Returns `false` when no
+/// entry carries that id (guards against silent inserts).
+pub fn mask_bag_update(
+    holder: &mut Value,
+    key: &str,
+    mask_id: &str,
+    mask: &Value,
+    elem_w: f64,
+    elem_h: f64,
+) -> bool {
+    if mask_bag_len(holder, key) == 0 {
+        return false;
+    }
+    let Some(mut canonical) = canonicalize_mask(mask, elem_w, elem_h) else {
+        return false;
+    };
+    if let Some(obj) = canonical.as_object_mut() {
+        obj.insert("id".into(), Value::String(mask_id.to_string()));
+    }
+    let Some(bag) = mask_bag_mut(holder, key) else {
+        return false;
+    };
+    let Some(slot) = bag
+        .iter_mut()
+        .find(|m| m.get("id").and_then(Value::as_str) == Some(mask_id))
+    else {
+        return false;
+    };
+    *slot = canonical;
+    true
+}
+
+/// `MASK_REMOVE` — drop the entry with `mask_id`. Returns `false` when absent.
+pub fn mask_bag_remove(holder: &mut Value, key: &str, mask_id: &str) -> bool {
+    let Some(bag) = mask_bag_mut(holder, key) else {
+        return false;
+    };
+    let before = bag.len();
+    bag.retain(|m| m.get("id").and_then(Value::as_str) != Some(mask_id));
+    before != bag.len()
+}
+
 /// Inventory hash map of canonical outputs to feed parity tests.
 pub fn mask_inventory(details: &Value) -> HashMap<String, usize> {
     let mut out = HashMap::new();
@@ -551,5 +654,64 @@ mod tests {
         assert_eq!(p["effectMasks"]["masks"].as_array().unwrap().len(), 1);
         assert_eq!(p["effectMasks"]["masks"][0]["type"], "rectangle");
         assert!(p.get("cdlMasks").is_none());
+    }
+
+    // -- §10.1 MASK_ADD / MASK_UPDATE / MASK_REMOVE bag helpers ---------------
+
+    fn oval(id: &str) -> Value {
+        json!({
+            "id": id, "enabled": true, "type": "oval",
+            "centerX": 50.0, "centerY": 50.0, "radiusX": 10.0, "radiusY": 10.0
+        })
+    }
+
+    #[test]
+    fn mask_bag_add_canonicalizes_and_keeps_id() {
+        let mut d = json!({});
+        assert!(mask_bag_add(&mut d, "masks", &oval("m1"), 100.0, 100.0));
+        let arr = d["masks"]["masks"].as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["id"], "m1");
+        assert_eq!(arr[0]["type"], "oval");
+        // Canonical space is element-local fractions, not canvas px.
+        assert_eq!(arr[0]["x"].as_f64().unwrap(), 0.5);
+    }
+
+    #[test]
+    fn mask_bag_add_rejects_duplicate_id_and_disabled_mask() {
+        let mut d = json!({});
+        assert!(mask_bag_add(&mut d, "masks", &oval("m1"), 100.0, 100.0));
+        assert!(!mask_bag_add(&mut d, "masks", &oval("m1"), 100.0, 100.0));
+        assert_eq!(d["masks"]["masks"].as_array().unwrap().len(), 1);
+        let mut disabled = oval("m2");
+        disabled["enabled"] = Value::Bool(false);
+        assert!(!mask_bag_add(&mut d, "masks", &disabled, 100.0, 100.0));
+    }
+
+    #[test]
+    fn mask_bag_update_replaces_in_place_and_guards_missing() {
+        let mut d = json!({});
+        assert!(mask_bag_add(&mut d, "masks", &oval("m1"), 100.0, 100.0));
+        let mut moved = oval("m1");
+        moved["centerX"] = json!(25.0);
+        assert!(mask_bag_update(&mut d, "masks", "m1", &moved, 100.0, 100.0));
+        let arr = d["masks"]["masks"].as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["x"].as_f64().unwrap(), 0.25);
+        // Unknown id must not silently insert.
+        assert!(!mask_bag_update(&mut d, "masks", "nope", &oval("nope"), 100.0, 100.0));
+        assert_eq!(d["masks"]["masks"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn mask_bag_remove_drops_only_the_named_entry() {
+        let mut d = json!({});
+        assert!(mask_bag_add(&mut d, "masks", &oval("m1"), 100.0, 100.0));
+        assert!(mask_bag_add(&mut d, "masks", &oval("m2"), 100.0, 100.0));
+        assert!(mask_bag_remove(&mut d, "masks", "m1"));
+        let arr = d["masks"]["masks"].as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["id"], "m2");
+        assert!(!mask_bag_remove(&mut d, "masks", "m1"));
     }
 }
