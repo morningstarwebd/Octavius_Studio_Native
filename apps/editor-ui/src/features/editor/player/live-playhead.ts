@@ -41,8 +41,48 @@ function dispatchStoreThrottled(ms: number, force: boolean): void {
 // Remotion-rendered tree stays smooth, and pushes to the store (throttled).
 // This is the media-authoritative writer during live playback (Option 1).
 export function pushLivePlayhead(ms: number, opts?: { force?: boolean }): void {
-  livePlayheadRef.current = ms;
-  dispatchStoreThrottled(ms, opts?.force ?? false);
+	const force = opts?.force ?? false;
+	// While the native Rust clock is the authority (W7.1), the web drivers' own
+	// per-frame advances must not write the ref — otherwise two clocks race on
+	// `livePlayheadRef` and the playhead jitters (I.1: one writer).
+	//
+	// A *forced* write still wins: `{ force: true }` is used for user intent
+	// (scrub, seek, segment handoff) and for landing a final value, which is
+	// never a clock tick.
+	if (nativeDriving && !force) return;
+	livePlayheadRef.current = ms;
+	dispatchStoreThrottled(ms, force);
+}
+
+// ── Native playhead authority (W7.1 / GATE 1.2) ─────────────────────────────
+//
+// The desktop shell runs the authoritative playback clock in Rust. While that
+// clock is advancing, it — not the media element — owns `livePlayheadRef`.
+// The latch is event-driven: it follows the transport's own `playing` flag, so
+// there is no timer and no polling anywhere in this file.
+//
+// Default OFF, and only ever switched on from the native transport driver, so
+// the web editor's behaviour is bit-identical (I.6).
+let nativeDriving = false;
+
+/** Switch playhead authority to (or away from) the native clock. */
+export function setNativePlayheadAuthority(on: boolean): void {
+	nativeDriving = on;
+}
+
+/** True while the native clock owns the playhead. */
+export function hasNativePlayheadAuthority(): boolean {
+	return nativeDriving;
+}
+
+/**
+ * The native clock's writer. Deliberately bypasses the latch — this IS the
+ * authority — and reuses the same throttled store path so the UI subscriber
+ * cascade is unchanged from the web path.
+ */
+export function pushNativePlayhead(ms: number): void {
+	livePlayheadRef.current = ms;
+	dispatchStoreThrottled(ms, false);
 }
 
 // Store-only path for the player.tsx rAF sync loop. It mirrors the live frame
