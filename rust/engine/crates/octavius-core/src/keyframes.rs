@@ -592,8 +592,20 @@ fn cubic_bezier(t: f64, p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> f64 {
     ((ay * t2 + by) * t2 + cy) * t2
 }
 
+/// Editor-side easing preset evaluator — the full TS catalog.
+///
+/// Authority: `apps/editor-ui/src/features/editor/curves/curve-evaluator.ts`
+/// (36 presets in `curves/easing-catalog.ts`). This table previously covered
+/// only 16 ids (linear/poly-quad+cubic/sine/expo/ease/snappy) and fell through
+/// to linear for quart, quint, circ, back, elastic, bounce, overshoot and
+/// spring — the gap recorded in ledger §6.
+///
+/// `ner_evaluation::easing_catalog::evaluate_preset` is the pixel-side
+/// authority; a dev-only parity test in this crate asserts the two tables agree
+/// across a dense grid, so a change to one without the other fails CI.
 fn evaluate_preset_progress(id: &str, u: f64) -> f64 {
-    let t = clamp01(u);
+    let t = clamp01_progress(u);
+    // Endpoint guards — every preset is exactly endpoint-correct (TS contract).
     if t <= 0.0 {
         return 0.0;
     }
@@ -601,28 +613,29 @@ fn evaluate_preset_progress(id: &str, u: f64) -> f64 {
         return 1.0;
     }
     match id {
+        // ── linear ──────────────────────────────────────────────────────────
         "linear" => t,
-        "quadIn" => t.powi(2),
-        "quadOut" => 1.0 - (1.0 - t).powi(2),
-        "quadInOut" => {
-            if t < 0.5 {
-                2.0 * t * t
-            } else {
-                1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
-            }
-        }
-        "cubicIn" => t.powi(3),
-        "cubicOut" => 1.0 - (1.0 - t).powi(3),
-        "cubicInOut" => {
-            if t < 0.5 {
-                4.0 * t * t * t
-            } else {
-                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
-            }
-        }
+
+        // ── polynomial (power 2..5, direction in|out|inout) ─────────────────
+        "quadIn" => poly_in(t, 2.0),
+        "quadOut" => poly_out(t, 2.0),
+        "quadInOut" => poly_in_out(t, 2.0),
+        "cubicIn" => poly_in(t, 3.0),
+        "cubicOut" => poly_out(t, 3.0),
+        "cubicInOut" => poly_in_out(t, 3.0),
+        "quartIn" => poly_in(t, 4.0),
+        "quartOut" => poly_out(t, 4.0),
+        "quartInOut" => poly_in_out(t, 4.0),
+        "quintIn" => poly_in(t, 5.0),
+        "quintOut" => poly_out(t, 5.0),
+        "quintInOut" => poly_in_out(t, 5.0),
+
+        // ── sine ────────────────────────────────────────────────────────────
         "sineIn" => 1.0 - ((t * std::f64::consts::PI) / 2.0).cos(),
         "sineOut" => ((t * std::f64::consts::PI) / 2.0).sin(),
         "sineInOut" => -((std::f64::consts::PI * t).cos() - 1.0) / 2.0,
+
+        // ── expo ────────────────────────────────────────────────────────────
         "expoIn" => 2.0f64.powf(10.0 * t - 10.0),
         "expoOut" => 1.0 - 2.0f64.powf(-10.0 * t),
         "expoInOut" => {
@@ -632,12 +645,141 @@ fn evaluate_preset_progress(id: &str, u: f64) -> f64 {
                 (2.0 - 2.0f64.powf(-20.0 * t + 10.0)) / 2.0
             }
         }
+
+        // ── circ ────────────────────────────────────────────────────────────
+        "circIn" => 1.0 - (1.0 - t * t).sqrt(),
+        "circOut" => (1.0 - (t - 1.0).powi(2)).sqrt(),
+        "circInOut" => {
+            if t < 0.5 {
+                (1.0 - (1.0 - (2.0 * t).powi(2)).sqrt()) / 2.0
+            } else {
+                ((1.0 - (-2.0 * t + 2.0).powi(2)).sqrt() + 1.0) / 2.0
+            }
+        }
+
+        // ── ease family (CSS cubic-bezier presets) ───────────────────────────
         "ease" => cubic_bezier(t, 0.25, 0.1, 0.25, 1.0),
         "easeIn" => cubic_bezier(t, 0.42, 0.0, 1.0, 1.0),
         "easeOut" => cubic_bezier(t, 0.0, 0.0, 0.58, 1.0),
         "easeInOut" => cubic_bezier(t, 0.42, 0.0, 0.58, 1.0),
         "snappy" => cubic_bezier(t, 0.22, 1.0, 0.36, 1.0),
+
+        // ── physics (defaults only — this signature carries no param overrides;
+        //    param-aware evaluation lives in `ner_evaluation::easing_catalog`) ──
+        "backIn" => back_in(t, BACK_AMOUNT),
+        "backOut" => back_out(t, BACK_AMOUNT),
+        "backInOut" => back_in_out(t, BACK_AMOUNT),
+        "overshoot" => back_out(t, OVERSHOOT_AMOUNT),
+        "elastic" | "elasticOut" => elastic_out(t, 1.0, 2.5, 2.0),
+        "elasticIn" => elastic_in(t, 1.0, 2.5, 2.0),
+        "elasticInOut" => elastic_in_out(t, 1.0, 2.5, 2.0),
+        "bounceIn" => bounce_in(t),
+        "bounceOut" => bounce_out(t),
+        "bounceInOut" => bounce_in_out(t),
+        "spring" => elastic_out(
+            t,
+            1.0,
+            (SPRING_STIFFNESS / 70.0).clamp(0.5, 8.0),
+            (SPRING_DAMPING / 6.0).clamp(0.2, 6.0),
+        ),
+
+        // Unknown id ⇒ linear (ledger H.7 `unknown → linear`).
         _ => t,
+    }
+}
+
+/// `curves/easing-catalog.ts` BACK_AMOUNT default.
+const BACK_AMOUNT: f64 = 1.70158;
+/// `curves/easing-catalog.ts` OVERSHOOT_AMOUNT default.
+const OVERSHOOT_AMOUNT: f64 = 1.2;
+/// `curves/easing-catalog.ts` SPRING_PARAMS defaults.
+const SPRING_STIFFNESS: f64 = 170.0;
+const SPRING_DAMPING: f64 = 12.0;
+
+fn poly_in(t: f64, power: f64) -> f64 {
+    t.powf(power)
+}
+fn poly_out(t: f64, power: f64) -> f64 {
+    1.0 - (1.0 - t).powf(power)
+}
+fn poly_in_out(t: f64, power: f64) -> f64 {
+    if t < 0.5 {
+        2.0f64.powf(power - 1.0) * t.powf(power)
+    } else {
+        1.0 - (-2.0 * t + 2.0).powf(power) / 2.0
+    }
+}
+
+fn back_in(t: f64, s: f64) -> f64 {
+    t * t * ((s + 1.0) * t - s)
+}
+fn back_out(t: f64, s: f64) -> f64 {
+    let tt = t - 1.0;
+    tt * tt * ((s + 1.0) * tt + s) + 1.0
+}
+fn back_in_out(t: f64, s: f64) -> f64 {
+    let s1 = s * 1.525;
+    if t < 0.5 {
+        let tt = t * 2.0;
+        (tt * tt * ((s1 + 1.0) * tt - s1)) / 2.0
+    } else {
+        let tt = t * 2.0 - 2.0;
+        (tt * tt * ((s1 + 1.0) * tt + s1) + 2.0) / 2.0
+    }
+}
+fn elastic_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let a = amp.max(0.1);
+    let f = freq.clamp(0.5, 8.0);
+    let d = damp.clamp(0.2, 10.0);
+    let p = 0.3 * (2.0 / f);
+    let s = p / 4.0;
+    let decay = (-d * t * 1.2).exp();
+    let base = a * 2.0f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin()
+        + 1.0;
+    decay * base + (1.0 - decay) * t
+}
+fn elastic_in(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    1.0 - elastic_out(1.0 - t, amp, freq, damp)
+}
+fn elastic_in_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    if t < 0.5 {
+        elastic_in(t * 2.0, amp, freq, damp) / 2.0
+    } else {
+        elastic_out(t * 2.0 - 1.0, amp, freq, damp) / 2.0 + 0.5
+    }
+}
+fn bounce_out(t: f64) -> f64 {
+    const N1: f64 = 7.5625;
+    const D1: f64 = 2.75;
+    let mut tt = t;
+    if tt < 1.0 / D1 {
+        return N1 * tt * tt;
+    }
+    if tt < 2.0 / D1 {
+        tt -= 1.5 / D1;
+        return N1 * tt * tt + 0.75;
+    }
+    if tt < 2.5 / D1 {
+        tt -= 2.25 / D1;
+        return N1 * tt * tt + 0.9375;
+    }
+    tt -= 2.625 / D1;
+    N1 * tt * tt + 0.984375
+}
+fn bounce_in(t: f64) -> f64 {
+    1.0 - bounce_out(1.0 - t)
+}
+fn bounce_in_out(t: f64) -> f64 {
+    if t < 0.5 {
+        bounce_in(t * 2.0) / 2.0
+    } else {
+        bounce_out(t * 2.0 - 1.0) / 2.0 + 0.5
     }
 }
 
@@ -647,6 +789,22 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 
 fn clamp01(v: f64) -> f64 {
     v.max(0.0).min(1.0)
+}
+
+/// TS-faithful clamp for the preset evaluator.
+///
+/// `curves/curve-evaluator.ts` clamps with `Math.max(0, Math.min(1, u))`.
+/// JavaScript's `Math.min`/`Math.max` **propagate** NaN (any NaN operand makes
+/// the result NaN), but Rust's `f64::min`/`f64::max` **collapse** NaN to the
+/// other operand — so `clamp01(NaN)` would silently become `0.0` instead of
+/// `NaN`. That divergence is observable: TS lets NaN reach the formula (and
+/// relies on `sanitizeProgress` at the call site), so the mirror must too.
+///
+/// `f64::clamp` has the required NaN-propagating semantics. It is kept separate
+/// from `clamp01` so handle-drag clamping (`update_handle`) keeps its
+/// NaN-rejecting behaviour.
+fn clamp01_progress(v: f64) -> f64 {
+    v.clamp(0.0, 1.0)
 }
 
 fn number_value(v: &Value) -> f64 {
@@ -871,5 +1029,208 @@ mod tests {
         let canonical = canonical_keyframe_tracks(&project_tracks, &[]);
         assert_eq!(canonical["scaleX"].keyframes[0].value, 1.5);
         assert_eq!(canonical["scaleY"].keyframes[0].value, 1.5);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // Easing parity lock (ledger §6 / hard rule §1.15)
+    // ═══════════════════════════════════════════════════════════════════════
+    //
+    // Two Rust tables implement the same 36-preset catalog:
+    //   • `ner_evaluation::easing_catalog::evaluate_preset`  — pixel-side authority
+    //   • `evaluate_preset_progress` (this file)             — editor-state mirror
+    //
+    // TS authority: `apps/editor-ui/src/features/editor/curves/curve-evaluator.ts`
+    // (`evaluatePreset`) driven by the `EASING_PRESETS` list in `easing-catalog.ts`.
+    //
+    // The tests below are the only thing preventing silent drift between the two
+    // Rust copies. They are intentionally exhaustive rather than sampled: a
+    // one-line change to either table that alters *any* point on *any* curve
+    // fails here. `ner-evaluation` is a dev-dependency (see Cargo.toml) so the
+    // production dependency direction stays one-way.
+
+    /// The 36 ids in `curves/easing-catalog.ts::EASING_PRESETS` (24 observed +
+    /// 12 inferred/proposed), in catalog order.
+    const CATALOG_PRESET_IDS: &[&str] = &[
+        // ── 24 source-observed ──
+        "quadOut",
+        "expoOut",
+        "quadIn",
+        "easeOut",
+        "ease",
+        "quartOut",
+        "cubicInOut",
+        "easeInOut",
+        "snappy",
+        "sineInOut",
+        "sineIn",
+        "sineOut",
+        "quadInOut",
+        "linear",
+        "cubicIn",
+        "cubicOut",
+        "quartIn",
+        "easeIn",
+        "quartInOut",
+        "quintIn",
+        "quintOut",
+        "elastic",
+        "quintInOut",
+        "expoIn",
+        // ── 12 inferred / proposed ──
+        "expoInOut",
+        "backIn",
+        "backOut",
+        "backInOut",
+        "bounceOut",
+        "bounceIn",
+        "bounceInOut",
+        "elasticOut",
+        "elasticIn",
+        "overshoot",
+        "circOut",
+        "spring",
+    ];
+
+    /// Direction variants the *evaluator* implements but the catalog does not
+    /// currently expose as pickable presets (`circIn`/`circInOut` come from the
+    /// `circ` direction switch, `elasticInOut` from the `elastic` switch in
+    /// `curve-evaluator.ts`). They are reachable ids and must evaluate, but they
+    /// are NOT catalog entries — kept separate so the distinction stays explicit.
+    const EVALUATOR_ONLY_PRESET_IDS: &[&str] = &["circIn", "circInOut", "elasticInOut"];
+
+    /// Tolerance for cross-table comparison.
+    ///
+    /// Both tables implement the same closed-form formulas, so differences come
+    /// only from libm ulp-level noise (e.g. `t*t` vs `t.powf(2.0)`,
+    /// `Math.pow`-equivalent ordering). 1e-10 is ~6 orders of magnitude below
+    /// anything a timeline UI or a rendered frame could observe, yet still
+    /// tight enough that any real formula change fails loudly. It is deliberately
+    /// not 0.0 so the test does not become flaky across MSVC/glibc libm builds.
+    const PARITY_EPS: f64 = 1e-10;
+
+    #[test]
+    fn catalog_is_exactly_the_ts_catalog_plus_evaluator_only_variants() {
+        // 36 catalog entries is the number asserted by the TS comment
+        // ("36 presets — 24 observed + 12 provisional"). If someone adds a
+        // preset to the catalog, this count changes and forces the mirror
+        // tables to be revisited.
+        assert_eq!(CATALOG_PRESET_IDS.len(), 36, "catalog must be 36 presets");
+        assert_eq!(EVALUATOR_ONLY_PRESET_IDS.len(), 3);
+
+        for id in CATALOG_PRESET_IDS.iter().chain(EVALUATOR_ONLY_PRESET_IDS) {
+            assert!(
+                ner_evaluation::easing_catalog::is_known_preset_id(id),
+                "{id} is evaluatable but not recognised by is_known_preset_id"
+            );
+        }
+        // No duplicates, and the two lists are disjoint.
+        let mut all: Vec<&str> = CATALOG_PRESET_IDS
+            .iter()
+            .chain(EVALUATOR_ONLY_PRESET_IDS)
+            .copied()
+            .collect();
+        let before = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(before, all.len(), "preset id lists must not overlap");
+        assert!(!ner_evaluation::easing_catalog::is_known_preset_id(
+            "definitely-not-a-preset"
+        ));
+    }
+
+    /// The lock: every preset, every sampled u, both Rust implementations must
+    /// agree with each other. Defaults only (no param overrides), because
+    /// `evaluate_preset_progress` deliberately carries no param surface — the
+    /// param-aware path is `ner_evaluation` and is exercised in that crate.
+    #[test]
+    fn core_mirror_matches_pixel_authority_across_full_grid() {
+        // Dense interior grid + exact endpoints + out-of-range clamps.
+        let samples: Vec<f64> = (0..=1000)
+            .map(|i| i as f64 / 1000.0)
+            .chain([
+                -1.0, -0.001, 0.0, 1.0, 1.001, 2.0, 1e-9, 1.0 - 1e-9, f64::NAN, f64::INFINITY,
+            ])
+            .collect();
+
+        for id in CATALOG_PRESET_IDS.iter().chain(EVALUATOR_ONLY_PRESET_IDS) {
+            for &u in &samples {
+                let mirror = evaluate_preset_progress(id, u);
+                let authority = ner_evaluation::easing_catalog::evaluate_preset(id, None, u);
+
+                // NaN input must not poison either side (TS `clamp01` on NaN
+                // yields NaN → `t <= 0` false, `t >= 1` false, so both tables
+                // fall through to the formula; assert both agree, whatever it is).
+                if u.is_nan() {
+                    assert_eq!(
+                        mirror.is_nan(),
+                        authority.is_nan(),
+                        "{id} NaN handling diverged: mirror={mirror} authority={authority}"
+                    );
+                    continue;
+                }
+
+                assert!(
+                    mirror.is_finite() && authority.is_finite(),
+                    "{id}@u={u} produced a non-finite value: mirror={mirror} authority={authority}"
+                );
+                assert!(
+                    (mirror - authority).abs() <= PARITY_EPS,
+                    "easing drift on '{id}' at u={u}: mirror={mirror} authority={authority} \
+                     (delta={}) — update BOTH tables",
+                    (mirror - authority).abs()
+                );
+            }
+        }
+    }
+
+    /// Endpoint contract is shared: exactly 0 at u<=0 and exactly 1 at u>=1 for
+    /// every preset, in both implementations. This mirrors the TS guards at
+    /// `curve-evaluator.ts:143-145`.
+    #[test]
+    fn both_tables_are_endpoint_exact() {
+        for id in CATALOG_PRESET_IDS.iter().chain(EVALUATOR_ONLY_PRESET_IDS) {
+            for &(u, expected) in &[(0.0f64, 0.0f64), (1.0, 1.0), (-5.0, 0.0), (5.0, 1.0)] {
+                assert_eq!(evaluate_preset_progress(id, u), expected, "mirror {id}@{u}");
+                assert_eq!(
+                    ner_evaluation::easing_catalog::evaluate_preset(id, None, u),
+                    expected,
+                    "authority {id}@{u}"
+                );
+            }
+        }
+    }
+
+    /// Regression lock for the specific bug that motivated the §6 fix:
+    /// `elasticInOut` had a body but no dispatch arm, so it silently returned
+    /// `t`. Every non-linear preset must deviate from the identity somewhere.
+    ///
+    /// The check is distance-from-identity over the domain, NOT "differs from
+    /// 0.5 at u=0.5" — symmetric presets (`quadInOut`, `cubicInOut`,
+    /// `sineInOut`, `expoInOut`, `circInOut`, `bounceInOut`, `ease`,
+    /// `easeInOut`, `snappy`, `elasticInOut`) are exactly 0.5 at the midpoint
+    /// by design and would false-positive.
+    #[test]
+    fn no_preset_silently_falls_through_to_linear() {
+        for id in CATALOG_PRESET_IDS.iter().chain(EVALUATOR_ONLY_PRESET_IDS) {
+            let deviation = (1..100)
+                .map(|i| {
+                    let u = i as f64 / 100.0;
+                    (evaluate_preset_progress(id, u) - u).abs()
+                })
+                .fold(0.0_f64, f64::max);
+
+            if *id == "linear" {
+                assert!(
+                    deviation < 1e-12,
+                    "linear must be the identity, deviation={deviation}"
+                );
+            } else {
+                assert!(
+                    deviation > 1e-3,
+                    "{id} tracks the identity (max deviation {deviation}) — \
+                     missing dispatch arm in the mirror table"
+                );
+            }
+        }
     }
 }
