@@ -125,12 +125,39 @@ pub fn select_fps(project: &Project) -> f64 {
         .unwrap_or(30.0)
 }
 
+/// Root sequence canvas size.
+///
+/// Mirrors [`select_fps`]: the root sequence is the program monitor's frame of
+/// reference, so callers that need "the canvas" (preview sizing, fallback
+/// element geometry) must not reach into `sequences` directly and pick a
+/// different one. `(0, 0)` means "no canvas known" — the same convention
+/// `render_monitor` uses to mean "derive from the sequence".
+pub fn select_canvas(project: &Project) -> (u32, u32) {
+    project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| (s.canvas.width, s.canvas.height))
+        .unwrap_or((0, 0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::commands::EditorCommand;
     use crate::model::{create_empty_project, TimeRange};
     use crate::reducer::reduce;
+
+    #[test]
+    fn select_canvas_reads_the_root_sequence() {
+        let mut project = create_empty_project("P");
+        // The default project's root sequence carries the canvas.
+        let (w, h) = select_canvas(&project);
+        assert!(w > 0 && h > 0, "default project must have a canvas, got {w}x{h}");
+
+        // An unknown root id degrades to "no canvas known", not a panic.
+        project.root_sequence_id = "missing".into();
+        assert_eq!((0, 0), select_canvas(&project));
+    }
 
     fn clip(id: &str, from: f64, to: f64) -> Clip {
         Clip {
