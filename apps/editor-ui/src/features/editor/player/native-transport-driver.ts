@@ -1,0 +1,240 @@
+/**
+ * player/native-transport-driver.ts
+ *
+ * W7.1 / GATE 1.2 — makes the Rust playback engine the desktop editor's
+ * transport authority.
+ *
+ * WHAT CHANGES, AND WHAT DOES NOT
+ * -------------------------------
+ * The web editor already treats the *media element* — not Remotion's internal
+ * frame clock — as the playhead authority (`use-timeline-events.ts` reads
+ * `getLivePlayheadMs()` "so the timeline can't outrun decode"). This driver is
+ * the same architectural move one level up: the *native engine* becomes the
+ * authority, and the Composition tree keeps rendering from `livePlayheadRef`.
+ *
+ * So the integration is ADDITIVE, not a replacement:
+ *   - the existing store dispatch and `ref.play()` / `ref.pause()` still run, so
+ *     the pixels keep coming from the same place they always did;
+ *   - the native command additionally puts the Rust clock in charge;
+ *   - the tick then publishes the playhead through `pushNativePlayhead`, and the
+ *     web drivers stand down via the authority latch in `live-playhead.ts`.
+ *
+ * That leaves exactly ONE playhead clock at any instant (I.1). The latch is
+ * event-driven — it follows the transport's own `playing` flag — so there is no
+ * timer and no polling.
+ *
+ * WHY THIS CANNOT BREAK THE WEB EDITOR
+ * ------------------------------------
+ * `installNativeTransportDriver()` is a no-op outside the Tauri shell, the latch
+ * defaults to off, and the router resolves to `null` when `invoke` is absent.
+ * Every effect is gated on a native transport snapshot actually arriving.
+ *
+ * ARGUMENT NAMING (easy to get wrong)
+ * -----------------------------------
+ * Tauri 2 renames command arguments to **camelCase** by default
+ * (`tauri-macros` `ArgumentCase::Camel`), so a Rust `time_ms: f64` parameter must
+ * be sent as `{ timeMs }` — not `{ time_ms }`. These commands had never been
+ * called from JS before this driver, so the convention had never been exercised.
+ */
+
+import { invokeNative, isNativeShell, type UnlistenFn } from "../bridge/native-event-bridge";
+import { engineStore } from "../engine/engine-core";
+import { setPlaying } from "../engine/commands";
+import {
+	installNativeTransport,
+	subscribeNativeTransport,
+	uninstallNativeTransport,
+	type NativePlaybackTransport,
+} from "./native-transport";
+import { pushNativePlayhead, setNativePlayheadAuthority } from "./live-playhead";
+import { noteNativePreviewTransport } from "./native-preview-scrub";
+
+/** The injectable IPC entry point, so the router is testable without Tauri. */
+export type NativeInvoke = <T>(
+	command: string,
+	args?: Record<string, unknown>,
+) => Promise<T> | null;
+
+/**
+ * Routes transport intents to the native engine.
+ *
+ * Pure with respect to app state — it only issues commands and returns the
+ * resulting transport. Applying the result is the installer's job.
+ */
+export interface NativeTransportRouter {
+	play(): Promise<NativePlaybackTransport | null>;
+	pause(): Promise<NativePlaybackTransport | null>;
+	toggle(currentlyPlaying: boolean): Promise<NativePlaybackTransport | null>;
+	seek(timeMs: number): Promise<NativePlaybackTransport | null>;
+	stepFrames(frames: number): Promise<NativePlaybackTransport | null>;
+}
+
+/**
+ * Build the router over an injectable `invoke`.
+ *
+ * Every method resolves to `null` when `invoke` returns `null` (i.e. not in the
+ * native shell), which is the caller's signal to leave the web path in charge.
+ *
+ * The command strings are written as **literals** on purpose: the bridge-wiring
+ * gate scans source text for `invoke("<command>")`, so routing them through a
+ * constants map would make the tripwire blind to this surface.
+ */
+export function createNativeTransportRouter(invoke: NativeInvoke): NativeTransportRouter {
+	const settle = (
+		pending: Promise<NativePlaybackTransport> | null,
+	): Promise<NativePlaybackTransport | null> => pending ?? Promise.resolve(null);
+
+	return {
+		play: () => settle(invoke<NativePlaybackTransport>("octavius_playback_play")),
+
+		pause: () => settle(invoke<NativePlaybackTransport>("octavius_playback_pause")),
+
+		toggle: (currentlyPlaying: boolean) =>
+			settle(
+				currentlyPlaying
+					? invoke<NativePlaybackTransport>("octavius_playback_pause")
+					: invoke<NativePlaybackTransport>("octavius_playback_play"),
+			),
+
+		// `time_ms` on the Rust side; Tauri expects camelCase from JS.
+		seek: (timeMs: number) =>
+			settle(invoke<NativePlaybackTransport>("octavius_playback_seek", { timeMs })),
+
+		// The native step is ±1 frame, so a multi-frame step is that many steps.
+		// In practice `frames` is ±1 (arrow keys); the loop keeps the result
+		// exact rather than approximating it with a seek.
+		stepFrames: async (frames: number) => {
+			const direction = frames < 0 ? -1 : 1;
+			let last: NativePlaybackTransport | null = null;
+			for (let i = 0; i < Math.abs(frames); i += 1) {
+				const pending = invoke<NativePlaybackTransport>("octavius_playback_step_frame", {
+					direction,
+				});
+				if (!pending) return null;
+				last = await pending;
+			}
+			return last;
+		},
+	};
+}
+
+/** The router bound to the real IPC entry point. */
+export const nativeTransportRouter: NativeTransportRouter =
+	createNativeTransportRouter(invokeNative);
+
+// ---------------------------------------------------------------------------
+// Installation
+// ---------------------------------------------------------------------------
+
+let installed = false;
+let unlistenTick: UnlistenFn | null = null;
+let unsubscribeAuthority: (() => void) | null = null;
+
+/**
+ * Apply a native transport snapshot as the authoritative state.
+ *
+ * `playing` decides the latch: a tick only arrives while the Rust transport is
+ * playing, so "Rust is playing" and "Rust owns the playhead" are the same fact.
+ * When Rust pauses, the final snapshot carries `playing: false` and the latch
+ * releases, handing the playhead back to the web drivers.
+ */
+function applyNativeTransport(t: NativePlaybackTransport): void {
+	setNativePlayheadAuthority(t.playing);
+	pushNativePlayhead(t.playhead_ms);
+	engineStore.dispatch(setPlaying(t.playing), { skipHistory: true });
+	// The frame stream is silent while paused, so the monitor would otherwise sit
+	// on the last frame of the last playing moment. `noteNativePreviewTransport`
+	// refreshes it on demand, and its trigger is exactly "not playing" — so pause,
+	// seek-while-paused and step-while-paused are all covered by this one call,
+	// whether the snapshot came from a command response or the clock's final tick.
+	noteNativePreviewTransport(t);
+}
+
+/**
+ * Adopt a command's returned transport immediately, so a play/pause/seek lands
+ * without waiting up to one tick (~16 ms) for the clock to report it.
+ */
+function adoptResponse(
+	pending: Promise<NativePlaybackTransport | null>,
+	onError?: (err: unknown) => void,
+): void {
+	void pending
+		.then((t) => {
+			if (t) applyNativeTransport(t);
+		})
+		.catch((err) => {
+			// I.3: never pretend it worked. Surface the failure and leave the web
+			// path in charge rather than silently claiming native playback.
+			onError?.(err);
+		});
+}
+
+/** Route a transport intent to the native engine (if we are in the shell). */
+export function driveNativeTransport(
+	intent:
+		| { type: "play" }
+		| { type: "pause" }
+		| { type: "toggle"; currentlyPlaying: boolean }
+		| { type: "seek"; timeMs: number }
+		| { type: "stepFrames"; frames: number },
+): void {
+	if (!installed) return;
+	switch (intent.type) {
+		case "play":
+			adoptResponse(nativeTransportRouter.play(), reportTransportError);
+			break;
+		case "pause":
+			adoptResponse(nativeTransportRouter.pause(), reportTransportError);
+			break;
+		case "toggle":
+			adoptResponse(
+				nativeTransportRouter.toggle(intent.currentlyPlaying),
+				reportTransportError,
+			);
+			break;
+		case "seek":
+			adoptResponse(nativeTransportRouter.seek(intent.timeMs), reportTransportError);
+			break;
+		case "stepFrames":
+			adoptResponse(nativeTransportRouter.stepFrames(intent.frames), reportTransportError);
+			break;
+	}
+}
+
+function reportTransportError(err: unknown): void {
+	console.error("[octavius] native transport command failed; staying on the web path", err);
+}
+
+/**
+ * Subscribe the shell's playback clock and take ownership of the playhead.
+ *
+ * No-op outside the native shell. Returns a teardown that releases the latch, so
+ * disabling the bridge restores the web path exactly (GATE 1 constraint f).
+ */
+export function installNativeTransportDriver(): () => void {
+	if (installed) return uninstallNativeTransportDriver;
+	if (!isNativeShell()) return () => {};
+
+	installed = true;
+	unlistenTick = installNativeTransport();
+	unsubscribeAuthority = subscribeNativeTransport(applyNativeTransport);
+
+	return uninstallNativeTransportDriver;
+}
+
+/** Release the clock, the latch, and the mirror. */
+export function uninstallNativeTransportDriver(): void {
+	if (!installed) return;
+	installed = false;
+	unsubscribeAuthority?.();
+	unsubscribeAuthority = null;
+	unlistenTick?.();
+	unlistenTick = null;
+	uninstallNativeTransport();
+	setNativePlayheadAuthority(false);
+}
+
+/** True while the native clock owns the playhead. */
+export function isNativeTransportDriving(): boolean {
+	return installed;
+}
