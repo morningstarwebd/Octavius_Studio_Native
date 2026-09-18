@@ -1,0 +1,45 @@
+name: Bridge Wiring Gate
+
+# Ledger GATE 1.1 (I.10.2 / App. F.6).
+#
+# This job is deliberately ALWAYS-ON (no path filter on the trigger) rather than
+# scoped to the shell + editor paths. The invariant it protects is global —
+# "the web UI must not touch a native command that is not explicitly
+# allow-listed" — and a path filter is exactly how a one-line `invoke(...)` in a
+# nested feature folder slips past review. It costs seconds, so it runs on
+# every push and PR.
+#
+# It also carries the ledger §11 recount hook (Appendix G.1): the counts that
+# were previously re-run by hand in PowerShell are printed on every run, so
+# drift in the command surface is visible in the log rather than discovered
+# during an audit.
+#
+# The gate enforces BOTH halves of I.10.2 ("one surface per change, each with
+# contract tests + CI grep gate"): the call-site half, and — since 2026-09-18 —
+# the contract-test half. An allow-list entry now fails unless it carries a
+# reason + ledger anchor and names a test file that exists inside the repo and
+# references the surface in code. See `checkEntryProvability` in the gate and
+# App. G.3 for why a free-text `contractTest` was an assertion, not a check.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  bridge-wiring:
+    name: Bridge Wiring Gate (no unwired UI invokes)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Negative tests first: a gate that has never failed is not a gate.
+      - name: Prove the tripwire fires (negative tests)
+        run: node verify/bridge-wiring-gate.test.mjs
+
+      # Then the real invariant + the §11 recount.
+      - name: Bridge wiring gate + §11 recount
+        run: node verify/bridge-wiring-gate.mjs
