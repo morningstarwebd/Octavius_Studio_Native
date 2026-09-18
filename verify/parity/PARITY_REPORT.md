@@ -1,6 +1,7 @@
 # PARITY REPORT — web (reference) vs native (implementation under test)
 
-Generated: 2026-09-17 · Updated: 2026-09-18 (GATE 1 surfaces wired; GATE 2 protocol added) ·
+Generated: 2026-09-17 · Updated: 2026-09-18 (GATE 1 surfaces wired; GATE 2 protocol added;
+scene render parity **PASS for identity transforms**, transform cases **BLOCKED (D-29)**) ·
 Harness: `verify/parity/` · Step 14 **not started** (held pending this report)
 
 ## How this was measured
@@ -29,6 +30,16 @@ cd rust/engine && PARITY_DIR='D:\Octavius_Studio_Native\verify\parity' cargo tes
 cd apps/editor-ui && PARITY_DIR='D:\Octavius_Studio_Native\verify\parity' ./node_modules/.bin/tsx ../../verify/parity/replay-web.ts
 cd verify/parity && PARITY_DIR='D:\Octavius_Studio_Native\verify\parity' node diff.mjs
 ```
+
+Scene render parity (native `render_monitor` vs web golden CanvasRenderer):
+```bash
+cd rust/engine && PARITY_DIR='D:\Octavius_Studio_Native\verify\parity' cargo test -p octavius-playback --test scene_parity
+cd apps/editor-ui && node ../../verify/parity/capture-scene.mjs
+cd verify/parity && PARITY_DIR='D:\Octavius_Studio_Native\verify\parity' node scene-diff.mjs
+```
+Requires Edge (`C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`) and
+`playwright`/`esbuild` from the isolated workspace (`~/.workbuddy-ai/binaries/node/workspace`).
+A missing Edge makes `capture-scene.mjs` print `SKIP` and exit 0.
 
 ## Result
 
@@ -82,22 +93,34 @@ budget. Compare content and framing, not sharpness.
 
 ## Known difference (reported, not hidden)
 
-**Byte-identical project JSON: FAIL** — 58 key-spelling differences across 15 fields.
+**Byte-identical project JSON: 58 shape diffs → 2 (both intentional). RESOLVED 2026-09-18.**
 
-Every one is the same class: the native model serialises optional fields explicitly
-(`null`, or `false` for default-false flags) where TS omits `undefined`:
+The original measurement was 58 shape diffs: the native model serialised optional fields
+explicitly (`null`, or `false` for default-false flags) where TS omits `undefined`. Plan N4's
+acceptance is *identical* project JSON, so the native side was aligned to the TS writer by
+adding `skip_serializing_if = "Option::is_none"` (and `skip_serializing_if = "is_false"` for
+the default-false flags) to the fields the TS type declares `field?: T`:
 
-`assetId, insertionIn, insertionOut, isMerged, isRotoscopeSubject, label, linkGroupId,
-mergedClipData, metadata, rotoscopeMatteQuality, rotoscopeMatteSetId,
-rotoscopeMatteVersion, rotoscopeSourceTrackId, sourceDuration, sourceFps`
+`Clip`: `assetId, insertionIn, insertionOut, isMerged, isRotoscopeSubject, label, linkGroupId,
+mergedClipData, metadata, rotoscopeMatteQuality, rotoscopeMatteSetId, rotoscopeMatteVersion,
+rotoscopeSourceTrackId, sourceDuration, sourceFps`
+`UiState`: `activeTrackId, rotoscopePanelPosition, audioGraphPanelPosition`
+`GlobalGradingState`: `params` now defaults to `{}` (TS initialises it to `{}`).
 
-Semantically equivalent — `!undefined === !false`, and `null` deserialises to `None` — so
-behaviour matches and this does **not** fail the semantic comparison. But plan N4's
-acceptance is "scripted edit sequence yields **identical** project JSON", and it is not
-identical. Concretely: a project saved by the native app and one saved by the web app will
-not be byte-for-byte equal even for the same edits, which matters for golden-file tests and
-for any future web↔native project exchange. Either add `skip_serializing_if = "Option::is_none"`
-on the native side or relax N4's acceptance to semantic equality. **Decision needed.**
+The fix is deliberately **field-selective**: fields the TS type declares as `T | null` (e.g.
+`Transition.incomingClipId`, `UiState.markIn`) KEEP emitting `null`, because TS emits `null`
+there — a blanket `skip_serializing_if` would have broken them. Deserialization is unaffected
+(`#[serde(default)]` turns a missing key back into the default), so files written by either
+editor still load in the other.
+
+**Remaining 2 shape diffs — intentional, not defects:** `playerRef` and `sceneMoveableRef`.
+TS's `Project` carries these as `unknown` runtime refs and serialises them as `null`
+(engine-core.ts:60-61,605-606); the native model deliberately does **not** — they are
+non-serializable runtime refs owned by the playback/wgpu layer (documented at `model.rs:845`).
+Emitting `playerRef: null` from native would be mirroring a TS runtime leak, not project data,
+so this divergence is kept. Byte-identity therefore holds for every field except these two
+documented non-serializable refs. Re-measured by `verify/parity/diff.mjs`:
+`verdict: PASS, diffCount: 0, shapeDiffCount: 2`.
 
 ## NOT RUN — requires a live GUI, real media, or hardware
 
@@ -149,64 +172,61 @@ Closure evidence: `probe-web.json` regenerated from the real file (`durationMs.v
 to only the `General` branch would leave those 1000× wrong — and **all 6 fail against the pre-fix
 mapper**, so the coverage is falsifiable rather than decorative.
 
-## Render parity — harness WORKING end-to-end, but NOT YET PROVEN
+## Render parity — PROVEN for identity transforms; transform cases BLOCKED (2026-09-18)
 
-The harness now runs end-to-end (bundle loads, page evaluates, RGBA captured, MSE computed).
-The first scene did **not** produce a valid comparison, and the reason matters:
+`verify/parity/scene-diff.mjs` runs four cases. Result: **`solid` PASS (MSE 0, 4096/4096
+identical)**; `scaled`, `offset`, `opacity` are **BLOCKED by an oracle limitation (D-29)**, not by
+a native defect. Overall status **PARTIAL**.
 
-- **Native: correct.** `octavius-playback/tests/scene_parity.rs` builds a 64×64 solid-red
-  ColorMatte scene, writes `scene-project.json` (both engines render the identical scene),
-  dumps `render_monitor` RGBA → `native_scene.rgba`. Centre pixel `255,0,0,255`, with a guard
-  so two blank frames can't fake a match.
-- **Web: renders nothing for this scene.** First diff: MSE 21675, all 4096 pixels differ;
-  native `255,0,0,255` vs web `0,0,0,0`.
-- **Attribution — this is my harness's fault, not the engines'.** Diagnostics from inside the
-  web render confirm the scene itself is fine: `fps 30, timeMs 500, snapshotClips 1,
-  evaluatedClips ["colormatte:cm1"]`. The clip is present and evaluated at the right time.
-  But `renderers/canvas-renderer.ts` and `render-instruction-builder.ts` contain **no
-  colormatte handling at all** — the golden CanvasRenderer path simply cannot draw a
-  ColorMatte clip. So I chose a clip type that path doesn't support.
+### The proven case
+`solid` (a 64×64 solid-red image filling a 64×64 canvas): native `render_monitor` and the web
+golden CanvasRenderer produce a **pixel-identical** frame (`[255,0,0,255]`, MSE 0).
 
-**Not scored.** This is NOT RUN — and explicitly *not* a native defect. Two false readings
-were avoided here: reporting "render parity FAIL" (would have blamed the engine for a
-harness bug), and reporting "PASS" (nothing was actually compared).
+The earlier FAIL (MSE 21675, every pixel differing) was **entirely a harness fixture bug**, not an
+engine divergence:
 
-One earlier blocker was also mine, now fixed: the dev server was routing `/_scene.html` to
-the older `verify/harness.html`, which imports the transition bundle → 404.
+- The fixture (`scene_parity.rs`) used a `colormatte` clip. The web *golden* path
+  (`render-instruction-builder.ts`) `switch (clip.type)` handles only `video`, `image`, `text`,
+  `caption` — there is **no `colormatte` case** — so the web side fell through and drew nothing
+  while the native side correctly drew solid red.
+- **Fix:** the shared scenes use **`image`** clips (`details.src = "parity-solid"`, 64×64). Both
+  engines key media by `details.src` (native `clip_eval.rs:239`, web `compile-scene.ts:187`), so
+  each side is handed the *same* solid-red image — native via a `SolidFrameProvider`, web via
+  `resolveMedia` in `scene-harness.ts`.
+- **Falsifiability checked, not assumed.** Mutating the web colour to blue makes the differ FAIL
+  (MSE 43350); restoring red returns it to PASS.
+- The native guard is retained: the test asserts each case's frame actually has the expected
+  content, so empty frames cannot fake a match.
 
-To close: use a clip type the web CanvasRenderer *does* support. Measured from
-`render-instruction-builder.ts`, the supported kinds are **`video`, `image`, `text`,
-`caption`** — not `colormatte`, not `shape`.
+### D-29 — the web scene evaluator drops static transforms (BLOCKED, not a native defect)
+The three transform cases cannot be scored against the web golden oracle, for a reason that is
+**not** a native problem. The static value is correct all the way to the SceneIR node and is then
+lost in evaluation:
 
-- `text`/`caption` need a `typography` object on the *evaluated* clip (fontFamily, fontSize,
-  color, …), so the next step is confirming which `details` keys the web evaluation maps into
-  `typography` — otherwise the frame comes back empty again. Expect font-rasterisation noise,
-  so MSE≤4 may need a different threshold.
-- `image`/`video` need media: the harness already accepts a `resolveMedia` callback, so a
-  64×64 PNG passed as a data URL would work on the web side; the native side would need a
-  matching `FrameProvider` (`render_monitor_with_providers`). `playwright` is not a dependency of `apps/editor-ui` — it was
-installed into an isolated workspace so the web app's dependencies stay untouched.
+| Stage | `scaleX` (case `scaled`) |
+|---|---|
+| snapshot clip (`snapshot.ts:114` copies verbatim) | **0.5** ✓ |
+| compiled SceneIR node (`compile-scene.ts:203/511`) | **0.5** ✓ |
+| **evaluated clip** (`evaluateSceneAtTime`) | **1** ✗ |
+| native `render_monitor` | **0.5** ✓ (renders a 32×32 centre block) |
 
-I built a scene-level render harness (not just transitions) and got the native side working;
-the web capture is blocked.
+`evaluateTransform` (`preview-evaluation.ts:538/548`) reads `clip.transform.scaleX` directly, so
+the clip it receives already has the defaulted value. Net effect: the web golden/export scene
+evaluator renders a **static (non-keyframed)** transform as identity; native applies it.
 
-- **Native: done and passing.** `rust/engine/crates/octavius-playback/tests/scene_parity.rs`
-  builds one deterministic scene (64×64 canvas, single solid-red ColorMatte clip), writes it
-  as `scene-project.json` so **both** engines render the identical scene, and dumps
-  `render_monitor` RGBA → `native_scene.rgba`. Verified the centre pixel is `255,0,0,255`
-  (a guard so two blank frames can't fake a match).
-- **Web: blocked.** `scene-harness.ts` wraps the web editor's canonical golden path
-  (`createExportSnapshot` + `renderSnapshotFrameToRgba`, CanvasRenderer — no WebGL needed),
-  bundled with esbuild and driven by headless Edge. The bundle builds (511 KB) but fails to
-  initialise in the page; `window.renderSceneRef` never appears. Debugging a large
-  React-adjacent bundle in headless Edge is open-ended, and the immediate payoff is one
-  solid-colour frame, so I stopped rather than spend the remaining effort here.
+**Classification:** this is a gap in the *verification oracle* inside the frozen web render path.
+The native implementation is correct. Fixing the web path is out of scope (no native impact), so it
+is **recorded, not fixed** (D-29). The harness marks these cases `BLOCKED` with the reason rather
+than `FAIL`, so a real regression cannot hide behind it — a non-declared divergence still fails the
+run.
 
-**Not scored.** This is NOT RUN, not PASS. Note `playwright` is not a dependency of
-`apps/editor-ui` — I installed it into an isolated workspace
-(`~/.workbuddy-ai/binaries/node/workspace`) specifically so the web app's dependencies stay
-untouched. Resuming needs: fix module init in the bundle, then diff `preview_scene.rgba`
-against `native_scene.rgba` with the existing MSE≤4 threshold.
+Fixed alongside: `scene-diff.mjs` read `preview_scene.rgba` *before* checking it existed, so its
+`SKIP` branch was unreachable and a missing capture crashed the differ. It now checks both inputs
+first and SKIPs (never passes, never fails).
+
+**Scope:** this proves *render* parity for identity-transform content. It does **not** replace GATE 2
+— real media decode, live playback smoothness, audio-device output and the real-browser absence
+check still need the manual run.
 
 ## Closed since first run
 
