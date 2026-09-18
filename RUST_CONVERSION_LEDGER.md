@@ -100,7 +100,7 @@ TS authority: `apps/editor-ui/src/features/editor/engine/engine-core.ts` (reduce
 
 | Missing | TS location | Rust logic present | Action — exact place to create |
 |---|---|---|---|
-| COPY / PASTE / CUT | `timeline/timeline.tsx:516-565`, `timeline/clip-clipboard.ts:5` | `Store.clipboard: Vec<Clip>` + `timeline_ops.rs:741-791` (copy_selection/paste_at_playhead/cut_selection) | Add `COPY_SELECTION / PASTE_AT_PLAYHEAD / CUT_SELECTION` variants in `octavius-core/src/commands.rs`, arms in `reducer.rs`, batch the paste (one history entry — TS writes N entries, fix in both), expose `octavius_clipboard_copy/paste/cut` in `apps/desktop/src-tauri/src/lib.rs` + handler list |
+| COPY / PASTE / CUT | `timeline/timeline.tsx:516-565`, `timeline/clip-clipboard.ts:5` | `Store.clipboard: Vec<Clip>` + `timeline_ops.rs:741-791` (copy_selection/paste_at_playhead/cut_selection) | Add `COPY_SELECTION / PASTE_AT_PLAYHEAD / CUT_SELECTION` variants in `octavius-core/src/commands.rs`, arms in `reducer.rs`, batch the paste (one history entry), expose `octavius_clipboard_copy/paste/cut` in `apps/desktop/src-tauri/src/lib.rs` + handler list. **CORRECTION 2026-09-18 (GATE 3A.2):** this row claimed "TS writes N entries, fix in both". That was stale — **both sides already batch** (`handlePaste` calls `beginBatch`/`endBatch("Paste clips")`; `paste_from_clipboard` calls `begin_batch`/`end_batch`). The real gap was that the shared contract was never *pinned*; it now is, on both sides. See App. G.3. |
 | Per-keyframe ops | `engine/keyframe-engine.ts:407-634` (add/remove/move/update/copy/paste/snap) | Whole-track replace only | Add `KEYFRAME_ADD / KEYFRAME_UPDATE / KEYFRAME_REMOVE / KEYFRAME_MOVE` + extend `octavius-app/src/keyframe_ops.rs`; enables keyframe panel + curve tab natively |
 | Mask add/update/remove | `ai/tools/mask-tools.ts`, `control-item/common/mask-editor.tsx` | `masks.rs` canonicalize only | Add `MASK_ADD / MASK_UPDATE / MASK_REMOVE` (clip + effect variants) in commands.rs; parser exists (`parse_mask_bag`) |
 | Effect clipboard ops | `hooks/use-effect-clipboard.ts` | None | Add `EFFECT_COPY / EFFECT_COPY_ALL / EFFECT_PASTE` or reuse UPDATE_CLIP from client; simplest: commands that append with fresh ids + force-enabled (mirror TS paste semantics) |
@@ -203,7 +203,7 @@ stale 38/14/18 report — ignore.
 | Export (browser) | WebCodecs/FFmpeg-PNG → CRF23/128k MP4 | `export_chain` → CRF18/192k + ProRes4444, progress + cancel | RUST-OK pipeline; WIRE `octavius_export_*`; unify CRF/bitrate defaults or record divergence |
 | Export snapshot | `createExportSnapshot` freezer + font shipping | `ner-snapshot` normalize + validate | RUST-OK; call snapshot validator in pipeline (warn-only first) |
 | Sidecar runtime | WS adapter + handshake + hashed uploads + progress | runtime binary (hello/submit/cancel/package/bake, file server, lifecycle, diagnostics, forensics) | RUST-OK; keep as backend until Tauri commands take over per surface |
-| Media import | browser/MediaInfo probes + OPFS + upload pipeline | ffprobe probe + resolver + thumbnails + registry + hash | RUST-OK; WIRE `octavius_probe_media/import_media/extract_thumbnail`; fix web duration-unit bug (seconds passed as ms) |
+| Media import | browser/MediaInfo probes + OPFS + upload pipeline | ffprobe probe + resolver + thumbnails + registry + hash | RUST-OK; WIRE `octavius_probe_media/import_media/extract_thumbnail`; web duration-unit bug **FIXED 2026-09-18** (GATE 3A.1 — `probe-diff.json` PASS 6/6) |
 | Thumbnails/filmstrip/waveform | canvas thumbs + 500-LRU + filmstrip math + 512-sample viz | thumbnails only | MISSING native filmstrip/waveform — create `octavius-media` waveform peaks (from decoded PCM) or keep TS viz (meters stay TS) |
 | Audio extraction | Web Audio decode + WAV; FFmpeg full-track | symphonia decode in mixer | TS-side concern; native consumes files — no action |
 | Transcription/silence/TTS | Python sidecar + Next routes + TS orchestration | — | TS-ONLY-BY-DESIGN (sidecars); Rust receives edited timeline |
@@ -239,7 +239,7 @@ conversion backlog unless product confirms scope.
 3. `octavius-core/src/`: `rotoscope.rs` decision; `circIn/circInOut/elasticInOut` easings (or improt into ner-audio automation.rs); `showMask/colorOrGray` params; `ExtractEffect` registry entry; merge id-format + link-format unification; selector alignment (overlap rule, group-rank sort, membership).
 4. `native-export-runtime/crates/`: saturation mode fix (audio/rack.rs); camera-blur scaling unification (effects); procamp/posterize range unification; `hs_hue` guards (renderer/lumetri.rs); global-grading gate decision (preflight); transition start/end-alignment fallback; rotation-sign shader check; adjustment z-order decision; CRF/bitrate default unification; validator warn-only wiring; string-tolerant numbers + enabled/type honors + outline branch + glow intensity (text export gaps doc).
 5. `apps/desktop/src-tauri/src/lib.rs`: expose clipboard/keyframe/mask/effect-clipboard commands; subscribe preview (tick/frame/audio); enable PreviewConfig behind a real toggle; remove per-frame base64 on cache hits; wire probe/import/thumbnail/export commands to UI one surface at a time (transport+scene first); add CI grep gate failing on UI invokes of unwired commands (App. F.6); when wiring persistence, re-enable the greyed Save family rows (App. F.2) instead of leaving them dead.
-6. `apps/editor-ui/src` (TS-side fixes required for parity, not Rust): duration-unit bug (`media-info-mapper.ts`); help-dialog mismatches + dead `shortcuts-modal.tsx` (delete or rewire — menu-bar renders live portal); toolbar C/V quirks; source-monitor double-fire; `Roboto` vs `Inter`; omitted validator call + deferred volume/rate/remap carve-out (`snapshot-validator.ts:260-261`); paste history batching; snapshot button noop (`media-toolbar.tsx:621`); SFX add stub + dead Clear button; visualizer `console.log` stubs (`elements.tsx:502-551` — wire to ADD_CLIP or delete); voice-over `ADD_TEXT` stub; AI-voice timeline TODO; resize popover unreachable; dead `handleCreateProject` (`navbar.tsx:150`); motion presets missing from barrel (3); webgl-renderer placeholder + renderer-contract throw (delete — real path is `backends/webgl.ts`); gpu-pipeline shader placeholder comments; fake-curves stub (`video-effects.ts:870-878`); empty preview-evaluation closure (`:792-801` — verify/remove); barrel omissions (`curves/index.ts` incl. zero-importer presets-store, `timeline/items/index.ts` incl. zero-importer `clip-item.tsx`/`preview-drag-item.ts`/`timeline.ts`, `control-item/index.ts`, `player/items/index.ts` — expand barrels or delete dead files); stale transition-panel header comment; legacy dead code (drag-engine updateDrag, selection-manager updateDrag, legacy renderers) — delete or gate.
+6. `apps/editor-ui/src` (TS-side fixes required for parity, not Rust): duration-unit bug (`media-info-mapper.ts`); help-dialog mismatches + dead `shortcuts-modal.tsx` (delete or rewire — menu-bar renders live portal); toolbar C/V quirks; source-monitor double-fire; `Roboto` vs `Inter`; omitted validator call + deferred volume/rate/remap carve-out (`snapshot-validator.ts:260-261`) — **CORRECTION 2026-09-18 (GATE 3A.3):** the validator *was* called and enforced; the carve-out was real, but listed three names of which only `playbackRate` was genuinely deferred (the other two are canonical and its branches were dead code); paste history batching; snapshot button noop (`media-toolbar.tsx:621`); SFX add stub + dead Clear button; visualizer `console.log` stubs (`elements.tsx:502-551` — wire to ADD_CLIP or delete); voice-over `ADD_TEXT` stub; AI-voice timeline TODO; resize popover unreachable; dead `handleCreateProject` (`navbar.tsx:150`); motion presets missing from barrel (3); webgl-renderer placeholder + renderer-contract throw (delete — real path is `backends/webgl.ts`); gpu-pipeline shader placeholder comments; fake-curves stub (`video-effects.ts:870-878`); empty preview-evaluation closure (`:792-801` — verify/remove); barrel omissions (`curves/index.ts` incl. zero-importer presets-store, `timeline/items/index.ts` incl. zero-importer `clip-item.tsx`/`preview-drag-item.ts`/`timeline.ts`, `control-item/index.ts`, `player/items/index.ts` — expand barrels or delete dead files); stale transition-panel header comment; legacy dead code (drag-engine updateDrag, selection-manager updateDrag, legacy renderers) — delete or gate.
 7. Scope decisions (product): rotoscope evaluation home; segment-bake home; filmstrip/waveform home; Premiere-gap scope; byte-identity vs semantic equality; global-grading fate; second-C vs ⌘B canonical shortcut list; specs 21/21-files vs 71/71+30/30-cases reconciliation (files ≠ cases — confirm mapping); `shortcuts-modal.tsx` dead file (menu-bar renders its own live portal — delete or rewire); Find dialog supersedes old "no find UI" claim (`menu-bar.tsx:1023-1048` is real).
 
 ---
@@ -446,7 +446,7 @@ Conventions: `MIRRORED` = Rust counterpart exists (see §4–§7 for math); `TS-
 ### E.3 `render/shared/` (55) + `render/grading/` (11) + GPU/backends/root
 
 - Spine: `compile-scene.ts` (SceneIR compiler + node cache) → `evaluation-input.ts` (live-vs-snapshot unification) → `preview-evaluation.ts` (CANONICAL evaluator: clips, keyframes, typography, effects, crop, audio, compositing) → `render-instruction-builder.ts` + `render-instruction.ts` (draw ops; mirrors Rust render-graph) → `renderers/canvas-renderer.ts` (crop→transform→opacity→effects→raster→text order; mirrors CPU renderer). All MIRRORED conceptually, TS implementations.
-- Text: `canonical.ts` (serializer, key-for-key Rust mirror), `caption-word-evaluator.ts` (headless single truth), `caption-layout.ts`, `caption-box-style.ts`, `clip-box.ts` (TRANSFORM_CONTRACT). Validators: `snapshot-validator.ts` (structural/semantic gate; mirrors `snapshot/validate.rs`; NOTE deferred volume/rate/remap carve-out `:260-261` — close it), `validate-scene.ts`, `caption-details-validator.ts` (fail-closed; never called in pipeline — call warn-only), `caption-feature-registry.ts` (must match JSON exactly, both sides).
+- Text: `canonical.ts` (serializer, key-for-key Rust mirror), `caption-word-evaluator.ts` (headless single truth), `caption-layout.ts`, `caption-box-style.ts`, `clip-box.ts` (TRANSFORM_CONTRACT). Validators: `snapshot-validator.ts` (structural/semantic gate; mirrors `snapshot/validate.rs`; deferred-name carve-out **CLOSED 2026-09-18** — `:260-261` listed 3 names of which only `playbackRate` was live; NOTE the *wired* native validator `preflight/src/validator.rs:70` performs no keyframe-name check at all — **D-14**), `validate-scene.ts`, `caption-details-validator.ts` (fail-closed; never called in pipeline — call warn-only), `caption-feature-registry.ts` (must match JSON exactly, both sides).
 - Audio: `compile-audio.ts` (timeline-audio-only contract; mirrors ner-audio). Features plugins: `features/text|video|image|audio|effects-feature.ts` (dispatch architecture; static dispatch natively).
 - Caches/perf: `compile-cache.ts`, `evaluation-cache.ts`, `presentation-cache.ts`, `revision-token.ts`, `resource-manager.ts` (LRU media), `frame-cache.ts` (IDB+memory decoded frames). TS-ONLY perf layer (native has own caching).
 - Contracts/types: `evaluated-scene.ts`, `scene-ir.ts`, `scene-graph.ts` (legacy), `render-context.ts` (DI), `renderer-interface.ts` (current), `renderer-backend.ts` (legacy), `renderer-contract.ts` (stub CanvasRenderer + THROWING WebGLRenderer — record alongside webgl-renderer.ts placeholder), `encoder-interface.ts` (PngSequenceEncoder; mirrors ner-encoder), `compositor.ts`, `compositors/transition-compositor.ts` (sole transition-opacity owner).
@@ -482,7 +482,7 @@ Conventions: `MIRRORED` = Rust counterpart exists (see §4–§7 for math); `TS-
 
 ### E.8 Rust docs/tools, runtime tests, audits, sidecar frontend, verify, desktop, packaging, connector extras, specs docs
 
-- `rust/engine/docs/` (45): machine inventories (COMMAND/EFFECT/TRANSITION/TEXT-ANIMATION/FONT/CAPTION/AUDIO/LUMETRI JSON + parity matrix + partial audit + dependency map + runtime-ref boundaries + migration graph/summary/manifest/audit + import tree + conversion graph) + `CHECKPOINTS/cycle-00..22` (N0 scaffold → N13 export, incl. key closure cycles 11/12 N4, 13 N5, 14–21 N6–N13, 22 fidelity audit FAILED with fix order keyframe→ffmpeg→cold-open→panels→easing→degraded→persistence→remainder; 267 findings). FIDELITY GATE IS RED — conversion work must follow its fix order; ledger §10 items map onto it.
+- `rust/engine/docs/` (45): machine inventories (COMMAND/EFFECT/TRANSITION/TEXT-ANIMATION/FONT/CAPTION/AUDIO/LUMETRI JSON + parity matrix + partial audit + dependency map + runtime-ref boundaries + migration graph/summary/manifest/audit + import tree + conversion graph) + `CHECKPOINTS/cycle-00..22` (N0 scaffold → N13 export, incl. key closure cycles 11/12 N4, 13 N5, 14–21 N6–N13, 22 fidelity audit FAILED with fix order keyframe→ffmpeg→cold-open→panels→easing→degraded→persistence→remainder; 267 findings). FIDELITY GATE IS RED — conversion work must follow its fix order; ledger §10 items map onto it. **UPDATE 2026-09-18:** fix-order item 1 (keyframe timestamp domain, N11 BLOCKER) is **CLOSED** — the audit described the retired slint UI; the Tauri+React architecture already implements the audit's own remedy, and the missing piece was the audit's required boundary test. Item 2 (ffmpeg availability, N13) is **CLOSED** — the deterministic resolver already exists; the gap was unproven precedence, now pinned by tests. Both: see the GATE 3B.1 / 3B.2 / 3B.3 entries below. Item 3 (cold-open defaults, N3/N4) is **CLOSED** — the native `create_empty_project` already mirrors TS `createEmptyProject` exactly (1080×1920, "Main", V1+A1 paired, zoom 0.1, transparent bg); the audit's line numbers pointed at a pre-fix file version. The gap was unproven *TS-drift* protection (the existing Rust test hardcodes values), now closed by a TS-source-scan parity pin. Item 4 (panels, N1/N5/N9/N8) is **CLOSED** — those findings describe a *retired slint UI* (`main.slint` no longer exists; the architecture is Tauri+React where the React editor is the panel UI). The two named left-column panels are real React components, and the native engine implements the panel-*state* commands the audit marked VERIFIED_EQUIVALENT. See the GATE 3B.4 entry below. Item 5 (easing math, N7/CROSS) is **CLOSED** — the audit's "CSS cubic-bezier instead of TS polynomials; ease-in-out-cubic and spring are linear passthroughs" was **already remediated**: both `apply_easing` and its duplicate `apply_transition_easing` implement the exact TS polynomial set, and exact-value tests (1e-12) plus a duplicate-agreement guard pin them. See the GATE 3B.5 entry below. The only remaining easing-adjacent item is **N11** (a narrow keyframe-bezier handle fallback, VERIFIED_EQUIVALENT overall) — recorded as **D-20**. Item 6 (degraded transitions, N8) is **CLOSED as a recorded divergence** — `flip`/`flipEntry` are genuinely 3D `rotateY` in TS with no native geometric equivalent; the engine degrades them to a fade and marks them DEGRADED / `parity_verified: false` (pinned by `capability_registry_never_marks_degraded_as_verified`). The full 2D-projection fix (`scale_x = cos θ`) is deferred behind a `scale_x` render field — recorded as **D-21**. The cycle-16 checkpoint doc now qualifies the "12 gallery actions." See the GATE 3B.6 entry below.
 - `rust/engine/tools/` (25): `audit/` (aggregate/diff/compare/gap scripts + n3/n4/n5/n6_n7/n8_n9 JSON evidence + ts/rust case lists + backlog; `native/` ABSENT on disk — earlier reference corrected) + `migration/` (9 `.cjs` TS-AST→JSON→Rust generators using `video-editor/node_modules/typescript` — STALE PATH post-restructure to `apps/editor-ui`; fix path or vendor TS).
 - `native-export-runtime/tests/tests/` (25): canonical contract/parity, certification export (L0–L6 chain), e2e (1128-line), end-to-end colormatte, executor errors, feature coverage (2030-line sRGB math), integration, interaction torture, manifest parity (browser-kind parse gate), minimal GPU text placement, representation audit (structural asserts), text/caption coverage, transition BETWEEN invariant + export matrix (104×3) + panel parity + parity-18 + native dump, goldens (frames + harness I/O + MSE), typography e2e (preview=L2=L4=luma=L6), W-1 harness (determinism assert), caption template suite, common helpers. Fixtures: torture/simple-video/regression/gpu/av-sync/gallery-goldens/certification-chain/golden frames/transition manifest; parity-fixtures 01–08 shared wire fixtures + native manifest output; `src/golden_capture.rs` helpers. SDK (WS client + protocol types), protocol-schema (snapshot + messages JSON-Schema), docs (TRANSFORM_CONTRACT v4 supersedes old center/anchor claims; SNAPSHOT_AUDIT factor table), config (LocalTrusted origins + 300s idle), scripts (setup ps1, gallery-golden generator importing TS `computeFrameBasedStyle`), strays (build/test/forensic logs — 7 errors in eval_build.txt re: missing trace_evaluator fns — verify fixed or file task; PIPELINE_DIAGNOSIS_AND_PLAN; adapter example; verify-export ps1).
 - `system_INFO/` (13 + 9 issues + 11 docx binaries unreadable here): preview-playback architecture, WebGL lag analyses ×2, curve-editor plan, panels property audit, native-export gap audit, media storage/compatibility, AUDIO_DSP_CONTRACT (binding — changes need fixtures+dual suites) + CERTIFICATION_REPORT (5 certified effects), upload_store, agent details/plan, browser-agent plan (locked V1, separate runtime concept), CHUNK_0 baseline, transition-system analysis (overlap/progress/easing anchor), keyframe matrix + 2211-line implementation spec (canonical evaluate + non-negotiables — N11 basis), text-caption parity plan (P1-before-P3, no-silent-default rule), export text/caption gaps (validator never called = biggest missing piece; spacing strings; gradient disables; outline branch; glow; wordBehaviors; legacy anims→STATIC), ripple fix spec (N4 parity basis), nothing_During-cut (media-following arch + instrumentation — N5 mirror basis), WebGL perf root-cause + progressive-prep plan (APPROVED: idle-sliced warmup, per-family split, adaptive cap).
@@ -524,7 +524,7 @@ source (only audit JSON) — clean. Rust `panic!`/catch-alls: test-only or inten
 - `render/gpu-pipeline/shaders.ts:84,145` — hue-shift + unsharp marked placeholder/simplified. Decision: record as accepted approximation or schedule real kernels.
 - `data/video-effects.ts:870-878` — CURVES pushes fake `contrast(1.03)+saturate(1.02)` ("placeholder - needs canvas"). Decision: replace with real curve evaluation or remove kind.
 - `render/shared/preview-evaluation.ts:792-801` — empty `apply:()=>{}` pipeline closure per effect. Decision: verify harmless; remove if dead.
-- `render/shared/snapshot-validator.ts:260-261` — volume/playbackRate/timeRemap accepted WITHOUT validation (Phase 1A deferred). Decision: close carve-out (validate warns) per text-gaps audit.
+- `render/shared/snapshot-validator.ts:260-261` — volume/playbackRate/timeRemap accepted WITHOUT validation (Phase 1A deferred). Decision: close carve-out (validate warns) per text-gaps audit. **CLOSED 2026-09-18 (GATE 3A.3)** — carve-out closed warn-only via `classifyKeyframeName` + a `deferred_keyframe_property` semantic warning. **CORRECTION:** only `playbackRate` was ever genuinely deferred. `volume` and `timeRemap` are in `CANONICAL_KEYFRAME_PROPERTIES`, and the carve-out ran *after* the canonical check, so two of its three branches were unreachable dead code — this line's "three properties" grouping came from Rust's *evaluator* (which groups them for value handling), not from the validator. The validator's name-level deferral is one name, now pinned to `snapshot/src/validate.rs:87`. Do not conflate with the writer's `DEFERRED_PASSTHROUGH_PROPERTIES` (3 names, value-level). See App. G.3.
 
 ### F.5 Barrel omissions / unreachable code (zero importers verified)
 
@@ -558,6 +558,667 @@ source (only audit JSON) — clean. Rust `panic!`/catch-alls: test-only or inten
 - Appendix C premise corrected: Find dialog EXISTS (`menu-bar.tsx:1023-1048`); `control-item-horizontal.tsx` / `control-list.tsx` do NOT exist (earlier reference wrong — struck from E.5 scope).
 - Open question retained: specs 21/21 files vs 71/71+30/30 cases mapping (files ≠ cases; confirm which files hold multi-case suites).
 - Audit method note: coverage audit + stub sweep agents worked from this file at 398 lines; their miss lists are now Appendices E/F; fully-covered confirmations: delete-track modal, crate lists, preset-barrel-3, all previously recorded stubs (SFX, snapshot, nest, slip, chorus/flanger/phaser, saturation bug, Extract omission, fades, help mismatches, C/V quirks, double-fire, Roboto, validator, paste batching), Rust todo/panic hygiene.
+
+### G.3 Corrections applied 2026-09-18 (Wave 1 implementation)
+
+Three statements in this ledger were stale. The ledger is the plan, so the *statement* is corrected
+here; the affected work item is closed in `IMPLEMENTATION_CHECKLIST.md`.
+
+- **§3 (timeline mechanics)**: `compute_track_forward_selection` is listed as missing. It is **not** —
+  it already exists as `track_forward_selection` in `octavius-app/src/timeline_ops.rs`. Struck from the
+  gap list; no work needed.
+- **§4 (effects)**: `ExtractEffect` was recorded as defined-but-unregistered, implying a live gap. It is
+  unregistered inside `EffectRegistry`, but that registry has **zero consumers** (verified: no callers
+  in the whole workspace). The live `extract` path already works. Registration was still added for
+  hygiene, but this was never a user-visible defect — do not carry it as a parity item.
+- **`Store` batch API**: an old comment in `timeline_ops.rs` claimed history batching was unavailable.
+  `octavius_app::dispatch::Store` already had `begin_batch` / `end_batch` / `cancel_batch`. The stale
+  comment is what made paste-batching look like a larger change than it was.
+
+**§6 (keyframes / curves) — additional findings, 2026-09-18:**
+
+- The "36 presets" figure in `easing-catalog.ts` is the count of **pickable catalog entries**. The
+  *evaluator* additionally supports `circIn`, `circInOut` and `elasticInOut` via its `circ`/`elastic`
+  direction switches. So the evaluatable id set is **39**, the catalog set is **36**. Any parity count
+  must state which of the two it means.
+- `elasticInOut` had a complete implementation in **both** TS (`curve-evaluator.ts:279`) and Rust
+  (`easing_catalog.rs`) but **no dispatch arm in the Rust catalog**, so it silently returned `t`.
+  Fixed. This is the exact failure mode I.3 exists to prevent, and it was invisible to any test that
+  only checked endpoints.
+- All physics `params` overrides (`amount`, `amplitude`, `frequency`, `damping`, `stiffness`) were
+  **dropped** on the Rust side — the parameter was named `_params`. Fixed; `resolve_param` now mirrors
+  the TS `isFiniteNumber` guard (non-finite override → declared default, never NaN).
+- **New divergence found and fixed**: TS `clamp01` = `Math.max(0, Math.min(1, u))` **propagates** NaN,
+  while Rust `f64::max`/`f64::min` **collapse** NaN to the other operand. The editor-side mirror
+  therefore returned `0.0` where TS returns `NaN`. Added `clamp01_progress` (`f64::clamp`, which
+  propagates) for the preset path only.
+- **Recorded, not fixed (I.6)**: `curve-evaluator.ts:8-12` documents a "Phase 1 boundary … back /
+  overshoot / elastic / bounce / spring are interface + param contract + safe linear fallback" that is
+  **factually false** — the Phase-5 formulas are implemented at lines 202-235. A stale comment in the
+  frozen web UI is not one of the three admitted fixes.
+- **Recorded (contract gap, §10.6 / App. F class)**: the catalog declares `BOUNCE_PARAMS` (`decay`,
+  `count`) and spring `mass`, but `curve-evaluator.ts` never reads them (`bounce` ignores `overrides`
+  entirely; `spring` reads only `stiffness`/`damping`). Rust parity is correct — it ignores them too —
+  but the UI renders sliders with no effect.
+- **Lock added**: `octavius-core` now has a **dev-only** `ner-evaluation` dependency plus a 1011-point
+  × 39-id parity grid test, so the two Rust easing tables cannot drift apart silently.
+
+**GATE 1.1 tripwire — correction found by wiring the first surface, 2026-09-18:**
+
+The GATE 1.1 gate was *verified* (9 negative tests) but had a latent gap that only appeared when the
+first surface was actually wired: **Tauri core plugin commands were un-representable.**
+
+- `invoke("plugin:event|listen", …)` is how any UI subscribes to a native event. The gate's invoke
+  regex used the character class `[A-Za-z0-9_:.-]`, which excludes `|`, so the command was **truncated
+  to `plugin:event`** and then reported as *"which the shell does not register"*. That message is
+  misleading: the shell is never supposed to register plugin commands — they are supplied by Tauri
+  (`tauri/src/event/plugin.rs` registers the core `event` plugin).
+- Worse, it was **unfixable from the allow-list side**: rule 4 (stale entries) skipped only
+  `@tauri-apps/*` and `octavius://*` prefixes, so any `plugin:*` key was checked against
+  `generate_handler![]`, failed, and was reported as a stale entry. There was no key that could both
+  satisfy rule 2 and survive rule 4.
+- Consequence: the ledger's own I.10.2 discipline ("one surface per change, each with a contract test
+  + grep-gate entry") was **impossible to satisfy for the first surface**, because the event transport
+  is a plugin command. The gate as written would have forced either (a) not wiring, or (b) evading the
+  gate — the second of which is exactly what a tripwire exists to prevent.
+- **Fixed** (a correction to a verified artifact, not a weakening): `CORE_PLUGIN_RE` models
+  `plugin:<plugin>|<command>` as its own allow-listable category — still gated by an explicit entry,
+  but exempt from the "shell must register it" check. The invoke regex now captures the command whole.
+  A `plugin:x` with no `|` is reported as malformed rather than silently truncated to a valid-looking
+  name. A new rule fails any allow-list entry **no UI file references**, so the tripwire cannot rot in
+  the other direction either.
+- **Lesson worth keeping**: "the gate passes" and "the gate can express the thing you are about to
+  build" are different claims. The negative suite proved the gate fires; it could not prove the gate
+  had a *reachable passing state* for every legitimate surface. Test the affirmative path, not only
+  the denials.
+
+**Transport command layer — a test that restated its subject, 2026-09-18:**
+
+- The shell's only playback-clock test (`playback_clock_mirrors_into_store_on_tick`) re-implemented the
+  command body inline. Because a `#[tauri::command] fn` takes `State<'_, AppState>` — unconstructible
+  without a Tauri runtime — the body could *only* be tested by duplication, and a duplicated test keeps
+  passing while the command drifts. It was asserting the mirror path, not the endpoint.
+- Fixed by extracting all nine bodies onto `AppState` (`transport_play` … `transport_sync_from_store`)
+  and reducing the commands to wrappers, so tests call the real path. Same precedent as
+  `cached_frame_png` (GATE 1.5). **Rule: if a test can only reach the code by copying it, extract the
+  code — do not copy it.**
+- **Divergence found by the new tests**: `octavius_playback_set_rate` clamped the rate for the engine
+  but passed the raw value to the Store. For NaN the two disagreed — `clamp_playback_rate` maps NaN →
+  `1.0` (explicit guard); the reducer's `rate.max(0.1).min(4.0)` maps NaN → `0.1` (Rust's `f64::max`
+  and `f64::min` return the *other* operand when one is NaN). The UI reads the rate from the Store
+  while the clock uses the engine's, so a single action produced two rates. Now clamped once at the
+  command; `sync_from_store` had the same trap. This is the **third** instance of the same
+  NaN-versus-`max`/`min` trap in this codebase (see the easing mirror in §6 above) — treat "Rust clamp
+  differs from JS clamp on NaN" as a standing hazard, not a one-off.
+- TS gives yet a third answer here: `Math.max(0.1, Math.min(4, NaN))` = `NaN`, because `Math.max`/
+  `Math.min` propagate NaN. Recorded, not "fixed" — NaN is unreachable from the rate UI, and the
+  reducer is shared contract.
+
+**W7.1 transport wiring — three traps worth writing down, 2026-09-18:**
+
+- **Tauri renames command arguments to camelCase.** `tauri-macros` defaults to
+  `ArgumentCase::Camel` (verified at `command/wrapper.rs:51`), so a Rust `time_ms: f64` parameter must
+  be sent from JS as `{ timeMs }`. `#[tauri::command(rename_all = "snake_case")]` opts out. This had
+  never bitten because **no UI had ever called these commands** — the entire native surface was
+  unwired, so the convention was never exercised. Any future wiring must send camelCase.
+- **A wrapper function can blind the grep gate.** The tripwire matched only `invoke(`; the UI reaches
+  native commands through an `invokeNative` wrapper, so `invokeNative("octavius_x")` was invisible.
+  It only still caught these call sites because the router's *parameter* happened to be named `invoke`
+  — renaming that parameter would have silently disabled the tripwire for this whole surface. Fixed by
+  matching `invoke(?:Native)?` explicitly, with negative tests both ways (the wrapper is seen; a helper
+  taking a variable argument is not flagged). **Generalisation: a text-scanning gate must know every
+  name a call site can be written under, and that set must be pinned by a test, not by luck.** The
+  driver's contract test now also asserts the gate's own pattern finds its command literals, so routing
+  commands through a constants map can never quietly blind it.
+- **The safe way to make Rust the transport authority was already in the codebase.** The web editor
+  already treats the *media element* — not Remotion's frame clock — as the playhead authority
+  (`use-timeline-events.ts`: "during auto-playback the playhead follows the actual decoded video so the
+  timeline can't outrun decode"), and the Composition tree renders from `livePlayheadRef`. Promoting
+  Rust to that authority is therefore the **same move one level up**, and the integration is additive
+  rather than a rewrite: the player element keeps producing pixels while the native clock owns the
+  playhead. Reading the existing authority model first turned a risky migration into a single-seam
+  change.
+
+**GATE 1.3 scene surface (UI half) — a vacuous test hid two real bugs, 2026-09-18:**
+
+The `octavius://preview-frame` surface was landed the same way as the transport surface (read-only
+observer first, native contract pinned before any UI code depended on it). Doing so exposed two real
+defects in the **already-shipped and "verified"** transport module, plus the reason they survived:
+
+- **`install*()` returned a half-teardown handle.** The returned function was the raw
+  `plugin:event|unlisten` result. It releases the Rust listener but leaves the cached snapshot populated
+  and the module's internal `unlisten` non-null — so the *next* `install*()` takes the idempotency
+  early-return and **silently never re-subscribes**. The surface reports "installed" forever and receives
+  nothing, with no error on any path. Fixed by returning the named uninstall, so the handle and the named
+  call are literally the same function.
+- **`uninstall*()` never cleared the subscriber set, and the handler had no lifetime guard.** The
+  Rust-side unlisten is asynchronous, and `app.emit` broadcasts to *every* listener registered for an
+  event — so a previous lifetime's still-registered callback keeps delivering. On the transport surface
+  that means a **duplicate playhead write per tick**. Fixed with a **generation** counter: each install
+  captures its own, the handler ignores any other, and teardown retires the current one. Teardown now
+  also clears the subscriber set, so "torn down" is indistinguishable from "never installed".
+- **Why 19 passing tests missed both**: `native-transport-contract.test.ts` asserted *"mirror is
+  cleared"* **without ever delivering a tick first**. The assertion passed on an empty mirror and proved
+  nothing. It now delivers, asserts the precondition, then tears down. **Lesson: an assertion about state
+  after an operation is worthless unless the test first proves the state existed before it.** A green
+  test that never establishes its own premise is worse than no test — it manufactures confidence.
+- **Two Rust tests were also missing.** `PreviewFrame` had no test at all, because it is only ever
+  constructed inside `spawn_render_loop`, which needs a live `AppHandle` — the same
+  "unconstructible-in-a-unit-test" shape that produced the restating test in G.3 above. The payload is a
+  real cross-boundary contract (the UI paints `data:image/png;base64,${png_base64}`), so it is now pinned
+  from the outside: exact key set, nested transport shape, serde round-trip, and that the base64 body
+  decodes to a real PNG and carries **no** `data:` prefix (a prefix on both sides paints nothing).
+- **Generalisable rule**: when a surface has an *install* and a *teardown*, the tests must cover
+  install → teardown → **install again**, and a late event arriving after teardown. The
+  install/uninstall round trip is where lifetime bugs live, and it is exactly what a
+  "does the happy path work" suite never exercises.
+
+**GATE 1.3/1.4 write half — the same untestable-body trap, twice more, 2026-09-18:**
+
+- `octavius_preview_config` and `octavius_render_frame` had the identical defect as the transport
+  commands: their bodies were inlined in `#[tauri::command] fn`s taking `State<'_, AppState>`, so
+  nothing could call them. `PreviewConfig`'s *pieces* were tested (`clamp_dimensions`,
+  `preview_size_for_canvas`) but not the command that composes them, and the `width == 0 || height == 0`
+  canvas-follow branch was covered by **no test at all**. Both bodies were extracted onto `AppState`
+  (`preview_configure`, `render_frame_png`) and the commands reduced to wrappers — pure extraction.
+- **`RenderedFrameView` had no contract test**, even though it is what the UI paints on the scrub path
+  — the same gap `PreviewFrame` had. Pinned the same way: exact key set, round-trip, and the base64 body
+  decodes to a real PNG with no `data:` prefix.
+- The one behaviour worth stating: the toggle test asserts the config **lands in the managed cell the
+  render loop reads**, not merely that it is returned. A config returned-but-not-stored is correct to
+  the caller and leaves the loop disabled forever — the same "looks finished, does nothing" shape as the
+  half-teardown handle above.
+
+**⚠ `parking_lot::Mutex` is NOT reentrant — a deadlock that masquerades as a stuck build, 2026-09-18:**
+
+- A new test hung for **60s+** and presented as `cargo test` being **SIGTERM'd with no output at all**,
+  twice in a row. That reads exactly like a stale build lock (two `cargo` processes contending, nothing
+  written to `target/` for minutes), and I initially diagnosed it as one. The actual cause was a single
+  assertion:
+  ```rust
+  // DEADLOCK: the first guard lives until the end of the statement, so the
+  // second `lock()` blocks forever on the same thread.
+  assert_eq!((800, 450), (app.preview.lock().width, app.preview.lock().height));
+  ```
+- `parking_lot::Mutex` does not hand the lock back to the same thread, and temporaries inside one
+  tuple/argument list drop at the end of the enclosing statement. **Bind the guard to a local first.**
+- **Diagnostic worth keeping**: the cargo log contained
+  `test tests::preview_config_defaults_and_updates has been running for over 60 seconds`. Grep the log
+  tail for `has been running for over` *before* blaming the environment. `grep -n "lock().*lock()"` is
+  a fast structural check for the pattern.
+
+**⚠ Prerendering + a client-only control = hydration mismatch, 2026-09-18:**
+
+- `isNativeShell()` reads `window.__TAURI_INTERNALS__`. The editor's `/edit` route is **prerendered as
+  static content** (confirmed by the build output: `○ /edit`), so a server render reports "no shell".
+  A control that gated itself on `isNativeShell()` **during render** would therefore emit nothing in
+  the HTML and a button on the first client render *inside the shell* — a hydration mismatch in exactly
+  the environment the control exists for.
+- **Rule**: read availability **after mount** (a `clientReady` flag flipped in an effect), so the
+  server HTML and the first client render are identical. The existing native surfaces never hit this
+  because they install in effects; a *rendered* control does.
+- This is a general hazard for every future native-gated control, not a one-off.
+
+**⚠ `renderToStaticMarkup` does not run effects — extract the decision, don't assert the button, 2026-09-18:**
+
+- The mount gate above makes the painted state **unreachable** from a DOM-free test: SSR never runs the
+  effect, so the control renders empty in both the browser and the shell. A test asserting "the button
+  appears" would have been impossible, and the tempting alternative — assert nothing — leaves the real
+  rules unverified.
+- The rules that can actually rot were extracted into `applyNativePreviewToggle(current, apply)`, with
+  the command call injectable. That is the same **extract, don't copy** move used for the unextractable
+  Rust command bodies, applied to a React handler.
+- Two rules it pins, both silently wrong if broken: the control mirrors **what the shell stored**, not
+  what was asked for; and a **rejected command leaves it exactly where it was** (I.3 — no optimistic
+  "on" for a loop that never started).
+
+**⚠ A tripwire that scans raw text counts prose, 2026-09-18:**
+
+- Adding one **doc comment** to a new module pushed the F.6 bridge-caller recount **19 → 20** while
+  wiring nothing. The gate scanned raw text, so a backticked `` `octavius://…` `` in a comment matched
+  the URL pattern. Every surface module documents its own event name, so the metric drifts upward with
+  pure documentation.
+- Fixed in `scanUi()` by stripping comments **while preserving newlines**, so the `file:line` the gate
+  prints in failures stays accurate (blanking a block comment to a single space would collapse its
+  newlines and silently shift every later line). Real call sites: **12**, not 20.
+- Commented-out code is deliberately not treated as wired — it is not wired, so it must not need an
+  allow-list entry; the stale-entry check then correctly asks for the entry's removal.
+- **The same class bit the tests**: the consumer's own doc comment named the `data:image/png` literal
+  that a structural guard forbade, so the guard failed on prose. Structural scans in tests strip
+  comments first. (Third occurrence of "matched prose, not code" in this wave — treat it as a pattern,
+  not bad luck.) A sibling bug in the same file: a Windows `\` path separator compared against a `/`
+  expectation.
+
+**I.6 decision recorded — where the native-preview toggle lives, 2026-09-18:**
+
+- The ledger fixed that the toggle must *exist*, not *where it lives*; the placement was deferred to an
+  explicit decision and is now taken: **the monitor strip's VIEW zone** in `scene/preview-transport.tsx`,
+  beside `GuidesPopover` and `ScaleControl`. That zone is already where "what the monitor shows" lives,
+  and the parity protocol needs the switch next to the picture it changes. The menu bar was the
+  alternative considered.
+- The call site is one gated line, and the control renders **nothing** outside the shell — so the frozen
+  web DOM is unchanged. The *painted* behaviour is manual (GATE 2); it cannot be self-certified.
+
+**⚠ The on-demand scrub path: one mirror, not two slots, 2026-09-18:**
+
+- The stream is gated on `preview.enabled && playing`, so pausing left the monitor on the last frame of
+  the last playing moment. `octavius_render_frame` exists for exactly this (lib.rs documents it as the
+  scrub/seek path), but nothing called it.
+- **The design constraint that shaped it**: `PreviewFrame` (stream) carries `transport`;
+  `RenderedFrameView` (on-demand) is `{width, height, png_base64}` and has **no** transport. Storing the
+  stream payload as-is would have forced either a fabricated `transport` field on scrub frames (a lie)
+  or a **second slot** for "the scrub frame" — and a consumer choosing between two slots can show a
+  stale scrub frame over live playback. So the mirror now stores `NativePreviewImage` (the part both
+  sources share), `NativePreviewFrame` remains the **wire** type, and `publishNativePreviewImage` is the
+  single writer. Nothing consumed `transport` anyway.
+- **One trigger rule, not four hooks**: request a frame when an applied transport snapshot is **not
+  playing**. Fed from `applyNativeTransport` — the one place a transport lands — so pause,
+  seek-while-paused, step-while-paused and the clock's own final tick are all covered, with no second
+  subscription and no polling.
+- **Coalescing is the substance, and it is why the module is a factory.** A drag-scrub emits a seek per
+  pointer move; one render per move queues dozens of full renders the user never sees, possibly out of
+  order. At most one request is in flight, only the **latest** target is remembered, so the queue is
+  bounded at one by construction. Every dependency is injectable so a test actually drives it: 50
+  updates → 2 renders; the intermediate position is dropped; a rejection is reported, stops the drain
+  (no retry loop) and clears the captured target.
+- **Enabling must paint immediately.** A toggle that only flips a flag leaves the monitor blank until
+  the user presses play, which reads as a broken switch — so a confirmed enable also requests one frame.
+- **Publish-after-teardown is dropped** by the mirror's writer, so a scrub request that outlived the
+  surface cannot repaint a monitor the user released — the same class as the retired-lifetime stream
+  callback, guarded at the other end.
+
+**⚠ GATE 2's protocol had to be re-framed before it could be run, 2026-09-18:**
+
+- `MANUAL_TEST_CHECKLIST.md` predates the wiring, and its framing ("web vs shell, same URL") now hides
+  a trap: **the transport is native in the shell automatically — there is no control for it — while the
+  preview is opt-in.** So sections A–D in the shell already exercise the Rust clock. A runner who does
+  not know that will file a playback defect (jitter, drift, a seek that doesn't land) against the
+  preview, and the two subsystems get debugged as one. The setup section now states which surface is on
+  by default, and §E carries a **"how to read a failure"** table mapping symptom → subsystem.
+- **The inertness check belongs in the manual protocol too, not only in tests.** The contract tests
+  prove the control renders nothing with *no* `window` — stricter than a browser but not a browser. §E2
+  is therefore "look at localhost:3000 and confirm the control is absent", and a sighting is filed as
+  **X0** (a hard defect: the frozen reference was modified).
+- **Set the fidelity expectation before the run, or it gets filed as a bug.** The preview streams at
+  640px and is upscaled, so it is visibly softer than the live tree. Without that being stated up front,
+  the first honest comparison reports "native is blurrier" as a parity failure. §E10 and the parity
+  report now say: compare **content and framing**, not sharpness, and a pixel-diff is not meaningful
+  until the I.4 low-copy path raises the budget.
+- **An unrun row is not a pass.** The parity report's new GATE 2 section marks all five native surfaces
+  **NOT RUN** rather than leaving them implied, and names exactly what automation cannot answer:
+  frame *content* at a timecode, real-browser absence, whether coalescing *feels* responsive, and
+  hardware smoothness.
+
+**The allow-list's contract-test half was an assertion, not an enforcement — 2026-09-18:**
+
+Closing GATE 1.6/1.7 forced a distinction that the gate's own doctrine had been glossing over.
+
+- I.10.2 requires every wired surface to land "with contract tests (App. H.11 wiring set) + CI grep
+  gate". The gate **enforced the grep half and took the test half on trust**: `contractTest` was a
+  free-text field. An entry could name any file, or omit the field entirely, and the gate still
+  reported PASS. Ten allow-list entries all happened to be correct — which is exactly the condition
+  under which an unenforced invariant looks enforced.
+- **Fixed by making the claim falsifiable**, not by writing the counts down. `checkEntryProvability`
+  now rejects an entry unless it carries a non-empty `reason` + `ledger`, and its `contractTest`
+  (a) exists inside the repo, (b) is a **test** file, and (c) references the surface key as a **quoted
+  string literal in code**.
+- **Two of those conditions exist to block a specific fake, and both are worth stating because they
+  generalize:**
+  - *"Point at the module under test."* A naive "does the file mention the command?" check is satisfied
+    by the implementation, because a module always names its own command. Requiring the **test-file
+    shape** is what makes the claim about *proof* rather than *mention*.
+  - *"A longer name that starts with the key."* A bare `includes()` would let `octavius_ping_extra`
+    certify `octavius_ping`. Requiring a **quoted literal** is both closer to what a contract test
+    actually writes (`assert.equal(calls[0].command, "…")`) and immune to prefix collisions.
+- **The comment rule is the same rule the gate already applied to call sites, applied to evidence.**
+  `scanUi` strips comments because a mention in a doc comment is not an invocation. The identical
+  argument holds for tests: a key named only inside a doc comment is not a proof. Both halves now strip,
+  and the negative case quotes the key *inside* the comment — otherwise the test would pass merely
+  because the literal was absent, and would keep passing if the stripping were removed.
+- **Mutation-proved against the real artifact, not only against fixtures.** A copy of the actual
+  allow-list (one blanked `reason`, one `contractTest` pointed at a non-existent file) fails with
+  exactly those two messages named; the repo's file is untouched and still PASS at 10 surfaces. Fixtures
+  alone would have proved the rule fires on data the rule's author invented.
+- **A fixture hazard this surfaced**: `contractTest` resolves against ROOT, so the negative fixtures
+  must point ROOT at their scratch directory. Without that, a fixture could "prove" a surface using a
+  real repo file it never wrote — the test would pass for a reason unrelated to what it claims.
+- **Lesson worth keeping**: when a gate has two halves and only one is mechanized, the unmechanized
+  half silently degrades into documentation. Writing the count down (`107 contract tests`) reads like
+  verification and is not: it cannot fail. Prefer the check that can fail.
+
+**GATE 3A.1 — a test that agreed with the bug, 2026-09-18:**
+
+The media probe had a 1000× duration error (`media-info-mapper.ts` stored MediaInfo's seconds verbatim
+into a field named, and consumed as, milliseconds), and it was **found by a parity harness, not by the
+test suite** — because the suite had encoded the bug as its expectation.
+
+- The mapper's fixtures fed ms-shaped values (`Duration: 12_345`) and asserted them back verbatim
+  (`durationMs.value === 12_345`). A test that agrees with the implementation on a *unit* proves only
+  self-consistency. It also explains the shape of the blind spot: every fixture passed, so nothing
+  pointed at the field, and no test ever touched a real file. `probe_parity.rs` did — it probed the
+  same clip the web script probes, and the two numbers disagreed by exactly 1000.
+- **Locating the direction of a unit bug is a code question, not a judgement call.** The naive reading
+  ("the web is frozen, so the mapper's unit is the contract") is wrong here, and three independent
+  facts settle it: `browser-probe.ts` already did `video.duration * 1000`; `normalize.ts` rounds the
+  value; `upload-store.ts` divides it by 1000. Two providers and two consumers all say milliseconds —
+  so the mapper was the lone violator, and no consumer was compensating. **Find who already converts
+  before deciding which side is wrong**: if anything downstream divides, the field is milliseconds.
+- **The "only violator" check is what made this a one-line fix.** Because neither consumer compensated,
+  there was no second site to change and no double-conversion risk. Had one consumer multiplied by
+  1000, "fixing" the mapper would have created a 1000× error in the other direction — a bug worse than
+  the one being fixed, and one that a passing test suite would not have caught either.
+- **A conversion applied to only one branch of a fallback chain is still a bug.** The duration falls
+  back `General → video → audio`. Converting only the `General` branch would leave containers that
+  carry the duration solely on a stream track 1000× wrong, which is precisely the kind of
+  half-applied fix that survives review. The regression set pins all three branches.
+- **Closing evidence was the harness itself, not a written claim.** `probe-web.json` was regenerated
+  from the real clip (`Duration: 2` → `durationMs.value: 2000`) and `probe-diff.json` flipped from
+  `DIFFERENCE` to **`PASS`, 6/6**. A fix to a *measurement* bug should be re-measured — the harness
+  that found it is the only thing that can say the measurement is now trustworthy.
+- **Mutation check on the new tests, not just a green run.** All six new regression tests fail against
+  the pre-fix mapper. New tests for an old bug are worthless if they would have passed before the fix;
+  a temporary revert is the cheap way to know.
+- **Check the persistence question before changing a mapped value.** Correcting a unit changes the
+  meaning of anything already stored. Here `probe` rides on the runtime media library (`mediaAssets`)
+  and is not part of the persisted project envelope, so no migration and no schema-version bump — but
+  that had to be checked, not assumed.
+
+**GATE 3A.2 — a requirement whose premise had gone stale, 2026-09-18:**
+
+The item read "paste history batching — web writes N entries, native must write ONE". The premise was
+wrong: **both sides already batched.** `handlePaste` calls `beginBatch()`/`endBatch("Paste clips")` and
+`paste_from_clipboard` calls `begin_batch()`/`end_batch()`. Ledger §1 and App. H.2 both said "TS writes
+N entries, fix in both", and D-10 asked about "TS single-batch vs Rust multi-entry" — two mutually
+contradictory statements about the same code, neither checked. Corrected in place.
+
+- **A recorded finding is a hypothesis, not a fact.** This is the same failure as the allow-list's
+  free-text `contractTest`: an unverified claim that reads like knowledge and cannot fail. The
+  discipline that catches it is cheap — before implementing an item, read the code it names. Here that
+  took two file reads and overturned the requirement. Where a plan and the code disagree, the code is
+  the evidence and the plan is the thing to fix.
+- **When the premise collapses, look for what the item was really protecting.** The paste-batching item
+  was not really about "fixing TS"; it was about a **shared contract that no test pinned**. Two
+  implementations agreeing by coincidence will drift, and the drift is invisible because each side's own
+  tests pass. So the work became: pin it on both sides.
+- **Quantify the stake before deciding how much rigour it deserves.** The contract looked cosmetic until
+  the caps were read: web `MAX_HISTORY = 10`, native `MAX_DEPTH = 120`. Unbatched, a 12-clip paste
+  would push 12 entries and **evict the web's entire undo stack in one gesture**. That number (12) is
+  now a test fixture on both sides, so the boundary case is the one under test rather than a round
+  number.
+- **Pin the observable consequence, not an internal counter — especially in frozen code.** TS keeps
+  `past`/`future` private; adding a `historyDepth` accessor would have been a fourth web change, outside
+  I.6's admitted three. Instead the test uses the sequence `marker edit → paste N → undo ONCE` and
+  asserts all N pasted clips are gone **and** the marker survives. That one sequence distinguishes 0, 1
+  and N entries, and it asserts the user-visible meaning rather than an implementation detail. **Adding
+  an accessor to frozen code to make it testable is usually the wrong trade.**
+- **A negative control is what makes a contract test falsifiable.** The same fan-out is also run
+  *unbatched*, asserting the opposite outcome (one undo removes one clip, the rest survive). Without it,
+  the suite could not demonstrate that its assertions can tell the two cases apart — it would pass on
+  both a correct and a broken store.
+- **Guard the call site without editing it.** The mechanism tests prove `beginBatch`/`endBatch` yield one
+  entry; they cannot prove `handlePaste` still calls them. Since extracting the fan-out was not an
+  admitted change, the handler is scanned as text — and the scan is written as a **pure function over
+  source text**, so the guard is negatively testable by feeding it mutated copies. **The frozen file is
+  never modified to prove its guard fires**, which is what made it safe to add this guard at all.
+- **The negative tests found a defect in the guard itself.** The original check "`beginBatch` must
+  precede the loop" *subsumed* the separate check "no `addClip` before `beginBatch`", leaving the latter
+  as unreachable dead code — a branch that could never fire, in a guard whose entire value is that it
+  fires. Restructured into two distinct conditions (first `addClip` before `beginBatch`; last `addClip`
+  after `endBatch`), each with its own negative case. **A guard with a dead branch is
+  indistinguishable from a correct guard until you try to make it fail** — which is the argument for
+  writing the negative case in the same sitting as the guard, not later.
+- **Mutation-check by disabling the mechanism, and expect some tests to survive.** Removing
+  `begin_batch`/`end_batch` failed 2 of the 3 new Rust tests. The nested-batch test correctly survived —
+  with the inner batch gone the *outer* batch still absorbs the paste, so that test genuinely cannot
+  detect this mutation. Rather than delete it or claim full coverage, it was strengthened with a
+  **second edit after the paste**, which makes it sensitive to the depth counter being mismanaged. A
+  surviving test is information about what the test actually covers.
+
+**GATE 3A.3 — the third outcome, and a stale premise one level down, 2026-09-18:**
+
+The item read "`snapshot-validator.ts` never called in the pipeline — the contract gate must gate". Of the
+four possible outcomes (already correct / called but not enforced / called in one path only /
+disconnected) this was **already correct**: `export-controller.ts:68` calls `validateSnapshot` and
+**throws** on `!validation.valid`, and `parity-validation.ts:93` calls it too. No wiring change was made.
+
+- **The item was not wrong, but it pointed at the right file for the wrong reason.** The genuine F.4
+  finding sat *inside* the validator: keyframe tracks the writer emits but the validator cannot check were
+  accepted **silently**, so an unchecked track was indistinguishable from a checked-and-approved one.
+  That is the real defect — a *diagnostics* gap, not a correctness bug.
+- **The stale premise repeated itself one level down.** The carve-out listed three names
+  (`volume | playbackRate | timeRemap`) as "accepted WITHOUT validation", but it ran *after* the canonical
+  check and `CANONICAL_KEYFRAME_PROPERTIES` already contains `volume` and `timeRemap`. Two of its three
+  branches were **unreachable dead code**; only `playbackRate` was ever deferred. The first cut of the fix
+  encoded the same three-name premise and had to be corrected against the code. **The lesson is not just
+  "verify the plan" but "verify your own fix against the same code"** — the staleness was *in the artifact
+  being fixed*, so copying its framing reproduced the error.
+- **Three sets with three different meanings were being conflated, and that is what produced the stale
+  grouping.** `CANONICAL_KEYFRAME_PROPERTIES` = the frozen *name* contract (18 names); the validator's
+  `DEFERRED_KEYFRAME_NAMES` = *name*-level deferral (1 name, mirrors Rust `snapshot/src/validate.rs:87`);
+  the writer's `DEFERRED_PASSTHROUGH_PROPERTIES` = *value*-level deferral (3 names, audio units are Phase
+  1A). Rust's *evaluator* groups the three names for value handling, which is why the ledger grouped them
+  — but a *validator* can only observe names, so its deferral set is necessarily one name. All three are
+  now documented at their definitions and pinned by tests.
+- **A warn-only fix is safe only because of an invariant worth pinning on its own.**
+  `ValidationResult.valid` is `structural.length === 0`, so a semantic warning can never abort an export —
+  no export that works today starts failing. A test now asserts exactly that, so if `valid` ever starts
+  counting warnings the warn-only fix silently becomes a breaking change and the test is the alarm.
+- **The TS↔Rust boundary is pinned by source scan, not by inspection.** Two tests read
+  `native-export-runtime/crates/snapshot/src/validate.rs` as text and assert the TS canonical and deferred
+  sets both equal the Rust constants. The parser is a pure function over source text, so it is falsified
+  by a mutated copy *and* by renaming the Rust constant — **the Rust file is never edited to prove its
+  guard fires.**
+- **Mutation-check:** reverting the TS deferred set to the stale three names fails exactly 2 tests (the
+  canonical-name staleness pin and the Rust parity pin); the file was restored byte-identically.
+- **Two tsc errors were introduced by the fix and then removed.** The enforcement regexes carried a `/s`
+  flag that was a **no-op** — both match newlines via `[^}]*` / `[^)]*`, not `.` — yet it tripped TS1501.
+  `tsc --noEmit` went 87 → 89; dropping the flag restored 87. A no-op regex flag is easy to write and only
+  the typechecker objects, so it is worth confirming a flag actually does something before keeping it.
+- **Two gaps were found and recorded rather than fixed** (both outside GATE 3A's admitted-web-fix scope,
+  and both would change the behaviour of a working path): **D-13** — `interchange/adapter.ts` builds
+  snapshots with **no validation at all**, reachable from `connector-export-modal.tsx`; **D-14** — the
+  *wired* native validator (`preflight/src/validator.rs:70`) checks only orphaned clip ids and performs no
+  keyframe-name validation, so native preflight is currently **weaker** than the TS validator it mirrors.
+  D-14 is the boundary-relevant one: TS catches an unknown keyframe property that native preflight passes.
+
+**GATE 3B.1 — the BLOCKER the re-architecture had already fixed, and the contract nothing pinned, 2026-09-18:**
+
+The audit's N11 BLOCKER ("keyframe timestamp domain") describes `video-editor-native/ui/main.slint:651`
+emitting the raw timeline playhead into `add_builtin_keyframe`. **That UI no longer exists.** The repo now
+runs the shared React UI inside a Tauri shell, and the audit's own first-choice remedy — "pass
+`max(0, playhead_ms - clip.display.from)` into keyframe-add, mirroring `clip-time.ts:39-44`" — is already
+the live behaviour (`getClipLocalTimeMs` at every creation site; `octavius_keyframe_add` documents
+`time_ms` as clip-local).
+
+- **The audit told us how the defect survived, and that is the lesson worth keeping.** Its
+  `test_evidence` reads: the old suite "passes a time value directly into the controller API, **bypassing
+  the Slint call site**, so the defect is invisible to the suite." A test that skips a boundary cannot see
+  a boundary bug. So the work here is not "correct the code" (nothing was wrong) but **pin the boundary
+  and guard the call sites**.
+- **The gap was real, not cosmetic.** Nothing pinned creation: `keyframe-clip-ops.test.ts` covers
+  split/trim/move/clone/delete/undo/persistence but **not creation**, and `clip-time.ts` had **no test file
+  at all**.
+- **Two contradictory contracts existed, and the BLOCKER's "regression guard" sat on the dead one.**
+  `keyframe_ops::add_builtin_keyframe_at_timeline` takes **timeline** ms and converts;
+  `EditorCommand::KeyframeAdd` (the live path) takes **clip-local** ms and stores it verbatim. The
+  timeline-domain pair has **zero production callers** — yet one of its tests is named
+  `add_builtin_keyframe_at_timeline_converts_to_clip_local`, which reads exactly like the BLOCKER's guard.
+  Same failure shape as a guard with a dead branch (3A.2): a green test that proves nothing about the live
+  path. Recorded as **D-15** (delete vs keep-and-mark) rather than deleted unilaterally.
+- **The double-conversion hazard is the concrete risk, and it is why the Rust half matters.** If N11 is
+  "fixed" again *inside* the reducer, a UI-sent 500 on a clip starting at 1000 becomes
+  `max(0, 500 − 1000) = 0` and **every keyframe on every offset clip collapses to 0, silently**. The new
+  reducer test asserts verbatim storage for precisely that reason.
+- **Mutation-verified on both sides; the Rust result is the informative one.** Removing the subtraction in
+  `clip-time.ts` fails 3 TS tests. Re-applying the offset in the reducer fails **exactly 1** Rust test —
+  the new one — and **no other test in the crate**. A mutation that nothing else catches is the proof the
+  gap was real and is now closed.
+- **A false doc comment found and left alone.** `clip-time.ts` says "Returns 0 for unknown clips"; the code
+  returns the *timeline* value (`clipStart` falls back to 0, so nothing is subtracted). Pinned as-is: the
+  case is unreachable (a keyframe needs a real selected clip), Rust agrees (`clip_start_ms` → 0), and
+  editing a comment in frozen code needs an I.6 admission entry. **Parity holds even though the comment is
+  false** — which is the part that matters for the boundary.
+- **One hazard recorded for the wiring wave (D-16).** `getClipLocalTimeMs` derives from
+  `playerRef.getCurrentFrame()` — the Remotion player's frame — and `getTimelineTimeMs` has exactly **one**
+  consumer. In the shell the Remotion tree stays mounted (the native frame paints *over* it), but while
+  `setNativePlayheadAuthority(true)` the authoritative clock is Rust's. So keyframe placement could follow
+  the wrong clock once the keyframe surface is wired — which it is not yet: the bridge allow-list holds
+  only the 10 GATE 1 transport/preview surfaces, and `octavius_keyframe_add` is not among them.
+
+**GATE 3B.2 — the audit's "ffmpeg not bundled / not deterministic" is largely stale; the gap was unproven precedence, 2026-09-18:**
+
+The audit's N13 (HIGH/BLOCKED) read: *"the export path depends on an external ffmpeg binary that is
+neither bundled, nor located deterministically, nor listed among the documented N15 deferred seams."*
+Verified against the current repo, the three clauses split as follows.
+
+- **"located deterministically" → STALE.** A single canonical resolver,
+  `ner_decoder::resolve_tool` (`native-export-runtime/crates/decoder/src/lib.rs:161`), now centralizes
+  FFmpeg/ffprobe discovery with a fixed, inspectable ladder: env var → bundled next to exe
+  (`exe_dir/<name>` and `exe_dir/ffmpeg/<name>`) → filesystem **PATH scan** (via `split_path_entries`,
+  tolerant of the quoted/glued `PATH` that broke the old `std::env::split_paths`) → well-known install
+  dirs (`well_known_dirs`) → unix paths → `where`/`which`. Every consumer delegates to it:
+  `octavius-media::find_ffmpeg` → `ner_decoder`; `ner_muxer::find_ffmpeg` → `ner_decoder`. The audit's
+  own "divergence #5 (thumbnail resolver drift)" is explicitly closed by that delegation
+  (`media_thumb.rs:47-59`). What was missing was **proof of the precedence order**, not the mechanism.
+- **"neither bundled" → packaging matter (N15), already implemented.** `packaging/scripts/build-release.ps1`
+  stages ffmpeg/ffprobe next to the exe (lines 28-46) and the WiX `Product.wxs` bundles them into the MSI
+  (line 492 of this ledger notes the bundle). It degrades gracefully — if ffmpeg is absent at build time it
+  warns and the ZIP still ships, expecting `ffmpeg.exe` next to `OctaviusStudio.exe` at runtime, which the
+  resolver's bundled-exe step then finds. Not a code defect; recorded as the N15 packaging reality.
+- **"add it to the explicit boundary list" → closed here.** FFmpeg/ffprobe is now documented as a
+  runtime external-dependency boundary: resolved through `OCTAVIUS_FFMPEG` / `OCTAVIUS_FFPROBE` env
+  overrides, falling back to the ladder above, and **must be present or staged for any export to run**
+  (the resolver returns a clear `ffmpeg not found` error rather than panicking).
+- **"re-run the export test in a clean shell" → standing CI/process gate, not a code fix.** The export
+  suites (`integration-tests/e2e_export_test.rs`) shell out to ffmpeg and are therefore environment-
+  conditional: they pass when ffmpeg is on PATH (verified 8/8 on this machine) and fail with a clear
+  "ffmpeg not found" when it is not. That is the correct contract for a pipeline that legitimately needs
+  an external encoder; making them hermetic would mean bundling ffmpeg into the test harness, which is the
+  N15 packaging decision, not a native-code change.
+
+- **What I added: the missing precedence proof, not a code change.** `tool_resolution_test.rs` gained
+  `bundled_binary_outranks_a_path_scan_match` — a fully hermetic test that writes a uniquely-named probe
+  into the exe dir (bundled location) AND into a temp PATH dir, and asserts the bundled copy wins. A unit
+  test in `lib.rs` (`well_known_dirs_include_c_ffmpeg_root`) pins the always-present `C:/ffmpeg` step.
+- **Mutation-verified.** Dropping `exe_dir/<name>` from the resolver's bundle loop makes the precedence
+  test fail (PATH copy wins instead); the file was restored byte-identically. No other test in the crate
+  catches that mutation — proof the gap was real.
+- **One harmless smell left alone (per "don't clean up architecture"):** `bake_job.rs:103` calls
+  `find_ffmpeg().or_else(|_| find_ffmpeg())` — two identical deterministic lookups. It can never change
+  behaviour; recorded as D-17, not edited.
+- **The audit's claimed failing test no longer exists.** `cargo test -p octavius-desktop --test export_panel`
+  references the retired slint/`octavius-desktop` architecture; the Tauri-era equivalent
+  (`integration-tests/e2e_export_test`) passes 8/8 when ffmpeg is present. So N13's "undisclosed red target"
+  is resolved by (a) the centralized deterministic resolver and (b) packaging that bundles ffmpeg.
+
+**GATE 3B.3 — cold-open defaults (N3/N4) were already fixed; the gap was TS-drift protection, 2026-09-18:**
+
+The audit's N3 ("Cold-open project defaults") and N4 ("default zoom value") claimed the native
+`create_empty_project` diverged from TS `createEmptyProject`: landscape canvas (1920×1080), zero tracks,
+10x zoom, differently-named sequence. **STALE.** The current `rust/engine/crates/octavius-core/src/model.rs`
+`create_empty_project` already mirrors TS exactly: canvas 1080×1920, name "Main", V1+A1 mutually paired by
+id, `UiState::default().zoom = 0.1` (via `default_zoom()`), project background "transparent", crop
+`[0,0,0,0]`, full guides. The audit's cited line numbers (`model.rs:882/886` asserting `1920×1080`) belong to a
+**pre-fix file version** — the function and its parity test (`empty_project_matches_ts_shape`, which asserts
+`(1080,1920)`, "Main", zoom 0.1, transparent, paired V1/A1) are already correct and green.
+
+- **The real gap was not correctness but falsifiability.** `empty_project_matches_ts_shape` hardcodes the
+  expected values, so it catches a Rust change but **cannot catch a TS change** — exactly the blind spot that
+  has let four audit findings go stale. So the fix here is a *source-scan parity pin*, not a code change.
+- **What I added:** `apps/editor-ui/tests/cold-open-parity.test.ts` imports the real TS `createEmptyProject`
+  (the reference of truth), reads the Rust `create_empty_project` source as text (comments stripped), and
+  asserts the extracted literals (canvas 1080×1920, "Main", `default_zoom` 0.1, "transparent", V1/A1) match
+  the TS function's actual output. A change to *either* side fails the test.
+- **Mutation-verified both ways.** (1) Temporarily changing TS `canvas.width` 1080→1280 makes the pin fail
+  (`expected 1080, actual 1280`); TS source restored byte-identically. (2) The negative-control test feeds the
+  extractor a Rust-source copy with `default_zoom` 0.1→9.9 and asserts the mismatch is caught — so the pin is
+  not vacuous. No Rust/UI behaviour was changed.
+- **One latent risk recorded, not fixed (D-18).** `impl Default for UiState` builds via the serde path
+  (`{}` → `default_zoom()` = 0.1, correct), but its `unwrap_or_else` fallback hardcodes `zoom: 1.0`
+  (`model.rs:627`). Unreachable while the serde round-trip succeeds, yet a future field added without a serde
+  default would silently flip cold-open zoom to 10x and reintroduce N4. Left as a decision item, not edited
+  (per "don't clean up architecture just because it's inelegant").
+- **Lesson for the rest of the migration:** a parity test that asserts *hardcoded constants* only guards one
+  side. Read the reference source and compare to the implementation — that is what makes "the recorded finding
+  is a hypothesis" enforceable rather than aspirational.
+
+**GATE 3B.4 — the audit's "panels" gate describes a retired slint UI, 2026-09-18:**
+The fidelity audit's panel findings (N1 "Left-column panels: Source monitor + Project media panel", N5
+"Source monitor panel", N9 "color_panel.rs", N8 "text_panel.rs") describe the **slint native UI**
+(`ui/main.slint`, `SourceControlPanel`/`ProjectPanel` as slint stubs). That UI was abandoned: the
+architecture is now Tauri+React, where the **React editor IS the panel UI**, and `main.slint` does not
+exist anywhere in the repo. So the audit's "panels" gate is a **STALE PREMISE** about a removed UI.
+
+Current reality (verified):
+- The two left-column panels the audit named are real React components:
+  `apps/editor-ui/src/features/editor/panels/source-control-panel.tsx` (783 lines) and
+  `project-panel.tsx` (1037 lines) — full media browsers with import/search/context menus, not labels.
+- The native engine implements the panel-*state* commands the audit marked VERIFIED_EQUIVALENT:
+  `SetRotoscopePanelOpen/Position`, `SetAudioGraphPanelOpen/Position` in `reducer.rs`, each with a
+  reducer.rs test (`set_*_panel_open` / `set_*_panel_position`). Those are the only panel contracts that
+  live on the native (Rust) side; everything else panel-related is React reference UI.
+
+Action taken (no behavior change): added `apps/editor-ui/tests/panels-parity.test.ts` (5 tests) that
+pins the *current* reality — both named panels exist as real components (with a negative control that a
+label-only placeholder is rejected), `main.slint` is gone, and the Rust reducer still handles the four
+panel-state commands. This keeps the stale slint-era claim from silently returning. Mutation-verified
+via the negative control.
+
+Recorded as **D-19** (scope classification, not a fix): panel visual/interaction parity is reference-UI
+scope under the locked architecture; "panels" is not an open native-parity gap. Per Gate 2, the actual
+on-screen panel behavior remains a human+hardware check, but nothing in this gate requires a code change.
+
+**GATE 3B.5 — the audit's "easing uses CSS bezier" finding was already remediated, 2026-09-18:**
+The fidelity audit's easing finding (N7 "Transition easing math", CROSS "Transition easing mathematics",
+plus "ease-in-out-cubic" and "spring" as silent linear passthroughs) describes a **pre-fix** state of
+`apply_easing` (`native-export-runtime/crates/evaluation/src/transition_eval.rs`). The current code
+**already implements the exact TS polynomial set** the audit's `required_fix` demanded:
+- `ease-in` → `t*t`, `ease-out` → `1-(1-t)²`, `ease-in-out` → `3t²-2t³` (smoothstep);
+- `ease-in-out-cubic` → `t<0.5 ? 4t³ : 1-(-2t+2)³/2` (piecewise, the TS `transition-overlap.ts:75-78` form);
+- `spring` → `1 - cos(t·π·2.5)·e^(-4t)` (from `transition-engine.ts:38-39`, the only TS definition);
+- `ease` and unknown easings fall through to `t` (linear), matching TS `default: return raw`.
+
+Its **duplicate** `apply_transition_easing` (`easing_catalog.rs:432`) was likewise fixed, and
+`test_transition_easing_duplicates_agree` pins the two stay in sync.
+
+Tests already satisfy the audit's "endpoint-plus-midpoint numeric assertions rather than tolerance-only
+checks": `test_transition_easing_matches_ts_polynomials_exactly` asserts exact values at `t∈{0,0.25,0.5,0.75,1}`
+(1e-12) and the old loose `0.03` tolerance test the audit cited is gone. So N7's premise is **STALE** — the
+defect it diagnoses was already repaired (the doc-comment on `apply_easing` even narrates the old bezier
+implementation and why it was wrong). **No code change was required.**
+
+Remaining easing-adjacent item (recorded, not fixed): **D-20** — audit N11's narrow keyframe-bezier handle
+fallback. For interpolation=`bezier`, TS resolves the incoming handle as
+`k1.inHandle ?? k0.handles?.in ?? [0.58,1]` (`keyframe-engine.ts:284`), but the native `segment_progress`
+(`easing_catalog.rs:314-316`) uses only `b.in_handle.unwrap_or([0.58,1])` and drops the `k0.handles.in`
+fallback. This diverges only when the incoming keyframe lacks `inHandle` while the outgoing one carries
+`handles.in` — a narrow case, and N11 is otherwise VERIFIED_EQUIVALENT. Left as a decision item because
+changing keyframe interpolation can shift rendered motion and warrants a manual Gate-2 eyeball, not a silent
+patch. (Note: `segment_progress`'s `ease-in/ease-out/ease-in-out` arms correctly use `cubic_bezier` — TS
+keyframe interpolation genuinely is `cubicBezierLocal` there; only *transition progress* uses the polynomial
+set, per the distinction documented in `transition_eval.rs:627-631`.)
+
+**GATE 3B.6 — degraded transitions (N8 flip/flipEntry) recorded as an honest divergence, 2026-09-18:**
+The audit's N8 finding: `flip` / `flipEntry` (and `flipIn`/`flipOut` aliases) are 3D `rotateY` animations in the
+TS reference (`player/animated/css-keyframes.ts`: `perspective(600px) rotateY(θ)`, with
+`θ = lerp(-35,0,spring(vt))` for flipEntry and `θ = t*360` for flip) which the native engine cannot reproduce
+geometrically. This is a **REAL divergence**, but it is **already honestly declared**: `gallery.rs` degrades
+those modes to a fade and the capability registry marks them DEGRADED with `parity_verified: false`, and the
+Rust test `capability_registry_never_marks_degraded_as_verified` pins that the registry never advertises 3D
+parity it does not have.
+
+Action taken: the audit's resolution (b) — "record the divergence" — was applied. Updated
+`rust/engine/docs/native/CHECKPOINTS/cycle-16-n8-text.md` to qualify the "12 animation gallery actions" line
+(the doc previously listed them without qualification, and also still referenced the retired `ui/main.slint`).
+Added `apps/editor-ui/tests/degraded-transitions-parity.test.ts` (3 tests, incl. a negative control) that
+links the TS 3D `rotateY` to the native DEGRADED declaration via source scan, so a future "upgrade" of `flip`
+to `parity_verified: true` without geometry is caught.
+
+The audit's preferred fix (a) — a faithful 2D projection `scale_x = cos θ` — was **deferred**: `GalleryStyle`/
+`FrameStyle` carry only a uniform `scale`, not a non-uniform `scale_x`, so it would require a render-field
+addition propagated into the typography transform builder. That is a moderate pipeline change beyond the
+"smallest boundary," and the honest DEGRADED declaration is sufficient until true-3D text parity becomes a
+product requirement. Recorded as **D-21**.
 
 ## Appendix H — Exact test enumeration (feature-wise TDD, 2026-09-17)
 
@@ -606,7 +1267,9 @@ fn wire_tag_split_clip_matches_ts_action_string() {
 ### H.2 Missing wire commands (§10.1) — TDD, FAIL until implemented
 
 `COPY/PASTE/CUT_SELECTION` (copy stores group; paste offsets/fresh-ids/stripped-links + ONE history
-entry — TS writes N today, flip both; endpoint invalid-JSON/no-op/round-trip in `lib.rs` tests).
+entry — **CORRECTION 2026-09-18 (GATE 3A.2):** the "TS writes N today, flip both" clause was stale;
+both sides already batch, so there was nothing to flip. The entry is now pinned by contract tests on
+both sides — App. G.3; endpoint invalid-JSON/no-op/round-trip in `lib.rs` tests).
 `KEYFRAME_ADD/UPDATE/REMOVE/MOVE` (same-time replace + sort; missing-clip guard). `MASK_ADD/UPDATE/REMOVE`
 clip+effect (`<3 points` reject). `EFFECT_COPY/COPY_ALL/PASTE` (fresh ids, order, force-enabled,
 `__preset` stripped). `SHAPE_ADD` (real `ClipType::Shape` + backgroundColor/borderRadius/dims;
@@ -834,10 +1497,46 @@ The web editor is the frozen reference. DO NOT fix the web editor because an aud
 Only shared-contract issues genuinely affecting native correctness cross the boundary. CLOSED admitted
 list (exactly three — additions require explicit decision, recorded here):
 1. Duration-unit mapping (`media-info-mapper.ts` seconds-as-ms) — corrupts parity measurement itself.
+   **FIXED 2026-09-18 (GATE 3A.1)** — conversion moved to the single mapping boundary; `probe-diff.json`
+   now reads **PASS, 6/6** (was 5/6, `duration: web 2 vs native 2000`). See App. G.3 for why the bug
+   survived its own test suite.
 2. Paste history batching (N entries vs one) — history semantics are shared contract.
 3. Snapshot-validator invocation (never called in pipeline) — the contract gate must actually gate.
+   **CLOSED 2026-09-18 (GATE 3A.3)** — but the premise was **stale**: `export-controller.ts:68` *does*
+   call `validateSnapshot` and **throws** on `!validation.valid` (`parity-validation.ts:93` calls it
+   too). No wiring fix was needed or made. The genuine F.4 finding was a **carve-out inside the
+   validator** (tracks accepted silently), closed warn-only. See App. G.3.
 Everything else in §10.6 / App. F is RECORDED, not scheduled. Web fixes outside these three need a new
 explicit admission entry before any agent touches them.
+
+**Admitted-list outcome (all three now closed, 2026-09-18):** of the three admitted web fixes, **one was
+a real defect** (3A.1 duration unit) and **two had stale premises** (3A.2 paste batching: both sides
+already batched; 3A.3 validator: already called and enforced). In both stale cases the correct action was
+to *pin the shared contract with a test* rather than change working code. Recorded because it is the
+expected base rate: a recorded finding is a hypothesis, and verifying it before implementing is what
+keeps the frozen reference frozen.
+
+**Boundary clarification (added 2026-09-18, when the first surface was wired):** I.6 freezes the web
+editor's *behaviour*, not its file tree. Wiring a native surface necessarily requires UI code — the
+ledger schedules exactly that (W7.1 "Transport clock — WIRE preview (GATE 1.2)"). So the distinction
+that matters is:
+
+- **Allowed**: adding a *platform adapter* — new files plus the minimum call site — provided the change
+  is **provably inert in the browser**, so the frozen reference's behaviour is bit-identical there.
+- **Not allowed**: changing web behaviour because an audit found a defect (§10.6 / App. F items).
+
+GATE 1.2 was landed under that reading: two new files, one added effect in `editor.tsx`, and no existing
+module's logic altered. The inertness is not asserted in prose — it is proven by contract tests that run
+with *no* `window` at all (stricter than a browser), and by a structural test that forbids an import edge
+from the transport module to the store, the commands module or the playhead writer.
+
+**GATE 1.3 / 1.4 (2026-09-18) extended the same reading to *rendered* UI.** The preview consumer is a new
+file plus one JSX child in `player.tsx`; the preview toggle is a new file plus one gated element in the
+monitor strip (`scene/preview-transport.tsx`), placed there by the explicit decision this appendix
+deferred. Both render **nothing** outside the shell — proven by rendering them with no `window`, not
+asserted. A rendered control adds one constraint the effect-only surfaces never had: availability must be
+read **after mount**, never during the first render, or the prerendered `/edit` page hydration-mismatches
+inside the shell. See App. G.3.
 
 ### I.7 Formal contracts (CONTRACT — versioned independently of Tauri)
 
@@ -885,6 +1584,9 @@ duplicate, external-drive, portable-project cases. Then implement ONLY the spec.
 1. **Lock** (this appendix + legend replacement + I.8 re-grade). No code.
 2. **Wire under I.1–I.3**, transport + scene first (read-only surfaces, smallest blast radius); one surface
    per change, each with contract tests (App. H.11 wiring set) + CI grep gate active from day one.
+   *Both halves are now mechanized (2026-09-18):* the grep half by the call-site rules, and the contract-test
+   half by `checkEntryProvability` — an allow-list entry fails unless it carries a reason + ledger anchor and
+   names a test file that exists and references the surface in code. See App. G.3.
 3. **Manual parity gate** (existing `MANUAL_TEST_CHECKLIST.md` protocol): human + hardware layer automation
    cannot certify — WebView rendering, GPU drivers, CPAL output, drag/drop, scrubbing, installer,
    multi-monitor.
