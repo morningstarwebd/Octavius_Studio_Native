@@ -183,6 +183,17 @@ fn hs_hue(pts: &[f32], count: usize, input_x: f32) -> f32 {
         let t = (input_x - 245.0) / 10.0;
         return pts[19] + (pts[1] - pts[19]) * t;
     }
+    // Neutral-outside-range guards — mirror `interpolateHueCurveFixed`
+    // (gpu-video-wrapper.tsx:923-925) and the sibling `hs_linear` above. Without
+    // these, an input hue outside the control-point span returned the last
+    // point's y instead of neutral 128, so hueVsHue/hueVsSat/hueVsLuma shifted
+    // colours the frozen TS app leaves untouched.
+    if input_x < pts[0] {
+        return 128.0;
+    }
+    if input_x > pts[(count - 1) * 2] {
+        return 128.0;
+    }
     pts[(count - 1) * 2 + 1].clamp(0.0, 255.0)
 }
 
@@ -685,5 +696,60 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
             pixels[idx + 1] = (g.clamp(0.0, 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
             pixels[idx + 2] = (b.clamp(0.0, 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two control points spanning a sub-range of the 0..255 hue circle, padded
+    /// to the full 10-slot (20-float) uniform array the shader port uses.
+    fn two_points(x0: f32, y0: f32, x1: f32, y1: f32) -> ([f32; 20], usize) {
+        let mut p = [128.0f32; 20];
+        p[0] = x0;
+        p[1] = y0;
+        p[2] = x1;
+        p[3] = y1;
+        (p, 2)
+    }
+
+    #[test]
+    fn hs_hue_returns_neutral_outside_the_control_range() {
+        // Port of `interpolateHueCurveFixed` (gpu-video-wrapper.tsx:923-925):
+        // an input hue outside the control-point span must return neutral 128,
+        // NOT the last control point's y. Before this guard the native returned
+        // the last point's y, shifting colours the TS app leaves untouched.
+        let (pts, n) = two_points(60.0, 200.0, 180.0, 40.0);
+
+        // Inside the span → interpolated, not neutral (precondition: the guard
+        // must not swallow the in-range path).
+        let inside = hs_hue(&pts, n, 120.0);
+        assert!(
+            (inside - 120.0).abs() < 1.0,
+            "in-range hue must interpolate (expected ~120), got {inside}"
+        );
+
+        // Below p0.x (but past the 0-10 wraparound edge blend) → neutral.
+        assert_eq!(
+            hs_hue(&pts, n, 30.0),
+            128.0,
+            "hue below the first control point must be neutral 128"
+        );
+        // Above p_last.x (but below the 245-255 wraparound edge blend) → neutral.
+        assert_eq!(
+            hs_hue(&pts, n, 220.0),
+            128.0,
+            "hue above the last control point must be neutral 128"
+        );
+    }
+
+    #[test]
+    fn hs_linear_also_returns_neutral_outside_the_control_range() {
+        // The sibling linear curve already had the guards — pin it so a future
+        // refactor cannot drop them from one side only.
+        let (pts, n) = two_points(60.0, 200.0, 180.0, 40.0);
+        assert_eq!(hs_linear(&pts, n, 30.0), 128.0);
+        assert_eq!(hs_linear(&pts, n, 220.0), 128.0);
     }
 }
