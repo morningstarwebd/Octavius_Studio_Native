@@ -99,6 +99,9 @@ export const PreviewCacheBar: React.FC<PreviewCacheBarProps> = ({
   const [canvasWidth, setCanvasWidth] = useState(0);
   const clips = useEngineClips();
   const grading = useEngineSelector((s) => s.globalGrading);
+  // Animated state is part of the clip cache identity — without it the status
+  // bar kept showing a bake as "fresh" after its keyframes changed.
+  const keyframesByClip = useEngineSelector((s) => s.keyframesByClip);
   const rootSequenceId = useEngineSelector((s) => s.rootSequenceId);
   const duration = useEngineSelector(selectDuration);
 
@@ -222,7 +225,7 @@ export const PreviewCacheBar: React.FC<PreviewCacheBarProps> = ({
     };
     for (const clip of clips) {
       if (clipCoveredBySegments(clip.display.from, clip.display.to)) continue;
-      const hashes = hashClip(clip, grading);
+      const hashes = hashClip(clip, grading, keyframesByClip);
       const expected = `${hashes.effectHash}:${hashes.gradingHash}:${hashes.rotoscopeVersion}`;
       let status: PreviewCacheStatus = 'red';
       for (const e of Object.values(persisted)) {
@@ -239,7 +242,7 @@ export const PreviewCacheBar: React.FC<PreviewCacheBarProps> = ({
     }
     out.sort((a, b) => a.from - b.from);
     return out;
-  }, [clips, grading, rootSequenceId, tick]);
+  }, [clips, grading, rootSequenceId, tick, keyframesByClip]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;

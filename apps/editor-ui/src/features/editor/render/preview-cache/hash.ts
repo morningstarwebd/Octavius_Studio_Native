@@ -23,6 +23,7 @@ import type {
   Transition,
   Track,
 } from "../../engine/engine-core";
+import type { KeyframeTrack } from "../../engine/keyframe-engine";
 
 // ---- FNV-1a 32-bit ----
 // 32-bit FNV over the input string. Hex output, 8 chars.
@@ -74,6 +75,52 @@ function stripCacheMarkers(
   return out;
 }
 
+// ---- Keyframe state in the cache identity ----
+//
+// WHY THIS EXISTS (the stale-frame bug, fixed 2026-09-19)
+// -------------------------------------------------------
+// `keyframesByClip` is top-level project state (engine-core.ts) and it is what
+// makes an animated property actually move. It was in NEITHER hash, so a
+// keyframe edit produced the SAME `effectHash` / `compositionHash` as before it
+// — `isSegmentValid` then returned true and a bake that was correct for the OLD
+// values kept being served over the animated result. The panel updated, the
+// preview did not. Keyframes must be part of what the cache keys on.
+//
+// NORMALISATION: keyframe tracks and the keyframes inside them are ordered by
+// (property, time). Two states that differ only in key order or array order are
+// the same picture and must hash the same, or the cache would invalidate on a
+// no-op reorder and defeat itself. `normalize()` already deep-sorts object keys,
+// but arrays are order-sensitive there, so the ordering happens here.
+function canonicalKeyframes(
+  tracks: Record<string, KeyframeTrack> | undefined,
+): Array<Record<string, unknown>> {
+  if (!tracks) return [];
+  return Object.keys(tracks)
+    .sort()
+    .map((property) => {
+      const track = tracks[property];
+      const keyframes = (track?.keyframes ?? [])
+        .slice()
+        .sort((a, b) => a.time - b.time)
+        .map((k) => ({
+          time: k.time,
+          value: k.value,
+          interpolation: k.interpolation,
+          outgoingInterpolation: k.outgoingInterpolation ?? null,
+          // Handles and preset refs change the rendered curve, so they are
+          // pixel-affecting and must be hashed.
+          inHandle: k.inHandle ?? null,
+          outHandle: k.outHandle ?? null,
+          presetRef: k.presetRef ?? null,
+        }));
+      return {
+        property,
+        defaultValue: track?.defaultValue ?? null,
+        keyframes,
+      };
+    });
+}
+
 // ---- Normalized JSON ----
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -100,6 +147,11 @@ function digest(value: unknown): string {
 
 /**
  * Stable hash of the parts of a clip that affect what its pixels look like.
+ *
+ * `keyframesByClip` is NOT passed here: this function takes only the clip. The
+ * animated state lives beside the clip (top-level project state), so callers
+ * that have the project hash it via `hashClip`/`hashSegment`, which fold the
+ * keyframe digest in. See `hashKeyframesForClip`.
  */
 export function hashEffectsAndDetails(clip: Clip): string {
   return digest({
@@ -131,6 +183,20 @@ export function hashEffectsAndDetails(clip: Clip): string {
 }
 
 /**
+ * Stable digest of ONE clip's keyframe tracks. Empty when the clip has none, so
+ * a static clip's hash is byte-identical to what it was before this existed
+ * (no gratuitous cache invalidation for the common case).
+ */
+export function hashKeyframesForClip(
+  keyframesByClip: Project["keyframesByClip"] | undefined,
+  clipId: string,
+): string {
+  const tracks = keyframesByClip?.[clipId];
+  if (!tracks || Object.keys(tracks).length === 0) return "none";
+  return digest(canonicalKeyframes(tracks));
+}
+
+/**
  * Stable hash of the global grading slice.
  */
 export function hashGlobalGrading(grading: GlobalGradingState | undefined): string {
@@ -143,14 +209,28 @@ export function hashGlobalGrading(grading: GlobalGradingState | undefined): stri
 
 /**
  * V1 clip-cache hash.
+ *
+ * `keyframesByClip` is optional so existing callers keep compiling, but a
+ * caller that HAS the project state must pass it — omitting it reintroduces the
+ * stale-frame bug for animated clips.
  */
-export function hashClip(clip: Clip, globalGrading: GlobalGradingState | undefined): {
+export function hashClip(
+  clip: Clip,
+  globalGrading: GlobalGradingState | undefined,
+  keyframesByClip?: Project["keyframesByClip"],
+): {
   effectHash: string;
   gradingHash: string;
   rotoscopeVersion: number;
 } {
   return {
-    effectHash: hashEffectsAndDetails(clip),
+    // The keyframe digest is folded into `effectHash` (rather than added as a
+    // fourth field) so every existing consumer of `effectHash` — and every
+    // stored entry that compares it — becomes keyframe-aware at once.
+    effectHash: `${hashEffectsAndDetails(clip)}:${hashKeyframesForClip(
+      keyframesByClip,
+      clip.id,
+    )}`,
     gradingHash: hashGlobalGrading(globalGrading),
     rotoscopeVersion:
       clip.rotoscopeMatteSetId !== undefined
@@ -267,6 +347,9 @@ export function hashSegment(
         params: e.params,
       })),
       details: stripCacheMarkers(c.details),
+      // Animated state: without this, editing a keyframe left the composition
+      // hash unchanged and the segment stayed "valid" over stale pixels.
+      keyframes: canonicalKeyframes(state.keyframesByClip?.[c.id]),
       rotoscopeMatteSetId: c.rotoscopeMatteSetId ?? null,
       rotoscopeMatteVersion: c.rotoscopeMatteVersion ?? null,
     })),

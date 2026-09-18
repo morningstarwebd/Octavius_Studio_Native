@@ -30,6 +30,13 @@ export interface ClipCacheResult {
 export function useClipCache(clipId: string | null | undefined): ClipCacheResult {
   const clip = useEngineSelector((s) => (clipId ? s.clips[clipId] : null));
   const grading = useEngineSelector((s) => s.globalGrading);
+  // Animated state for THIS clip. Without it the cache key ignored keyframes
+  // and a stale bake kept winning over the animated result (fixed 2026-09-19).
+  // Selected narrowly (this clip's tracks only) so an unrelated clip's keyframe
+  // edit does not re-run this hook.
+  const keyframeTracks = useEngineSelector((s) =>
+    clipId ? s.keyframesByClip?.[clipId] : undefined,
+  );
   const previewCacheId = useEngineSelector((s) => {
     if (!clipId) return null;
     const c = s.clips[clipId];
@@ -47,7 +54,7 @@ export function useClipCache(clipId: string | null | undefined): ClipCacheResult
       setState({ mode: "live", url: null, status: "red", entry: null });
       return;
     }
-    const hashes = hashClip(clip, grading);
+    const hashes = hashClip(clip, grading, clipId ? { [clipId]: keyframeTracks ?? {} } : undefined);
     const expected = hashes.effectHash + ":" + hashes.gradingHash + ":" + hashes.rotoscopeVersion;
     let cancelled = false;
     const evaluate = async () => {
@@ -70,7 +77,7 @@ export function useClipCache(clipId: string | null | undefined): ClipCacheResult
     return () => {
       cancelled = true;
     };
-  }, [clipId, clip, grading, previewCacheId]);
+  }, [clipId, clip, grading, previewCacheId, keyframeTracks]);
 
   useEffect(() => {
     return subscribePreviewCacheStatus(() => {

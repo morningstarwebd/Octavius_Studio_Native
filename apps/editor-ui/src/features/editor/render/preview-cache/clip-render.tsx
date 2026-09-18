@@ -286,7 +286,9 @@ export function renderClipPreview(opts: ClipPreviewRenderOptions): Promise<ClipC
         return;
       }
 
-      const hashes = hashClip(clip, state.globalGrading);
+      // Keyframes are part of the cache identity: omitting them let a bake made
+      // with the OLD animated values stay "fresh" after a keyframe edit.
+      const hashes = hashClip(clip, state.globalGrading, state.keyframesByClip);
       const id = nanoid();
       const blobKey = `clip-${id}`;
       const entry = await previewCache.setClip(

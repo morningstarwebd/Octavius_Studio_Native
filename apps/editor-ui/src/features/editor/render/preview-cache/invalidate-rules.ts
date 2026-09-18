@@ -22,6 +22,9 @@
  *   6. Clip trim change → invalidate the clip's display range
  *   7. Clip transform change → invalidate the clip's display range
  *   8. Clip removed → invalidate the clip's old display range
+ *   9. Keyframes changed → invalidate from the earliest changed keyframe frame
+ *      to the clip's display end (the value is only wrong from the first
+ *      changed keyframe onward; everything before it still renders correctly)
  */
 
 import type { Clip, Project, Transition } from "../../engine/engine-core";
@@ -81,6 +84,91 @@ function expandRange(
     startMs: Math.max(0, range.startMs - padMs),
     endMs: range.endMs + padMs,
   };
+}
+
+// ---- Keyframe change detection (rule 9) ----
+
+/**
+ * The earliest time (ms, in CLIP-LOCAL time) at which this clip's keyframe
+ * state differs between two project states, or `null` when it is unchanged.
+ *
+ * Why clip-local and not timeline time: keyframe `time` is measured from the
+ * clip's own start (see Keyframe.time in keyframe-engine.ts), so the caller
+ * converts to a timeline range using the clip's display window.
+ *
+ * Why the EARLIEST and not just "changed": a keyframe edit at 8s cannot affect
+ * what is rendered at 2s, so invalidating the whole clip (or the whole
+ * timeline) would re-bake frames that are provably still correct. We return the
+ * first differing time and let the caller invalidate from there to the end.
+ */
+function earliestChangedKeyframeMs(
+  prev: Project,
+  next: Project,
+  clipId: string,
+): number | null {
+  const prevTracks = prev.keyframesByClip?.[clipId];
+  const nextTracks = next.keyframesByClip?.[clipId];
+
+  // Fast path: neither side has keyframes for this clip.
+  const prevHas = !!prevTracks && Object.keys(prevTracks).length > 0;
+  const nextHas = !!nextTracks && Object.keys(nextTracks).length > 0;
+  if (!prevHas && !nextHas) return null;
+
+  // A clip that gains or loses its first keyframe track is dirty from 0 (we
+  // cannot know which time the added/removed track "started" mattering).
+  if (prevHas !== nextHas) return 0;
+
+  const properties = new Set([
+    ...Object.keys(prevTracks ?? {}),
+    ...Object.keys(nextTracks ?? {}),
+  ]);
+
+  let earliest: number | null = null;
+  const consider = (t: number) => {
+    if (earliest === null || t < earliest) earliest = t;
+  };
+
+  for (const property of properties) {
+    const a = prevTracks?.[property];
+    const b = nextTracks?.[property];
+    if (!a || !b) {
+      // Track added or removed for this property.
+      consider(0);
+      continue;
+    }
+    if (a.defaultValue !== b.defaultValue) consider(0);
+    if (a.valueTypeName !== b.valueTypeName) consider(0);
+    if (
+      a.keyframes.length !== b.keyframes.length ||
+      JSON.stringify(a.keyframes) !== JSON.stringify(b.keyframes)
+    ) {
+      // Find the first keyframe index that differs (both arrays are kept in
+      // ascending time order by the reducer) and use its time. When the arrays
+      // differ in shape, this still yields a conservative lower bound.
+      const n = Math.min(a.keyframes.length, b.keyframes.length);
+      let differing = false;
+      for (let i = 0; i < n; i++) {
+        if (
+          JSON.stringify(a.keyframes[i]) !== JSON.stringify(b.keyframes[i])
+        ) {
+          consider(a.keyframes[i].time);
+          differing = true;
+          break;
+        }
+      }
+      if (!differing) {
+        // Length changed with a shared prefix: the new/removed keyframes are
+        // at the tail, so the earliest affected time is the shorter array's
+        // last time (or 0 when one side is empty).
+        const longer = a.keyframes.length > b.keyframes.length ? a : b;
+        const shorter = a.keyframes.length > b.keyframes.length ? b : a;
+        if (shorter.keyframes.length === 0) consider(0);
+        else consider(longer.keyframes[shorter.keyframes.length].time);
+      }
+    }
+  }
+
+  return earliest;
 }
 
 // ---- Main invalidation function ----
@@ -250,6 +338,32 @@ export async function invalidateOnEngineChange(
         reason: "transform-changed",
       });
       dbg("invalidate", `transform changed`, { clipId: id });
+    }
+
+    // Rule 9: Keyframes changed → invalidate from the earliest changed
+    // keyframe to the end of the clip's display range.
+    //
+    // Timeline time = clip display start + clip-local keyframe time, because a
+    // keyframe's `time` is measured from the clip's own start. Everything
+    // before that instant still evaluates to the same value, so we start the
+    // dirty range there rather than re-baking the whole clip.
+    const firstChangedLocal = earliestChangedKeyframeMs(prev, next, id);
+    if (firstChangedLocal !== null) {
+      const dirtyStart = Math.max(
+        0,
+        nextRange.startMs + firstChangedLocal - 500,
+      );
+      dirty.push({
+        startMs: dirtyStart,
+        endMs: nextRange.endMs,
+        reason: "keyframes-changed",
+      });
+      dbg("invalidate", `keyframes changed`, {
+        clipId: id,
+        firstChangedLocalMs: firstChangedLocal,
+        dirtyStart,
+        dirtyEnd: nextRange.endMs,
+      });
     }
 
     // Rule 3: Rotoscope changed
