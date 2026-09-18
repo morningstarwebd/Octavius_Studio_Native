@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "note": "Wired-surface allow-list for verify/bridge-wiring-gate.mjs. Every key here is a bridge surface the web UI is ALLOWED to touch. An entry is required BEFORE the wiring lands (ledger I.10.2: one surface per change, each with contract tests). Keys are either an `octavius_*` command name, a Tauri core plugin command (`plugin:<plugin>|<command>`), an `@tauri-apps/*` module, or an `octavius://event` name. Appendix F.6 verified zero UI bridge callers; the gate is a tripwire, not a coverage report.",
+  "entryFormat": {
+    "octavius_example_command": {
+      "reason": "what the UI needs this for",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11",
+      "contractTest": "path to the test that proves the surface",
+      "wiredOn": "YYYY-MM-DD"
+    }
+  },
+  "wired": {
+    "octavius://playback-tick": {
+      "reason": "GATE 1.2 transport surface. The Rust shell's playback clock (spawn_playback_clock, apps/desktop/src-tauri/src/lib.rs) emits PlaybackTransport on this event. The UI subscribes READ-ONLY to mirror it; it does not write the playhead (that is the GATE 1.3 authority handoff).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2",
+      "contractTest": "apps/editor-ui/tests/native-transport-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "plugin:event|listen": {
+      "reason": "Tauri core `event` plugin command (tauri/src/event/plugin.rs), called from the zero-dependency shim in apps/editor-ui/src/features/editor/bridge/native-event-bridge.ts. `@tauri-apps/api` is deliberately NOT added to the UI (I.6 / product decision), so the shim speaks the wire protocol directly via window.__TAURI_INTERNALS__.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2",
+      "contractTest": "apps/editor-ui/tests/native-transport-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "plugin:event|unlisten": {
+      "reason": "Teardown half of the same subscription. Must call it so Rust stops emitting to a webview that unmounted; the returned unsubscribe function is idempotent and also unregisters the JS callback id.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2",
+      "contractTest": "apps/editor-ui/tests/native-transport-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius_playback_play": {
+      "reason": "W7.1 transport wiring. Routes the PLAY/TOGGLE_PLAY intents from use-timeline-events.ts to the Rust engine so its clock becomes the playhead authority. Additive: the existing store dispatch and ref.play() still run for pixels.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2 (W7.1)",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius_playback_pause": {
+      "reason": "W7.1 transport wiring. PAUSE intent; its returned transport carries playing=false, which releases the playhead latch so the web drivers resume.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2 (W7.1)",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius_playback_seek": {
+      "reason": "W7.1 transport wiring. SEEK intent from scrub/seek. Argument is camelCase `timeMs` (Tauri renames command args to camelCase by default) for the Rust `time_ms: f64` parameter.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2 (W7.1)",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius_playback_step_frame": {
+      "reason": "W7.1 transport wiring. SEEK_BY_FRAMES intent. The native step is ±1 frame, so a multi-frame step issues that many calls; argument is camelCase `direction` for Rust `direction: i32`.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2 (W7.1)",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius://preview-frame": {
+      "reason": "GATE 1.3 scene surface. The Rust render loop (spawn_render_loop, apps/desktop/src-tauri/src/lib.rs) emits PreviewFrame { transport, width, height, png_base64 } while preview is enabled AND playing. The UI subscribes READ-ONLY to mirror the pixels and never writes project state. Since GATE 1.3 the pixels ARE painted, by the single consumer in player/native-preview-overlay.tsx (contract: apps/editor-ui/tests/native-preview-overlay-contract.test.ts). The mirror narrows the frame to NativePreviewImage, so the transport field never reaches the paint path.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.3",
+      "contractTest": "apps/editor-ui/tests/native-preview-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius_preview_config": {
+      "reason": "GATE 1.4 write half. The ONLY way PreviewConfig.enabled becomes true (no compiled-in default). Also derives the streamed size from the sequence canvas when given 0 and clamps a hostile size at the boundary. Called from player/native-preview-driver.ts.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.4",
+      "contractTest": "apps/editor-ui/tests/native-preview-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
+    "octavius_render_frame": {
+      "reason": "GATE 1.3 scrub/seek path. Returns RenderedFrameView { width, height, png_base64 } for one frame at a given time, covering the case the event stream cannot: the transport is paused. Argument is camelCase `timeMs` for the Rust `time_ms: f64` parameter. The claimed contractTest proves the wire call itself (native-preview-driver.ts is the only caller); the coalescing layer around it is proven separately by apps/editor-ui/tests/native-preview-scrub-contract.test.ts, which injects `requestFrame` and so deliberately never names the command.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.3",
+      "contractTest": "apps/editor-ui/tests/native-preview-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    }
+  }
+}
