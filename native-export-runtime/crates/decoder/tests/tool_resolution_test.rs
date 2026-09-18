@@ -95,3 +95,49 @@ fn bogus_env_var_override_is_ignored_and_search_continues() {
     unsafe { std::env::remove_var("NER_TEST_TOOL_BOGUS") };
     assert_eq!(resolved, None);
 }
+
+#[test]
+fn bundled_binary_outranks_a_path_scan_match() {
+    // N13 ("located deterministically") is the contract that a binary bundled
+    // next to the executable — the "ship ffmpeg with the app" path — is
+    // preferred over any copy found on PATH. Resolution is a fixed-order
+    // ladder (env → bundled-exe → PATH scan → well-known → unix → where), so
+    // the bundled step (2) must run before the PATH scan (3). If those two
+    // steps are ever reordered, an install that bundles its own ffmpeg would
+    // silently fall back to a possibly-different system ffmpeg.
+    //
+    // Fully hermetic: a uniquely-named fake is written into the test binary's
+    // own directory (the bundled location) AND into a temp dir placed on PATH,
+    // then both are removed. No system directory is touched.
+    let exe = std::env::current_exe().expect("current_exe");
+    let dir = exe.parent().expect("exe parent");
+    let name = "ner-decoder-bundle-rank-probe.exe";
+    let bundled = dir.join(name);
+    std::fs::write(&bundled, b"probe").expect("write bundled probe");
+
+    let tmp = std::env::temp_dir().join(format!(
+        "ner-decoder-bundle-rank-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&tmp).expect("mkdir tmp");
+    std::fs::write(tmp.join(name), b"probe").expect("write path probe");
+
+    let original_path = std::env::var_os("PATH");
+    unsafe { std::env::set_var("PATH", &tmp) };
+
+    let resolved = ner_decoder::resolve_tool("NER_TEST_BUNDLE_RANK_OVERRIDE", &[name], &[]);
+
+    // Restore environment before any assertion so a later failure leaves the
+    // process clean for sibling tests.
+    unsafe { std::env::remove_var("NER_TEST_BUNDLE_RANK_OVERRIDE") };
+    std::env::set_var("PATH", original_path.unwrap_or_default());
+    let _ = std::fs::remove_file(&bundled);
+    let _ = std::fs::remove_file(tmp.join(name));
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    assert_eq!(
+        resolved.as_deref(),
+        Some(bundled.to_string_lossy().as_ref()),
+        "a binary bundled next to the exe must outrank a PATH-located copy"
+    );
+}
