@@ -23,6 +23,7 @@ import { onPlayerEvent } from "./player-bus";
 import { setPlaying } from "../engine/commands";
 import { getLivePlayheadMs } from "../player/media-playhead";
 import { pushLivePlayhead, flushLivePlayhead } from "../player/live-playhead";
+import { driveNativeTransport } from "../player/native-transport-driver";
 
 const useTimelineEvents = (): void => {
   const playerRef = usePlayerRef();
@@ -94,6 +95,30 @@ const useTimelineEvents = (): void => {
   useEffect(() => {
     const unsub = onPlayerEvent((event) => {
       const ref = playerRef;
+      // W7.1: mirror every transport intent into the native engine. This is
+      // ADDITIVE — the web path below still drives the player element for
+      // pixels; the native clock additionally becomes the playhead authority
+      // (see native-transport-driver.ts). A no-op outside the Tauri shell.
+      switch (event.type) {
+        case "SEEK":
+          driveNativeTransport({ type: "seek", timeMs: event.timeMs });
+          break;
+        case "PLAY":
+          driveNativeTransport({ type: "play" });
+          break;
+        case "PAUSE":
+          driveNativeTransport({ type: "pause" });
+          break;
+        case "TOGGLE_PLAY":
+          driveNativeTransport({
+            type: "toggle",
+            currentlyPlaying: engineStore.getState().ui?.isPlaying ?? false,
+          });
+          break;
+        case "SEEK_BY_FRAMES":
+          driveNativeTransport({ type: "stepFrames", frames: event.frames });
+          break;
+      }
       switch (event.type) {
         case "SEEK": {
           pushLivePlayhead(event.timeMs, { force: true });
