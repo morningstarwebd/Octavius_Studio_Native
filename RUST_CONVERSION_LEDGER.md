@@ -482,7 +482,7 @@ Conventions: `MIRRORED` = Rust counterpart exists (see §4–§7 for math); `TS-
 
 ### E.8 Rust docs/tools, runtime tests, audits, sidecar frontend, verify, desktop, packaging, connector extras, specs docs
 
-- `rust/engine/docs/` (45): machine inventories (COMMAND/EFFECT/TRANSITION/TEXT-ANIMATION/FONT/CAPTION/AUDIO/LUMETRI JSON + parity matrix + partial audit + dependency map + runtime-ref boundaries + migration graph/summary/manifest/audit + import tree + conversion graph) + `CHECKPOINTS/cycle-00..22` (N0 scaffold → N13 export, incl. key closure cycles 11/12 N4, 13 N5, 14–21 N6–N13, 22 fidelity audit FAILED with fix order keyframe→ffmpeg→cold-open→panels→easing→degraded→persistence→remainder; 267 findings). FIDELITY GATE IS RED — conversion work must follow its fix order; ledger §10 items map onto it. **UPDATE 2026-09-18:** fix-order item 1 (keyframe timestamp domain, N11 BLOCKER) is **CLOSED** — the audit described the retired slint UI; the Tauri+React architecture already implements the audit's own remedy, and the missing piece was the audit's required boundary test. Item 2 (ffmpeg availability, N13) is **CLOSED** — the deterministic resolver already exists; the gap was unproven precedence, now pinned by tests. Both: see the GATE 3B.1 / 3B.2 / 3B.3 entries below. Item 3 (cold-open defaults, N3/N4) is **CLOSED** — the native `create_empty_project` already mirrors TS `createEmptyProject` exactly (1080×1920, "Main", V1+A1 paired, zoom 0.1, transparent bg); the audit's line numbers pointed at a pre-fix file version. The gap was unproven *TS-drift* protection (the existing Rust test hardcodes values), now closed by a TS-source-scan parity pin. Item 4 (panels, N1/N5/N9/N8) is **CLOSED** — those findings describe a *retired slint UI* (`main.slint` no longer exists; the architecture is Tauri+React where the React editor is the panel UI). The two named left-column panels are real React components, and the native engine implements the panel-*state* commands the audit marked VERIFIED_EQUIVALENT. See the GATE 3B.4 entry below. Item 5 (easing math, N7/CROSS) is **CLOSED** — the audit's "CSS cubic-bezier instead of TS polynomials; ease-in-out-cubic and spring are linear passthroughs" was **already remediated**: both `apply_easing` and its duplicate `apply_transition_easing` implement the exact TS polynomial set, and exact-value tests (1e-12) plus a duplicate-agreement guard pin them. See the GATE 3B.5 entry below. The only remaining easing-adjacent item is **N11** (a narrow keyframe-bezier handle fallback, VERIFIED_EQUIVALENT overall) — recorded as **D-20**. Item 6 (degraded transitions, N8) is **CLOSED as a recorded divergence** — `flip`/`flipEntry` are genuinely 3D `rotateY` in TS with no native geometric equivalent; the engine degrades them to a fade and marks them DEGRADED / `parity_verified: false` (pinned by `capability_registry_never_marks_degraded_as_verified`). The full 2D-projection fix (`scale_x = cos θ`) is deferred behind a `scale_x` render field — recorded as **D-21**. The cycle-16 checkpoint doc now qualifies the "12 gallery actions." See the GATE 3B.6 entry below.
+- `rust/engine/docs/` (45): machine inventories (COMMAND/EFFECT/TRANSITION/TEXT-ANIMATION/FONT/CAPTION/AUDIO/LUMETRI JSON + parity matrix + partial audit + dependency map + runtime-ref boundaries + migration graph/summary/manifest/audit + import tree + conversion graph) + `CHECKPOINTS/cycle-00..22` (N0 scaffold → N13 export, incl. key closure cycles 11/12 N4, 13 N5, 14–21 N6–N13, 22 fidelity audit FAILED with fix order keyframe→ffmpeg→cold-open→panels→easing→degraded→persistence→remainder; 267 findings). FIDELITY GATE IS RED — conversion work must follow its fix order; ledger §10 items map onto it. **UPDATE 2026-09-18:** fix-order item 1 (keyframe timestamp domain, N11 BLOCKER) is **CLOSED** — the audit described the retired slint UI; the Tauri+React architecture already implements the audit's own remedy, and the missing piece was the audit's required boundary test. Item 2 (ffmpeg availability, N13) is **CLOSED** — the deterministic resolver already exists; the gap was unproven precedence, now pinned by tests. Both: see the GATE 3B.1 / 3B.2 / 3B.3 entries below. Item 3 (cold-open defaults, N3/N4) is **CLOSED** — the native `create_empty_project` already mirrors TS `createEmptyProject` exactly (1080×1920, "Main", V1+A1 paired, zoom 0.1, transparent bg); the audit's line numbers pointed at a pre-fix file version. The gap was unproven *TS-drift* protection (the existing Rust test hardcodes values), now closed by a TS-source-scan parity pin. Item 4 (panels, N1/N5/N9/N8) is **CLOSED** — those findings describe a *retired slint UI* (`main.slint` no longer exists; the architecture is Tauri+React where the React editor is the panel UI). The two named left-column panels are real React components, and the native engine implements the panel-*state* commands the audit marked VERIFIED_EQUIVALENT. See the GATE 3B.4 entry below. Item 5 (easing math, N7/CROSS) is **CLOSED** — the audit's "CSS cubic-bezier instead of TS polynomials; ease-in-out-cubic and spring are linear passthroughs" was **already remediated**: both `apply_easing` and its duplicate `apply_transition_easing` implement the exact TS polynomial set, and exact-value tests (1e-12) plus a duplicate-agreement guard pin them. See the GATE 3B.5 entry below. The only remaining easing-adjacent item is **N11** (a narrow keyframe-bezier handle fallback, VERIFIED_EQUIVALENT overall) — recorded as **D-20**. Item 6 (degraded transitions, N8) is **CLOSED as a recorded divergence** — `flip`/`flipEntry` are genuinely 3D `rotateY` in TS with no native geometric equivalent; the engine degrades them to a fade and marks them DEGRADED / `parity_verified: false` (pinned by `capability_registry_never_marks_degraded_as_verified`). The full 2D-projection fix (`scale_x = cos θ`) is deferred behind a `scale_x` render field — recorded as **D-21**. The cycle-16 checkpoint doc now qualifies the "12 gallery actions." See the GATE 3B.6 entry below. Item 7 (persistence envelope, N12/N3) is **CLOSED** — the envelope (N12) was **already** a bare project (stale premise); the real finding was N3's null-vs-omitted serialization (58 shape diffs), now fixed field-selectively with `skip_serializing_if` (**58 → 2**, the 2 being the intentional `playerRef`/`sceneMoveableRef` ref omission, D-22). See the GATE 3B.7 entry below.
 - `rust/engine/tools/` (25): `audit/` (aggregate/diff/compare/gap scripts + n3/n4/n5/n6_n7/n8_n9 JSON evidence + ts/rust case lists + backlog; `native/` ABSENT on disk — earlier reference corrected) + `migration/` (9 `.cjs` TS-AST→JSON→Rust generators using `video-editor/node_modules/typescript` — STALE PATH post-restructure to `apps/editor-ui`; fix path or vendor TS).
 - `native-export-runtime/tests/tests/` (25): canonical contract/parity, certification export (L0–L6 chain), e2e (1128-line), end-to-end colormatte, executor errors, feature coverage (2030-line sRGB math), integration, interaction torture, manifest parity (browser-kind parse gate), minimal GPU text placement, representation audit (structural asserts), text/caption coverage, transition BETWEEN invariant + export matrix (104×3) + panel parity + parity-18 + native dump, goldens (frames + harness I/O + MSE), typography e2e (preview=L2=L4=luma=L6), W-1 harness (determinism assert), caption template suite, common helpers. Fixtures: torture/simple-video/regression/gpu/av-sync/gallery-goldens/certification-chain/golden frames/transition manifest; parity-fixtures 01–08 shared wire fixtures + native manifest output; `src/golden_capture.rs` helpers. SDK (WS client + protocol types), protocol-schema (snapshot + messages JSON-Schema), docs (TRANSFORM_CONTRACT v4 supersedes old center/anchor claims; SNAPSHOT_AUDIT factor table), config (LocalTrusted origins + 300s idle), scripts (setup ps1, gallery-golden generator importing TS `computeFrameBasedStyle`), strays (build/test/forensic logs — 7 errors in eval_build.txt re: missing trace_evaluator fns — verify fixed or file task; PIPELINE_DIAGNOSIS_AND_PLAN; adapter example; verify-export ps1).
 - `system_INFO/` (13 + 9 issues + 11 docx binaries unreadable here): preview-playback architecture, WebGL lag analyses ×2, curve-editor plan, panels property audit, native-export gap audit, media storage/compatibility, AUDIO_DSP_CONTRACT (binding — changes need fixtures+dual suites) + CERTIFICATION_REPORT (5 certified effects), upload_store, agent details/plan, browser-agent plan (locked V1, separate runtime concept), CHUNK_0 baseline, transition-system analysis (overlap/progress/easing anchor), keyframe matrix + 2211-line implementation spec (canonical evaluate + non-negotiables — N11 basis), text-caption parity plan (P1-before-P3, no-silent-default rule), export text/caption gaps (validator never called = biggest missing piece; spacing strings; gradient disables; outline branch; glow; wordBehaviors; legacy anims→STATIC), ripple fix spec (N4 parity basis), nothing_During-cut (media-following arch + instrumentation — N5 mirror basis), WebGL perf root-cause + progressive-prep plan (APPROVED: idle-sliced warmup, per-family split, adaptive cap).
@@ -848,6 +848,16 @@ defects in the **already-shipped and "verified"** transport module, plus the rea
   **NOT RUN** rather than leaving them implied, and names exactly what automation cannot answer:
   frame *content* at a timecode, real-browser absence, whether coalescing *feels* responsive, and
   hardware smoothness.
+- **The Setup steps themselves were a trap — fixed 2026-09-18.** The checklist told the runner to start
+  *both* `pnpm --dir apps/editor-ui dev` **and** `pnpm --dir apps/desktop dev`. But `tauri dev` already
+  starts the frontend via `beforeDevCommand` (`tauri.conf.json`), and `dev-stable.js` runs `next dev`
+  with no explicit port, so it takes 3000 — the same port `devUrl` points at. Starting the frontend
+  separately makes the two `next dev` processes **race for 3000**; the loser silently moves to 3001, and
+  the browser and the shell window can then be showing *different servers*, silently invalidating the
+  A/B. The Setup section now says: run **only** `pnpm --dir apps/desktop dev`, then open
+  http://localhost:3000 in a browser (the same server the shell shows), and wait for both first
+  compiles before comparing. This is the same class as the framing fix above: a protocol written before
+  the wiring, where a step that *looks* harmless destroys the comparison.
 
 **The allow-list's contract-test half was an assertion, not an enforcement — 2026-09-18:**
 
@@ -1219,6 +1229,113 @@ The audit's preferred fix (a) — a faithful 2D projection `scale_x = cos θ` �
 addition propagated into the typography transform builder. That is a moderate pipeline change beyond the
 "smallest boundary," and the honest DEGRADED declaration is sufficient until true-3D text parity becomes a
 product requirement. Recorded as **D-21**.
+
+**GATE 3B.7 — persistence: N12 stale, N3 real (null-vs-omitted), fixed to 58→2 shape diffs, 2026-09-18:**
+Two findings in this gate.
+
+**N12 (envelope) — STALE.** The audit claimed the native persistence wrapped the project in an
+"invented `{schemaVersion, project}` envelope" that breaks JSON interchange, citing TS files that
+don't exist. Verified: `persistence_ops.rs::save_project_to_file` **already writes the bare
+`Project`** (`serde_json::to_string_pretty(project)`, no wrapper), matching `editor.tsx:228`
+`JSON.stringify(project)`. Proven by `saved_file_is_a_bare_ts_shaped_project` (asserts `clips`/
+`tracks`/`sequences`/`rootSequenceId` present, no `schemaVersion`/`project` wrapper) and
+`legacy_envelope_still_loads` (old envelope files still load). The fabricated `engine/persistence/*`
+citations were already removed from the module docstring. **No code change.**
+
+**N3 (null-vs-omitted) — REAL, now FIXED.** The native model serialised `Option::None` as `null`
+and default-false flags as `false`, whereas the frozen TS writer drops `undefined` properties
+(`JSON.stringify`). Measured by `verify/parity/diff.mjs`: **58 shape diffs**, `diffCount: 0`
+(semantically equivalent, but plan N4's acceptance is *identical* project JSON). Fixed
+**field-selectively** — this is the crux: fields the TS type declares `field?: T` are OMITTED when
+absent, but fields it declares `T | null` (e.g. `Transition.incomingClipId`, `UiState.markIn`)
+must KEEP emitting `null`, so a blanket change would have broken them:
+- `Clip` — `skip_serializing_if = "Option::is_none"` on `assetId, metadata, linkGroupId,
+  rotoscopeSourceTrackId, rotoscopeMatteSetId, rotoscopeMatteVersion, rotoscopeMatteQuality,
+  label, mergedClipData, sourceFps, sourceDuration, insertionIn, insertionOut`; and
+  `skip_serializing_if = "is_false"` on the default-false flags `isRotoscopeSubject, isMerged`
+  (TS never writes `isMerged: false`).
+- `UiState` — same on `activeTrackId, rotoscopePanelPosition, audioGraphPanelPosition`
+  (engine-core.ts:341,400,403).
+- `GlobalGradingState.params` — now defaults to `{}` (TS initialises it to `{}`,
+  engine-core.ts:612) instead of serde's `Value::Null`.
+
+Deserialization is unaffected: `#[serde(default)]` turns a missing key back into the default, so
+files written by either editor still load in the other. Re-measured: **`diff.mjs` verdict PASS,
+diffCount 0, shapeDiffCount 2**. The 2 remaining are `playerRef`/`sceneMoveableRef` — TS serialises
+these non-serializable runtime refs as `null`; native deliberately omits them (`model.rs:845`).
+Recorded as **D-22** (intentional divergence — mirroring a TS runtime leak would not be project
+data).
+
+Tests: `model.rs` gained 6 (`absent_optional_clip_fields_are_omitted_like_ts_json_stringify`,
+`present_optional_clip_fields_are_still_emitted`, `omitted_optional_fields_still_round_trip`,
+`null_nullable_fields_are_not_affected`, `absent_optional_ui_fields_are_omitted_like_ts_json_stringify`,
+`global_grading_params_serialize_as_empty_object_not_null`). Mutation-verified: reverting
+`asset_id` to plain `#[serde(default)]` fails the omission test ("emitted Some(Null)"); reverting
+the grading default to `Value::Null` fails the grading test. `octavius-core` 149 pass;
+`octavius-app` 155 pass. `PARITY_REPORT.md` updated from "FAIL — 58" to the resolved state.
+
+**GATE 3B.8 — remainder sweep: one engine fix + the rest classified, 2026-09-18:**
+Swept every FUNCTIONAL_DISCREPANCY / BLOCKER finding not covered by 3B.1–3B.7 (84 of that class), applying
+the same discipline: audit claim → inspect current code → real/stale → prove/fix → record. Classification:
+
+- **Reference-UI scope (not native-parity gaps).** The bulk are about the retired slint UI or the React
+  editor's own derivations: selectors (`octavius-core/src/selectors.rs` has 12 `pub fn` vs ~73 TS), keyboard
+  shortcuts, snap/collision, drag granularity, zoom, wiring callbacks, and the panels. Under the locked
+  Tauri+React architecture the React editor owns all of these (same reasoning as GATE 3B.4 / D-19). Recorded
+  as **D-23** (port a selector only when a *native* consumer needs it).
+- **Already covered by 3B.1–3B.7:** keyframe timestamp domain (N11 → 3B.1), transition easing (N7/CROSS →
+  3B.5), degraded flip (N8 → 3B.6), persistence (N12/N3 → 3B.7).
+- **Engine-scope real item — FIXED.** N9 "Hue/sat curve hue interpolation: missing neutral-outside-range
+  guard": `renderer/lumetri.rs::hs_hue` omitted the two `return 128.0` guards that `interpolateHueCurveFixed`
+  (gpu-video-wrapper.tsx:923-925) and the native sibling `hs_linear` both have. Without them an input hue
+  outside the control-point span returned the last point's y instead of neutral 128, shifting hueVsHue /
+  hueVsSat / hueVsLuma colours the frozen app leaves untouched. Added the two guards; unit tests
+  (`hs_hue_returns_neutral_outside_the_control_range`, `hs_linear_also_returns_neutral_outside_the_control_range`)
+  pin both curves. Mutation-verified: removing the guards fails the test with `left: 40.0, right: 128.0`.
+- **Engine-scope real items — recorded as decisions (not started):** **D-24** 24 of 52 enabled transitions
+  render as a plain cross-dissolve (log-only degradation); **D-25** input LUT is state-only (10/12 inert);
+  **D-26** the lumetri clamp surface drops 18 per-channel paths; **D-27** the audio-volume unit contract on
+  the keyframed path is heuristic; **D-28** end-of-content pauses at `duration` not `duration − 1000/fps`.
+  These are fidelity refinements + scope calls, deliberately not "fixed" unilaterally (per the standing
+  "don't manufacture changes / don't start new features" rule).
+
+**GATE 3 EXIT — REACHED 2026-09-18.** All of 3A.1–3A.3 and 3B.1–3B.8 are closed. Verified green: parity
+`diff.mjs` PASS (0 value diffs, 2 intentional shape diffs — D-22), probe parity 6/6, bridge gate PASS +
+negative suite 30/30, `octavius-core` 149 · `octavius-app` 155 · `ner-renderer` 58 · `ner-decoder` 15 ·
+e2e export 8/8, `tsc --noEmit` 87 = baseline. **GATE 2 (manual native-vs-reference) is the next human step
+and must be run before native preview parity is declared complete.** GATE 4 stays locked.
+
+**Render parity — identity transforms PROVEN, transform cases BLOCKED by an oracle gap, 2026-09-18:**
+`verify/parity/scene-diff.mjs` runs four 64×64 cases (native `render_monitor` vs web golden
+CanvasRenderer): **`solid` PASS — MSE 0, 4096/4096 pixels identical**; `scaled` / `offset` / `opacity`
+**BLOCKED (D-29)**. Overall status **PARTIAL**. The pre-existing single-case FAIL (MSE 21675, every pixel
+differing) was a **harness fixture bug, not an engine divergence**:
+
+- The fixture (`octavius-playback/tests/scene_parity.rs`) built a `colormatte` clip. The web *golden*
+  path (`render-instruction-builder.ts` `switch (clip.type)`) handles only `video`, `image`, `text`,
+  `caption` — **there is no `colormatte` case** — so the web side fell through and drew nothing while the
+  native side correctly drew solid red.
+- **Fix:** the shared scenes use **`image`** clips (`details.src = "parity-solid"`, 64×64). Both engines
+  key media by `details.src` (native `clip_eval.rs:239`, web `compile-scene.ts:187`); each side is handed
+  the *same* solid-red image — native via a `SolidFrameProvider` + `render_monitor_with_providers`, web via
+  `resolveMedia` in `scene-harness.ts`.
+- **Falsifiability proven, not assumed:** mutating the web colour to blue → FAIL (MSE 43350, 4096
+  differing pixels); restoring red → PASS. The native per-case guards are retained so empty frames cannot
+  fake a match.
+- **D-29 — the transform cases are blocked by the ORACLE, not the engine.** The static value is correct
+  through the snapshot (`snapshot.ts:114` copies `transform` → `scaleX` 0.5) and the compiled SceneIR node
+  (`compile-scene.ts:203/511` → `tracks.scaleX.staticValue` 0.5), but `evaluateSceneAtTime` returns an
+  **identity** evaluated transform (`scaleX` 1). Native applies the transform correctly (renders a 32×32
+  centre block). So the web golden/export scene evaluator renders **static, non-keyframed** transforms as
+  identity — a gap in the verification oracle inside the frozen web path, with no native impact. Recorded,
+  not fixed; the harness marks those cases `BLOCKED` with the reason (a non-declared divergence still
+  FAILs the run).
+- **Also fixed:** `scene-diff.mjs` read `preview_scene.rgba` *before* checking it existed, so its `SKIP`
+  branch was dead code and a missing capture crashed the differ; it now checks both inputs and SKIPs
+  cleanly.
+- **Scope:** proves **render** parity for identity-transform content. Does **not** replace GATE 2 — real
+  media decode, live playback smoothness, audio-device output and the real-browser absence check still need
+  the manual run.
 
 ## Appendix H — Exact test enumeration (feature-wise TDD, 2026-09-17)
 
