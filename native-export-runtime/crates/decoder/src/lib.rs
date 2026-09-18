@@ -990,3 +990,28 @@ impl Default for AssetStore {
         Self::new(PathBuf::from("."))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn well_known_dirs_include_c_ffmpeg_root() {
+        // N13's "located deterministically" contract includes a fixed set of
+        // well-known install locations searched after PATH. The always-present
+        // `C:/ffmpeg` root (and its `bin`) must be among them regardless of
+        // env vars, so a refactor that drops this step regresses the contract
+        // and is caught even on a bare CI machine. `C:/ffmpeg` is hardcoded in
+        // `well_known_dirs`, so this assertion is environment-independent.
+        let dirs = well_known_dirs();
+        let normalized: Vec<String> = dirs
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/").to_lowercase())
+            .collect();
+        assert!(
+            normalized.iter().any(|d| d.contains("c:/ffmpeg")),
+            "well-known dirs must search C:/ffmpeg (and its bin): {normalized:?}"
+        );
+    }
+}
