@@ -37,6 +37,7 @@ import {
   deleteClips,
   removeTransition,
 } from "./engine/commands";
+import { mirrorCommandToNative } from "./bridge/native-content-driver";
 import { setClipboard, getClipboard } from "./timeline/clip-clipboard";
 import { nanoid } from "./engine/engine-core";
 import type { Clip } from "./engine/engine-core";
@@ -798,7 +799,12 @@ export default function MenuBar({
       const transIds: string[] = [];
       const clipIds: string[] = [];
       for (const id of ids) { if ((s as any).transitions?.[id]) transIds.push(id); else clipIds.push(id); }
-      for (const tid of transIds) dispatch(removeTransition(tid));
+      for (const tid of transIds) {
+        const removeCmd = removeTransition(tid);
+        dispatch(removeCmd);
+        // Fix 4-D1: cut/clear must delete the transition natively too.
+        mirrorCommandToNative(removeCmd);
+      }
       if (clipIds.length) dispatch(deleteClips(clipIds));
     },
     onCopy: () => {
@@ -835,7 +841,14 @@ export default function MenuBar({
       const sel = (s.ui?.selection ?? []) as string[];
       if (sel.length === 0) return;
       const clipIds: string[] = [];
-      for (const id of sel) { if ((s as any).transitions?.[id]) dispatch(removeTransition(id)); else clipIds.push(id); }
+      for (const id of sel) {
+        if ((s as any).transitions?.[id]) {
+          const removeCmd = removeTransition(id);
+          dispatch(removeCmd);
+          // Fix 4-D1: keep the native transition table in step with the TS one.
+          mirrorCommandToNative(removeCmd);
+        } else clipIds.push(id);
+      }
       if (clipIds.length) dispatch(deleteClips(clipIds));
     },
     onDuplicate: () => {

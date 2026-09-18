@@ -76,6 +76,7 @@ import {
   selectClipAtPlayhead,
 } from "../engine/selectors";
 import { removeTransition, updateTransition, applyTransition, addUpload as addUploadCmd, trimClipEdge } from "../engine/commands";
+import { mirrorCommandToNative } from "../bridge/native-content-driver";
 import { setSelection, setPlayhead, seekPlayer, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete } from "../engine/ripple-delete";
 import { toast } from "sonner";
@@ -1737,9 +1738,11 @@ const Timeline = () => {
       }
 
       if (outgoingClip && incomingClip) {
-        engineStore.dispatch(
-          applyTransition(outgoingClip.id, incomingClip.id, kind, transDurationMs)
-        );
+        const command = applyTransition(outgoingClip.id, incomingClip.id, kind, transDurationMs);
+        engineStore.dispatch(command);
+        // Fix 4-D1: mirror into the native store so the dropped transition is
+        // actually part of the native timeline the native renderer draws.
+        mirrorCommandToNative(command);
         setDragOverTime(null);
         clearDragData();
         return;
@@ -1767,17 +1770,20 @@ const Timeline = () => {
       }
 
       if (edgeClip) {
-        if (isStartEdge) {
-          // Fade In: transition from black â†’ clip (no outgoing clip)
-          engineStore.dispatch(
-            applyTransition(edgeClip.id, null, kind, transDurationMs)
-          );
-        } else {
-          // Fade Out: transition from clip â†’ black (no incoming clip)
-          engineStore.dispatch(
-            applyTransition(edgeClip.id, null, kind, transDurationMs)
-          );
-        }
+        // Both edge branches build the SAME command: `applyTransition` with a
+        // null incoming clip, and no `placement`, so the reducer derives it
+        // (`placement ?? (incomingClipId ? "BETWEEN" : "OUT")`) — exactly as it
+        // did before this change. Fix 4-D1 is a WIRING fix, not a semantics fix:
+        // `isStartEdge` picks which clip is the subject above and has no bearing
+        // on the command, so it is deliberately not consulted here.
+        //
+        // (This is also why the edge branches are not merged into one: they are
+        // documented separately as Fade In / Fade Out, and collapsing them would
+        // be a behaviour change hiding inside a wiring commit.)
+        const command = applyTransition(edgeClip.id, null, kind, transDurationMs);
+        engineStore.dispatch(command);
+        // Fix 4-D1: same object to the native store (see the BETWEEN branch).
+        mirrorCommandToNative(command);
         setDragOverTime(null);
         clearDragData();
         return;
@@ -2332,7 +2338,10 @@ const Timeline = () => {
                       const onMouseMove = (me: MouseEvent) => {
                         const deltaMs = (me.clientX - startClientX) / pixelsPerMs;
                         const newDuration = Math.max(100, startDuration + deltaMs);
-                        dispatch(updateTransition(t.id, { durationMs: newDuration }));
+                        const resizeCommand = updateTransition(t.id, { durationMs: newDuration });
+                        dispatch(resizeCommand);
+                        // Fix 4-D1: live drag resize must also drive the native store.
+                        mirrorCommandToNative(resizeCommand);
                       };
                       const onMouseUp = () => {
                         window.removeEventListener('mousemove', onMouseMove);
@@ -2351,7 +2360,10 @@ const Timeline = () => {
                       const onMouseMove = (me: MouseEvent) => {
                         const deltaMs = -(me.clientX - startClientX) / pixelsPerMs;
                         const newDuration = Math.max(100, startDuration + deltaMs);
-                        dispatch(updateTransition(t.id, { durationMs: newDuration }));
+                        const resizeCommand = updateTransition(t.id, { durationMs: newDuration });
+                        dispatch(resizeCommand);
+                        // Fix 4-D1: live drag resize must also drive the native store.
+                        mirrorCommandToNative(resizeCommand);
                       };
                       const onMouseUp = () => {
                         window.removeEventListener('mousemove', onMouseMove);

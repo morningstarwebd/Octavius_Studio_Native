@@ -9,6 +9,7 @@ import {
 	addUpload as addUploadCmd,
 	applyTransition,
 } from "../engine/commands";
+import { mirrorCommandToNative } from "../bridge/native-content-driver";
 import {
 	type Clip,
 	type Track,
@@ -119,16 +120,18 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 				});
 			}
 
-			// Dispatch the transition command
-			engineStore.dispatch(
-				applyTransition(
-					outgoingClip.id,
-					incomingClip.id,
-					transitionKind,
-					durationMs,
-					params,
-				),
+			// Dispatch the transition command. Fix 4-D1: the SAME object also
+			// goes to the native store, so a transition dropped on the monitor
+			// is part of the native timeline the native renderer draws.
+			const applyCmd = applyTransition(
+				outgoingClip.id,
+				incomingClip.id,
+				transitionKind,
+				durationMs,
+				params,
 			);
+			engineStore.dispatch(applyCmd);
+			mirrorCommandToNative(applyCmd);
 
 			clearDragData();
 			return;

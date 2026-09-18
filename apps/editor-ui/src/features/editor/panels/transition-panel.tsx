@@ -23,6 +23,7 @@ import {
 } from "../engine/engine-provider";
 import { selectSelectedTransition, selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { updateTransition, removeTransition, applyTransition } from "../engine/commands";
+import { mirrorCommandToNative } from "../bridge/native-content-driver";
 import { engineStore, type Clip, type Transition, type TransitionPlacement } from "../engine/engine-core";
 import { transitionIntervalMs } from "../engine/engine-core";
 import {
@@ -93,7 +94,14 @@ const TransitionCustomControls: React.FC<{
   transition: Transition;
   def: VideoTransitionDef;
 }> = ({ transition, def }) => {
-  const dispatch = useEngineDispatch();
+  const engineDispatch = useEngineDispatch();
+
+  // Fix 4-D1: control edits must reach the native store too, or the native
+  // renderer keeps drawing the transition's apply-time params forever.
+  const dispatch = (command: ReturnType<typeof updateTransition>) => {
+    engineDispatch(command);
+    mirrorCommandToNative(command);
+  };
 
   const updateParam = useCallback(
     (key: string, value: number | string | boolean) => {
@@ -219,8 +227,17 @@ const TransitionCustomControls: React.FC<{
 const TransitionEditView: React.FC<{ transition: Transition }> = ({
   transition,
 }) => {
-  const dispatch = useEngineDispatch();
+  const engineDispatch = useEngineDispatch();
   const def = getTransitionDef(transition.kind);
+
+  // Fix 4-D1: duration / alignment / easing / reverse / remove must all reach
+  // the native store, not just the TS one.
+  const dispatch = (
+    command: ReturnType<typeof updateTransition> | ReturnType<typeof removeTransition>
+  ) => {
+    engineDispatch(command);
+    mirrorCommandToNative(command);
+  };
 
   const handleDurationChange = useCallback(
     (ms: number) => {
@@ -666,16 +683,18 @@ const TransitionBrowser: React.FC = () => {
 
       const placement = effectivePlacement;
 
-      dispatch(
-        applyTransition(
-          outgoingClipId,
-          incomingClipId,
-          t.kind,
-          durationMs,
-          params,
-          { placement }
-        )
+      const applyCommand = applyTransition(
+        outgoingClipId,
+        incomingClipId,
+        t.kind,
+        durationMs,
+        params,
+        { placement }
       );
+      dispatch(applyCommand);
+      // Fix 4-D1: the SAME object goes to the native store, so the native
+      // timeline actually owns the transition the native renderer must draw.
+      mirrorCommandToNative(applyCommand);
 
       // Verify the transition was actually stored (reducer may silently reject).
       const newState = engineStore.getState();

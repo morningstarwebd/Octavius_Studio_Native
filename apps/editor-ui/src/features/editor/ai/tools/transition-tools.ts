@@ -6,6 +6,7 @@ import {
   updateTransition,
   removeTransition,
 } from "@/features/editor/engine";
+import { mirrorCommandToNative } from "@/features/editor/bridge/native-content-driver";
 import { VIDEO_TRANSITIONS, getTransitionDef, isTransitionDisabled } from "@/features/editor/data/video-transitions";
 import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
@@ -79,7 +80,12 @@ export function buildTransitionTools() {
         if (easing) options.easing = easing;
         if (placement) options.placement = placement;
         if (reverse !== undefined) options.reverse = reverse;
-        engineStore.dispatch(applyTransition(out.id, incId, kind, dur, params ?? {}, options));
+        const applyCmd = applyTransition(out.id, incId, kind, dur, params ?? {}, options);
+        engineStore.dispatch(applyCmd);
+        // Fix 4-D1: an AI-applied transition must reach the native store, or
+        // the assistant would appear to work while the native timeline stayed
+        // untouched.
+        mirrorCommandToNative(applyCmd);
         const created = Object.values(engineStore.getState().transitions ?? {}).find(
           (t: any) => t.outgoingClipId === out.id,
         );
@@ -117,7 +123,9 @@ export function buildTransitionTools() {
         if (placement !== undefined) changes.placement = placement;
         if (reverse !== undefined) changes.reverse = reverse;
         if (params !== undefined) changes.params = params;
-        engineStore.dispatch(updateTransition(transitionId, changes as never));
+        const updateCmd = updateTransition(transitionId, changes as never);
+        engineStore.dispatch(updateCmd);
+        mirrorCommandToNative(updateCmd);
         return { ok: true, verified: true, transitionId };
       },
     }),
@@ -127,7 +135,9 @@ export function buildTransitionTools() {
       inputSchema: zodSchema(z.object({ transitionId: z.string() })),
       needsApproval: requiresApproval("remove_transition"),
       execute: async ({ transitionId }) => {
-        engineStore.dispatch(removeTransition(transitionId));
+        const removeCmd = removeTransition(transitionId);
+        engineStore.dispatch(removeCmd);
+        mirrorCommandToNative(removeCmd);
         const stillExists = Boolean(engineStore.getState().transitions?.[transitionId]);
         return { ok: true, verified: !stillExists, transitionId };
       },

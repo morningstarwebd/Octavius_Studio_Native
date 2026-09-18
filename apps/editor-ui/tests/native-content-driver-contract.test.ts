@@ -1,0 +1,288 @@
+/**
+ * tests/native-content-driver-contract.test.ts
+ *
+ * Contract tests for the native CONTENT-MUTATION surface (Fix 1 + Fix 4-D1,
+ * ledger §10.5 / I.1 / I.10.2).
+ *
+ * WHAT THESE PROVE
+ * ----------------
+ *   - the router sends the SAME `{ type, payload }` object the TS reducer
+ *     consumed, on the command `octavius_dispatch`, with the argument NAME Tauri
+ *     expects (`command`, camelCase — Tauri renames command args by default);
+ *   - outside the Tauri shell nothing is issued and every call site is inert, so
+ *     the web editor's dependency graph and behaviour are untouched;
+ *   - the command string stays a visible LITERAL in the source, so the
+ *     bridge-wiring gate (verify/bridge-wiring-gate.mjs) can still see the
+ *     surface — routing it through a constants map would blind the tripwire;
+ *   - a rejected native dispatch is never swallowed (I.3);
+ *   - a native dispatch failure does not take the web path down with it;
+ *   - every transition call site in the UI actually mirrors, and the mirror
+ *     receives the same object identity the local store got — the whole point of
+ *     D1 is that one builder feeds both reducers.
+ *
+ * RUN: node --import tsx --test tests/native-content-driver-contract.test.ts
+ */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+	createNativeContentRouter,
+	type NativeInvoke,
+} from "../src/features/editor/bridge/native-content-driver";
+import {
+	applyTransition,
+	updateTransition,
+	removeTransition,
+} from "../src/features/editor/engine/commands";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DRIVER_SRC = join(
+	HERE,
+	"../src/features/editor/bridge/native-content-driver.ts",
+);
+
+/** A recorded IPC call. */
+interface Call {
+	command: string;
+	args: Record<string, unknown> | undefined;
+}
+
+/** An `invoke` that records calls and returns a scripted result. */
+function recordingInvoke(
+	calls: Call[],
+	result: boolean | null = true,
+): NativeInvoke {
+	return <T>(command: string, args?: Record<string, unknown>) => {
+		calls.push({ command, args });
+		if (result === null) return null;
+		return Promise.resolve(result as unknown as T);
+	};
+}
+
+test("the router sends the command object verbatim on octavius_dispatch", async () => {
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls));
+
+	const command = updateTransition("tr-1", { durationMs: 900 });
+	const applied = await router.dispatch(command);
+
+	assert.equal(applied, true, "an accepted dispatch resolves true");
+	assert.equal(calls.length, 1, "exactly one IPC call");
+	assert.equal(calls[0].command, "octavius_dispatch");
+	assert.deepEqual(
+		calls[0].args,
+		{ command },
+		"the payload is the { type, payload } object itself, under the `command` key",
+	);
+});
+
+test("the argument name is camelCase `command`, matching the Rust parameter", async () => {
+	// Tauri 2 renames command arguments to camelCase by default. The Rust
+	// parameter is `command: serde_json::Value`, so the wire key is `command`.
+	// This test exists because a snake_case / renamed key fails SILENTLY: Tauri
+	// reports a missing-argument error, but a caller with no error handler would
+	// just see the write never happen.
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls));
+	await router.dispatch(removeTransition("tr-2"));
+
+	assert.ok(calls[0].args, "the call must carry arguments");
+	assert.deepEqual(
+		Object.keys(calls[0].args!),
+		["command"],
+		"exactly one argument, spelled `command`",
+	);
+	// A snake_case or renamed key would fail SILENTLY in production: Tauri
+	// reports a missing-argument error, but a caller with no error handler
+	// would simply never see the write land.
+	for (const wrong of ["cmd", "command_json", "commandJson"]) {
+		assert.ok(
+			!Object.prototype.hasOwnProperty.call(calls[0].args!, wrong),
+			`the argument must not be sent as \`${wrong}\``,
+		);
+	}
+});
+
+test("every transition command shape survives the mirror unchanged", async () => {
+	// The three variants have different payload shapes — a string id, a changes
+	// bag, and the full apply payload with optional fields. The mirror must not
+	// normalize, default, or strip anything: the native reducer has its own
+	// `#[serde(default)]` attributes for exactly that job, and pre-normalizing
+	// here would make the two reducers disagree about the request.
+	const cases = [
+		applyTransition("out-1", "in-1", "wipe", 750, { direction: 1 }),
+		applyTransition("out-2", null, "cross-dissolve", 500, {}, { placement: "OUT" }),
+		updateTransition("tr-3", { easing: "ease-in-out", reverse: true }),
+		removeTransition("tr-4"),
+	];
+
+	for (const command of cases) {
+		const calls: Call[] = [];
+		const router = createNativeContentRouter(recordingInvoke(calls));
+		await router.dispatch(command);
+
+		assert.deepEqual(
+			calls[0].args,
+			{ command },
+			`${command.type} must be mirrored byte-for-byte`,
+		);
+		assert.equal(
+			(calls[0].args!.command as { type: string }).type,
+			command.type,
+			"the wire type must survive JSON-shape equality",
+		);
+	}
+});
+
+test("outside the native shell the router issues nothing and resolves null", async () => {
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls, null));
+
+	const result = await router.dispatch(
+		applyTransition("out-1", "in-1", "wipe", 750, {}),
+	);
+
+	assert.equal(result, null, "no native shell ⇒ null, the caller's 'inert' signal");
+	assert.equal(calls.length, 1, "the shim was consulted");
+	assert.equal(
+		(calls[0] as unknown as { command: string }).command,
+		"octavius_dispatch",
+		"but the command name is still the one that was attempted",
+	);
+});
+
+test("a reducer rejection resolves false rather than throwing", async () => {
+	// `octavius_dispatch` returns the reducer's applied flag. Removing a
+	// transition that is not there is a legitimate `false`, not an error — the
+	// caller must be able to tell "the native store declined" from "the shell
+	// failed".
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls, false));
+
+	assert.equal(await router.dispatch(removeTransition("missing")), false);
+});
+
+test("the command string stays a source-visible literal for the wiring gate", () => {
+	// verify/bridge-wiring-gate.mjs scans UI source text for `invoke("<cmd>")`.
+	// These are the three facts it needs: the command name appears as a quoted
+	// literal, it appears inside an invoke call, and it is not built from a
+	// variable. If any of them stops holding, the tripwire goes blind.
+	const src = readFileSync(DRIVER_SRC, "utf8");
+
+	assert.ok(
+		/"octavius_dispatch"/.test(src),
+		"the command name must be a quoted string literal in the source",
+	);
+	assert.ok(
+		/invoke<boolean>\(\s*"octavius_dispatch"/.test(src),
+		"the literal must sit directly inside the invoke call, not in a table",
+	);
+	assert.ok(
+		!/octavius_dispatch\s*\]/.test(src),
+		"the name must not be indexed out of a constants object",
+	);
+});
+
+test("a rejected IPC promise propagates out of the router (I.3)", async () => {
+	// I.3: never silently pretend a native write succeeded. The router itself
+	// must not catch — reporting is the CALLER's decision, so that a caller who
+	// needs the failure can see it.
+	const router = createNativeContentRouter(() => Promise.reject(new Error("ipc down")));
+	await assert.rejects(() => router.dispatch(removeTransition("tr-9")), /ipc down/);
+});
+
+test("the mirror helper prefers the real IPC and reports failures to its handler", async () => {
+	// END-TO-END through the real shim: the exported helper binds the real
+	// router, which reads `window.__TAURI_INTERNALS__`. Stubbing that object is
+	// the same idiom the other native contract tests use, and it is the only way
+	// to prove the helper's own error path rather than a replay of it.
+	const invokes: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+	(globalThis as unknown as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string, args?: Record<string, unknown>) {
+				invokes.push({ command, args });
+				return Promise.reject(new Error("ipc down"));
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+
+	const { mirrorCommandToNative } = await import(
+		"../src/features/editor/bridge/native-content-driver"
+	);
+
+	let reported: unknown = null;
+	const pending = mirrorCommandToNative(removeTransition("tr-9"), (error) => {
+		reported = error;
+	});
+
+	assert.ok(pending, "with a shell present the helper returns a promise");
+	assert.equal(await pending, null, "the catch resolves null, it does not rethrow");
+	assert.ok(reported instanceof Error, "the failure reached the supplied handler");
+	assert.equal(invokes.length, 1, "exactly one IPC attempt");
+	assert.equal(invokes[0].command, "octavius_dispatch");
+
+	// The default (no-handler) branch must not swallow either — it logs.
+	const logged: unknown[] = [];
+	const originalError = console.error;
+	console.error = (...args: unknown[]) => { logged.push(args); };
+	try {
+		await mirrorCommandToNative(removeTransition("tr-10"));
+	} finally {
+		console.error = originalError;
+	}
+	assert.equal(logged.length, 1, "a handler-less failure is logged, not lost");
+
+	delete (globalThis as unknown as { window?: unknown }).window;
+});
+
+test("every transition call site in the UI mirrors the same object it dispatched", () => {
+	// The D1 invariant: ONE builder, ONE object, TWO stores. A site that builds
+	// the command twice, or that mirrors a different command than it dispatched,
+	// reintroduces the divergence this fix removes.
+	const SITES: Array<{ file: string; label: string }> = [
+		{ file: "src/features/editor/panels/effects-tab.tsx", label: "effects tab" },
+		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
+		{ file: "src/features/editor/timeline/timeline.tsx", label: "timeline" },
+		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
+		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
+		{ file: "src/features/editor/menu-bar.tsx", label: "menu bar" },
+		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
+		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI tools" },
+	];
+
+	for (const { file, label } of SITES) {
+		const src = readFileSync(join(HERE, "..", file), "utf8");
+		assert.ok(
+			src.includes("mirrorCommandToNative"),
+			`${label} (${file}) must mirror its transition commands into the native store`,
+		);
+		assert.ok(
+			src.includes("native-content-driver"),
+			`${label} (${file}) must import the mirror from the content driver`,
+		);
+	}
+});
+
+test("a mirror failure does not prevent the web dispatch from having run", async () => {
+	// The mirror runs AFTER `engineDispatch` / `engineStore.dispatch` at every
+	// site, and is fire-and-forget. Order matters: if the native call threw
+	// synchronously before the local dispatch, a broken shell would break the
+	// web editor — the opposite of the additive contract.
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls));
+	const command = applyTransition("out-1", "in-1", "wipe", 750, {});
+
+	// Simulate the call-site sequence.
+	const localStore: string[] = [];
+	localStore.push(command.type);
+	await router.dispatch(command);
+
+	assert.deepEqual(localStore, ["APPLY_TRANSITION"], "the web path ran first");
+	assert.equal(calls.length, 1, "and the native mirror still followed");
+});

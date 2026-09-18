@@ -64,6 +64,12 @@
       "contractTest": "apps/editor-ui/tests/native-preview-driver-contract.test.ts",
       "wiredOn": "2026-09-18"
     },
+    "octavius_dispatch": {
+      "reason": "The content-mutation surface (Fix 1 + Fix 4-D1). `octavius_dispatch` has existed since plan Step 4 and is documented as the desktop path's authoritative editor state: 'React sends the SAME action objects it would dispatch to its own store'. The native reducer behind it is healthy (97 EditorCommand variants in rust/engine/crates/octavius-core/src/commands.rs) — what was missing was the CALLER. With no content-mutation entry here, every edit reached the TS store and stopped, so the native timeline diverged: a transition could be applied in the UI and never be drawn by the native renderer, and a media drop created TS tracks the native timeline had never heard of. Callers route through bridge/native-content-driver.ts, which passes the command object verbatim under the camelCase `command` argument (Tauri renames command args by default). ADDITIVE: every call site keeps its existing engineDispatch and the shim is inert outside the Tauri host.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 2 — items 1 (drag/drop) and 4 (transitions)",
+      "contractTest": "apps/editor-ui/tests/native-content-driver-contract.test.ts",
+      "wiredOn": "2026-09-18"
+    },
     "octavius_render_frame": {
       "reason": "GATE 1.3 scrub/seek path. Returns RenderedFrameView { width, height, png_base64 } for one frame at a given time, covering the case the event stream cannot: the transport is paused. Argument is camelCase `timeMs` for the Rust `time_ms: f64` parameter. The claimed contractTest proves the wire call itself (native-preview-driver.ts is the only caller); the coalescing layer around it is proven separately by apps/editor-ui/tests/native-preview-scrub-contract.test.ts, which injects `requestFrame` and so deliberately never names the command.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.3",
