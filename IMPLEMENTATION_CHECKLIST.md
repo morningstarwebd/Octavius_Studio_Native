@@ -719,6 +719,20 @@ automated ≠ manual proof).
       fidelity expectation: the 640px streaming budget makes the preview softer by design, so a
       pixel-diff against the web preview is not meaningful until the I.4 low-copy path raises it.
 
+- [x] **2.4** Render parity — automated scene harness. **DONE 2026-09-18 (PARTIAL).**
+      `verify/parity/scene-diff.mjs` runs four 64×64 cases against native `render_monitor` and the web golden
+      CanvasRenderer: **`solid` PASS (MSE 0, 4096/4096 identical)**; `scaled`/`offset`/`opacity` are
+      **BLOCKED by D-29** (the web scene evaluator drops static transforms — oracle gap, not a native defect;
+      native applies them correctly). The original single-case FAIL was a **harness fixture bug** — the
+      fixture used a `colormatte` clip and the web golden path (`render-instruction-builder.ts`
+      `switch (clip.type)`) has no `colormatte` case, so the web drew nothing. Fixed by switching the fixture
+      to `image` (`details.src = "parity-solid"`, both engines key media by `details.src`) + a
+      `SolidFrameProvider` natively and `resolveMedia` in the harness. **Falsifiability proven by mutation**
+      (web colour → blue gives FAIL, MSE 43350). Also fixed a dead `SKIP` branch in `scene-diff.mjs` (read
+      before existence check). This covers the automated slice of §E10 *content/framing* for
+      identity-transform content; it does **not** replace the live run (real media decode, playback
+      smoothness, audio device, browser-absence).
+
 **GATE 2 exit:** manual record sheet signed off; automated layer explicitly NOT claimed as proof (I.11).
 
 **STATUS 2026-09-18 — blocked on a human, not on code.** Everything automatable is green (130 native
@@ -913,10 +927,18 @@ Order is binding — do not reorder:
 - [x] **3B.4** panels — **CLOSED 2026-09-18** (GATE 3B.4 entry in the ledger). The audit's "panels" findings (N1, N5, N9, N8) describe a **retired slint UI** (`ui/main.slint`, `SourceControlPanel`/`ProjectPanel` as slint stubs). That UI no longer exists (the architecture is Tauri+React, where the React editor IS the panel UI). The two named left-column panels are real React components (`source-control-panel.tsx` 783 lines, `project-panel.tsx` 1037 lines), and the native engine implements the panel-*state* commands (rotoscope/audio-graph open+position — `Set{...}PanelOpen/Position`) that the audit itself marked VERIFIED_EQUIVALENT (proven by reduer.rs tests). **No behavior changed** — added `panels-parity.test.ts` (5 tests, incl. a negative control that a label-only placeholder is rejected) to pin the current reality so the stale claim cannot silently return. **D-19** records the classification.
 - [x] **3B.5** easing polynomials vs CSS-bezier — **CLOSED 2026-09-18** (GATE 3B.5 entry in the ledger). The audit's N7/CROSS finding ("native uses CSS cubic-bezier for ease-in/ease-out/ease-in-out; ease-in-out-cubic and spring are silent linear passthroughs") is **STALE** — both `apply_easing` (`transition_eval.rs:608`) and its duplicate `apply_transition_easing` (`easing_catalog.rs:432`) already implement the exact TS polynomial set (raw², 1-(1-raw)², smoothstep 3r²-2r³, piecewise ease-in-out-cubic, spring 1-cos(p·π·2.5)·e⁻⁴ᵖ), and `test_transition_easing_matches_ts_polynomials_exactly` pins them with endpoint+midpoint exact-value assertions (1e-12) plus a `test_transition_easing_duplicates_agree` guard. The old loose-tolerance test the audit cited no longer exists. **No code change.** The only real-but-narrow easing item is **N11 keyframe-bezier handle fallback** (see D-20).
 - [x] **3B.6** degraded transitions — **CLOSED 2026-09-18** (GATE 3B.6 entry in the ledger). Audit N8 (flip/flipEntry 3D rotateY degrade to a fade) is a **REAL but honestly-declared divergence**: the native engine degrades `flip`/`flipEntry`/`flipIn`/`flipOut` to a fade and marks them DEGRADED with `parity_verified: false` in the capability registry (`gallery.rs`), pinned by the existing Rust test `capability_registry_never_marks_degraded_as_verified`. A faithful 2D projection (`scale_x = cos θ`) is the audit's preferred fix but needs a non-uniform `scale_x` field on `GalleryStyle`/`FrameStyle` propagated into the render transform — a moderate pipeline change, beyond the "smallest boundary," so the audit's alternative (record + label) was applied: updated `cycle-16-n8-text.md` to qualify the "12 animation gallery actions" with the DEGRADED note, and added `degraded-transitions-parity.test.ts` (3 tests, incl. negative control) linking the TS 3D `rotateY` to the native DEGRADED declaration. Recorded as **D-21**.
-- [ ] **3B.7** persistence envelope mismatch
-- [ ] **3B.8** remainder
+- [x] **3B.7** persistence envelope mismatch — **CLOSED 2026-09-18** (GATE 3B.7 entry in the ledger). Two findings: **N12 (envelope)** is **STALE** — `save_project_to_file` already writes the **bare project** (no `{schemaVersion,project}` wrapper), proven by `saved_file_is_a_bare_ts_shaped_project`, with `legacy_envelope_still_loads` for back-compat; the fabricated `engine/persistence/*` citations were already removed. **N3 (null-vs-omitted)** was **REAL** — the native emitted `null`/`false` where TS omits `undefined` (58 shape diffs, `PARITY_REPORT.md`). Fixed field-selectively with `skip_serializing_if` on the 15 `Clip` fields TS declares `?` + 3 `UiState` fields, and `GlobalGradingState.params` now defaults to `{}`. Measured: `diff.mjs` **58 → 2** shape diffs, `diffCount: 0`. The 2 remaining (`playerRef`/`sceneMoveableRef`) are **intentional** — TS serialises non-serializable runtime refs as `null`; native deliberately omits them (`model.rs:845`). Mutation-tested both mechanisms.
+- [x] **3B.8** remainder sweep — **CLOSED 2026-09-18** (GATE 3B.8 entry in the ledger). Swept every FUNCTIONAL_DISCREPANCY/BLOCKER finding not covered by 3B.1–3B.7 (84 of that class). Classified into: (a) **reference-UI scope** — selectors (native has 12 `pub fn` vs ~73 TS), keyboard/snap/drag/zoom/wiring callbacks, panels: the React editor owns these under the locked Tauri+React architecture, so they are NOT native-parity gaps (cf. D-19); (b) **already covered** by 3B.1–3B.7 (keyframe domain, easing, degraded flip, persistence); (c) **engine-scope real items** — one **fixed** (N9 hue-curve neutral guards in `renderer/lumetri.rs`, mutation-verified) and the rest recorded as decisions **D-23…D-28**. No new features added.
 
-**GATE 3 exit:** 3A.1–3A.3 closed; 3B.1–3B.8 closed in order; fidelity gate re-run green.
+**GATE 3 exit — REACHED 2026-09-18:** 3A.1–3A.3 closed; 3B.1–3B.8 closed in binding fidelity order.
+Evidence: `verify/parity/diff.mjs` → **verdict PASS, diffCount 0, shapeDiffCount 2 (both intentional, D-22)**;
+`probe-diff.json` PASS 6/6; bridge-wiring gate PASS (10 surfaces) + negative suite 30/30; `octavius-core` 149 ·
+`octavius-app` 155 · `ner-renderer` 58 · `ner-decoder` 15 · `integration-tests` e2e export 8/8; `tsc --noEmit`
+87 = baseline. Base rate across the 8 fix-order items: **2 real defects fixed** (3A.1 duration unit, 3B.7
+null-vs-omitted) + **1 real divergence recorded** (3B.6 flip) + **1 real engine fix in the remainder sweep**
+(3B.8 hue guards) + **4 stale premises** (3A.2, 3A.3, 3B.1, 3B.2, 3B.3, 3B.4, 3B.5). Open engine-scope items
+are recorded as **D-23…D-28** (not blockers for GATE 3 — they are fidelity refinements + scope classifications).
+**GATE 2 (manual native-vs-reference) remains OUTSTANDING and is the next human step.**
 
 ---
 
@@ -1296,6 +1318,50 @@ integration tests or real GUI/hardware tests. Micro-case count is not a finish l
       field added and propagated into the typography transform builder — a moderate pipeline change. Deferred (the
       capability already honestly declares DEGRADED / `parity_verified: false`); revisit only if true-3D-parity for
       gallery text becomes a product requirement. Found during GATE 3B.6.
+- [ ] **D-22** `playerRef` / `sceneMoveableRef` are an **intentional** byte-identity divergence. TS's `Project`
+      carries these as `unknown` runtime refs and serialises them as `null` (engine-core.ts:60-61,605-606); the
+      native model deliberately omits them because they are non-serializable runtime refs owned by the
+      playback/wgpu layer (`model.rs:845`). These are the only 2 remaining shape diffs after GATE 3B.7's
+      `skip_serializing_if` alignment. Mirroring `playerRef: null` from native would reproduce a TS runtime
+      leak, not project data, so the divergence is kept and documented rather than "fixed". If strict
+      byte-identity ever becomes a hard external requirement, revisit here (or exclude refs in the differ).
+- [ ] **D-23** Native selectors are minimal — `octavius-core/src/selectors.rs` has 12 `pub fn` vs ~73 TS
+      selectors. Under the locked architecture the React editor owns derivations, so this is **reference-UI
+      scope**, not a native-parity gap. Revisit only if a *native* consumer (playback/export/preflight) needs a
+      specific derivation — the audit named `isSelfAudioMuted`, `selectClipsAtPlayhead`, `selectNaturalEndMs`
+      rounding, `selectTimelineGroups`, `selectPairedAudioTrack`, transition-at-time. Found during GATE 3B.8.
+- [ ] **D-24** 24 of 52 enabled transitions render as a plain cross-dissolve in the shipped preview
+      (N7/CROSS "Evaluation reality" + "GPU renderer reachability": all `fi-*`, 5 `vr-*`, plus re-exports).
+      Currently a **log-only** degradation. Real gap: needs either GPU-renderer linkage, 24 CPU ports, or the
+      degradation surfaced in the transition picker + preflight. Not a one-line fix; recorded, not started.
+      Found during GATE 3B.8.
+- [ ] **D-25** Input LUT is **state-only** natively — 10 of 12 LUT options are pixel-affecting in the frozen TS
+      app but inert in the native pipeline (N9). Port `applyInputLut` (the 11 log→Rec.709 curves) as a pre-pass,
+      or gate the option off in the UI and record it as a behavioural divergence. Found during GATE 3B.8.
+- [ ] **D-26** Lumetri clamp surface — the generated clamp list captures only the 38 scalar assignments and drops
+      the **18 per-channel** values clamped via object literals (N9): `creative.shadowTint.r/g/b`,
+      `creative.highlightTint.r/g/b`, `colorWheelsAndMatch.{shadows,midtones,highlights}.{r,g,b}`,
+      `hslSecondary.correction.color.{r,g,b}` (all −100..100). So 18 paths are unclamped on write and 18 sliders
+      get the wrong range. Fix by extending `extract-lumetri-inventory.cjs`. Found during GATE 3B.8.
+- [ ] **D-27** Audio volume unit contract on the keyframed/automation path (N10) — two incompatible unit
+      conventions for the same parameter in one snapshot, resolved by a runtime heuristic that misreads the
+      linear keyframe default whenever it exceeds 1.0. Pick one unit snapshot-wide; add a test that 200%
+      keyframed volume yields ~2× amplitude. Found during GATE 3B.8.
+- [ ] **D-28** End-of-content pause / last frame (N5, HIGH) — native pauses at `duration_ms` (e.g. 2000.0) and
+      evaluates an out-of-range frame index; TS pauses at the last frame start (`duration - 1000/fps`, e.g.
+      1966.67). Fix: clamp the clock/eval time to `max(0, duration_ms - 1000/fps)` (Remotion actualLastFrame
+      parity). No such clamp exists in the native playback clock today. Found during GATE 3B.8.
+- [ ] **D-29** Web scene evaluator drops **static (non-keyframed)** transforms — verification-oracle gap, NOT
+      a native defect. Found 2026-09-18 while extending the scene render harness to transform cases. The
+      static value is correct through the snapshot (`snapshot.ts:114` copies `transform` verbatim → `scaleX`
+      0.5) and the compiled SceneIR node (`compile-scene.ts:203/511` → `tracks.scaleX.staticValue` 0.5), but
+      `evaluateSceneAtTime` returns an **identity** evaluated transform (`scaleX` 1). `evaluateTransform`
+      (`preview-evaluation.ts:538/548`) reads `clip.transform.scaleX` directly, so the clip it receives is
+      already defaulted. Native `render_monitor` applies the transform correctly (renders a 32×32 centre
+      block), so **native is right and the oracle is wrong**. Consequence: `verify/parity/scene-diff.mjs`
+      scores `solid` PASS but marks `scaled`/`offset`/`opacity` **BLOCKED (D-29)** — overall PARTIAL. Fixing
+      the web render path is out of scope (no native impact, frozen reference); recorded, not fixed. When
+      resolved, those three cases become scorable immediately.
 
 ---
 
