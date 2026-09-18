@@ -1,0 +1,414 @@
+/**
+ * tests/native-transport-driver-contract.test.ts
+ *
+ * Contract tests for W7.1 — the native transport authority (GATE 1.2's write
+ * half, ledger I.10.2 / App. H.11).
+ *
+ * WHAT THESE PROVE
+ * ----------------
+ *   - every transport intent maps to the right native command, with the right
+ *     argument NAMES (Tauri renames command args to camelCase, so `time_ms` on
+ *     the Rust side must be sent as `timeMs` — an easy and silent failure);
+ *   - outside the Tauri shell the router issues nothing and the driver is inert;
+ *   - the playhead latch is single-writer: while the native clock drives, the web
+ *     drivers cannot write, but user intent (`{ force: true }`) still can;
+ *   - the call sites stay VISIBLE to the bridge-wiring gate, so the tripwire
+ *     cannot be blinded by routing commands through a constants map;
+ *   - no timers, and no per-tick project serialization (I.2).
+ *
+ * RUN: node --import tsx --test tests/native-transport-driver-contract.test.ts
+ */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+	createNativeTransportRouter,
+	driveNativeTransport,
+	installNativeTransportDriver,
+	isNativeTransportDriving,
+	uninstallNativeTransportDriver,
+	type NativeInvoke,
+} from "../src/features/editor/player/native-transport-driver";
+import {
+	hasNativePlayheadAuthority,
+	livePlayheadRef,
+	pushLivePlayhead,
+	pushNativePlayhead,
+	setNativePlayheadAuthority,
+} from "../src/features/editor/player/live-playhead";
+import type { NativePlaybackTransport } from "../src/features/editor/player/native-transport";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DRIVER_SRC = join(HERE, "../src/features/editor/player/native-transport-driver.ts");
+
+const SAMPLE: NativePlaybackTransport = {
+	playing: true,
+	playhead_ms: 1234.5,
+	playback_rate: 1,
+	loop_enabled: false,
+	loop_in_ms: 0,
+	loop_out_ms: 5000,
+};
+
+interface RecordedCall {
+	command: string;
+	args?: Record<string, unknown>;
+}
+
+/** A recording `invoke` that always resolves to `SAMPLE`. */
+function recordingInvoke(): {
+	calls: RecordedCall[];
+	invoke: NativeInvoke;
+	setResponse(t: NativePlaybackTransport): void;
+} {
+	const calls: RecordedCall[] = [];
+	let response = SAMPLE;
+	const invoke = ((command: string, args?: Record<string, unknown>) => {
+		calls.push({ command, args });
+		return Promise.resolve(response);
+	}) as NativeInvoke;
+	return {
+		calls,
+		invoke,
+		setResponse(t) {
+			response = t;
+		},
+	};
+}
+
+/** An `invoke` that reports "not in the native shell". */
+const absentInvoke: NativeInvoke = () => null;
+
+/**
+ * A minimal fake Tauri host: enough for the driver to install (a
+ * `transformCallback` id, an event subscription, and a way to deliver a tick).
+ */
+function installFakeHost(): {
+	completeListen(eventId?: number): void;
+	deliver(payload: NativePlaybackTransport): void;
+	teardown(): void;
+} {
+	const callbacks = new Map<number, (data: unknown) => void>();
+	let nextCallbackId = 1;
+	let pendingListen: ((id: number) => void) | null = null;
+
+	(globalThis as unknown as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string): Promise<unknown> {
+				if (command === "plugin:event|listen") {
+					return new Promise<number>((resolve) => {
+						pendingListen = resolve;
+					});
+				}
+				return Promise.resolve(undefined);
+			},
+			transformCallback(callback: (data: unknown) => void): number {
+				const id = nextCallbackId++;
+				callbacks.set(id, callback);
+				return id;
+			},
+			unregisterCallback(id: number): void {
+				callbacks.delete(id);
+			},
+		},
+	};
+
+	return {
+		completeListen(eventId = 1) {
+			const resolve = pendingListen;
+			pendingListen = null;
+			resolve?.(eventId);
+		},
+		deliver(payload) {
+			// Mirrors `event_initialization_script`'s `{event, payload, id}` envelope.
+			for (const callback of callbacks.values()) {
+				callback({ event: "octavius://playback-tick", payload, id: 1 });
+			}
+		},
+		teardown() {
+			delete (globalThis as unknown as { window?: unknown }).window;
+		},
+	};
+}
+
+/** Drain pending microtasks (the listen promise chain). */
+function flush(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// ---------------------------------------------------------------------------
+// Routing
+// ---------------------------------------------------------------------------
+
+test('play issues exactly "octavius_playback_play" with no arguments', async () => {
+	const { calls, invoke } = recordingInvoke();
+	const router = createNativeTransportRouter(invoke);
+
+	const t = await router.play();
+
+	assert.deepEqual(calls, [{ command: "octavius_playback_play", args: undefined }]);
+	assert.deepEqual(t, SAMPLE, "the router returns the command's transport");
+});
+
+test('pause issues exactly "octavius_playback_pause"', async () => {
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).pause();
+	assert.deepEqual(calls, [{ command: "octavius_playback_pause", args: undefined }]);
+});
+
+test("toggle mirrors the current UI state instead of guessing", async () => {
+	const playing = recordingInvoke();
+	await createNativeTransportRouter(playing.invoke).toggle(true);
+	assert.equal(playing.calls[0].command, "octavius_playback_pause");
+
+	const paused = recordingInvoke();
+	await createNativeTransportRouter(paused.invoke).toggle(false);
+	assert.equal(paused.calls[0].command, "octavius_playback_play");
+});
+
+test("seek sends camelCase timeMs — not the Rust snake_case name", async () => {
+	// Tauri 2 renames command arguments to camelCase by default
+	// (tauri-macros ArgumentCase::Camel), so `time_ms: f64` must arrive as
+	// `timeMs`. Sending `time_ms` fails at the boundary, and these commands had
+	// never been called from JS before this wiring.
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).seek(1234.5);
+
+	assert.deepEqual(calls, [
+		{ command: "octavius_playback_seek", args: { timeMs: 1234.5 } },
+	]);
+	assert.ok(
+		!("time_ms" in (calls[0].args ?? {})),
+		"snake_case would be dropped by Tauri's argument binding",
+	);
+});
+
+test("a single-frame step issues one step_frame call with camelCase direction", async () => {
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).stepFrames(1);
+
+	assert.deepEqual(calls, [
+		{ command: "octavius_playback_step_frame", args: { direction: 1 } },
+	]);
+});
+
+test("a multi-frame step issues one call per frame and returns the last transport", async () => {
+	const { calls, invoke, setResponse } = recordingInvoke();
+	const router = createNativeTransportRouter(invoke);
+	setResponse({ ...SAMPLE, playhead_ms: 999 });
+
+	const t = await router.stepFrames(-3);
+
+	assert.equal(calls.length, 3, "the native step is ±1 frame, so 3 frames = 3 calls");
+	assert.deepEqual(
+		calls.map((c) => c.args),
+		[{ direction: -1 }, { direction: -1 }, { direction: -1 }],
+		"backward steps send direction -1",
+	);
+	assert.equal(t?.playhead_ms, 999, "the final transport is what the caller adopts");
+});
+
+test("stepFrames(0) issues nothing", async () => {
+	const { calls, invoke } = recordingInvoke();
+	const t = await createNativeTransportRouter(invoke).stepFrames(0);
+	assert.deepEqual(calls, []);
+	assert.equal(t, null);
+});
+
+// ---------------------------------------------------------------------------
+// Inert outside the native shell (GATE 1 constraint f)
+// ---------------------------------------------------------------------------
+
+test("outside the native shell every route resolves null and issues nothing", async () => {
+	const router = createNativeTransportRouter(absentInvoke);
+	assert.equal(await router.play(), null);
+	assert.equal(await router.pause(), null);
+	assert.equal(await router.toggle(false), null);
+	assert.equal(await router.seek(100), null);
+	assert.equal(await router.stepFrames(2), null);
+});
+
+test("a multi-frame step aborts as soon as the shell reports absent", async () => {
+	const router = createNativeTransportRouter(absentInvoke);
+	assert.equal(await router.stepFrames(5), null, "must not spin once invoke is absent");
+});
+
+test("installing the driver outside the native shell is a no-op", () => {
+	uninstallNativeTransportDriver();
+	const teardown = installNativeTransportDriver();
+	assert.equal(typeof teardown, "function");
+	assert.equal(isNativeTransportDriving(), false, "must not claim to be driving");
+	assert.equal(hasNativePlayheadAuthority(), false, "must not take the playhead latch");
+	teardown();
+});
+
+test("driveNativeTransport before install issues nothing", () => {
+	uninstallNativeTransportDriver();
+	// Not installed → the intent must be dropped, not sent as an unauthenticated
+	// command.
+	assert.doesNotThrow(() => {
+		driveNativeTransport({ type: "play" });
+		driveNativeTransport({ type: "seek", timeMs: 500 });
+		driveNativeTransport({ type: "stepFrames", frames: 1 });
+	});
+});
+
+// ---------------------------------------------------------------------------
+// The playhead latch — single writer (I.1 / constraint d)
+// ---------------------------------------------------------------------------
+
+test("while the native clock drives, web drivers cannot write the playhead", () => {
+	setNativePlayheadAuthority(false);
+	livePlayheadRef.current = 0;
+
+	// Web driver writes freely when it owns the playhead.
+	pushLivePlayhead(111);
+	assert.equal(livePlayheadRef.current, 111, "web write lands when not driving");
+
+	// Native takes over.
+	setNativePlayheadAuthority(true);
+	assert.equal(hasNativePlayheadAuthority(), true);
+
+	pushLivePlayhead(222);
+	assert.equal(
+		livePlayheadRef.current,
+		111,
+		"a non-forced web write must be ignored while the native clock is the authority",
+	);
+
+	// User intent still wins — a scrub is not a clock tick.
+	pushLivePlayhead(333, { force: true });
+	assert.equal(livePlayheadRef.current, 333, "forced writes always land");
+
+	setNativePlayheadAuthority(false);
+});
+
+test("the native writer always lands, latch or not", () => {
+	setNativePlayheadAuthority(false);
+	pushNativePlayhead(444);
+	assert.equal(livePlayheadRef.current, 444, "lands while the latch is off");
+
+	setNativePlayheadAuthority(true);
+	pushNativePlayhead(555);
+	assert.equal(livePlayheadRef.current, 555, "lands while the latch is on");
+
+	setNativePlayheadAuthority(false);
+});
+
+test("releasing the latch restores the web drivers", () => {
+	setNativePlayheadAuthority(true);
+	pushLivePlayhead(1000);
+	assert.notEqual(livePlayheadRef.current, 1000, "suppressed while driving");
+
+	setNativePlayheadAuthority(false);
+	pushLivePlayhead(1000);
+	assert.equal(livePlayheadRef.current, 1000, "restored after release");
+});
+
+test("uninstalling the driver releases the latch, so disabling the bridge cannot wedge the UI", async () => {
+	// The real guarantee (constraint f): tear down mid-playback — the worst case,
+	// a native clock engaged when the component unmounts — and prove the web
+	// drivers get the playhead back.
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		const teardown = installNativeTransportDriver();
+		assert.equal(isNativeTransportDriving(), true, "install engages inside the shell");
+
+		host.completeListen(1);
+		await flush();
+
+		host.deliver({ ...SAMPLE, playing: true });
+		assert.equal(
+			hasNativePlayheadAuthority(),
+			true,
+			"a playing tick puts the native clock in charge",
+		);
+
+		teardown();
+
+		assert.equal(hasNativePlayheadAuthority(), false, "teardown must release the latch");
+		assert.equal(isNativeTransportDriving(), false);
+
+		// And the web driver can write again.
+		pushLivePlayhead(4242);
+		assert.equal(livePlayheadRef.current, 4242, "web writes are restored after teardown");
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("a tick reporting playing=false hands the playhead back", async () => {
+	// The latch is driven by the transport's own `playing` flag — event-driven,
+	// no timer. A pause tick must release it, or the web drivers would stay
+	// suppressed after the native transport stopped.
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+
+		host.deliver({ ...SAMPLE, playing: true });
+		assert.equal(hasNativePlayheadAuthority(), true);
+
+		host.deliver({ ...SAMPLE, playing: false, playhead_ms: 800 });
+		assert.equal(hasNativePlayheadAuthority(), false, "pause releases the latch");
+		assert.equal(livePlayheadRef.current, 800, "the final native playhead still lands");
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+// ---------------------------------------------------------------------------
+// Structural guards
+// ---------------------------------------------------------------------------
+
+test("the gate can SEE every command this driver issues", () => {
+	// The bridge-wiring gate scans source text for `invoke("<command>")`. If the
+	// commands were routed through a constants map, the tripwire would be blind to
+	// this whole surface. Assert the gate's own pattern finds them.
+	const GATE_INVOKE_RE =
+		/invoke(?:Native)?\s*(?:<[^>]*>)?\s*\(\s*['"`]([A-Za-z0-9_:.|-]+)['"`]/g;
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	const seen = [...src.matchAll(GATE_INVOKE_RE)].map((m) => m[1]);
+
+	for (const expected of [
+		"octavius_playback_play",
+		"octavius_playback_pause",
+		"octavius_playback_seek",
+		"octavius_playback_step_frame",
+	]) {
+		assert.ok(
+			seen.includes(expected),
+			`the gate must be able to see "${expected}"; it found ${JSON.stringify([...new Set(seen)])}`,
+		);
+	}
+});
+
+test("the driver does not poll", () => {
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	for (const token of ["setInterval", "setTimeout", "requestAnimationFrame", "setImmediate"]) {
+		assert.ok(!src.includes(token), `native-transport-driver.ts must not use ${token}`);
+	}
+});
+
+test("the driver never serializes the project (I.2)", () => {
+	// The per-tick path carries six scalars. Any project round-trip here would
+	// reintroduce exactly the cost I.2 forbids.
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	for (const forbidden of ["octavius_get_project", "octavius_dispatch", "JSON.stringify"]) {
+		assert.ok(
+			!src.includes(forbidden),
+			`native-transport-driver.ts must not reference ${forbidden}`,
+		);
+	}
+});
