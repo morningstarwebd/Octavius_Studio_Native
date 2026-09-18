@@ -421,6 +421,127 @@ pub enum EditorCommand {
         #[serde(default = "default_true")]
         preserveLinkedSync: bool,
     },
+
+    // -----------------------------------------------------------------------
+    // §10.1 MISSING WIRE COMMANDS (created 2026-09-18)
+    //
+    // The logic already existed in `octavius-app` (`timeline_ops.rs`,
+    // `keyframe_ops.rs`) but had no command / endpoint, so the native editor
+    // could not reach it. These variants are the first-class surface.
+    //
+    // Clipboard variants (`COPY_SELECTION` / `PASTE_AT_PLAYHEAD` /
+    // `CUT_SELECTION` / `EFFECT_COPY*` / `EFFECT_PASTE`) are STORE-LOCAL:
+    // their buffers live on `Store` (TS keeps `clip-clipboard.ts` module-level
+    // and the effect clipboard in a hook), so the reducer arms are documented
+    // no-ops and `Store::dispatch` handles them before the history path.
+    // -----------------------------------------------------------------------
+
+    /// `timeline.tsx` handleCopy / menu-bar Copy. Empty `clipIds` ⇒ the current
+    /// selection (TS reads the selection at the call site; native supports both).
+    #[serde(rename = "COPY_SELECTION")]
+    CopySelection {
+        #[serde(default)]
+        clipIds: Vec<String>,
+    },
+    /// Paste at the playhead: offset = playhead − min(from), fresh ids, link
+    /// groups stripped, same source lanes, new clips selected.
+    /// ONE history entry (TS writes N — shared-contract fix, ledger §10.1 + I.6).
+    /// `playheadMs` overrides the store playhead when present.
+    #[serde(rename = "PASTE_AT_PLAYHEAD")]
+    PasteAtPlayhead {
+        #[serde(default)]
+        playheadMs: Option<f64>,
+    },
+    /// Cut = copy + transition-aware delete (`timeline_ops::cut_selection`).
+    #[serde(rename = "CUT_SELECTION")]
+    CutSelection {
+        #[serde(default)]
+        clipIds: Vec<String>,
+    },
+    /// `keyframe-engine.ts` add — same-time replace, then resort.
+    #[serde(rename = "KEYFRAME_ADD")]
+    KeyframeAdd {
+        clipId: String,
+        property: String,
+        timeMs: f64,
+        value: Value,
+        #[serde(default)]
+        interpolation: Option<String>,
+        /// Optional deterministic id (TS generates one internally; the native
+        /// editor needs addressable keys for follow-up edits + tests).
+        #[serde(default)]
+        keyframeId: Option<String>,
+    },
+    /// `keyframe-engine.ts` update — value and/or interpolation of one key.
+    #[serde(rename = "KEYFRAME_UPDATE")]
+    KeyframeUpdate {
+        clipId: String,
+        property: String,
+        keyframeId: String,
+        #[serde(default)]
+        value: Option<Value>,
+        #[serde(default)]
+        interpolation: Option<String>,
+    },
+    /// `keyframe-engine.ts` remove — drop one key from the track.
+    #[serde(rename = "KEYFRAME_REMOVE")]
+    KeyframeRemove {
+        clipId: String,
+        property: String,
+        keyframeId: String,
+    },
+    /// `keyframe-engine.ts` move — retime one key (resorts the track).
+    #[serde(rename = "KEYFRAME_MOVE")]
+    KeyframeMove {
+        clipId: String,
+        property: String,
+        keyframeId: String,
+        timeMs: f64,
+    },
+    /// `ai/tools/mask-tools.ts` + `control-item/common/mask-editor.tsx` add.
+    /// `effectId` present ⇒ per-effect mask bag, absent ⇒ the clip mask bag.
+    #[serde(rename = "MASK_ADD")]
+    MaskAdd {
+        clipId: String,
+        mask: Value,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    /// Replace the mask carrying `maskId` (canonicalized in place).
+    #[serde(rename = "MASK_UPDATE")]
+    MaskUpdate {
+        clipId: String,
+        maskId: String,
+        mask: Value,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    #[serde(rename = "MASK_REMOVE")]
+    MaskRemove {
+        clipId: String,
+        maskId: String,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    /// `hooks/use-effect-clipboard.ts` copy — buffer the named effects.
+    #[serde(rename = "EFFECT_COPY")]
+    EffectCopy { clipId: String, effectIds: Vec<String> },
+    /// `use-effect-clipboard.ts` copy-all — buffer every effect on the clip.
+    #[serde(rename = "EFFECT_COPY_ALL")]
+    EffectCopyAll { clipId: String },
+    /// `use-effect-clipboard.ts` paste — append buffered effects with FRESH ids,
+    /// force-enabled, `__preset` stripped (mirrors TS paste semantics).
+    #[serde(rename = "EFFECT_PASTE")]
+    EffectPaste { clipId: String },
+    /// `§2 rectangle tool` — emit a REAL `ClipType::Shape` carrying the fields
+    /// the native `render_shape` reads (`backgroundColor`, `borderRadius`,
+    /// `width`, `height`). Replaces the old text-clip-flagged-as-shape path.
+    #[serde(rename = "SHAPE_ADD")]
+    ShapeAdd {
+        clip: Clip,
+        #[serde(default)]
+        trackId: Option<String>,
+    },
 }
 
 // ---- Factories: same names/args as TS `commands.ts` ----
@@ -999,10 +1120,148 @@ pub fn is_edit_mutation_command(cmd: &EditorCommand) -> bool {
             | EditorCommand::RemoveEffect { .. }
             | EditorCommand::ToggleEffect { .. }
             | EditorCommand::RippleDelete { .. }
+            | EditorCommand::KeyframeAdd { .. }
+            | EditorCommand::KeyframeUpdate { .. }
+            | EditorCommand::KeyframeRemove { .. }
+            | EditorCommand::KeyframeMove { .. }
+            | EditorCommand::MaskAdd { .. }
+            | EditorCommand::MaskUpdate { .. }
+            | EditorCommand::MaskRemove { .. }
+            | EditorCommand::ShapeAdd { .. }
+            | EditorCommand::EffectPaste { .. }
             | EditorCommand::Undo
             | EditorCommand::Redo
             | EditorCommand::LoadProject(_)
     )
+}
+
+// ---------------------------------------------------------------------------
+// §10.1 factories — the new command surface (2026-09-18).
+// ---------------------------------------------------------------------------
+
+/// TS: `handleCopy()` / menu-bar Copy — buffer the given selection (empty ⇒
+/// the store's current selection).
+pub fn copy_selection(clip_ids: Vec<String>) -> EditorCommand {
+    EditorCommand::CopySelection { clipIds: clip_ids }
+}
+/// TS: `handlePaste()` — paste the clipboard at the playhead.
+pub fn paste_at_playhead() -> EditorCommand {
+    EditorCommand::PasteAtPlayhead { playheadMs: None }
+}
+/// TS: `handleCut()` — copy then delete.
+pub fn cut_selection(clip_ids: Vec<String>) -> EditorCommand {
+    EditorCommand::CutSelection { clipIds: clip_ids }
+}
+/// TS: `addKeyframe(track, time, value, interpolation?)`.
+pub fn add_keyframe_cmd(
+    clip_id: &str,
+    property: &str,
+    time_ms: f64,
+    value: Value,
+    interpolation: Option<&str>,
+) -> EditorCommand {
+    EditorCommand::KeyframeAdd {
+        clipId: clip_id.to_string(),
+        property: property.to_string(),
+        timeMs: time_ms,
+        value,
+        interpolation: interpolation.map(str::to_string),
+        keyframeId: None,
+    }
+}
+/// TS: `updateKeyframe(track, id, patch)`.
+pub fn update_keyframe(
+    clip_id: &str,
+    property: &str,
+    keyframe_id: &str,
+    value: Option<Value>,
+    interpolation: Option<&str>,
+) -> EditorCommand {
+    EditorCommand::KeyframeUpdate {
+        clipId: clip_id.to_string(),
+        property: property.to_string(),
+        keyframeId: keyframe_id.to_string(),
+        value,
+        interpolation: interpolation.map(str::to_string),
+    }
+}
+/// TS: `removeKeyframe(track, id)`.
+pub fn remove_keyframe(clip_id: &str, property: &str, keyframe_id: &str) -> EditorCommand {
+    EditorCommand::KeyframeRemove {
+        clipId: clip_id.to_string(),
+        property: property.to_string(),
+        keyframeId: keyframe_id.to_string(),
+    }
+}
+/// TS: `moveKeyframe(track, id, newTime)`.
+pub fn move_keyframe_cmd(
+    clip_id: &str,
+    property: &str,
+    keyframe_id: &str,
+    time_ms: f64,
+) -> EditorCommand {
+    EditorCommand::KeyframeMove {
+        clipId: clip_id.to_string(),
+        property: property.to_string(),
+        keyframeId: keyframe_id.to_string(),
+        timeMs: time_ms,
+    }
+}
+/// TS: `mask-tools.ts` add — clip mask (`effect_id` None) or per-effect mask.
+pub fn add_mask(clip_id: &str, mask: Value, effect_id: Option<String>) -> EditorCommand {
+    EditorCommand::MaskAdd {
+        clipId: clip_id.to_string(),
+        mask,
+        effectId: effect_id,
+    }
+}
+/// TS: mask editor commit — replace the mask carrying `mask_id`.
+pub fn update_mask(
+    clip_id: &str,
+    mask_id: &str,
+    mask: Value,
+    effect_id: Option<String>,
+) -> EditorCommand {
+    EditorCommand::MaskUpdate {
+        clipId: clip_id.to_string(),
+        maskId: mask_id.to_string(),
+        mask,
+        effectId: effect_id,
+    }
+}
+/// TS: mask editor delete.
+pub fn remove_mask(clip_id: &str, mask_id: &str, effect_id: Option<String>) -> EditorCommand {
+    EditorCommand::MaskRemove {
+        clipId: clip_id.to_string(),
+        maskId: mask_id.to_string(),
+        effectId: effect_id,
+    }
+}
+/// TS: `use-effect-clipboard.ts` copy.
+pub fn copy_effects(clip_id: &str, effect_ids: Vec<String>) -> EditorCommand {
+    EditorCommand::EffectCopy {
+        clipId: clip_id.to_string(),
+        effectIds: effect_ids,
+    }
+}
+/// TS: `use-effect-clipboard.ts` copy-all.
+pub fn copy_all_effects(clip_id: &str) -> EditorCommand {
+    EditorCommand::EffectCopyAll {
+        clipId: clip_id.to_string(),
+    }
+}
+/// TS: `use-effect-clipboard.ts` paste.
+pub fn paste_effects(clip_id: &str) -> EditorCommand {
+    EditorCommand::EffectPaste {
+        clipId: clip_id.to_string(),
+    }
+}
+/// §2 rectangle tool — emit a real `ClipType::Shape`.
+pub fn add_shape(clip: Clip, track_id: Option<String>) -> EditorCommand {
+    EditorCommand::ShapeAdd {
+        clip,
+        trackId: track_id,
+    }
 }
 
 fn default_true() -> bool {
@@ -1101,4 +1360,90 @@ mod tests {
         };
         assert_eq!(patch["volume"], 150.0);
     }
+
+    /// §10.1 wire tags — the new command surface must serialize to the exact
+    /// SCREAMING_SNAKE `{type}` string the native shell / parity harness sees.
+    #[test]
+    fn new_command_wire_tags_are_screaming_snake() {
+        let cases: Vec<(EditorCommand, &str)> = vec![
+            (copy_selection(vec!["a".into()]), "COPY_SELECTION"),
+            (paste_at_playhead(), "PASTE_AT_PLAYHEAD"),
+            (cut_selection(vec!["a".into()]), "CUT_SELECTION"),
+            (
+                add_keyframe_cmd("c", "opacity", 0.0, Value::from(1.0), None),
+                "KEYFRAME_ADD",
+            ),
+            (
+                update_keyframe("c", "opacity", "k", None, Some("hold")),
+                "KEYFRAME_UPDATE",
+            ),
+            (remove_keyframe("c", "opacity", "k"), "KEYFRAME_REMOVE"),
+            (move_keyframe_cmd("c", "opacity", "k", 100.0), "KEYFRAME_MOVE"),
+            (
+                add_mask("c", Value::Null, None),
+                "MASK_ADD",
+            ),
+            (
+                update_mask("c", "m", Value::Null, None),
+                "MASK_UPDATE",
+            ),
+            (
+                remove_mask("c", "m", None),
+                "MASK_REMOVE",
+            ),
+            (copy_effects("c", vec!["e".into()]), "EFFECT_COPY"),
+            (copy_all_effects("c"), "EFFECT_COPY_ALL"),
+            (paste_effects("c"), "EFFECT_PASTE"),
+        ];
+        for (cmd, tag) in cases {
+            assert_eq!(wire_tag(cmd), tag, "wire tag for {tag}");
+        }
+    }
+
+    /// The §10.1 payloads must round-trip through serde (the parity harness
+    /// deserializes what the shell serializes).
+    #[test]
+    fn new_command_payloads_round_trip() {
+        let cmds = vec![
+            copy_selection(vec!["a".into(), "b".into()]),
+            paste_at_playhead(),
+            cut_selection(vec!["a".into()]),
+            add_keyframe_cmd("c", "opacity", 250.0, Value::from(0.5), Some("linear")),
+            update_keyframe("c", "opacity", "k1", Some(Value::from(0.25)), None),
+            remove_keyframe("c", "opacity", "k1"),
+            move_keyframe_cmd("c", "opacity", "k1", 900.0),
+            add_mask("c", serde_json::json!({"id": "m1"}), Some("fx1".into())),
+            update_mask("c", "m1", serde_json::json!({"id": "m1"}), None),
+            remove_mask("c", "m1", None),
+            copy_effects("c", vec!["e1".into()]),
+            copy_all_effects("c"),
+            paste_effects("c"),
+        ];
+        for cmd in cmds {
+            let json = serde_json::to_value(&cmd).unwrap();
+            let back: EditorCommand = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(back, cmd, "round trip for {json}");
+        }
+    }
+
+    /// Keyframe / mask / shape edits are structural edits (media warm-up class).
+    #[test]
+    fn new_structural_commands_are_edit_mutations() {
+        assert!(is_edit_mutation_command(&add_keyframe_cmd(
+            "c",
+            "opacity",
+            0.0,
+            Value::from(1.0),
+            None
+        )));
+        assert!(is_edit_mutation_command(&add_mask(
+            "c",
+            Value::Null,
+            None
+        )));
+        assert!(is_edit_mutation_command(&paste_effects("c")));
+        // Copying is not a mutation of committed state.
+        assert!(!is_edit_mutation_command(&copy_selection(vec!["a".into()])));
+    }
+
 }
