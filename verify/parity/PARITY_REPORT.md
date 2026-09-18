@@ -1,6 +1,7 @@
 # PARITY REPORT — web (reference) vs native (implementation under test)
 
-Generated: 2026-09-17 · Harness: `verify/parity/` · Step 14 **not started** (held pending this report)
+Generated: 2026-09-17 · Updated: 2026-09-18 (GATE 1 surfaces wired; GATE 2 protocol added) ·
+Harness: `verify/parity/` · Step 14 **not started** (held pending this report)
 
 ## How this was measured
 
@@ -48,6 +49,37 @@ cd verify/parity && PARITY_DIR='D:\Octavius_Studio_Native\verify\parity' node di
 | Clip label | PASS | PASS | None |
 | **Semantic verdict** | — | **PASS** | **0 value differences** |
 
+## GATE 2 — native preview & transport: protocol ready, NOT RUN (added 2026-09-18)
+
+GATE 1 wired two native surfaces into the shell. **Nothing in this report covers them**, and
+none of it can be scored from here — they need a WebView, a GPU, a real audio device and real
+pointer input. The protocol is `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E. Status:
+
+| Surface | Automated evidence | Manual status |
+|---|---|---|
+| Native transport — Rust clock owns the playhead | 41 contract tests (transport + driver): wiring, single-writer latch, no polling, camelCase args | **NOT RUN** |
+| Native preview — stream (`octavius://preview-frame`) | 28 contract tests + 2 Rust payload tests | **NOT RUN** |
+| Native preview — consumer (the raster that paints) | 15 contract tests, incl. inertness rendered with no `window` | **NOT RUN** |
+| Native preview — the toggle | 17 contract tests | **NOT RUN** |
+| Native preview — on-demand scrub (`octavius_render_frame`) | 16 contract tests | **NOT RUN** |
+
+What the automated tests **cannot** say, and therefore what the manual run is for:
+
+- that the native frame's **content** matches the web render at the same timecode (E10) — the
+  only real parity question, and the one this report exists to answer;
+- that the control is genuinely **absent in a browser** (E2). The contract tests prove it
+  renders nothing with no `window` at all, which is stricter than a browser but is not one;
+- that pausing and scrubbing **feel** right (E5–E8). Coalescing deliberately drops intermediate
+  positions, and only a human can say whether that reads as responsive or as lag;
+- that playback is smooth on real hardware (E12). Jitter is a two-clocks symptom that no
+  headless test can produce.
+
+**One expectation to set before the run.** The preview streams at a 640px longest edge
+(`PREVIEW_LONGEST_EDGE`) and is upscaled to the monitor, so it is visibly **softer** than the
+live tree. That is the streaming budget, not a parity defect — so a pixel-diff of the native
+preview against the web preview is **not meaningful** until the I.4 low-copy path raises the
+budget. Compare content and framing, not sharpness.
+
 ## Known difference (reported, not hidden)
 
 **Byte-identical project JSON: FAIL** — 58 key-spelling differences across 15 fields.
@@ -82,7 +114,7 @@ These are **not** passes. They were not exercised, and I will not score them:
 | Drag / drop, ripple-delete UI | NOT RUN | needs real pointer input |
 | Mask / text typography rendering | NOT RUN | needs render comparison |
 
-## Media metadata — 5/6 PASS, 1 DIFFERENCE (duration unit)
+## Media metadata — 6/6 PASS (duration unit fixed 2026-09-18)
 
 Both engines probed the **same generated file** (`media/clip.mp4` — 320×240, 30fps, 2s,
 H.264 + AAC). Web = `mediainfo.js` + the canonical mapper; native = ffprobe JSON.
@@ -94,18 +126,28 @@ H.264 + AAC). Web = `mediainfo.js` + the canonical mapper; native = ffprobe JSON
 | frame rate | 30 | 30 | PASS |
 | sample rate | 44100 | 44100 | PASS |
 | channels | 1 | 1 | PASS |
-| **duration (ms)** | **2** | **2000** | **DIFFERENCE** |
+| **duration (ms)** | **2000** | **2000** | **PASS** |
 
-The file is 2 seconds long, so **2000 ms is correct and the web value is wrong by 1000×**.
-Root cause: `media-info-mapper.ts` takes MediaInfo's `Duration` verbatim as milliseconds
-(`durationMs = exactValue(rawDuration)`), but mediainfo.js 0.3.7 returns it in **seconds**
-(raw `Duration: 2`). The web tests bake in the pass-through assumption (`Duration: 12_345`
-→ `durationMs.value === 12_345`), so they never exercised a real file and never caught it.
+**FIXED (GATE 3A.1, 2026-09-18) — re-verified end-to-end, not asserted.** The file is 2 seconds
+long, so 2000 ms is correct and the web value was wrong by 1000×. Root cause: `media-info-mapper.ts`
+took MediaInfo's `Duration` verbatim as milliseconds (`durationMs = exactValue(rawDuration)`), but
+mediainfo.js returns it in **seconds** (raw `Duration: 2`). The web tests baked in the pass-through
+assumption (`Duration: 12_345` → `durationMs.value === 12_345`), so they never exercised a real file
+and never caught it — *the test agreed with the bug*.
 
-This is a divergence where **the native side is right**. I did not "fix" the web (it is the
-frozen reference) and deliberately did not make native copy the bug. Decision needed: treat
-this as a web bug to fix separately, or accept the divergence. It matters in practice —
-a 2 s clip would be laid out as 2 ms on the timeline in the web editor.
+Two things made this a one-line conversion rather than a schema change:
+
+- **The native side was right**, and it was never bent to match the bug.
+- **The mapper was the only violator.** `browser-probe.ts` already did `video.duration * 1000`, and
+  both consumers read the field as milliseconds (`normalize.ts` rounds it; `upload-store.ts` divides
+  by 1000 to get the seconds it stores). So there was no second place to change and no
+  double-conversion risk.
+
+Closure evidence: `probe-web.json` regenerated from the real file (`durationMs.value: 2000`),
+`probe-diff.json` → **verdict PASS, 6/6 fields**. The mapper suite now pins the conversion in
+6 regression tests — including the video- and audio-track fallback paths, where a conversion applied
+to only the `General` branch would leave those 1000× wrong — and **all 6 fail against the pre-fix
+mapper**, so the coverage is falsifiable rather than decorative.
 
 ## Render parity — harness WORKING end-to-end, but NOT YET PROVEN
 
