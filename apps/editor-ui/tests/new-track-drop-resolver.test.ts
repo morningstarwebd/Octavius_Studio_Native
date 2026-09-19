@@ -127,7 +127,12 @@ describe("shouldActivateNewTrackPreview — precedence rule", () => {
     );
   });
 
-  test("pointer above but just below threshold boundary (relativeY == top) → not activate", () => {
+  // Whitespace at the top-video-lane boundary activates. The old rule required
+  // `relativeY < topVideoTopY`, which is a zero-height zone when video is the
+  // topmost group (getTopVideoLaneTopY === 0), so auto-track-creation could
+  // never fire for a video-only project. Any unclaimed whitespace is now the
+  // "new track" gesture.
+  test("pointer over whitespace at the top video lane boundary → activate", () => {
     assert.equal(
       shouldActivateNewTrackPreview({
         fileOrClipGroup: "video",
@@ -136,7 +141,7 @@ describe("shouldActivateNewTrackPreview — precedence rule", () => {
         topVideoTopY: 80,
         hasVideoTracks: true,
       }),
-      false,
+      true,
     );
   });
 
@@ -180,8 +185,10 @@ describe("shouldActivateNewTrackPreview — precedence rule", () => {
     );
   });
 
-  // Edge: pointer below timeline (hit null but Y > top) → not activate (fallback behaviour)
-  test("pointer below timeline (Y > top, hit null) → not activate, falls back to existing logic", () => {
+  // Dropping below the existing stack is an explicit "new track" gesture
+  // (issue requirement: "dropping below the existing track stack behaves
+  // correctly"). No lane claims the pointer, so the preview activates.
+  test("pointer below the stack (hit null, Y > top) → activate new track", () => {
     assert.equal(
       shouldActivateNewTrackPreview({
         fileOrClipGroup: "video",
@@ -190,7 +197,7 @@ describe("shouldActivateNewTrackPreview — precedence rule", () => {
         topVideoTopY: 80,
         hasVideoTracks: true,
       }),
-      false,
+      true,
     );
   });
 });

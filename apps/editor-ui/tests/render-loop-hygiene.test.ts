@@ -29,7 +29,12 @@ test("texSubImage2D after first alloc — not always texImage2D", () => {
 });
 
 test("uniform location cache — init-only", () => {
-  assert.match(content, /uniformLocationsRef/, "missing uniformLocationsRef");
+  // Per-kind programs each own their own uniform-location cache (`locCache` on
+  // the cached program entry), so there is no longer a single module-level
+  // `uniformLocationsRef` map. The invariant is unchanged: uniform lookups are
+  // cached per program, never re-queried on the per-frame path.
+  assert.match(content, /programCacheRef/, "missing per-kind program cache");
+  assert.match(content, /locCache/, "missing per-program uniform location cache");
   assert.match(content, /gpu-wrapper-uniform-cache-init/, "missing uniform cache init emit");
   assert.match(content, /getCachedUniform/, "missing getCachedUniform helper");
   // Verify that the expensive per-frame getUniformLocation is cached, not direct.

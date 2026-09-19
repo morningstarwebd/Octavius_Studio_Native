@@ -123,9 +123,22 @@ export function shouldActivateNewTrackPreview(params: {
 }): boolean {
   if (params.fileOrClipGroup !== VIDEO_GROUP) return false;
   if (!params.hasVideoTracks) return false;
+  // Rule 1: a real lane owns the pointer — it wins, no new track.
   if (params.hitTrackId) return false;
   if (params.relativeY == null || params.topVideoTopY == null) return false;
-  return params.relativeY < params.topVideoTopY;
+  // Rule 2: the pointer is over whitespace (no lane claimed it). That covers
+  // every "new track" gesture: above the stack, below the stack, and the
+  // separator gap between groups.
+  //
+  // The old rule was `relativeY < topVideoTopY` — "strictly above the top video
+  // lane" only. But `getTopVideoLaneTopY` returns 0 whenever video is the
+  // topmost group (the common case: a project with only video tracks), so the
+  // zone became `relativeY < 0` — geometrically unreachable inside the lane
+  // stack. Auto-track-creation therefore silently never fired for exactly the
+  // projects it was meant for, and the preview lane could never bootstrap
+  // itself (its own appearance is what shifts the lanes down). Whitespace is
+  // the reachable, user-meaningful signal.
+  return true;
 }
 
 export function makeVirtualPreviewTrack(

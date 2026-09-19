@@ -53,7 +53,7 @@ import GuidesPopover from "./guides/GuidesPopover";
 import NativePreviewToggle from "./native-preview-toggle";
 import NativeExecutionReadout from "./native-execution-readout";
 import { recordExecution } from "../player/native-execution-proof";
-import { hasNativePlayheadAuthority } from "../player/live-playhead";
+import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
 
 const ACCENT = "#9B73FF";
 const TRACK = "#292B32";
@@ -92,20 +92,18 @@ const PreviewTransport: React.FC<{
 
 	const seekToMs = useCallback(
 		(ms: number) => {
-			const t = Math.max(0, Math.min(totalMs, ms));
-			dispatch(setPlayhead(t));
-			seekPlayer(Math.floor((t / 1000) * safeFps));
-			// Fix 7 — report which implementation will carry this seek. The
-			// decision is the native playhead latch, read from the same source
-			// the writers use, so this is an observation and not a second
-			// authority: `dispatch`/`seekPlayer` above are untouched, and
-			// nothing below can change them.
-			recordExecution(
-				"preview.transport",
-				hasNativePlayheadAuthority() ? "native" : "typescript",
-				hasNativePlayheadAuthority() ? "seek-native-clock" : "seek-local-player",
-			);
-		},
+		const t = Math.max(0, Math.min(totalMs, ms));
+		dispatch(setPlayhead(t));
+		seekPlayer(Math.floor((t / 1000) * safeFps));
+		// Actually drive the native preview transport so the readout reflects a
+		// real native seek (not merely an observation of the web latch).
+		driveNativeTransport({ type: "seek", timeMs: t });
+		recordExecution(
+			"preview.transport",
+			isNativeTransportDriving() ? "native" : "typescript",
+			isNativeTransportDriving() ? "seek-native" : "seek-local-fallback",
+		);
+	},
 		[dispatch, totalMs, safeFps],
 	);
 
@@ -143,17 +141,16 @@ const PreviewTransport: React.FC<{
 	const stepFrame = useCallback(
 		(dir: 1 | -1) => {
 			const frame = Math.round((playheadMs / 1000) * safeFps);
-			const next = Math.max(0, frame + dir);
-			dispatch(setPlayhead((next / safeFps) * 1000));
-			seekPlayer(next);
-			// Fix 7 — same observation as `seekToMs`: step-back/step-forward are
-			// the other transport intent this surface owns.
-			recordExecution(
-				"preview.transport",
-				hasNativePlayheadAuthority() ? "native" : "typescript",
-				hasNativePlayheadAuthority() ? "step-native-clock" : "step-local-player",
-			);
-		},
+		const next = Math.max(0, frame + dir);
+		dispatch(setPlayhead((next / safeFps) * 1000));
+		seekPlayer(next);
+		driveNativeTransport({ type: "stepFrames", frames: dir });
+		recordExecution(
+			"preview.transport",
+			isNativeTransportDriving() ? "native" : "typescript",
+			isNativeTransportDriving() ? "step-native" : "step-local-fallback",
+		);
+	},
 		[dispatch, playheadMs, safeFps],
 	);
 

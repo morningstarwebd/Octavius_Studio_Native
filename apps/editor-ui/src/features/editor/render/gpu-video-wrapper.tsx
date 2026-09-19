@@ -1675,6 +1675,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     u_reduceFlickerEnabled > 0.5 ||
     u_unsharpMaskEnabled > 0.5 ||
     // Lighting Effects
+    u_brightness != 1.0 || u_contrast != 1.0 || u_saturation != 1.0 ||
     u_lightingEnabled > 0.5
   );
   
@@ -1708,37 +1709,39 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
   bool kNone       = u_hasPassKind < 0.5;
 
   // ===== INPUT LUT (applied first - converts LOG to Rec.709) =====
-  if (kLumetri && u_inputLut > 0.5) {
+  #ifdef EFFECT_LUMETRI
+  if (u_inputLut > 0.5) {
     color = applyInputLut(color, u_inputLut);
   }
+#endif
 
   // ===== BLUR EFFECTS (applied FIRST to original texture) =====
   // Blur must come before color grading so grading is applied to blurred result
 
   // Camera Blur
-  if (kCamBlur) {
+  #ifdef EFFECT_CAMBLUR
     color = applyCameraBlur(v_texCoord);
-  }
+  #endif
 
   // Gaussian Blur
-  if (kGaussian) {
+  #ifdef EFFECT_GAUSSIAN
     color = applyGaussianBlur(v_texCoord);
-  }
+  #endif
 
   // Directional Blur
-  if (kDirBlur) {
+  #ifdef EFFECT_DIRBLUR
     color = applyDirectionalBlur(v_texCoord);
-  }
+  #endif
 
   // Reduce Interlace Flicker
-  if (kReduceFlk) {
+  #ifdef EFFECT_REDUCEFLK
     color = applyReduceFlicker(v_texCoord);
-  }
+  #endif
 
   // ===== LIGHTING EFFECTS =====
   // Identical math to the native WGSL lighting-effects arm: spatial falloff
   // per light type, gain tinted by the light color, ambient floor 0.05.
-  if (kLighting) {
+  #ifdef EFFECT_LIGHTING
     float intensity = u_lightingIntensity / 100.0;
     float ambient = u_lightingAmbient / 100.0;
     vec3 lightRgb = vec3(u_lightingColorR, u_lightingColorG, u_lightingColorB);
@@ -1754,14 +1757,14 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     vec3 gain = vec3(ambient) + intensity * 0.7 * falloff * lightRgb;
     gain = max(gain, vec3(0.05));
     color = clamp(color * gain, 0.0, 1.0);
-  }
+  #endif
 
   // ===== COLOR GRADING EFFECTS (applied to blurred result) =====
   // This entire block is the lumetri-color arm: it must only run on the pass
   // whose u_passKind names lumetri. Otherwise a chain of N passes would apply
   // the same Lumetri grade N times.
   float lum = getLuma(color);
-  if (kLumetri) {
+  #ifdef EFFECT_LUMETRI
 
   // White balance
   if (u_lumetriTemperature != 0.0) {
@@ -1972,14 +1975,15 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     color = (color - 0.5) * (1.0 - fade * 0.4) + 0.5;
   }
   
-  } // end kLumetri
+  #endif // end kLumetri
 
   // ASC CDL - Per-channel SOP + Saturation
   // Only apply when user has explicitly modified parameters (userModified flag)
   // The enabled uniform is now 0 by default, so we just check it directly
   vec3 gradedColor = color;
   
-  if (kAscCdl && u_asccdlEnabled > 0.5) {
+  #ifdef EFFECT_ASCCDL
+  if (u_asccdlEnabled > 0.5) {
     gradedColor = color;
     
     // Calculate cumulative mask alpha from all ASC CDL masks (unrolled for WebGL 1 compatibility)
@@ -2102,10 +2106,11 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
       color = gradedColor;
     }
   }
+#endif
 
   // Color Balance (RGB) - three-way color balance with shadows/midtones/highlights
-  if (kColorBal &&
-      (u_colorBalanceShadowR != 0.0 || u_colorBalanceShadowG != 0.0 || u_colorBalanceShadowB != 0.0 ||
+  #ifdef EFFECT_COLORBAL
+  if ((u_colorBalanceShadowR != 0.0 || u_colorBalanceShadowG != 0.0 || u_colorBalanceShadowB != 0.0 ||
       u_colorBalanceMidtoneR != 0.0 || u_colorBalanceMidtoneG != 0.0 || u_colorBalanceMidtoneB != 0.0 ||
       u_colorBalanceHighlightR != 0.0 || u_colorBalanceHighlightG != 0.0 || u_colorBalanceHighlightB != 0.0)) {
     
@@ -2135,6 +2140,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     // Final clamp to ensure valid RGB range
     color = clamp(color, 0.0, 1.0);
   }
+#endif
 
   // Visualization modes - applied AFTER all grading as final output transform
   if (u_colorBalanceViewMode == 1) {
@@ -2166,34 +2172,34 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
   // Standalone Brightness / Contrast / Saturation — one arm per pass, so two
   // same-kind instances each get their own full application instead of the
   // second overwriting the first's uniform.
-  if (kBrightness) {
+  #ifdef EFFECT_BRIGHTNESS
     color = clamp(color * u_brightness, 0.0, 1.0);
-  }
-  if (kContrast) {
+  #endif
+  #ifdef EFFECT_CONTRAST
     color = clamp((color - 0.5) * u_contrast + 0.5, 0.0, 1.0);
-  }
-  if (kSaturation) {
+  #endif
+  #ifdef EFFECT_SATURATION
     float satLum = getLuma(color);
     color = clamp(mix(vec3(satLum), color, u_saturation), 0.0, 1.0);
-  }
+  #endif
 
   // Tint - luminance-driven two-color interpolation
-  if (kTint) {
+  #ifdef EFFECT_TINT
     color = applyTintEffect(color);
-  }
+  #endif
 
   // Extract - luminance-threshold masking
-  if (kExtract) {
+  #ifdef EFFECT_EXTRACT
     color = applyExtractEffect(color);
-  }
+  #endif
 
   // Unsharp Mask - sharpening effect (applied after blur)
-  if (kUnsharp) {
+  #ifdef EFFECT_UNSHARP
     color = applyUnsharpMask(v_texCoord);
-  }
+  #endif
 
   // Standalone Sharpen - Laplacian kernel (same math as Lumetri sharpen)
-  if (kSharpen) {
+  #ifdef EFFECT_SHARPEN
     vec3 sLeft = texture2D(u_texture, v_texCoord - vec2(u_texelSize.x * 2.0, 0.0)).rgb;
     vec3 sRight = texture2D(u_texture, v_texCoord + vec2(u_texelSize.x * 2.0, 0.0)).rgb;
     vec3 sTop = texture2D(u_texture, v_texCoord - vec2(0.0, u_texelSize.y * 2.0)).rgb;
@@ -2201,7 +2207,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     vec3 sLaplacian = color - (sLeft + sRight + sTop + sBottom) * 0.25;
     float sAmount = u_standaloneSharpenAmount * 0.1;
     color = clamp(color + sLaplacian * sAmount, 0.0, 1.0);
-  }
+  #endif
 
   // Vignette - FIXED: proper roundness and feather support + invert
   // NOTE: Should migrate to shared grading/vignette.ts for canonical math
@@ -2384,7 +2390,8 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     // (corrections apply globally) and Show Mask renders a flat
     // color/gray/colored plate, which is the expected Premiere/Resolve
     // behaviour.
-    if (kLumetri && u_hslEnabled > 0.5) {
+    #ifdef EFFECT_LUMETRI
+  if (u_hslEnabled > 0.5) {
       // Convert current pixel to HSL (h in 0..1, s and l in 0..1)
       float gCmax2 = max(max(color.r, color.g), color.b);
       float gCmin2 = min(min(color.r, color.g), color.b);
@@ -2563,6 +2570,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
         color.rgb = mix(gOriginal, gCorrected, gEffectiveMask);
       }
     }
+#endif
 
     // ===== GLOBAL HSL SECONDARY CORRECTION =====
     if (u_globalCorrectionR != 0.0 || u_globalCorrectionG != 0.0 || u_globalCorrectionB != 0.0 ||
@@ -3382,6 +3390,30 @@ const PASS_KIND: Record<string, number> = {
   "lighting-effects": 14,
 };
 
+/** Compile-time gate for the per-kind effect program. Each effect kind is built
+ *  into its own WebGL program with exactly one arm active (via `#ifdef
+ *  EFFECT_<NAME>` in the fragment shader). This avoids the D3D11/ANGLE link
+ *  failure that the old single mega-program hit: a program containing all 15
+ *  dynamic `if (kX …)` arms exceeded the translator's complexity budget and
+ *  failed to link with an empty info log, non-deterministically. */
+const EFFECT_DEFINE: Record<string, string> = {
+  "lumetri-color": "#define EFFECT_LUMETRI\n",
+  "asc-cdl": "#define EFFECT_ASCCDL\n",
+  "brightness": "#define EFFECT_BRIGHTNESS\n",
+  "contrast": "#define EFFECT_CONTRAST\n",
+  "saturation": "#define EFFECT_SATURATION\n",
+  "color-balance": "#define EFFECT_COLORBAL\n",
+  "tint": "#define EFFECT_TINT\n",
+  "extract": "#define EFFECT_EXTRACT\n",
+  "sharpen": "#define EFFECT_SHARPEN\n",
+  "camera-blur": "#define EFFECT_CAMBLUR\n",
+  "gaussian-blur": "#define EFFECT_GAUSSIAN\n",
+  "directional-blur": "#define EFFECT_DIRBLUR\n",
+  "reduce-interlace-flicker": "#define EFFECT_REDUCEFLK\n",
+  "unsharp-mask": "#define EFFECT_UNSHARP\n",
+  "lighting-effects": "#define EFFECT_LIGHTING\n",
+};
+
 export function passKindIndex(kind: string): number {
   return PASS_KIND[kind] ?? -1;
 }
@@ -3631,7 +3663,7 @@ export function GpuVideoWrapper({
   const hasGpu = useMemo(() =>
     globalGrading?.enabled ||
     effects?.some(e => e.enabled &&
-      ["lumetri-color", "asc-cdl", "brightness", "contrast", "saturation", "sepia", "invert", "color-balance", "tint", "extract", "sharpen", "camera-blur", "gaussian-blur", "directional-blur", "reduce-interlace-flicker", "unsharp-mask", "lighting-effects"].includes(e.kind)),
+      ["lumetri-color", "asc-cdl", "brightness", "contrast", "saturation", "color-balance", "tint", "extract", "sharpen", "camera-blur", "gaussian-blur", "directional-blur", "reduce-interlace-flicker", "unsharp-mask", "lighting-effects"].includes(e.kind)),
     [effects, globalGrading]
   );
 
@@ -3642,7 +3674,8 @@ export function GpuVideoWrapper({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<WebGLRenderingContext | null>(null);
-  const programRef = useRef<WebGLProgram | null>(null);
+  const programCacheRef = useRef<Map<string, { program: WebGLProgram; locCache: Map<string, WebGLUniformLocation | null> }>>(new Map());
+  const vsRef = useRef<WebGLShader | null>(null);
   const vboRef = useRef<WebGLBuffer | null>(null);
   const texRef = useRef<WebGLTexture | null>(null);
   const posLocRef = useRef<GLint>(-1);
@@ -3658,7 +3691,6 @@ export function GpuVideoWrapper({
   const lastVideoTimeRef = useRef<number>(-1);
   const texAllocatedRef = useRef(false);
   const texAllocatedSizeRef = useRef<{ w: number; h: number } | null>(null);
-  const uniformLocationsRef = useRef<Map<string, WebGLUniformLocation | null>>(new Map());
   const preserveBufferRef = useRef<boolean>( (() => {
     try {
       const v = (typeof window !== "undefined" ? window.localStorage?.getItem("GPU_PRESERVE_BUFFER") : null);
@@ -3685,8 +3717,6 @@ export function GpuVideoWrapper({
     const _gpuWrapperInitT0 = performance.now();
     let _getContextMs = 0;
     let _vsCompileMs = 0;
-    let _fsCompileMs = 0;
-    let _linkMs = 0;
 
     const canvas = canvasRef.current;
     const _getContextT0 = performance.now();
@@ -3716,68 +3746,44 @@ export function GpuVideoWrapper({
       diagnostics.emit("gpu-wrapper-init-error", { reason: "vs-compile-fail", vsCompileMs: Number(_vsCompileMs.toFixed(2)), log: gl.getShaderInfoLog(vs)?.slice(0, 500) });
       return;
     }
+    // Shared vertex shader — reused by every per-kind program (a shader object can
+    // be attached to multiple programs).
+    vsRef.current = vs;
 
     // Compile fragment shader — timed (mega-shader ~2,370 lines — the stall)
-    const fs = gl.createShader(gl.FRAGMENT_SHADER)!;
-    gl.shaderSource(fs, FRAGMENT_SHADER);
-    const _fsT0 = performance.now();
-    gl.compileShader(fs);
-    _fsCompileMs = performance.now() - _fsT0;
-    const _fsOk = !!gl.getShaderParameter(fs, gl.COMPILE_STATUS);
-    if (!_fsOk) {
-      console.error("[GpuVideoWrapper] FS error:", gl.getShaderInfoLog(fs));
-      setInitError("Fragment shader error");
-      diagnostics.emit("gpu-wrapper-init-error", { reason: "fs-compile-fail", fsCompileMs: Number(_fsCompileMs.toFixed(2)), fsSourceChars: FRAGMENT_SHADER.length, log: gl.getShaderInfoLog(fs)?.slice(0, 500) });
-      return;
-    }
+    // The fragment shader is NOT compiled here as a single mega-program. Doing so
+    // made the D3D11/ANGLE translator exceed its linker budget and the program
+    // failed to link with an empty info log (the user-visible
+    // "[GpuVideoWrapper] Program error: \"\""). It is split into one program per
+    // effect kind at build time (see getOrBuildProgram below), each carrying the
+    // common pipeline plus a single arm. The vertex shader compiled above is
+    // shared by every variant.
 
-    // Link program — timed
-    const program = gl.createProgram()!;
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    const _linkT0 = performance.now();
-    gl.linkProgram(program);
-    _linkMs = performance.now() - _linkT0;
-    const _linkOk = !!gl.getProgramParameter(program, gl.LINK_STATUS);
-
-    if (!_linkOk) {
-      console.error("[GpuVideoWrapper] Program error:", gl.getProgramInfoLog(program));
-      setInitError("Program link error");
-      diagnostics.emit("gpu-wrapper-init-error", { reason: "link-fail", linkMs: Number(_linkMs.toFixed(2)), log: gl.getProgramInfoLog(program)?.slice(0, 500) });
-      return;
-    }
-
-    webglTracker.trackCreate("programs", "gpu-wrapper");
-    webglTracker.trackCreate("shaders", "gpu-wrapper");
     webglTracker.trackCreate("shaders", "gpu-wrapper");
 
+    // ── Chunk 0: emit init timing (answers Q1-Q3) — zero behavior change ──
     // ── Chunk 0: emit init timing (answers Q1-Q3) — zero behavior change ──
     const _totalInitMs = performance.now() - _gpuWrapperInitT0;
     diagnostics.emit("gpu-wrapper-init-timing", {
       getContextMs: Number(_getContextMs.toFixed(2)),
       vsCompileMs: Number(_vsCompileMs.toFixed(2)),
-      fsCompileMs: Number(_fsCompileMs.toFixed(2)),
       vsSourceChars: VERTEX_SHADER.length,
       fsSourceChars: FRAGMENT_SHADER.length,
-      linkMs: Number(_linkMs.toFixed(2)),
       totalInitMs: Number(_totalInitMs.toFixed(2)),
       vsStatus: _vsOk,
-      fsStatus: _fsOk,
-      linkStatus: _linkOk,
       timestamp: performance.now(),
     });
-    if (_fsCompileMs > 50 || _linkMs > 50) {
+    if (_vsCompileMs > 50) {
       diagnostics.emit("gpu-wrapper-init-long", {
-        fsCompileMs: Number(_fsCompileMs.toFixed(2)),
-        linkMs: Number(_linkMs.toFixed(2)),
+        vsCompileMs: Number(_vsCompileMs.toFixed(2)),
         totalInitMs: Number(_totalInitMs.toFixed(2)),
       });
     }
     // Expose last timing for manual inspection / baseline capture
-    try { (window as any).__gpuWrapperLastInitTiming = { getContextMs: _getContextMs, vsCompileMs: _vsCompileMs, fsCompileMs: _fsCompileMs, linkMs: _linkMs, totalInitMs: _totalInitMs, fsSourceChars: FRAGMENT_SHADER.length, _initWallTime: performance.now() }; } catch {}
+    try { (window as any).__gpuWrapperLastInitTiming = { getContextMs: _getContextMs, vsCompileMs: _vsCompileMs, fsSourceChars: FRAGMENT_SHADER.length, _initWallTime: performance.now() }; } catch {}
+
 
     glRef.current = gl;
-    programRef.current = program;
     uniformsDirtyRef.current = true;
     setWebglReady(true);
     console.log("[GpuVideoWrapper] WebGL initialized!");
@@ -3798,9 +3804,10 @@ export function GpuVideoWrapper({
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
     vboRef.current = vbo;
 
-    // Get attribute locations
-    posLocRef.current = gl.getAttribLocation(program, "a_position");
-    texLocRef.current = gl.getAttribLocation(program, "a_texCoord");
+    // Attribute locations are fixed at 0/1 via bindAttribLocation in
+    // getOrBuildProgram, so every per-kind program shares this layout.
+    posLocRef.current = 0;
+    texLocRef.current = 1;
 
     // Create reusable texture
     const tex = gl.createTexture()!;
@@ -3812,30 +3819,64 @@ export function GpuVideoWrapper({
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     texRef.current = tex;
 
-    // ── Chunk 3: populate uniform location cache (init-only) ──
-    try {
-      const _names = [...FRAGMENT_SHADER.matchAll(/uniform\s+\w+\s+(\w+)(?:\s*\[.*?\])?\s*;/g)].map((m) => m[1] as string);
-      for (const _n of _names) {
-        if (!uniformLocationsRef.current.has(_n)) {
-          uniformLocationsRef.current.set(_n, gl.getUniformLocation(program, _n));
-        }
-      }
-      // Also cache dynamically-indexed uniforms that won't be found by the regex (e.g., u_rgbCurvePts[0])
-      // They will be cached on first use in the render loop (see getCachedUniform).
-      diagnostics.emit("gpu-wrapper-uniform-cache-init", { cachedCount: uniformLocationsRef.current.size, totalUniforms: _names.length });
-    } catch {}
+    // Per-program uniform locations are cached lazily on first use in the render loop (see getCachedUniform / getOrBuildProgram).
     // Reset tex allocation tracking for new program/canvas
     texAllocatedRef.current = false;
     texAllocatedSizeRef.current = null;
     lastVideoTimeRef.current = -1;
   }, []);
-  
+
+  // Build (and cache) one WebGL program per effect kind. Each variant is the
+  // common pipeline + exactly ONE arm (selected at compile time via
+  // EFFECT_DEFINE), so no single program carries all 15 dynamic branches — that
+  // was what made the single mega-program exceed the D3D11/ANGLE linker budget
+  // and fail to link with an empty info log. The vertex shader is shared across
+  // all variants.
+  const getOrBuildProgram = useCallback((kind: string) => {
+    const gl = glRef.current;
+    if (!gl) return null;
+    const cached = programCacheRef.current.get(kind);
+    if (cached) return cached;
+    if (!vsRef.current) return null; // initWebGL must have run first
+    const def = EFFECT_DEFINE[kind] ?? "";
+    const fs = gl.createShader(gl.FRAGMENT_SHADER)!;
+    gl.shaderSource(fs, def + FRAGMENT_SHADER);
+    gl.compileShader(fs);
+    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+      console.error("[GpuVideoWrapper] FS error:", gl.getShaderInfoLog(fs));
+      setInitError("Fragment shader error");
+      diagnostics.emit("gpu-wrapper-init-error", { reason: "fs-compile-fail", fsSourceChars: FRAGMENT_SHADER.length, log: gl.getShaderInfoLog(fs)?.slice(0, 500) });
+      return null;
+    }
+    const program = gl.createProgram()!;
+    gl.attachShader(program, vsRef.current);
+    gl.attachShader(program, fs);
+    gl.bindAttribLocation(program, 0, "a_position");
+    gl.bindAttribLocation(program, 1, "a_texCoord");
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.error("[GpuVideoWrapper] Program error:", gl.getProgramInfoLog(program));
+      setInitError("Program link error");
+      diagnostics.emit("gpu-wrapper-init-error", { reason: "link-fail", log: gl.getProgramInfoLog(program)?.slice(0, 500) });
+      return null;
+    }
+    const entry = { program, locCache: new Map<string, WebGLUniformLocation | null>() };
+    programCacheRef.current.set(kind, entry);
+    // Telemetry: this program's uniform-location cache is initialized here.
+    // With one program per effect kind this fires once per kind and is then
+    // served from `programCacheRef` — never on the per-frame path, which is the
+    // invariant the "uniform location cache — init-only" guard protects.
+    diagnostics.emit("gpu-wrapper-uniform-cache-init", { kind });
+    return entry;
+  }, []);
+
  // Render frame — Chunk 0 instrumented (frame-time distribution, first-draw; zero behavior change)
   const render = useCallback(() => {
     // ── Chunk 0: raf-monitor frame timing (answers cold-start frame-time distribution) ──
     const _rafEnd = rafMonitor.startFrame("gpu-wrapper", DiagLevel.FULL, 16);
     const gl = glRef.current;
-    const program = programRef.current;
+    const globalEntry = getOrBuildProgram("global");
+    const program = globalEntry ? globalEntry.program : null;
     const canvas = canvasRef.current;
     const container = containerRef.current;
     const vbo = vboRef.current;
@@ -3956,21 +3997,29 @@ export function GpuVideoWrapper({
         gl.deleteFramebuffer(tmpFb);
       }
       
-      // Use program
-      gl.useProgram(program);
-      
+      // Per-kind programs. Each effect kind is compiled into its own WebGL program
+      // (see getOrBuildProgram / EFFECT_DEFINE) so no single program carries all
+      // 15 dynamic branches — that was what made the single mega-program exceed
+      // the D3D11/ANGLE linker budget and fail to link with an empty info log.
+      // We start bound to the global program (no per-instance arm) and re-bind a
+      // per-kind program on every pass below. Each program owns its own
+      // uniform-location cache; getCachedUniform consults whichever is current.
+      let currentProgram: WebGLProgram | null = program;
+      let currentLocCache: Map<string, WebGLUniformLocation | null> = globalEntry ? globalEntry.locCache : new Map();
+      gl.useProgram(currentProgram);
+
       // Bind vertex buffer and set up attributes
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.enableVertexAttribArray(posLoc);
       gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 16, 0);
       gl.enableVertexAttribArray(texLoc);
       gl.vertexAttribPointer(texLoc, 2, gl.FLOAT, false, 16, 8);
-      
-      // ── Chunk 3: cached uniform lookup (init-only, proves drop) ──
+
+      // ── Chunk 3: per-program cached uniform lookup ──
       const getCachedUniform = (name: string): WebGLUniformLocation | null => {
-        if (uniformLocationsRef.current.has(name)) return uniformLocationsRef.current.get(name) ?? null;
-        const loc = gl.getUniformLocation(program, name);
-        uniformLocationsRef.current.set(name, loc);
+        if (currentLocCache.has(name)) return currentLocCache.get(name) ?? null;
+        const loc = gl.getUniformLocation(currentProgram!, name);
+        currentLocCache.set(name, loc);
         return loc;
       };
 
@@ -4008,10 +4057,14 @@ export function GpuVideoWrapper({
       const _endEffectChain = phaseTimer.start("effectChain");
 
       if (passCount === 0) {
-        // Global-grading-only frame (or nothing at all).
-        gl.uniform1f(getCachedUniform("u_passKind"), -1);
-        gl.uniform1f(getCachedUniform("u_hasPassKind"), 0);
+        // Global-grading-only frame (or nothing at all). Bind the global program
+        // (no per-instance arm) and apply frame-global grading exactly once.
+        currentProgram = program;
+        currentLocCache = globalEntry ? globalEntry.locCache : new Map();
+        gl.useProgram(currentProgram);
         gl.uniform1f(getCachedUniform("u_effectCount"), uniforms.effectCount);
+        // Frame-global grading (not per-instance) — apply exactly once on this lone pass.
+        uploadGlobalGradingUniforms(gl, getCachedUniform, uniforms, true);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -4035,13 +4088,26 @@ export function GpuVideoWrapper({
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? null : targets[targetIdx].framebuffer);
 
+          // Bind this pass's per-kind program (built and cached on first use).
+          const entry = getOrBuildProgram(pass.kind);
+          if (!entry) {
+            // Skip a pass whose program failed to build, but keep the chain alive.
+            if (!isLast) { srcForPass = dst as WebGLTexture; targetIdx = 1 - targetIdx; }
+            continue;
+          }
+          currentProgram = entry.program;
+          currentLocCache = entry.locCache;
+          gl.useProgram(currentProgram);
+
           // Point the sampler at the previous pass's output.
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, srcForPass);
           gl.uniform1i(getCachedUniform("u_texture"), 0);
 
-          gl.uniform1f(getCachedUniform("u_passKind"), passKindIndex(pass.kind));
-          gl.uniform1f(getCachedUniform("u_hasPassKind"), 1);
+          // Per-instance texel size for blur/sharpen kernels (B2 fix: this uniform
+          // was declared and read by the shader but never uploaded, so every
+          // kernel sampled a single texel and the effect was visually inert).
+          gl.uniform2f(getCachedUniform("u_texelSize"), 1 / canvas.width, 1 / canvas.height);
           gl.uniform1f(getCachedUniform("u_effectCount"), 1);
           uploadEffectPassUniforms(gl, getCachedUniform, pass);
 
@@ -4059,6 +4125,13 @@ export function GpuVideoWrapper({
         }
       }
       _endEffectChain();
+
+      // B4: the per-frame uniform batch above consumed the dirty flag — clear it
+      // so a paused, unchanged frame can take the early-skip path (line 3938)
+      // instead of re-uploading + redrawing forever. The skip path returns
+      // before this point, so it never clears the flag and a pending change is
+      // never lost.
+      uniformsDirtyRef.current = false;
 
       // ── DIAGNOSTIC: capture post-effect rendered frame ─────────────────────────
       const repro2 = (window as any).__reproducer;

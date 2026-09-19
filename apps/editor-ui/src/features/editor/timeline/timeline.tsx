@@ -327,12 +327,13 @@ const Timeline = () => {
     if (innerContainer) {
       const innerRect = innerContainer.getBoundingClientRect();
       trackAreaTop = innerRect.top;
-      const scrollContainer = timelineElement.closest(".timeline-area") as HTMLElement | null;
-      if (scrollContainer) scrollTop = scrollContainer.scrollTop;
-      else {
-        const sc = timelineElement.parentElement?.parentElement as HTMLElement | null;
-        if (sc) scrollTop = sc.scrollTop ?? 0;
-      }
+      // The real vertical scroller is the timeline's own overflow-auto wrapper,
+      // marked `data-timeline`. The old lookup used `.timeline-area`, a class
+      // that does not exist in this tree, so `closest` returned null and
+      // `scrollTop` was silently 0 — a vertically-scrolled timeline resolved
+      // the wrong lane.
+      const scrollContainer = timelineElement.closest("[data-timeline]") as HTMLElement | null;
+      scrollTop = scrollContainer?.scrollTop ?? 0;
     } else {
       const rect = timelineElement.getBoundingClientRect();
       trackAreaTop = rect.top + 50;
@@ -1502,7 +1503,9 @@ const Timeline = () => {
       const innerRect = innerContainer.getBoundingClientRect();
       trackAreaTop = innerRect.top;
       // Get scroll position from the timeline area parent
-      const scrollContainer = timelineElement.closest('.timeline-area') as HTMLElement;
+      // `data-timeline` marks the real overflow-auto wrapper (the old
+      // `.timeline-area` selector matched nothing, so scrollTop was always 0).
+      const scrollContainer = timelineElement.closest("[data-timeline]") as HTMLElement;
       if (scrollContainer) {
         scrollTop = scrollContainer.scrollTop;
       }
@@ -1549,7 +1552,7 @@ const Timeline = () => {
 
       const el = e.currentTarget as HTMLElement;
       const rect = el.getBoundingClientRect();
-      const x = e.clientX - rect.left;
+      const x = e.clientX - rect.left + timelineScrollSync.get();
       setDragOverTime(Math.max(0, pxToMs(x, pixelsPerMs)));
       return;
     }
@@ -1609,7 +1612,7 @@ const Timeline = () => {
       setIsDragOver(true);
 
       const rect = timelineElement.getBoundingClientRect();
-      const x = e.clientX - rect.left;
+      const x = e.clientX - rect.left + timelineScrollSync.get();
       const timeMs = Math.max(0, pxToMs(x, pixelsPerMs));
       setDragOverTime(timeMs);
 
@@ -1708,7 +1711,7 @@ const Timeline = () => {
 
       // Find drop time from mouse position
       const rect = e.currentTarget.getBoundingClientRect();
-      const x = e.clientX - rect.left;  // rect.left already accounts for sidebar
+      const x = e.clientX - rect.left + timelineScrollSync.get();  // rect.left already accounts for sidebar
       const dropTimeMs = x > 0 ? pxToMs(x, pixelsPerMs) : 0;
 
       const kind = dragData.kind || dragData.id || "cross-dissolve";
@@ -1800,7 +1803,7 @@ const Timeline = () => {
     if (fileType === "audio-effect" || fileType === "video-effect") {
       if (previewState.active || previewState.collapsing) trackPreviewManager.collapse();
       const rect = e.currentTarget.getBoundingClientRect();
-      const x = e.clientX - rect.left;
+      const x = e.clientX - rect.left + timelineScrollSync.get();
       const dropTimeMs = x > 0 ? pxToMs(x, pixelsPerMs) : 0;
 
       const kind = dragData.kind as string;
@@ -1948,7 +1951,7 @@ const Timeline = () => {
 
     // Calculate drop time from mouse position for precise placement
     const dropRect = e.currentTarget.getBoundingClientRect();
-    const dropX = e.clientX - dropRect.left;
+    const dropX = e.clientX - dropRect.left + timelineScrollSync.get();
     const dropTimeMs = dropX > 0 ? pxToMs(dropX, pixelsPerMs) : undefined;
 
     // Video drops get audio extraction; everything else uses the async path.

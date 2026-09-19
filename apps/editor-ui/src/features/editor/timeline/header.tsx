@@ -18,6 +18,7 @@ import { useEngineSelection, useEngineSelector, useEngineDispatch, useEngineZoom
 import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from "../engine/selectors";
 import { deleteClips, splitClip, cloneClip, setZoom, clearAll, setPlayhead, seekPlayer, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { engineStore } from "../engine/engine-core";
+import { driveNativeTransport } from "../player/native-transport-driver";
 import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip } from "../engine/engine-core";
 import { addTrack, addClip, setSelection } from "../engine/commands";
@@ -474,10 +475,16 @@ const handlePlay = () => {
       engineStore.dispatch(setPlayhead(inMs ?? 0), { skipHistory: true });
     }
     engineStore.dispatch(setEnginePlaying(true), { skipHistory: true });
+    // W7.1 — make the Rust engine the transport authority when in the native
+    // shell. Additive: the web play path above still drives the player element
+    // for pixels; this additionally puts the native clock in charge so the
+    // execution readout can prove `timeline.transport` is native.
+    driveNativeTransport({ type: "play" });
   };
 
   const handlePause = () => {
     engineStore.dispatch(setEnginePlaying(false), { skipHistory: true });
+    driveNativeTransport({ type: "pause" });
   };
 
   useEffect(() => {
@@ -520,6 +527,7 @@ const handleFrameBack = () => {
     const newFrame = Math.floor((newMs / 1000) * safeFps);
     engineDispatch(setPlayhead(newMs));
     seekPlayer(newFrame);
+    driveNativeTransport({ type: "stepFrames", frames: 1 });
   };
 
   const handleMarkIn = () => {
