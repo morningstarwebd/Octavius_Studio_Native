@@ -1,7 +1,8 @@
 # PARITY REPORT — web (reference) vs native (implementation under test)
 
-Generated: 2026-09-17 · Updated: 2026-09-18 (GATE 1 surfaces wired; GATE 2 protocol added;
-scene render parity **PASS for identity transforms**, transform cases **BLOCKED (D-29)**) ·
+Generated: 2026-09-17 · Updated: 2026-09-19 (Fix pass 1–7 complete; regression re-run;
+execution proof added. GATE 1 surfaces wired; scene render parity **PASS for identity
+transforms**, transform cases **BLOCKED (D-29)**) ·
 Harness: `verify/parity/` · Step 14 **not started** (held pending this report)
 
 ## How this was measured
@@ -287,9 +288,84 @@ counts, pass counts, bind counts), which is what Fix 6's matrix needs as its
 baseline; the wall-clock half is carried in the report's **NOT RUN** section
 below.
 
+## Fix pass 1–7 — implementation status (added 2026-09-19)
+
+The 10-part defect order from the completed Gate 2 run is executed. This table is the
+traceability record: what was changed, where, what proves it, and what remains unproven
+**here** (i.e. needs the shell, a GPU or a human). Nothing in the "Proven by" column is a
+claim — each entry names a file and a test that fails if the behaviour regresses.
+
+| # | Defect | Fix | Files | Commit | Proven by | Test count | Not proven here |
+|---|---|---|---|---|---|---|---|
+| 1 | Timeline media drag/drop did not create tracks or reach the native store | Route drops through the native store; auto-create the target track | `bridge/native-drop-client.ts`, `timeline/timeline.tsx`, native `timeline_ops.rs` | `9b1f894` | `native-drop-client-contract.test.ts` (290 lines) + `octavius-app/tests/drop_wire_contract.rs` (231 lines) + bridge-wiring gate | 30 gate + 2 Rust files | Real pointer drag in the shell |
+| 2 | Keyframe edits did not invalidate the preview cache | Keyframes are part of the cache identity | `render/preview-cache/*` | `8151f89` | cache-identity tests asserting a keyframe change re-keys the entry | +cache | Visual: a changed curve must re-bake |
+| 2 | Keyframe **execution** (separate from cache) | Addressed via Fix 3 B2's shared sampler | `ner-evaluation` | `a44b95a`, `90600bf` | 276 `ner-evaluation` tests, incl. preset-aware sampling | 276 | — |
+| 3 | Curve panel / prebuilt curves degraded to linear in native effect-param interpolation | One preset-aware sampler resolves presets instead of assuming linear | `ner-evaluation` sampler + evaluator | `a44b95a`, `90600bf` | preset-aware unit tests; `easing_catalog` is the single authority (39 ids) | 276 | Bezier timing at the frame level in the shell |
+| 4 | Transitions — data not wired to native | Wire the transition data into the native store first | `menu-bar.tsx`, `panels/transition-panel.tsx`, `scene/droppable.tsx`, `timeline-toolbar.tsx` | `ac67286` | `native-content-driver-contract.test.ts` (288 lines) + `octavius-app/tests/bridge_wire_contract.rs` (372 lines) | 2 files | — |
+| 4 | Transitions — render boundary | Include exact transition boundaries in the node path (inclusive-from / **exclusive-to**) | `render-graph` node builder | `b068900` | boundary tests incl. the exclusive-to edge | +node | 69 transition kinds already pixel-proven separately |
+| 5 | Duplicate same-kind WebGL effects collapsed to one | **Multi-pass: one full pass per effect instance**, matching `gpu::executor::render_effect_stack` | `render/gpu-video-wrapper.tsx`, `player/items/video.tsx`, `player/items/image.tsx` | `9230bb1` | 10-case matrix + hygiene test; **mutation-verified (9/14 fail on the old per-kind Map)** | 14 + hygiene | Wall-clock cost (see 5b) |
+| 5c | Adjacent kind-keyed lookups (adjustment panel, export boundary, playback override) | Resolve adjustment instances **by id, never by kind**; one exported ownership rule | `engine/adjustment-effects.ts`, `render/export/snapshot-canonicalize.ts`, `hooks/use-keyframe-playback.ts` | `3196dd3` | 13 identity tests; **mutation-verified (5/13 fail pre-fix, incl. a hard TypeError)** | 13 | — |
+| 5b | Duplicate effects must not introduce avoidable GPU cost | Cost audit (FBO reuse, texture churn, program caching, readbacks, LUT) | (audit only) | `647b8aa` | the audit table in this report; FBO pool / no per-frame alloc / program compiled once / no readback | — | Wall-clock frame time (no GPU here) |
+| 6 | WebGL playback performance — measure before fixing | **Instrument only**: 8 CPU phase taps + a native clone tap | `render/phase-timer.ts`, `render/gpu-video-wrapper.tsx`, `apps/desktop/src-tauri/src/lib.rs` | `7754957` | 7 tap tests incl. "at BASIC the taps are free"; `octavius_perf_snapshot` command | 7 | The numbers themselves (needs a run) |
+| 7 | Native-vs-TypeScript execution was unprovable | Shell-only, default-OFF execution proof + a readout in the monitor strip | `player/native-execution-proof.ts`, `scene/native-execution-readout.tsx`, 4 gate sites | `34a97ed` | 12 tests; **mutation-verified (1 fails if a site reads the proof back)** | 12 | The manual §E17–E20 rows |
+
+### Regression results — Fix 8, 2026-09-19
+
+Run in this order. Every row is the post-fix state; the "baseline" column is the value
+before this pass began, so a regression would show as a delta.
+
+| Suite | Command | Baseline | Now | Verdict |
+|---|---|---|---|---|
+| editor-ui typecheck | `apps/editor-ui && ./node_modules/.bin/tsc --noEmit` | 87 errors | **87 errors** | **Unchanged** — no new type errors |
+| editor-ui unit + contract | `./node_modules/.bin/tsx --test tests/*.test.ts` | 1467 / 0 fail | **1514 / 1501 pass / 0 fail / 13 skipped** | **+47 tests, 0 fail** |
+| Tauri shell (Rust) | `cd apps/desktop/src-tauri && cargo test` | 48 / 0 fail | **48 / 0 fail** | **Unchanged** |
+| octavius-app | `cd rust/engine && cargo test -p octavius-app` | — | **192 / 0 fail** (175+9+7+1) | PASS |
+| octavius-core | `cd rust/engine && cargo test -p octavius-core` | — | **149 / 0 fail** | PASS |
+| ner-evaluation | `cd native-export-runtime && cargo test -p ner-evaluation --lib` | 276 | **276 / 0 fail** | **Unchanged** |
+| Production build | `cd apps/editor-ui && next build` | — | **✓ Compiled successfully in 37.3s; 14/14 static pages** | **PASS** (1 pre-existing NFT warning in `next.config.ts`) |
+
+The `tsc` count is a **fixed baseline, not a target**: the 87 are pre-existing and none is
+in the files this pass touched. Holding at exactly 87 is the regression signal.
+
+**Two mutation controls, both verified by temporarily reintroducing the defect:**
+
+- Fix 5's per-kind `Map` collapse restored in `getEffectPasses` → **9 of 14** matrix cases
+  fail. The shipped file was then restored byte-identically (`git diff` empty).
+- A gated site made to read the proof back → **1 of 12** Fix 7 cases fail.
+- (Fix 5c's control, from the previous pass: the kind-keyed lookup restored → **5 of 13**
+  identity cases fail, one with a hard `TypeError`.)
+
+### Limitations, degradations, and what is still unresolved
+
+**D-29 — the web scene evaluator drops static transforms. BLOCKED (web-side, not a native
+defect).** Unchanged from the previous run and not addressed by this pass, which was scoped
+to the 10-part defect order. Transform render-parity cases remain blocked on it; see the
+dedicated section above.
+
+**Not proven here — requires a live GUI, GPU, audio device or human judgement:**
+
+| Item | Why it cannot be scored here |
+|---|---|
+| Fix 5b wall-clock frame time | No GPU/display. The audit measures structure only and says so rather than fabricating numbers |
+| Fix 6 phase numbers | The taps are wired and tested; the readings need a run against real media |
+| §E17–E20 (the execution proof's own manual rows) | Needs the shell to confirm the readout shows `native` per surface live |
+| §E12 jitter / §E5–E8 feel | Jitter is a two-clock symptom no headless test can produce; coalescing "feel" is human judgement |
+| §E10 preview content parity | The 640px stream is deliberately softer; a pixel-diff is not meaningful until I.4 |
+| Web-vs-native exported **file** comparison | The native export is internally correct (ffprobe) but a byte/pixel comparison needs a browser + ffmpeg.wasm |
+
+**Degradations accepted, recorded rather than hidden:**
+
+- The preview raster streams at a 640px longest edge and is upscaled — visibly softer than
+  the live tree. This is the streaming budget (I.4 low-copy path pending), not a defect.
+- The execution proof is an observer that allocates one record per surface and polls only
+  while its panel is open. It is default-OFF and cannot be enabled outside the shell, so it
+  contributes nothing to the web build and nothing to the shell until a user opens it.
+
 ## Next
 
 1. Decide the byte-identical vs semantic-equality question above.
 2. Close the NOT-RUN rows that can be automated (export file comparison via ffprobe is the
    cheapest; render parity can reuse `verify/engine-harness.ts`).
-3. Only then start Step 14.
+3. Run the manual §E protocol (now including E17–E20) in the shell and fold the results into
+   the "Not proven here" rows above.
+4. Only then start Step 14.

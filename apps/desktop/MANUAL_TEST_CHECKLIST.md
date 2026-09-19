@@ -142,10 +142,24 @@ Two consequences for how you run this:
 |---|---|---|---|---|
 | E16 | Make the preview command fail (e.g. toggle with the engine in a bad state) | The switch shows the failure — red dot, explanatory tooltip — and **stays where it was**. It must never read "on" for a preview that never started | | |
 
+### E17–E20 · Execution proof (Fix 7) — proving which path actually ran
+
+The playback surfaces fall through to the TypeScript implementation whenever the
+native path is unavailable, and the editor keeps working, so "is native actually
+running?" cannot be answered by watching the picture. The **Exec** readout (in the
+monitor strip's VIEW zone, right of the **Native** button) answers it per surface.
+
+| # | Flow | Expected | Result | Pass? |
+|---|---|---|---|---|
+| E17 | Look for the **Exec** control in the browser | http://localhost:3000 shows **no** such control. Visible there ⇒ **X0** (I.6 broken) | | |
+| E18 | Click **Exec**, read the panel while it says "OFF" | Every surface reads `proof off`, and the panel says **"OFF — nothing is being recorded. This is NOT a pass."** An empty table must never be read as a success | | |
+| E19 | Click **turn on**, play for a few seconds, then scrub and step, then reopen the panel | All four surfaces report `native (…, n=…)` — `timeline.transport`, `live.playhead`, `preview.transport`, `player.preview-raster`. Any surface reading `unreached` means it never ran; any reading `typescript` means the native path was **not** taken for that surface | | |
+| E20 | Turn the **Native** preview switch **off** (keep Exec on), play again, reopen the panel | `player.preview-raster` flips to `typescript (no-native-frame, …)` while the other three stay `native`. That is the proof working: it distinguishes the two implementations rather than always claiming native | | |
+
 ## What section E already has behind it (contract tests, not hardware)
 
 Before you run §E, know which rows are *already* guaranteed by source-level contract tests
-(130 assertions across 7 files, all green as of 2026-09-19) and which genuinely need the
+(142 assertions across 8 files, all green as of 2026-09-19) and which genuinely need the
 GUI/audio device. A row that is contract-covered can only fail here for a hardware/webview
 reason — report it as such, not as a logic defect:
 
@@ -163,6 +177,11 @@ reason — report it as such, not as a logic defect:
 | E11 | Portrait/square fills the monitor | **not** contract-covered — visual, hardware-only |
 | E12/E14 | Playhead smooth, no jitter/drift | `native-transport-driver-contract`: "while the native clock drives, web drivers cannot write the playhead" |
 | E16 | Failure is visible, not silent | `native-preview-toggle-contract`: "a rejected command keeps the previous state and reports the failure" |
+| E17 | Exec control is absent in the browser | `native-execution-proof`: "the readout is inert in the browser and mounts in the monitor strip" |
+| E18 | "proof off" never reads as a pass | `native-execution-proof`: "the readout reports OFF distinctly, and never as a pass", "unreached is distinct from typescript" |
+| E19 | All four surfaces are actually reported | `native-execution-proof`: "all four surfaces are wired at their real decision points" |
+| E20 | The proof distinguishes native from TS per surface | `native-execution-proof`: "proofTone distinguishes native, ts, mixed and off" (the `mixed` case is exactly E20) |
+| — | The proof cannot change behaviour | `native-execution-proof`: "no gated site reads the proof back to make a decision" (mutation-verified) |
 
 Reproduce the contract layer with:
 
