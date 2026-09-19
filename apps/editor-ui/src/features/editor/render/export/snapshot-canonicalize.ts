@@ -17,7 +17,7 @@
  * intentionally NOT affected by this module.
  */
 
-import { ADJUSTMENT_DEFS } from "../../engine/adjustment-effects";
+import { ADJUSTMENT_DEFS, findOwnedAdjustment } from "../../engine/adjustment-effects";
 import type { KeyframeTrack } from "../../engine/engine-core";
 import { KEYFRAME_PROPERTY_ALIASES, EFFECT_PARAM_KEY_PREFIX } from "./types";
 import type { ExportClip, ExportKeyframeTrack, ExportKeyframe } from "./types";
@@ -165,7 +165,14 @@ export function canonicalizeClipKeyframes(
         continue;
       }
       const def = ADJUSTMENT_DEFS[prop] as { kind: string; paramKey: string };
-      const effect = snapshotClip.appliedEffects.find((e) => e.kind === def.kind);
+      // Resolve the instance the quick-Adjustments writer owns for this kind.
+      // A bare `find((e) => e.kind === def.kind)` would also match a generic
+      // same-kind instance applied from the Effects tab, which would attribute
+      // the adjustment's keyframes to the wrong instance — and, when both
+      // exist, silently animate the generic one in native export.
+      const effect =
+        findOwnedAdjustment(snapshotClip.appliedEffects, def.kind) ??
+        snapshotClip.appliedEffects.find((e) => e.kind === def.kind);
       if (effect) {
         emit(`${EFFECT_PARAM_KEY_PREFIX}${effect.id}.${def.paramKey}`, track, 1);
       } else {

@@ -30,7 +30,7 @@ import { useTransformOverrides, useTransformOverridesBump } from "../player/tran
 import { useEffectParamOverrides, useEffectParamOverridesBump, type EffectRuntimeParams } from "../player/effect-param-override-context";
 import { isEffectPropertyId, parseEffectPropertyId } from "../engine/property-registry";
 import { sampleKeyValue } from "../engine/keyframe-engine";
-import { ADJUSTMENT_DEFS } from "../engine/adjustment-effects";
+import { ADJUSTMENT_DEFS, findOwnedAdjustment } from "../engine/adjustment-effects";
 import type { Clip, Transform } from "../engine/engine-core";
 
 // Module-scope cache. The engine keeps `state.clips` as a stable
@@ -184,7 +184,12 @@ export function useKeyframePlayback() {
           // pipeline animates too — not just the CSS fallback.
           if (prop in ADJUSTMENT_DEFS) {
             const def = ADJUSTMENT_DEFS[prop as keyof typeof ADJUSTMENT_DEFS];
-            const instance = (clip.appliedEffects ?? []).find((e) => e.kind === def.kind);
+            // Instance-keyed, never kind-keyed: a generic same-kind effect from
+            // the Effects tab sits in the same stack and must not receive the
+            // adjustment's animated value. The override is written under the
+            // resolved instance's own id, so preview and native export animate
+            // the same instance.
+            const instance = findOwnedAdjustment(clip.appliedEffects, def.kind);
             if (instance) {
               const entry = (effectParamsByClip[clipId] ??= {});
               const paramsForEffect = (entry[instance.id] ??= {});
