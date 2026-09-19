@@ -1036,6 +1036,7 @@ transformOrigin: "center center",
   const effectOverridesRef = useEffectParamOverrides();
 	useEffectParamOverridesVersion(); // paused-scrub re-render subscription
   const gpuEffects = allAppliedEffects?.map(eff => ({
+    id: eff.id,
     kind: eff.kind,
     params: mergeEffectParams(effectOverridesRef, item.id, eff.id, eff.params),
     enabled: eff.enabled !== false && !(eff.params?.__muted),
@@ -1132,6 +1133,7 @@ transformOrigin: "center center",
     if (effectMaskLayers.length > 0) {
       const baseChain = computeFilterChain(baseLayerEffects, details, rtValues);
       const baseGpuEffects = (baseLayerEffects || []).map(eff => ({
+        id: eff.id,
         kind: eff.kind,
         params: mergeEffectParams(effectOverridesRef, item.id, eff.id, eff.params),
         enabled: (eff as any).enabled !== false && !(eff.params?.__muted),

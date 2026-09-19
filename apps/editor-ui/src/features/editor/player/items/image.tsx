@@ -133,6 +133,7 @@ export default function Image({
 	useEffectParamOverridesVersion(); // paused-scrub re-render subscription
   const cssOverride = effectOverridesRef?.current.get(item.id);
   const gpuEffects = appliedEffects?.map(eff => ({
+    id: eff.id,
     kind: eff.kind,
     params: cssOverride?.[eff.id]
       ? { ...eff.params, ...cssOverride[eff.id] }

@@ -167,6 +167,10 @@ export interface GpuVideoWrapperProps {
   width: number;
   height: number;
   effects?: Array<{
+    /** Instance identity. Two same-kind effects on one clip differ ONLY by
+     *  this id, so it is what keeps their passes independent — without it the
+     *  GPU path can only key state by `kind` and collapses duplicates. */
+    id?: string;
     kind: string;
     params: Record<string, unknown>;
     enabled?: boolean;
@@ -204,6 +208,34 @@ varying vec2 v_texCoord;
 uniform sampler2D u_texture;
 
 uniform float u_effectCount;
+
+// ── Multi-pass effect chain ──────────────────────────────────────────────────
+// The fragment shader is now one LINK in a chain: the render loop runs this
+// program once per effect instance, feeding each result into the next. So the
+// shader must be able to answer "which arm do I run for THIS pass?" instead of
+// reading a shared per-kind slot.
+//
+// u_passKind is a small integer naming the effect kind this pass renders
+// (see PASS_KIND_* below, and PASS_KIND_NAMES in the JS). It replaces the old
+// model where every effect kind wrote its own scalar uniform and only the LAST
+// same-kind instance survived. Because each pass binds its OWN uniform values,
+// two same-kind instances no longer overwrite one another.
+//
+// u_passKind values:
+//   0  = lumetri-color        8  = color-balance
+//   1  = asc-cdl              9  = tint
+//   2  = brightness          10  = extract
+//   3  = contrast            11  = sharpen
+//   4  = saturation          12  = camera-blur
+//   5  = gaussian-blur       13  = directional-blur
+//   6  = reduce-interlace-flicker
+//   7  = unsharp-mask        14  = lighting-effects
+//  -1  = identity (frame-global grading only, no per-instance arm)
+uniform float u_passKind;
+
+// True only when this pass should run a per-effect arm. When the frame has no
+// per-instance effects we still run one pass, but purely for global grading.
+uniform float u_hasPassKind;
 // Input LUT (0=none, 1=arri-logc, 2=arri-logc2, 3=sony-slog, 4=sony-slog2, 5=canon-clog, 6=canon-clog3, 7=red-log, 8=red-log3g10, 9=panasonic-vlog, 10=fuji-flog, 11=dji-dlog)
 uniform float u_inputLut;
 
@@ -423,6 +455,17 @@ uniform float u_lightingType;      // 0=spot, 1=directional, 2=omni
 uniform float u_lightingColorR;    // 0..1
 uniform float u_lightingColorG;
 uniform float u_lightingColorB;
+
+// Standalone Brightness / Contrast / Saturation.
+//
+// These three are the simplest instance-collapse case and the one that was
+// user-visible: two "Brightness" effects on one clip. The JS side had always
+// uploaded u_brightness, but the fragment shader NEVER DECLARED OR READ IT —
+// so the standalone arms silently did nothing on the GPU path and only the CSS
+// filter showed any effect. Declared and applied here, each on its own pass.
+uniform float u_brightness;  // factor, 1.0 = identity
+uniform float u_contrast;    // factor, 1.0 = identity
+uniform float u_saturation;  // factor, 1.0 = identity
 
 // HSL Secondary (per-clip Lumetri). These power the key/mask/refine
 // block below. They were previously used without being declared, so
@@ -1589,7 +1632,8 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
   bool needsGrading = (
     // Global grading enabled
     u_globalEnabled > 0.5 ||
-    // Input LUT
+    // Input LUT (a lumetri arm — gated on the pass kind below, but listed
+    // here so the whole-pass early-out still fires)
     u_inputLut > 0.5 ||
     // Trigger grading whenever ASC CDL is enabled (identity transform at defaults = no visual change, but correct pipeline activation)
     u_asccdlEnabled > 0.5 ||
@@ -1639,8 +1683,31 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     return;
   }
 
+  // ── Per-pass arm selection ──────────────────────────────────────────────
+  // u_passKind names the ONE effect instance this pass is responsible for.
+  // Anything that is not this pass's kind must stay inert, otherwise a chain of
+  // N passes would re-apply the same effect N times.
+  bool kLumetri    = u_passKind < 0.5;
+  bool kAscCdl     = u_passKind > 0.5 && u_passKind < 1.5;
+  bool kBrightness = u_passKind > 1.5 && u_passKind < 2.5;
+  bool kContrast   = u_passKind > 2.5 && u_passKind < 3.5;
+  bool kSaturation = u_passKind > 3.5 && u_passKind < 4.5;
+  bool kGaussian   = u_passKind > 4.5 && u_passKind < 5.5;
+  bool kReduceFlk  = u_passKind > 5.5 && u_passKind < 6.5;
+  bool kUnsharp    = u_passKind > 6.5 && u_passKind < 7.5;
+  bool kColorBal   = u_passKind > 7.5 && u_passKind < 8.5;
+  bool kTint       = u_passKind > 8.5 && u_passKind < 9.5;
+  bool kExtract    = u_passKind > 9.5 && u_passKind < 10.5;
+  bool kSharpen    = u_passKind > 10.5 && u_passKind < 11.5;
+  bool kCamBlur    = u_passKind > 11.5 && u_passKind < 12.5;
+  bool kDirBlur    = u_passKind > 12.5 && u_passKind < 13.5;
+  bool kLighting   = u_passKind > 13.5 && u_passKind < 14.5;
+  // A pass with no per-instance arm (identity / global-grading-only) runs none
+  // of the per-effect blocks but still applies global grading.
+  bool kNone       = u_hasPassKind < 0.5;
+
   // ===== INPUT LUT (applied first - converts LOG to Rec.709) =====
-  if (u_inputLut > 0.5) {
+  if (kLumetri && u_inputLut > 0.5) {
     color = applyInputLut(color, u_inputLut);
   }
 
@@ -1648,29 +1715,29 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
   // Blur must come before color grading so grading is applied to blurred result
 
   // Camera Blur
-  if (u_cameraBlurEnabled > 0.5) {
+  if (kCamBlur) {
     color = applyCameraBlur(v_texCoord);
   }
 
   // Gaussian Blur
-  if (u_gaussianBlurEnabled > 0.5) {
+  if (kGaussian) {
     color = applyGaussianBlur(v_texCoord);
   }
 
   // Directional Blur
-  if (u_directionalBlurEnabled > 0.5) {
+  if (kDirBlur) {
     color = applyDirectionalBlur(v_texCoord);
   }
 
   // Reduce Interlace Flicker
-  if (u_reduceFlickerEnabled > 0.5) {
+  if (kReduceFlk) {
     color = applyReduceFlicker(v_texCoord);
   }
 
   // ===== LIGHTING EFFECTS =====
   // Identical math to the native WGSL lighting-effects arm: spatial falloff
   // per light type, gain tinted by the light color, ambient floor 0.05.
-  if (u_lightingEnabled > 0.5) {
+  if (kLighting) {
     float intensity = u_lightingIntensity / 100.0;
     float ambient = u_lightingAmbient / 100.0;
     vec3 lightRgb = vec3(u_lightingColorR, u_lightingColorG, u_lightingColorB);
@@ -1689,8 +1756,11 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
   }
 
   // ===== COLOR GRADING EFFECTS (applied to blurred result) =====
-
+  // This entire block is the lumetri-color arm: it must only run on the pass
+  // whose u_passKind names lumetri. Otherwise a chain of N passes would apply
+  // the same Lumetri grade N times.
   float lum = getLuma(color);
+  if (kLumetri) {
 
   // White balance
   if (u_lumetriTemperature != 0.0) {
@@ -1901,12 +1971,14 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     color = (color - 0.5) * (1.0 - fade * 0.4) + 0.5;
   }
   
+  } // end kLumetri
+
   // ASC CDL - Per-channel SOP + Saturation
   // Only apply when user has explicitly modified parameters (userModified flag)
   // The enabled uniform is now 0 by default, so we just check it directly
   vec3 gradedColor = color;
   
-  if (u_asccdlEnabled > 0.5) {
+  if (kAscCdl && u_asccdlEnabled > 0.5) {
     gradedColor = color;
     
     // Calculate cumulative mask alpha from all ASC CDL masks (unrolled for WebGL 1 compatibility)
@@ -2031,9 +2103,10 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
   }
 
   // Color Balance (RGB) - three-way color balance with shadows/midtones/highlights
-  if (u_colorBalanceShadowR != 0.0 || u_colorBalanceShadowG != 0.0 || u_colorBalanceShadowB != 0.0 ||
+  if (kColorBal &&
+      (u_colorBalanceShadowR != 0.0 || u_colorBalanceShadowG != 0.0 || u_colorBalanceShadowB != 0.0 ||
       u_colorBalanceMidtoneR != 0.0 || u_colorBalanceMidtoneG != 0.0 || u_colorBalanceMidtoneB != 0.0 ||
-      u_colorBalanceHighlightR != 0.0 || u_colorBalanceHighlightG != 0.0 || u_colorBalanceHighlightB != 0.0) {
+      u_colorBalanceHighlightR != 0.0 || u_colorBalanceHighlightG != 0.0 || u_colorBalanceHighlightB != 0.0)) {
     
     // Calculate luminance for tonal region determination (Rec.709)
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -2089,23 +2162,37 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     color.rgb = vec3(gray);
   }
 
+  // Standalone Brightness / Contrast / Saturation — one arm per pass, so two
+  // same-kind instances each get their own full application instead of the
+  // second overwriting the first's uniform.
+  if (kBrightness) {
+    color = clamp(color * u_brightness, 0.0, 1.0);
+  }
+  if (kContrast) {
+    color = clamp((color - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+  }
+  if (kSaturation) {
+    float satLum = getLuma(color);
+    color = clamp(mix(vec3(satLum), color, u_saturation), 0.0, 1.0);
+  }
+
   // Tint - luminance-driven two-color interpolation
-  if (u_tintEnabled > 0.5) {
+  if (kTint) {
     color = applyTintEffect(color);
   }
 
   // Extract - luminance-threshold masking
-  if (u_extractEnabled > 0.5) {
+  if (kExtract) {
     color = applyExtractEffect(color);
   }
 
   // Unsharp Mask - sharpening effect (applied after blur)
-  if (u_unsharpMaskEnabled > 0.5) {
+  if (kUnsharp) {
     color = applyUnsharpMask(v_texCoord);
   }
 
   // Standalone Sharpen - Laplacian kernel (same math as Lumetri sharpen)
-  if (u_standaloneSharpenEnabled > 0.5) {
+  if (kSharpen) {
     vec3 sLeft = texture2D(u_texture, v_texCoord - vec2(u_texelSize.x * 2.0, 0.0)).rgb;
     vec3 sRight = texture2D(u_texture, v_texCoord + vec2(u_texelSize.x * 2.0, 0.0)).rgb;
     vec3 sTop = texture2D(u_texture, v_texCoord - vec2(0.0, u_texelSize.y * 2.0)).rgb;
@@ -2296,7 +2383,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     // (corrections apply globally) and Show Mask renders a flat
     // color/gray/colored plate, which is the expected Premiere/Resolve
     // behaviour.
-    if (u_hslEnabled > 0.5) {
+    if (kLumetri && u_hslEnabled > 0.5) {
       // Convert current pixel to HSL (h in 0..1, s and l in 0..1)
       float gCmax2 = max(max(color.r, color.g), color.b);
       float gCmin2 = min(min(color.r, color.g), color.b);
@@ -2597,12 +2684,60 @@ function buildCssFilter(effects: GpuVideoWrapperProps["effects"]) {
   return filters.join(" ");
 }
 
-function getEffectUniforms(
-  effects: GpuVideoWrapperProps["effects"],
-  globalGrading?: GpuVideoWrapperProps["globalGrading"]
-) {
-  const r = {
-    effectCount: 0,
+/** The subset of uniforms that are per-effect-instance rather than
+ *  per-frame/global. One of these is computed for EACH enabled effect in the
+ *  stack and consumed by one shader pass — see `getEffectUniforms`. */
+export type EffectPassUniforms = Pick<ReturnType<typeof makeBaseEffectUniforms>,
+  "kind" | "brightness" | "contrast" | "saturation"
+  | "temp" | "tint" | "sat" | "exp" | "con" | "high" | "shadow" | "white" | "black"
+  | "shadowsR" | "shadowsG" | "shadowsB"
+  | "midtonesR" | "midtonesG" | "midtonesB"
+  | "highlightsR" | "highlightsG" | "highlightsB"
+  | "shadowTintR" | "shadowTintG" | "shadowTintB"
+  | "highlightTintR" | "highlightTintG" | "highlightTintB"
+  | "vibrance" | "sharpen" | "fadedFilm" | "creativeSaturation" | "tintBalance"
+  | "hslEnabled" | "hslHueMin" | "hslHueMax" | "hslSatMin" | "hslSatMax"
+  | "hslLumMin" | "hslLumMax" | "hslColorR" | "hslColorG" | "hslColorB"
+  | "hslSaturation" | "hslContrast" | "hslTemperature" | "hslTint" | "hslSharpen"
+  | "hslShowMask" | "hslColorOrGray" | "hslInvert" | "hslShowMaskOpacity"
+  | "hslDenoise" | "hslBlur" | "hslKeyColorR" | "hslKeyColorG" | "hslKeyColorB"
+  | "vignetteEnabled" | "vignetteAmount" | "vignetteMidpoint" | "vignetteRoundness"
+  | "vignetteFeather" | "vignetteInvert"
+  | "asccdlEnabled" | "asccdlSlopeR" | "asccdlSlopeG" | "asccdlSlopeB"
+  | "asccdlOffsetR" | "asccdlOffsetG" | "asccdlOffsetB"
+  | "asccdlPowerR" | "asccdlPowerG" | "asccdlPowerB" | "asccdlSaturation"
+  | "asccdlMaskCount" | "asccdlMaskEnabled" | "asccdlMaskType" | "asccdlMaskCenterX"
+  | "asccdlMaskCenterY" | "asccdlMaskRadiusX" | "asccdlMaskRadiusY"
+  | "asccdlMaskWidth" | "asccdlMaskHeight" | "asccdlMaskFeather"
+  | "asccdlMaskOpacity" | "asccdlMaskExpansion" | "asccdlMaskInverted" | "asccdlMaskPoints"
+  | "colorBalanceShadowR" | "colorBalanceShadowG" | "colorBalanceShadowB"
+  | "colorBalanceMidtoneR" | "colorBalanceMidtoneG" | "colorBalanceMidtoneB"
+  | "colorBalanceHighlightR" | "colorBalanceHighlightG" | "colorBalanceHighlightB"
+  | "colorBalancePreserveLuma" | "colorBalanceViewMode"
+  | "highContrastThreshold" | "highContrastSoftness"
+  | "tintEnabled" | "tintBlack" | "tintWhite" | "tintAmount"
+  | "extractEnabled" | "extractBlack" | "extractWhite" | "extractSoftness" | "extractInvert"
+  | "cameraBlurEnabled" | "cameraBlurPercent"
+  | "gaussianBlurEnabled" | "gaussianBlurRadius" | "gaussianBlurDimensions" | "gaussianBlurRepeatEdge"
+  | "directionalBlurEnabled" | "directionalBlurAngle" | "directionalBlurLength"
+  | "reduceFlickerEnabled" | "reduceFlickerSoftness"
+  | "unsharpMaskEnabled" | "unsharpMaskAmount" | "unsharpMaskRadius" | "unsharpMaskThreshold"
+  | "standaloneSharpenEnabled" | "standaloneSharpenAmount"
+  | "lightingEnabled" | "lightingIntensity" | "lightingAmbient" | "lightingType"
+  | "lightingColorR" | "lightingColorG" | "lightingColorB"
+  | "inputLut"
+  | "rgbCurveCounts" | "rgbCurvePts" | "hueSatCurvePoints"
+  | "hueSatCurvesActive" | "hueVsLumaActive"
+  | "effectId"
+>;
+
+/** The neutral value of every per-instance effect uniform. A pass for an
+ *  instance that is NOT of a given kind must leave that kind switched off. */
+function makeBaseEffectUniforms() {
+  return {
+    effectId: "" as string,
+    kind: "" as string,
+    inputLut: 0,
     temp: 0, tint: 0, sat: 100, exp: 0, con: 0,
     high: 0, shadow: 0, white: 0, black: 0,
     shadowsR: 0, shadowsG: 0, shadowsB: 0,
@@ -2626,33 +2761,9 @@ function getEffectUniforms(
     asccdlOffsetR: 0, asccdlOffsetG: 0, asccdlOffsetB: 0,
     asccdlPowerR: 1, asccdlPowerG: 1, asccdlPowerB: 1,
     asccdlSaturation: 1,
-    // Global grading defaults
-    globalEnabled: 0,
-    globalTemperature: 0, globalTint: 0, globalSaturation: 1,
-    globalExposure: 0, globalContrast: 0,
-    globalHighlights: 0, globalShadows: 0, globalWhites: 0, globalBlacks: 0,
-    globalShadowsR: 0, globalShadowsG: 0, globalShadowsB: 0,
-    globalMidtonesR: 0, globalMidtonesG: 0, globalMidtonesB: 0,
-    globalHighlightsR: 0, globalHighlightsG: 0, globalHighlightsB: 0,
-    globalVigAmount: 0, globalVigMidpoint: 50, globalVigRoundness: 0,
-    globalVigFeather: 50, globalVigInvert: 0,
-    // Global Creative defaults
-    globalCreativeSaturation: 100, globalVibrance: 0, globalFadedFilm: 0,
-    globalSharpen: 0,
-    globalShadowTintR: 0, globalShadowTintG: 0, globalShadowTintB: 0,
-    globalHighlightTintR: 0, globalHighlightTintG: 0, globalHighlightTintB: 0,
-    globalTintBalance: 0,
-    // Global Curves defaults
-    globalRgbCurveMaster: 0, globalRgbCurveRed: 0, globalRgbCurveGreen: 0, globalRgbCurveBlue: 0,
-    // Global HSL Secondary defaults
-    globalHslH: 0, globalHslS: 50, globalHslL: 50,
-    globalCorrectionR: 0, globalCorrectionG: 0, globalCorrectionB: 0,
-    globalCorrectionTemp: 0, globalCorrectionTint: 0,
-    globalCorrectionContrast: 0, globalCorrectionSat: 0,
-    // ASC CDL mask uniforms
     asccdlMaskCount: 0,
     asccdlMaskEnabled: [] as boolean[],
-    asccdlMaskType: [] as string[], // "rectangle" | "oval" | "polygon"
+    asccdlMaskType: [] as string[],
     asccdlMaskCenterX: [] as number[],
     asccdlMaskCenterY: [] as number[],
     asccdlMaskRadiusX: [] as number[],
@@ -2665,55 +2776,43 @@ function getEffectUniforms(
     asccdlMaskInverted: [] as boolean[],
     asccdlMaskPoints: [] as {x: number; y: number}[][],
     brightness: 1, contrast: 1, saturation: 1,
-    // Color Balance (RGB) - three-way color balance with shadows/midtones/highlights
     colorBalanceShadowR: 0, colorBalanceShadowG: 0, colorBalanceShadowB: 0,
     colorBalanceMidtoneR: 0, colorBalanceMidtoneG: 0, colorBalanceMidtoneB: 0,
     colorBalanceHighlightR: 0, colorBalanceHighlightG: 0, colorBalanceHighlightB: 0,
     colorBalancePreserveLuma: true,
-    colorBalanceViewMode: 0, // 0=color, 1=monochrome, 2=highContrast
+    colorBalanceViewMode: 0,
     highContrastThreshold: 50,
     highContrastSoftness: 20,
-    // Input LUT (0=none, 1=arri-logc, 2=arri-logc2, 3=sony-slog, 4=sony-slog2, 5=canon-clog, 6=canon-clog3, 7=red-log, 8=red-log3g10, 9=panasonic-vlog, 10=fuji-flog, 11=dji-dlog)
-    inputLut: 0,
-    // Tint effect
     tintEnabled: 0,
     tintBlack: [0, 0, 0] as number[],
     tintWhite: [1, 1, 1] as number[],
     tintAmount: 1,
-    // Extract effect
     extractEnabled: 0,
     extractBlack: 0,
     extractWhite: 255,
     extractSoftness: 0,
     extractInvert: 0,
-    // Camera Blur effect
     cameraBlurEnabled: 0,
     cameraBlurPercent: 0,
-    // Gaussian Blur effect
     gaussianBlurEnabled: 0,
     gaussianBlurRadius: 0,
-    gaussianBlurDimensions: 0, // 0=both, 1=horizontal, 2=vertical
-    gaussianBlurRepeatEdge: 1, // default: repeat edge pixels
-    // Directional Blur effect
+    gaussianBlurDimensions: 0,
+    gaussianBlurRepeatEdge: 1,
     directionalBlurEnabled: 0,
     directionalBlurAngle: 0,
     directionalBlurLength: 10,
-    // Reduce Interlace Flicker effect
     reduceFlickerEnabled: 0,
     reduceFlickerSoftness: 0,
-    // Unsharp Mask effect
     unsharpMaskEnabled: 0,
     unsharpMaskAmount: 0,
     unsharpMaskRadius: 1.0,
     unsharpMaskThreshold: 0,
-    // Standalone Sharpen effect
     standaloneSharpenEnabled: 0,
     standaloneSharpenAmount: 0,
-    // Lighting Effects
     lightingEnabled: 0,
     lightingIntensity: 100,
     lightingAmbient: 30,
-    lightingType: 0, // 0=spot, 1=directional, 2=omni
+    lightingType: 0,
     lightingColorR: 1,
     lightingColorG: 1,
     lightingColorB: 1,
@@ -2723,22 +2822,76 @@ function getEffectUniforms(
       green: [] as {x: number; y: number}[],
       blue: [] as {x: number; y: number}[],
     },
-    // Flattened curve-uniform outputs (computed below, per effect)
     rgbCurveCounts: [0, 0, 0, 0] as number[],
     rgbCurvePts: [[], [], [], []] as { x: number; y: number }[][],
     hueSatCurvePoints: [] as { x: number; y: number }[][],
     hueSatCurvesActive: 0,
     hueVsLumaActive: 0,
+    // ── Frame-global grading (NOT per-instance) ──
+    globalEnabled: 0,
+    globalTemperature: 0, globalTint: 0, globalSaturation: 1,
+    globalExposure: 0, globalContrast: 0,
+    globalHighlights: 0, globalShadows: 0, globalWhites: 0, globalBlacks: 0,
+    globalShadowsR: 0, globalShadowsG: 0, globalShadowsB: 0,
+    globalMidtonesR: 0, globalMidtonesG: 0, globalMidtonesB: 0,
+    globalHighlightsR: 0, globalHighlightsG: 0, globalHighlightsB: 0,
+    globalVigAmount: 0, globalVigMidpoint: 50, globalVigRoundness: 0,
+    globalVigFeather: 50, globalVigInvert: 0,
+    globalCreativeSaturation: 100, globalVibrance: 0, globalFadedFilm: 0,
+    globalSharpen: 0,
+    globalShadowTintR: 0, globalShadowTintG: 0, globalShadowTintB: 0,
+    globalHighlightTintR: 0, globalHighlightTintG: 0, globalHighlightTintB: 0,
+    globalTintBalance: 0,
+    globalRgbCurveMaster: 0, globalRgbCurveRed: 0, globalRgbCurveGreen: 0, globalRgbCurveBlue: 0,
+    globalHslH: 0, globalHslS: 50, globalHslL: 50,
+    globalCorrectionR: 0, globalCorrectionG: 0, globalCorrectionB: 0,
+    globalCorrectionTemp: 0, globalCorrectionTint: 0,
+    globalCorrectionContrast: 0, globalCorrectionSat: 0,
   };
-  
-  if (!effects?.length) return r;
-  
-  for (const e of effects) {
-    if (!e.enabled) continue;
-    const p: EffectParams = e.params || {};
-    
-    if (e.kind === "lumetri-color") {
-      r.effectCount = 1;
+}
+
+/** The effect kinds the WebGL path renders. Anything else is either CSS-only
+ *  (`buildCssFilter`) or handled by a dedicated component. */
+const GPU_EFFECT_KINDS = new Set([
+  "lumetri-color",
+  "asc-cdl",
+  "brightness",
+  "contrast",
+  "saturation",
+  "color-balance",
+  "tint",
+  "extract",
+  "sharpen",
+  "camera-blur",
+  "gaussian-blur",
+  "directional-blur",
+  "reduce-interlace-flicker",
+  "unsharp-mask",
+  "lighting-effects",
+]);
+
+/** Compute the per-instance uniforms for ONE effect.
+ *
+ *  This is the multi-pass replacement for the old "one slot per kind"
+ *  accumulator. The contract (parity with the native/export path
+ *  `render_effect_stack` in native-export-runtime/crates/gpu/src/executor.rs):
+ *
+ *    - every ENABLED effect instance produces exactly one `EffectPassUniforms`,
+ *      in authored stack order;
+ *    - a pass carries ONLY its own instance's parameters — it starts from the
+ *      neutral base and never inherits a sibling's state, so two same-kind
+ *      instances can no longer overwrite each other;
+ *    - `kind` travels with the pass so the fragment shader can select the arm
+ *      for this instance instead of guessing from a shared scalar.
+ */
+export function getOneEffectUniforms(e: NonNullable<GpuVideoWrapperProps["effects"]>[number]): EffectPassUniforms {
+  const r = makeBaseEffectUniforms();
+  r.effectId = String(e.id ?? "");
+  r.kind = e.kind;
+  if (!e.enabled) return r;
+  const p: EffectParams = e.params || {};
+
+  if (e.kind === "lumetri-color") {
       const basic = paramsView(p.basicCorrection?.light);
       const wb = paramsView(p.basicCorrection?.whiteBalance);
       const wheels = paramsView(p.colorWheelsAndMatch);
@@ -2933,9 +3086,7 @@ function getEffectUniforms(
       r.vignetteRoundness = vignette.roundness || 0;
       r.vignetteFeather = vignette.feather || 50;
       r.vignetteInvert = vignette.invert || false;
-    } else if (e.kind === "asc-cdl") {
-      r.effectCount = 1;
-      
+  } else if (e.kind === "asc-cdl") {
       // Enable ASC CDL grading whenever the effect is active
       // Default params (sat=1, slopes=1, offsets=0, powers=1) produce identity transform = no visual change
       // This ensures the grading pipeline activates correctly when ASC CDL is applied
@@ -3005,7 +3156,6 @@ function getEffectUniforms(
     } else if (e.kind === "saturation") {
       r.saturation = ((p.saturation as number | null | undefined) ?? 100) / 100;
     } else if (e.kind === "color-balance") {
-      r.effectCount = 1;
       // Color Balance (RGB) - three-way color balance with shadows/midtones/highlights
       // Slider range: -100 to +100, normalized to -1.0 to +1.0
       const COLOR_BALANCE_SCALE = 1.0;
@@ -3026,7 +3176,6 @@ function getEffectUniforms(
       r.highContrastThreshold = ((p.highContrastThreshold as number | null | undefined) ?? 50);
       r.highContrastSoftness = ((p.highContrastSoftness as number | null | undefined) ?? 20);
     } else if (e.kind === "tint") {
-      r.effectCount = 1;
       // Tint: luminance-driven two-color interpolation
       const mapBlack = (p.mapBlack as string) ?? "#000000";
       const mapWhite = (p.mapWhite as string) ?? "#ffffff";
@@ -3045,7 +3194,6 @@ function getEffectUniforms(
       r.tintWhite = parseHex(mapWhite);
       r.tintAmount = Math.max(0, Math.min(1, amount));
     } else if (e.kind === "extract") {
-      r.effectCount = 1;
       // Extract: luminance-threshold masking
       r.extractEnabled = 1;
       r.extractBlack = (p.blackInput as number) ?? 0;
@@ -3053,16 +3201,13 @@ function getEffectUniforms(
       r.extractSoftness = (p.softness as number) ?? 0;
       r.extractInvert = (p.invert as boolean) ? 1 : 0;
     } else if (e.kind === "sharpen") {
-      r.effectCount = 1;
       // Standalone Sharpen: Laplacian kernel
       r.standaloneSharpenEnabled = 1;
       r.standaloneSharpenAmount = Math.max(0, Math.min(100, (p.sharpenAmount as number) ?? 0));
     } else if (e.kind === "camera-blur") {
-      r.effectCount = 1;
       r.cameraBlurEnabled = 1;
       r.cameraBlurPercent = Math.max(0, Math.min(100, (p.blurPercent as number) ?? 0));
     } else if (e.kind === "gaussian-blur") {
-      r.effectCount = 1;
       r.gaussianBlurEnabled = 1;
       r.gaussianBlurRadius = Math.max(0, Math.min(100, (p.bluriness as number) ?? 0));
       // Map dimensions: "both" -> 0, "horizontal" -> 1, "vertical" -> 2
@@ -3072,22 +3217,18 @@ function getEffectUniforms(
       r.gaussianBlurRepeatEdge = (p.repeatEdgePixels as boolean) !== false ? 1 : 0;
       console.log("[GaussianBlur] params:", { bluriness: p.bluriness, dimensions: dims, repeatEdgePixels: p.repeatEdgePixels, uniforms: { radius: r.gaussianBlurRadius, dims: r.gaussianBlurDimensions, repeat: r.gaussianBlurRepeatEdge } });
     } else if (e.kind === "directional-blur") {
-      r.effectCount = 1;
       r.directionalBlurEnabled = 1;
       r.directionalBlurAngle = (p.angle as number) ?? 0;
       r.directionalBlurLength = Math.max(0, Math.min(200, (p.blurLength as number) ?? 10));
     } else if (e.kind === "reduce-interlace-flicker") {
-      r.effectCount = 1;
       r.reduceFlickerEnabled = 1;
       r.reduceFlickerSoftness = Math.max(0, Math.min(100, (p.softness as number) ?? 0));
     } else if (e.kind === "unsharp-mask") {
-      r.effectCount = 1;
       r.unsharpMaskEnabled = 1;
       r.unsharpMaskAmount = Math.max(0, Math.min(500, (p.amount as number) ?? 0));
       r.unsharpMaskRadius = Math.max(0.1, Math.min(500, (p.radius as number) ?? 1.0));
       r.unsharpMaskThreshold = Math.max(0, Math.min(255, (p.threshold as number) ?? 0));
     } else if (e.kind === "lighting-effects") {
-      r.effectCount = 1;
       r.lightingEnabled = 1;
       r.lightingIntensity = Math.max(0, Math.min(300, (p.intensity as number) ?? 100));
       r.lightingAmbient = Math.max(0, Math.min(100, (p.ambientLight as number) ?? 30));
@@ -3100,8 +3241,34 @@ function getEffectUniforms(
         r.lightingColorG = parseInt(lightHex.slice(2, 4), 16) / 255;
         r.lightingColorB = parseInt(lightHex.slice(4, 6), 16) / 255;
       }
-    }
   }
+
+  return r;
+}
+
+/** Per-instance pass list in authored stack order. This is what the render
+ *  loop consumes: one entry -> one full-screen pass. */
+export function getEffectPasses(
+  effects: GpuVideoWrapperProps["effects"],
+): EffectPassUniforms[] {
+  if (!effects?.length) return [];
+  const passes: EffectPassUniforms[] = [];
+  for (const e of effects) {
+    if (!e.enabled) continue;
+    if (!GPU_EFFECT_KINDS.has(e.kind)) continue;
+    passes.push(getOneEffectUniforms(e));
+  }
+  return passes;
+}
+
+function getEffectUniforms(
+  effects: GpuVideoWrapperProps["effects"],
+  globalGrading?: GpuVideoWrapperProps["globalGrading"]
+) {
+  const r = makeBaseEffectUniforms();
+  // The per-instance passes travel alongside the frame-global uniforms; the
+  // render loop applies each pass in order. See getEffectPasses.
+  const passes = getEffectPasses(effects);
 
   // Global grading uniforms
   if (globalGrading?.enabled) {
@@ -3187,13 +3354,275 @@ function getEffectUniforms(
     r.globalCorrectionSat = correction.saturation ?? 0;
   }
 
-  return r;
+  return { ...r, passes, effectCount: passes.length };
+}
+
+// ============================================
+// MULTI-PASS EFFECT CHAIN HELPERS
+// ============================================
+
+/** Shader `u_passKind` values. MUST stay in sync with the GLSL comment block
+ *  above `uniform float u_passKind;` and with `PASS_KIND_NAMES` below. */
+const PASS_KIND: Record<string, number> = {
+  "lumetri-color": 0,
+  "asc-cdl": 1,
+  "brightness": 2,
+  "contrast": 3,
+  "saturation": 4,
+  "gaussian-blur": 5,
+  "reduce-interlace-flicker": 6,
+  "unsharp-mask": 7,
+  "color-balance": 8,
+  "tint": 9,
+  "extract": 10,
+  "sharpen": 11,
+  "camera-blur": 12,
+  "directional-blur": 13,
+  "lighting-effects": 14,
+};
+
+export function passKindIndex(kind: string): number {
+  return PASS_KIND[kind] ?? -1;
+}
+
+type ChainTarget = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
+
+/** Reusable ping-pong render targets for the effect chain.
+ *
+ *  Allocated once per (context, size) and reused every frame — a multi-pass
+ *  chain must NOT allocate a texture per pass per frame, which is the obvious
+ *  way to make duplicate effects expensive (fix 5b). Keyed on the context so a
+ *  re-init (which creates a new context) discards stale handles. */
+const chainTargetCacheRef: { current: { gl: WebGLRenderingContext | null; size: string; targets: ChainTarget[] } } =
+  { current: { gl: null, size: "", targets: [] } };
+
+function getChainTargets(
+  gl: WebGLRenderingContext,
+  width: number,
+  height: number,
+  count: number,
+): ChainTarget[] {
+  const cache = chainTargetCacheRef.current;
+  const size = `${width}x${height}`;
+  if (cache.gl !== gl || cache.size !== size || cache.targets.length < count) {
+    // Drop the previous generation (different context or canvas size).
+    for (const t of cache.targets) {
+      gl.deleteFramebuffer(t.framebuffer);
+      gl.deleteTexture(t.texture);
+    }
+    const targets: ChainTarget[] = [];
+    for (let i = 0; i < count; i++) {
+      const texture = gl.createTexture();
+      if (!texture) throw new Error("effect chain: could not allocate render target texture");
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const framebuffer = gl.createFramebuffer();
+      if (!framebuffer) throw new Error("effect chain: could not allocate render target framebuffer");
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (status !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error(`effect chain: render target incomplete (0x${status.toString(16)})`);
+      }
+      targets.push({ framebuffer, texture });
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    cache.gl = gl;
+    cache.size = size;
+    cache.targets = targets;
+  }
+  return cache.targets;
+}
+
+/** Upload one effect instance's own uniforms for its pass.
+ *
+ *  Every value here comes from THAT instance's `EffectPassUniforms`, which was
+ *  built from that instance's params alone. Nothing is inherited from a sibling
+ *  instance, which is what makes "change instance N" affect only instance N. */
+function uploadEffectPassUniforms(
+  gl: WebGLRenderingContext,
+  loc: (name: string) => WebGLUniformLocation | null,
+  p: EffectPassUniforms,
+): void {
+  const f = (name: string, v: number) => gl.uniform1f(loc(name), v);
+  const i = (name: string, v: number) => gl.uniform1i(loc(name), v);
+
+  // Standalone factors (always uploaded: a non-matching arm simply never reads them)
+  f("u_brightness", p.brightness);
+  f("u_contrast", p.contrast);
+  f("u_saturation", p.saturation);
+
+  // Lumetri
+  f("u_inputLut", p.inputLut);
+  f("u_lumetriTemperature", p.temp);
+  f("u_lumetriTint", p.tint);
+  f("u_lumetriSaturation", p.sat);
+  f("u_lumetriExposure", p.exp);
+  f("u_lumetriContrast", p.con);
+  f("u_lumetriHighlights", p.high);
+  f("u_lumetriShadows", p.shadow);
+  f("u_lumetriWhites", p.white);
+  f("u_lumetriBlacks", p.black);
+  f("u_shadowsR", p.shadowsR); f("u_shadowsG", p.shadowsG); f("u_shadowsB", p.shadowsB);
+  f("u_midtonesR", p.midtonesR); f("u_midtonesG", p.midtonesG); f("u_midtonesB", p.midtonesB);
+  f("u_highlightsR", p.highlightsR); f("u_highlightsG", p.highlightsG); f("u_highlightsB", p.highlightsB);
+  f("u_shadowTintR", p.shadowTintR); f("u_shadowTintG", p.shadowTintG); f("u_shadowTintB", p.shadowTintB);
+  f("u_highlightTintR", p.highlightTintR); f("u_highlightTintG", p.highlightTintG); f("u_highlightTintB", p.highlightTintB);
+  f("u_tintBalance", p.tintBalance);
+  f("u_vibrance", p.vibrance);
+  f("u_sharpen", p.sharpen);
+  f("u_fadedFilm", p.fadedFilm);
+  f("u_creativeSaturation", p.creativeSaturation);
+
+  // RGB curves
+  const rc = p.rgbCurveCounts || [0, 0, 0, 0];
+  gl.uniform4f(loc("u_rgbCurveCounts"), rc[0] || 0, rc[1] || 0, rc[2] || 0, rc[3] || 0);
+  const rcPts = p.rgbCurvePts || [[], [], [], []];
+  for (let ch = 0; ch < 4; ch++) {
+    const pts = rcPts[ch] || [];
+    for (let k = 0; k < 4; k++) {
+      const p0 = pts[k * 2] || { x: 0, y: 0 };
+      const p1 = pts[k * 2 + 1] || { x: 0, y: 0 };
+      gl.uniform4f(loc(`u_rgbCurvePts[${ch * 4 + k}]`), p0.x, p0.y, p1.x, p1.y);
+    }
+  }
+
+  // Hue/sat curves
+  const curvePoints = p.hueSatCurvePoints || [[], [], [], [], []];
+  const curveNames = ["u_hueVsSat", "u_hueVsHue", "u_hueVsLuma", "u_lumaVsSat", "u_satVsSat"];
+  const curveCountNames = ["u_hueVsSatCount", "u_hueVsHueCount", "u_hueVsLumaCount", "u_lumaVsSatCount", "u_satVsSatCount"];
+  for (let c = 0; c < 5; c++) {
+    const pts = curvePoints[c] || [];
+    i(curveCountNames[c], pts.length);
+    for (let k = 0; k < 10; k++) {
+      if (k < pts.length) {
+        gl.uniform3f(loc(`${curveNames[c]}Points[${k}]`), pts[k].x, pts[k].y, 0);
+      } else {
+        gl.uniform3f(loc(`${curveNames[c]}Points[${k}]`), 0, 0, 0);
+      }
+    }
+  }
+  i("u_hueSatCurvesActive", p.hueSatCurvesActive || 0);
+  i("u_hueVsLumaActive", p.hueVsLumaActive || 0);
+
+  // HSL Secondary
+  f("u_hslEnabled", p.hslEnabled);
+  f("u_hslHueMin", p.hslHueMin); f("u_hslHueMax", p.hslHueMax);
+  f("u_hslSatMin", p.hslSatMin); f("u_hslSatMax", p.hslSatMax);
+  f("u_hslLumMin", p.hslLumMin); f("u_hslLumMax", p.hslLumMax);
+  f("u_hslColorR", p.hslColorR); f("u_hslColorG", p.hslColorG); f("u_hslColorB", p.hslColorB);
+  f("u_hslSaturation", p.hslSaturation); f("u_hslContrast", p.hslContrast);
+  f("u_hslTemperature", p.hslTemperature); f("u_hslTint", p.hslTint);
+  f("u_hslSharpen", p.hslSharpen); f("u_hslShowMask", p.hslShowMask);
+  f("u_hslColorOrGray", p.hslColorOrGray);
+  gl.uniform3f(loc("u_hslKeyColor"), p.hslKeyColorR, p.hslKeyColorG, p.hslKeyColorB);
+  f("u_hslInvert", p.hslInvert); f("u_hslShowMaskOpacity", p.hslShowMaskOpacity);
+  f("u_hslDenoise", p.hslDenoise); f("u_hslBlur", p.hslBlur);
+
+  // Vignette
+  f("u_vignetteEnabled", p.vignetteEnabled);
+  f("u_vignetteAmount", p.vignetteAmount);
+  f("u_vignetteMidpoint", p.vignetteMidpoint);
+  f("u_vignetteRoundness", p.vignetteRoundness);
+  f("u_vignetteFeather", p.vignetteFeather);
+  f("u_vignetteInvert", p.vignetteInvert ? 1.0 : 0.0);
+
+  // ASC CDL
+  f("u_asccdlEnabled", p.asccdlEnabled ? 1.0 : 0.0);
+  f("u_asccdlSlopeR", p.asccdlSlopeR); f("u_asccdlSlopeG", p.asccdlSlopeG); f("u_asccdlSlopeB", p.asccdlSlopeB);
+  f("u_asccdlOffsetR", p.asccdlOffsetR); f("u_asccdlOffsetG", p.asccdlOffsetG); f("u_asccdlOffsetB", p.asccdlOffsetB);
+  f("u_asccdlPowerR", p.asccdlPowerR); f("u_asccdlPowerG", p.asccdlPowerG); f("u_asccdlPowerB", p.asccdlPowerB);
+  f("u_asccdlSaturation", p.asccdlSaturation);
+  i("u_asccdlMaskCount", p.asccdlMaskCount);
+  for (let k = 0; k < 8; k++) {
+    f(`u_asccdlMaskEnabled[${k}]`, p.asccdlMaskEnabled[k] ? 1.0 : 0.0);
+    const mt = p.asccdlMaskType[k];
+    f(`u_asccdlMaskType[${k}]`, mt === "oval" ? 1 : mt === "polygon" ? 2 : 0);
+    f(`u_asccdlMaskCenterX[${k}]`, p.asccdlMaskCenterX[k] ?? 50);
+    f(`u_asccdlMaskCenterY[${k}]`, p.asccdlMaskCenterY[k] ?? 50);
+    f(`u_asccdlMaskRadiusX[${k}]`, p.asccdlMaskRadiusX[k] ?? 25);
+    f(`u_asccdlMaskRadiusY[${k}]`, p.asccdlMaskRadiusY[k] ?? 25);
+    f(`u_asccdlMaskWidth[${k}]`, p.asccdlMaskWidth[k] ?? 50);
+    f(`u_asccdlMaskHeight[${k}]`, p.asccdlMaskHeight[k] ?? 50);
+    f(`u_asccdlMaskFeather[${k}]`, p.asccdlMaskFeather[k] ?? 0);
+    f(`u_asccdlMaskOpacity[${k}]`, p.asccdlMaskOpacity[k] ?? 100);
+    f(`u_asccdlMaskExpansion[${k}]`, p.asccdlMaskExpansion[k] ?? 0);
+    f(`u_asccdlMaskInverted[${k}]`, p.asccdlMaskInverted[k] ? 1.0 : 0.0);
+  }
+
+  // Color balance
+  f("u_colorBalanceShadowR", p.colorBalanceShadowR); f("u_colorBalanceShadowG", p.colorBalanceShadowG); f("u_colorBalanceShadowB", p.colorBalanceShadowB);
+  f("u_colorBalanceMidtoneR", p.colorBalanceMidtoneR); f("u_colorBalanceMidtoneG", p.colorBalanceMidtoneG); f("u_colorBalanceMidtoneB", p.colorBalanceMidtoneB);
+  f("u_colorBalanceHighlightR", p.colorBalanceHighlightR); f("u_colorBalanceHighlightG", p.colorBalanceHighlightG); f("u_colorBalanceHighlightB", p.colorBalanceHighlightB);
+  f("u_colorBalancePreserveLuma", p.colorBalancePreserveLuma ? 1.0 : 0.0);
+  i("u_colorBalanceViewMode", p.colorBalanceViewMode);
+  f("u_highContrastThreshold", p.highContrastThreshold);
+  f("u_highContrastSoftness", p.highContrastSoftness);
+
+  // Tint / extract / blurs / masks / lighting
+  f("u_tintEnabled", p.tintEnabled);
+  gl.uniform3fv(loc("u_tintBlack"), p.tintBlack);
+  gl.uniform3fv(loc("u_tintWhite"), p.tintWhite);
+  f("u_tintAmount", p.tintAmount);
+  f("u_extractEnabled", p.extractEnabled);
+  f("u_extractBlack", p.extractBlack); f("u_extractWhite", p.extractWhite);
+  f("u_extractSoftness", p.extractSoftness); f("u_extractInvert", p.extractInvert);
+  f("u_cameraBlurEnabled", p.cameraBlurEnabled); f("u_cameraBlurPercent", p.cameraBlurPercent);
+  f("u_gaussianBlurEnabled", p.gaussianBlurEnabled); f("u_gaussianBlurRadius", p.gaussianBlurRadius);
+  f("u_gaussianBlurDimensions", p.gaussianBlurDimensions); f("u_gaussianBlurRepeatEdge", p.gaussianBlurRepeatEdge);
+  f("u_directionalBlurEnabled", p.directionalBlurEnabled); f("u_directionalBlurAngle", p.directionalBlurAngle);
+  f("u_directionalBlurLength", p.directionalBlurLength);
+  f("u_reduceFlickerEnabled", p.reduceFlickerEnabled); f("u_reduceFlickerSoftness", p.reduceFlickerSoftness);
+  f("u_unsharpMaskEnabled", p.unsharpMaskEnabled); f("u_unsharpMaskAmount", p.unsharpMaskAmount);
+  f("u_unsharpMaskRadius", p.unsharpMaskRadius); f("u_unsharpMaskThreshold", p.unsharpMaskThreshold);
+  f("u_standaloneSharpenEnabled", p.standaloneSharpenEnabled); f("u_standaloneSharpenAmount", p.standaloneSharpenAmount);
+  f("u_lightingEnabled", p.lightingEnabled); f("u_lightingIntensity", p.lightingIntensity);
+  f("u_lightingAmbient", p.lightingAmbient); f("u_lightingType", p.lightingType);
+  f("u_lightingColorR", p.lightingColorR); f("u_lightingColorG", p.lightingColorG); f("u_lightingColorB", p.lightingColorB);
+}
+
+/** Frame-global grading is NOT per-instance: upload it only on the pass that
+ *  will apply it (the last one), and switch it off everywhere else. */
+function uploadGlobalGradingUniforms(
+  gl: WebGLRenderingContext,
+  loc: (name: string) => WebGLUniformLocation | null,
+  u: ReturnType<typeof getEffectUniforms>,
+  enabled: boolean,
+): void {
+  const f = (name: string, v: number) => gl.uniform1f(loc(name), enabled ? v : (name === "u_globalSaturation" ? 1 : name === "u_globalCreativeSaturation" ? 100 : 0));
+  gl.uniform1f(loc("u_globalEnabled"), enabled && u.globalEnabled ? 1 : 0);
+  f("u_globalTemperature", u.globalTemperature); f("u_globalTint", u.globalTint);
+  f("u_globalSaturation", u.globalSaturation);
+  f("u_globalExposure", u.globalExposure); f("u_globalContrast", u.globalContrast);
+  f("u_globalHighlights", u.globalHighlights); f("u_globalShadows", u.globalShadows);
+  f("u_globalWhites", u.globalWhites); f("u_globalBlacks", u.globalBlacks);
+  f("u_globalShadowsR", u.globalShadowsR); f("u_globalShadowsG", u.globalShadowsG); f("u_globalShadowsB", u.globalShadowsB);
+  f("u_globalMidtonesR", u.globalMidtonesR); f("u_globalMidtonesG", u.globalMidtonesG); f("u_globalMidtonesB", u.globalMidtonesB);
+  f("u_globalHighlightsR", u.globalHighlightsR); f("u_globalHighlightsG", u.globalHighlightsG); f("u_globalHighlightsB", u.globalHighlightsB);
+  f("u_globalVigAmount", u.globalVigAmount); f("u_globalVigMidpoint", u.globalVigMidpoint);
+  f("u_globalVigRoundness", u.globalVigRoundness); f("u_globalVigFeather", u.globalVigFeather);
+  f("u_globalVigInvert", u.globalVigInvert);
+  f("u_globalCreativeSaturation", u.globalCreativeSaturation);
+  f("u_globalVibrance", u.globalVibrance); f("u_globalFadedFilm", u.globalFadedFilm);
+  f("u_globalSharpen", u.globalSharpen);
+  f("u_globalShadowTintR", u.globalShadowTintR); f("u_globalShadowTintG", u.globalShadowTintG); f("u_globalShadowTintB", u.globalShadowTintB);
+  f("u_globalHighlightTintR", u.globalHighlightTintR); f("u_globalHighlightTintG", u.globalHighlightTintG); f("u_globalHighlightTintB", u.globalHighlightTintB);
+  f("u_globalTintBalance", u.globalTintBalance);
+  f("u_globalRgbCurveMaster", u.globalRgbCurveMaster); f("u_globalRgbCurveRed", u.globalRgbCurveRed);
+  f("u_globalRgbCurveGreen", u.globalRgbCurveGreen); f("u_globalRgbCurveBlue", u.globalRgbCurveBlue);
+  f("u_globalHslH", u.globalHslH); f("u_globalHslS", u.globalHslS); f("u_globalHslL", u.globalHslL);
+  f("u_globalCorrectionR", u.globalCorrectionR); f("u_globalCorrectionG", u.globalCorrectionG); f("u_globalCorrectionB", u.globalCorrectionB);
+  f("u_globalCorrectionTemp", u.globalCorrectionTemp); f("u_globalCorrectionTint", u.globalCorrectionTint);
+  f("u_globalCorrectionContrast", u.globalCorrectionContrast); f("u_globalCorrectionSat", u.globalCorrectionSat);
 }
 
 // ============================================
 // MAIN COMPONENT
 // ============================================
-
 export function GpuVideoWrapper({
   children, width, height, effects = [], className, cssFilter, globalGrading, maskStyle
 }: GpuVideoWrapperProps) {
@@ -3549,317 +3978,78 @@ export function GpuVideoWrapper({
       // Skip the expensive uniform upload batch when nothing has changed.
       // The GPU retains previously-set uniforms between frames, so we
       // only need to re-upload when the uniforms object is dirty.
-      if (uniformsDirtyRef.current) {
-      uniformsDirtyRef.current = false;
-      // Basic corrections
-      gl.uniform1f(getCachedUniform("u_effectCount"), uniforms.effectCount);
-      gl.uniform1f(getCachedUniform("u_inputLut"), uniforms.inputLut);
-      gl.uniform1f(getCachedUniform("u_lumetriTemperature"), uniforms.temp);
-      gl.uniform1f(getCachedUniform("u_lumetriTint"), uniforms.tint);
-      gl.uniform1f(getCachedUniform("u_lumetriSaturation"), uniforms.sat);
-      gl.uniform1f(getCachedUniform("u_lumetriExposure"), uniforms.exp);
-      gl.uniform1f(getCachedUniform("u_lumetriContrast"), uniforms.con);
-      gl.uniform1f(getCachedUniform("u_lumetriHighlights"), uniforms.high);
-      gl.uniform1f(getCachedUniform("u_lumetriShadows"), uniforms.shadow);
-      gl.uniform1f(getCachedUniform("u_lumetriWhites"), uniforms.white);
-      gl.uniform1f(getCachedUniform("u_lumetriBlacks"), uniforms.black);
+      // The single-pass uniform upload that used to live here has been
+      // replaced by the per-pass chain below (uploadEffectPassUniforms /
+      // uploadGlobalGradingUniforms).
 
-      // Color wheels
-      gl.uniform1f(getCachedUniform("u_shadowsR"), uniforms.shadowsR);
-      gl.uniform1f(getCachedUniform("u_shadowsG"), uniforms.shadowsG);
-      gl.uniform1f(getCachedUniform("u_shadowsB"), uniforms.shadowsB);
-      gl.uniform1f(getCachedUniform("u_midtonesR"), uniforms.midtonesR);
-      gl.uniform1f(getCachedUniform("u_midtonesG"), uniforms.midtonesG);
-      gl.uniform1f(getCachedUniform("u_midtonesB"), uniforms.midtonesB);
-      gl.uniform1f(getCachedUniform("u_highlightsR"), uniforms.highlightsR);
-      gl.uniform1f(getCachedUniform("u_highlightsG"), uniforms.highlightsG);
-      gl.uniform1f(getCachedUniform("u_highlightsB"), uniforms.highlightsB);
-      
-      // Creative tint
-      gl.uniform1f(getCachedUniform("u_shadowTintR"), uniforms.shadowTintR);
-      gl.uniform1f(getCachedUniform("u_shadowTintG"), uniforms.shadowTintG);
-      gl.uniform1f(getCachedUniform("u_shadowTintB"), uniforms.shadowTintB);
-      gl.uniform1f(getCachedUniform("u_highlightTintR"), uniforms.highlightTintR);
-      gl.uniform1f(getCachedUniform("u_highlightTintG"), uniforms.highlightTintG);
-      gl.uniform1f(getCachedUniform("u_highlightTintB"), uniforms.highlightTintB);
-      gl.uniform1f(getCachedUniform("u_tintBalance"), uniforms.tintBalance);
-      // TRUE RGB curves: counts + 16 vec4 point slots (2 points per vec4).
-      const rcCounts = uniforms.rgbCurveCounts || [0, 0, 0, 0];
-      gl.uniform4f(getCachedUniform("u_rgbCurveCounts"), rcCounts[0] || 0, rcCounts[1] || 0, rcCounts[2] || 0, rcCounts[3] || 0);
-      const rcPts = uniforms.rgbCurvePts || [[], [], [], []];
-      for (let ch = 0; ch < 4; ch++) {
-        const pts = rcPts[ch] || [];
-        for (let k = 0; k < 4; k++) {
-          const p0 = pts[k * 2] || { x: 0, y: 0 };
-          const p1 = pts[k * 2 + 1] || { x: 0, y: 0 };
-          gl.uniform4f(getCachedUniform(`u_rgbCurvePts[${ch * 4 + k}]`), p0.x, p0.y, p1.x, p1.y);
+      // ── Multi-pass effect chain ────────────────────────────────────────────
+      // One full-screen pass per effect instance, in authored stack order, each
+      // reading the previous pass's texture — the same contract as the native
+      // export path (`render_effect_stack` in crates/gpu/src/executor.rs).
+      //
+      // Why a chain instead of one pass: a single pass can only bind one value
+      // per uniform, so it can only ever represent ONE instance per effect
+      // kind. Two "Brightness" effects therefore collapsed into whatever the
+      // last instance wrote. Passing each instance through its own pass makes
+      // the count and the order real.
+      //
+      // Frame-global grading rides on the LAST pass so it is applied exactly
+      // once, on top of the fully stacked result. When there are no per-instance
+      // passes at all we still run a single identity pass for global grading.
+      const passes = uniforms.passes ?? [];
+      const passCount = passes.length;
+
+      if (passCount === 0) {
+        // Global-grading-only frame (or nothing at all).
+        gl.uniform1f(getCachedUniform("u_passKind"), -1);
+        gl.uniform1f(getCachedUniform("u_hasPassKind"), 0);
+        gl.uniform1f(getCachedUniform("u_effectCount"), uniforms.effectCount);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } else {
+        const srcTex = texRef.current;
+        if (!srcTex) throw new Error("effect chain: source texture missing");
+
+        // Ping-pong targets, lazily created and reused across frames so a
+        // multi-pass chain costs no per-frame allocation (fix 5b).
+        const targets = getChainTargets(gl, canvas.width, canvas.height, 2);
+        let srcForPass: WebGLTexture = srcTex;
+        let targetIdx = 0;
+
+        for (let i = 0; i < passCount; i++) {
+          const pass = passes[i];
+          const isLast = i === passCount - 1;
+          const dst: WebGLTexture | null = isLast
+            ? null // last pass renders to the canvas
+            : targets[targetIdx].texture;
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? null : targets[targetIdx].framebuffer);
+
+          // Point the sampler at the previous pass's output.
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, srcForPass);
+          gl.uniform1i(getCachedUniform("u_texture"), 0);
+
+          gl.uniform1f(getCachedUniform("u_passKind"), passKindIndex(pass.kind));
+          gl.uniform1f(getCachedUniform("u_hasPassKind"), 1);
+          gl.uniform1f(getCachedUniform("u_effectCount"), 1);
+          uploadEffectPassUniforms(gl, getCachedUniform, pass);
+
+          // Global grading only on the final pass.
+          uploadGlobalGradingUniforms(gl, getCachedUniform, uniforms, isLast);
+
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          if (!isLast) {
+            srcForPass = dst as WebGLTexture;
+            targetIdx = 1 - targetIdx;
+          }
         }
       }
-      
-      // Hue vs Saturation Curves - all 5 types
-      const curvePoints = uniforms.hueSatCurvePoints || [[], [], [], [], []];
-      
-      // Curve 0: hueVsSat
-      gl.uniform1i(getCachedUniform("u_hueVsSatCount"), curvePoints[0]?.length || 0);
-      for (let i = 0; i < 10; i++) {
-        if (i < (curvePoints[0]?.length || 0)) {
-          gl.uniform3f(getCachedUniform(`u_hueVsSatPoints[${i}]`), curvePoints[0][i].x, curvePoints[0][i].y, 0);
-        } else {
-          // REVERT: Use (0,0) - unused points should be invalid, not neutral
-          // Count-based interpolation will ignore these
-          gl.uniform3f(getCachedUniform(`u_hueVsSatPoints[${i}]`), 0, 0, 0);
-        }
-      }
-      
-      // Curve 1: hueVsHue
-      gl.uniform1i(getCachedUniform("u_hueVsHueCount"), curvePoints[1]?.length || 0);
-      for (let i = 0; i < 10; i++) {
-        if (i < (curvePoints[1]?.length || 0)) {
-          gl.uniform3f(getCachedUniform(`u_hueVsHuePoints[${i}]`), curvePoints[1][i].x, curvePoints[1][i].y, 0);
-        } else {
-          gl.uniform3f(getCachedUniform(`u_hueVsHuePoints[${i}]`), 0, 0, 0);
-        }
-      }
-      
-      // Curve 2: hueVsLuma
-      gl.uniform1i(getCachedUniform("u_hueVsLumaCount"), curvePoints[2]?.length || 0);
-      for (let i = 0; i < 10; i++) {
-        if (i < (curvePoints[2]?.length || 0)) {
-          gl.uniform3f(getCachedUniform(`u_hueVsLumaPoints[${i}]`), curvePoints[2][i].x, curvePoints[2][i].y, 0);
-        } else {
-          gl.uniform3f(getCachedUniform(`u_hueVsLumaPoints[${i}]`), 0, 0, 0);
-        }
-      }
-      
-      // Curve 3: lumaVsSat
-      gl.uniform1i(getCachedUniform("u_lumaVsSatCount"), curvePoints[3]?.length || 0);
-      for (let i = 0; i < 10; i++) {
-        if (i < (curvePoints[3]?.length || 0)) {
-          gl.uniform3f(getCachedUniform(`u_lumaVsSatPoints[${i}]`), curvePoints[3][i].x, curvePoints[3][i].y, 0);
-        } else {
-          gl.uniform3f(getCachedUniform(`u_lumaVsSatPoints[${i}]`), 0, 0, 0);
-        }
-      }
-      
-// Curve 4: satVsSat
-      gl.uniform1i(getCachedUniform("u_satVsSatCount"), curvePoints[4]?.length || 0);
-      for (let i = 0; i < 10; i++) {
-        if (i < (curvePoints[4]?.length || 0)) {
-          gl.uniform3f(getCachedUniform(`u_satVsSatPoints[${i}]`), curvePoints[4][i].x, curvePoints[4][i].y, 0);
-        } else {
-          gl.uniform3f(getCachedUniform(`u_satVsSatPoints[${i}]`), 0, 0, 0);
-        }
-      }
-      
-      // FIX: Flag for whether Hue/Sat curves have non-neutral deviation
-      gl.uniform1i(getCachedUniform("u_hueSatCurvesActive"), uniforms.hueSatCurvesActive || 0);
-      // FIX: Per-curve active flag for Hue vs Luma
-      gl.uniform1i(getCachedUniform("u_hueVsLumaActive"), uniforms.hueVsLumaActive || 0);
-       
-      // Creative adjustments
-      gl.uniform1f(getCachedUniform("u_vibrance"), uniforms.vibrance);
-      gl.uniform1f(getCachedUniform("u_sharpen"), uniforms.sharpen);
-      gl.uniform2f(getCachedUniform("u_texelSize"), 1.0 / canvas.width, 1.0 / canvas.height);
-      gl.uniform1f(getCachedUniform("u_fadedFilm"), uniforms.fadedFilm);
-      gl.uniform1f(getCachedUniform("u_creativeSaturation"), uniforms.creativeSaturation);
-      
-      // HSL Secondary
-      gl.uniform1f(getCachedUniform("u_hslEnabled"), uniforms.hslEnabled);
-      gl.uniform1f(getCachedUniform("u_hslHueMin"), uniforms.hslHueMin);
-      gl.uniform1f(getCachedUniform("u_hslHueMax"), uniforms.hslHueMax);
-      gl.uniform1f(getCachedUniform("u_hslSatMin"), uniforms.hslSatMin);
-      gl.uniform1f(getCachedUniform("u_hslSatMax"), uniforms.hslSatMax);
-      gl.uniform1f(getCachedUniform("u_hslLumMin"), uniforms.hslLumMin);
-      gl.uniform1f(getCachedUniform("u_hslLumMax"), uniforms.hslLumMax);
-      gl.uniform1f(getCachedUniform("u_hslColorR"), uniforms.hslColorR);
-      gl.uniform1f(getCachedUniform("u_hslColorG"), uniforms.hslColorG);
-      gl.uniform1f(getCachedUniform("u_hslColorB"), uniforms.hslColorB);
-      gl.uniform1f(getCachedUniform("u_hslSaturation"), uniforms.hslSaturation);
-      gl.uniform1f(getCachedUniform("u_hslContrast"), uniforms.hslContrast);
-      gl.uniform1f(getCachedUniform("u_hslTemperature"), uniforms.hslTemperature);
-      gl.uniform1f(getCachedUniform("u_hslTint"), uniforms.hslTint);
-      gl.uniform1f(getCachedUniform("u_hslSharpen"), uniforms.hslSharpen);
-      gl.uniform1f(getCachedUniform("u_hslShowMask"), uniforms.hslShowMask);
-      gl.uniform1f(getCachedUniform("u_hslColorOrGray"), uniforms.hslColorOrGray);
-      gl.uniform3f(getCachedUniform("u_hslKeyColor"), uniforms.hslKeyColorR, uniforms.hslKeyColorG, uniforms.hslKeyColorB);
-      gl.uniform1f(getCachedUniform("u_hslInvert"), uniforms.hslInvert);
-      gl.uniform1f(getCachedUniform("u_hslShowMaskOpacity"), uniforms.hslShowMaskOpacity);
-      gl.uniform1f(getCachedUniform("u_hslDenoise"), uniforms.hslDenoise);
-      gl.uniform1f(getCachedUniform("u_hslBlur"), uniforms.hslBlur);
-      
-      // ASC CDL
-      gl.uniform1f(getCachedUniform("u_asccdlEnabled"), uniforms.asccdlEnabled ? 1.0 : 0.0);
-      gl.uniform1f(getCachedUniform("u_asccdlSlopeR"), uniforms.asccdlSlopeR);
-      gl.uniform1f(getCachedUniform("u_asccdlSlopeG"), uniforms.asccdlSlopeG);
-      gl.uniform1f(getCachedUniform("u_asccdlSlopeB"), uniforms.asccdlSlopeB);
-      gl.uniform1f(getCachedUniform("u_asccdlOffsetR"), uniforms.asccdlOffsetR);
-      gl.uniform1f(getCachedUniform("u_asccdlOffsetG"), uniforms.asccdlOffsetG);
-      gl.uniform1f(getCachedUniform("u_asccdlOffsetB"), uniforms.asccdlOffsetB);
-      gl.uniform1f(getCachedUniform("u_asccdlPowerR"), uniforms.asccdlPowerR);
-      gl.uniform1f(getCachedUniform("u_asccdlPowerG"), uniforms.asccdlPowerG);
-      gl.uniform1f(getCachedUniform("u_asccdlPowerB"), uniforms.asccdlPowerB);
-      gl.uniform1f(getCachedUniform("u_asccdlSaturation"), uniforms.asccdlSaturation);
-      
-      // ASC CDL Mask uniforms
-      gl.uniform1i(getCachedUniform("u_asccdlMaskCount"), uniforms.asccdlMaskCount);
-      for (let i = 0; i < 8; i++) {
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskEnabled[${i}]`), uniforms.asccdlMaskEnabled[i] ? 1.0 : 0.0);
-        const maskType = uniforms.asccdlMaskType[i];
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskType[${i}]`), 
-          maskType === "oval" ? 1 : maskType === "polygon" ? 2 : 0);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskCenterX[${i}]`), uniforms.asccdlMaskCenterX[i] ?? 50);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskCenterY[${i}]`), uniforms.asccdlMaskCenterY[i] ?? 50);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskRadiusX[${i}]`), uniforms.asccdlMaskRadiusX[i] ?? 25);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskRadiusY[${i}]`), uniforms.asccdlMaskRadiusY[i] ?? 25);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskWidth[${i}]`), uniforms.asccdlMaskWidth[i] ?? 50);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskHeight[${i}]`), uniforms.asccdlMaskHeight[i] ?? 50);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskFeather[${i}]`), uniforms.asccdlMaskFeather[i] ?? 0);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskOpacity[${i}]`), uniforms.asccdlMaskOpacity[i] ?? 100);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskExpansion[${i}]`), uniforms.asccdlMaskExpansion[i] ?? 0);
-        gl.uniform1f(getCachedUniform(`u_asccdlMaskInverted[${i}]`), uniforms.asccdlMaskInverted[i] ? 1.0 : 0.0);
-      }
-      
-      // Vignette
-      gl.uniform1f(getCachedUniform("u_vignetteEnabled"), uniforms.vignetteEnabled);
-      gl.uniform1f(getCachedUniform("u_vignetteAmount"), uniforms.vignetteAmount);
-      gl.uniform1f(getCachedUniform("u_vignetteMidpoint"), uniforms.vignetteMidpoint);
-      gl.uniform1f(getCachedUniform("u_vignetteRoundness"), uniforms.vignetteRoundness);
-      gl.uniform1f(getCachedUniform("u_vignetteFeather"), uniforms.vignetteFeather);
-      gl.uniform1f(getCachedUniform("u_vignetteInvert"), uniforms.vignetteInvert ? 1.0 : 0.0);
-      
-      // Standalone effects
-      gl.uniform1f(getCachedUniform("u_brightness"), uniforms.brightness);
-      gl.uniform1f(getCachedUniform("u_contrast"), uniforms.contrast);
-      gl.uniform1f(getCachedUniform("u_saturation"), uniforms.saturation);
-      
-      // Color Balance (RGB) - three-way color balance with shadows/midtones/highlights
-      gl.uniform1f(getCachedUniform("u_colorBalanceShadowR"), uniforms.colorBalanceShadowR);
-      gl.uniform1f(getCachedUniform("u_colorBalanceShadowG"), uniforms.colorBalanceShadowG);
-      gl.uniform1f(getCachedUniform("u_colorBalanceShadowB"), uniforms.colorBalanceShadowB);
-      gl.uniform1f(getCachedUniform("u_colorBalanceMidtoneR"), uniforms.colorBalanceMidtoneR);
-      gl.uniform1f(getCachedUniform("u_colorBalanceMidtoneG"), uniforms.colorBalanceMidtoneG);
-      gl.uniform1f(getCachedUniform("u_colorBalanceMidtoneB"), uniforms.colorBalanceMidtoneB);
-      gl.uniform1f(getCachedUniform("u_colorBalanceHighlightR"), uniforms.colorBalanceHighlightR);
-      gl.uniform1f(getCachedUniform("u_colorBalanceHighlightG"), uniforms.colorBalanceHighlightG);
-      gl.uniform1f(getCachedUniform("u_colorBalanceHighlightB"), uniforms.colorBalanceHighlightB);
-      gl.uniform1f(getCachedUniform("u_colorBalancePreserveLuma"), uniforms.colorBalancePreserveLuma ? 1.0 : 0.0);
-      gl.uniform1i(getCachedUniform("u_colorBalanceViewMode"), uniforms.colorBalanceViewMode);
-      gl.uniform1f(getCachedUniform("u_highContrastThreshold"), uniforms.highContrastThreshold);
-      gl.uniform1f(getCachedUniform("u_highContrastSoftness"), uniforms.highContrastSoftness);
-
-      // Tint effect uniforms
-      gl.uniform1f(getCachedUniform("u_tintEnabled"), uniforms.tintEnabled);
-      gl.uniform3fv(getCachedUniform("u_tintBlack"), uniforms.tintBlack);
-      gl.uniform3fv(getCachedUniform("u_tintWhite"), uniforms.tintWhite);
-      gl.uniform1f(getCachedUniform("u_tintAmount"), uniforms.tintAmount);
-
-      // Extract effect uniforms
-      gl.uniform1f(getCachedUniform("u_extractEnabled"), uniforms.extractEnabled);
-      gl.uniform1f(getCachedUniform("u_extractBlack"), uniforms.extractBlack);
-      gl.uniform1f(getCachedUniform("u_extractWhite"), uniforms.extractWhite);
-      gl.uniform1f(getCachedUniform("u_extractSoftness"), uniforms.extractSoftness);
-      gl.uniform1f(getCachedUniform("u_extractInvert"), uniforms.extractInvert);
-
-      // Camera Blur effect uniforms
-      gl.uniform1f(getCachedUniform("u_cameraBlurEnabled"), uniforms.cameraBlurEnabled);
-      gl.uniform1f(getCachedUniform("u_cameraBlurPercent"), uniforms.cameraBlurPercent);
-
-      // Gaussian Blur effect uniforms
-      gl.uniform1f(getCachedUniform("u_gaussianBlurEnabled"), uniforms.gaussianBlurEnabled);
-      gl.uniform1f(getCachedUniform("u_gaussianBlurRadius"), uniforms.gaussianBlurRadius);
-      gl.uniform1f(getCachedUniform("u_gaussianBlurDimensions"), uniforms.gaussianBlurDimensions);
-      gl.uniform1f(getCachedUniform("u_gaussianBlurRepeatEdge"), uniforms.gaussianBlurRepeatEdge);
-
-      // Directional Blur effect uniforms
-      gl.uniform1f(getCachedUniform("u_directionalBlurEnabled"), uniforms.directionalBlurEnabled);
-      gl.uniform1f(getCachedUniform("u_directionalBlurAngle"), uniforms.directionalBlurAngle);
-      gl.uniform1f(getCachedUniform("u_directionalBlurLength"), uniforms.directionalBlurLength);
-
-      // Reduce Interlace Flicker effect uniforms
-      gl.uniform1f(getCachedUniform("u_reduceFlickerEnabled"), uniforms.reduceFlickerEnabled);
-      gl.uniform1f(getCachedUniform("u_reduceFlickerSoftness"), uniforms.reduceFlickerSoftness);
-
-      // Unsharp Mask effect uniforms
-      gl.uniform1f(getCachedUniform("u_unsharpMaskEnabled"), uniforms.unsharpMaskEnabled);
-      gl.uniform1f(getCachedUniform("u_unsharpMaskAmount"), uniforms.unsharpMaskAmount);
-      gl.uniform1f(getCachedUniform("u_unsharpMaskRadius"), uniforms.unsharpMaskRadius);
-      gl.uniform1f(getCachedUniform("u_unsharpMaskThreshold"), uniforms.unsharpMaskThreshold);
-
-      // Standalone Sharpen effect uniforms
-      gl.uniform1f(getCachedUniform("u_standaloneSharpenEnabled"), uniforms.standaloneSharpenEnabled);
-      gl.uniform1f(getCachedUniform("u_standaloneSharpenAmount"), uniforms.standaloneSharpenAmount);
-
-      // Lighting Effects uniforms
-      gl.uniform1f(getCachedUniform("u_lightingEnabled"), uniforms.lightingEnabled);
-      gl.uniform1f(getCachedUniform("u_lightingIntensity"), uniforms.lightingIntensity);
-      gl.uniform1f(getCachedUniform("u_lightingAmbient"), uniforms.lightingAmbient);
-      gl.uniform1f(getCachedUniform("u_lightingType"), uniforms.lightingType);
-      gl.uniform1f(getCachedUniform("u_lightingColorR"), uniforms.lightingColorR);
-      gl.uniform1f(getCachedUniform("u_lightingColorG"), uniforms.lightingColorG);
-      gl.uniform1f(getCachedUniform("u_lightingColorB"), uniforms.lightingColorB);
-
-      // Global grading uniforms
-      gl.uniform1f(getCachedUniform("u_globalEnabled"), uniforms.globalEnabled);
-      gl.uniform1f(getCachedUniform("u_globalTemperature"), uniforms.globalTemperature);
-      gl.uniform1f(getCachedUniform("u_globalTint"), uniforms.globalTint);
-      gl.uniform1f(getCachedUniform("u_globalSaturation"), uniforms.globalSaturation);
-      gl.uniform1f(getCachedUniform("u_globalExposure"), uniforms.globalExposure);
-      gl.uniform1f(getCachedUniform("u_globalContrast"), uniforms.globalContrast);
-      gl.uniform1f(getCachedUniform("u_globalHighlights"), uniforms.globalHighlights);
-      gl.uniform1f(getCachedUniform("u_globalShadows"), uniforms.globalShadows);
-      gl.uniform1f(getCachedUniform("u_globalWhites"), uniforms.globalWhites);
-      gl.uniform1f(getCachedUniform("u_globalBlacks"), uniforms.globalBlacks);
-      gl.uniform1f(getCachedUniform("u_globalShadowsR"), uniforms.globalShadowsR);
-      gl.uniform1f(getCachedUniform("u_globalShadowsG"), uniforms.globalShadowsG);
-      gl.uniform1f(getCachedUniform("u_globalShadowsB"), uniforms.globalShadowsB);
-      gl.uniform1f(getCachedUniform("u_globalMidtonesR"), uniforms.globalMidtonesR);
-      gl.uniform1f(getCachedUniform("u_globalMidtonesG"), uniforms.globalMidtonesG);
-      gl.uniform1f(getCachedUniform("u_globalMidtonesB"), uniforms.globalMidtonesB);
-      gl.uniform1f(getCachedUniform("u_globalHighlightsR"), uniforms.globalHighlightsR);
-      gl.uniform1f(getCachedUniform("u_globalHighlightsG"), uniforms.globalHighlightsG);
-      gl.uniform1f(getCachedUniform("u_globalHighlightsB"), uniforms.globalHighlightsB);
-      gl.uniform1f(getCachedUniform("u_globalVigAmount"), uniforms.globalVigAmount);
-      gl.uniform1f(getCachedUniform("u_globalVigMidpoint"), uniforms.globalVigMidpoint);
-      gl.uniform1f(getCachedUniform("u_globalVigRoundness"), uniforms.globalVigRoundness);
-      gl.uniform1f(getCachedUniform("u_globalVigFeather"), uniforms.globalVigFeather);
-      gl.uniform1f(getCachedUniform("u_globalVigInvert"), uniforms.globalVigInvert);
-
-      // Global Creative uniforms
-      gl.uniform1f(getCachedUniform("u_globalCreativeSaturation"), uniforms.globalCreativeSaturation);
-      gl.uniform1f(getCachedUniform("u_globalVibrance"), uniforms.globalVibrance);
-      gl.uniform1f(getCachedUniform("u_globalFadedFilm"), uniforms.globalFadedFilm);
-      gl.uniform1f(getCachedUniform("u_globalSharpen"), uniforms.globalSharpen);
-      gl.uniform1f(getCachedUniform("u_globalShadowTintR"), uniforms.globalShadowTintR);
-      gl.uniform1f(getCachedUniform("u_globalShadowTintG"), uniforms.globalShadowTintG);
-      gl.uniform1f(getCachedUniform("u_globalShadowTintB"), uniforms.globalShadowTintB);
-      gl.uniform1f(getCachedUniform("u_globalHighlightTintR"), uniforms.globalHighlightTintR);
-      gl.uniform1f(getCachedUniform("u_globalHighlightTintG"), uniforms.globalHighlightTintG);
-      gl.uniform1f(getCachedUniform("u_globalHighlightTintB"), uniforms.globalHighlightTintB);
-      gl.uniform1f(getCachedUniform("u_globalTintBalance"), uniforms.globalTintBalance);
-
-      // Global Curves uniforms
-      gl.uniform1f(getCachedUniform("u_globalRgbCurveMaster"), uniforms.globalRgbCurveMaster);
-      gl.uniform1f(getCachedUniform("u_globalRgbCurveRed"), uniforms.globalRgbCurveRed);
-      gl.uniform1f(getCachedUniform("u_globalRgbCurveGreen"), uniforms.globalRgbCurveGreen);
-      gl.uniform1f(getCachedUniform("u_globalRgbCurveBlue"), uniforms.globalRgbCurveBlue);
-
-      // Global HSL Secondary uniforms
-      gl.uniform1f(getCachedUniform("u_globalHslH"), uniforms.globalHslH);
-      gl.uniform1f(getCachedUniform("u_globalHslS"), uniforms.globalHslS);
-      gl.uniform1f(getCachedUniform("u_globalHslL"), uniforms.globalHslL);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionR"), uniforms.globalCorrectionR);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionG"), uniforms.globalCorrectionG);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionB"), uniforms.globalCorrectionB);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionTemp"), uniforms.globalCorrectionTemp);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionTint"), uniforms.globalCorrectionTint);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionContrast"), uniforms.globalCorrectionContrast);
-      gl.uniform1f(getCachedUniform("u_globalCorrectionSat"), uniforms.globalCorrectionSat);
-      } // end uniformsDirtyRef check
-
-      // Draw
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       // ── DIAGNOSTIC: capture post-effect rendered frame ─────────────────────────
       const repro2 = (window as any).__reproducer;

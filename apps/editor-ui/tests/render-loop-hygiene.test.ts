@@ -32,11 +32,38 @@ test("uniform location cache — init-only", () => {
   assert.match(content, /uniformLocationsRef/, "missing uniformLocationsRef");
   assert.match(content, /gpu-wrapper-uniform-cache-init/, "missing uniform cache init emit");
   assert.match(content, /getCachedUniform/, "missing getCachedUniform helper");
-  // Verify that the expensive per-frame getUniformLocation is cached, not direct
-  // After Chunk 3, the dirty block should use getCachedUniform, not gl.getUniformLocation
-  const dirtyBlock = content.slice(content.indexOf("if (uniformsDirtyRef.current)"));
-  assert.ok(!dirtyBlock.includes('gl.getUniformLocation(program, "u_'), "dirty block should not contain direct gl.getUniformLocation for u_*");
-  assert.ok(dirtyBlock.includes('getCachedUniform("u_'), "dirty block should use getCachedUniform");
+  // Verify that the expensive per-frame getUniformLocation is cached, not direct.
+  // NOTE (fix 5): the single `if (uniformsDirtyRef.current) { ...upload... }` block
+  // was replaced by the multi-pass chain, so this anchors on the render loop's
+  // uniform-upload path instead. The invariant is unchanged: no direct
+  // gl.getUniformLocation for u_* on the per-frame path.
+  const renderLoop = content.slice(content.indexOf("const uniforms = uniformsRef.current"));
+  assert.ok(
+    !renderLoop.includes('gl.getUniformLocation(program, "u_'),
+    "per-frame path should not contain direct gl.getUniformLocation for u_*",
+  );
+  assert.ok(renderLoop.includes('getCachedUniform("u_'), "per-frame path should use getCachedUniform");
+});
+
+test("multi-pass effect chain — one pass per instance, in stack order", () => {
+  // Fix 5: a single pass can only bind one value per uniform, so it can only
+  // represent one instance per effect kind. The chain must therefore iterate
+  // the per-instance pass list rather than reading shared per-kind scalars.
+  assert.match(content, /getEffectPasses/, "missing per-instance pass list builder");
+  assert.match(content, /uniform float u_passKind/, "shader must select its arm per pass");
+  assert.match(content, /uploadEffectPassUniforms/, "missing per-pass uniform upload");
+  assert.match(content, /for \(let i = 0; i < passCount; i\+\+\)/, "missing per-instance pass loop");
+
+  // Each pass must bind its own input texture and target, i.e. ping-pong.
+  assert.match(content, /srcForPass = dst as WebGLTexture/, "passes must chain outputs");
+  assert.match(content, /getChainTargets/, "missing reusable ping-pong targets");
+
+  // The old collapse: `r.effectCount = 1` was written per kind, so only the last
+  // same-kind instance survived. It must not come back.
+  assert.ok(
+    !/r\.effectCount = 1;/.test(content),
+    "per-kind effectCount assignment would reintroduce same-kind instance collapse",
+  );
 });
 
 test("preserveDrawingBuffer behind flag with fallback", () => {
