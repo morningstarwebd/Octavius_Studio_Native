@@ -18,6 +18,11 @@ import { Player as RemotionPlayer, PlayerRef } from "@remotion/player";
 import { useIsBaking } from "../render/preview-cache/bake-playhead-context";
 import { useSegmentCache } from "../render/preview-cache/use-segment-cache";
 import NativePreviewOverlay from "./native-preview-overlay";
+import {
+	getNativePreviewImage,
+	subscribeNativePreview,
+} from "./native-preview";
+import { recordExecution } from "./native-execution-proof";
 import { setSkipLiveRender } from "./playhead-context";
 import { useMediaPacing } from "./use-media-pacing";
 import { handoffTelemetry, startupTelemetry, resetStartupTelemetry, logStartupSummary, cutReleaseTelemetry, resetCutReleaseTelemetry, notePlayhead, emitLoopStateNow } from "./handoff-telemetry";
@@ -1393,6 +1398,27 @@ const setHoldCachedFrameSafe = (v: boolean) => {
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [isPlaying, showCachedLayer, cachedVideoReady]);
+
+  // Fix 7 — report which implementation owns the monitor's pixels.
+  //
+  // The overlay is a pure painter whose only runtime edge is the preview mirror
+  // (an invariant enforced by `native-preview-overlay-contract`), so the record
+  // belongs here — at the composition site that decides the layer order — and
+  // not inside the painter. "A native frame exists" IS the condition the overlay
+  // paints on, so this reports the same fact the pixels already show.
+  // Observational only: nothing here can change which layer renders.
+  useEffect(() => {
+    const report = () => {
+      const frame = getNativePreviewImage();
+      recordExecution(
+        "player.preview-raster",
+        frame ? "native" : "typescript",
+        frame ? "native-frame-painted" : "no-native-frame",
+      );
+    };
+    report();
+    return subscribeNativePreview(report);
+  }, []);
 
   if (hasError) {
     return (

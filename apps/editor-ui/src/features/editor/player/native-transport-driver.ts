@@ -38,6 +38,7 @@
  */
 
 import { invokeNative, isNativeShell, type UnlistenFn } from "../bridge/native-event-bridge";
+import { recordExecution } from "./native-execution-proof";
 import { engineStore } from "../engine/engine-core";
 import { setPlaying } from "../engine/commands";
 import {
@@ -178,7 +179,17 @@ export function driveNativeTransport(
 		| { type: "seek"; timeMs: number }
 		| { type: "stepFrames"; frames: number },
 ): void {
-	if (!installed) return;
+	// Fix 7 — report the decision this function just made. Purely observational:
+	// the `return` below is unchanged, and nothing here can flip it.
+	if (!installed) {
+		recordExecution(
+			"timeline.transport",
+			"typescript",
+			isNativeShell() ? "driver-not-installed" : "not-in-shell",
+		);
+		return;
+	}
+	recordExecution("timeline.transport", "native", `intent:${intent.type}`);
 	switch (intent.type) {
 		case "play":
 			adoptResponse(nativeTransportRouter.play(), reportTransportError);

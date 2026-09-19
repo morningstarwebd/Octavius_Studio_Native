@@ -51,6 +51,9 @@ import {
 import ScaleControl from "./scale-control";
 import GuidesPopover from "./guides/GuidesPopover";
 import NativePreviewToggle from "./native-preview-toggle";
+import NativeExecutionReadout from "./native-execution-readout";
+import { recordExecution } from "../player/native-execution-proof";
+import { hasNativePlayheadAuthority } from "../player/live-playhead";
 
 const ACCENT = "#9B73FF";
 const TRACK = "#292B32";
@@ -92,6 +95,16 @@ const PreviewTransport: React.FC<{
 			const t = Math.max(0, Math.min(totalMs, ms));
 			dispatch(setPlayhead(t));
 			seekPlayer(Math.floor((t / 1000) * safeFps));
+			// Fix 7 — report which implementation will carry this seek. The
+			// decision is the native playhead latch, read from the same source
+			// the writers use, so this is an observation and not a second
+			// authority: `dispatch`/`seekPlayer` above are untouched, and
+			// nothing below can change them.
+			recordExecution(
+				"preview.transport",
+				hasNativePlayheadAuthority() ? "native" : "typescript",
+				hasNativePlayheadAuthority() ? "seek-native-clock" : "seek-local-player",
+			);
 		},
 		[dispatch, totalMs, safeFps],
 	);
@@ -133,6 +146,13 @@ const PreviewTransport: React.FC<{
 			const next = Math.max(0, frame + dir);
 			dispatch(setPlayhead((next / safeFps) * 1000));
 			seekPlayer(next);
+			// Fix 7 — same observation as `seekToMs`: step-back/step-forward are
+			// the other transport intent this surface owns.
+			recordExecution(
+				"preview.transport",
+				hasNativePlayheadAuthority() ? "native" : "typescript",
+				hasNativePlayheadAuthority() ? "step-native-clock" : "step-local-player",
+			);
 		},
 		[dispatch, playheadMs, safeFps],
 	);
@@ -308,6 +328,10 @@ const PreviewTransport: React.FC<{
 					    `octavius_preview_config`. Renders nothing on the web
 					    build, so this row is unchanged in the browser (I.6). */}
 					<NativePreviewToggle />
+					{/* Fix 7 — the readout for "which implementation actually ran"
+					    per playback surface. Same shell-only gate as the toggle
+					    above, so the browser row is untouched (I.6). */}
+					<NativeExecutionReadout />
 				</div>
 			</div>
 		</div>

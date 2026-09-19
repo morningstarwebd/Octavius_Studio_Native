@@ -18,6 +18,7 @@
 
 import { engineStore } from "../engine/engine-core";
 import { setPlayhead } from "../engine/commands";
+import { recordExecution } from "./native-execution-proof";
 
 export const livePlayheadRef: { current: number } = { current: 0 };
 
@@ -49,7 +50,19 @@ export function pushLivePlayhead(ms: number, opts?: { force?: boolean }): void {
 	// A *forced* write still wins: `{ force: true }` is used for user intent
 	// (scrub, seek, segment handoff) and for landing a final value, which is
 	// never a clock tick.
-	if (nativeDriving && !force) return;
+	if (nativeDriving && !force) {
+		// Fix 7 — the native clock owns the playhead and this web tick was
+		// correctly suppressed. Recording it distinguishes "the native path is
+		// driving" from "the native path is absent and the web clock is driving",
+		// which look identical in the UI.
+		recordExecution("live.playhead", "native", "web-tick-suppressed");
+		return;
+	}
+	recordExecution(
+		"live.playhead",
+		nativeDriving ? "native" : "typescript",
+		nativeDriving ? "forced-native-write" : "web-clock-writer",
+	);
 	livePlayheadRef.current = ms;
 	dispatchStoreThrottled(ms, force);
 }
@@ -81,6 +94,7 @@ export function hasNativePlayheadAuthority(): boolean {
  * cascade is unchanged from the web path.
  */
 export function pushNativePlayhead(ms: number): void {
+	recordExecution("live.playhead", "native", "native-clock-writer");
 	livePlayheadRef.current = ms;
 	dispatchStoreThrottled(ms, false);
 }
