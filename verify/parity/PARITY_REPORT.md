@@ -1,8 +1,9 @@
 # PARITY REPORT — web (reference) vs native (implementation under test)
 
 Generated: 2026-09-17 · Updated: 2026-09-19 (Fix pass 1–7 complete; regression re-run;
-execution proof added. GATE 1 surfaces wired; scene render parity **PASS for identity
-transforms**, transform cases **BLOCKED (D-29)**) ·
+execution proof added; **all parity harnesses independently re-run after the fixes**
+— state PASS diffCount 0, scene solid PASS / 3 BLOCKED on D-29, export PASS. GATE 1 surfaces
+wired; scene render parity **PASS for identity transforms**, transform cases **BLOCKED (D-29)**) ·
 Harness: `verify/parity/` · Step 14 **not started** (held pending this report)
 
 ## How this was measured
@@ -249,6 +250,13 @@ needs a browser and ffmpeg.wasm. A byte/pixel comparison of the two MP4s is stil
 Requires `OCTAVIUS_FFMPEG` / `OCTAVIUS_FFPROBE` (ffmpeg is not on the Windows PATH the test
 process inherits). When absent the test prints an explicit **SKIP** — never a pass.
 
+**Re-run 2026-09-19 (Fix 8):** the test was re-executed against the post-fix tree and
+**passed — 1 passed / 0 failed**, i.e. it genuinely ran rather than printing SKIP. `ffprobe`
+resolved through `ner_muxer::find_ffprobe()` despite the env vars being unset, because ffmpeg
+is installed on this machine (`C:/ffmpeg/ffmpeg-8.1.2-essentials_build/bin`). This is why the
+row below is recorded as RUN. It remains an **internal-correctness** check: the web-vs-native
+file comparison is still outstanding and is not claimed.
+
 ## Prior evidence already on record
 
 - `verify/parity-report.json` + `parity-verified.json` — **69 transition kinds PASS**
@@ -351,7 +359,7 @@ dedicated section above.
 | §E17–E20 (the execution proof's own manual rows) | Needs the shell to confirm the readout shows `native` per surface live |
 | §E12 jitter / §E5–E8 feel | Jitter is a two-clock symptom no headless test can produce; coalescing "feel" is human judgement |
 | §E10 preview content parity | The 640px stream is deliberately softer; a pixel-diff is not meaningful until I.4 |
-| Web-vs-native exported **file** comparison | The native export is internally correct (ffprobe) but a byte/pixel comparison needs a browser + ffmpeg.wasm |
+| Web-vs-native exported **file** comparison | The native export is internally correct — **re-run and PASSED this pass** (ffprobe, not SKIP) — but a byte/pixel comparison of the two MP4s needs a browser + ffmpeg.wasm |
 
 **Degradations accepted, recorded rather than hidden:**
 
@@ -361,11 +369,29 @@ dedicated section above.
   while its panel is open. It is default-OFF and cannot be enabled outside the shell, so it
   contributes nothing to the web build and nothing to the shell until a user opens it.
 
+### Independent re-run of the parity harnesses — post-fix (2026-09-19)
+
+The fix pass touched the export canonicalizer (`snapshot-canonicalize.ts`, Fix 5c) and the
+keyframe cache identity (Fix 2), so the state-parity claim was re-established end-to-end
+rather than inferred from the earlier run. All three harnesses were re-executed in order:
+
+| Harness | Command | Result |
+|---|---|---|
+| Native replay | `cargo test -p octavius-app --test parity_replay` | **1 passed / 0 failed** |
+| Web replay | `tsx ../../verify/parity/replay-web.ts` | **24 actions dispatched** |
+| State differ | `node diff.mjs` | **verdict PASS · diffCount 0 · shapeDiffCount 2** |
+| Scene differ | `node scene-diff.mjs` | `solid` **PASS (MSE 0)** · `scaled`/`offset`/`opacity` **BLOCKED (D-29)** · overall PARTIAL |
+| Export (ffprobe) | `cargo test -p octavius-playback --test export_parity` | **1 passed / 0 failed** (ran, not SKIP) |
+
+The 2 shape diffs are the same intentional pair as before (`$.playerRef`, `$.sceneMoveableRef`
+— D-22), so the fix pass introduced **no** new divergence. The 3 BLOCKED scene cases are D-29,
+unchanged and out of this pass's scope.
+
 ## Next
 
 1. Decide the byte-identical vs semantic-equality question above.
-2. Close the NOT-RUN rows that can be automated (export file comparison via ffprobe is the
-   cheapest; render parity can reuse `verify/engine-harness.ts`).
+2. Close the remaining automatable rows (a web-vs-native exported **file** comparison still
+   needs a browser + ffmpeg.wasm; the internal-correctness half is now confirmed RUN).
 3. Run the manual §E protocol (now including E17–E20) in the shell and fold the results into
    the "Not proven here" rows above.
 4. Only then start Step 14.
