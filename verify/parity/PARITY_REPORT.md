@@ -255,6 +255,38 @@ process inherits). When absent the test prints an explicit **SKIP** — never a 
   harness only covers at state level.
 - `cargo test --workspace` — **342 passed, 0 failed** (native tests, not parity evidence).
 
+## WebGL multi-pass cost audit — Fix 5b (2026-09-19)
+
+Fix 5 changed the WebGL preview from one pass per effect *kind* to one pass per
+effect *instance* (matching `gpu::executor::render_effect_stack`, which already
+did this on the native/export path). Fix 5b audits the four cost axes the
+playback-lag report implicates, so the multi-pass change is not accepted blindly.
+Audited by reading the render path, not by sampling:
+
+| Axis | Finding | Evidence |
+|---|---|---|
+| Framebuffer reuse | **Reused.** A 2-deep ping-pong pool keyed on `(context, canvas size)` is allocated once and recycled every frame; regenerated only when the context or size changes, at which point the old generation is deleted. | `gpu-video-wrapper.tsx:3399` `getChainTargets`; cache invalidation + `deleteFramebuffer`/`deleteTexture` at `3407-3412` |
+| Texture allocation churn | **None per frame.** The pass targets are allocated with the pool, not per frame. The video upload uses `texSubImage2D` after the first alloc (`texImage2D` only on `texAllocatedSizeRef` change). | `3913-3918`; `texAllocatedRef`/`texAllocatedSizeRef` at `3658`, reset at `3827` |
+| Shader / program caching | **Compiled once.** A single program is created in `initWebGL`, which is a `useCallback(..., [])`; the render loop only calls `useProgram` and reads cached uniform locations. | `programRef.current = program` at `3779`; `useProgram` at `3957`; init deps `}, [])` |
+| Unnecessary GPU readbacks | **None on the normal path.** The only `gl.readPixels` sits inside the `__reproducer` diagnostic capture, gated on `__reproducer.captureNextPreviewPost`. | `4065` inside the `reproducer` block; no readback in the pass loop |
+| LUT upload | **Not a cost.** `u_inputLut` is a procedural id-map (`applyInputLut`, 12 log curves in-shader); `createLUTTexture` is dead code with zero call sites. No LUT texture is bound or uploaded. | `applyInputLut` at `1518`; `createLUTTexture` at `70` has no callers |
+
+**Cost model, measured from the loop structure:** the chain issues
+`passCount` full-screen draws and `passCount - 1` intermediate framebuffer
+binds. With `passCount === 0` the single identity pass is unchanged from
+before Fix 5, so an effect-free clip costs exactly what it always did. The
+added cost is therefore strictly proportional to the *number of enabled
+GPU-backed effect instances* — which is the number of passes the native/export
+path already performs for the same stack, so preview and export now agree on
+both the picture and the pass count.
+
+**Not measured, and why:** wall-clock frame time against a real clip on real
+hardware. This environment has no GUI or GPU, so any figure produced here would
+be fabricated. The numbers this audit produces are structural (allocation
+counts, pass counts, bind counts), which is what Fix 6's matrix needs as its
+baseline; the wall-clock half is carried in the report's **NOT RUN** section
+below.
+
 ## Next
 
 1. Decide the byte-identical vs semantic-equality question above.
