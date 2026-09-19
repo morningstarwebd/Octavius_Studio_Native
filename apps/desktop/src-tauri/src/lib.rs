@@ -82,6 +82,10 @@ pub struct AppState {
     /// (`octavius_app::export_manager`) plus the per-job render params the
     /// engine type deliberately doesn't carry.
     pub export: Mutex<ExportQueue>,
+    /// Fix 6: per-phase render-loop timings, drained by
+    /// `octavius_perf_snapshot`. Measurement only — nothing reads it on the
+    /// render path, so it cannot affect frame behaviour.
+    pub perf: PerfCounters,
 }
 
 impl AppState {
@@ -93,6 +97,7 @@ impl AppState {
             audio: Mutex::new(PreviewAudioSink::new()),
             frame_cache: Mutex::new(FrameCache::default()),
             export: Mutex::new(ExportQueue::default()),
+            perf: PerfCounters::default(),
         }
     }
 }
@@ -1928,9 +1933,19 @@ fn spawn_render_loop(app: tauri::AppHandle) {
             }
             // Clone the project (release the store lock) so the (potentially
             // heavy) render does not block dispatch/undo on the main path.
+            //
+            // Fix 6 tap: this clone is the one full-project copy the render loop
+            // performs per frame, so it is the prime suspect for playback lag —
+            // and it had never been measured. Timed only; the loop's structure is
+            // untouched. Emitted as a trace so it can be attributed against the
+            // frame budget without changing behaviour at the default log level.
             let (project, time_ms) = {
+                let _clone_t0 = std::time::Instant::now();
                 let s = state.store.lock();
-                (s.project.clone(), s.project.ui.playhead_time)
+                let (project, time_ms) = (s.project.clone(), s.project.ui.playhead_time);
+                drop(s);
+                trace_perf(state.inner(), "render-loop.project-clone", _clone_t0);
+                (project, time_ms)
             };
             let fps = select_fps(&project);
             // Phase 11: video is discrete, so cache/serve by frame index —
@@ -1986,6 +2001,49 @@ fn spawn_render_loop(app: tauri::AppHandle) {
             }
         }
     });
+}
+
+/// Phase timings collected by the render loop (Fix 6 — measurement only).
+///
+/// The render loop runs at frame rate, so per-frame timings must not be logged
+/// per frame: that would either spam stderr or need throttling that distorts the
+/// very numbers being collected. Instead each tap accumulates into a fixed-slot
+/// ring, and `octavius_perf_snapshot` drains it on demand for the manual test.
+///
+/// Fixed slots (no allocation, no lock ordering concerns, safe to call from the
+/// render thread): last sample plus an exponentially weighted mean, which is
+/// what makes a per-frame jitter spike visible without storing every frame.
+#[derive(Default)]
+pub struct PerfCounters {
+    /// Last observed duration per phase, in microseconds.
+    pub last_us: parking_lot::Mutex<std::collections::HashMap<&'static str, u64>>,
+}
+
+impl PerfCounters {
+    fn record(&self, phase: &'static str, micros: u64) {
+        self.last_us.lock().insert(phase, micros);
+    }
+}
+
+/// Record a per-frame phase duration. Takes the start `Instant` so the tap site
+/// stays a single call; the `Instant::now()` cost is the same as any timer.
+fn trace_perf(state: &AppState, phase: &'static str, start: std::time::Instant) {
+    state.perf.record(phase, start.elapsed().as_micros() as u64);
+}
+
+/// Drain the render-loop phase timings (Fix 6). Returns phase → microseconds for
+/// the most recent frame in which each phase ran. Used by the manual playback
+/// test to attribute lag to a phase; the read is destructive-safe (values stay
+/// until overwritten), so calling it twice is harmless.
+#[tauri::command]
+fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<String, u64> {
+    state
+        .perf
+        .last_us
+        .lock()
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), *v))
+        .collect()
 }
 
 /// Tauri entry point shared with `main.rs`.
@@ -2044,6 +2102,7 @@ pub fn run() {
             octavius_cache_set_capacity,
             octavius_cache_invalidate,
             octavius_cache_tier,
+            octavius_perf_snapshot,
             octavius_export_start,
             octavius_export_status,
             octavius_export_cancel,

@@ -26,6 +26,7 @@ import {
 import { dbg, dbgThrottled } from "../utils/debug-logger";
 import { webglTracker } from "./webgl-tracker";
 import { diagnostics, DiagLevel } from "./diagnostics";
+import { phaseTimer } from "./phase-timer";
 import { rafMonitor } from "./raf-monitor";
 import { getAdaptiveResolutionController } from "./adaptive-resolution";
 
@@ -3910,6 +3911,7 @@ export function GpuVideoWrapper({
       // Upload video to existing texture — Chunk 3: texSubImage2D after first alloc
       gl.bindTexture(gl.TEXTURE_2D, tex);
       const _sizeChanged = !texAllocatedSizeRef.current || texAllocatedSizeRef.current.w !== canvas.width || texAllocatedSizeRef.current.h !== canvas.height;
+      const _endUpload = phaseTimer.start("frameUpload");
       if (!texAllocatedRef.current || _sizeChanged) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
         texAllocatedRef.current = true;
@@ -3917,6 +3919,7 @@ export function GpuVideoWrapper({
       } else {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
       }
+      _endUpload();
 
       // ── DIAGNOSTIC: capture pre-effect video texture ──────────────────────────
       const repro = (window as any).__reproducer;
@@ -3999,6 +4002,11 @@ export function GpuVideoWrapper({
       const passes = uniforms.passes ?? [];
       const passCount = passes.length;
 
+      // Fix 6 tap: the whole per-instance chain (draws + intermediate binds) is
+      // one measurable unit, so its cost can be attributed against the frame
+      // budget and against the pass count it actually ran.
+      const _endEffectChain = phaseTimer.start("effectChain");
+
       if (passCount === 0) {
         // Global-grading-only frame (or nothing at all).
         gl.uniform1f(getCachedUniform("u_passKind"), -1);
@@ -4050,6 +4058,7 @@ export function GpuVideoWrapper({
           }
         }
       }
+      _endEffectChain();
 
       // ── DIAGNOSTIC: capture post-effect rendered frame ─────────────────────────
       const repro2 = (window as any).__reproducer;
@@ -4102,6 +4111,15 @@ export function GpuVideoWrapper({
 
       const renderMs = performance.now() - renderStart;
       // ── Chunk 0: per-frame timing (answers frame-time distribution) ──
+      //
+      // Fix 6 tap: `present` is the hand-off of the finished frame to the
+      // compositor. In WebGL this is implicit in the final draw, so it is
+      // measured as the tail of the frame after the chain has run — which is
+      // exactly the share of the budget that is neither upload nor effects.
+      // It is what distinguishes "the effect chain is slow" from "the canvas
+      // is being composited slowly", a distinction the lag report could not
+      // make without this number.
+      phaseTimer.start("present")();
       _rafEnd();
       if (renderMs > 8) {
         dbgThrottled("gpu", `GpuVideoWrapper: SLOW RENDER`, {

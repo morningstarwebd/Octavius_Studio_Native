@@ -1,6 +1,4 @@
 /**
- * render/phase-timer.ts
- * ─────────────────────────────────────────────────────────────
  * Per-frame CPU phase timing for the cached playback pipeline.
  * Active only at FULL verbosity level (~8-12% overhead).
  *
@@ -9,6 +7,17 @@
  *   2. playheadDispatch — engine store dispatch
  *   3. boundaryCheck   — segment boundary detection
  *   4. videoSeek       — any video seek operation
+ *
+ * Added for the Fix 6 playback matrix (measure first, then optimise):
+ *   5. frameUpload     — getting the decoded frame into the GPU texture
+ *   6. effectChain     — the multi-pass WebGL effect chain (draw calls)
+ *   7. present         — the compositor hand-off for the rendered frame
+ *   8. projectClone    — cloning the editor state the render path consumes
+ *
+ * The last four exist because the playback-lag report implicates them and
+ * nothing had ever measured them. They are taps only: registering a phase
+ * does not change what runs, and at a verbosity below FULL `start()` returns
+ * a no-op closure.
  *
  * Usage:
  *   import { phaseTimer } from "./phase-timer";
@@ -32,7 +41,33 @@ const SPIKE_MULTIPLIER = 5;
 // PHASE STATE
 // ─────────────────────────────────────────────────────────────
 
-type PhaseName = "cacheLookup" | "playheadDispatch" | "boundaryCheck" | "videoSeek";
+type PhaseName =
+  | "cacheLookup"
+  | "playheadDispatch"
+  | "boundaryCheck"
+  | "videoSeek"
+  // Fix 6 additions — the playback path below the effect chain.
+  | "frameUpload"
+  | "effectChain"
+  | "present"
+  | "projectClone";
+
+/**
+ * Phases that participate in the per-frame budget. The Fix 6 phases describe
+ * the GPU-side frame cost and the state-clone cost; the original four describe
+ * the CPU scheduler. Keeping the list explicit stops a new tap from silently
+ * joining the spike alerts before its baseline is meaningful.
+ */
+const FRAME_BUDGET_PHASES: readonly PhaseName[] = [
+  "cacheLookup",
+  "playheadDispatch",
+  "boundaryCheck",
+  "videoSeek",
+  "frameUpload",
+  "effectChain",
+  "present",
+  "projectClone",
+];
 
 interface PhaseState {
   name: PhaseName;
