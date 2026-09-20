@@ -60,6 +60,20 @@ import {
 import type { NativePlaybackTransport } from "./native-transport";
 
 /**
+ * Build identity for the native-preview fixation line (P1 + playhead-drag +
+ * D1 diagnostics). Bump on every user-visible change to the native preview /
+ * transport path so a pasted console line or the Exec popover footer tells us
+ * EXACTLY what is live in the running window — ending all rebuild doubt.
+ *
+ * Owned HERE: the transport import above must stay type-only (pinned — no
+ * runtime edge to the transport module), the preview driver is pinned to
+ * bridge-only imports, and the overlay is pinned to this mirror alone. A
+ * plain string needs no imports, so every native module can reference this
+ * one definition without widening any ban.
+ */
+export const NATIVE_BUILD_REV = "P1+drag+diag+hydrate/2026-09-21" as const;
+
+/**
  * The native event name. Kept as a named constant so the surface is declared
  * once; the string literal is also what the bridge-wiring gate allow-lists.
  */
@@ -85,6 +99,21 @@ export interface NativePreviewImage {
 	height: number;
 	/** PNG bytes, standard base64, with NO data-url prefix. */
 	png_base64: string;
+	/**
+	 * `details.src` of every clip the shell had to SKIP when it produced this
+	 * frame — sources it could not resolve to a decodable file. Empty normally.
+	 *
+	 * Carried with the pixels rather than queried separately because the two
+	 * facts belong together: this frame, right here, is missing those clips. A
+	 * separate query would be a snapshot at read time and could describe a
+	 * different frame than the one on screen.
+	 *
+	 * It is what makes the execution readout honest. "A native frame was
+	 * produced" and "your clip is in that frame" are different claims, and only
+	 * the first is visible in the pixels — so a `blob:`-sourced clip renders
+	 * black while a naive readout reports `native`.
+	 */
+	skipped_sources?: string[];
 }
 
 /**
@@ -102,25 +131,81 @@ export interface NativePreviewFrame extends NativePreviewImage {
 	transport: NativePlaybackTransport;
 }
 
-/** The four wire fields, used by the contract test to detect drift. */
+/** The five wire fields, used by the contract test to detect drift. */
 export const NATIVE_PREVIEW_FRAME_FIELDS = [
 	"transport",
 	"width",
 	"height",
 	"png_base64",
+	"skipped_sources",
 ] as const satisfies readonly (keyof NativePreviewFrame)[];
 
-/** The three paintable fields — the mirror's contract, from either source. */
+/** The four paintable fields — the mirror's contract, from either source. */
 export const NATIVE_PREVIEW_IMAGE_FIELDS = [
 	"width",
 	"height",
 	"png_base64",
+	"skipped_sources",
 ] as const satisfies readonly (keyof NativePreviewImage)[];
 
 export type NativePreviewListener = (image: NativePreviewImage) => void;
 
 /** Latest native pixels, or `null` before any frame has arrived. */
 let latest: NativePreviewImage | null = null;
+
+/**
+ * P1 lifecycle gate — the Native-OFF invariant.
+ *
+ * `latest` answers "what pixels arrived"; this answers "may they be shown".
+ * The two must be separable because disabling preview must instantly hide
+ * native pixels WITHOUT waiting for the next frame: the mirror keeps the
+ * last frame until a new one arrives, so without a gate a stale (possibly
+ * black) frame would keep covering the web monitor after Native OFF — and
+ * only a reload would clear it.
+ *
+ * Owned HERE (not the driver: the driver is pinned to bridge-only imports,
+ * and not the overlay: the overlay is pinned to this mirror alone). The
+ * toggle — the single orchestrator that already imports both — is the only
+ * writer. `false` by default: Native OFF means zero native pixels on screen.
+ */
+let gateOpen = false;
+
+/** Store-change subscribers (React). Fired on publish, clear, and gate flips. */
+const changeListeners = new Set<() => void>();
+
+function notifyChanged(): void {
+	// Copy before iterating: a listener may unsubscribe itself.
+	for (const listener of [...changeListeners]) listener();
+}
+
+/**
+ * Observe mirror changes (pixels OR gate) without receiving pixels.
+ * For `useSyncExternalStore` consumers that re-read the snapshot.
+ */
+export function subscribeNativePreviewChange(listener: () => void): () => void {
+	changeListeners.add(listener);
+	return () => {
+		changeListeners.delete(listener);
+	};
+}
+
+/** Whether native pixels are currently allowed on screen. */
+export function isNativePreviewGateOpen(): boolean {
+	return gateOpen;
+}
+
+/**
+ * Open or close the gate. Closing ALSO drops the stored pixels, atomically:
+ * "Native OFF" must leave no stale frame behind for a later lifetime to
+ * resurrect. Opening never invents pixels — it only permits painting.
+ */
+export function setNativePreviewGate(open: boolean): void {
+	if (!open) {
+		latest = null;
+	}
+	gateOpen = open;
+	notifyChanged();
+}
 
 /** In-process subscribers. A `Set` so subscribe/unsubscribe is O(1) and safe. */
 const listeners = new Set<NativePreviewListener>();
@@ -154,9 +239,21 @@ let generation = 0;
  * The prefix is added **here and only here**: the Rust side asserts the body
  * carries no prefix (`preview_frame_png_is_a_paintable_data_url_body`), because
  * a prefix on both sides would double up and paint nothing.
+ *
+ * Memoized per frame object: the overlay re-renders for reasons unrelated to
+ * a new arrival (parent renders, gate flips), and rebuilding a ~MB string on
+ * every render is pure main-thread churn for identical bytes. A `WeakMap`
+ * keyed on object identity returns the same string for the same frame and
+ * releases it when the frame is dropped.
  */
+const dataUrlCache = new WeakMap<NativePreviewImage, string>();
+
 export function nativePreviewDataUrl(image: NativePreviewImage): string {
-	return `data:image/png;base64,${image.png_base64}`;
+	const hit = dataUrlCache.get(image);
+	if (hit !== undefined) return hit;
+	const url = `data:image/png;base64,${image.png_base64}`;
+	dataUrlCache.set(image, url);
+	return url;
 }
 
 /**
@@ -168,6 +265,99 @@ export function nativePreviewDataUrl(image: NativePreviewImage): string {
  */
 export function getNativePreviewImage(): NativePreviewImage | null {
 	return latest;
+}
+
+/**
+ * The pixels the overlay may paint: the latest frame AND the gate.
+ * Native OFF reads as `null` even when a stale frame is still stored, so a
+ * consumer that only reads this can never cover the web renderer while the
+ * user asked for the web pipeline.
+ */
+export function getVisibleNativePreviewImage(): NativePreviewImage | null {
+	return gateOpen ? latest : null;
+}
+
+/**
+ * Drop the stored pixels and notify. The disable path calls this (via the
+ * gate) so toggling Native OFF instantly unpaints the overlay; the overlay
+ * re-reads its snapshot (`null`) and renders nothing.
+ */
+export function clearNativePreviewImage(): void {
+	latest = null;
+	notifyChanged();
+}
+
+/**
+ * Delivery coalescing — newest-frame-wins on the consumer side.
+ *
+ * The shell can deliver several frames before the browser paints once (a
+ * busy main thread, a 30fps stream vs a 60Hz display). Notifying React and
+ * swapping the `<img>` per arrival means N full renders + N image decodes
+ * for N arrivals, of which N-1 are stale before they paint — the RAF
+ * starvation the lag investigation measured (100–200ms gaps, 72 commits/s).
+ *
+ * So the mirror is a one-frame buffer: every arrival is stored synchronously
+ * (no pixel is ever lost to the store), but subscribers are flushed at most
+ * once per `requestAnimationFrame`, delivering only the newest frame. This is
+ * still push-only — the flush is scheduled solely by an arrival, never by a
+ * timer — and where there is no rAF (tests, SSR) delivery stays synchronous.
+ */
+let flushScheduled = false;
+
+/** Frames stored since boot (every arrival, including coalesced ones). */
+let arrivalCount = 0;
+
+/** Flushes delivered to subscribers (≤ arrivals; one per painted frame). */
+let paintCount = 0;
+
+/** Throttle state for the D1 heartbeat below (shell only). */
+let lastDiagMs = 0;
+let lastDiagDims = "";
+let arrivalsSinceDiag = 0;
+
+function flushCoalesced(): void {
+	flushScheduled = false;
+	const image = latest;
+	paintCount += 1;
+	if (image) {
+		// Copy before iterating: a listener may unsubscribe itself.
+		for (const listener of [...listeners]) listener(image);
+	}
+	notifyChanged();
+}
+
+function scheduleFlush(): void {
+	if (flushScheduled) return;
+	if (typeof requestAnimationFrame === "function") {
+		flushScheduled = true;
+		requestAnimationFrame(flushCoalesced);
+	} else {
+		// No rAF (unit tests, SSR): preserve synchronous delivery so the
+		// writer contract holds without a frame loop.
+		flushCoalesced();
+	}
+}
+
+/**
+ * Arrival/paint telemetry for the lag fix verification: how many frames the
+ * shell delivered, how many the UI actually painted, and how many were
+ * coalesced away (`arrived - painted`). Read by the 1-sec delivery summary.
+ */
+export interface NativePreviewDeliveryStats {
+	/** Every frame stored in the mirror, including ones never painted. */
+	arrived: number;
+	/** Flushes delivered to subscribers (one per painted frame, at most). */
+	painted: number;
+	/** Arrivals subsumed by a newer frame before any paint. */
+	coalesced: number;
+}
+
+export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
+	return {
+		arrived: arrivalCount,
+		painted: paintCount,
+		coalesced: arrivalCount - paintCount,
+	};
 }
 
 /**
@@ -184,9 +374,33 @@ export function getNativePreviewImage(): NativePreviewImage | null {
  */
 export function publishNativePreviewImage(image: NativePreviewImage): void {
 	if (!installed) return;
+	// D1 diagnostic, throttled to a 1/sec heartbeat in the shell (proof or
+	// not), so one console paste still shows what the renderer delivered —
+	// dimensions plus how many sources it had to skip — without a per-frame
+	// log line competing with the frames for the main thread. Guarded by
+	// shell so the browser stays quiet.
+	if (isNativeShell()) {
+		arrivalsSinceDiag += 1;
+		const dims = `${image.width}x${image.height}:skipped=${(image.skipped_sources ?? []).length}`;
+		const now = performance.now();
+		if (dims !== lastDiagDims || now - lastDiagMs >= 1000) {
+			console.log(
+				`[octavius-diag ${NATIVE_BUILD_REV}] preview-frame published`,
+				`${image.width}x${image.height}`,
+				`skipped=${(image.skipped_sources ?? []).length}`,
+				(image.skipped_sources ?? []).join(",") || "-",
+				`x${arrivalsSinceDiag}`,
+			);
+			lastDiagDims = dims;
+			lastDiagMs = now;
+			arrivalsSinceDiag = 0;
+		}
+	}
+	arrivalCount += 1;
 	latest = image;
-	// Copy before iterating: a listener may unsubscribe itself.
-	for (const listener of [...listeners]) listener(image);
+	// Newest wins: an arrival before the scheduled flush simply replaces the
+	// pending frame, so only the latest is ever delivered.
+	scheduleFlush();
 }
 
 /**
@@ -222,11 +436,13 @@ export function installNativePreview(): UnlistenFn {
 			// stale callback still registered after a re-install.
 			if (generation !== myGeneration) return;
 			// Narrow the wire payload to what is paintable; `transport` describes
-			// why the frame exists, not what to draw.
+			// why the frame exists, not what to draw. `skipped_sources` IS carried:
+			// it describes these pixels, not the transport.
 			publishNativePreviewImage({
 				width: frame.width,
 				height: frame.height,
 				png_base64: frame.png_base64,
+				skipped_sources: frame.skipped_sources,
 			});
 		},
 	);
@@ -255,6 +471,15 @@ export function uninstallNativePreview(): void {
 	unlisten = null;
 	latest = null;
 	listeners.clear();
+	// A flush scheduled before teardown must not suppress the first publish
+	// of the next lifetime: the pending callback (if any) still fires, but it
+	// re-arms scheduling for whatever arrives next.
+	flushScheduled = false;
+	// P1 hygiene: a torn-down surface must not leave the gate open for a
+	// later lifetime to paint through. No notify — there are no subscribers
+	// left to hear it, and the next install re-reads the snapshot.
+	gateOpen = false;
+	changeListeners.clear();
 }
 
 /** True while the surface is installed. Used by the on-demand refresh path. */
