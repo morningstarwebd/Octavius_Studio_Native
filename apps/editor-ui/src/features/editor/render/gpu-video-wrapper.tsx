@@ -192,11 +192,37 @@ const VERTEX_SHADER = `
 precision highp float;
 attribute vec2 a_position;
 attribute vec2 a_texCoord;
+uniform float u_flipY;
 varying vec2 v_texCoord;
+// The quad's OWN coordinate, never flipped. Effects that need a stable
+// position-in-the-output must use this: v_texCoord is the INPUT TEXTURE's
+// coordinate, so it flips meaning between the source pass and an FBO pass
+// (that is what u_flipY compensates). Anything reading a pass-independent
+// position — the ASC CDL mask maths is the live case — would otherwise move
+// depending on how many effects sit earlier in the chain.
+varying vec2 v_quadCoord;
 
 void main() {
   gl_Position = vec4(a_position, 0.0, 1.0);
-  v_texCoord = vec2(a_texCoord.x, 1.0 - a_texCoord.y);
+  v_quadCoord = a_texCoord;
+  // ── WHY THE FLIP IS A UNIFORM AND NOT A CONSTANT ──────────────────────────
+  // The flip compensates the SOURCE texture's orientation, not the quad's, so
+  // it is correct only while sampling that source.
+  //
+  // The DOM video is uploaded with UNPACK_FLIP_Y_WEBGL left at its default
+  // (false), so the video's TOP row lands at v=0 — the opposite of the GL
+  // convention this quad assumes, and the flip is what corrects it.
+  //
+  // A ping-pong FBO needs no correction: it is written through this same
+  // vertex shader, so its rows are already stored pre-flipped, and sampling it
+  // with v=a_texCoord.y reproduces the source's orientation exactly.
+  //
+  // Baking the flip into the shader therefore applied it ONCE PER PASS, and
+  // orientation alternated with the effect count — one effect looked right,
+  // adding a second turned the clip upside down, a third turned it back. The
+  // flip must happen exactly once, when sampling the DOM source.
+  float y = u_flipY > 0.5 ? 1.0 - a_texCoord.y : a_texCoord.y;
+  v_texCoord = vec2(a_texCoord.x, y);
 }
 `;
 
@@ -206,6 +232,9 @@ void main() {
 const FRAGMENT_SHADER = `
 precision highp float;
 varying vec2 v_texCoord;
+// Stable, unflipped output position (see VERTEX_SHADER). Use this — not
+// v_texCoord — for anything that must not move with the effect count.
+varying vec2 v_quadCoord;
 uniform sampler2D u_texture;
 
 uniform float u_effectCount;
@@ -1988,8 +2017,13 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
     
     // Calculate cumulative mask alpha from all ASC CDL masks (unrolled for WebGL 1 compatibility)
     float totalMaskAlpha = 0.0;
-    float px = v_texCoord.x;
-    float py = 1.0 - v_texCoord.y;
+    float px = v_quadCoord.x;
+    // Was 1.0 - v_texCoord.y. v_texCoord is the input TEXTURE's coordinate,
+    // so on the source pass it is the flip of the quad's, and on an FBO pass it
+    // is not — which made the mask move when another effect was inserted ahead
+    // of this one. v_quadCoord is the quad's own coordinate, so this is the
+    // same value the source pass always produced, on every pass.
+    float py = v_quadCoord.y;
     
     // Mask 0
     if (u_asccdlMaskCount > 0 && u_asccdlMaskEnabled[0] > 0.5) {
@@ -3418,6 +3452,46 @@ export function passKindIndex(kind: string): number {
   return PASS_KIND[kind] ?? -1;
 }
 
+/**
+ * The vertical-flip decision for a given effect-chain pass.
+ *
+ * The flip compensates the DOM-source upload ONLY. The DOM video is uploaded
+ * with `UNPACK_FLIP_Y_WEBGL` at its default (false), so its top row lands at
+ * texture `v = 0`; a ping-pong FBO, by contrast, is written through this same
+ * vertex shader, so its rows are already stored pre-flipped and need no further
+ * correction. Pass 0 is the only pass that samples the raw DOM source (every
+ * later pass samples a chain target), so the flip must be `1` exactly there and
+ * `0` everywhere else.
+ *
+ * Baking the flip as a constant applied every pass made orientation alternate
+ * with the effect count — one effect looked right, adding a second turned the
+ * clip upside down, a third turned it back. This helper is the single source
+ * of truth for that decision so the contract is unit-testable
+ * (`effect-chain-flip-parity.test.ts`) without a GL context.
+ */
+export function flipYForPass(passIndex: number): 0 | 1 {
+  return passIndex === 0 ? 1 : 0;
+}
+
+/**
+ * Flip decision keyed on EXECUTED passes, not loop iterations.
+ *
+ * The render loop below skips passes whose program failed to build. The old
+ * code keyed the flip (and the ping-pong advance) on the loop index `i`,
+ * so a skipped pass shifted parity for every later pass AND advanced the
+ * ping-pong targets onto an unwritten framebuffer — the next pass then
+ * sampled garbage with the wrong orientation. With 2+ effects this reads
+ * exactly as "adding effect N flips the video".
+ *
+ * `executedIndex` counts only passes that actually drew (pass 0 samples the
+ * DOM source and owns the one flip; every later executed pass samples a
+ * chain FBO and must not re-flip). Equivalent to `flipYForPass` when no
+ * pass is skipped, and testable without a GL context.
+ */
+export function flipYForExecutedPass(executedIndex: number): 0 | 1 {
+  return executedIndex === 0 ? 1 : 0;
+}
+
 type ChainTarget = { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
 
 /** Reusable ping-pong render targets for the effect chain.
@@ -4063,6 +4137,8 @@ export function GpuVideoWrapper({
         currentLocCache = globalEntry ? globalEntry.locCache : new Map();
         gl.useProgram(currentProgram);
         gl.uniform1f(getCachedUniform("u_effectCount"), uniforms.effectCount);
+        // This lone pass samples the DOM source, so it owns the one flip.
+        gl.uniform1f(getCachedUniform("u_flipY"), flipYForPass(0));
         // Frame-global grading (not per-instance) — apply exactly once on this lone pass.
         uploadGlobalGradingUniforms(gl, getCachedUniform, uniforms, true);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -4079,22 +4155,34 @@ export function GpuVideoWrapper({
         let srcForPass: WebGLTexture = srcTex;
         let targetIdx = 0;
 
+        // `executed` counts passes that actually drew. The flip and the
+        // ping-pong advance are keyed on it — NOT on the loop index `i` —
+        // so a skipped (program-build-failed) pass changes neither parity
+        // nor which framebuffer the next pass samples. Keying on `i` made
+        // orientation alternate after any skip, i.e. "effect 2 flips it".
+        let executed = 0;
         for (let i = 0; i < passCount; i++) {
           const pass = passes[i];
           const isLast = i === passCount - 1;
+
+          // Bind this pass's per-kind program (built and cached on first use).
+          const entry = getOrBuildProgram(pass.kind);
+          if (!entry) {
+            // Skip WITHOUT touching the chain state: the next pass must
+            // sample the same `srcForPass` with the same executed parity as
+            // if this pass did not exist. Advancing here would point the
+            // sampler at an unwritten target with a shifted flip.
+            continue;
+          }
           const dst: WebGLTexture | null = isLast
             ? null // last pass renders to the canvas
             : targets[targetIdx].texture;
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, isLast ? null : targets[targetIdx].framebuffer);
-
-          // Bind this pass's per-kind program (built and cached on first use).
-          const entry = getOrBuildProgram(pass.kind);
-          if (!entry) {
-            // Skip a pass whose program failed to build, but keep the chain alive.
-            if (!isLast) { srcForPass = dst as WebGLTexture; targetIdx = 1 - targetIdx; }
-            continue;
-          }
+          // Each target is exactly canvas-sized (see getChainTargets), but
+          // set the viewport per pass so a mid-chain canvas resize can never
+          // stretch one pass relative to the others and mask as a flip.
+          gl.viewport(0, 0, canvas.width, canvas.height);
           currentProgram = entry.program;
           currentLocCache = entry.locCache;
           gl.useProgram(currentProgram);
@@ -4109,6 +4197,14 @@ export function GpuVideoWrapper({
           // kernel sampled a single texel and the effect was visually inert).
           gl.uniform2f(getCachedUniform("u_texelSize"), 1 / canvas.width, 1 / canvas.height);
           gl.uniform1f(getCachedUniform("u_effectCount"), 1);
+          // The ONE flip. Executed pass 0 samples the DOM source and needs
+          // it; every later executed pass samples a ping-pong FBO, which
+          // this same vertex shader already wrote pre-flipped, so flipping
+          // again would turn the image over — once per extra effect. See
+          // VERTEX_SHADER for the derivation. (`executed === 0` is exactly
+          // "sampling `srcTex`": `srcForPass` only ever becomes a chain
+          // target after the first successful draw.)
+          gl.uniform1f(getCachedUniform("u_flipY"), flipYForExecutedPass(executed));
           uploadEffectPassUniforms(gl, getCachedUniform, pass);
 
           // Global grading only on the final pass.
@@ -4122,6 +4218,7 @@ export function GpuVideoWrapper({
             srcForPass = dst as WebGLTexture;
             targetIdx = 1 - targetIdx;
           }
+          executed++;
         }
       }
       _endEffectChain();
