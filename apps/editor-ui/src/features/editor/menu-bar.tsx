@@ -37,10 +37,13 @@ import {
   deleteClips,
   removeTransition,
 } from "./engine/commands";
-import { mirrorCommandToNative } from "./bridge/native-content-driver";
 import { setClipboard, getClipboard } from "./timeline/clip-clipboard";
 import { nanoid } from "./engine/engine-core";
-import type { Clip } from "./engine/engine-core";
+import type { Clip, EditorCommand } from "./engine/engine-core";
+import { nativeContentRouter } from "./bridge/native-content-driver";
+import { nativePersistenceClient } from "./bridge/native-persistence-client";
+import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
+import { isNativeShell } from "./bridge/native-event-bridge";
 import { LABEL_NAME_TO_KEY } from "./timeline/clip-context-menu";
 import {
   goToNextMarker,
@@ -216,6 +219,9 @@ export function getMenuItems(
   onOpenRotoscope?: () => void,
   onExport?: () => void,
   onConnectorExport?: (dest: "premiere" | "resolve") => void,
+  onSave?: () => void,
+  onSaveAs?: () => void,
+  onOpen?: () => void,
   clipActions?: {
     activeClipId: string | null;
     selectedIds: string[];
@@ -274,9 +280,15 @@ export function getMenuItems(
   sequenceActions?: {
     onAddTrack: () => void;
     onDeleteTrack: () => void;
-    onAddEdit: () => void;
-    onAddAllEdits: () => void;
-    hasSelection: boolean;
+    /**
+     * Remove Edit / Remove All Edits are disabled placeholders in the current
+     * Sequence menu, so these two have no producer yet. Declared optional so the
+     * real `sequenceActions` object (which intentionally omits them) still
+     * satisfies the contract, and wiring them later is additive.
+     */
+    onAddEdit?: () => void;
+    onAddAllEdits?: () => void;
+    hasSelection?: boolean;
     hasAnyClips: boolean;
   },
   openShortcutsDialog?: () => void
@@ -292,7 +304,7 @@ export function getMenuItems(
         { label: "Add Track…", onClick: onCreateTrack },
       ]},
       { separator: true },
-      { label: "Open Project…", shortcut: "Ctrl+O", disabled: true, tooltip: na },
+      { label: "Open Project…", shortcut: "Ctrl+O", onClick: onOpen },
       { label: "Open Production…", disabled: true, tooltip: na },
       { label: "Open Team Project…", disabled: true, tooltip: na },
       { label: "Open Recent", submenu: [
@@ -303,8 +315,8 @@ export function getMenuItems(
       { label: "Close Project", disabled: true, tooltip: na },
       { label: "Close All Projects", disabled: true, tooltip: na },
       { separator: true },
-      { label: "Save", shortcut: "Ctrl+S", disabled: true, tooltip: na },
-      { label: "Save As…", disabled: true, tooltip: na },
+      { label: "Save", shortcut: "Ctrl+S", onClick: onSave },
+      { label: "Save As…", onClick: onSaveAs },
       { label: "Save a Copy…", disabled: true, tooltip: na },
       { label: "Save as Template…", disabled: true, tooltip: na },
       { label: "Save All", disabled: true, tooltip: na },
@@ -639,6 +651,9 @@ export default function MenuBar({
   onOpenRotoscope,
   onExport,
   onConnectorExport,
+  onSave,
+  onSaveAs,
+  onOpen,
 }: {
   onImport?: () => void;
   onUndo?: () => void;
@@ -646,6 +661,9 @@ export default function MenuBar({
   onShowScopes?: () => void;
   onShowColor?: () => void;
   onShowEdit?: () => void;
+  onSave?: () => void;
+  onSaveAs?: () => void;
+  onOpen?: () => void;
   fileInputRef?: React.RefObject<HTMLInputElement | null>;
   panelVisibility?: PanelVisibility;
   togglePanel?: (panel: any) => void;
@@ -785,6 +803,52 @@ export default function MenuBar({
       }
     : undefined;
 
+  // Web-only paste construction (off-shell path + shell-vanished fallback).
+  // Builds clips locally with fresh ids in ONE TS batch. In the shell this
+  // runs only when the native leg resolves null (no shell after all).
+  const pasteLocally = () => {
+    const buf = getClipboard();
+    if (!buf || buf.length === 0) return;
+    const s = engineStore.getState();
+    const playhead = s.ui?.playheadTime ?? 0;
+    const minFrom = Math.min(...buf.map(c => c.display.from));
+    const newIds: string[] = [];
+    // The SAME command objects feed both stores (D1): collect while applying
+    // locally so the native mirror below replays byte-identical intents.
+    const nativeCmds: EditorCommand[] = [];
+    try { (engineStore as any).beginBatch?.(); } catch {}
+    for (const src of buf) {
+      const newId = nanoid();
+      const offset = playhead - minFrom;
+      const newFrom = Math.max(0, src.display.from + offset);
+      const dur = src.display.to - src.display.from;
+      const newTo = newFrom + dur;
+      const clip: Clip = { ...JSON.parse(JSON.stringify(src)), id: newId, display: { from: newFrom, to: newTo }, linkGroupId: undefined as any } as Clip;
+      const cmd = { type: "ADD_CLIP", payload: { clip, trackId: src.trackId } } as EditorCommand;
+      engineStore.dispatch(cmd);
+      nativeCmds.push(cmd);
+      newIds.push(newId);
+    }
+    try { (engineStore as any).endBatch?.("Paste"); } catch {}
+    const selectCmd = newIds.length ? setSelection(newIds) : null;
+    if (selectCmd) engineStore.dispatch(selectCmd);
+    // Native mirror in ONE undo entry (batch contract): begin → replay the
+    // same ADD_CLIPs → end. Off-shell every leg resolves null (no-op).
+    // On failure cancel with restore=true (native rolls back to pre-paste)
+    // and report — explicit degraded per Lock 7, never silent divergence.
+    void (async () => {
+      try {
+        await nativeContentRouter.batchBegin();
+        for (const cmd of nativeCmds) await nativeContentRouter.dispatch(cmd);
+        if (selectCmd) await nativeContentRouter.dispatch(selectCmd);
+        await nativeContentRouter.batchEnd();
+      } catch (error) {
+        try { await nativeContentRouter.batchCancel(true); } catch { /* ignore */ }
+        console.error("[menu-bar] native paste mirror failed; rolled back natively", error);
+      }
+    })();
+  };
+
   const editActions = {
     hasActiveClip: !!activeClipId,
     hasSelection: selectedIds.length > 0,
@@ -796,14 +860,19 @@ export default function MenuBar({
       const clips = ids.map(id => s.clips?.[id]).filter(Boolean) as Clip[];
       if (clips.length === 0) return;
       setClipboard(clips);
+      // Clipboard truth lives natively (Phase 2): buffer the same EXISTING
+      // ids in the Rust store (ids may name clips already gone locally).
+      // Fire-and-forget; failures reported, never thrown into Edit.
+      void nativeContentRouter.copyToClipboard(clips.map(c => c.id)).catch((error: unknown) => {
+        console.error("[menu-bar] native clipboard copy failed", error);
+      });
       const transIds: string[] = [];
       const clipIds: string[] = [];
       for (const id of ids) { if ((s as any).transitions?.[id]) transIds.push(id); else clipIds.push(id); }
       for (const tid of transIds) {
         const removeCmd = removeTransition(tid);
+        // Lock 1: dispatch IS the facade (useEngineDispatch) — native included.
         dispatch(removeCmd);
-        // Fix 4-D1: cut/clear must delete the transition natively too.
-        mirrorCommandToNative(removeCmd);
       }
       if (clipIds.length) dispatch(deleteClips(clipIds));
     },
@@ -813,28 +882,45 @@ export default function MenuBar({
       const ids = sel.length > 0 ? sel : activeClipId ? [activeClipId] : [];
       if (ids.length === 0) return;
       const clips = ids.map(id => s.clips?.[id]).filter(Boolean) as Clip[];
-      if (clips.length) setClipboard(clips);
+      if (clips.length) {
+        setClipboard(clips);
+        void nativeContentRouter.copyToClipboard(clips.map(c => c.id)).catch((error: unknown) => {
+          console.error("[menu-bar] native clipboard copy failed", error);
+        });
+      }
     },
     onPaste: () => {
-      const buf = getClipboard();
-      if (!buf || buf.length === 0) return;
-      const s = engineStore.getState();
-      const playhead = s.ui?.playheadTime ?? 0;
-      const minFrom = Math.min(...buf.map(c => c.display.from));
-      const newIds: string[] = [];
-      try { (engineStore as any).beginBatch?.(); } catch {}
-      for (const src of buf) {
-        const newId = nanoid();
-        const offset = playhead - minFrom;
-        const newFrom = Math.max(0, src.display.from + offset);
-        const dur = src.display.to - src.display.from;
-        const newTo = newFrom + dur;
-        const clip: Clip = { ...JSON.parse(JSON.stringify(src)), id: newId, display: { from: newFrom, to: newTo }, linkGroupId: undefined as any } as Clip;
-        engineStore.dispatch({ type: "ADD_CLIP", payload: { clip, trackId: src.trackId } });
-        newIds.push(newId);
+      // Phase 2 cutover: in the shell Rust performs the paste from its
+      // clipboard at the explicit playhead and mints the authoritative ids
+      // (fresh uuids + internal selection, one undo entry). TS hydrates that
+      // truth via get_project + LOAD_PROJECT — it no longer constructs the
+      // authoritative clips. `false` is an empty native clipboard (no-op);
+      // null is off-shell (web keeps the local construction below).
+      // Failures are explicit notices (Lock 7), never silent divergence.
+      if (isNativeShell()) {
+        void (async () => {
+          try {
+            const playhead = engineStore.getState().ui?.playheadTime ?? 0;
+            const pasted = await nativeContentRouter.pasteFromClipboard(playhead);
+            if (pasted === null) {
+              pasteLocally();
+              return;
+            }
+            if (!pasted) return;
+            const project = await nativePersistenceClient.getProject();
+            if (!project) {
+              showEditorNotice("Paste applied natively but the project could not be re-read.");
+              return;
+            }
+            await hydrateFromNativeProject(project);
+          } catch (error) {
+            console.error("[menu-bar] native paste failed", error);
+            showEditorNotice(`Paste failed: ${error instanceof Error ? error.message : error}`);
+          }
+        })();
+        return;
       }
-      try { (engineStore as any).endBatch?.("Paste"); } catch {}
-      if (newIds.length) engineStore.dispatch(setSelection(newIds));
+      pasteLocally();
     },
     onClear: () => {
       const s = engineStore.getState();
@@ -844,9 +930,8 @@ export default function MenuBar({
       for (const id of sel) {
         if ((s as any).transitions?.[id]) {
           const removeCmd = removeTransition(id);
+          // Lock 1: dispatch IS the facade (useEngineDispatch) — native included.
           dispatch(removeCmd);
-          // Fix 4-D1: keep the native transition table in step with the TS one.
-          mirrorCommandToNative(removeCmd);
         } else clipIds.push(id);
       }
       if (clipIds.length) dispatch(deleteClips(clipIds));
@@ -994,6 +1079,9 @@ export default function MenuBar({
     onOpenRotoscope,
     onExport,
     onConnectorExport,
+    onSave,
+    onSaveAs,
+    onOpen,
     clipActions,
     editActions,
     markerActions,
