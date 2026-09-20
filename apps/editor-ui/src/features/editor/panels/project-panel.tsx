@@ -39,6 +39,7 @@ import { suppressDragGhost } from "@/components/shared/draggable";
 import EffectsTab from "./effects-tab";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { createNativeMediaOptIn } from "../bridge/native-media-opt-in";
+import { preferredMediaSrc } from "../bridge/native-asset-url";
 
 const ADD_VIDEO = "ADD_VIDEO";
 const ADD_IMAGE = "ADD_IMAGE";
@@ -300,15 +301,27 @@ function buildDragPayload(file: UploadedFile) {
     return JSON.stringify({ type: "video", src: "", name: "Unknown" });
   }
   const fileTypeForTimeline = file.type;
-  
+
   // file.duration is in SECONDS from UploadedFile, so use it directly
   // Default to 5 seconds (not 5000ms!)
   const durationSec = file.duration ?? 5;
-  
+
+  // Native-preview fixation: the drag payload is the boundary where a
+  // native import's Rust-resolvable reference is most easily lost. A row
+  // imported natively carries `nativePath` plus an asset-protocol
+  // `objectUrl`; the payload must forward the native reference (and use
+  // the asset URL as `src`) so `octavius_drop_media` receives a
+  // `details.src` that `octavius_media::resolve_media_source` can decode.
+  // A bare `blob:` src would make Rust skip the clip and render black.
+  const playableSrc =
+    preferredMediaSrc({ nativePath: (file as UploadedFile).nativePath, objectUrl: file.objectUrl }) ||
+    file.objectUrl ||
+    "";
+
   return JSON.stringify({
     id: file.id,
     type: fileTypeForTimeline,
-    src: file.objectUrl || "",
+    src: playableSrc,
     name: file.fileName || "Untitled",
     fileType: fileTypeForTimeline,
     duration: durationSec,
@@ -318,14 +331,15 @@ function buildDragPayload(file: UploadedFile) {
     isAdjustment: file.type === "adjustment",
     isColorMatte: file.type === "colormatte",
     originalType: file.type,
+    nativePath: (file as UploadedFile).nativePath ?? undefined,
     details: {
-      src: file.objectUrl || "",
+      src: playableSrc,
       width: file.width || 1920,
       height: file.height || 1080,
       ...(file.type === "colormatte" ? { color: file.color } : {}),
     },
     metadata: {
-      previewUrl: file.type === "video" ? file.objectUrl : undefined,
+      previewUrl: file.type === "video" ? playableSrc : undefined,
       duration: file.duration,
       width: file.width,
       height: file.height,
@@ -674,9 +688,14 @@ const ProjectPanel: React.FC = () => {
   // ── M1 one-surface opt-in (plan V2 Phase 7) ──────────────────────────
   // Native pick → probe → import behind an explicit toggle. Shell-only UI;
   // the web build keeps the blob+OPFS pipeline with no trace of this.
-  // The row lands in the bin with its nativePath + probe metadata;
-  // playable-URL plumbing is the next M1 slice, so timeline drop of the
-  // row fails loudly at source resolution instead of silently playing.
+  //
+  // The row is a COMPLETE asset record: real fileSize and contentType from the
+  // native probe/import, and `objectUrl` set to the asset-protocol URL for the
+  // native path. That last part is what makes the row usable — the timeline
+  // copies `objectUrl` into the clip's `details.src`, the React player loads it
+  // as a normal media URL, and the Rust renderer decodes the same URL back to
+  // the file. Previously the row carried `fileSize: 0` and `objectUrl: ""`,
+  // which is exactly the "0B / unusable" symptom.
   const [nativeOptIn, setNativeOptIn] = useState(false);
   const nativeImporter = useMemo(
     () =>
@@ -697,10 +716,12 @@ const ProjectPanel: React.FC = () => {
             id: row.id,
             fileName: row.fileName,
             filePath: row.nativePath,
-            fileSize: 0,
-            contentType: kind,
+            // Real size from the probe/import — `undefined` (unknown) rather
+            // than 0, which is what made a good file look broken.
+            fileSize: row.sizeBytes ?? 0,
+            contentType: row.mime ?? kind,
             type: kind,
-            objectUrl: "",
+            objectUrl: row.objectUrl,
             nativePath: row.nativePath,
             status: "completed",
             progress: 100,
