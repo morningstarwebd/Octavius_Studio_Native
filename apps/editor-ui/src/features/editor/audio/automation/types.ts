@@ -70,7 +70,14 @@ export interface AutomationBinding {
   requires?: Record<string, boolean | number | string>;
 }
 
-/** True when every required param equals the required value. */
+/**
+ * True when every required param equals the required value.
+ *
+ * `staticParams` is intentionally `Record<string, unknown>`: effect params are
+ * read straight off project state, where the value type is genuinely unknown
+ * until narrow-checked. The comparison is strict `===`, so widening the bag
+ * type changes nothing at runtime — it only removes a cast at each call site.
+ */
 export function bindingRequirementsMet(
   requires: Record<string, boolean | number | string> | undefined,
   staticParams: Record<string, unknown>
