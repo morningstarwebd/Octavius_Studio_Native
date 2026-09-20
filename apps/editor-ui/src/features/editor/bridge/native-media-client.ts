@@ -43,6 +43,10 @@ export interface NativeProbeResult {
 	sample_rate: number | null;
 	channels: number | null;
 	hash: string | null;
+	/** Real on-disk size. Absent in older builds — treat as unknown, never 0. */
+	size_bytes?: number;
+	/** MIME type derived from the extension. */
+	mime?: string;
 	error: string | null;
 }
 
@@ -54,6 +58,12 @@ export interface NativeImportResult {
 	duration_ms: number | null;
 	width: number | null;
 	height: number | null;
+	/** Absolute native path — the asset's canonical source identity. */
+	path?: string;
+	/** Real on-disk size in bytes. */
+	size_bytes?: number;
+	/** MIME type derived from the extension. */
+	mime?: string;
 }
 
 /** Media-library row view (`MediaRowView`). */
