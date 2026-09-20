@@ -78,14 +78,25 @@ export function selectActiveClip(p: Project): Clip | null {
    * panel can still apply a transition at the playhead position.
    */
   export function selectClipAtPlayhead(p: Project): Clip | null {
+    // Parity contract (plan V2 Phase 1, Lock 2; mirror tests:
+    // tests/selector-parity.test.ts + octavius-core selectors.rs): on overlap
+    // the LATEST start wins deterministically (never insertion order), with an
+    // id tie-break; transition clips are never returned.
     const t = p.ui?.playheadTime ?? 0;
     const clips = getClips(p);
-    for (const c of Object.values(clips)) {
-      if (!c || c.display?.from == null || c.display?.to == null) continue;
-      if (c.type === 'transition') continue;
-      if (t >= c.display.from && t < c.display.to) return c as Clip;
-    }
-    return null;
+    const hits = Object.values(clips).filter(
+      (c): c is Clip =>
+        !!c && c.display?.from != null && c.display?.to != null &&
+        c.type !== 'transition' &&
+        t >= c.display.from && t < c.display.to,
+    );
+    if (hits.length === 0) return null;
+    hits.sort(
+      (a, b) =>
+        (a.display.from as number) - (b.display.from as number) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    return hits[hits.length - 1] as Clip;
   }
 
 /** All currently selected clips */
@@ -321,6 +332,17 @@ export function selectRootSequence(p: Project): Sequence | null {
 }
 
 export function selectDuration(p: Project): number {
+  // Parity with Rust select_duration (max display.to): sequence.duration is
+  // write-once at creation and never maintained by the reducer, so reading it
+  // returns stale length. Real content end wins; the sequence value (default
+  // 10000) survives only as the empty-project fallback (zoom-fit divides by it).
+  const clips = getClips(p);
+  let max = 0;
+  for (const c of Object.values(clips)) {
+    const to = c?.display?.to;
+    if (typeof to === "number" && to > max) max = to;
+  }
+  if (max > 0) return max;
   const seq = getRootSequence(p);
   return seq?.duration ?? 10000;
 }
