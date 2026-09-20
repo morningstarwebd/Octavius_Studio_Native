@@ -11,6 +11,7 @@
 
 pub mod app_state;
 pub mod audio_ops;
+pub mod changed_slices;
 pub mod color_ops;
 pub mod color_picker_tokens;
 pub mod colorpicker;
@@ -20,6 +21,7 @@ pub mod keyframe_ops;
 pub mod media_ops;
 pub mod notices;
 pub mod persistence_ops;
+pub mod preview_default;
 pub mod shell_bindings;
 pub mod source_ops;
 pub mod text_ops;
