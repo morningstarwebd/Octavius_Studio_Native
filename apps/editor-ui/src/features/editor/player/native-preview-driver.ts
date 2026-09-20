@@ -33,7 +33,7 @@
  * boundary. `enabled` / `width` / `height` are single words and are unaffected.
  */
 
-import { invokeNative } from "../bridge/native-event-bridge";
+import { invokeNative, isNativeShell } from "../bridge/native-event-bridge";
 
 /** Mirror of the shell's `PreviewConfig` (serialized with no rename attribute). */
 export interface NativePreviewConfig {
@@ -51,6 +51,19 @@ export interface NativeRenderedFrame {
 	height: number;
 	/** PNG bytes, standard base64, with NO data-url prefix. */
 	png_base64: string;
+	/**
+	 * `details.src` of every clip the renderer had to skip, because Rust could
+	 * not resolve the source to a decodable file. Empty in the normal case.
+	 *
+	 * This is the difference between "a native frame was produced" and "your clip
+	 * is in that frame". Without it a `blob:`-sourced clip renders black while the
+	 * diagnostic reports `native` — the monitor and the readout disagreeing, with
+	 * the readout confidently wrong.
+	 *
+	 * Optional on the TS side so a payload from an older shell still type-checks;
+	 * the field manifests below still pin it as part of the contract.
+	 */
+	skipped_sources?: string[];
 }
 
 /** The three wire fields of `NativePreviewConfig`, for the contract test. */
@@ -60,11 +73,12 @@ export const NATIVE_PREVIEW_CONFIG_FIELDS = [
 	"height",
 ] as const satisfies readonly (keyof NativePreviewConfig)[];
 
-/** The three wire fields of `NativeRenderedFrame`, for the contract test. */
+/** The four wire fields of `NativeRenderedFrame`, for the contract test. */
 export const NATIVE_RENDERED_FRAME_FIELDS = [
 	"width",
 	"height",
 	"png_base64",
+	"skipped_sources",
 ] as const satisfies readonly (keyof NativeRenderedFrame)[];
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
@@ -103,24 +117,38 @@ export function createNativePreviewRouter(invoke: NativePreviewInvoke): NativePr
 		pending ?? Promise.resolve(null);
 
 	return {
-		configure: (enabled: boolean, width = 0, height = 0) =>
-			settle(
+		// D1: shell-only console trace (proof or not) — shows whether the
+		// command was even issued and with what args. No rev here: this
+		// module is pinned to bridge-only imports, and the toggle/scrub/
+		// mirror lines already carry it.
+		configure: (enabled: boolean, width = 0, height = 0) => {
+			if (isNativeShell()) {
+				console.log(
+					`[octavius-diag] preview_config enabled=${enabled} ${width}x${height}`,
+				);
+			}
+			return settle(
 				invoke<NativePreviewConfig>("octavius_preview_config", {
 					enabled,
 					width,
 					height,
 				}),
-			),
+			);
+		},
 
 		// `time_ms` on the Rust side; Tauri expects camelCase from JS.
-		renderFrame: (timeMs: number, width = 0, height = 0) =>
-			settle(
+		renderFrame: (timeMs: number, width = 0, height = 0) => {
+			if (isNativeShell()) {
+				console.log(`[octavius-diag] render_frame timeMs=${timeMs} ${width}x${height}`);
+			}
+			return settle(
 				invoke<NativeRenderedFrame>("octavius_render_frame", {
 					timeMs,
 					width,
 					height,
 				}),
-			),
+			);
+		},
 	};
 }
 
