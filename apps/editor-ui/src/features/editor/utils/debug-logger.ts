@@ -45,7 +45,26 @@ export type DebugCategory =
   | "proxy"
   | "validator";
 
+import { getDiagLevel, DiagLevel } from "../render/diagnostics";
+
 const ENABLED = true;
+
+/**
+ * Per-frame VideoDebug console traffic is gated behind the FULL diag level
+ * (`?diag=FULL`). At the default BASIC level the hot paths stay silent: a
+ * structured log with a mapped object payload, ~30/sec across dozens of call
+ * sites, is itself main-thread work competing with the frames (the RAF
+ * starvation the native-preview lag investigation measured). The 1-sec
+ * summaries and FRAME SKIP warnings are separate instruments and stay on.
+ */
+function videoDebugAllowed(): boolean {
+  if (!ENABLED) return false;
+  try {
+    return getDiagLevel() >= DiagLevel.FULL;
+  } catch {
+    return false;
+  }
+}
 
 // Frame counter for correlating events across categories
 let _frameCount = 0;
@@ -114,7 +133,7 @@ export function dbgThrottled(
   message: string,
   data?: Record<string, unknown>,
 ): void {
-  if (!ENABLED) return;
+  if (!videoDebugAllowed()) return;
   const key = `${category}:${message}`;
   const current = _callCounts[key] || 0;
   const next = current + 1;
@@ -148,7 +167,7 @@ export function dbg(
   message: string,
   data?: Record<string, unknown>,
 ): void {
-  if (!ENABLED) return;
+  if (!videoDebugAllowed()) return;
   const ts = performance.now().toFixed(1);
   const frame = _frameCount;
   // Critical path events always use console.warn so they appear even
@@ -179,7 +198,7 @@ export function dbgGroup(
   category: DebugCategory,
   label: string,
 ): void {
-  if (!ENABLED) return;
+  if (!videoDebugAllowed()) return;
   console.group(`[VideoDebug:${category}] ${label}`);
 }
 
