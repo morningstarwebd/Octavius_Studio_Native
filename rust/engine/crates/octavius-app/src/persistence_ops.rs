@@ -287,8 +287,14 @@ mod tests {
         let obj = value.as_object().expect("project must be a JSON object");
 
         // Top level must be the project itself.
-        assert!(obj.contains_key("clips"), "bare project must expose `clips`");
-        assert!(obj.contains_key("tracks"), "bare project must expose `tracks`");
+        assert!(
+            obj.contains_key("clips"),
+            "bare project must expose `clips`"
+        );
+        assert!(
+            obj.contains_key("tracks"),
+            "bare project must expose `tracks`"
+        );
         assert!(
             obj.contains_key("sequences"),
             "bare project must expose `sequences`"
