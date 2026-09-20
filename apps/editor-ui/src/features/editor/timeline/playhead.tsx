@@ -14,6 +14,9 @@ import { msToPx, msToFrame } from "../engine/time-scale";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
 import { getToolCursor } from "../utils/cursors";
 import { engineStore } from "../engine/engine-core";
+import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
+import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 
 interface PlayheadProps {
   scrollLeft: number;
@@ -72,10 +75,21 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   const color = "#EF4444";
 
   // ── RAF-throttled store dispatch + video seek ──
+  //
+  // Native drag parity (P3): a playhead drag is a seek like any other, so it
+  // drives BOTH native legs alongside the web player. Before this, dragging
+  // moved only the web playhead: `timeline.transport` stayed `unreached`,
+  // the native clock kept stale truth, and — with Native Preview ON — the
+  // monitor kept showing the frame from the pre-drag position (or black)
+  // because no native frame was ever requested for the new position.
+  // Fire-and-forget: the drivers report failures themselves (Lock 7) and the
+  // RAF callback must stay void. Off-shell both resolve null (no-ops).
   const throttledSeek = useRafThrottle((newTimeMs: number) => {
     const newFrame = msToFrame(newTimeMs, fps);
     playerRef?.seekTo(newFrame);
     engineDispatch(setPlayhead(newTimeMs));
+    void driveNativeTransport({ type: "seek", timeMs: newTimeMs });
+    void driveNativeAudio({ type: "seek", timeMs: newTimeMs });
   });
 
   // ── Tool-aware click action ──
@@ -169,6 +183,12 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
         // Drag ended — restore body cursor based on active tool
         const tool = activeToolRef.current;
         document.body.style.cursor = getToolCursor(tool);
+        // Land the exact final frame natively: the RAF throttle may have
+        // dropped the last move position, and the per-move seeks above only
+        // *request* frames while paused via the scrubber — an explicit
+        // refresh guarantees the monitor settles on the drop position.
+        // No-op unless Native Preview is on and installed.
+        refreshNativePreviewNow();
       } else if (wasInteracting) {
         // Click (no drag) on the playhead — route to tool-aware action
         handlePlayheadClick();
