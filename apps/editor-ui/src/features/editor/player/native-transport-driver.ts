@@ -68,6 +68,20 @@ export interface NativeTransportRouter {
 	toggle(currentlyPlaying: boolean): Promise<NativePlaybackTransport | null>;
 	seek(timeMs: number): Promise<NativePlaybackTransport | null>;
 	stepFrames(frames: number): Promise<NativePlaybackTransport | null>;
+	/** Stop: pause + rewind to 0 (no stop button exists yet; API-ready). */
+	stop(): Promise<NativePlaybackTransport | null>;
+	/** Preview speed; clamped natively to 0.1–4 like the TS reducer. */
+	setRate(rate: number): Promise<NativePlaybackTransport | null>;
+	/** Mark-in/out loop; transport-local, never mirrored into the project. */
+	setLoop(enabled: boolean, inMs: number, outMs: number): Promise<NativePlaybackTransport | null>;
+	/** Read the current transport (hydration / polling fallback). */
+	getTransport(): Promise<NativePlaybackTransport | null>;
+	/**
+	 * Push externally-asserted store truth into the native clock so the two
+	 * cannot diverge (used after local undo/redo/load, which rewrite
+	 * playhead/history outside the transport commands).
+	 */
+	syncFromStore(playheadMs: number, playing: boolean, rate: number): Promise<NativePlaybackTransport | null>;
 }
 
 /**
@@ -116,6 +130,35 @@ export function createNativeTransportRouter(invoke: NativeInvoke): NativeTranspo
 			}
 			return last;
 		},
+
+		stop: () => settle(invoke<NativePlaybackTransport>("octavius_playback_stop")),
+
+		// `rate: f64` needs no renaming (single word).
+		setRate: (rate: number) =>
+			settle(invoke<NativePlaybackTransport>("octavius_playback_set_rate", { rate })),
+
+		// `in_ms`/`out_ms` on the Rust side; Tauri expects camelCase from JS.
+		setLoop: (enabled: boolean, inMs: number, outMs: number) =>
+			settle(
+				invoke<NativePlaybackTransport>("octavius_playback_set_loop", {
+					enabled,
+					inMs,
+					outMs,
+				}),
+			),
+
+		getTransport: () =>
+			settle(invoke<NativePlaybackTransport>("octavius_playback_get_transport")),
+
+		// `playhead_ms` on the Rust side; `playing`/`rate` need no renaming.
+		syncFromStore: (playheadMs: number, playing: boolean, rate: number) =>
+			settle(
+				invoke<NativePlaybackTransport>("octavius_playback_sync_from_store", {
+					playheadMs,
+					playing,
+					rate,
+				}),
+			),
 	};
 }
 
@@ -170,6 +213,26 @@ function adoptResponse(
 		});
 }
 
+/**
+ * Push the TS store's transport truth into the native clock. Called after
+ * operations that rewrite playhead/history outside the transport commands
+ * (local undo/redo, project load) so the clock cannot keep stale truth.
+ * Fire-and-forget with failures reported (Lock 7); off-shell a no-op.
+ */
+export function syncStoreTruthToNativeClock(): void {
+	if (!installed) return;
+	const state = engineStore.getState();
+	const playheadMs = state.ui?.playheadTime ?? 0;
+	const playing = state.ui?.isPlaying ?? false;
+	const rate = state.ui?.playbackRate ?? 1;
+	void nativeTransportRouter
+		.syncFromStore(playheadMs, playing, rate)
+		.then((t) => {
+			if (t) applyNativeTransport(t);
+		})
+		.catch(reportTransportError);
+}
+
 /** Route a transport intent to the native engine (if we are in the shell). */
 export function driveNativeTransport(
 	intent:
@@ -177,7 +240,8 @@ export function driveNativeTransport(
 		| { type: "pause" }
 		| { type: "toggle"; currentlyPlaying: boolean }
 		| { type: "seek"; timeMs: number }
-		| { type: "stepFrames"; frames: number },
+		| { type: "stepFrames"; frames: number }
+		| { type: "rate"; rate: number },
 ): void {
 	// Fix 7 — report the decision this function just made. Purely observational:
 	// the `return` below is unchanged, and nothing here can flip it.
@@ -208,6 +272,9 @@ export function driveNativeTransport(
 			break;
 		case "stepFrames":
 			adoptResponse(nativeTransportRouter.stepFrames(intent.frames), reportTransportError);
+			break;
+		case "rate":
+			adoptResponse(nativeTransportRouter.setRate(intent.rate), reportTransportError);
 			break;
 	}
 }
