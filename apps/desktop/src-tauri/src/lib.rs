@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use tauri::State;
 
 // Engine crates — reused as-is, never forked.
+use octavius_app::changed_slices;
 use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{import_media_file, kind_for_extension, media_rows};
@@ -195,6 +196,49 @@ pub struct UndoRedoState {
     pub can_redo: bool,
 }
 
+/// Lock 3 sync event (`octavius://project-changed`): published after every
+/// applied content mutation with the store's new revision AND the project
+/// slices that mutation could touch. Transport-only mirrors never publish.
+///
+/// `changed` names `Project` fields (e.g. `clips`, `tracks`, `ui`), computed
+/// from the command variant alone by `octavius_app::changed_slices`. It is an
+/// over-approximation, not a diff: a slice the command did not actually write
+/// simply re-reads to an identical value. `["project"]` means "the whole
+/// project may differ" (load / undo / redo / batch close / restore). React
+/// mirrors may use it to skip re-reading untouched slices; a mirror that
+/// ignores `changed` still behaves correctly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectChanged {
+    pub revision: u64,
+    pub changed: Vec<String>,
+}
+
+/// Read the Lock 3 `(revision, changed)` pair under ONE lock hold, so a
+/// caller can emit them together without risking a torn pair.
+///
+/// Generic over the guard type: the store uses a `parking_lot` mutex, so
+/// `Deref<Target = Store>` is the only requirement.
+fn revision_and_changed<G>(store: &G) -> (u64, Vec<String>)
+where
+    G: std::ops::Deref<Target = Store>,
+{
+    (store.revision(), store.last_changed())
+}
+
+/// Publish one `octavius://project-changed` event. Best-effort by design: a
+/// dead webview must not fail the mutation that already applied. Call only
+/// after the store lock is released (never hold it over an emit).
+///
+/// `changed` is read from the store BEFORE the lock is dropped, at the same
+/// instant as `revision`, so the pair can never tear (a revision published
+/// with a different mutation's slices).
+fn emit_project_changed(app: &tauri::AppHandle, revision: u64, changed: Vec<String>) {
+    let _ = app.emit(
+        "octavius://project-changed",
+        ProjectChanged { revision, changed },
+    );
+}
+
 /// Serializable mirror of `octavius_playback::TransportState` for the IPC
 /// boundary. The React UI reads this to drive its transport UI (play/pause
 /// indicator, playhead position, rate, loop marks) without recomputing the
@@ -225,10 +269,13 @@ impl From<TransportState> for PlaybackTransport {
 /// Preview-render configuration surfaced to the UI (Phase 9). The native render
 /// loop streams frames only while this is enabled AND the transport is playing.
 ///
-/// `enabled` defaults to `false` and is only ever set through
-/// `octavius_preview_config` — i.e. by a real user action, never by a build-time
-/// constant. The default is "off" so the verified transport behaviour is
-/// unchanged until someone deliberately opts in.
+/// `enabled` defaults to the Lock 6 policy, NOT to a literal — see
+/// [`octavius_app::preview_default`]. During migration that policy is
+/// `Migration`, so the default is `false` and the verified transport behaviour
+/// is unchanged until a real user action (`octavius_preview_config`) opts in.
+/// Flipping the default to native-authoritative is the Lock 6 exit condition and
+/// requires a recorded proof run; it is a one-line, reviewed change in
+/// `preview_default.rs`, never a silent default change here.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct PreviewConfig {
     pub enabled: bool,
@@ -276,8 +323,10 @@ impl Default for PreviewConfig {
     fn default() -> Self {
         // 640x360 is `preview_size_for_canvas` applied to a 16:9 canvas — the
         // default is the 16:9 case of the general rule, not a separate constant.
+        // `enabled` comes from the Lock 6 policy (see `preview_default`), so the
+        // migration-vs-authoritative decision has exactly one home.
         Self {
-            enabled: false,
+            enabled: octavius_app::preview_default::default_preview_enabled(),
             width: 640,
             height: 360,
         }
@@ -344,15 +393,27 @@ fn octavius_versions() -> Versions {
 
 /// Reset the managed store to a fresh empty project (the same constructor the
 /// Slint shell used) and return the serialized project so the UI can hydrate.
-/// The project now persists in [`AppState`] — save/load/dispatch build on it.
+/// History belongs to the previous file, so [`Store::replace_project`] drops
+/// it (undo into another file's snapshots would corrupt both); the revision
+/// bumps so every mirror re-reads unconditionally.
 #[tauri::command]
-fn octavius_new_project(state: State<AppState>, name: Option<String>) -> Result<serde_json::Value, String> {
-    {
+fn octavius_new_project(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    name: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (revision, changed) = {
         let mut store = state.store.lock();
-        *store = Store::new(name.unwrap_or_else(|| "Untitled video".to_string()).as_str());
-    }
+        let fresh = Store::new(
+            name.unwrap_or_else(|| "Untitled video".to_string())
+                .as_str(),
+        );
+        store.replace_project(fresh.project);
+        revision_and_changed(&store)
+    };
     // Phase 11: a different project invalidates every cached frame.
     state.frame_cache.lock().clear();
+    emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
@@ -399,6 +460,20 @@ fn octavius_probe_media(path: String) -> ProbeResult {
     }
 }
 
+/// Native project-file picker (rfd). `kind` is `"save"` (save dialog) or
+/// `"open"` (open dialog), filtered to project files. Returns `None` on
+/// cancel; an unknown kind is an `Err` (loud, never a silent default dialog).
+#[tauri::command]
+fn octavius_pick_project_file(kind: String) -> Result<Option<String>, String> {
+    let dialog = rfd::FileDialog::new().add_filter("Octavius project", &["octavius", "json"]);
+    let path = match kind.as_str() {
+        "save" => dialog.save_file(),
+        "open" => dialog.pick_file(),
+        _ => return Err(format!("unknown picker kind: {kind}")),
+    };
+    Ok(path.map(|p| p.to_string_lossy().into_owned()))
+}
+
 /// Native open-file dialog (replaces `<input type=file>` only when the UI
 /// opts in — NOT wired yet, so current web behavior is unchanged).
 #[tauri::command]
@@ -433,16 +508,23 @@ fn octavius_project_save(state: State<AppState>, path: String) -> Result<Project
 /// Load a project from disk (bare project OR legacy envelope) into the
 /// managed store and return the deserialized project so the UI can hydrate.
 /// Validation lives in `persistence_ops`; this is transport + state swap.
+/// History is dropped with the previous file (see `octavius_new_project`).
 #[tauri::command]
-fn octavius_project_load(state: State<AppState>, path: String) -> Result<serde_json::Value, String> {
+fn octavius_project_load(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    path: String,
+) -> Result<serde_json::Value, String> {
     let (project, _meta) =
         persistence_ops::load_project_from_file(Path::new(&path)).map_err(|e| format!("{e:#}"))?;
-    {
+    let (revision, changed) = {
         let mut store = state.store.lock();
-        store.project = project;
-    }
+        store.replace_project(project);
+        revision_and_changed(&store)
+    };
     // Phase 11: a different project invalidates every cached frame.
     state.frame_cache.lock().clear();
+    emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
@@ -499,22 +581,33 @@ fn octavius_extract_thumbnail(
 /// SAME action objects it would dispatch to its own store; the native store is
 /// the authoritative editor state for the desktop path.
 #[tauri::command]
-fn octavius_dispatch(state: State<AppState>, command: serde_json::Value) -> Result<bool, String> {
+fn octavius_dispatch(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    command: serde_json::Value,
+) -> Result<bool, String> {
     let cmd: EditorCommand =
         serde_json::from_value(command).map_err(|e| format!("invalid command: {e:#}"))?;
     // Phase 11: transport mirrors don't change content, so they must NOT
     // invalidate the frame cache — the playback clock dispatches SetPlayhead
-    // every ~16 ms and would otherwise flush the cache continuously.
-    let is_transport_mirror = matches!(
-        cmd,
-        EditorCommand::SetPlayhead { .. }
-            | EditorCommand::SetPlaying { .. }
-            | EditorCommand::SetPlaybackRate { .. }
-    );
-    let applied = state.store.lock().dispatch(cmd);
+    // every ~16 ms and would otherwise flush the cache continuously. They
+    // also never publish `octavius://project-changed` for the same reason.
+    // Lock 3: the same fact is owned by `changed_slices::is_transport_mirror`
+    // so the classifier and this filter can never disagree.
+    let is_transport_mirror = changed_slices::is_transport_mirror(&cmd);
+    let (applied, before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        let applied = store.dispatch(cmd);
+        let (after, changed) = revision_and_changed(&store);
+        (applied, before, after, changed)
+    };
     if applied && !is_transport_mirror {
         // A content edit can change any frame, so drop all coverage.
         state.frame_cache.lock().clear();
+    }
+    if after != before {
+        emit_project_changed(&app, after, changed);
     }
     Ok(applied)
 }
@@ -532,20 +625,32 @@ fn octavius_dispatch(state: State<AppState>, command: serde_json::Value) -> Resu
 /// hydrate, so the caller never has to issue a second round trip.
 #[tauri::command]
 fn octavius_drop_media(
+    app: tauri::AppHandle,
     state: State<AppState>,
     intent: serde_json::Value,
 ) -> Result<DropMediaResult, String> {
-    let intent: DropIntent = serde_json::from_value(intent)
-        .map_err(|e| format!("invalid drop intent: {e:#}"))?;
-    let mut store = state.store.lock();
-    let outcome = octavius_app::timeline_ops::commit_external_drop(&mut store, &intent);
+    let intent: DropIntent =
+        serde_json::from_value(intent).map_err(|e| format!("invalid drop intent: {e:#}"))?;
+    let (outcome, before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        let outcome = octavius_app::timeline_ops::commit_external_drop(&mut store, &intent);
+        let (after, changed) = revision_and_changed(&store);
+        (outcome, before, after, changed)
+    };
     // A content edit can change any frame, so drop all coverage — same rule as
     // `octavius_dispatch`. A rejected drop changed nothing, so it must NOT
     // flush the cache.
     if outcome.success {
         state.frame_cache.lock().clear();
     }
-    let project = serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?;
+    if after != before {
+        emit_project_changed(&app, after, changed);
+    }
+    let project = {
+        let store = state.store.lock();
+        serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))?
+    };
     Ok(DropMediaResult {
         success: outcome.success,
         error: outcome.error,
@@ -558,24 +663,81 @@ fn octavius_drop_media(
 
 /// Undo the last undoable gesture on the managed store.
 #[tauri::command]
-fn octavius_undo(state: State<AppState>) -> bool {
-    let ok = state.store.lock().undo();
+fn octavius_undo(app: tauri::AppHandle, state: State<AppState>) -> bool {
+    let (ok, revision, changed) = {
+        let mut store = state.store.lock();
+        let ok = store.undo();
+        let (revision, changed) = revision_and_changed(&store);
+        (ok, revision, changed)
+    };
     if ok {
         // Phase 11: restored content invalidates every cached frame.
         state.frame_cache.lock().clear();
+        emit_project_changed(&app, revision, changed);
     }
     ok
 }
 
 /// Redo the last undone gesture on the managed store.
 #[tauri::command]
-fn octavius_redo(state: State<AppState>) -> bool {
-    let ok = state.store.lock().redo();
+fn octavius_redo(app: tauri::AppHandle, state: State<AppState>) -> bool {
+    let (ok, revision, changed) = {
+        let mut store = state.store.lock();
+        let ok = store.redo();
+        let (revision, changed) = revision_and_changed(&store);
+        (ok, revision, changed)
+    };
     if ok {
         // Phase 11: restored content invalidates every cached frame.
         state.frame_cache.lock().clear();
+        emit_project_changed(&app, revision, changed);
     }
     ok
+}
+
+/// Open a native undo batch: every `octavius_dispatch` until the matching
+/// `octavius_batch_end` collapses into ONE history entry (mirrors TS
+/// `beginBatch`; Store::begin_batch nests, so re-entrant callers are safe).
+/// Infallible by construction — batching only arms depth bookkeeping.
+#[tauri::command]
+fn octavius_batch_begin(state: State<AppState>) {
+    state.store.lock().begin_batch();
+}
+
+/// Close a native undo batch opened by `octavius_batch_begin`. A no-op without
+/// a matching begin (Store::end_batch guards depth 0), so a caller that is
+/// unsure whether its begin landed can always end safely. Publishes
+/// `octavius://project-changed` only when the close actually recorded a
+/// gesture (an empty batch changes nothing).
+#[tauri::command]
+fn octavius_batch_end(app: tauri::AppHandle, state: State<AppState>) {
+    let (before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        store.end_batch();
+        let (after, changed) = revision_and_changed(&store);
+        (before, after, changed)
+    };
+    if after != before {
+        emit_project_changed(&app, after, changed);
+    }
+}
+
+/// Abort a native undo batch. `restore` rolls the project back to the
+/// pre-batch snapshot (TS `cancelBatch(restore)`); `false` drops the
+/// bookkeeping and keeps whatever the batch already applied.
+#[tauri::command]
+fn octavius_batch_cancel(app: tauri::AppHandle, state: State<AppState>, restore: bool) {
+    let (before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        store.cancel_batch(restore);
+        let (after, changed) = revision_and_changed(&store);
+        (before, after, changed)
+    };
+    if after != before {
+        emit_project_changed(&app, after, changed);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -589,11 +751,21 @@ fn octavius_redo(state: State<AppState>) -> bool {
 // ---------------------------------------------------------------------------
 
 /// Content edit through the store: dispatch, then drop every cached frame
-/// (identical invalidation rule to `octavius_dispatch`).
-fn dispatch_content(state: &State<AppState>, cmd: EditorCommand) -> bool {
-    let applied = state.store.lock().dispatch(cmd);
+/// (identical invalidation rule to `octavius_dispatch`) and publish
+/// `octavius://project-changed` when the store actually advanced.
+fn dispatch_content(app: &tauri::AppHandle, state: &State<AppState>, cmd: EditorCommand) -> bool {
+    let (applied, before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        let applied = store.dispatch(cmd);
+        let (after, changed) = revision_and_changed(&store);
+        (applied, before, after, changed)
+    };
     if applied {
         state.frame_cache.lock().clear();
+    }
+    if after != before {
+        emit_project_changed(app, after, changed);
     }
     applied
 }
@@ -608,14 +780,32 @@ fn octavius_clipboard_copy(state: State<AppState>, clip_ids: Vec<String>) -> boo
 /// `PASTE_AT_PLAYHEAD` — paste the clipboard; ONE undo entry. `playhead_ms`
 /// overrides the store playhead when present.
 #[tauri::command]
-fn octavius_clipboard_paste(state: State<AppState>, playhead_ms: Option<f64>) -> bool {
-    dispatch_content(&state, EditorCommand::PasteAtPlayhead { playheadMs: playhead_ms })
+fn octavius_clipboard_paste(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    playhead_ms: Option<f64>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::PasteAtPlayhead {
+            playheadMs: playhead_ms,
+        },
+    )
 }
 
 /// `CUT_SELECTION` — copy, then transition-aware delete.
 #[tauri::command]
-fn octavius_clipboard_cut(state: State<AppState>, clip_ids: Vec<String>) -> bool {
-    dispatch_content(&state, EditorCommand::CutSelection { clipIds: clip_ids })
+fn octavius_clipboard_cut(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    clip_ids: Vec<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::CutSelection { clipIds: clip_ids },
+    )
 }
 
 /// `EFFECT_COPY` — buffer the named effects of one clip.
@@ -632,13 +822,14 @@ fn octavius_effect_copy_all(state: State<AppState>, clip_id: String) -> bool {
 
 /// `EFFECT_PASTE` — append the buffered effects with fresh ids (force-enabled).
 #[tauri::command]
-fn octavius_effect_paste(state: State<AppState>, clip_id: String) -> bool {
-    dispatch_content(&state, EditorCommand::EffectPaste { clipId: clip_id })
+fn octavius_effect_paste(app: tauri::AppHandle, state: State<AppState>, clip_id: String) -> bool {
+    dispatch_content(&app, &state, EditorCommand::EffectPaste { clipId: clip_id })
 }
 
 /// `KEYFRAME_ADD` — add/replace one clip-local keyframe.
 #[tauri::command]
 fn octavius_keyframe_add(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     property: String,
@@ -648,6 +839,7 @@ fn octavius_keyframe_add(
     keyframe_id: Option<String>,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::KeyframeAdd {
             clipId: clip_id,
@@ -663,6 +855,7 @@ fn octavius_keyframe_add(
 /// `KEYFRAME_UPDATE` — retarget one keyframe's value and/or interpolation.
 #[tauri::command]
 fn octavius_keyframe_update(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     property: String,
@@ -671,6 +864,7 @@ fn octavius_keyframe_update(
     interpolation: Option<String>,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::KeyframeUpdate {
             clipId: clip_id,
@@ -685,12 +879,14 @@ fn octavius_keyframe_update(
 /// `KEYFRAME_REMOVE` — drop one keyframe.
 #[tauri::command]
 fn octavius_keyframe_remove(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     property: String,
     keyframe_id: String,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::KeyframeRemove {
             clipId: clip_id,
@@ -703,6 +899,7 @@ fn octavius_keyframe_remove(
 /// `KEYFRAME_MOVE` — retime one keyframe.
 #[tauri::command]
 fn octavius_keyframe_move(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     property: String,
@@ -710,6 +907,7 @@ fn octavius_keyframe_move(
     time_ms: f64,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::KeyframeMove {
             clipId: clip_id,
@@ -723,12 +921,14 @@ fn octavius_keyframe_move(
 /// `MASK_ADD` — append a canonicalized mask to the clip (or effect) bag.
 #[tauri::command]
 fn octavius_mask_add(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     mask: serde_json::Value,
     effect_id: Option<String>,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::MaskAdd {
             clipId: clip_id,
@@ -741,6 +941,7 @@ fn octavius_mask_add(
 /// `MASK_UPDATE` — replace the mask carrying `mask_id`.
 #[tauri::command]
 fn octavius_mask_update(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     mask_id: String,
@@ -748,6 +949,7 @@ fn octavius_mask_update(
     effect_id: Option<String>,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::MaskUpdate {
             clipId: clip_id,
@@ -761,12 +963,14 @@ fn octavius_mask_update(
 /// `MASK_REMOVE` — drop the mask carrying `mask_id`.
 #[tauri::command]
 fn octavius_mask_remove(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip_id: String,
     mask_id: String,
     effect_id: Option<String>,
 ) -> bool {
     dispatch_content(
+        &app,
         &state,
         EditorCommand::MaskRemove {
             clipId: clip_id,
@@ -780,6 +984,7 @@ fn octavius_mask_remove(
 /// Rejects a non-Shape payload loudly instead of silently mis-typing a clip.
 #[tauri::command]
 fn octavius_shape_add(
+    app: tauri::AppHandle,
     state: State<AppState>,
     clip: serde_json::Value,
     track_id: Option<String>,
@@ -787,8 +992,12 @@ fn octavius_shape_add(
     let clip: octavius_core::model::Clip =
         serde_json::from_value(clip).map_err(|e| format!("invalid shape clip: {e:#}"))?;
     Ok(dispatch_content(
+        &app,
         &state,
-        EditorCommand::ShapeAdd { clip, trackId: track_id },
+        EditorCommand::ShapeAdd {
+            clip,
+            trackId: track_id,
+        },
     ))
 }
 
@@ -807,6 +1016,16 @@ fn octavius_undo_redo_state(state: State<AppState>) -> UndoRedoState {
 fn octavius_get_project(state: State<AppState>) -> Result<serde_json::Value, String> {
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Lock 3 revision probe: the store's content-mutation counter. Mirrors
+/// compare this against the revision their hydrated project came with; a
+/// larger value means `octavius_get_project` will return something new.
+/// Cheap (one integer under one lock), so gesture boundaries can poll it
+/// instead of re-serializing the whole project to detect drift.
+#[tauri::command]
+fn octavius_store_revision(state: State<AppState>) -> u64 {
+    state.store.lock().revision()
 }
 
 /// Return the project's media library as panel rows, newest first.
@@ -1516,6 +1735,14 @@ fn octavius_audio_set_volume(state: State<AppState>, volume_0_1: f32) {
     state.audio.lock().set_volume(volume_0_1);
 }
 
+/// Transport-gain fade ramps (ms, negatives clamped to 0 inside the sink).
+/// Linear in/out applied per frame on pull — the native side of the TS
+/// `audio-renderer` `linearRamp` preview fades. Rack DSP stays parked.
+#[tauri::command]
+fn octavius_audio_set_fade(state: State<AppState>, fade_in_ms: f64, fade_out_ms: f64) {
+    state.audio.lock().set_fade(fade_in_ms, fade_out_ms);
+}
+
 /// Current audio playhead in ms (the sink's device-derived clock).
 #[tauri::command]
 fn octavius_audio_playhead(state: State<AppState>) -> f64 {
@@ -2067,12 +2294,17 @@ pub fn run() {
             octavius_project_load,
             octavius_import_media,
             octavius_extract_thumbnail,
+            octavius_pick_project_file,
             octavius_dispatch,
             octavius_drop_media,
             octavius_undo,
             octavius_redo,
+            octavius_batch_begin,
+            octavius_batch_end,
+            octavius_batch_cancel,
             octavius_undo_redo_state,
             octavius_get_project,
+            octavius_store_revision,
             octavius_get_media,
             octavius_runtime_status,
             octavius_playback_play,
@@ -2095,6 +2327,7 @@ pub fn run() {
             octavius_audio_pause,
             octavius_audio_seek,
             octavius_audio_set_volume,
+            octavius_audio_set_fade,
             octavius_audio_playhead,
             octavius_audio_is_active,
             octavius_cache_stats,
@@ -3215,6 +3448,33 @@ mod tests {
         s.dispatch(set_playhead(4000.0));
         s.history = octavius_core::history::History::new();
         s
+    }
+
+    /// Batch endpoint contract: the exact begin → N dispatch → end sequence the
+    /// `octavius_batch_*` commands execute costs ONE undo entry, and a single
+    /// undo restores the pre-batch state. Cancel(true) rolls back instead.
+    #[test]
+    fn batch_endpoint_contract_gesture_costs_one_entry_with_rollback() {
+        use octavius_core::commands::EditorCommand;
+        let mut s = seeded_store();
+        let h0 = s.history.depth();
+        // The three calls below are what octavius_batch_begin/end wrap.
+        s.begin_batch();
+        assert!(s.dispatch(EditorCommand::SetZoom { zoom: 2.0 }));
+        assert!(s.dispatch(EditorCommand::SetZoom { zoom: 3.0 }));
+        s.end_batch();
+        assert_eq!(s.history.depth(), h0 + 1, "batched gesture = one entry");
+        assert!(s.undo());
+        assert_eq!(s.history.depth(), h0);
+
+        // Cancel path: begin → mutate → cancel(true) leaves no trace and
+        // rolls the project back (seeded history is empty, so assert state).
+        let zoom_before = s.project.ui.zoom;
+        s.begin_batch();
+        assert!(s.dispatch(EditorCommand::SetZoom { zoom: 9.0 }));
+        s.cancel_batch(true);
+        assert_eq!(s.history.depth(), h0, "cancelled batch burns no entry");
+        assert_eq!(s.project.ui.zoom, zoom_before, "cancel(true) restores state");
     }
 
     /// Clipboard copy → paste is ONE undo entry through the endpoint path.
