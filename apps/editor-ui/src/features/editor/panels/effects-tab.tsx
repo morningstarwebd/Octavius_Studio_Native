@@ -63,7 +63,6 @@ import { useEngineSelection, useEngineDispatch, useEngineSelector } from "../eng
 import { selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { pickApplyTargetClip } from "../utils/effect-apply-target";
 import { updateDetails, applyTransition, removeTransition, updateTransition } from "../engine/commands";
-import { mirrorCommandToNative } from "../bridge/native-content-driver";
 import { engineStore } from "../engine/engine-core";
 import type { Clip, Transition } from "../engine/engine-core";
 import { selectSelectedTransition } from "../engine/selectors";
@@ -448,13 +447,9 @@ const TransitionsSubTab: React.FC<{ search: string }> = ({ search }) => {
         transition.defaultDuration * 1000,
         params
       );
+      // Lock 1: engineDispatch IS the facade — it already routes the SAME
+      // command object into the native store in-shell. No second mirror.
       engineDispatch(command);
-      // Fix 4-D1: mirror the SAME command object into the native store, which
-      // is the desktop path's authoritative editor state. Without this the
-      // native timeline never learned about the transition at all, so the
-      // native renderer had no transition to draw. Additive: the TS dispatch
-      // above still runs, and outside the native shell this is a no-op.
-      mirrorCommandToNative(command);
     },
     [activeIds, engineDispatch]
   );
@@ -655,13 +650,9 @@ const TransitionEditPanel: React.FC<{ transition: Transition }> = ({ transition 
   const engineDispatch = useEngineDispatch();
   const def = getTransitionDef(transition.kind);
 
-  // Fix 4-D1: every edit to an existing transition must also reach the native
-  // store, otherwise the native timeline keeps rendering the transition as it
-  // was when it was APPLIED and the user's duration/easing/params edits are
-  // invisible natively. One builder, one object, both stores.
+  // Lock 1: engineDispatch IS the facade — one builder, one object, one branch.
   const dispatch = (command: ReturnType<typeof updateTransition> | ReturnType<typeof removeTransition>) => {
     engineDispatch(command);
-    mirrorCommandToNative(command);
   };
 
   return (
