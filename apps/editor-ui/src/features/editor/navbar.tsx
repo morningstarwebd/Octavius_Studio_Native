@@ -39,6 +39,12 @@ import { engineStore } from "./engine/engine-core";
 import { setCanvas, setRotoscopePanelOpen, setShowVideoScopes, setWorkspace } from "./engine/commands";
 import { useEngineSelector } from "./engine/engine-provider";
 import { useCanUndo, useCanRedo } from "./engine/engine-hooks";
+import { syncStoreTruthToNativeClock } from "./player/native-transport-driver";
+import { showEditorNotice } from "./editor-notice";
+import { nativePersistenceClient } from "./bridge/native-persistence-client";
+import { nativeHistoryClient } from "./bridge/native-history-client";
+import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
+import { isNativeShell } from "./bridge/native-event-bridge";
 import { cn } from "@/lib/utils";
 // Engine is single source of truth for project state
 
@@ -64,16 +70,132 @@ export default function Navbar({
   const exportActionsRef = useRef(downloadActions);
   exportActionsRef.current = downloadActions;
 
-  const handleUndo = () => {
-    // engineStore.dispatch(undo()) is a no-op: the reducer returns the same
-    // state for UNDO/REDO, and dispatch() then early-returns. The actual
-    // history logic lives in engineStore.undo()/redo() which is what we want.
-    engineStore.undo();
-  };
+  // Phase 3 cutover: in the shell Rust owns history (120 entries). Native
+  // undo → hydrate Rust truth locally (LOAD_PROJECT skipHistory +
+  // resetHistory + keyframe mirror + clock/audio/history refresh). A `false`
+  // is an empty stack (decline — never also pop the TS stack, that would
+  // double-undo); null is off-shell (web keeps engineStore). Failures are
+  // explicit notices (Lock 7), never silent.
+  const handleUndo = useCallback(async () => {
+    if (!isNativeShell()) {
+      // engineStore.dispatch(undo()) is a no-op: the reducer returns the same
+      // state for UNDO/REDO, and dispatch() then early-returns. The actual
+      // history logic lives in engineStore.undo()/redo() which is what we want.
+      engineStore.undo();
+      // Phase 3: undo rewrites playhead/history outside the transport commands —
+      // push store truth into the native clock so it cannot diverge.
+      syncStoreTruthToNativeClock();
+      return;
+    }
+    try {
+      const undone = await nativeHistoryClient.undo();
+      if (undone === null) {
+        engineStore.undo();
+        syncStoreTruthToNativeClock();
+        return;
+      }
+      if (!undone) return; // empty native stack: buttons already reflect it.
+      const project = await nativePersistenceClient.getProject();
+      if (!project) {
+        showEditorNotice("Undo applied natively but the project could not be re-read.");
+        return;
+      }
+      await hydrateFromNativeProject(project);
+    } catch (error) {
+      console.error("[navbar] native undo failed", error);
+      showEditorNotice(`Undo failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }, []);
 
-  const handleRedo = () => {
-    engineStore.redo();
-  };
+  const handleRedo = useCallback(async () => {
+    if (!isNativeShell()) {
+      engineStore.redo();
+      syncStoreTruthToNativeClock();
+      return;
+    }
+    try {
+      const redone = await nativeHistoryClient.redo();
+      if (redone === null) {
+        engineStore.redo();
+        syncStoreTruthToNativeClock();
+        return;
+      }
+      if (!redone) return; // empty native stack: buttons already reflect it.
+      const project = await nativePersistenceClient.getProject();
+      if (!project) {
+        showEditorNotice("Redo applied natively but the project could not be re-read.");
+        return;
+      }
+      await hydrateFromNativeProject(project);
+    } catch (error) {
+      console.error("[navbar] native redo failed", error);
+      showEditorNotice(`Redo failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }, []);
+
+  // ── Native persistence (plan V2 Phase 8) ──────────────────────────────
+  // Save persists the NATIVE store (the migration authority) via the
+  // persistence client. Unmirrored TS-only edits are tracked migration debt,
+  // never silently merged. Off-shell the client resolves null: fall back to
+  // the web behavior (localStorage autosave keeps running untouched).
+  const lastSavePathRef = useRef<string | null>(null);
+
+  const handleSaveAs = useCallback(async () => {
+    try {
+      const path = await nativePersistenceClient.pickProjectPath("save");
+      if (!path) return; // cancelled (or off-shell: null)
+      const saved = await nativePersistenceClient.saveProject(path);
+      if (!saved) {
+        showEditorNotice("Save is unavailable outside the desktop app.");
+        return;
+      }
+      lastSavePathRef.current = saved.path;
+      showEditorNotice(`Project saved (${saved.bytes} bytes).`);
+    } catch (error) {
+      console.error("[navbar] project save failed", error);
+      showEditorNotice(`Save failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    try {
+      const path = lastSavePathRef.current ?? (await nativePersistenceClient.pickProjectPath("save"));
+      if (!path) return;
+      const saved = await nativePersistenceClient.saveProject(path);
+      if (!saved) {
+        showEditorNotice("Save is unavailable outside the desktop app.");
+        return;
+      }
+      lastSavePathRef.current = saved.path;
+      showEditorNotice(`Project saved (${saved.bytes} bytes).`);
+    } catch (error) {
+      console.error("[navbar] project save failed", error);
+      showEditorNotice(`Save failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }, []);
+
+  const handleOpen = useCallback(async () => {
+    try {
+      const path = await nativePersistenceClient.pickProjectPath("open");
+      if (!path) return;
+      const project = await nativePersistenceClient.loadProject(path);
+      if (!project) {
+        showEditorNotice("Open is unavailable outside the desktop app.");
+        return;
+      }
+      // Hydration is TS-LOCAL by design: octavius_project_load already swapped
+      // the native store (history dropped with the previous file), and the
+      // Rust reducer rejects LoadProject — a facade round-trip would be a
+      // pointless IPC returning false. Shared helper: skipHistory (Open is
+      // not undoable) + resetHistory + keyframe mirror + clock/audio/history.
+      await hydrateFromNativeProject(project);
+      lastSavePathRef.current = path;
+      showEditorNotice("Project opened.");
+    } catch (error) {
+      console.error("[navbar] project open failed", error);
+      showEditorNotice(`Open failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }, []);
 
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
@@ -222,6 +344,9 @@ export default function Navbar({
           onImport={handleImport}
           onUndo={handleUndo}
           onRedo={handleRedo}
+          onSave={handleSave}
+          onSaveAs={handleSaveAs}
+          onOpen={handleOpen}
           onShowScopes={handleShowScopes}
           onShowColor={handleShowColor}
           onShowEdit={handleShowEdit}
