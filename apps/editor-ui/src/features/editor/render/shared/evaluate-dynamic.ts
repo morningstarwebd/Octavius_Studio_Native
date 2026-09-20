@@ -84,14 +84,20 @@ function evaluateClipNode(
   const y = evaluatePropertyTrack(node.tracks.y, timeMs);
   const opacity = evaluatePropertyTrack(node.tracks.opacity, timeMs);
 
-  // VideoNode has additional tracks
+  // Video and caption nodes carry full transform tracks (captions gained
+  // theirs in the Phase 4 caption contract; both match Rust block transforms).
   let scaleX = 1;
   let scaleY = 1;
   let rotate = 0;
-  if (node.kind === "video") {
-    scaleX = evaluatePropertyTrack(node.tracks.scaleX, timeMs);
-    scaleY = evaluatePropertyTrack(node.tracks.scaleY, timeMs);
-    rotate = evaluatePropertyTrack(node.tracks.rotate, timeMs);
+  let flipX = 0;
+  let flipY = 0;
+  if (node.kind === "video" || node.kind === "caption") {
+    const tracks = node.tracks as VideoNode["tracks"];
+    scaleX = evaluatePropertyTrack(tracks.scaleX, timeMs);
+    scaleY = evaluatePropertyTrack(tracks.scaleY, timeMs);
+    rotate = evaluatePropertyTrack(tracks.rotate, timeMs);
+    flipX = evaluatePropertyTrack(tracks.flipX, timeMs);
+    flipY = evaluatePropertyTrack(tracks.flipY, timeMs);
   }
 
   return {
@@ -101,6 +107,8 @@ function evaluateClipNode(
     scaleX,
     scaleY,
     rotate,
+    flipX,
+    flipY,
     opacity,
     transitionOpacity: 1,
     transitionProgress: 0,
