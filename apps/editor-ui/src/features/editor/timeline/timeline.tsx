@@ -82,6 +82,7 @@ import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { showEditorNotice } from "../editor-notice";
 import { commitNativeDrop } from "../bridge/native-drop-client";
+import { preferredMediaSrc } from "../bridge/native-asset-url";
 import { setSelection, setPlayhead, seekPlayer, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete, type RipplePlan } from "../engine/ripple-delete";
 import { toast } from "sonner";
@@ -2037,14 +2038,24 @@ const Timeline = () => {
       return;
     }
     
-    // Create a mock upload object from drag data to use addFileToTimeline
+    // Create a mock upload object from drag data to use addFileToTimeline.
+    // Native-preview fixation: forward the drag payload's native reference
+    // and resolve `src` through the single `preferredMediaSrc` decision
+    // point, so the Rust `octavius_drop_media` intent carries an
+    // asset-protocol URL Rust can resolve — never a bare `blob:` URL that
+    // would make the native renderer skip the clip (black monitor).
+    const nativeSrc = preferredMediaSrc({
+      nativePath: dragData.nativePath ?? dragData.details?.nativePath ?? null,
+      objectUrl: dragData.src || dragData.details?.src || "",
+    }) || dragData.src || "";
     const mockUpload: UploadedFile = {
       id: dragData.id || dragData.name || nanoid(),
       fileName: dragData.name || "Media",
-      filePath: dragData.src || "",
+      filePath: (dragData.nativePath ?? dragData.src) || "",
       fileSize: 0,
       contentType: fileType,
-      objectUrl: dragData.src || "",
+      objectUrl: nativeSrc,
+      nativePath: dragData.nativePath ?? dragData.details?.nativePath ?? undefined,
       status: "completed",
       progress: 100,
       createdAt: Date.now(),
