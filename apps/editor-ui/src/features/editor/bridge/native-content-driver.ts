@@ -47,6 +47,7 @@
  */
 
 import { invokeNative } from "./native-event-bridge";
+import { isNativeUiOnly } from "./native-command-scope";
 import type { EditorCommand } from "../engine/engine-core";
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
@@ -159,6 +160,17 @@ export interface NativeContentRouter {
 export function createNativeContentRouter(invoke: NativeInvoke): NativeContentRouter {
 	return {
 		dispatch: (command) => {
+			// STRUCTURAL SCOPE GUARD (belt to the facade's braces).
+			//
+			// Several call sites import this router directly (timeline paste,
+			// menu-bar paste, the keyframe store), so the facade is not the only
+			// way a command can reach Rust. A UI/runtime-only command — one whose
+			// payload is a live JS reference, see `native-command-scope.ts` — has
+			// no Rust representation at all, so it is dropped here rather than
+			// serialized into a guaranteed serde failure
+			// (`unknown variant`). Resolving `null` matches "no native leg
+			// applies", which every caller already handles.
+			if (isNativeUiOnly(command)) return Promise.resolve(null);
 			const pending = invoke<boolean>("octavius_dispatch", {
 				command: command as unknown as Record<string, unknown>,
 			});
