@@ -8,7 +8,8 @@
  * ------------
  * Injectable client over the EXISTING project endpoints
  * (`octavius_project_save/load`, `octavius_new_project`, `octavius_get_project`)
- * plus the picker (`octavius_pick_project_file`, kind "save"|"open").
+ * plus the picker (`octavius_pick_project_file`, kind "save"|"open") and the
+ * boot hydrate (`octavius_project_hydrate`).
  *
  * AUTHORITY RULE (read before wiring callers):
  * - Save persists the NATIVE store — the migration authority. TS-only edits
@@ -17,6 +18,11 @@
  * - Open hydrates the TS store LOCALLY via LOAD_PROJECT: the Rust reducer
  *   rejects LoadProject by design (full replace handled by the loader), so a
  *   facade round-trip would be a pointless IPC returning false.
+ * - Boot hydrates the NATIVE store from the TS project
+ *   (`octavius_project_hydrate`): the editor restores localStorage locally,
+ *   and without this push the shell keeps an empty project after every
+ *   reload while the UI shows clips — the native preview then renders black
+ *   with zero skips (nothing to skip). Rejections propagate loudly (Lock 7).
  * - Autosave stays localStorage (recorded decision) until native
  *   autosave-to-file is explicitly enabled.
  *
@@ -64,6 +70,13 @@ export interface NativePersistenceClient {
 	newProject(name?: string): Promise<Record<string, unknown> | null>;
 	/** Read the native project (verification / hydration source). */
 	getProject(): Promise<Record<string, unknown> | null>;
+	/**
+	 * Push a TS-shaped project object into the native store (boot hydrate).
+	 * Returns the project Rust actually stored, for confirmation. Rejects
+	 * loudly on shape mismatch — silently keeping the old store while the UI
+	 * shows another project is the defect this exists to remove.
+	 */
+	hydrateProject(project: NativeProjectJson): Promise<Record<string, unknown> | null>;
 }
 
 /**
@@ -92,6 +105,9 @@ export function createNativePersistenceClient(invoke: NativeInvoke): NativePersi
 			),
 
 		getProject: () => settle(invoke<NativeProjectJson>("octavius_get_project")),
+
+		hydrateProject: (project: NativeProjectJson) =>
+			settle(invoke<NativeProjectJson>("octavius_project_hydrate", { project })),
 	};
 }
 
