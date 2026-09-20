@@ -80,10 +80,24 @@ pub fn load_project_from_file(path: &Path) -> Result<(Project, ProjectFile)> {
     let raw = fs::read_to_string(path).with_context(|| format!("open {}", path.display()))?;
     let value: Value =
         serde_json::from_str(&raw).with_context(|| format!("parse {}", path.display()))?;
+    load_project_from_value(&value).with_context(|| format!("load {}", path.display()))
+}
 
-    if is_legacy_envelope(&value) {
-        let parsed: ProjectFile =
-            serde_json::from_value(value).with_context(|| format!("parse {}", path.display()))?;
+/// Load a project from an already-deserialized JSON value (in-memory hydrate).
+///
+/// Same acceptance rules as [`load_project_from_file`]: a bare TS-shaped
+/// project or the legacy envelope. Rejects LOUDLY on shape mismatch — a
+/// hydrate that silently kept the old project while the UI showed the new one
+/// is exactly the "native preview is black after reload" divergence: the
+/// shell boots with an empty store while the webview restores localStorage.
+///
+/// The boot path (`octavius_project_hydrate`) is the primary caller: the
+/// editor restores `acs_project_v1` locally and pushes the identical object
+/// here so both stores start from the same project.
+pub fn load_project_from_value(value: &Value) -> Result<(Project, ProjectFile)> {
+    if is_legacy_envelope(value) {
+        let parsed: ProjectFile = serde_json::from_value(value.clone())
+            .with_context(|| "parse legacy project envelope")?;
         if parsed.schema_version != SCHEMA_VERSION {
             anyhow::bail!(
                 "legacy project schema version {} not supported (expected {})",
@@ -95,8 +109,8 @@ pub fn load_project_from_file(path: &Path) -> Result<(Project, ProjectFile)> {
     }
 
     // Bare TS-shaped project.
-    let project: Project = serde_json::from_value(value)
-        .with_context(|| format!("parse bare project {}", path.display()))?;
+    let project: Project =
+        serde_json::from_value(value.clone()).with_context(|| "parse bare project value")?;
     let meta = ProjectFile {
         schema_version: SCHEMA_VERSION,
         octave_version: None,
@@ -309,6 +323,49 @@ mod tests {
             !obj.contains_key("project"),
             "bare project must not be nested under `project`"
         );
+    }
+
+    /// In-memory hydrate accepts the same bare TS-shaped value the file loader
+    /// does — this is the boot contract: the editor restores `acs_project_v1`
+    /// from localStorage and pushes the identical object here so the native
+    /// store starts from the same project instead of an empty one (which is
+    /// exactly the "native preview is black after reload" divergence).
+    #[test]
+    fn value_hydrate_accepts_a_bare_ts_shaped_project() {
+        let store = _StoreAlias::new("hydrate-bare");
+        let value = serde_json::to_value(&store.project).expect("serialize");
+        let (loaded, _meta) = load_project_from_value(&value).expect("hydrate");
+        assert_eq!(loaded.name, store.project.name);
+        assert_eq!(loaded.tracks.len(), store.project.tracks.len());
+        assert_eq!(loaded.clips.len(), store.project.clips.len());
+    }
+
+    /// The legacy envelope is accepted in-memory too, matching the file path.
+    #[test]
+    fn value_hydrate_accepts_the_legacy_envelope() {
+        let store = _StoreAlias::new("hydrate-legacy");
+        let envelope = serde_json::json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "project": store.project,
+        });
+        let (loaded, _) = load_project_from_value(&envelope).expect("hydrate");
+        assert_eq!(loaded.name, store.project.name);
+    }
+
+    /// A shape mismatch must FAIL LOUDLY: a hydrate that silently kept the old
+    /// (empty) project while the UI showed clips would reproduce the black
+    /// preview with no diagnostic anywhere.
+    #[test]
+    fn value_hydrate_rejects_garbage_loudly() {
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!({"clips": [], "tracks": []}),
+            serde_json::json!("not a project"),
+            serde_json::json!({"schemaVersion": 999, "project": {}}),
+        ] {
+            let res = load_project_from_value(&bad);
+            assert!(res.is_err(), "must reject {bad}");
+        }
     }
 
     /// Files written by the previous native revision (envelope) must still load.
