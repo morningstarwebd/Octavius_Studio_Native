@@ -144,6 +144,36 @@ export function isNativePreviewEnabled(): boolean {
 }
 
 /**
+ * Adopt the shell's preview state WITHOUT changing it.
+ *
+ * Lock 6: the shell's `PreviewConfig.enabled` default is owned by Rust
+ * (`rust/engine/crates/octavius-app/src/preview_default.rs`) — during migration
+ * it is off, after the recorded proof gate it is ON. The UI must therefore
+ * learn the default from the shell rather than assume "off", or the toggle
+ * would paint a state the shell is not in.
+ *
+ * Called once on mount when the shell is present. Never issues a mutation: the
+ * probe re-sends the state we already believe, so the shell answers with what it
+ * holds and nothing changes on its side. `probe` is injectable so the adoption
+ * rule is testable without Tauri.
+ *
+ * Resolves to the state now believed. A probe failure keeps the previous belief
+ * (never light up from an error).
+ */
+export async function adoptNativePreviewDefault(
+	probe: (
+		enabled: boolean,
+	) => Promise<NativePreviewConfig | null> = (enabled) =>
+		nativePreviewRouter.configure(enabled),
+): Promise<boolean> {
+	const config = await probe(isNativePreviewEnabled()).catch(() => null);
+	// The shell answers with whatever it actually holds; mirror that, never the
+	// argument we probed with.
+	previewEnabled = config?.enabled ?? previewEnabled;
+	return previewEnabled;
+}
+
+/**
  * Turn the native render loop on or off.
  *
  * Resolves to the shell's resulting config (with the derived/clamped size), or
