@@ -63,17 +63,28 @@ export type ExecutionSurface =
 	| "player.preview-raster"
 	| "timeline.transport"
 	| "live.playhead"
-	| "preview.transport";
+	| "preview.transport"
+	| "timeline.audio";
 
 export const EXECUTION_SURFACES: readonly ExecutionSurface[] = [
 	"player.preview-raster",
 	"timeline.transport",
 	"live.playhead",
 	"preview.transport",
+	"timeline.audio",
 ];
 
-/** Which implementation a surface actually used. */
-export type ExecutionPath = "native" | "typescript";
+/**
+ * Which implementation a surface actually used.
+ *
+ * `degraded` (plan V2 Lock 7) is a native-mode-only outcome: the native
+ * capability exists but was deliberately stood down for this invocation (e.g.
+ * a clip carrying both a web source and a native path, which would otherwise
+ * play through both engines). It is reported distinctly from `typescript` so a
+ * deliberate stand-down can never be confused with "the native path was never
+ * taken" — the two demand different follow-ups.
+ */
+export type ExecutionPath = "native" | "typescript" | "degraded";
 
 export interface SurfaceRecord {
 	/** The implementation that ran. */
@@ -185,6 +196,8 @@ export function resetExecutionProof(): void {
  * `unreached` is deliberately NOT reported as `typescript`: a surface that never
  * ran proves nothing about the fallback, and collapsing the two would let "the
  * native path is silently inactive" masquerade as "the TS path is correct".
+ * `degraded` (Lock 7) is surfaced verbatim so a deliberate native stand-down
+ * reads as its own outcome rather than a pass or a silent TS takeover.
  */
 export function describeSurface(
 	snapshot: ExecutionProofSnapshot,
