@@ -70,6 +70,83 @@ export interface NativeContentRouter {
 	 * exist), and `null` when there is no native shell.
 	 */
 	dispatch(command: EditorCommand): Promise<boolean | null>;
+	/**
+	 * Open a native undo batch: dispatches until `batchEnd` collapse into ONE
+	 * history entry (mirrors TS beginBatch). Resolves `null` off-shell.
+	 */
+	batchBegin(): Promise<null>;
+	/**
+	 * Close a native undo batch. Safe without a matching begin (the Rust side
+	 * guards depth 0). Resolves `null` off-shell.
+	 */
+	batchEnd(): Promise<null>;
+	/**
+	 * Abort a native undo batch. `restore=true` rolls the native project back
+	 * to the pre-batch snapshot. Resolves `null` off-shell.
+	 */
+	batchCancel(restore: boolean): Promise<null>;
+	/**
+	 * Buffer clip ids in the native clipboard (Store-local, never history).
+	 * Every TS `setClipboard` must pair with this so the buffers cannot
+	 * diverge; the TS buffer stays as the synchronous local mirror.
+	 * Resolves `null` off-shell.
+	 */
+	copyToClipboard(clipIds: string[]): Promise<boolean | null>;
+	/**
+	 * Native paste authority (plan V2 Phase 2 cutover): Rust performs the
+	 * paste from its clipboard at the explicit `playheadMs` and mints the
+	 * authoritative ids; the caller hydrates via `octavius_get_project` +
+	 * local `LOAD_PROJECT` instead of constructing clips. Resolves `false`
+	 * on decline (empty native clipboard — a no-op, not an error) and
+	 * `null` off-shell (web keeps the local construction path).
+	 */
+	pasteFromClipboard(playheadMs: number): Promise<boolean | null>;
+	/**
+	 * Per-key keyframe mirrors (plan V2 Phase 5). Args are camelCase for the
+	 * Rust snake_case params (clip_id→clipId, time_ms→timeMs,
+	 * keyframe_id→keyframeId). Optional fields send explicit nulls so the
+	 * wire shape is stable. Resolve `null` off-shell.
+	 */
+	keyframeAdd(args: {
+		clipId: string;
+		property: string;
+		timeMs: number;
+		value: unknown;
+		interpolation?: string | null;
+		keyframeId?: string | null;
+	}): Promise<boolean | null>;
+	keyframeUpdate(args: {
+		clipId: string;
+		property: string;
+		keyframeId: string;
+		value?: unknown;
+		interpolation?: string | null;
+	}): Promise<boolean | null>;
+	keyframeRemove(args: { clipId: string; property: string; keyframeId: string }): Promise<
+		boolean | null
+	>;
+	keyframeMove(args: {
+		clipId: string;
+		property: string;
+		keyframeId: string;
+		timeMs: number;
+	}): Promise<boolean | null>;
+	/**
+	 * Per-mask mirrors. `effectId` selects the per-effect bag, null selects
+	 * the clip bag (matches Rust Option<String>). Resolve `null` off-shell.
+	 */
+	maskAdd(args: { clipId: string; mask: unknown; effectId?: string | null }): Promise<
+		boolean | null
+	>;
+	maskUpdate(args: {
+		clipId: string;
+		maskId: string;
+		mask: unknown;
+		effectId?: string | null;
+	}): Promise<boolean | null>;
+	maskRemove(args: { clipId: string; maskId: string; effectId?: string | null }): Promise<
+		boolean | null
+	>;
 }
 
 /**
@@ -84,6 +161,92 @@ export function createNativeContentRouter(invoke: NativeInvoke): NativeContentRo
 		dispatch: (command) => {
 			const pending = invoke<boolean>("octavius_dispatch", {
 				command: command as unknown as Record<string, unknown>,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		// Each command string below is a literal directly inside its invoke
+		// call on purpose: verify/bridge-wiring-gate.mjs scans source text for
+		// invoke("<command>"), and routing through a helper would blind it.
+		batchBegin: () => {
+			const pending = invoke<null>("octavius_batch_begin");
+			return pending ?? Promise.resolve(null);
+		},
+		batchEnd: () => {
+			const pending = invoke<null>("octavius_batch_end");
+			return pending ?? Promise.resolve(null);
+		},
+		batchCancel: (restore) => {
+			const pending = invoke<null>("octavius_batch_cancel", { restore });
+			return pending ?? Promise.resolve(null);
+		},
+		copyToClipboard: (clipIds) => {
+			const pending = invoke<boolean>("octavius_clipboard_copy", { clipIds });
+			return pending ?? Promise.resolve(null);
+		},
+		pasteFromClipboard: (playheadMs) => {
+			const pending = invoke<boolean>("octavius_clipboard_paste", { playheadMs });
+			return pending ?? Promise.resolve(null);
+		},
+		keyframeAdd: (args) => {
+			const pending = invoke<boolean>("octavius_keyframe_add", {
+				clipId: args.clipId,
+				property: args.property,
+				timeMs: args.timeMs,
+				value: args.value as Record<string, unknown>,
+				interpolation: args.interpolation ?? null,
+				keyframeId: args.keyframeId ?? null,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		keyframeUpdate: (args) => {
+			const pending = invoke<boolean>("octavius_keyframe_update", {
+				clipId: args.clipId,
+				property: args.property,
+				keyframeId: args.keyframeId,
+				value: (args.value ?? null) as Record<string, unknown>,
+				interpolation: args.interpolation ?? null,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		keyframeRemove: (args) => {
+			const pending = invoke<boolean>("octavius_keyframe_remove", {
+				clipId: args.clipId,
+				property: args.property,
+				keyframeId: args.keyframeId,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		keyframeMove: (args) => {
+			const pending = invoke<boolean>("octavius_keyframe_move", {
+				clipId: args.clipId,
+				property: args.property,
+				keyframeId: args.keyframeId,
+				timeMs: args.timeMs,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		maskAdd: (args) => {
+			const pending = invoke<boolean>("octavius_mask_add", {
+				clipId: args.clipId,
+				mask: args.mask as Record<string, unknown>,
+				effectId: args.effectId ?? null,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		maskUpdate: (args) => {
+			const pending = invoke<boolean>("octavius_mask_update", {
+				clipId: args.clipId,
+				maskId: args.maskId,
+				mask: args.mask as Record<string, unknown>,
+				effectId: args.effectId ?? null,
+			});
+			return pending ?? Promise.resolve(null);
+		},
+		maskRemove: (args) => {
+			const pending = invoke<boolean>("octavius_mask_remove", {
+				clipId: args.clipId,
+				maskId: args.maskId,
+				effectId: args.effectId ?? null,
 			});
 			return pending ?? Promise.resolve(null);
 		},
