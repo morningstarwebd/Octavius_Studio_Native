@@ -76,14 +76,18 @@ import {
   selectClipAtPlayhead,
 } from "../engine/selectors";
 import { removeTransition, updateTransition, applyTransition, addUpload as addUploadCmd, trimClipEdge } from "../engine/commands";
-import { mirrorCommandToNative } from "../bridge/native-content-driver";
+import { nativeContentRouter } from "../bridge/native-content-driver";
+import { nativePersistenceClient } from "../bridge/native-persistence-client";
+import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { showEditorNotice } from "../editor-notice";
 import { commitNativeDrop } from "../bridge/native-drop-client";
 import { setSelection, setPlayhead, seekPlayer, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
-import { planRippleDelete, shouldConfirmRippleDelete } from "../engine/ripple-delete";
+import { planRippleDelete, shouldConfirmRippleDelete, type RipplePlan } from "../engine/ripple-delete";
 import { toast } from "sonner";
 import { msToPx, pxToMs, pxToFrame, frameToMs, zoomToPixelsPerMs } from "../engine/time-scale";
 import { getToolCursor } from "../utils/cursors";
-import { engineStore, nanoid, validateClipMoveToTrack, getTrackGroup, getLinkedClipIds, createTrack, type Clip, type Project } from "../engine/engine-core";
+import { engineStore, nanoid, validateClipMoveToTrack, getTrackGroup, getLinkedClipIds, createTrack, type Clip, type Project, type EditorCommand } from "../engine/engine-core";
 import { snapEngine } from "../engine/subsystems/snap-engine";
 import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import { computeTrackForwardSelection } from "../engine/track-select";
@@ -224,9 +228,17 @@ const Timeline = () => {
   const handleRippleConfirm = useCallback(() => {
     if (!ripplePreview) return;
     const regions = ripplePreview.regions.map((r) => ({ from: r.from, to: r.to }));
-    const scope = ripplePreview.scope.mode === "selected-tracks"
-      ? { mode: "selected-tracks" as const, trackIds: ripplePreview.scope.explicitTrackIds }
-      : ({ mode: "all-unlocked" as const });
+    // The plan stores the RESOLVED scope (explicit/implicit/blocked track ids),
+    // not the request that produced it. Reconstruct the request from the plan's
+    // explicit set: a non-empty explicit set means the user scoped to specific
+    // tracks; an empty one means the plan covered every unlocked track.
+    // `preserveLinkedSync` re-adds the implicit linked tracks the plan already
+    // accounted for, so execution is deterministic against the previewed plan.
+    const explicit = ripplePreview.scope.explicitTrackIds;
+    const scope =
+      explicit.length > 0
+        ? { mode: "selected-tracks" as const, trackIds: explicit }
+        : { mode: "all-unlocked" as const };
     dispatch(rippleDelete(regions, scope, { preserveLinkedSync: true }));
     const secs = (ripplePreview.summary.removedMs / 1000).toFixed(1);
     toast.success(`Ripple delete complete — ${secs}s removed`);
@@ -455,7 +467,8 @@ const Timeline = () => {
     // over <video> element currentTime with the baker.
     const wasPlaying = engineStore.getState().ui?.isPlaying ?? false;
     if (wasPlaying) {
-      engineStore.dispatch(setPlaying(false), { skipHistory: true });
+      // Lock 1: transient through the facade so the native store learns it.
+      dispatch(setPlaying(false), { skipHistory: true });
     }
 
     // Abort any in-progress render
@@ -498,7 +511,8 @@ const Timeline = () => {
     if (!clip) return;
     const details = (clip.details ?? {}) as any;
     const originalSrc = details.originalSrc as string | undefined;
-    engineStore.dispatch({
+    // Lock 1: restore commit through the facade.
+    dispatch({
       type: "UPDATE_CLIP",
       payload: {
         clipId: targetId,
@@ -524,17 +538,55 @@ const Timeline = () => {
     const toCopy = ids.map(id => state.clips[id]).filter(Boolean) as Clip[];
     if (toCopy.length === 0) return;
     setClipboard(toCopy);
+    // Clipboard truth lives natively (Phase 2): buffer the same EXISTING ids.
+    void nativeContentRouter.copyToClipboard(toCopy.map(c => c.id)).catch((error: unknown) => {
+      console.error("[timeline] native clipboard copy failed", error);
+    });
     forceClipboardTick(v => v + 1);
   }, [clipContextMenu, selection]);
 
   const handlePaste = useCallback(() => {
     setClipContextMenu(null);
+    // Phase 2 cutover: in the shell Rust performs the paste (authoritative
+    // ids + selection, one undo entry); TS hydrates via get_project +
+    // LOAD_PROJECT. `false` is an empty native clipboard (no-op); null is
+    // off-shell (web keeps the local construction below).
+    if (isNativeShell()) {
+      void (async () => {
+        try {
+          const playhead = engineStore.getState().ui?.playheadTime ?? 0;
+          const pasted = await nativeContentRouter.pasteFromClipboard(playhead);
+          if (pasted === null) {
+            pasteTimelineLocally();
+            return;
+          }
+          if (!pasted) return;
+          const project = await nativePersistenceClient.getProject();
+          if (!project) {
+            showEditorNotice("Paste applied natively but the project could not be re-read.");
+            return;
+          }
+          await hydrateFromNativeProject(project);
+        } catch (error) {
+          console.error("[timeline] native paste failed", error);
+          showEditorNotice(`Paste failed: ${error instanceof Error ? error.message : error}`);
+        }
+      })();
+      return;
+    }
+    pasteTimelineLocally();
+  }, []);
+
+  // Web-only paste construction (off-shell path + shell-vanished fallback).
+  const pasteTimelineLocally = useCallback(() => {
     const buffered = getClipboard();
     if (!buffered || buffered.length === 0) return;
     const state = engineStore.getState();
     const playhead = state.ui?.playheadTime ?? 0;
     const minFrom = Math.min(...buffered.map(c => c.display.from));
     const newIds: string[] = [];
+    // SAME objects feed both stores (D1): collect while applying locally.
+    const nativeCmds: EditorCommand[] = [];
     engineStore.beginBatch();
     for (const src of buffered) {
       const newId = nanoid();
@@ -548,11 +600,27 @@ const Timeline = () => {
         display: { from: newFrom, to: newTo },
         linkGroupId: undefined as any,
       } as Clip;
-      engineStore.dispatch(addClip(clip, src.trackId));
+      const cmd = addClip(clip, src.trackId);
+      engineStore.dispatch(cmd);
+      nativeCmds.push(cmd);
       newIds.push(newId);
     }
     engineStore.endBatch("Paste clips");
-    if (newIds.length) engineStore.dispatch(setSelection(newIds));
+    const selectCmd = newIds.length ? setSelection(newIds) : null;
+    if (selectCmd) engineStore.dispatch(selectCmd);
+    // Native mirror in ONE undo entry (batch contract). Off-shell every leg
+    // resolves null. On failure cancel with restore=true and report (Lock 7).
+    void (async () => {
+      try {
+        await nativeContentRouter.batchBegin();
+        for (const cmd of nativeCmds) await nativeContentRouter.dispatch(cmd);
+        if (selectCmd) await nativeContentRouter.dispatch(selectCmd);
+        await nativeContentRouter.batchEnd();
+      } catch (error) {
+        try { await nativeContentRouter.batchCancel(true); } catch { /* ignore */ }
+        console.error("[timeline] native paste mirror failed; rolled back natively", error);
+      }
+    })();
   }, []);
 
   const handleCut = useCallback(() => {
@@ -562,9 +630,13 @@ const Timeline = () => {
     const toCopy = ids.map(id => state.clips[id]).filter(Boolean) as Clip[];
     if (toCopy.length === 0) { setClipContextMenu(null); return; }
     setClipboard(toCopy);
+    void nativeContentRouter.copyToClipboard(toCopy.map(c => c.id)).catch((error: unknown) => {
+      console.error("[timeline] native clipboard cut-copy failed", error);
+    });
     forceClipboardTick(v => v + 1);
     setClipContextMenu(null);
-    engineStore.dispatch({ type: "DELETE_CLIP", payload: { clipIds: ids } });
+    // Lock 1: cut commit through the facade.
+    dispatch({ type: "DELETE_CLIP", payload: { clipIds: ids } });
   }, [clipContextMenu, selection]);
 
   // Group/Ungroup â€” works for any clip types when >=2 selected, via same linkGroupId
@@ -572,14 +644,16 @@ const Timeline = () => {
     setClipContextMenu(null);
     const ids = (selection && selection.length > 0 ? selection : []) as string[];
     if (ids.length < 2) return;
-    engineStore.dispatch(linkClips(ids));
+    // Lock 1: group commit through the facade.
+    dispatch(linkClips(ids));
   }, [selection]);
 
   const handleUngroup = useCallback(() => {
     setClipContextMenu(null);
     const ids = (selection && selection.length > 0 ? selection : []) as string[];
     if (ids.length === 0) return;
-    engineStore.dispatch(unlinkClips(ids));
+    // Lock 1: ungroup commit through the facade.
+    dispatch(unlinkClips(ids));
   }, [selection]);
 
   const openRename = useCallback(() => {
@@ -595,7 +669,8 @@ const Timeline = () => {
     if (!renameTarget) return;
     const v = renameValue.trim();
     if (v && v !== renameTarget.name) {
-      engineStore.dispatch({ type: "UPDATE_CLIP", payload: { clipId: renameTarget.clipId, name: v } });
+      // Lock 1: rename commit through the facade.
+      dispatch({ type: "UPDATE_CLIP", payload: { clipId: renameTarget.clipId, name: v } });
     }
     setRenameTarget(null);
   }, [renameTarget, renameValue]);
@@ -615,7 +690,8 @@ const Timeline = () => {
   const confirmSpeed = useCallback(() => {
     if (!speedTarget) return;
     const clamped = Math.max(0.1, Math.min(4, Number(speedValue) || 1));
-    engineStore.dispatch(setPlaybackRate(speedTarget.clipId, clamped));
+    // Lock 1: rate commit through the facade.
+    dispatch(setPlaybackRate(speedTarget.clipId, clamped));
     setSpeedTarget(null);
   }, [speedTarget, speedValue]);
 
@@ -641,7 +717,8 @@ const Timeline = () => {
     const sCover = Math.max(canvasW / srcW, canvasH / srcH);
     const sContain = Math.min(canvasW / srcW, canvasH / srcH);
     const s = mode === "cover" ? sCover : sContain;
-    engineStore.dispatch(updateTransform(cid, { scaleX: s, scaleY: s, x: 0, y: 0 }));
+    // Lock 1: scale commit through the facade.
+    dispatch(updateTransform(cid, { scaleX: s, scaleY: s, x: 0, y: 0 }));
   }, [clipContextMenu]);
   
   // Razor hover state â€” tracks where a frame-snapped cut would land when the razor
@@ -681,6 +758,13 @@ const Timeline = () => {
       e.stopPropagation();
       e.preventDefault();
       engineStore.beginBatch();
+      // Lock 1/3: per-rAF trim flushes below already flow through the facade;
+      // the native batch collapses them into ONE native entry like the local one.
+      // FIFO IPC preserves begin-before-flush order; a failed begin is reported
+      // and batchEnd stays a safe no-op (Rust guards depth 0).
+      void nativeContentRouter.batchBegin().catch((error: unknown) => {
+        console.error("[timeline] native trim batch begin failed", error);
+      });
       const startClientX = e.clientX;
       const origTrim = { from: clip.trim.from, to: clip.trim.to };
       let raf = 0;
@@ -695,7 +779,8 @@ const Timeline = () => {
       const flush = () => {
         raf = 0;
         if (!pending) return;
-        engineStore.dispatch(
+        // Lock 1: flush through the facade — lands inside the native batch.
+        dispatch(
           trimClipEdge(pending.clipId, pending.edge, pending.newTrim, {
             ripple: pending.ripple,
             recovery: pending.recovery,
@@ -732,12 +817,15 @@ const Timeline = () => {
           flush();
         }
         engineStore.endBatch("Trim clip");
+        void nativeContentRouter.batchEnd().catch((error: unknown) => {
+          console.error("[timeline] native trim batch end failed", error);
+        });
       };
 
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
     },
-    [pixelsPerMs],
+    [pixelsPerMs, dispatch],
   );
 
   const onRulerClick = useCallback((pixels: number) => {
@@ -1051,8 +1139,13 @@ const Timeline = () => {
 
       // The whole drag gesture (all per-mousemove MOVE_CLIP dispatches, linked
       // clip moves, and track switches) collapses into ONE history entry on
-      // mouse-up â€” Undo jumps straight back to the initial position.
+      // mouse-up — Undo jumps straight back to the initial position.
       engineStore.beginBatch();
+      // Lock 1/3: per-move dispatches already flow through the facade; the
+      // native batch gives them the same one-entry collapse natively.
+      void nativeContentRouter.batchBegin().catch((error: unknown) => {
+        console.error("[timeline] native drag batch begin failed", error);
+      });
       setIsDraggingClip(true);
       setDragClipId(clipId);
       setDragStartX(e.clientX);
@@ -1286,13 +1379,25 @@ const Timeline = () => {
         dropErrorRef.current = null;
         setDropError(null);
       }
+    }
+
+    // ── Destination-lane single pass (parity with Rust commit_move_full) ──
+    // Resolve the lane FIRST, then snap against the DESTINATION lane and
+    // commit (position, lane) in ONE moveClip below. The old code dispatched
+    // (current from, new lane) here and moved horizontally on the next flush,
+    // snapping the switch flush against the ORIGIN lane — snap jitter plus a
+    // wasted dispatch per lane change.
+    let moveLane: string | undefined;
+    if (previewActiveNow) {
+      // Virtual lane: visual only, real track materializes on mouse-up commit.
+      moveLane = undefined;
     } else if (detectedTrackId && detectedTrackId !== clip.trackId && detectedTrackId !== PREVIEW_TRACK_ID) {
       const targetTrack = state.tracks[detectedTrackId];
       if (targetTrack) {
         const targetGroup = getTrackGroup(targetTrack);
         const isValid = validateClipMoveToTrack(clip.type, targetGroup);
         if (isValid) {
-          dispatch(moveClip(dragClipId, clip.display.from, detectedTrackId));
+          moveLane = detectedTrackId;
           if (dropErrorRef.current !== null) {
             dropErrorRef.current = null;
             setDropError(null);
@@ -1312,11 +1417,12 @@ const Timeline = () => {
       }
     }
 
-    // â”€â”€ Premiere-style magnetic snap â”€â”€
+    // ── Premiere-style magnetic snap (destination lane when switching) ──
     if (snapEnabled) {
       const clipDuration = clip.display.to - clip.display.from;
+      const snapLane = moveLane ?? clip.trackId;
       const snapResult = snapEngine.magneticSnap(
-        newStart, clipDuration, pixelsPerMs, dragClipId, clip.trackId
+        newStart, clipDuration, pixelsPerMs, dragClipId, snapLane
       );
       newStart = snapResult.position;
 
@@ -1340,7 +1446,9 @@ const Timeline = () => {
       }
     }
 
-    dispatch(moveClip(dragClipId, newStart));
+    // Single commit: snapped position + destination lane together. Linked
+    // siblings keep their lanes (Rust commit_move_full fan-out parity).
+    dispatch(moveClip(dragClipId, newStart, moveLane));
 
     // Move all linked clips in the same group by the same delta
     if (clip.linkGroupId) {
@@ -1411,10 +1519,11 @@ const Timeline = () => {
       if (dragged && isVideoGroupFileType(dragged.type) && hasVideoTracks(tracks)) {
         const identity = previewState.identity;
         const newTrack = createTrack("video", identity);
-        engineStore.dispatch(addTrack(newTrack));
+        // Lock 1: commits through the facade — land inside the native batch.
+        dispatch(addTrack(newTrack));
         // Use the clip's current display.from (already updated by the horizontal move dispatches)
         const cur = (engineStore.getState().clips[dragClipId] as Clip | undefined) ?? dragged;
-        engineStore.dispatch(moveClip(dragClipId, cur.display.from, newTrack.id));
+        dispatch(moveClip(dragClipId, cur.display.from, newTrack.id));
         trackPreviewManager.commit();
       } else {
         trackPreviewManager.collapse();
@@ -1425,6 +1534,9 @@ const Timeline = () => {
 
     if (isDraggingClip) {
       engineStore.endBatch("Move clip");
+      void nativeContentRouter.batchEnd().catch((error: unknown) => {
+        console.error("[timeline] native drag batch end failed", error);
+      });
     }
     setIsDraggingClip(false);
     setDragClipId(null);
@@ -1743,10 +1855,8 @@ const Timeline = () => {
 
       if (outgoingClip && incomingClip) {
         const command = applyTransition(outgoingClip.id, incomingClip.id, kind, transDurationMs);
-        engineStore.dispatch(command);
-        // Fix 4-D1: mirror into the native store so the dropped transition is
-        // actually part of the native timeline the native renderer draws.
-        mirrorCommandToNative(command);
+        // Lock 1: facade routes to both stores — no second mirror.
+        dispatch(command);
         setDragOverTime(null);
         clearDragData();
         return;
@@ -1785,9 +1895,8 @@ const Timeline = () => {
         // documented separately as Fade In / Fade Out, and collapsing them would
         // be a behaviour change hiding inside a wiring commit.)
         const command = applyTransition(edgeClip.id, null, kind, transDurationMs);
-        engineStore.dispatch(command);
-        // Fix 4-D1: same object to the native store (see the BETWEEN branch).
-        mirrorCommandToNative(command);
+        // Lock 1: facade routes to both stores — no second mirror.
+        dispatch(command);
         setDragOverTime(null);
         clearDragData();
         return;
@@ -1864,7 +1973,8 @@ const Timeline = () => {
         preferredType: fileType === "audio-effect" ? "audio" : "video",
       }) ?? target.id;
 
-      engineStore.dispatch({
+      // Lock 1/8: effect STATE travels via the facade (kernels stay parked).
+      dispatch({
         type: "APPLY_EFFECT",
         payload: {
           clipId,
@@ -1877,7 +1987,7 @@ const Timeline = () => {
         },
       });
       // Select the real target so the Effect Control Panel reflects it.
-      engineStore.dispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
+      dispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
       setDragOverTime(null);
       clearDragData();
       return;
@@ -1896,7 +2006,8 @@ const Timeline = () => {
       if (isVideoGroupFileType(fileType) && hasVideoTracks(tracks)) {
         const identity = computeNewVideoTrackIdentity(tracks);
         const newTrack = createTrack("video", identity);
-        engineStore.dispatch(addTrack(newTrack));
+        // Lock 1: drop-commit track creation through the facade.
+        dispatch(addTrack(newTrack));
         trackPreviewManager.commit();
         effectiveTargetTrackId = newTrack.id;
         effectiveTargetTrackGroup = "video";
@@ -1917,7 +2028,8 @@ const Timeline = () => {
     const validation = validateFileTypeForTrack(fileType, targetTrackGroup);
     if (!validation.valid) {
       if (isPreviewDrop && effectiveTargetTrackId && effectiveTargetTrackId !== hoveredTrackId) {
-        engineStore.dispatch(removeTrack(effectiveTargetTrackId));
+        // Lock 1: validation-fail cleanup through the facade.
+        dispatch(removeTrack(effectiveTargetTrackId));
       }
       if (previewState.active || previewState.collapsing) trackPreviewManager.collapse();
       setDropError(validation.error);
@@ -1946,7 +2058,8 @@ const Timeline = () => {
     // Ensure the upload is registered in the engine store so auto-caption can find it
     const existingUploads = engineStore.getState().uploads || [];
     if (!existingUploads.find((u: any) => u.id === mockUpload.id)) {
-      engineStore.dispatch(addUploadCmd(mockUpload));
+      // Lock 1: upload registration through the facade.
+      dispatch(addUploadCmd(mockUpload));
     }
 
     // Calculate drop time from mouse position for precise placement
@@ -2372,9 +2485,8 @@ const Timeline = () => {
                         const deltaMs = (me.clientX - startClientX) / pixelsPerMs;
                         const newDuration = Math.max(100, startDuration + deltaMs);
                         const resizeCommand = updateTransition(t.id, { durationMs: newDuration });
+                        // Lock 1: dispatch IS the facade (useEngineDispatch) — native included.
                         dispatch(resizeCommand);
-                        // Fix 4-D1: live drag resize must also drive the native store.
-                        mirrorCommandToNative(resizeCommand);
                       };
                       const onMouseUp = () => {
                         window.removeEventListener('mousemove', onMouseMove);
@@ -2394,9 +2506,8 @@ const Timeline = () => {
                         const deltaMs = -(me.clientX - startClientX) / pixelsPerMs;
                         const newDuration = Math.max(100, startDuration + deltaMs);
                         const resizeCommand = updateTransition(t.id, { durationMs: newDuration });
+                        // Lock 1: dispatch IS the facade (useEngineDispatch) — native included.
                         dispatch(resizeCommand);
-                        // Fix 4-D1: live drag resize must also drive the native store.
-                        mirrorCommandToNative(resizeCommand);
                       };
                       const onMouseUp = () => {
                         window.removeEventListener('mousemove', onMouseMove);
@@ -2715,9 +2826,9 @@ const Timeline = () => {
                 setClipContextMenu(null);
                 if (clipId) {
                   // Select the source video so the panel can pick it up.
-                  engineStore.dispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
+                  dispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
                 }
-                engineStore.dispatch(setRotoscopePanelOpen(true));
+                dispatch(setRotoscopePanelOpen(true));
                 try { (window as any).__panelToggleAnimated?.("rotoscopePanel"); } catch {}
               }}
               onGroup={handleGroup}
