@@ -52,7 +52,7 @@ import ScaleControl from "./scale-control";
 import GuidesPopover from "./guides/GuidesPopover";
 import NativePreviewToggle from "./native-preview-toggle";
 import NativeExecutionReadout from "./native-execution-readout";
-import { recordExecution } from "../player/native-execution-proof";
+import { notePreviewTransport } from "../player/preview-transport-proof";
 import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 
@@ -100,13 +100,10 @@ const PreviewTransport: React.FC<{
 		// real native seek (not merely an observation of the web latch).
 		// Phase 9: the native audio sink seeks alongside (disjoint coverage —
 		// no arbitration; see native-audio-driver.ts).
-		driveNativeTransport({ type: "seek", timeMs: t });
+		const nativeDriving = isNativeTransportDriving();
+		const nativeSeek = driveNativeTransport({ type: "seek", timeMs: t });
 		driveNativeAudio({ type: "seek", timeMs: t });
-		recordExecution(
-			"preview.transport",
-			isNativeTransportDriving() ? "native" : "typescript",
-			isNativeTransportDriving() ? "seek-native" : "seek-local-fallback",
-		);
+		notePreviewTransport("seek", nativeDriving, nativeSeek);
 	},
 		[dispatch, totalMs, safeFps],
 	);
@@ -148,12 +145,12 @@ const PreviewTransport: React.FC<{
 		const next = Math.max(0, frame + dir);
 		dispatch(setPlayhead((next / safeFps) * 1000));
 		seekPlayer(next);
-		driveNativeTransport({ type: "stepFrames", frames: dir });
-		recordExecution(
-			"preview.transport",
-			isNativeTransportDriving() ? "native" : "typescript",
-			isNativeTransportDriving() ? "step-native" : "step-local-fallback",
-		);
+		const nativeDriving = isNativeTransportDriving();
+		const nativeStep = driveNativeTransport({ type: "stepFrames", frames: dir });
+		// The sink must follow the stepped playhead, exactly as it does for a
+		// transport seek — otherwise it keeps playing from the pre-step position.
+		driveNativeAudio({ type: "seek", timeMs: (next / safeFps) * 1000 });
+		notePreviewTransport("step", nativeDriving, nativeStep);
 	},
 		[dispatch, playheadMs, safeFps],
 	);
@@ -256,6 +253,12 @@ const PreviewTransport: React.FC<{
 							type="button"
 							onClick={() => {
 								dispatch(setPlaying(!isPlaying));
+								// Both native legs. This button drove only the sink, so
+								// pressing Play here started native AUDIO while the native
+								// CLOCK never engaged — the mirror image of the header bug
+								// (which drove the clock and no sink). `toggle` carries the
+								// pre-click state, which is what the driver expects.
+								driveNativeTransport({ type: "toggle", currentlyPlaying: isPlaying });
 								driveNativeAudio(isPlaying ? { type: "pause" } : { type: "play" });
 							}}
 							title={isPlaying ? "Pause" : "Play"}
