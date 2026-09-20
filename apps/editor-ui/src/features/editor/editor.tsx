@@ -149,6 +149,8 @@ import {
 // the shell's `octavius://project-changed`; a no-op outside the shell.
 import { installNativeRevisionMirror } from "./bridge/native-revision-mirror";
 import { refreshNativeHistoryState } from "./bridge/native-history-state";
+import { isNativeShell } from "./bridge/native-event-bridge";
+import { nativePersistenceClient } from "./bridge/native-persistence-client";
 // Phase 9 wiring. Routes audio-transport intents to the native cpal sink
 // alongside the video transport; a no-op outside the Tauri shell.
 import {
@@ -1464,6 +1466,28 @@ function EditorShell() {
 		});
 
 		engineStore.dispatch({ type: "LOAD_PROJECT", payload: { project } });
+
+		// Boot hydrate (native-preview reload fix): the dispatch above restores
+		// the TS store ONLY — the Rust reducer rejects LoadProject by design,
+		// so without this push the shell keeps an empty project after every
+		// reload while the UI shows clips, and the native preview renders
+		// black with zero skips. Off-shell this resolves null (no-op); a shape
+		// mismatch rejects loudly and is reported, never swallowed — silently
+		// keeping the empty store is the defect.
+		if (isNativeShell()) {
+			nativePersistenceClient
+				.hydrateProject(project as unknown as Record<string, unknown>)
+				.then((stored) => {
+					if (stored) {
+						console.log("[editor] native boot hydrate ok");
+					} else {
+						console.error("[editor] native boot hydrate returned empty");
+					}
+				})
+				.catch((error: unknown) => {
+					console.error("[editor] native boot hydrate failed", error);
+				});
+		}
 
 		// Resolve assetRef uploads asynchronously â€” these were persisted to OPFS
 		// and their blob URLs are stale after reload. Ghosts (OPFS file missing)
