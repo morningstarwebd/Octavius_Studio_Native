@@ -47,9 +47,9 @@
 
 import React, { useSyncExternalStore } from "react";
 import {
-	getNativePreviewImage,
+	getVisibleNativePreviewImage,
 	nativePreviewDataUrl,
-	subscribeNativePreview,
+	subscribeNativePreviewChange,
 } from "./native-preview";
 
 /**
@@ -61,18 +61,21 @@ export const NATIVE_PREVIEW_OVERLAY_ATTR = "data-native-preview-overlay" as cons
 const NativePreviewOverlay: React.FC = () => {
 	// `useSyncExternalStore` is the right primitive here: `native-preview.ts`
 	// is an external store, and this avoids a torn read if a frame lands
-	// mid-render. Both snapshot functions are the same module read — the third
-	// argument is the SSR snapshot, which is also `null`, so server rendering
-	// and the browser agree.
+	// mid-render. The snapshot is the GATE-filtered read: Native OFF is
+	// `null` even when a stale frame is still stored, so a disabled preview
+	// can never cover the web renderer. The third argument is the SSR
+	// snapshot, which is also `null`, so server rendering and the browser
+	// agree.
 	const frame = useSyncExternalStore(
-		subscribeNativePreview,
-		getNativePreviewImage,
-		getNativePreviewImage,
+		subscribeNativePreviewChange,
+		getVisibleNativePreviewImage,
+		getVisibleNativePreviewImage,
 	);
 
-	// No native pixels → paint nothing and let the layers below show. This is
-	// the normal state in the browser, and in the shell until the user enables
-	// preview and starts playback.
+	// No VISIBLE native pixels → paint nothing and let the layers below show.
+	// This is the normal state in the browser, in the shell until the user
+	// enables preview, and — since P1 — at all times while preview is OFF,
+	// even if a stale frame is still cached in the mirror.
 	if (!frame) return null;
 
 	return (
@@ -80,6 +83,12 @@ const NativePreviewOverlay: React.FC = () => {
 			{...{ [NATIVE_PREVIEW_OVERLAY_ATTR]: "" }}
 			alt=""
 			draggable={false}
+			// Async decode: the browser may decode the PNG off the critical
+			// paint path instead of blocking compositing on it. Combined with
+			// the mirror's newest-wins coalescing (at most one src swap per
+			// frame) and the memoized data URL (no string rebuild per render),
+			// each painted frame costs a single decode, never a backlog.
+			decoding="async"
 			src={nativePreviewDataUrl(frame)}
 			style={{
 				position: "absolute",
