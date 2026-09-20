@@ -19,6 +19,7 @@ import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from 
 import { deleteClips, splitClip, cloneClip, setZoom, clearAll, setPlayhead, seekPlayer, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { engineStore } from "../engine/engine-core";
 import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
 import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip } from "../engine/engine-core";
 import { addTrack, addClip, setSelection } from "../engine/commands";
@@ -479,12 +480,20 @@ const handlePlay = () => {
     // shell. Additive: the web play path above still drives the player element
     // for pixels; this additionally puts the native clock in charge so the
     // execution readout can prove `timeline.transport` is native.
+    //
+    // Phase 9 — the native audio sink rides the SAME intent. Both legs are
+    // required: `installNativeAudioDriver` only arms the driver, and nothing
+    // subscribes to the transport, so a Play that drives only the clock starts
+    // the native video with NO native audio. Space (use-timeline-events) and the
+    // preview transport already pair them; the header's own buttons did not.
     driveNativeTransport({ type: "play" });
+    driveNativeAudio({ type: "play" });
   };
 
   const handlePause = () => {
     engineStore.dispatch(setEnginePlaying(false), { skipHistory: true });
     driveNativeTransport({ type: "pause" });
+    driveNativeAudio({ type: "pause" });
   };
 
   useEffect(() => {
@@ -514,6 +523,12 @@ const handleFrameBack = () => {
     const newFrame = Math.floor((newMs / 1000) * safeFps);
     engineDispatch(setPlayhead(newMs));
     seekPlayer(newFrame);
+    // Symmetry with `handleFrameForward` below: a frame step moves the playhead,
+    // so BOTH the native clock and the native sink must follow. Stepping back
+    // drove neither, so in the shell it moved only the web player — the native
+    // transport and audio stayed where they were.
+    driveNativeTransport({ type: "stepFrames", frames: -1 });
+    driveNativeAudio({ type: "seek", timeMs: newMs });
   };
 
   const handleFrameForward = () => {
@@ -528,6 +543,7 @@ const handleFrameBack = () => {
     engineDispatch(setPlayhead(newMs));
     seekPlayer(newFrame);
     driveNativeTransport({ type: "stepFrames", frames: 1 });
+    driveNativeAudio({ type: "seek", timeMs: newMs });
   };
 
   const handleMarkIn = () => {
