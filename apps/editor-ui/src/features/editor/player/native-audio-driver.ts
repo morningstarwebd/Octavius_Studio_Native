@@ -31,7 +31,7 @@ import { isNativeShell } from "../bridge/native-event-bridge";
 import { nativeAudioTransport } from "../bridge/native-audio-transport";
 import { getLastSeenNativeRevision } from "../bridge/native-revision-mirror";
 import { engineStore } from "../engine/engine-core";
-import { recordExecution } from "./native-execution-proof";
+import { recordExecution, reviseExecution } from "./native-execution-proof";
 
 export type NativeAudioIntent =
 	| { type: "play" }
@@ -84,17 +84,32 @@ function ensureFreshBuffer(): Promise<boolean> {
 	});
 }
 
-/** Route an audio-transport intent to the native sink (if installed). */
-export function driveNativeAudio(intent: NativeAudioIntent): void {
+/**
+ * Route an audio-transport intent to the native sink (if installed).
+ *
+ * Resolves to whether the native sink ACCEPTED the gesture. Callers that report
+ * their own surface should await it so their verdict reflects the outcome rather
+ * than the intent — see `reviseExecution`.
+ */
+export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 	if (!installed) {
 		recordExecution(
 			"timeline.audio",
 			"typescript",
 			isNativeShell() ? "driver-not-installed" : "not-in-shell",
 		);
-		return;
+		return Promise.resolve(false);
 	}
 	recordExecution("timeline.audio", "native", `intent:${intent.type}`);
+
+	// The sink did not take this gesture, so the web path is what is audible.
+	// The verdict is REVISED rather than re-recorded: one gesture is one
+	// invocation, and re-recording would double-count it.
+	const standDown = (reason: string): boolean => {
+		reviseExecution("timeline.audio", "typescript", reason);
+		return false;
+	};
+
 	switch (intent.type) {
 		case "play": {
 			if (hasDoubleCoveredClips()) {
@@ -102,27 +117,46 @@ export function driveNativeAudio(intent: NativeAudioIntent): void {
 					"[octavius] native audio: a clip carries both a web source and a native path; " +
 						"standing down the native sink for this gesture to avoid double audio.",
 				);
-				recordExecution("timeline.audio", "degraded", "double-covered-clip");
-				return;
+				// A DELIBERATE stand-down (Lock 7), not a failure: reported as
+				// `degraded` so it is never confused with either a pass or a
+				// silent TypeScript takeover.
+				reviseExecution("timeline.audio", "degraded", "double-covered-clip");
+				return Promise.resolve(false);
 			}
-			void ensureFreshBuffer().then((fresh) => {
-				if (!fresh) return;
-				void nativeAudioTransport.play().catch(reportAudioError);
+			return ensureFreshBuffer().then((fresh) => {
+				if (!fresh) return standDown("native-buffer-unavailable");
+				return nativeAudioTransport
+					.play()
+					.then(() => true)
+					.catch((error) => {
+						reportAudioError(error);
+						return standDown("native-audio-dispatch-failed");
+					});
 			});
-			break;
 		}
 		case "pause":
-			void nativeAudioTransport.pause().catch(reportAudioError);
-			break;
+			return nativeAudioTransport
+				.pause()
+				.then(() => true)
+				.catch((error) => {
+					reportAudioError(error);
+					return standDown("native-audio-dispatch-failed");
+				});
 		case "seek":
-			void nativeAudioTransport.seek(intent.timeMs).catch(reportAudioError);
-			break;
+			return nativeAudioTransport
+				.seek(intent.timeMs)
+				.then(() => true)
+				.catch((error) => {
+					reportAudioError(error);
+					return standDown("native-audio-dispatch-failed");
+				});
 		case "stop":
-			void Promise.all([
-				nativeAudioTransport.pause().catch(reportAudioError),
-				nativeAudioTransport.seek(0).catch(reportAudioError),
-			]);
-			break;
+			return Promise.all([nativeAudioTransport.pause(), nativeAudioTransport.seek(0)])
+				.then(() => true)
+				.catch((error) => {
+					reportAudioError(error);
+					return standDown("native-audio-dispatch-failed");
+				});
 	}
 }
 
