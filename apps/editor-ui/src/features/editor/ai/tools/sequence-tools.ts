@@ -8,6 +8,7 @@ import {
   setTimelinePlaybackRate,
 } from "@/features/editor/engine";
 import { requiresApproval } from "./approval-policy";
+import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
 
 export function buildSequenceTools() {
   return {
@@ -72,6 +73,8 @@ export function buildSequenceTools() {
       needsApproval: requiresApproval("set_timeline_playback_rate"),
       execute: async ({ rate }) => {
         engineStore.dispatch(setTimelinePlaybackRate(rate));
+        // Phase 3: the native clock holds its own rate — drive it too.
+        driveNativeTransport({ type: "rate", rate });
         return { ok: true, verified: true, rate };
       },
     }),
