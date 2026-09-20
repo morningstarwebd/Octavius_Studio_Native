@@ -9,7 +9,7 @@ import {
 	addUpload as addUploadCmd,
 	applyTransition,
 } from "../engine/commands";
-import { mirrorCommandToNative } from "../bridge/native-content-driver";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import {
 	type Clip,
 	type Track,
@@ -120,18 +120,17 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 				});
 			}
 
-			// Dispatch the transition command. Fix 4-D1: the SAME object also
-			// goes to the native store, so a transition dropped on the monitor
-			// is part of the native timeline the native renderer draws.
-			const applyCmd = applyTransition(
-				outgoingClip.id,
-				incomingClip.id,
-				transitionKind,
-				durationMs,
-				params,
-			);
-			engineStore.dispatch(applyCmd);
-			mirrorCommandToNative(applyCmd);
+		// Dispatch the transition command through the ONE facade (Lock 1):
+		// local first, native mirror included — so a transition dropped on
+		// the monitor is part of the native timeline the renderer draws.
+		const applyCmd = applyTransition(
+			outgoingClip.id,
+			incomingClip.id,
+			transitionKind,
+			durationMs,
+			params,
+		);
+		void dispatchEditorCommand(applyCmd);
 
 			clearDragData();
 			return;
@@ -191,6 +190,9 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 			name: `${trackType.toUpperCase()}${laneIndex + 1}`,
 			order: laneIndex,
 		});
+		// Single ADD_TRACK: the duplicate dispatch below (a second identical
+		// ADD_TRACK for the same track id) was removed — the reducer treats
+		// the repeat as a no-op locally but it doubled the native mirror.
 		engineStore.dispatch({ type: "ADD_TRACK", payload: { track } });
 
 		const metadata = draggedData.metadata || {};
@@ -227,7 +229,6 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 			insertionOut: durationMs,
 		};
 
-		engineStore.dispatch({ type: "ADD_TRACK", payload: { track } });
 		engineStore.dispatch({
 			type: "ADD_CLIP",
 			payload: { clip, trackId: track.id },
