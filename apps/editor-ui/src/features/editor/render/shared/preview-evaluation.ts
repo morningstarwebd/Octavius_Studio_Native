@@ -31,6 +31,8 @@ export interface EvaluatedTransform {
   readonly scaleX: number;
   readonly scaleY: number;
   readonly rotate: number;
+  readonly flipX: boolean;
+  readonly flipY: boolean;
   readonly anchorX: number;
   readonly anchorY: number;
 }
@@ -548,6 +550,10 @@ function evaluateTransform(
   let scaleX = transform.scaleX;
   let scaleY = transform.scaleY;
   let rotate = transform.rotate;
+  // Parity with Rust Transform{flip_x/flip_y} (scene.rs project_to_state):
+  // the canonical evaluator carries the flags; renderers negate scale.
+  const flipX = transform.flipX ?? false;
+  const flipY = transform.flipY ?? false;
   let anchorX = transform.anchorX ?? 0.5;
   let anchorY = transform.anchorY ?? 0.5;
 
@@ -588,6 +594,8 @@ function evaluateTransform(
     scaleX,
     scaleY,
     rotate,
+    flipX,
+    flipY,
     anchorX,
     anchorY,
   };
