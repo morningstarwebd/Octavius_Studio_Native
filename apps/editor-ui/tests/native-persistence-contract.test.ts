@@ -1,0 +1,131 @@
+/**
+ * tests/native-persistence-contract.test.ts
+ *
+ * Persistence contract (plan V2 Phase 8: File Save/Save As/Open on the
+ * native project store; autosave stays localStorage per the recorded
+ * decision until native autosave-to-file is explicitly enabled).
+ *
+ * THE CONTRACT:
+ *   - the persistence client exposes pickProjectPath/saveProject/loadProject/
+ *     newProject/getProject issuing the literals `octavius_pick_project_file`,
+ *     `octavius_project_save`, `octavius_project_load`, `octavius_new_project`,
+ *     `octavius_get_project` with camelCase args;
+ *   - Save persists the NATIVE store (the authority); unmirrored TS-only edits
+ *     are tracked migration debt, not silently merged — see memory log;
+ *   - Open hydrates the TS store LOCALLY via LOAD_PROJECT (the Rust reducer
+ *     rejects LoadProject by design — full replace handled by the loader),
+ *     then re-syncs keyframes + clock;
+ *   - File > Save / Save As… / Open Project… are enabled and wired (no longer
+ *     dead `disabled: true` chrome);
+ *   - off-shell every leg resolves null and issues nothing.
+ *
+ * TDD: written BEFORE the client/menu wiring exists. Failures prove the gap.
+ *
+ * RUN: node --import tsx --test tests/native-persistence-contract.test.ts
+ */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+	createNativePersistenceClient,
+	type NativeInvoke,
+} from "../src/features/editor/bridge/native-persistence-client";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MENU_SRC = join(HERE, "../src/features/editor/menu-bar.tsx");
+const NAV_SRC = join(HERE, "../src/features/editor/navbar.tsx");
+
+interface Call {
+	command: string;
+	args: Record<string, unknown> | undefined;
+}
+
+function recordingInvoke(calls: Call[], result: unknown = null): NativeInvoke {
+	return <T>(command: string, args?: Record<string, unknown>) => {
+		calls.push({ command, args });
+		return Promise.resolve(result as unknown as T);
+	};
+}
+
+test("pickProjectPath issues the literal with the dialog kind", async () => {
+	const calls: Call[] = [];
+	const client = createNativePersistenceClient(recordingInvoke(calls, "/v/p.octavius"));
+
+	assert.equal(await client.pickProjectPath("save"), "/v/p.octavius");
+	assert.deepEqual(calls, [{ command: "octavius_pick_project_file", args: { kind: "save" } }]);
+});
+
+test("saveProject sends camelCase path and returns bytes written", async () => {
+	const calls: Call[] = [];
+	const client = createNativePersistenceClient(recordingInvoke(calls, { path: "/v/p", bytes: 42 }));
+
+	assert.deepEqual(await client.saveProject("/v/p"), { path: "/v/p", bytes: 42 });
+	assert.deepEqual(calls, [{ command: "octavius_project_save", args: { path: "/v/p" } }]);
+});
+
+test("loadProject/newProject/getProject issue their literals", async () => {
+	const calls: Call[] = [];
+	const client = createNativePersistenceClient(recordingInvoke(calls, {}));
+
+	await client.loadProject("/v/p");
+	await client.newProject("Untitled");
+	await client.getProject();
+
+	assert.deepEqual(
+		calls.map((c) => c.command),
+		["octavius_project_load", "octavius_new_project", "octavius_get_project"],
+	);
+	assert.deepEqual(calls[0].args, { path: "/v/p" });
+	assert.deepEqual(calls[1].args, { name: "Untitled" });
+	assert.equal(calls[2].args, undefined);
+});
+
+test("off-shell every leg resolves null and issues nothing", async () => {
+	const calls: Call[] = [];
+	const client = createNativePersistenceClient(() => null);
+
+	assert.equal(await client.pickProjectPath("open"), null);
+	assert.equal(await client.saveProject("/v/p"), null);
+	assert.equal(await client.loadProject("/v/p"), null);
+	assert.equal(await client.newProject(), null);
+	assert.equal(await client.getProject(), null);
+	assert.equal(calls.length, 0);
+});
+
+test("File Save / Save As / Open Project are enabled and wired (not dead chrome)", () => {
+	const src = readFileSync(MENU_SRC, "utf8");
+	for (const [label, handler] of [
+		["Save", "onSave"],
+		["Save As…", "onSaveAs"],
+		["Open Project…", "onOpen"],
+	] as const) {
+		const line = src.split("\n").find((l) => l.includes(`label: "${label}"`));
+		assert.ok(line, `menu must contain ${label}`);
+		assert.ok(!line!.includes("disabled: true"), `${label} must be enabled`);
+		assert.ok(
+			line!.includes(handler),
+			`${label} must call ${handler}`,
+		);
+	}
+});
+
+test("Open hydrates locally via LOAD_PROJECT (Rust rejects LoadProject by design)", () => {
+	// octavius_project_load already swapped the native store, so hydration is
+	// TS-local ONLY — routing LOAD_PROJECT through the facade would pointlessly
+	// round-trip a command the Rust reducer declines (reducer.rs: LoadProject
+	// returns false; full replace handled by the loader).
+	const src = readFileSync(NAV_SRC, "utf8");
+	assert.ok(src.includes("LOAD_PROJECT"), "open must hydrate via LOAD_PROJECT");
+	assert.ok(
+		src.includes("hydrateFromProject") || src.includes("hydrate"),
+		"open must re-sync the keyframe mirror after hydration",
+	);
+	assert.ok(
+		src.includes("syncStoreTruthToNativeClock"),
+		"open must re-sync the native clock after hydration",
+	);
+});
