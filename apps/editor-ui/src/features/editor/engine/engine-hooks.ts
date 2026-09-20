@@ -8,6 +8,11 @@ import { useSyncExternalStore, useMemo, useEffect, useState, useCallback, useRef
 import { engineStore } from "./engine-core";
 import type { Project } from "./engine-core";
 import { groupFontFamilies } from "../utils/fonts";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import {
+  getNativeHistorySnapshot,
+  subscribeNativeHistoryState,
+} from "../bridge/native-history-state";
 
 function subscribe(callback: () => void): () => void {
   return engineStore.subscribe(() => callback());
@@ -352,22 +357,54 @@ export function useMarkerTimes() {
 
 // ─── Undo/Redo Hooks ───────────────────────────────────────────────────────
 
+// In the native shell Rust owns history (120 entries vs the web's 10), so
+// availability comes from the cached native snapshot — refreshed by the
+// Lock 3 revision mirror on every content mutation and explicitly after
+// each native-authority gesture. Outside the shell the TS store is the
+// authority, exactly as before.
 export function useCanUndo(): boolean {
-  const [can, setCan] = useState(() => engineStore.canUndo);
+  const [can, setCan] = useState(() =>
+    isNativeShell() ? getNativeHistorySnapshot().canUndo : engineStore.canUndo,
+  );
   useEffect(() => {
-    const unsub = engineStore.subscribe(() => setCan(engineStore.canUndo), { skipPlayhead: true });
-    setCan(engineStore.canUndo);
-    return unsub;
+    if (!isNativeShell()) {
+      const unsub = engineStore.subscribe(() => setCan(engineStore.canUndo), { skipPlayhead: true });
+      setCan(engineStore.canUndo);
+      return unsub;
+    }
+    const update = () => setCan(getNativeHistorySnapshot().canUndo);
+    update();
+    const unsubNative = subscribeNativeHistoryState(update);
+    // Local hydrates (LOAD_PROJECT with skipHistory) still notify engine
+    // listeners — staying subscribed paints the hydrate early when it lands
+    // ahead of the mirror event.
+    const unsubLocal = engineStore.subscribe(update, { skipPlayhead: true });
+    return () => {
+      unsubNative();
+      unsubLocal();
+    };
   }, []);
   return can;
 }
 
 export function useCanRedo(): boolean {
-  const [can, setCan] = useState(() => engineStore.canRedo);
+  const [can, setCan] = useState(() =>
+    isNativeShell() ? getNativeHistorySnapshot().canRedo : engineStore.canRedo,
+  );
   useEffect(() => {
-    const unsub = engineStore.subscribe(() => setCan(engineStore.canRedo), { skipPlayhead: true });
-    setCan(engineStore.canRedo);
-    return unsub;
+    if (!isNativeShell()) {
+      const unsub = engineStore.subscribe(() => setCan(engineStore.canRedo), { skipPlayhead: true });
+      setCan(engineStore.canRedo);
+      return unsub;
+    }
+    const update = () => setCan(getNativeHistorySnapshot().canRedo);
+    update();
+    const unsubNative = subscribeNativeHistoryState(update);
+    const unsubLocal = engineStore.subscribe(update, { skipPlayhead: true });
+    return () => {
+      unsubNative();
+      unsubLocal();
+    };
   }, []);
   return can;
 }
