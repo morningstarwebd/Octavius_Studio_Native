@@ -19,10 +19,12 @@ import { useIsBaking } from "../render/preview-cache/bake-playhead-context";
 import { useSegmentCache } from "../render/preview-cache/use-segment-cache";
 import NativePreviewOverlay from "./native-preview-overlay";
 import {
+	getNativePreviewDeliveryStats,
 	getNativePreviewImage,
+	getVisibleNativePreviewImage,
 	subscribeNativePreview,
 } from "./native-preview";
-import { recordExecution } from "./native-execution-proof";
+import { classifyPreviewRaster, recordExecution } from "./native-execution-proof";
 import { setSkipLiveRender } from "./playhead-context";
 import { useMediaPacing } from "./use-media-pacing";
 import { handoffTelemetry, startupTelemetry, resetStartupTelemetry, logStartupSummary, cutReleaseTelemetry, resetCutReleaseTelemetry, notePlayhead, emitLoopStateNow } from "./handoff-telemetry";
@@ -291,6 +293,10 @@ const SwapCachedVideoSrc: React.FC<{
   }, [url, videoRef, autoPlay]);
   return null;
 };
+
+// Throttle for the native-preview delivery summary emitted from the Fix 7
+// report effect (module scope, matching the file's telemetry lets).
+let lastDeliverySummaryMs = 0;
 
 const Player = () => {
   const engineDispatch = useEngineDispatch();
@@ -897,6 +903,11 @@ const setHoldCachedFrameSafe = (v: boolean) => {
       lastLiveFrameRef.current = typeof f === "number" ? f : lastLiveFrameRef.current;
       const liveHasFrame = typeof f === "number" && f >= 0;
       const empty = !cachedPainting && !livePainting;
+      // Native Preview owns the pixels: the covered TS/cached layers beneath
+      // need no cut sweep, root-cause snapshots or HUD mirrors. Seam-hold and
+      // hold-release mechanics below keep running (cheap, stateful); only the
+      // diagnostic bulk is suspended, and it resumes on Native OFF.
+      const nativeCovered = getVisibleNativePreviewImage() !== null;
       // emptyWindow is authored by composition.tsx (renderedLayerCount===0),
       // which is the reliable signal at a single-frame black. Keep the
       // cached/live paint flags here for the cached-vs-live breakdown.
@@ -970,8 +981,9 @@ const setHoldCachedFrameSafe = (v: boolean) => {
 
       // ── Root-cause snapshot: freeze cut-handoff telemetry on the FIRST black
       // frame within 250ms of a detected cut. Diagnostic only — no behavior or
-      // media-pacing change. One snapshot per cut (snapshotTaken guard). ──
-      {
+      // media-pacing change. One snapshot per cut (snapshotTaken guard).
+      // Suspended while the native raster covers the monitor. ──
+      if (!nativeCovered) {
         const rc = cutRootCauseRef.current;
         // "Black at the cut" = nothing painting (empty) OR the incoming media
         // is present but not decode-ready (the exact root-cause we are hunting).
@@ -1377,7 +1389,9 @@ const setHoldCachedFrameSafe = (v: boolean) => {
           livePaintStreakRef.current = 0;
         }
       }
-      if (empty && now - lastLog > 50) {
+      // Covered layers must not report an "empty window": the web census is
+      // suspended while native owns the pixels (see composition.tsx).
+      if (!nativeCovered && empty && now - lastLog > 50) {
         lastLog = now;
         dbg("cache", `EMPTY RENDER WINDOW`, {
           cachedExpected,
@@ -1409,12 +1423,27 @@ const setHoldCachedFrameSafe = (v: boolean) => {
   // Observational only: nothing here can change which layer renders.
   useEffect(() => {
     const report = () => {
-      const frame = getNativePreviewImage();
-      recordExecution(
-        "player.preview-raster",
-        frame ? "native" : "typescript",
-        frame ? "native-frame-painted" : "no-native-frame",
-      );
+      // A native frame can be produced and still not contain the user's clip:
+      // the renderer SKIPS a media clip whose source it cannot resolve (`blob:`
+      // from the old web import is the live case), so the monitor is black while
+      // "a native frame was painted" is literally true. The classifier reports
+      // that case as `degraded` and names what is missing, so a black monitor is
+      // attributable rather than mysterious. See `classifyPreviewRaster`.
+      const { path, reason } = classifyPreviewRaster(getNativePreviewImage());
+      recordExecution("player.preview-raster", path, reason);
+      // 1-sec delivery summary for the lag-fix verification: arrival rate vs
+      // paint rate vs coalesced frames. Runs on the (already coalesced)
+      // report path, so it adds no per-frame work of its own.
+      const nowMs = performance.now();
+      if (nowMs - lastDeliverySummaryMs >= 1000) {
+        lastDeliverySummaryMs = nowMs;
+        const stats = getNativePreviewDeliveryStats();
+        diagnostics.emit("native-preview-delivery", {
+          arrived: stats.arrived,
+          painted: stats.painted,
+          coalesced: stats.coalesced,
+        });
+      }
     };
     report();
     return subscribeNativePreview(report);
