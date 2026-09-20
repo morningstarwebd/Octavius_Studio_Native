@@ -24,6 +24,17 @@ import { setPlaying } from "../engine/commands";
 import { getLivePlayheadMs } from "../player/media-playhead";
 import { pushLivePlayhead, flushLivePlayhead } from "../player/live-playhead";
 import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
+import { createEditorDispatcher } from "../bridge/dispatch-facade";
+
+// Lock 1: transport intents (setPlaying) go through the ONE facade so the
+// native store learns transport state. Module-level: engineStore is the
+// singleton, so one shared dispatcher is correct (no per-render binding).
+// Local leg runs synchronously first (web timing unchanged); native leg is
+// fire-and-forget with failures reported by the facade, never thrown here.
+const dispatchIntent = createEditorDispatcher((command, opts) =>
+  engineStore.dispatch(command, opts),
+);
 
 const useTimelineEvents = (): void => {
   const playerRef = usePlayerRef();
@@ -99,21 +110,31 @@ const useTimelineEvents = (): void => {
       // ADDITIVE — the web path below still drives the player element for
       // pixels; the native clock additionally becomes the playhead authority
       // (see native-transport-driver.ts). A no-op outside the Tauri shell.
+      // Phase 9: the native cpal sink rides the same intents (coverage is
+      // disjoint by construction — blob rows lack native paths, native rows
+      // lack playable URLs — so no mute arbitration; see
+      // native-audio-driver.ts).
       switch (event.type) {
         case "SEEK":
           driveNativeTransport({ type: "seek", timeMs: event.timeMs });
+          driveNativeAudio({ type: "seek", timeMs: event.timeMs });
           break;
         case "PLAY":
           driveNativeTransport({ type: "play" });
+          driveNativeAudio({ type: "play" });
           break;
         case "PAUSE":
           driveNativeTransport({ type: "pause" });
+          driveNativeAudio({ type: "pause" });
           break;
         case "TOGGLE_PLAY":
           driveNativeTransport({
             type: "toggle",
             currentlyPlaying: engineStore.getState().ui?.isPlaying ?? false,
           });
+          driveNativeAudio(
+            engineStore.getState().ui?.isPlaying ? { type: "pause" } : { type: "play" },
+          );
           break;
         case "SEEK_BY_FRAMES":
           driveNativeTransport({ type: "stepFrames", frames: event.frames });
@@ -122,7 +143,7 @@ const useTimelineEvents = (): void => {
       switch (event.type) {
         case "SEEK": {
           pushLivePlayhead(event.timeMs, { force: true });
-          engineStore.dispatch(setPlaying(false), { skipHistory: true });
+          void dispatchIntent(setPlaying(false), { skipHistory: true });
           if (ref) {
             const frame = Math.round((event.timeMs / 1000) * fpsRef.current);
             try { ref.seekTo(frame); } catch { /* ignore */ }
@@ -130,13 +151,13 @@ const useTimelineEvents = (): void => {
           break;
         }
         case "PLAY":
-          engineStore.dispatch(setPlaying(true), { skipHistory: true });
+          void dispatchIntent(setPlaying(true), { skipHistory: true });
           if (ref) {
             try { ref.play(); } catch { /* ignore */ }
           }
           break;
         case "PAUSE":
-          engineStore.dispatch(setPlaying(false), { skipHistory: true });
+          void dispatchIntent(setPlaying(false), { skipHistory: true });
           // Land the exact final playhead in the store before isPlaying flips,
           // since the provider switches to reading the store (not the ref) once
           // paused — avoids up to one throttle-window of staleness at rest.
@@ -147,7 +168,7 @@ const useTimelineEvents = (): void => {
           break;
         case "TOGGLE_PLAY": {
           const current = engineStore.getState().ui?.isPlaying ?? false;
-          engineStore.dispatch(setPlaying(!current), { skipHistory: true });
+          void dispatchIntent(setPlaying(!current), { skipHistory: true });
           if (ref) {
             try {
               if (current) ref.pause(); else ref.play();
