@@ -369,6 +369,103 @@ test("a tick reporting playing=false hands the playhead back", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Phase 3 — remaining transport surface (plan V2)
+// ---------------------------------------------------------------------------
+
+test('stop issues exactly "octavius_playback_stop" with no arguments', async () => {
+	const { calls, invoke } = recordingInvoke();
+	const t = await createNativeTransportRouter(invoke).stop();
+
+	assert.deepEqual(calls, [{ command: "octavius_playback_stop", args: undefined }]);
+	assert.deepEqual(t, SAMPLE, "the router returns the command's transport");
+});
+
+test("setRate sends camelCase rate (clamped natively to 0.1–4)", async () => {
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).setRate(1.5);
+
+	assert.deepEqual(calls, [{ command: "octavius_playback_set_rate", args: { rate: 1.5 } }]);
+	assert.ok(
+		!("rate_ms" in (calls[0].args ?? {})),
+		"snake_case would be dropped by Tauri's argument binding",
+	);
+});
+
+test("setLoop sends enabled/inMs/outMs camelCase (Rust in_ms/out_ms)", async () => {
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).setLoop(true, 1000, 5000);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_playback_set_loop",
+			args: { enabled: true, inMs: 1000, outMs: 5000 },
+		},
+	]);
+});
+
+test('getTransport issues exactly "octavius_playback_get_transport"', async () => {
+	const { calls, invoke } = recordingInvoke();
+	const t = await createNativeTransportRouter(invoke).getTransport();
+
+	assert.deepEqual(calls, [{ command: "octavius_playback_get_transport", args: undefined }]);
+	assert.deepEqual(t, SAMPLE);
+});
+
+test("syncFromStore pushes playhead/playing/rate camelCase (Rust playhead_ms)", async () => {
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).syncFromStore(2500, false, 1.25);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_playback_sync_from_store",
+			args: { playheadMs: 2500, playing: false, rate: 1.25 },
+		},
+	]);
+	assert.ok(
+		!("playhead_ms" in (calls[0].args ?? {})),
+		"snake_case would be dropped by Tauri's argument binding",
+	);
+});
+
+test("outside the shell the Phase 3 routes resolve null and issue nothing", async () => {
+	const router = createNativeTransportRouter(absentInvoke);
+	assert.equal(await router.stop(), null);
+	assert.equal(await router.setRate(2), null);
+	assert.equal(await router.setLoop(true, 0, 1000), null);
+	assert.equal(await router.getTransport(), null);
+	assert.equal(await router.syncFromStore(0, false, 1), null);
+});
+
+test("undo/redo push store truth into the native clock (no clock divergence)", () => {
+	// Static guards: local undo/redo rewrite playhead/history outside the
+	// transport commands, so the native clock must be re-synced afterwards or
+	// it keeps playing/seeking from stale truth.
+	for (const file of [
+		"src/features/editor/navbar.tsx",
+		"src/features/editor/ai/tools/control-tools.ts",
+	]) {
+		const src = readFileSync(join(HERE, "..", file), "utf8");
+		assert.ok(
+			src.includes("syncStoreTruthToNativeClock") || src.includes("syncFromStore"),
+			`${file}: after local undo/redo the native clock must be re-synced`,
+		);
+	}
+});
+
+test("the AI rate tool drives the native rate (no clock divergence)", () => {
+	const src = readFileSync(
+		join(HERE, "..", "src/features/editor/ai/tools/sequence-tools.ts"),
+		"utf8",
+	);
+	assert.ok(
+		src.includes("setRate") ||
+			src.includes("octavius_playback_set_rate") ||
+			src.includes('type: "rate"'),
+		"sequence-tools set_timeline_playback_rate must also drive the native transport rate",
+	);
+});
+
+// ---------------------------------------------------------------------------
 // Structural guards
 // ---------------------------------------------------------------------------
 
@@ -386,6 +483,11 @@ test("the gate can SEE every command this driver issues", () => {
 		"octavius_playback_pause",
 		"octavius_playback_seek",
 		"octavius_playback_step_frame",
+		"octavius_playback_stop",
+		"octavius_playback_set_rate",
+		"octavius_playback_set_loop",
+		"octavius_playback_get_transport",
+		"octavius_playback_sync_from_store",
 	]) {
 		assert.ok(
 			seen.includes(expected),
