@@ -54,6 +54,7 @@ import NativePreviewToggle from "./native-preview-toggle";
 import NativeExecutionReadout from "./native-execution-readout";
 import { recordExecution } from "../player/native-execution-proof";
 import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
 
 const ACCENT = "#9B73FF";
 const TRACK = "#292B32";
@@ -97,7 +98,10 @@ const PreviewTransport: React.FC<{
 		seekPlayer(Math.floor((t / 1000) * safeFps));
 		// Actually drive the native preview transport so the readout reflects a
 		// real native seek (not merely an observation of the web latch).
+		// Phase 9: the native audio sink seeks alongside (disjoint coverage —
+		// no arbitration; see native-audio-driver.ts).
 		driveNativeTransport({ type: "seek", timeMs: t });
+		driveNativeAudio({ type: "seek", timeMs: t });
 		recordExecution(
 			"preview.transport",
 			isNativeTransportDriving() ? "native" : "typescript",
@@ -250,7 +254,10 @@ const PreviewTransport: React.FC<{
 						</button>
 						<button
 							type="button"
-							onClick={() => dispatch(setPlaying(!isPlaying))}
+							onClick={() => {
+								dispatch(setPlaying(!isPlaying));
+								driveNativeAudio(isPlaying ? { type: "pause" } : { type: "play" });
+							}}
 							title={isPlaying ? "Pause" : "Play"}
 							className="flex h-8 w-8 flex-none items-center justify-center rounded-[7px] text-[#E9E6EF] transition-colors hover:bg-white/[0.07] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[rgba(155,115,255,0.55)]"
 							style={{
