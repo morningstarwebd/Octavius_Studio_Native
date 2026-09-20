@@ -666,7 +666,9 @@ mod tests {
 
     fn seeded() -> Store {
         let mut s = Store::new_without_default_lanes("t");
-        s.dispatch(EditorCommand::AddTrack(mk_track("v1", 0)));
+        s.dispatch(EditorCommand::AddTrack {
+            track: mk_track("v1", 0),
+        });
         s.dispatch(add_clip(
             mk_clip("a", "v1", 0.0, 1000.0),
             Some("v1".to_string()),
