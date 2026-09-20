@@ -25,12 +25,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+	createEditorBatchDispatcher,
 	createEditorDispatcher,
 	type LocalDispatch,
 	type FacadeDeps,
 } from "../src/features/editor/bridge/dispatch-facade";
-import { updateTransition } from "../src/features/editor/engine/commands";
-import type { EditorCommand } from "../src/features/editor/engine/engine-core";
+import {
+	addClip,
+	addTrack,
+	setPlayerRef,
+	updateTransition,
+} from "../src/features/editor/engine/commands";
+import {
+	createTrack,
+	type Clip,
+	type EditorCommand,
+} from "../src/features/editor/engine/engine-core";
 
 /** Recorded local dispatches. */
 interface LocalCall {
@@ -262,4 +272,225 @@ test("native-authority mode: outside the shell the web build keeps real history"
 
 	assert.equal(outcome, null, "no shell ⇒ null");
 	assert.equal(localCalls[0].opts?.skipHistory, false, "web keeps its own undo");
+});
+
+// ─── Ordered batch dispatcher (multi-command gestures) ──────────────────────
+//
+// A monitor drop is not one command: it creates a lane, then the clip on it.
+// Rust's `AddClip` declines a clip whose track does not exist yet, so the two
+// must reach the native store IN ORDER, and a drop must cost ONE undo entry.
+
+/** Deps whose router records the batch envelope around ordered dispatches. */
+function makeBatchDeps(
+	options: {
+		isShell?: boolean;
+		isAuthority?: boolean;
+		/** Which dispatch index (0-based) should reject, if any. */
+		failAt?: number;
+		batchAvailable?: boolean;
+	} = {},
+): {
+	deps: FacadeDeps;
+	events: string[];
+	reported: unknown[];
+} {
+	const events: string[] = [];
+	const reported: unknown[] = [];
+	const { isShell = true, isAuthority = false, failAt, batchAvailable = true } = options;
+
+	const router: FacadeDeps["router"] = {
+		dispatch: (command) => {
+			const index = events.filter((e) => e.startsWith("dispatch:")).length;
+			events.push(`dispatch:${command.type}`);
+			if (failAt === index) return Promise.reject(new Error(`rejected ${command.type}`));
+			return Promise.resolve(true);
+		},
+	};
+	if (batchAvailable) {
+		router.batchBegin = () => {
+			events.push("begin");
+			return Promise.resolve(null);
+		};
+		router.batchEnd = () => {
+			events.push("end");
+			return Promise.resolve(null);
+		};
+		router.batchCancel = (restore: boolean) => {
+			events.push(`cancel:${restore}`);
+			return Promise.resolve(null);
+		};
+	}
+
+	return {
+		deps: {
+			isShell: () => isShell,
+			isAuthority: () => isAuthority,
+			router,
+			reportError: (error) => {
+				reported.push(error);
+			},
+		},
+		events,
+		reported,
+	};
+}
+
+const batchTrack = () => createTrack("video", { name: "V1", order: 0 });
+
+/** A clip stub — the batch contract cares about command ORDER, not clip shape. */
+const stubClip = (id: string) => ({ id }) as unknown as Clip;
+
+test("batch: every command is applied locally, synchronously, in order", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps } = makeBatchDeps();
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const track = batchTrack();
+	const commands = [addTrack(track), addClip(stubClip("c1"), track.id)];
+
+	const pending = dispatchBatch(commands);
+	// The local leg is synchronous — the UI must not wait on IPC.
+	assert.equal(localCalls.length, 2, "both commands dispatched locally before any await");
+	assert.deepEqual(
+		localCalls.map((c) => c.command.type),
+		["ADD_TRACK", "ADD_CLIP"],
+		"local order preserved",
+	);
+	assert.equal(localCalls[0].command, commands[0], "same object identity locally");
+
+	await pending;
+});
+
+test("batch: the native leg is ONE batch, replayed strictly in order", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events } = makeBatchDeps();
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const track = batchTrack();
+	await dispatchBatch([addTrack(track), addClip(stubClip("c1"), track.id)]);
+
+	assert.deepEqual(
+		events,
+		["begin", "dispatch:ADD_TRACK", "dispatch:ADD_CLIP", "end"],
+		"one batch, lane before clip — the order Rust's AddClip requires",
+	);
+});
+
+test("batch: off-shell applies locally and issues nothing native", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events } = makeBatchDeps({ isShell: false });
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const outcome = await dispatchBatch([addTrack(batchTrack())]);
+
+	assert.equal(outcome, null, "no native leg ⇒ null");
+	assert.equal(localCalls.length, 1, "web path still applies locally");
+	assert.deepEqual(events, [], "nothing issued to the native store");
+});
+
+test("batch: an empty list is a no-op, not a spurious native batch", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events } = makeBatchDeps();
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	assert.equal(await dispatchBatch([]), null);
+	assert.equal(localCalls.length, 0);
+	assert.deepEqual(events, []);
+});
+
+test("batch: a native failure cancels with restore=true and is reported (Lock 7)", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events, reported } = makeBatchDeps({ failAt: 1 });
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const track = batchTrack();
+	const outcome = await dispatchBatch([
+		addTrack(track),
+		addClip(stubClip("c1"), track.id),
+	]);
+
+	assert.equal(outcome, null, "a failed native leg resolves null, never throws");
+	assert.deepEqual(
+		events,
+		["begin", "dispatch:ADD_TRACK", "dispatch:ADD_CLIP", "cancel:true"],
+		"the batch is rolled back to the pre-gesture snapshot, never left half-applied",
+	);
+	assert.equal(reported.length, 1, "the failure reached the reporter");
+	assert.equal(localCalls.length, 2, "the local leg already committed — divergence is explicit");
+});
+
+test("batch: UI-only commands stay out of the native leg but still apply locally", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events } = makeBatchDeps();
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	// A live JS reference has no Rust representation (see native-command-scope).
+	await dispatchBatch([setPlayerRef({ play: () => {} })]);
+
+	assert.equal(localCalls.length, 1, "the ref is stored locally — that is the whole effect");
+	assert.deepEqual(events, [], "nothing crossed into Rust");
+});
+
+test("batch: a list of only UI-only commands never opens a native batch", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events } = makeBatchDeps();
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const outcome = await dispatchBatch([setPlayerRef(null), setPlayerRef(null)]);
+
+	assert.equal(outcome, null);
+	assert.equal(localCalls.length, 2);
+	assert.deepEqual(events, [], "no begin/end envelope for a purely local gesture");
+});
+
+test("batch: native-authority mode makes the local leg a non-undoable preview", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps } = makeBatchDeps({ isAuthority: true });
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	await dispatchBatch([addTrack(batchTrack())]);
+
+	assert.equal(
+		localCalls[0].opts?.skipHistory,
+		true,
+		"Rust owns undo; the local preview must not grow a second history",
+	);
+});
+
+test("batch: a native decline is reported loudly, not resolved silently (Lock 7)", async () => {
+	// The reload-divergence class: the local leg applied while Rust refused
+	// (e.g. ADD_CLIP on a missing lane). The promise still resolves `false`
+	// (outcome contract unchanged), but resolving into `void` callers must
+	// not be the only trace — "clip shows, native preview is black" with no
+	// diagnostic anywhere is exactly what this removes.
+	const localCalls: LocalCall[] = [];
+	const { deps, reported } = makeBatchDeps();
+	deps.router.dispatch = () => Promise.resolve(false);
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const track = batchTrack();
+	const outcome = await dispatchBatch([addTrack(track), addClip(stubClip("c1"), track.id)]);
+
+	assert.equal(outcome, false, "decline still resolves false (outcome contract unchanged)");
+	assert.equal(reported.length, 2, "each declined command is reported");
+	assert.match(
+		String(reported[0]),
+		/ADD_TRACK/,
+		"the report names the declined command so the gesture is attributable",
+	);
+});
+
+test("batch: without a batch seam the commands still go natively, in order", async () => {
+	const localCalls: LocalCall[] = [];
+	const { deps, events } = makeBatchDeps({ batchAvailable: false });
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
+
+	const track = batchTrack();
+	await dispatchBatch([addTrack(track), addClip(stubClip("c1"), track.id)]);
+
+	assert.deepEqual(
+		events,
+		["dispatch:ADD_TRACK", "dispatch:ADD_CLIP"],
+		"order is the load-bearing property; the envelope degrades gracefully",
+	);
 });
