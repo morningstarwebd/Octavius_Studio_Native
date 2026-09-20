@@ -85,6 +85,25 @@ pub fn flatten_mask_points(pts: &[MaskPointLike], closed: bool) -> Vec<[f64; 2]>
     out
 }
 
+/// Read one bezier handle in either wire shape: the `[x, y]` array form or
+/// the `{x, y}` object form the TS editor writes (mask-geometry.ts `Pt`).
+/// Non-finite components reject the handle (fall back to straight segments).
+fn handle_pair(obj: &serde_json::Map<String, Value>, key: &str) -> Option<[f64; 2]> {
+    let h = obj.get(key)?;
+    if let Some(a) = h.as_array() {
+        if a.len() == 2 {
+            let (x, y) = (a[0].as_f64()?, a[1].as_f64()?);
+            (x.is_finite() && y.is_finite()).then_some([x, y])
+        } else {
+            None
+        }
+    } else {
+        let o = h.as_object()?;
+        let (x, y) = (o.get("x")?.as_f64()?, o.get("y")?.as_f64()?);
+        (x.is_finite() && y.is_finite()).then_some([x, y])
+    }
+}
+
 /// Canonize one editor mask (canvas pixels) → runtime canonical schema
 /// (element-local fractions). Returns `None` if disabled/invalid.
 pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value> {
@@ -198,9 +217,10 @@ pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value
             let y_e = cy - (h / 2.0 + exp);
             let w_e = w + exp * 2.0;
             let h_e = h + exp * 2.0;
-            // cornerRadius (px) → fraction r so physical px matches: r = 2*cr/w.
-            let cr_frac = if w > 0.0 {
-                (2.0 * cr / w).clamp(0.0, 1.0)
+            // cornerRadius (px) → fraction r so physical px matches on the
+            // EXPANDED box (TS expands first, then divides: r = 2*cr/w_e).
+            let cr_frac = if w_e > 0.0 {
+                (2.0 * cr / w_e).clamp(0.0, 1.0)
             } else {
                 0.0
             };
@@ -245,20 +265,8 @@ pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value
                 let Some(o) = p.as_object() else { continue };
                 let x = o.get("x").and_then(Value::as_f64).unwrap_or(0.0);
                 let y = o.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                let hi = o.get("handleIn").and_then(Value::as_array).and_then(|a| {
-                    if a.len() == 2 {
-                        Some([a[0].as_f64()?, a[1].as_f64()?])
-                    } else {
-                        None
-                    }
-                });
-                let ho = o.get("handleOut").and_then(Value::as_array).and_then(|a| {
-                    if a.len() == 2 {
-                        Some([a[0].as_f64()?, a[1].as_f64()?])
-                    } else {
-                        None
-                    }
-                });
+                let hi = handle_pair(o, "handleIn");
+                let ho = handle_pair(o, "handleOut");
                 pts_like.push(MaskPointLike {
                     x,
                     y,
@@ -422,7 +430,10 @@ pub fn mask_bag_add(holder: &mut Value, key: &str, mask: &Value, elem_w: f64, el
             .get(key)
             .and_then(|b| b.get("masks"))
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(id)))
+            .map(|arr| {
+                arr.iter()
+                    .any(|m| m.get("id").and_then(Value::as_str) == Some(id))
+            })
             .unwrap_or(false);
         if duplicate {
             return false;
@@ -544,6 +555,21 @@ mod tests {
         assert!((out["cornerRadius"].as_f64().unwrap() - 0.2).abs() < 1e-9);
     }
 
+    /// Denominator parity (plan V2 Phase 5): TS divides by the EXPANDED width
+    /// (mask-canonicalize.ts expands first, then `2*cornerRadius/w`), so Rust
+    /// must use w_e, not the unexpanded w. With expansion the two disagree.
+    #[test]
+    fn rectangle_corner_radius_uses_expanded_width_denominator() {
+        let m = json!({"enabled": true, "type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 50, "cornerRadius": 10, "expansion": 5});
+        let out = canonicalize_mask(&m, 200.0, 100.0).unwrap();
+        // w_e = 100 + 2*5 = 110 → cr_frac = 2*10/110 ≈ 0.1818 (NOT 2*10/100).
+        let cr = out["cornerRadius"].as_f64().unwrap();
+        assert!(
+            (cr - 20.0 / 110.0).abs() < 1e-9,
+            "corner fraction must use expanded width, got {cr}"
+        );
+    }
+
     #[test]
     fn custom_mask_normalizes_points_then_flattens() {
         let m = json!({
@@ -582,6 +608,30 @@ mod tests {
         let out = canonicalize_mask(&m, 100.0, 100.0).unwrap();
         let arr = out["points"].as_array().unwrap();
         assert_eq!(SEGMENTS_PER_CURVE * 4, arr.len());
+    }
+
+    /// Wire-shape parity (plan V2 Phase 5): the TS editor writes bezier
+    /// handles as `{x, y}` objects (mask-geometry.ts `Pt`), not `[x, y]`
+    /// arrays. The canonicalizer must accept both, or custom-mask curves
+    /// silently degrade to straight segments on the native path.
+    #[test]
+    fn custom_mask_accepts_object_shaped_handles_like_ts() {
+        let m = json!({
+            "enabled": true, "type": "custom", "closed": true,
+            "points": [
+                {"x": 0, "y": 0, "handleIn": {"x": 0, "y": -25}, "handleOut": {"x": 25, "y": 0}},
+                {"x": 100, "y": 0, "handleIn": {"x": -25, "y": 0}, "handleOut": {"x": 25, "y": 0}},
+                {"x": 100, "y": 100, "handleIn": {"x": -25, "y": 0}, "handleOut": {"x": 0, "y": 25}},
+                {"x": 0, "y": 100, "handleIn": {"x": 0, "y": 25}, "handleOut": {"x": 0, "y": -25}}
+            ]
+        });
+        let out = canonicalize_mask(&m, 100.0, 100.0).unwrap();
+        let arr = out["points"].as_array().unwrap();
+        assert_eq!(
+            SEGMENTS_PER_CURVE * 4,
+            arr.len(),
+            "object handles must curve-flatten exactly like array handles"
+        );
     }
 
     #[test]
@@ -699,7 +749,14 @@ mod tests {
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["x"].as_f64().unwrap(), 0.25);
         // Unknown id must not silently insert.
-        assert!(!mask_bag_update(&mut d, "masks", "nope", &oval("nope"), 100.0, 100.0));
+        assert!(!mask_bag_update(
+            &mut d,
+            "masks",
+            "nope",
+            &oval("nope"),
+            100.0,
+            100.0
+        ));
         assert_eq!(d["masks"]["masks"].as_array().unwrap().len(), 1);
     }
 
