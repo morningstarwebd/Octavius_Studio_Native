@@ -38,6 +38,7 @@ import NativePreviewOverlay, {
 } from "../src/features/editor/player/native-preview-overlay";
 import {
 	installNativePreview,
+	setNativePreviewGate,
 	uninstallNativePreview,
 	type NativePreviewFrame,
 } from "../src/features/editor/player/native-preview";
@@ -150,7 +151,15 @@ function code(path: string): string {
 
 function reset(): void {
 	uninstallNativePreview();
+	// P1: uninstall early-returns when never installed — close the gate
+	// explicitly so every test starts with Native OFF.
+	setNativePreviewGate(false);
 	delete (globalThis as unknown as { window?: unknown }).window;
+}
+
+/** Open the P1 gate the way the toggle does when the shell confirms ON. */
+function openGate(): void {
+	setNativePreviewGate(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +214,7 @@ test("paints a streamed frame as an <img>", () => {
 	const host = installFakeHost();
 	installNativePreview();
 	host.completeListen();
+	openGate();
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 
 	const markup = render();
@@ -223,6 +233,7 @@ test("adds the data-url prefix exactly once", () => {
 	const host = installFakeHost();
 	installNativePreview();
 	host.completeListen();
+	openGate();
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 
 	const markup = render();
@@ -241,6 +252,7 @@ test("is purely visual — never intercepts input, never crops", () => {
 	const host = installFakeHost();
 	installNativePreview();
 	host.completeListen();
+	openGate();
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 
 	const markup = render();
@@ -267,6 +279,7 @@ test("marks itself with the documented attribute", () => {
 	const host = installFakeHost();
 	installNativePreview();
 	host.completeListen();
+	openGate();
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 
 	assert.ok(
@@ -283,6 +296,7 @@ test("stops painting after teardown", async () => {
 	const host = installFakeHost();
 	installNativePreview();
 	host.completeListen();
+	openGate();
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 	assert.ok(render() !== "", "precondition: painting before teardown");
 
@@ -299,6 +313,7 @@ test("a frame from a retired lifetime cannot resurrect the raster", async () => 
 	const host = installFakeHost();
 	installNativePreview();
 	host.completeListen();
+	openGate();
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 	assert.ok(render() !== "", "precondition: painting");
 
@@ -309,6 +324,49 @@ test("a frame from a retired lifetime cannot resurrect the raster", async () => 
 	// stale callback would repaint a frame the user has switched off.
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 	assert.equal(render(), "", "a retired lifetime must not repaint");
+
+	host.teardown();
+	reset();
+});
+
+// ---------------------------------------------------------------------------
+// P1 — Native OFF means zero native pixels on screen
+// ---------------------------------------------------------------------------
+
+test("paints nothing while the gate is closed, even with a stored frame", () => {
+	reset();
+	const host = installFakeHost();
+	installNativePreview();
+	host.completeListen();
+	// A frame lands while the gate is closed (stale stream frame after
+	// disable): the mirror stores it, but the overlay must stay empty.
+	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
+	assert.equal(
+		render(),
+		"",
+		"Native OFF must never cover the web renderer, cached frame or not",
+	);
+
+	host.teardown();
+	reset();
+});
+
+test("closing the gate unpaints a visible frame (the stuck-black fix)", () => {
+	reset();
+	const host = installFakeHost();
+	installNativePreview();
+	host.completeListen();
+	openGate();
+	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
+	assert.ok(render() !== "", "precondition: painting while open");
+
+	// What the toggle does on OFF: close the gate (drops pixels atomically).
+	setNativePreviewGate(false);
+	assert.equal(
+		render(),
+		"",
+		"disabling must instantly unpaint — no reload may be required",
+	);
 
 	host.teardown();
 	reset();
