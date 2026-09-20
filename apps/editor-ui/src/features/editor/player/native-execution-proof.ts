@@ -108,6 +108,53 @@ export interface ExecutionProofSnapshot {
 	unreached: ExecutionSurface[];
 }
 
+// ─── classification ─────────────────────────────────────────────────────────
+
+/**
+ * The part of a native preview frame that decides what the raster surface
+ * should report. Structural, so this stays dependency-free.
+ */
+export interface PreviewRasterEvidence {
+	/** `details.src` of every clip the shell had to skip. */
+	skipped_sources?: string[];
+}
+
+/**
+ * Classify what the program monitor's pixels actually represent.
+ *
+ * WHY THIS IS NOT JUST `frame ? "native" : "typescript"`:
+ * `ner_renderer` SKIPS a media clip whose source it cannot resolve — by design,
+ * so a missing decoder never turns into invented pixels. `blob:` (what the old
+ * web import path produces) is the live case. So a native frame CAN be produced
+ * and still contain none of the user's media: the monitor is black while "a
+ * native frame was painted" is *literally true*.
+ *
+ * Reporting `native` there is a false green inside the very tool built to catch
+ * false greens — the user sees black and the readout tells them it worked. A
+ * frame that had to skip media therefore reports `degraded`, naming what is
+ * missing, so a black monitor is attributable rather than mysterious.
+ *
+ * Extracted as a pure function so the rule is testable: the only caller is a
+ * React effect on a component this repo's test environment cannot mount.
+ */
+export function classifyPreviewRaster(frame: PreviewRasterEvidence | null): {
+	path: ExecutionPath;
+	reason: string;
+} {
+	if (frame == null) {
+		return { path: "typescript", reason: "no-native-frame" };
+	}
+	const missing = frame.skipped_sources ?? [];
+	if (missing.length === 0) {
+		return { path: "native", reason: "native-frame-painted" };
+	}
+	const extra = missing.length > 1 ? ` (+${missing.length - 1} more)` : "";
+	return {
+		path: "degraded",
+		reason: `media-source-unresolvable: ${missing[0]}${extra}`,
+	};
+}
+
 // ─── enablement ─────────────────────────────────────────────────────────────
 
 /**
@@ -169,6 +216,45 @@ export function recordExecution(
 		path,
 		reason,
 		count: (prev?.count ?? 0) + 1,
+		at: typeof performance !== "undefined" ? performance.now() : Date.now(),
+	});
+}
+
+/**
+ * Correct the most recent verdict for `surface` — WITHOUT incrementing the
+ * invocation count.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * Several gated sites route to native fire-and-forget, so the DECISION ("send
+ * this to Rust") and the OUTCOME ("Rust did it") are separated by an async IPC
+ * round-trip and can disagree. Recording only the decision makes the readout
+ * optimistic: it reports `native` for a dispatch that then **failed**, which is
+ * exactly how a `SET_PLAYER_REF`-style rejection stayed invisible while the
+ * table said the native path was running.
+ *
+ * The attempt is still recorded immediately, so a dispatch that never settles
+ * reads as an attempt rather than as "the surface was never exercised". This
+ * corrects the verdict once the outcome is known, which is what makes the
+ * record mean *"which implementation actually ran"* rather than *"which
+ * implementation we asked for"*.
+ *
+ * A no-op when the proof is off, and when `surface` has no record yet — a
+ * verdict that was never made cannot be revised, and inventing one would
+ * collapse the `unreached` ≠ "it ran" distinction the snapshot depends on.
+ */
+export function reviseExecution(
+	surface: ExecutionSurface,
+	path: ExecutionPath,
+	reason: string,
+): void {
+	if (!isExecutionProofEnabled()) return;
+	const prev = records.get(surface);
+	if (!prev) return;
+	records.set(surface, {
+		path,
+		reason,
+		count: prev.count,
 		at: typeof performance !== "undefined" ? performance.now() : Date.now(),
 	});
 }
