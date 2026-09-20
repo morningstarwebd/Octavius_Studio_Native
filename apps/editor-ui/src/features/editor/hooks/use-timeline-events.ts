@@ -136,9 +136,24 @@ const useTimelineEvents = (): void => {
             engineStore.getState().ui?.isPlaying ? { type: "pause" } : { type: "play" },
           );
           break;
-        case "SEEK_BY_FRAMES":
+        case "SEEK_BY_FRAMES": {
           driveNativeTransport({ type: "stepFrames", frames: event.frames });
+          // Both native legs belong in THIS switch — the switch above is the
+          // native mirror, the switch below is the web player. The sink's target
+          // is derived from the STORE playhead, exactly as the timeline header's
+          // frame buttons derive theirs, and never from the web player's `ref`:
+          // it used to live in the web switch behind `if (!ref) return`, so in
+          // the shell the sink leg silently disappeared whenever no player
+          // element was mounted, and its target came from a TypeScript-only
+          // object rather than the playhead the user can see.
+          const stepFps = fpsRef.current > 0 ? fpsRef.current : 30;
+          const stepBaseMs = engineStore.getState().ui?.playheadTime ?? 0;
+          driveNativeAudio({
+            type: "seek",
+            timeMs: Math.max(0, stepBaseMs + (event.frames / stepFps) * 1000),
+          });
           break;
+        }
       }
       switch (event.type) {
         case "SEEK": {
