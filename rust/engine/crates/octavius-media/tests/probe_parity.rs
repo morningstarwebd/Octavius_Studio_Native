@@ -10,9 +10,7 @@ use std::path::{Path, PathBuf};
 fn parity_dir() -> PathBuf {
     std::env::var("PARITY_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity")
-        })
+        .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity"))
 }
 
 #[test]
@@ -20,7 +18,10 @@ fn probe_the_parity_media_file_and_dump_metadata() {
     let dir = parity_dir();
     let file = dir.join("media").join("clip.mp4");
     if !file.exists() {
-        eprintln!("SKIP probe_parity: {} missing (generate it with ffmpeg)", file.display());
+        eprintln!(
+            "SKIP probe_parity: {} missing (generate it with ffmpeg)",
+            file.display()
+        );
         return;
     }
 
