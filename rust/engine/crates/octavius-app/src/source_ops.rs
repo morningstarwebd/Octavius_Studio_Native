@@ -155,12 +155,18 @@ pub struct SourceDragPayload {
     pub has_in_out: bool,
 }
 
-pub fn build_drag_payload(state: &SourceState, file_type: Option<&str>) -> Option<SourceDragPayload> {
+pub fn build_drag_payload(
+    state: &SourceState,
+    file_type: Option<&str>,
+) -> Option<SourceDragPayload> {
     if state.source_src.is_empty() || state.source_kind.is_empty() {
         return None;
     }
     let fps = SOURCE_DEFAULT_FPS;
-    let in_sec = state.in_frame_clamped().map(|f| f as f64 / fps).unwrap_or(0.0);
+    let in_sec = state
+        .in_frame_clamped()
+        .map(|f| f as f64 / fps)
+        .unwrap_or(0.0);
     let out_sec = state
         .out_frame_clamped()
         .map(|f| f as f64 / fps)
@@ -448,8 +454,20 @@ mod tests {
         assert_eq!(track.clip_ids.len(), 1);
         let clip = &store.project.clips[&track.clip_ids[0]];
         // display 0..500, trim 0..500, source duration recorded.
-        assert_eq!(clip.display, TimeRange { from: 0.0, to: 500.0 });
-        assert_eq!(clip.trim, TimeRange { from: 0.0, to: 500.0 });
+        assert_eq!(
+            clip.display,
+            TimeRange {
+                from: 0.0,
+                to: 500.0
+            }
+        );
+        assert_eq!(
+            clip.trim,
+            TimeRange {
+                from: 0.0,
+                to: 500.0
+            }
+        );
         assert_eq!(clip.insertion_in, Some(0.0));
         assert_eq!(clip.insertion_out, Some(500.0));
         assert_eq!(clip.source_duration, Some(0.5));
@@ -473,8 +491,14 @@ mod tests {
         existing.clip_type = ClipType::Audio;
         existing.track_id = a1.clone();
         existing.name = "pre".into();
-        existing.display = TimeRange { from: 0.0, to: 100.0 };
-        existing.trim = TimeRange { from: 0.0, to: 100.0 };
+        existing.display = TimeRange {
+            from: 0.0,
+            to: 100.0,
+        };
+        existing.trim = TimeRange {
+            from: 0.0,
+            to: 100.0,
+        };
         store.dispatch(add_clip(existing, Some(a1.clone())));
 
         let mut s = audio_state(500.0);
@@ -490,9 +514,21 @@ mod tests {
             .get(track.clip_ids.last().unwrap())
             .unwrap();
         // startMs = max display.to = 100 (existing clip).
-        assert_eq!(clip.display, TimeRange { from: 100.0, to: 300.0 });
+        assert_eq!(
+            clip.display,
+            TimeRange {
+                from: 100.0,
+                to: 300.0
+            }
+        );
         // trim = inSec*1000 .. inSec*1000 + 200 = 100..300.
-        assert_eq!(clip.trim, TimeRange { from: 100.0, to: 300.0 });
+        assert_eq!(
+            clip.trim,
+            TimeRange {
+                from: 100.0,
+                to: 300.0
+            }
+        );
         assert_eq!(clip.insertion_in, Some(100.0));
         assert_eq!(clip.insertion_out, Some(300.0));
         let dur: f64 = clip.details["duration"].as_f64().unwrap();
@@ -525,7 +561,10 @@ mod tests {
         s.source_src = "file://clip.mp4".into();
         s.source_name = "clip.mp4".into();
         let tid = insert_to_timeline(&mut store, &s, None).expect("returns track id");
-        assert_eq!(store.project.tracks.get(&tid).unwrap().track_type, TrackType::Video);
+        assert_eq!(
+            store.project.tracks.get(&tid).unwrap().track_type,
+            TrackType::Video
+        );
         // clip landed on the newly created V1.
         assert_eq!(store.project.tracks.get(&tid).unwrap().clip_ids.len(), 1);
     }
