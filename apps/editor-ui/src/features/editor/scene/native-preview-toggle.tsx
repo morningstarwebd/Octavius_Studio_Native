@@ -43,7 +43,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { isNativeShell } from "../bridge/native-event-bridge";
-import { setNativePreviewEnabled } from "../player/native-preview-driver";
+import {
+	adoptNativePreviewDefault,
+	setNativePreviewEnabled,
+} from "../player/native-preview-driver";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 import { dbg } from "../utils/debug-logger";
 
@@ -114,6 +117,26 @@ export default function NativePreviewToggle() {
 	const [enabled, setEnabled] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
+
+	// Adopt the shell's default on mount. Lock 6: the default is a Rust policy
+	// (`preview_default.rs`) — off during migration, ON after the recorded proof
+	// gate. Reading it here means the control paints the shell's real state
+	// instead of assuming "off", so a future flip needs no change in this file.
+	useEffect(() => {
+		if (!isNativeShell()) return;
+		let cancelled = false;
+		void adoptNativePreviewDefault()
+			.then((shellEnabled) => {
+				if (!cancelled) setEnabled(shellEnabled);
+			})
+			.catch(() => {
+				/* adopting a default never fails loudly: the shell's answer is
+				   authoritative and a probe failure leaves the control off. */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	const toggle = useCallback(async () => {
 		setBusy(true);
