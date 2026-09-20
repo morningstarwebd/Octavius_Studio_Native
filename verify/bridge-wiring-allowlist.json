@@ -76,6 +76,276 @@
       "contractTest": "apps/editor-ui/tests/native-preview-driver-contract.test.ts",
       "wiredOn": "2026-09-18"
     },
+    "octavius_batch_begin": {
+      "reason": "Batch contract (plan V2 Phase 1/2): multi-command gestures (menu-bar onPaste) collapse into ONE native undo entry, mirroring TS beginBatch. Thin wrapper over Store::begin_batch (nests safely).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-batch-contract.test.ts",
+      "wiredOn": "2026-09-19"
+    },
+    "octavius_batch_end": {
+      "reason": "Batch contract close half. No-op without a matching begin (Store::end_batch guards depth 0).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-batch-contract.test.ts",
+      "wiredOn": "2026-09-19"
+    },
+    "octavius_batch_cancel": {
+      "reason": "Batch abort half. restore=true rolls the native project back (menu-bar onPaste failure path, Lock 7 explicit degraded). Argument is `restore` for Rust `restore: bool`.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-batch-contract.test.ts",
+      "wiredOn": "2026-09-19"
+    },
+    "octavius_playback_stop": {
+      "reason": "Phase 3 transport completion: stop (pause + rewind to 0). Router-ready and allowlisted; no stop button exists in the UI yet, so no driveNativeTransport intent until a producer lands.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_playback_set_rate": {
+      "reason": "Phase 3 transport completion: preview speed, clamped natively 0.1–4 like the TS reducer. Driven by the AI set_timeline_playback_rate tool via the new driveNativeTransport rate intent.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_playback_set_loop": {
+      "reason": "Phase 3 transport completion: mark-in/out loop (transport-local, never mirrored). Router-ready; no loop toggle UI exists yet.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_playback_get_transport": {
+      "reason": "Phase 3 transport completion: read current transport (hydration / polling fallback). Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_playback_sync_from_store": {
+      "reason": "Phase 3 clock coherence: push store truth (playhead/playing/rate) into the native clock after local undo/redo (navbar, AI tools), which rewrite state outside transport commands. Argument names playheadMs/playing/rate (camelCase for playhead_ms).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-transport-driver-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_keyframe_add": {
+      "reason": "Phase 5 per-key mirror: keyframe panel add commits the single key natively (addressable id for follow-ups). Args clipId/property/timeMs/value/interpolation/keyframeId.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_keyframe_update": {
+      "reason": "Phase 5 per-key mirror: value/interpolation retarget of one key.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_keyframe_remove": {
+      "reason": "Phase 5 per-key mirror: drop one key.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_keyframe_move": {
+      "reason": "Phase 5 per-key mirror: retime one key (resorts natively).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_mask_add": {
+      "reason": "Phase 5 per-mask mirror: append a canonicalized mask to the clip (or effect) bag. Router-ready; panel commits ride UPDATE_CLIP via the facade today.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_mask_update": {
+      "reason": "Phase 5 per-mask mirror: replace one mask by id. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_mask_remove": {
+      "reason": "Phase 5 per-mask mirror: drop one mask by id. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 5",
+      "contractTest": "apps/editor-ui/tests/native-keyframe-mask-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_pick_media": {
+      "reason": "Phase 7 ingest API: native open-file dialog (replaces <input type=file> when the UI opts in). Router-ready; pipeline rerouting waits for M1.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_probe_media": {
+      "reason": "Phase 7 ingest API: stateless ffprobe + SHA-256 probe. Failures arrive as ProbeResult.error data. Router-ready; pipeline rerouting waits for M1.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_import_media": {
+      "reason": "Phase 7 ingest API: transactional library import (one native undo entry). Router-ready; pipeline rerouting waits for M1.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_get_media": {
+      "reason": "Phase 7 ingest API: list native library rows (read-only). Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_extract_thumbnail": {
+      "reason": "Phase 7 ingest API: ffmpeg thumbnail PNG for an imported asset (assetId/timeMs/outDir camelCase). Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_pick_project_file": {
+      "reason": "Phase 8 persistence: native save/open dialog (rfd, project filters). kind save|open; unknown kind errors loudly. Router-ready; File menu wired.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_project_save": {
+      "reason": "Phase 8 persistence: File Save/Save As persist the NATIVE store (the authority) via persistence_ops. Returns bytes written.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_project_load": {
+      "reason": "Phase 8 persistence: File Open loads into the native store and returns the project; TS hydrates LOCALLY via LOAD_PROJECT (Rust rejects LoadProject by design).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_new_project": {
+      "reason": "Phase 8 persistence API: reset to a fresh native project. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_get_project": {
+      "reason": "Phase 8 persistence API: read the native project (verification / hydration source). Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_load": {
+      "reason": "Phase 9 audio shell: point the cpal sink at an assets directory. Router-ready; output routing (mixer/device winner) waits for on-device proof.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_play": {
+      "reason": "Phase 9 audio shell: start the sink. Router-ready; see load.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_pause": {
+      "reason": "Phase 9 audio shell: pause the sink. Router-ready; see load.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_seek": {
+      "reason": "Phase 9 audio shell: seek the sink (timeMs camelCase). Router-ready; see load.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_set_volume": {
+      "reason": "Phase 9 audio shell: master sink volume (volume01 camelCase for volume_0_1). Router-ready; see load.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_playhead": {
+      "reason": "Phase 9 audio shell: read sink playhead. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_is_active": {
+      "reason": "Phase 9 audio shell: sink active flag. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_cache_stats": {
+      "reason": "Phase 8 cache diagnostics: read native FIFO stats. Router-ready; the TS bake bar stays the visible cache UI.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_cache_clear": {
+      "reason": "Phase 8 cache diagnostics: drop all native coverage. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_cache_set_capacity": {
+      "reason": "Phase 8 cache diagnostics: resize the native FIFO. Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_cache_invalidate": {
+      "reason": "Phase 8 cache diagnostics: invalidate native coverage at/after fromMs (from_ms camelCase). Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_cache_tier": {
+      "reason": "Phase 8 cache diagnostics: tier at timeMs (baked/cached/uncached). Router-ready.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-cache-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_clipboard_copy": {
+      "reason": "Clipboard-buffer truth (plan V2 Phase 2): every TS setClipboard (menu-bar onCopy/onCut, timeline handleCopy/handleCut) also buffers the same existing ids in the Rust Store clipboard, so the buffers cannot diverge. Store-local, never history. Argument is camelCase `clipIds` for Rust `clip_ids: Vec<String>`.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 2",
+      "contractTest": "apps/editor-ui/tests/native-clipboard-contract.test.ts",
+      "wiredOn": "2026-09-19"
+    },
+    "octavius_undo": {
+      "reason": "Phase 3 history cutover: in the shell Rust owns undo (120 entries). Navbar undo calls this, then hydrates via octavius_get_project + TS-local LOAD_PROJECT (skipHistory) + resetHistory + keyframe mirror + clock/audio/history refresh. False = empty stack (decline, never also pop TS); null = off-shell (web keeps engineStore).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-history-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_redo": {
+      "reason": "Phase 3 history cutover: redo half of octavius_undo (same hydrate sequence).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-history-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_undo_redo_state": {
+      "reason": "Phase 3 history cutover: drives the shell's undo/redo button state (cached snapshot, refreshed by the Lock 3 mirror on every content mutation and explicitly after each native-authority gesture). Snake_case wire shape mapped to camelCase at the client.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-history-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_store_revision": {
+      "reason": "Lock 3 revision probe: cheap drift check (one integer) for gesture boundaries and audio buffer freshness. Mirrors compare against the revision their hydrated project came with.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Lock 3",
+      "contractTest": "apps/editor-ui/tests/native-history-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_clipboard_paste": {
+      "reason": "Phase 2 paste authority: Rust performs the paste from its clipboard at the explicit playheadMs (fresh uuids, internal selection, ONE undo entry). TS hydrates via octavius_get_project + LOAD_PROJECT instead of constructing clips. False = empty native clipboard (no-op); null = off-shell (web keeps local construction).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 2",
+      "contractTest": "apps/editor-ui/tests/native-paste-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius_audio_set_fade": {
+      "reason": "Phase 9 transport gain: linear fade-in/out ramps (ms) applied per frame on the native pull — the native side of the TS export linearRamp preview fades. Per-clip values ride the load()-time snapshot; this leg is explicit master control.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
+    "octavius://project-changed": {
+      "reason": "Lock 3 sync event: the shell publishes { revision, changed } after every applied content mutation (transport-only mirrors never publish). The UI subscribes READ-ONLY: records the revision and refreshes the cheap history snapshot, never the whole project per event. Full hydration stays at explicit gesture boundaries.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Lock 3",
+      "contractTest": "apps/editor-ui/tests/native-revision-mirror-contract.test.ts",
+      "wiredOn": "2026-09-20"
+    },
     "octavius_drop_media": {
       "reason": "Fix 1 — timeline media drag/drop routes through the native store. `octavius_app::timeline_ops::commit_external_drop` is the native half of the web UI's `addFileToTimeline` gesture (store/upload-store.ts:211): lane resolution (explicit target -> lowest-end lane -> auto-created V{n}/A{n}), gap-fitted placement at the drop time, first-video canvas/fps adoption, clip insertion, sequence-duration extension, selection, and the playhead reveal — all collapsed into ONE undo entry by begin_batch/end_batch. Additive: the web store dispatch still runs for pixels, and off-shell (invokeNative === null) the client reports {applied:false} and touches nothing. Argument is camelCase `intent`, matching Rust DropIntent #[serde(rename_all = \"camelCase\")] and Tauri's default camelCase arg renaming. Returns the post-drop project so the UI hydrates in the same round trip.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 2 fix-order item 1",
