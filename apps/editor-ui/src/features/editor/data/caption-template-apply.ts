@@ -1,6 +1,14 @@
 import type { CaptionTemplate, ActiveTypography } from "./caption-template-types";
 import { updateDetails } from "../engine/commands";
 import { engineStore } from "../engine/engine-core";
+import { createEditorDispatcher } from "../bridge/dispatch-facade";
+
+// Lock 1: non-React module, so the facade is bound once at module level over
+// engineStore.dispatch (same pattern as use-timeline-events.ts). Template
+// application then reaches the native store instead of stopping at the TS one.
+const dispatchIntent = createEditorDispatcher((command, opts) =>
+  engineStore.dispatch(command, opts),
+);
 
 // A caption word as stored in clip.details.words. Only the power-word flags
 // are needed to expand `activeTypography`.
@@ -217,11 +225,13 @@ export function applyCaptionTemplate(
 		const clip = state.clips[clipId];
 		const words = (clip?.details?.words as WordFlag[] | undefined) ?? [];
 		const patch = buildTemplateDetailsPatch(template, words);
-		engineStore.dispatch(
+		void dispatchIntent(
 			updateDetails(clipId, {
 				...patch,
 				appliedTemplateId: template.id,
 			}),
-		);
+		).catch((error: unknown) => {
+			console.error("[caption-template-apply] native template mirror failed", error);
+		});
 	}
 }
