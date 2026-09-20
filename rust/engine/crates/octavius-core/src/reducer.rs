@@ -69,7 +69,7 @@ pub fn clamp_playhead_to_content(project: &Project, time_ms: f64) -> f64 {
 pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
     match cmd {
         EditorCommand::LoadProject(_) => false, // full replace handled by loader
-        EditorCommand::AddTrack(track) => {
+        EditorCommand::AddTrack { track } => {
             let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
                 return false;
             };
@@ -2476,7 +2476,7 @@ mod tests {
     #[test]
     fn scripted_edit_sequence_matches_ts_semantics() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         assert!(reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -2518,7 +2518,7 @@ mod tests {
     #[test]
     fn split_outside_clip_is_noop_like_ts_guard() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -2538,21 +2538,23 @@ mod tests {
     #[test]
     fn move_clip_moves_only_the_named_clip_and_validates_track_group() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
-            EditorCommand::AddTrack(Track {
-                id: "audio1".into(),
-                track_type: TrackType::Audio,
-                group: TrackGroup::Audio,
-                name: "A0".into(),
-                order: 1,
-                locked: false,
-                muted: false,
-                hidden: false,
-                clip_ids: vec![],
-                paired_track_id: None,
-            }),
+            EditorCommand::AddTrack {
+                track: Track {
+                    id: "audio1".into(),
+                    track_type: TrackType::Audio,
+                    group: TrackGroup::Audio,
+                    name: "A0".into(),
+                    order: 1,
+                    locked: false,
+                    muted: false,
+                    hidden: false,
+                    clip_ids: vec![],
+                    paired_track_id: None,
+                },
+            },
         );
         let mut a = clip("a", 0.0, 1000.0);
         a.link_group_id = Some("g".into());
@@ -2608,7 +2610,7 @@ mod tests {
     #[test]
     fn remove_track_drops_its_clips() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -2628,7 +2630,7 @@ mod tests {
     #[test]
     fn delete_clip_command_expands_to_whole_link_group() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         let mut a = clip("a", 0.0, 1000.0);
         a.link_group_id = Some("g".into());
         let mut b = clip("b", 100.0, 1100.0);
@@ -2891,7 +2893,7 @@ mod tests {
     #[test]
     fn keyframe_segment_cache_and_guides_mutate_state_like_ts() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -2966,7 +2968,7 @@ mod tests {
     #[test]
     fn update_effect_params_deep_merge_like_ts() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -3041,7 +3043,7 @@ mod tests {
         merged.is_merged = true;
         merged.name = "first + second".into();
         merged.merged_clip_data = Some(vec![first.clone(), second.clone()]);
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -3267,7 +3269,7 @@ mod tests {
         missing_seq.sequences.clear();
         assert!(!reduce(
             &mut missing_seq,
-            EditorCommand::AddTrack(track("t1", 0))
+            EditorCommand::AddTrack { track: track("t1", 0) }
         ));
         assert!(!reduce(
             &mut missing_seq,
@@ -3307,7 +3309,7 @@ mod tests {
         assert!(reduce(&mut p, EditorCommand::SetMarkOut { timeMs: None }));
         assert!(p.ui.mark_out.is_none());
 
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -3373,7 +3375,7 @@ mod tests {
     #[test]
     fn split_partitions_keyframes_names_selection_and_track_membership_like_ts() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         let mut a = clip("a", 0.0, 2000.0);
         a.trim = TimeRange {
             from: 0.0,
@@ -3451,7 +3453,7 @@ mod tests {
     #[test]
     fn clone_commands_create_numbered_lanes_copies_and_selection_like_ts() {
         let mut p = create_empty_project_without_lanes("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -3499,7 +3501,7 @@ mod tests {
     #[test]
     fn merge_clips_builds_compound_clip_and_rejects_gaps_like_ts() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         let mut m1 = clip("m1", 0.0, 1000.0);
         m1.trim = TimeRange {
             from: 0.0,
@@ -3572,21 +3574,23 @@ mod tests {
     #[test]
     fn apply_transition_validates_duplicates_overlaps_and_clamps_like_ts() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
-            EditorCommand::AddTrack(Track {
-                id: "t2".into(),
-                track_type: TrackType::Video,
-                group: TrackGroup::Video,
-                name: "V9".into(),
-                order: 1,
-                locked: false,
-                muted: false,
-                hidden: false,
-                clip_ids: vec![],
-                paired_track_id: None,
-            }),
+            EditorCommand::AddTrack {
+                track: Track {
+                    id: "t2".into(),
+                    track_type: TrackType::Video,
+                    group: TrackGroup::Video,
+                    name: "V9".into(),
+                    order: 1,
+                    locked: false,
+                    muted: false,
+                    hidden: false,
+                    clip_ids: vec![],
+                    paired_track_id: None,
+                },
+            },
         );
         let mut a = clip("a", 0.0, 2000.0);
         a.trim = TimeRange {
@@ -3761,7 +3765,7 @@ mod tests {
     #[test]
     fn simple_state_commands_have_observable_parity_evidence() {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         let mut a = clip("a", 0.0, 1000.0);
         a.link_group_id = Some("g".into());
         reduce(
@@ -4063,7 +4067,7 @@ mod tests {
         ));
         assert_eq!(p.media_assets[0].id, "new");
 
-        reduce(&mut p, EditorCommand::AddTrack(track("src", 5)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("src", 5) });
         p.tracks.get_mut("src").unwrap().name = "V5".into();
         assert!(reduce(
             &mut p,
@@ -4083,7 +4087,7 @@ mod tests {
         assert_eq!(p.tracks[&seq.track_ids[2]].name, "V6");
         assert_eq!(seq.track_ids[1], "src");
 
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 10)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 10) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
@@ -4258,7 +4262,7 @@ mod tests {
 
     fn seeded() -> Project {
         let mut p = create_empty_project("t");
-        reduce(&mut p, EditorCommand::AddTrack(track("t1", 0)));
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
         reduce(
             &mut p,
             EditorCommand::AddClip {
