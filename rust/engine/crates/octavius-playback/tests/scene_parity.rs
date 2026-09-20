@@ -53,9 +53,7 @@ impl ner_decoder::FrameProvider for SolidFrameProvider {
 fn parity_dir() -> PathBuf {
     std::env::var("PARITY_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity")
-        })
+        .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity"))
 }
 
 /// `(name, transform, opacity)` for one case. All cases use the same 64×64
@@ -171,11 +169,7 @@ fn dump_native_scene_frames_and_shared_projects() {
         );
 
         let frame = octavius_playback::scene::render_monitor_with_providers(
-            &project,
-            500.0,
-            64,
-            64,
-            &providers,
+            &project, 500.0, 64, 64, &providers,
         )
         .expect("render_monitor_with_providers must succeed");
 
@@ -201,11 +195,23 @@ fn dump_native_scene_frames_and_shared_projects() {
         // rather than "transparent".
         match name {
             "solid" => {
-                assert!(is_red(px(32, 32)), "{name}: centre must be red, got {:?}", px(32, 32));
-                assert!(is_red(px(0, 0)), "{name}: corner must be red, got {:?}", px(0, 0));
+                assert!(
+                    is_red(px(32, 32)),
+                    "{name}: centre must be red, got {:?}",
+                    px(32, 32)
+                );
+                assert!(
+                    is_red(px(0, 0)),
+                    "{name}: corner must be red, got {:?}",
+                    px(0, 0)
+                );
             }
             "scaled" => {
-                assert!(is_red(px(32, 32)), "{name}: centre must be red, got {:?}", px(32, 32));
+                assert!(
+                    is_red(px(32, 32)),
+                    "{name}: centre must be red, got {:?}",
+                    px(32, 32)
+                );
                 assert!(
                     !is_red(px(0, 0)),
                     "{name}: corner must be UNCOVERED (scaled to centre), got {:?}",
@@ -213,7 +219,11 @@ fn dump_native_scene_frames_and_shared_projects() {
                 );
             }
             "offset" => {
-                assert!(is_red(px(32, 32)), "{name}: centre must be red, got {:?}", px(32, 32));
+                assert!(
+                    is_red(px(32, 32)),
+                    "{name}: centre must be red, got {:?}",
+                    px(32, 32)
+                );
                 assert!(
                     !is_red(px(0, 32)),
                     "{name}: left edge must be uncovered by +16px, got {:?}",
@@ -230,7 +240,11 @@ fn dump_native_scene_frames_and_shared_projects() {
             _ => unreachable!(),
         }
 
-        println!("native {name} centre={:?} corner={:?}", px(32, 32), px(0, 0));
+        println!(
+            "native {name} centre={:?} corner={:?}",
+            px(32, 32),
+            px(0, 0)
+        );
 
         manifest.push(serde_json::json!({
             "name": name,
