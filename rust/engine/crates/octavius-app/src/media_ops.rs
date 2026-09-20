@@ -32,6 +32,12 @@ pub struct ImportedAsset {
     pub duration_ms: Option<f64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Real on-disk size in bytes. Reported so the UI never has to invent a
+    /// `0` placeholder (the "0B row" defect): a media row with no size is
+    /// indistinguishable from a broken import.
+    pub size_bytes: u64,
+    /// Absolute filesystem path — the canonical native source identity.
+    pub path: String,
 }
 
 /// Map a file extension to the TS media kind.
@@ -46,6 +52,49 @@ pub fn kind_for_extension(ext: &str) -> &'static str {
         "mp3" | "wav" | "aac" | "m4a" | "flac" | "ogg" | "opus" | "aiff" => "audio",
         _ => "video",
     }
+}
+
+/// Map a file extension to a MIME type.
+///
+/// The UI stores `contentType` on every upload and the browser path fills it
+/// from `File.type`; the native path had no equivalent, so native rows carried
+/// an empty content type. Unknown extensions fall back to `application/octet-stream`
+/// (honest "we do not know") rather than guessing a media type.
+pub fn mime_for_extension(ext: &str) -> &'static str {
+    match ext.to_ascii_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "avi" => "video/x-msvideo",
+        "mpeg" | "mpg" => "video/mpeg",
+        "mts" | "m2ts" => "video/mp2t",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "webp" => "image/webp",
+        "tif" | "tiff" => "image/tiff",
+        "avif" => "image/avif",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "aac" => "audio/aac",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "opus" => "audio/opus",
+        "aiff" => "audio/aiff",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Byte size of a real file, or `0` when it cannot be read.
+///
+/// A missing/unreadable file is not an import failure here — the probe and the
+/// `is_file` guard upstream already own that decision — so this never fails an
+/// otherwise valid import.
+pub fn file_size_bytes(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
 }
 
 /// Import a media file into the project's media library.
@@ -102,6 +151,8 @@ pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset
         duration_ms: record.duration_ms,
         width: record.width,
         height: record.height,
+        size_bytes: file_size_bytes(path),
+        path: path.to_string_lossy().into_owned(),
     })
 }
 
@@ -117,6 +168,10 @@ pub struct MediaRow {
     pub dimensions: String,
     /// Filesystem path when the asset is backed by a real file.
     pub path: String,
+    /// Real on-disk size in bytes (`0` when the file is gone).
+    pub size_bytes: u64,
+    /// Human-readable size, e.g. `"12.4 MB"`; empty when unknown.
+    pub size: String,
 }
 
 /// Format a duration in ms the way the TS browser label does (`1.5s`).
@@ -124,6 +179,30 @@ pub fn format_duration(ms: Option<f64>) -> String {
     match ms {
         Some(v) if v.is_finite() && v > 0.0 => format!("{:.1}s", v / 1000.0),
         _ => String::new(),
+    }
+}
+
+/// Format a byte count the way the TS panel does (`12.4 MB`).
+///
+/// Binary units (1024) with one decimal, matching the browser path's
+/// human-readable labels. `0` renders as an empty string rather than `"0 B"`:
+/// a zero here means "unknown", and printing `0 B` is exactly the placeholder
+/// this surface exists to stop showing.
+pub fn format_size(bytes: u64) -> String {
+    if bytes == 0 {
+        return String::new();
+    }
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
     }
 }
 
@@ -137,16 +216,25 @@ pub fn media_rows(store: &Store) -> Vec<MediaRow> {
         .project
         .media_assets
         .iter()
-        .map(|a| MediaRow {
-            id: a.id.clone(),
-            name: a.name.clone(),
-            kind: a.kind.clone(),
-            duration: format_duration(a.duration),
-            dimensions: match (a.width, a.height) {
-                (Some(w), Some(h)) if w > 0 && h > 0 => format!("{w}×{h}"),
-                _ => String::new(),
-            },
-            path: a.native_path.clone().unwrap_or_default(),
+        .map(|a| {
+            let size_bytes = a
+                .native_path
+                .as_deref()
+                .map(|p| file_size_bytes(Path::new(p)))
+                .unwrap_or(0);
+            MediaRow {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                kind: a.kind.clone(),
+                duration: format_duration(a.duration),
+                dimensions: match (a.width, a.height) {
+                    (Some(w), Some(h)) if w > 0 && h > 0 => format!("{w}×{h}"),
+                    _ => String::new(),
+                },
+                path: a.native_path.clone().unwrap_or_default(),
+                size_bytes,
+                size: format_size(size_bytes),
+            }
         })
         .collect()
 }
@@ -315,6 +403,8 @@ mod tests {
                 duration: "1.5s".into(),
                 dimensions: "1920×1080".into(),
                 path: "/x/Beach.mp4".into(),
+                size_bytes: 1024,
+                size: "1.0 KB".into(),
             },
             MediaRow {
                 id: "2".into(),
@@ -323,6 +413,8 @@ mod tests {
                 duration: String::new(),
                 dimensions: "512×512".into(),
                 path: "/x/Logo.png".into(),
+                size_bytes: 0,
+                size: String::new(),
             },
         ];
         assert_eq!(filter_media_rows(&rows, "").len(), 2);
@@ -337,5 +429,69 @@ mod tests {
         assert_eq!(format_duration(Some(0.0)), "");
         assert_eq!(format_duration(None), "");
         assert_eq!(format_duration(Some(f64::NAN)), "");
+    }
+
+    #[test]
+    fn mime_classification_covers_the_drop_taxonomy() {
+        assert_eq!(mime_for_extension("mp4"), "video/mp4");
+        assert_eq!(mime_for_extension("MOV"), "video/quicktime");
+        assert_eq!(mime_for_extension("png"), "image/png");
+        assert_eq!(mime_for_extension("jpeg"), "image/jpeg");
+        assert_eq!(mime_for_extension("wav"), "audio/wav");
+        // Unknown is honestly unknown — never a guessed media type.
+        assert_eq!(mime_for_extension("xyz"), "application/octet-stream");
+        assert_eq!(mime_for_extension(""), "application/octet-stream");
+    }
+
+    #[test]
+    fn size_formatting_matches_the_panel_label_and_never_fakes_zero() {
+        assert_eq!(format_size(0), "", "0 bytes means unknown, not '0 B'");
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(1024), "1.0 KB");
+        assert_eq!(format_size(1024 * 1024), "1.0 MB");
+        assert_eq!(format_size(1024 * 1024 * 1024), "1.0 GB");
+    }
+
+    /// The defect this closes: a native import must report the REAL byte size,
+    /// so the Project Media row can never show a `0B` placeholder for a file
+    /// that is genuinely on disk.
+    #[test]
+    fn import_reports_real_size_and_absolute_path() {
+        let dir = std::env::temp_dir().join("octavius-n12-size");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sized.png");
+        write_png(&file, 8, 8);
+        let expected = std::fs::metadata(&file).unwrap().len();
+        assert!(expected > 0);
+
+        let mut s = Store::new("media");
+        let imported = import_media_file(&mut s, &file).expect("import");
+        assert_eq!(imported.size_bytes, expected, "must report the real size");
+        assert!(imported.size_bytes > 0, "a real file is never 0 bytes");
+        assert_eq!(imported.path, file.to_string_lossy());
+
+        let rows = media_rows(&s);
+        assert_eq!(rows[0].size_bytes, expected);
+        assert!(!rows[0].size.is_empty(), "panel label must be non-empty");
+    }
+
+    #[test]
+    fn missing_native_file_reports_zero_size_without_panicking() {
+        // The asset row survives a deleted file; the size degrades to "unknown"
+        // rather than failing the whole listing.
+        let mut s = Store::new("media");
+        let asset: octavius_core::model::MediaAsset = serde_json::from_value(serde_json::json!({
+            "id": "gone",
+            "name": "gone.mp4",
+            "kind": "video",
+            "nativePath": "definitely/not/here.mp4",
+        }))
+        .unwrap();
+        s.project.media_assets.push(asset);
+
+        let rows = media_rows(&s);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].size_bytes, 0);
+        assert_eq!(rows[0].size, "");
     }
 }
