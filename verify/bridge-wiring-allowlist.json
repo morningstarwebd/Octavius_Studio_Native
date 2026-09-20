@@ -226,6 +226,12 @@
       "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
       "wiredOn": "2026-09-20"
     },
+    "octavius_project_hydrate": {
+      "reason": "Boot hydrate (native-preview reload fix): push the TS-restored project object into the native store via replace_project. The Rust reducer rejects LoadProject by design and boot restores localStorage into the TS store only, so without this the shell keeps an empty project after every reload while the UI shows clips — native preview renders black with zero skips. Single `project` arg (camelCase-neutral). Rejects loudly on shape mismatch.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-09-21"
+    },
     "octavius_audio_load": {
       "reason": "Phase 9 audio shell: point the cpal sink at an assets directory. Router-ready; output routing (mixer/device winner) waits for on-device proof.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
