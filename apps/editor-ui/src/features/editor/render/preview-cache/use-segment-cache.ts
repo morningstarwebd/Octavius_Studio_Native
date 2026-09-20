@@ -35,7 +35,11 @@ import { engineStore } from "../../engine/engine-core";
 import { useIsBaking, useBakePlayheadIsolated } from "./bake-playhead-context";
 import { dbg } from "../../utils/debug-logger";
 import { enqueueSegmentBake } from "./segment-bake-host";
-import { filterActiveClips } from "../../player/filter-active-clips";
+import {
+  createClipFilter,
+  filterActiveClipsWithState,
+} from "../../player/filter-active-clips";
+import { getVisibleNativePreviewImage } from "../../player/native-preview";
 import {
   setBoundaryState,
   getBoundaryState,
@@ -227,6 +231,10 @@ export function useSegmentCache(): SegmentCacheResult {
   // the playhead passes held.endMs, causing multiple redundant repick
   // queries and visible stutter at segment boundaries.
   const repickPendingRef = useRef(false);
+  // Persistent filter instance: the fresh-state wrapper reports every clip
+  // as "added" on every call (empty previous set), which is the per-tick
+  // ACTIVE CLIPS CHANGED spam. A stable instance only reports real changes.
+  const clipFilterRef = useRef(createClipFilter());
   useEffect(() => {
     let raf = 0;
     let cancelled = false;
@@ -235,6 +243,13 @@ export function useSegmentCache(): SegmentCacheResult {
     const lastCheckRef = { current: -Infinity };
     const tick = () => {
       if (cancelled) return;
+      // Native Preview owns the pixels: the covered TS segment/cached path
+      // needs no boundary checks, active-clip scans or repicks. The loop
+      // stays scheduled (no teardown churn) and resumes on Native OFF.
+      if (getVisibleNativePreviewImage() !== null) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       // Throttle boundary checks to ~10Hz so the rAF loop does
       // not saturate the main thread with IDB queries.
       const now = performance.now();
@@ -252,10 +267,11 @@ export function useSegmentCache(): SegmentCacheResult {
       try {
         const allClips = Object.values(engineStore.getState().clips);
         const transitionsArr = Object.values(engineStore.getState().transitions ?? {});
-        const activeClips = filterActiveClips(
+        const activeClips = filterActiveClipsWithState(
           allClips as any,
           transitionsArr as any,
           t,
+          clipFilterRef.current,
         );
         const clipIds = activeClips.map((c) => c.id).sort().join(",");
         if (clipIds !== lastActiveClipIdsRef.current) {
