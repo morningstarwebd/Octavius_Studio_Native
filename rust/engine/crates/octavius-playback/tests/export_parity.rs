@@ -18,9 +18,7 @@ use std::process::Command;
 fn parity_dir() -> PathBuf {
     std::env::var("PARITY_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity")
-        })
+        .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity"))
 }
 
 #[derive(Debug)]
@@ -50,7 +48,11 @@ fn ffprobe(path: &Path) -> Probe {
         .arg(path)
         .output()
         .expect("run ffprobe");
-    assert!(out.status.success(), "ffprobe failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "ffprobe failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let v: Value = serde_json::from_slice(&out.stdout).expect("ffprobe json");
     let s = &v["streams"][0];
     let rate = s["r_frame_rate"].as_str().unwrap_or("0/1");
@@ -61,7 +63,10 @@ fn ffprobe(path: &Path) -> Probe {
         height: s["height"].as_i64().unwrap_or(0),
         fps: num.parse::<f64>().unwrap_or(0.0) / den.parse::<f64>().unwrap_or(1.0).max(1.0),
         nb_frames: s["nb_read_frames"].as_i64().unwrap_or(0),
-        duration: v["format"]["duration"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0.0),
+        duration: v["format"]["duration"]
+            .as_str()
+            .and_then(|d| d.parse().ok())
+            .unwrap_or(0.0),
     }
 }
 
@@ -82,7 +87,9 @@ fn exported_mp4_matches_the_project_canvas_fps_and_duration() {
     let raw = match std::fs::read_to_string(dir.join("native-project.json")) {
         Ok(s) => s,
         Err(_) => {
-            eprintln!("SKIP export_parity: native-project.json missing — run the parity replay first.");
+            eprintln!(
+                "SKIP export_parity: native-project.json missing — run the parity replay first."
+            );
             return;
         }
     };
@@ -120,7 +127,11 @@ fn exported_mp4_matches_the_project_canvas_fps_and_duration() {
     assert_eq!("h264", p.codec, "codec must be h264");
     assert_eq!(w as i64, p.width, "width must equal the project canvas");
     assert_eq!(h as i64, p.height, "height must equal the project canvas");
-    assert!((p.fps - fps as f64).abs() < 0.5, "fps {:.2} must be {fps}", p.fps);
+    assert!(
+        (p.fps - fps as f64).abs() < 0.5,
+        "fps {:.2} must be {fps}",
+        p.fps
+    );
 
     // `nb_read_frames` is unreliable across ffprobe builds (it came back 0
     // even with -count_frames), so derive the frame count from the one thing
@@ -132,7 +143,10 @@ fn exported_mp4_matches_the_project_canvas_fps_and_duration() {
         summary.frame_count
     );
     if p.nb_frames > 0 {
-        assert_eq!(summary.frame_count as i64, p.nb_frames, "nb_read_frames (when reported)");
+        assert_eq!(
+            summary.frame_count as i64, p.nb_frames,
+            "nb_read_frames (when reported)"
+        );
     }
 
     let expected_ms = summary.frame_count as f64 / fps as f64 * 1000.0;
