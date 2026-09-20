@@ -169,6 +169,25 @@ test("refreshNow uses the authoritative playhead", () => {
 	assert.deepEqual(h.requests, [4321]);
 });
 
+test("a frame that resolves after disable is not published (P1)", async () => {
+	// The `await` between request and publish lets a Native-OFF slip in.
+	// Publishing then would repaint a stale frame over a monitor the user
+	// released — Native OFF must mean zero native pixels.
+	let enabled = true;
+	const h = harness({ isEnabled: () => enabled });
+	createNativePreviewScrubber(h.deps).refreshAt(700);
+	assert.deepEqual(h.requests, [700], "precondition: request issued while on");
+
+	enabled = false; // user toggles Native OFF mid-flight
+	h.settle(0, IMAGE);
+	await flush();
+	assert.deepEqual(
+		h.published,
+		[],
+		"a late frame must not repaint a released monitor",
+	);
+});
+
 // ---------------------------------------------------------------------------
 // Coalescing — a drag-scrub must not queue dozens of renders
 // ---------------------------------------------------------------------------
