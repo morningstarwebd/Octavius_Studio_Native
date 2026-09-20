@@ -264,6 +264,31 @@ async fn probe_video(path: &Path) -> Result<VideoInfo> {
     parse_video_info(&stderr)
 }
 
+/// Blocking twin of [`probe_video`], for callers that are not on an async
+/// runtime.
+///
+/// WHY THIS EXISTS: the native preview render loop and `octavius_render_frame`
+/// open media providers from threads the shell owns (a plain `std::thread`
+/// render loop, and Tauri's command thread). Neither can `await`, and blocking
+/// on an async runtime from inside one would either panic (nested runtime) or
+/// stall the executor. The probe itself is a single process spawn that the
+/// caller has already accepted as a one-off cost (providers are cached), so a
+/// synchronous variant is the honest shape rather than a `block_on` shim.
+///
+/// Identical parsing to the async path — both funnel through
+/// [`parse_video_info`], so the two cannot drift.
+fn probe_video_sync(path: &Path) -> Result<VideoInfo> {
+    let ffmpeg = find_ffmpeg()?;
+    let output = StdCommand::new(&ffmpeg)
+        .arg("-i")
+        .arg(path)
+        .arg("-hide_banner")
+        .output()
+        .context("Failed to run ffmpeg")?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    parse_video_info(&stderr)
+}
+
 fn parse_video_info(output: &str) -> Result<VideoInfo> {
     let mut width = 0u32;
     let mut height = 0u32;
@@ -501,6 +526,33 @@ impl VideoProvider {
         let info = probe_video(path).await?;
         info!(
             "Video: {}x{} @ {:.2}fps, {:.1}s",
+            info.width,
+            info.height,
+            info.fps,
+            info.duration_ms / 1000.0
+        );
+        Ok(Self {
+            width: info.width,
+            height: info.height,
+            duration_ms: info.duration_ms,
+            fps: info.fps,
+            path: path.to_path_buf(),
+            cache: std::sync::Mutex::new(HashMap::new()),
+            cache_size: Self::DEFAULT_CACHE_SIZE,
+        })
+    }
+
+    /// Blocking constructor — the preview path's entry point.
+    ///
+    /// The native preview opens providers from the shell's own threads (the
+    /// render loop, the Tauri command thread), where there is no async context
+    /// to await in and no executor to block on. Same probe, same result as
+    /// [`VideoProvider::open`]; only the wait differs. Callers cache the
+    /// provider, so this spawns ffmpeg once per distinct source.
+    pub fn open_blocking(path: &Path) -> Result<Self> {
+        let info = probe_video_sync(path)?;
+        info!(
+            "Video (blocking): {}x{} @ {:.2}fps, {:.1}s",
             info.width,
             info.height,
             info.fps,
