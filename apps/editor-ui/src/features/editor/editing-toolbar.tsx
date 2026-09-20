@@ -16,7 +16,6 @@ import {
 import { useEngineDispatch, useEngineSelector } from "./engine/engine-provider";
 import { getToolCursor } from "./utils/cursors";
 import { deleteClips, splitClip, removeTransition, setTool as setToolCommand } from "./engine/commands";
-import { mirrorCommandToNative } from "./bridge/native-content-driver";
 import { createTrack, type Clip } from "./engine/engine-core";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks, selectAllClips, selectTrackClips, selectPlayheadTime, selectScroll, selectClipAtPlayhead } from "./engine/selectors";
@@ -101,9 +100,8 @@ export function EditingToolbar({ className }: EditingToolbarProps) {
     for (const id of selection) {
       if (transitions[id]) {
         const removeCmd = removeTransition(id);
+        // Lock 1: engineDispatch IS the facade — native routing included.
         engineDispatch(removeCmd);
-        // Fix 4-D1: deletion must reach the native store too.
-        mirrorCommandToNative(removeCmd);
       } else {
         clipIds.push(id);
       }
