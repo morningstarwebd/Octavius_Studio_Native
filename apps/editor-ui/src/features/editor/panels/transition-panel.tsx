@@ -23,7 +23,6 @@ import {
 } from "../engine/engine-provider";
 import { selectSelectedTransition, selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { updateTransition, removeTransition, applyTransition } from "../engine/commands";
-import { mirrorCommandToNative } from "../bridge/native-content-driver";
 import { engineStore, type Clip, type Transition, type TransitionPlacement } from "../engine/engine-core";
 import { transitionIntervalMs } from "../engine/engine-core";
 import {
@@ -96,11 +95,10 @@ const TransitionCustomControls: React.FC<{
 }> = ({ transition, def }) => {
   const engineDispatch = useEngineDispatch();
 
-  // Fix 4-D1: control edits must reach the native store too, or the native
-  // renderer keeps drawing the transition's apply-time params forever.
+  // Lock 1: engineDispatch IS the facade — it already routes to the native
+  // store in-shell. A second mirrorCommandToNative here would dispatch twice.
   const dispatch = (command: ReturnType<typeof updateTransition>) => {
     engineDispatch(command);
-    mirrorCommandToNative(command);
   };
 
   const updateParam = useCallback(
@@ -230,13 +228,11 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
   const engineDispatch = useEngineDispatch();
   const def = getTransitionDef(transition.kind);
 
-  // Fix 4-D1: duration / alignment / easing / reverse / remove must all reach
-  // the native store, not just the TS one.
+  // Lock 1: engineDispatch IS the facade (see above).
   const dispatch = (
     command: ReturnType<typeof updateTransition> | ReturnType<typeof removeTransition>
   ) => {
     engineDispatch(command);
-    mirrorCommandToNative(command);
   };
 
   const handleDurationChange = useCallback(
@@ -691,10 +687,9 @@ const TransitionBrowser: React.FC = () => {
         params,
         { placement }
       );
+      // Lock 1: dispatch (engineDispatch facade) already routes the SAME
+      // object to the native store, so the native timeline owns it.
       dispatch(applyCommand);
-      // Fix 4-D1: the SAME object goes to the native store, so the native
-      // timeline actually owns the transition the native renderer must draw.
-      mirrorCommandToNative(applyCommand);
 
       // Verify the transition was actually stored (reducer may silently reject).
       const newState = engineStore.getState();
