@@ -232,9 +232,7 @@ impl ExportManager {
     }
 
     pub fn has_running(&self) -> bool {
-        self.jobs
-            .iter()
-            .any(|j| j.status == ExportStatus::Running)
+        self.jobs.iter().any(|j| j.status == ExportStatus::Running)
     }
 
     pub fn pending(&self) -> usize {
