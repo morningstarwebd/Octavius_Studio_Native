@@ -46,6 +46,9 @@ pub trait AudioSink {
 #[derive(Debug, Default)]
 pub struct NullSink {
     pub volume: f32,
+    /// Stored transport-gain ramps (no output to shape, kept for parity).
+    pub fade_in_ms: f64,
+    pub fade_out_ms: f64,
 }
 
 impl AudioSink for NullSink {
@@ -86,6 +89,11 @@ mod cpal_impl {
         volume: f32,
         playing: bool,
         ended: bool,
+        /// Transport-gain fade ramps (ms). Linear in/out applied per frame in
+        /// `fill_f32`, so preview fades match the TS `audio-renderer`
+        /// `linearRamp` shape without touching rack DSP (still parked).
+        fade_in_ms: f64,
+        fade_out_ms: f64,
     }
 
     impl SinkState {
@@ -96,6 +104,8 @@ mod cpal_impl {
                 volume: 1.0,
                 playing: false,
                 ended: false,
+                fade_in_ms: 0.0,
+                fade_out_ms: 0.0,
             }
         }
     }
@@ -226,6 +236,14 @@ mod cpal_impl {
             if playing {
                 st.ended = false;
             }
+        }
+
+        /// Transport-gain fade ramps (ms, negatives clamped to 0). Linear
+        /// in/out applied per frame in `fill_f32`; rack DSP stays parked.
+        pub fn set_fade(&mut self, fade_in_ms: f64, fade_out_ms: f64) {
+            let mut st = self.state.lock().unwrap();
+            st.fade_in_ms = fade_in_ms.max(0.0);
+            st.fade_out_ms = fade_out_ms.max(0.0);
         }
     }
 
@@ -374,6 +392,24 @@ mod cpal_impl {
         Ok(stream)
     }
 
+    /// Linear transport-gain fade multiplier for one frame (0..1).
+    ///
+    /// Zero-length ramps pass through; positions outside the ramps pass
+    /// through. Matches the TS `audio-renderer` `linearRamp` shape.
+    fn fade_gain(pos_ms: f64, duration_ms: f64, fade_in_ms: f64, fade_out_ms: f64) -> f32 {
+        let attack = if fade_in_ms > 0.0 {
+            (pos_ms / fade_in_ms).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let release = if fade_out_ms > 0.0 {
+            ((duration_ms - pos_ms) / fade_out_ms).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        (attack * release) as f32
+    }
+
     /// Core fill routine: pull up to `out.len()/device_channels` frames from the
     /// buffer starting at the shared cursor, apply volume, and lay them out for
     /// `device_channels` (mono -> take L; stereo -> L,R; >2 -> L,R + silence).
@@ -389,6 +425,9 @@ mod cpal_impl {
             }
             return;
         }
+        let (fade_in_ms, fade_out_ms) = (st.fade_in_ms, st.fade_out_ms);
+        let duration_ms =
+            st.buffer.len() as f64 / src_channels as f64 / AUDIO_TARGET_RATE as f64 * 1000.0;
         let mut pos = st.position;
         let buf = &st.buffer;
         for f in 0..frames {
@@ -398,13 +437,15 @@ mod cpal_impl {
                 (0.0f32, 0.0f32)
             };
             pos += src_channels;
+            let pos_ms = pos as f64 / src_channels as f64 / AUDIO_TARGET_RATE as f64 * 1000.0;
+            let gain = vol * fade_gain(pos_ms, duration_ms, fade_in_ms, fade_out_ms);
             let base = f * device_channels as usize;
             for c in 0..device_channels as usize {
                 out[base + c] = match c {
                     0 => l,
                     1 => r,
                     _ => 0.0f32,
-                } * vol;
+                } * gain;
             }
         }
         st.position = pos;
@@ -493,6 +534,18 @@ impl PreviewAudioSink {
             #[cfg(feature = "audio-device")]
             PreviewAudioSink::Cpal(s) => s.buffer_len() > 0,
             PreviewAudioSink::Null(_) => false,
+        }
+    }
+
+    /// Transport-gain fade ramps (ms). No-op on `NullSink` output.
+    pub fn set_fade(&mut self, fade_in_ms: f64, fade_out_ms: f64) {
+        match self {
+            #[cfg(feature = "audio-device")]
+            PreviewAudioSink::Cpal(s) => s.set_fade(fade_in_ms, fade_out_ms),
+            PreviewAudioSink::Null(s) => {
+                s.fade_in_ms = fade_in_ms.max(0.0);
+                s.fade_out_ms = fade_out_ms.max(0.0);
+            }
         }
     }
 
@@ -623,5 +676,42 @@ mod tests {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<CpalSink>();
         assert_send_sync::<PreviewAudioSink>();
+    }
+
+    #[test]
+    fn fade_ramps_shape_output_linearly() {
+        let dir = temp_assets("sink-fade");
+        let project = fixture_project(&dir, 500.0);
+        let mut sink = CpalSink::new();
+        sink.load(&project, &dir).unwrap();
+        sink.set_fade(100.0, 100.0);
+        sink.seek(0.0);
+        sink.arm_transport(true);
+
+        // Pull the whole 500 ms buffer (24_000 frames) in one go.
+        let out = sink.render_into(2, 24_000);
+        let frame_amp = |f: usize| (out[f * 2].abs() + out[f * 2 + 1].abs()) / 2.0;
+        // Attack: frame ~10 (≈0.2 ms) must be far quieter than mid-buffer.
+        let attack = frame_amp(10);
+        // Middle of the buffer (250 ms): full scale, peak ≈ 0.5-amp sine.
+        let mid_peak = (10_000..14_000).map(frame_amp).fold(0.0f32, f32::max);
+        // Release: last frame (≈500 ms) must be back near silence.
+        let release = frame_amp(23_999);
+        assert!(
+            mid_peak > 0.3,
+            "mid-buffer peak should be full scale, got {}",
+            mid_peak
+        );
+        assert!(
+            attack < mid_peak * 0.1,
+            "attack frame should be <10% of mid {}, got {}",
+            mid_peak,
+            attack
+        );
+        assert!(
+            release < 0.01,
+            "release frame should be near silence, got {}",
+            release
+        );
     }
 }
