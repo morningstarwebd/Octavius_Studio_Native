@@ -18,6 +18,8 @@ use octavius_core::history::History;
 use octavius_core::model::{create_empty_project, AppliedEffect, Clip, Project};
 use octavius_core::reducer::{is_undoable, reduce};
 
+use crate::changed_slices::{changed_slices, SLICE_PROJECT};
+
 /// Engine store: project + undo history with TS-exact dispatch ordering.
 ///
 /// TS authority: `engine-core.ts` `EngineStore` — reducer no-change returns
@@ -37,6 +39,16 @@ pub struct Store {
     pub effect_clipboard: Vec<AppliedEffect>,
     batch_depth: usize,
     batch_before: Option<Project>,
+    /// Lock 3 revision counter: bumped once per applied content mutation
+    /// (dispatch / batch close / undo / redo / restore / project swap).
+    /// Transport-only mirrors never bump it. The shell publishes it with
+    /// `octavius://project-changed` so React mirrors know when to re-read.
+    revision: u64,
+    /// Lock 3 changed slices for the LAST mutation that bumped `revision`.
+    /// Over-approximated from the command variant (see [`changed_slices`]);
+    /// `["project"]` for the whole-project mutations (load / undo / redo /
+    /// restore) and for a batch, whose member commands are not retained.
+    last_changed: Vec<String>,
 }
 
 impl Store {
@@ -48,6 +60,8 @@ impl Store {
             effect_clipboard: Vec::new(),
             batch_depth: 0,
             batch_before: None,
+            revision: 0,
+            last_changed: Vec::new(),
         }
     }
 
@@ -79,16 +93,35 @@ impl Store {
             return handled;
         }
         if !is_undoable(&cmd) {
-            return reduce(&mut self.project, cmd);
+            let slices = changed_slices(&cmd);
+            let applied = reduce(&mut self.project, cmd);
+            if applied {
+                self.record_slices(slices);
+            }
+            return applied;
         }
         let before = self.project.clone();
+        let slices = changed_slices(&cmd);
         if !reduce(&mut self.project, cmd) {
             return false;
         }
         if self.batch_depth == 0 {
             self.history.push(&before);
+            self.revision += 1;
+            self.last_changed = slices;
+        } else {
+            // Inside a batch the member commands are not retained, so the
+            // batch as a whole reports the whole-project slice at close.
+            self.last_changed = vec![SLICE_PROJECT.to_string()];
         }
         true
+    }
+
+    /// Record the changed slices for a mutation that just bumped the revision.
+    fn record_slices(&mut self, slices: Vec<String>) {
+        if !slices.is_empty() {
+            self.last_changed = slices;
+        }
     }
 
     /// Store-local commands (§10.1): their buffers live on `Store`, not in
@@ -98,9 +131,7 @@ impl Store {
     /// when the command was consumed.
     fn dispatch_store_local(&mut self, cmd: &EditorCommand) -> Option<bool> {
         match cmd {
-            EditorCommand::CopySelection { clipIds } => {
-                Some(self.copy_to_clipboard(clipIds))
-            }
+            EditorCommand::CopySelection { clipIds } => Some(self.copy_to_clipboard(clipIds)),
             EditorCommand::PasteAtPlayhead { playheadMs } => {
                 Some(self.paste_from_clipboard(*playheadMs))
             }
@@ -111,7 +142,9 @@ impl Store {
             EditorCommand::EffectCopyAll { clipId } => {
                 Some(self.copy_effects_to_clipboard(clipId, None))
             }
-            EditorCommand::EffectPaste { clipId } => Some(self.paste_effects_from_clipboard(clipId)),
+            EditorCommand::EffectPaste { clipId } => {
+                Some(self.paste_effects_from_clipboard(clipId))
+            }
             _ => None,
         }
     }
@@ -186,7 +219,11 @@ impl Store {
     /// `EFFECT_COPY` / `EFFECT_COPY_ALL`: buffer deep copies of the named
     /// effects (None ⇒ every effect on the clip). Not undoable — TS keeps the
     /// buffer outside engine state.
-    pub fn copy_effects_to_clipboard(&mut self, clip_id: &str, effect_ids: Option<&Vec<String>>) -> bool {
+    pub fn copy_effects_to_clipboard(
+        &mut self,
+        clip_id: &str,
+        effect_ids: Option<&Vec<String>>,
+    ) -> bool {
         let Some(clip) = self.project.clips.get(clip_id) else {
             return false;
         };
@@ -249,6 +286,7 @@ impl Store {
 
     /// TS `endBatch`: innermost close pushes ONE entry when the gesture
     /// changed state, and always clears the redo future via `History::push`.
+    /// A pushed gesture bumps the Lock 3 revision exactly once.
     pub fn end_batch(&mut self) {
         if self.batch_depth == 0 {
             return;
@@ -258,13 +296,18 @@ impl Store {
             if let Some(before) = self.batch_before.take() {
                 if before != self.project {
                     self.history.push(&before);
+                    self.revision += 1;
+                    // A gesture spans arbitrary commands; report the whole
+                    // project rather than guess the union of member slices.
+                    self.last_changed = vec![SLICE_PROJECT.to_string()];
                 }
             }
         }
     }
 
     /// TS `cancelBatch(restore)`: abort without a history entry, optionally
-    /// rolling state back (native drag-Esc path).
+    /// rolling state back (native drag-Esc path). A restore rewrites state,
+    /// so it bumps the Lock 3 revision.
     pub fn cancel_batch(&mut self, restore: bool) {
         if self.batch_depth == 0 {
             return;
@@ -273,6 +316,8 @@ impl Store {
         if restore {
             if let Some(before) = self.batch_before.take() {
                 self.project = before;
+                self.revision += 1;
+                self.last_changed = vec![SLICE_PROJECT.to_string()];
             }
         } else {
             self.batch_before = None;
@@ -290,12 +335,23 @@ impl Store {
 
     /// TS `engineStore.undo()` / `redo()` (called directly, never dispatched
     /// as `UNDO` / `REDO` commands — see main.slint shortcut wiring).
+    /// A successful restore rewrites state, so it bumps the Lock 3 revision.
     pub fn undo(&mut self) -> bool {
-        self.history.undo(&mut self.project)
+        let ok = self.history.undo(&mut self.project);
+        if ok {
+            self.revision += 1;
+            self.last_changed = vec![SLICE_PROJECT.to_string()];
+        }
+        ok
     }
 
     pub fn redo(&mut self) -> bool {
-        self.history.redo(&mut self.project)
+        let ok = self.history.redo(&mut self.project);
+        if ok {
+            self.revision += 1;
+            self.last_changed = vec![SLICE_PROJECT.to_string()];
+        }
+        ok
     }
 
     pub fn can_undo(&self) -> bool {
@@ -304,6 +360,40 @@ impl Store {
 
     pub fn can_redo(&self) -> bool {
         self.history.redo_depth() > 0
+    }
+
+    /// Lock 3 revision: how many content mutations this store has applied.
+    /// Transport-only mirrors never bump it, so a changed value means the
+    /// project JSON the last `get_project` returned is stale.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Lock 3 changed slices for the last revision bump.
+    ///
+    /// Read together with [`Store::revision`]: the shell reads both under one
+    /// lock so the pair is never torn (a revision with another mutation's
+    /// slices). Empty until the first content mutation.
+    pub fn last_changed(&self) -> Vec<String> {
+        if self.last_changed.is_empty() {
+            vec![SLICE_PROJECT.to_string()]
+        } else {
+            self.last_changed.clone()
+        }
+    }
+
+    /// Swap in a freshly loaded project (File Open / New): history belongs
+    /// to the previous file, so it is dropped along with both clipboards,
+    /// and the revision bumps so mirrors re-read unconditionally.
+    pub fn replace_project(&mut self, project: Project) {
+        self.project = project;
+        self.history = History::new();
+        self.clipboard.clear();
+        self.effect_clipboard.clear();
+        self.batch_depth = 0;
+        self.batch_before = None;
+        self.revision += 1;
+        self.last_changed = vec![SLICE_PROJECT.to_string()];
     }
 }
 
@@ -413,6 +503,23 @@ mod tests {
         assert_eq!(s.history.depth(), 1);
     }
 
+    /// Empty gesture preserves the redo future (parity with TS `endBatch`,
+    /// which clears `future` only when the batch changed state). Decision
+    /// recorded 2026-09-20: an earlier "redo-future edge" note suspected a
+    /// divergence, but both sides are conditional — this test pins it.
+    #[test]
+    fn empty_batch_preserves_redo_future() {
+        let mut s = Store::new("t");
+        assert!(s.dispatch(EditorCommand::SetZoom { zoom: 2.0 }));
+        assert!(s.undo());
+        assert!(s.can_redo());
+        s.begin_batch();
+        s.end_batch();
+        assert!(s.can_redo(), "a no-change batch must not burn redo");
+        assert!(s.redo());
+        assert_eq!(s.project.ui.zoom, 2.0);
+    }
+
     /// Nested batches collapse to the outermost close.
     #[test]
     fn nested_batches_close_once() {
@@ -447,6 +554,61 @@ mod tests {
         let mut s = Store::new("t");
         assert!(!s.dispatch(EditorCommand::Undo));
         assert_eq!(s.history.depth(), 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Lock 3 revision contract (2026-09-20)
+    // -----------------------------------------------------------------------
+
+    /// Content mutations bump the revision exactly once; transport-only
+    /// mirrors (non-undoable reducer paths) never do.
+    #[test]
+    fn revision_bumps_once_per_content_mutation() {
+        let mut s = Store::new("t");
+        assert_eq!(s.revision(), 0);
+        assert!(s.dispatch(set_playhead(500.0)));
+        assert_eq!(s.revision(), 0, "transport mirrors must not bump");
+        assert!(s.dispatch(EditorCommand::SetZoom { zoom: 2.0 }));
+        assert_eq!(s.revision(), 1);
+        assert!(!s.dispatch(EditorCommand::Undo));
+        assert_eq!(s.revision(), 1, "no-op dispatches must not bump");
+    }
+
+    /// A batched gesture (e.g. native paste) bumps exactly once at close,
+    /// not once per inner dispatch; an empty batch never bumps.
+    #[test]
+    fn revision_bumps_once_per_batch() {
+        let mut s = Store::new("t");
+        s.begin_batch();
+        s.dispatch(EditorCommand::SetZoom { zoom: 2.0 });
+        s.dispatch(EditorCommand::SetZoom { zoom: 3.0 });
+        assert_eq!(s.revision(), 0, "inner dispatches must not bump mid-batch");
+        s.end_batch();
+        assert_eq!(s.revision(), 1);
+        s.begin_batch();
+        s.end_batch();
+        assert_eq!(s.revision(), 1, "empty batch must not bump");
+    }
+
+    /// Undo / redo / restore-each bump; a project swap clears history and
+    /// bumps so mirrors re-read unconditionally.
+    #[test]
+    fn revision_tracks_undo_redo_restore_and_swap() {
+        let mut s = Store::new("t");
+        assert!(s.dispatch(EditorCommand::SetZoom { zoom: 2.0 }));
+        assert!(s.undo());
+        assert_eq!(s.revision(), 2);
+        assert!(s.redo());
+        assert_eq!(s.revision(), 3);
+        s.begin_batch();
+        s.dispatch(EditorCommand::SetZoom { zoom: 9.0 });
+        s.cancel_batch(true);
+        assert_eq!(s.revision(), 4);
+        let fresh = create_empty_project("fresh");
+        s.replace_project(fresh);
+        assert_eq!(s.revision(), 5);
+        assert!(!s.can_undo(), "a swapped project owns no history");
+        assert!(!s.can_redo());
     }
 
     // -----------------------------------------------------------------------
@@ -618,16 +780,17 @@ mod tests {
         assert_eq!(s.effect_clipboard.len(), 1);
 
         let h0 = s.history.depth();
-        assert!(s.dispatch(EditorCommand::EffectPaste {
-            clipId: "b".into()
-        }));
+        assert!(s.dispatch(EditorCommand::EffectPaste { clipId: "b".into() }));
         assert_eq!(s.history.depth(), h0 + 1);
 
         let pasted = &s.project.clips["b"].applied_effects;
         assert_eq!(pasted.len(), 1);
         assert_ne!(pasted[0].id, "e1", "fresh id");
         assert!(pasted[0].enabled, "paste force-enables");
-        assert!(pasted[0].params.get("__preset").is_none(), "__preset stripped");
+        assert!(
+            pasted[0].params.get("__preset").is_none(),
+            "__preset stripped"
+        );
         assert_eq!(pasted[0].kind, "blur");
         // The source clip is untouched.
         assert_eq!(s.project.clips["a"].applied_effects.len(), 1);
@@ -667,5 +830,4 @@ mod tests {
         });
         assert_eq!(s.history.depth(), 0);
     }
-
 }
