@@ -145,6 +145,16 @@ import {
 	installNativePreview,
 	uninstallNativePreview,
 } from "./player/native-preview";
+// Lock 3 revision mirror (plan V2 Phase 1 REMAIN). Read-only subscriber to
+// the shell's `octavius://project-changed`; a no-op outside the shell.
+import { installNativeRevisionMirror } from "./bridge/native-revision-mirror";
+import { refreshNativeHistoryState } from "./bridge/native-history-state";
+// Phase 9 wiring. Routes audio-transport intents to the native cpal sink
+// alongside the video transport; a no-op outside the Tauri shell.
+import {
+	installNativeAudioDriver,
+	uninstallNativeAudioDriver,
+} from "./player/native-audio-driver";
 
 // Layout
 import {
@@ -1493,7 +1503,21 @@ function EditorShell() {
 		// exist first. Teardown releases the playhead latch, which restores the
 		// web drivers exactly (GATE 1 constraint f).
 		installNativeTransportDriver();
+		// Lock 3: observe the shell's revision events (read-only; refreshes the
+		// cheap history snapshot, never the whole project per event).
+		const unmirror = installNativeRevisionMirror();
+		// Seed the undo/redo buttons from native truth once at boot (the
+		// mirror only refreshes on later mutations).
+		void refreshNativeHistoryState().catch((error: unknown) => {
+			console.error("[editor] native history seed refresh failed", error);
+		});
+		// Phase 9: route audio-transport intents to the native sink alongside
+		// video. Coverage is disjoint by construction (blob rows lack native
+		// paths; native rows lack playable URLs), so no mute arbitration.
+		installNativeAudioDriver();
 		return () => {
+			uninstallNativeAudioDriver();
+			unmirror?.();
 			uninstallNativeTransportDriver();
 			uninstallNativeTransport();
 		};
