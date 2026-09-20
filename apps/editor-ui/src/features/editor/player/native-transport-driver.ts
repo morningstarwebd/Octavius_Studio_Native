@@ -38,7 +38,7 @@
  */
 
 import { invokeNative, isNativeShell, type UnlistenFn } from "../bridge/native-event-bridge";
-import { recordExecution } from "./native-execution-proof";
+import { recordExecution, reviseExecution } from "./native-execution-proof";
 import { engineStore } from "../engine/engine-core";
 import { setPlaying } from "../engine/commands";
 import {
@@ -47,6 +47,7 @@ import {
 	uninstallNativeTransport,
 	type NativePlaybackTransport,
 } from "./native-transport";
+import { NATIVE_BUILD_REV } from "./native-preview";
 import { pushNativePlayhead, setNativePlayheadAuthority } from "./live-playhead";
 import { noteNativePreviewTransport } from "./native-preview-scrub";
 
@@ -197,19 +198,43 @@ function applyNativeTransport(t: NativePlaybackTransport): void {
 /**
  * Adopt a command's returned transport immediately, so a play/pause/seek lands
  * without waiting up to one tick (~16 ms) for the clock to report it.
+ *
+ * Returns the settled transport — `null` when the command could not be issued
+ * (`invoke` absent, so the router resolved `null`) or when it failed. Callers
+ * that report their own surface use this to record the OUTCOME rather than the
+ * intent; see `reviseExecution`.
+ *
+ * `timeline.transport` is corrected here, because this is the only place that
+ * knows whether the dispatch actually happened. `driveNativeTransport` records
+ * `native` when the intent is issued — which is a *decision*, not a fact about
+ * execution, and an IPC rejection (the `SET_PLAYER_REF` class) arrives after it.
+ * Without this correction the readout reports `native` for a transport that
+ * never moved, which is the same false green as a rendered frame that silently
+ * skipped its media.
  */
 function adoptResponse(
 	pending: Promise<NativePlaybackTransport | null>,
 	onError?: (err: unknown) => void,
-): void {
-	void pending
+): Promise<NativePlaybackTransport | null> {
+	return pending
 		.then((t) => {
-			if (t) applyNativeTransport(t);
+			if (t) {
+				applyNativeTransport(t);
+			} else {
+				// The router resolves `null` when `invoke` is unavailable: nothing
+				// was sent, so the web path is what actually drove this gesture.
+				reviseExecution("timeline.transport", "typescript", "native-invoke-unavailable");
+			}
+			return t;
 		})
 		.catch((err) => {
 			// I.3: never pretend it worked. Surface the failure and leave the web
-			// path in charge rather than silently claiming native playback.
+			// path in charge rather than silently claiming native playback — and
+			// correct the proof record, which was written when the intent was
+			// issued and would otherwise still read `native`.
+			reviseExecution("timeline.transport", "typescript", "native-dispatch-failed");
 			onError?.(err);
+			return null;
 		});
 }
 
@@ -233,7 +258,15 @@ export function syncStoreTruthToNativeClock(): void {
 		.catch(reportTransportError);
 }
 
-/** Route a transport intent to the native engine (if we are in the shell). */
+/**
+ * Route a transport intent to the native engine (if we are in the shell).
+ *
+ * Returns the settled transport, or `null` when no native transport came back
+ * (not installed, `invoke` unavailable, or the command failed). Callers that
+ * report their own surface should await it so their verdict reflects the
+ * OUTCOME — see `reviseExecution`. Callers that only care that the intent was
+ * routed may ignore it.
+ */
 export function driveNativeTransport(
 	intent:
 		| { type: "play" }
@@ -242,41 +275,47 @@ export function driveNativeTransport(
 		| { type: "seek"; timeMs: number }
 		| { type: "stepFrames"; frames: number }
 		| { type: "rate"; rate: number },
-): void {
+): Promise<NativePlaybackTransport | null> {
 	// Fix 7 — report the decision this function just made. Purely observational:
-	// the `return` below is unchanged, and nothing here can flip it.
+	// the `return` below is unchanged, and nothing here can flip it. This is the
+	// ATTEMPT; `adoptResponse` corrects it to the outcome if the dispatch fails.
+	// D1: the same fact on the console, proof or not — one paste shows whether
+	// the gesture ever reached the driver. Shell-only so the browser is quiet.
+	if (isNativeShell()) {
+		console.log(
+			`[octavius-diag ${NATIVE_BUILD_REV}] transport intent=${intent.type} installed=${installed}`,
+		);
+	}
 	if (!installed) {
 		recordExecution(
 			"timeline.transport",
 			"typescript",
 			isNativeShell() ? "driver-not-installed" : "not-in-shell",
 		);
-		return;
+		return Promise.resolve(null);
 	}
 	recordExecution("timeline.transport", "native", `intent:${intent.type}`);
-	switch (intent.type) {
-		case "play":
-			adoptResponse(nativeTransportRouter.play(), reportTransportError);
-			break;
-		case "pause":
-			adoptResponse(nativeTransportRouter.pause(), reportTransportError);
-			break;
-		case "toggle":
-			adoptResponse(
-				nativeTransportRouter.toggle(intent.currentlyPlaying),
-				reportTransportError,
-			);
-			break;
-		case "seek":
-			adoptResponse(nativeTransportRouter.seek(intent.timeMs), reportTransportError);
-			break;
-		case "stepFrames":
-			adoptResponse(nativeTransportRouter.stepFrames(intent.frames), reportTransportError);
-			break;
-		case "rate":
-			adoptResponse(nativeTransportRouter.setRate(intent.rate), reportTransportError);
-			break;
-	}
+
+	const route = (): Promise<NativePlaybackTransport | null> => {
+		switch (intent.type) {
+			case "play":
+				return nativeTransportRouter.play();
+			case "pause":
+				return nativeTransportRouter.pause();
+			case "toggle":
+				return nativeTransportRouter.toggle(intent.currentlyPlaying);
+			case "seek":
+				return nativeTransportRouter.seek(intent.timeMs);
+			case "stepFrames":
+				return nativeTransportRouter.stepFrames(intent.frames);
+			case "rate":
+				return nativeTransportRouter.setRate(intent.rate);
+		}
+		// Unreachable: `intent.type` is a closed union and every member returns.
+		return Promise.resolve(null);
+	};
+
+	return adoptResponse(route(), reportTransportError);
 }
 
 function reportTransportError(err: unknown): void {
