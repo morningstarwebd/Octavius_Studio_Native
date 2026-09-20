@@ -7,17 +7,18 @@
  *
  * CONTAINED BOUNDARY: this slice proves native ingest ownership of metadata
  * (dialog → ffprobe → SHA-256 → library row). The row lands in the bin with
- * its `nativePath` plus probe metadata so it is visible and inspectable;
- * playable-URL plumbing (asset-protocol) is the next M1 slice, so dropping
- * the row on the timeline fails loudly at source resolution instead of
- * silently playing a blob. That loud failure is the migration seam, not a
- * bug to paper over.
+ * its `nativePath`, real size/mime, and a playable asset-protocol URL, so it is
+ * both inspectable AND droppable: the timeline copies `objectUrl` into the
+ * clip's `details.src`, and the Rust resolver decodes that URL back to the very
+ * file it points at (`octavius_media::resolve_media_source`). One `src` value,
+ * both renderers.
  */
 
 import {
 	nativeMediaClient,
 	type NativeProbeResult,
 } from "./native-media-client";
+import { nativeFileUrl } from "./native-asset-url";
 
 /** Storage seam (localStorage outside tests). */
 export interface OptInStorage {
@@ -34,6 +35,15 @@ export interface BinRow {
 	duration?: number;
 	width?: number;
 	height?: number;
+	/** Real byte size. Never defaulted to 0 — see the module header. */
+	sizeBytes?: number;
+	/** MIME type from the probe/import payload. */
+	mime?: string;
+	/**
+	 * Playable URL for this asset (asset-protocol URL for the native path).
+	 * Derived here, once, so every consumer agrees on what `src` means.
+	 */
+	objectUrl: string;
 }
 
 /** Injectable seams so the flow is testable without Tauri or React. */
@@ -41,7 +51,13 @@ export interface MediaOptInDeps {
 	storage: OptInStorage;
 	pickMedia: () => Promise<string | null>;
 	probeMedia: (path: string) => Promise<NativeProbeResult | null>;
-	importMedia: (path: string) => Promise<{ id: string; name: string; kind: string } | null>;
+	importMedia: (path: string) => Promise<{
+		id: string;
+		name: string;
+		kind: string;
+		size_bytes?: number;
+		mime?: string;
+	} | null>;
 	addBinRow: (row: BinRow) => void;
 }
 
@@ -69,8 +85,16 @@ const defaultDeps: MediaOptInDeps = {
  *
  * Sequence per import: dialog → probe (probe `error` data aborts with the
  * message; off-shell null aborts as unavailable) → transactional import →
- * one bin row. Cancel at any point resolves `{ ok: false, cancelled: true }`
- * and imports nothing.
+ * one bin row.
+ *
+ * The row is COMPLETE, not a placeholder: real size, real mime, real duration
+ * and dimensions from the probe, and a playable `objectUrl` derived from the
+ * native path. A native import that produced a `0B` row with an empty source
+ * was the observable defect — the asset existed in the native library but the
+ * panel could not describe it and the timeline could not play it.
+ *
+ * Cancel at any point resolves `{ ok: false, cancelled: true }` and imports
+ * nothing.
  */
 export function createNativeMediaOptIn(deps: MediaOptInDeps = defaultDeps) {
 	function isOptedIn(): boolean {
@@ -107,6 +131,12 @@ export function createNativeMediaOptIn(deps: MediaOptInDeps = defaultDeps) {
 				typeof probe.duration_ms === "number" ? probe.duration_ms / 1000 : undefined,
 			width: probe.width ?? undefined,
 			height: probe.height ?? undefined,
+			// Prefer the import payload (authoritative, measured at write time),
+			// fall back to the probe. `undefined` means "unknown" — never 0,
+			// which is what rendered as `0B` and hid a perfectly good file.
+			sizeBytes: imported.size_bytes ?? probe.size_bytes ?? undefined,
+			mime: imported.mime ?? probe.mime ?? undefined,
+			objectUrl: nativeFileUrl(path),
 		});
 		return { ok: true, id: imported.id, name: imported.name };
 	}
