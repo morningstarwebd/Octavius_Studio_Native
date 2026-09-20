@@ -34,13 +34,20 @@ import { fileURLToPath } from "node:url";
 import {
 	NATIVE_PREVIEW_FRAME_EVENT,
 	NATIVE_PREVIEW_FRAME_FIELDS,
+	NATIVE_PREVIEW_IMAGE_FIELDS,
+	clearNativePreviewImage,
+	getNativePreviewDeliveryStats,
 	getNativePreviewImage,
+	getVisibleNativePreviewImage,
 	installNativePreview,
 	isNativePreviewAvailable,
+	isNativePreviewGateOpen,
 	isNativePreviewInstalled,
 	nativePreviewDataUrl,
 	publishNativePreviewImage,
+	setNativePreviewGate,
 	subscribeNativePreview,
+	subscribeNativePreviewChange,
 	uninstallNativePreview,
 	type NativePreviewFrame,
 	type NativePreviewImage,
@@ -148,11 +155,21 @@ const SAMPLE_TRANSPORT: NativePlaybackTransport = {
 	loop_out_ms: 5000,
 };
 
+/**
+ * A source the shell could not decode — the `blob:` case.
+ *
+ * Deliberately NON-empty in the sample: an empty list would let the field be
+ * dropped somewhere along the wire→narrow→mirror path and every assertion here
+ * would still pass. With a real value, "the mirror kept it" is falsifiable.
+ */
+const SKIPPED_SOURCES = ["blob:http://localhost/abc"];
+
 const SAMPLE_FRAME: NativePreviewFrame = {
 	transport: SAMPLE_TRANSPORT,
 	width: 640,
 	height: 360,
 	png_base64: TINY_PNG_B64,
+	skipped_sources: SKIPPED_SOURCES,
 };
 
 /**
@@ -162,15 +179,24 @@ const SAMPLE_FRAME: NativePreviewFrame = {
  * `octavius_render_frame` path produces pixels with **no** transport, so the
  * stored value is the part both sources share. Asserting the narrowed shape here
  * is what stops the stream from silently re-widening it.
+ *
+ * `skipped_sources` IS part of the narrowed shape, and deliberately so: it
+ * describes the pixels (`this frame is missing these clips`), not the transport.
+ * Dropping it in the narrowing step would leave the execution readout unable to
+ * tell a frame containing the user's clip from a black frame that skipped it.
  */
 const SAMPLE_IMAGE: NativePreviewImage = {
 	width: SAMPLE_FRAME.width,
 	height: SAMPLE_FRAME.height,
 	png_base64: SAMPLE_FRAME.png_base64,
+	skipped_sources: SAMPLE_FRAME.skipped_sources,
 };
 
 function reset(): void {
 	uninstallNativePreview();
+	// P1: uninstall early-returns when never installed, which would leak an
+	// open gate across tests — close it explicitly so every test starts OFF.
+	setNativePreviewGate(false);
 }
 
 /**
@@ -297,13 +323,44 @@ test("the handler receives the {event, payload, id} envelope and unwraps the pay
 test("the wire shape is exactly the four Rust `PreviewFrame` fields", () => {
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_FRAME_FIELDS],
-		["transport", "width", "height", "png_base64"],
+		["transport", "width", "height", "png_base64", "skipped_sources"],
 		"a renamed Rust field must break this, not arrive as undefined",
 	);
 	// The declared field list must match the interface at runtime.
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_FRAME_FIELDS].sort(),
 		Object.keys(SAMPLE_FRAME).sort(),
+	);
+});
+
+test("the mirror's field contract matches the mirror, not just the wire", () => {
+	// `NATIVE_PREVIEW_IMAGE_FIELDS` was declared as "the mirror's contract, from
+	// either source" and then never asserted anywhere — a guard with no test is
+	// indistinguishable from no guard. The mirror is the thing the UI actually
+	// reads (the execution readout reads it), so pin it.
+	assert.deepEqual(
+		[...NATIVE_PREVIEW_IMAGE_FIELDS].sort(),
+		Object.keys(SAMPLE_IMAGE).sort(),
+		"the mirror's declared fields must be exactly what the mirror holds",
+	);
+
+	// And it must be a STRICT SUBSET of the wire payload: the mirror drops
+	// `transport` (it describes why a frame exists, not what to draw) but must
+	// keep `skipped_sources` (which describes these pixels).
+	for (const field of NATIVE_PREVIEW_IMAGE_FIELDS) {
+		assert.ok(
+			(NATIVE_PREVIEW_FRAME_FIELDS as readonly string[]).includes(field),
+			`the mirror field "${field}" must exist on the wire payload too`,
+		);
+	}
+	assert.ok(
+		!(NATIVE_PREVIEW_IMAGE_FIELDS as readonly string[]).includes("transport"),
+		"the mirror must not carry the transport — the narrowing is the contract",
+	);
+	assert.ok(
+		(NATIVE_PREVIEW_IMAGE_FIELDS as readonly string[]).includes("skipped_sources"),
+		"the mirror MUST carry skipped_sources: the readout reads the mirror, so " +
+			"dropping it here would make a black frame report as fully native",
 	);
 });
 
@@ -645,6 +702,53 @@ test("a scrub frame and a stream frame share one slot — newest write wins", ()
 	}
 });
 
+test("a burst of arrivals before paint delivers only the newest frame", () => {
+	reset();
+	const host = installFakeHost();
+	// A browser frame loop: capture scheduled flushes instead of running them.
+	const pending: FrameRequestCallback[] = [];
+	(globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
+		pending.push(cb);
+		return pending.length;
+	};
+	try {
+		installNativePreview();
+		host.completeListen();
+
+		const seen: NativePreviewImage[] = [];
+		subscribeNativePreview((image) => seen.push(image));
+		const before = getNativePreviewDeliveryStats();
+
+		const a = { width: 640, height: 360, png_base64: TINY_PNG_B64 };
+		const b = { width: 320, height: 180, png_base64: TINY_PNG_B64 };
+		const c = { width: 160, height: 90, png_base64: TINY_PNG_B64 };
+		publishNativePreviewImage(a);
+		publishNativePreviewImage(b);
+		publishNativePreviewImage(c);
+
+		assert.deepEqual(seen, [], "nothing delivered before the browser paints");
+		assert.deepEqual(
+			getNativePreviewImage(),
+			c,
+			"the store always holds the newest arrival",
+		);
+
+		// The browser paints once: every pending flush is the same newest frame.
+		for (const flush of pending.splice(0)) flush(16);
+		assert.equal(seen.length, 1, "one delivery for three arrivals");
+		assert.deepEqual(seen[0], c, "and it is the newest frame");
+
+		const after = getNativePreviewDeliveryStats();
+		assert.equal(after.arrived - before.arrived, 3);
+		assert.equal(after.painted - before.painted, 1);
+		assert.equal(after.coalesced - before.coalesced, 2);
+	} finally {
+		delete (globalThis as any).requestAnimationFrame;
+		host.teardown();
+		reset();
+	}
+});
+
 // ---------------------------------------------------------------------------
 // (c)/(d)/(e) structural guards
 // ---------------------------------------------------------------------------
@@ -652,18 +756,28 @@ test("a scrub frame and a stream frame share one slot — newest write wins", ()
 test("the preview surface does not poll", () => {
 	for (const file of [PREVIEW_SRC, BRIDGE_SRC]) {
 		const src = readFileSync(file, "utf8");
-		for (const token of [
-			"setInterval",
-			"setTimeout",
-			"requestAnimationFrame",
-			"setImmediate",
-		]) {
+		for (const token of ["setInterval", "setTimeout", "setImmediate"]) {
 			assert.ok(
 				!src.includes(token),
 				`${file} must not use ${token} — delivery is push-only (criterion c)`,
 			);
 		}
 	}
+	// Newest-frame-wins coalescing schedules at most one rAF flush per burst
+	// of arrivals. That is still push-only — the flush exists solely because
+	// an arrival scheduled it, never on a timer — so requestAnimationFrame is
+	// allowed in the mirror only in that shape: scheduled from the publish
+	// path, never self-perpetuating.
+	const mirror = readFileSync(PREVIEW_SRC, "utf8");
+	assert.ok(
+		mirror.includes("requestAnimationFrame(flushCoalesced)"),
+		"the single rAF must be the arrival-driven coalescing flush",
+	);
+	assert.equal(
+		(mirror.match(/requestAnimationFrame\(/g) ?? []).length,
+		1,
+		"exactly one rAF scheduling site — no render loop may live here",
+	);
 });
 
 test("the surface is pixels-only: it cannot touch the store, the playhead or the transport driver", () => {
@@ -710,6 +824,127 @@ test("the surface never serializes the project", () => {
 		src.includes('import type { NativePlaybackTransport } from "./native-transport"'),
 		"the transport import must stay type-only so it adds no runtime edge",
 	);
+});
+
+// ---------------------------------------------------------------------------
+// P1 — the Native-OFF invariant: the gate, the clear, and the change signal
+// ---------------------------------------------------------------------------
+
+test("the gate is closed by default: Native OFF means no native pixels", () => {
+	reset();
+	uninstallNativePreview();
+	setNativePreviewGate(false);
+	assert.equal(isNativePreviewGateOpen(), false);
+	assert.equal(
+		getVisibleNativePreviewImage(),
+		null,
+		"the paintable read is null while the gate is closed",
+	);
+});
+
+test("closing the gate drops the stored pixels atomically", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 7);
+		assert.notEqual(getNativePreviewImage(), null, "precondition: pixels stored");
+
+		setNativePreviewGate(true);
+		assert.notEqual(getVisibleNativePreviewImage(), null, "precondition: visible while open");
+
+		setNativePreviewGate(false);
+		assert.equal(getNativePreviewImage(), null, "close must drop the pixels, not just hide them");
+		assert.equal(getVisibleNativePreviewImage(), null);
+		assert.equal(isNativePreviewGateOpen(), false);
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("a closed gate hides a stored frame from the paintable read", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+		// Publish while the gate is closed (e.g. a stream frame that landed
+		// after disable): the raw read keeps it for diagnostics, but the
+		// paintable read must stay null so it can never cover the web view.
+		setNativePreviewGate(false);
+		publishNativePreviewImage(SAMPLE_IMAGE);
+		assert.notEqual(getNativePreviewImage(), null, "raw read keeps stored pixels");
+		assert.equal(
+			getVisibleNativePreviewImage(),
+			null,
+			"paintable read hides stored pixels while the gate is closed",
+		);
+	} finally {
+		host.teardown();
+		reset();
+		setNativePreviewGate(false);
+	}
+});
+
+test("clear drops pixels and notifies change subscribers", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 7);
+		assert.notEqual(getNativePreviewImage(), null, "precondition: pixels stored");
+
+		let changes = 0;
+		const off = subscribeNativePreviewChange(() => {
+			changes += 1;
+		});
+		clearNativePreviewImage();
+		assert.equal(getNativePreviewImage(), null);
+		assert.equal(changes, 1, "React must re-read the snapshot on clear");
+		off();
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("publish notifies change subscribers (the overlay's re-render path)", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+		let changes = 0;
+		const off = subscribeNativePreviewChange(() => {
+			changes += 1;
+		});
+		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 7);
+		assert.equal(changes, 1);
+		off();
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("uninstall resets the gate", () => {
+	reset();
+	setNativePreviewGate(true);
+	assert.equal(isNativePreviewGateOpen(), true, "precondition: gate open");
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+		uninstallNativePreview();
+		assert.equal(isNativePreviewGateOpen(), false, "teardown must not leave the gate open");
+	} finally {
+		host.teardown();
+		reset();
+		setNativePreviewGate(false);
+	}
 });
 
 test("the gate's own pattern can see the event literal this module allow-lists", () => {
