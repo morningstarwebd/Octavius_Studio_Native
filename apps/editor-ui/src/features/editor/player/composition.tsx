@@ -74,6 +74,7 @@ import { useLivePlayheadMs, LivePlayheadProvider } from "./playhead-context";
 import { dbg, dbgThrottled } from "../utils/debug-logger";
 import { transitionDebug, isTransitionDebugEnabled } from "../render/transition-debug";
 import { getDiagContext } from "../render/diagnostics";
+import { getVisibleNativePreviewImage } from "./native-preview";
 import { getClipTransitionVisibility } from "./clip-transition-visibility";
 import { HandoffTelemetryHUD } from "./handoff-telemetry-hud";
 import { handoffTelemetry } from "./handoff-telemetry";
@@ -534,13 +535,21 @@ const isPlaying  = useEngineSelector((s) => s.ui?.isPlaying ?? false);
     [expandedClips, transitions, timeMs, clipFilterState, BOUNDARY_HOLD_MS, boundaryHoldClipIds],
   );
 
+  // Native Preview owns the pixels: the covered web composition skips its
+  // per-render DOM census, cut diagnostics and clock traces. The layers keep
+  // mounting and playing underneath (toggle-back stays instant), but their
+  // readiness is meaningless while covered — probing it every render only
+  // buys forced layouts on an already saturated main thread.
+  const nativeCovered = getVisibleNativePreviewImage() !== null;
+
   // Phase-B: rendered-layer census — how many active clips actually have a
   // paint-ready media element right now (active but not yet rendered).
   // Enriched with per-clip media-element diagnostics so a black frame can be
-  // attributed to the exact failing readiness check.
+  // attributed to the exact failing readiness check. Skipped while covered
+  // (see above): every probe below is a DOM read.
   const _csBefore = getClipSourceCounters();
   const _censusStart = performance.now();
-  const renderedLayerInfo = activeClips.map((c) => {
+  const renderedLayerInfo = nativeCovered ? [] as never[] : activeClips.map((c) => {
     const t = c.type;
     const info: {
       id: string;
@@ -650,12 +659,16 @@ const isPlaying  = useEngineSelector((s) => s.ui?.isPlaying ?? false);
   const renderedLayerCount = renderedLayerInfo.filter((r) => r.renderable).length;
 
   // Publish active-clip census to the HUD (visible at the exact black frame).
-  handoffTelemetry.activeClipCount = activeClips.length;
-  handoffTelemetry.renderedLayerCount = renderedLayerCount;
-  handoffTelemetry.boundaryHoldCount = boundaryHoldClipIds.size;
-  // Authoritative "is anything painting" signal: when there are active clips
-  // but zero renderable layers, the frame is black.
-  handoffTelemetry.emptyWindow = activeClips.length > 0 && renderedLayerCount === 0;
+  // Skipped while the native raster covers the monitor: the census was not
+  // computed, and a covered web layer must not report an "empty window".
+  if (!nativeCovered) {
+    handoffTelemetry.activeClipCount = activeClips.length;
+    handoffTelemetry.renderedLayerCount = renderedLayerCount;
+    handoffTelemetry.boundaryHoldCount = boundaryHoldClipIds.size;
+    // Authoritative "is anything painting" signal: when there are active clips
+    // but zero renderable layers, the frame is black.
+    handoffTelemetry.emptyWindow = activeClips.length > 0 && renderedLayerCount === 0;
+  }
 
   // Log active clips per frame (throttled to avoid flooding)
   dbgThrottled("comp", `Active clips per frame`, {
@@ -677,13 +690,16 @@ const isPlaying  = useEngineSelector((s) => s.ui?.isPlaying ?? false);
   // Plain-cut handoff capture: run on EVERY cut (not only when a render-layer
   // gap already exists), so the common "incoming briefly unready then fine" case
   // is captured. Trigger while a boundary hold is active OR the playhead is
-  // within 200ms of any clip's start (the cut window).
+  // within 200ms of any clip's start (the cut window). Suspended while the
+  // native raster covers the monitor — the DOM probes below are meaningless
+  // for covered layers and cost a querySelectorAll plus two element probes.
   const cutInProgress =
-    boundaryHoldClipIds.size > 0 ||
-    activeClips.some((c) => {
-      const from = c.display?.from ?? 0;
-      return Math.abs(timeMs - from) < 200;
-    });
+    !nativeCovered &&
+    (boundaryHoldClipIds.size > 0 ||
+      activeClips.some((c) => {
+        const from = c.display?.from ?? 0;
+        return Math.abs(timeMs - from) < 200;
+      }));
   if (cutInProgress) {
     const now = performance.now();
     if (now - lastGapLogTs > 100) {
@@ -1031,11 +1047,15 @@ const isPlaying  = useEngineSelector((s) => s.ui?.isPlaying ?? false);
     handoffTelemetry.playbackFrameDouble = 0;
   }
   if (isPlaying) {
-    const cutNear = activeClips.some((c) => {
-      const to = c.display?.to ?? 0;
-      const from = c.display?.from ?? 0;
-      return Math.abs(timeMs - to) < 200 || Math.abs(timeMs - from) < 200;
-    });
+    // Suspended while covered: per-clip DOM probes every render through the
+    // cut window for layers nobody can see.
+    const cutNear =
+      !nativeCovered &&
+      activeClips.some((c) => {
+        const to = c.display?.to ?? 0;
+        const from = c.display?.from ?? 0;
+        return Math.abs(timeMs - to) < 200 || Math.abs(timeMs - from) < 200;
+      });
     if (cutNear) {
       // Three clocks, sampled every render frame through the cut (gated to a
       // cut window so it's a focused trace, not a flood):
@@ -1149,6 +1169,10 @@ const isPlaying  = useEngineSelector((s) => s.ui?.isPlaying ?? false);
     const win = { t0: performance.now(), maxLag: 0, frozen: 0, samples: 0, vidCount: 0, prevPh: undefined as number | undefined };
     const iv = setInterval(() => {
       const now = performance.now();
+      // Covered layers need no media-clock audit: skip the DOM probes while
+      // the native raster owns the monitor. The window bridges keep their
+      // last values until Native OFF resumes sampling.
+      if (getVisibleNativePreviewImage() !== null) return;
       const phMs = engineStore.getState().ui?.playheadTime ?? 0;
       // Reset the media-lag window on a playhead wrap (loop restart / cut that
       // remounts the video) so a freshly-mounted element at currentTime 0 isn't
