@@ -1,0 +1,900 @@
+//! Native preview media providers — the missing half of `render_monitor`.
+//!
+//! THE DEFECT THIS FIXES
+//! ---------------------
+//! `octavius_playback::scene::render_monitor` renders with an **empty**
+//! provider map:
+//!
+//! ```text
+//! let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+//! render_monitor_with_providers(project, time_ms, w, h, &providers)
+//! ```
+//!
+//! `ner_renderer` looks a media clip's pixels up by `media.src` in that map and
+//! **skips the clip when the key is absent** — by design, so a missing decoder
+//! never turns into invented pixels. The consequence was that every media clip
+//! rasterized transparent, so turning Native Preview on produced a black
+//! program monitor for *any* clip, native-imported or not. The renderer was
+//! never broken; it was never given anything to render.
+//!
+//! WHAT THIS OWNS
+//! --------------
+//! One cache: `src` string -> live `FrameProvider`. It
+//!
+//! * collects the sources the current project actually needs,
+//! * resolves each through `octavius_media::resolve_media_source` (the single
+//!   interpretation of `details.src` — see that module),
+//! * opens the provider **outside any store lock** (Lock 4: opening a provider
+//!   spawns ffmpeg, which must never happen while the project is locked),
+//! * remembers failures so a broken file is attempted once, not once per frame,
+//! * evicts providers for sources the project no longer references, so the
+//!   cache tracks the live project instead of growing forever.
+//!
+//! A source that cannot be resolved is reported and then skipped. That is the
+//! documented degraded path (Lock 7): the clip renders transparent and the
+//! failure is logged with the reason, never silently substituted.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use octavius_core::model::{ClipType, Project};
+use parking_lot::Mutex;
+
+/// A live decoder for one media source.
+type Provider = Arc<dyn ner_decoder::FrameProvider>;
+
+/// Which `ClipType`s can actually *consume* a frame provider.
+///
+/// This mirrors `ner_evaluation::clip_eval` exactly, which builds a `MediaRef`
+/// (and therefore reads `details.src`) **only** for `Video` and `Image`:
+///
+/// ```text
+/// let media = if clip.clip_type == SnapshotClipType::Video
+///     || clip.clip_type == SnapshotClipType::Image { ... }
+/// ```
+///
+/// It is deliberately NOT a superset. `Shape` and `ColorMatte` are rasterized
+/// procedurally (`render_shape` / `colormatte_color`) and never look a provider
+/// up, so asking for one would spawn ffmpeg for a clip that cannot use the
+/// result — and, worse, would log a scary "source unavailable" failure and
+/// cache it, for a clip that was never broken. Audio is likewise absent: the
+/// audio path owns its own decoding via `ner_audio`.
+fn needs_frame_provider(clip_type: &ClipType) -> bool {
+    matches!(clip_type, ClipType::Video | ClipType::Image)
+}
+
+/// Cache of live frame providers, keyed by the clip's `details.src`.
+pub struct MediaProviderCache {
+    /// Base for relative `src` references. Absolute sources ignore it.
+    assets_dir: PathBuf,
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// Live providers, keyed by `src` verbatim (the same key the renderer uses).
+    providers: HashMap<String, Provider>,
+    /// Sources that failed to open, with the reason. Retrying these every frame
+    /// would spawn ffmpeg ~30 times a second for a file that is simply broken.
+    failed: HashMap<String, String>,
+}
+
+impl MediaProviderCache {
+    pub fn new(assets_dir: PathBuf) -> Self {
+        Self {
+            assets_dir,
+            inner: Mutex::new(Inner::default()),
+        }
+    }
+
+    /// Resolve every source the project needs and return the provider map to
+    /// hand to `render_monitor_with_providers`.
+    ///
+    /// MUST be called with the store lock **released** (Lock 4): the first call
+    /// for a new source spawns ffmpeg. The caller passes an already-cloned
+    /// project for the same reason.
+    pub fn snapshot(&self, project: &Project) -> HashMap<String, Provider> {
+        let needed = required_sources(project);
+
+        // Phase 1 — drop providers and failure records for sources the project
+        // no longer references. Bounded memory, and a re-imported file is
+        // retried instead of being shadowed by a stale failure.
+        {
+            let mut inner = self.inner.lock();
+            inner.providers.retain(|src, _| needed.contains(src));
+            inner.failed.retain(|src, _| needed.contains(src));
+        }
+
+        // Phase 2 — open whatever is missing. Done one at a time so a slow or
+        // hanging decoder cannot stall the whole preview: each open is
+        // independent and failures are isolated.
+        for src in &needed {
+            let already = {
+                let inner = self.inner.lock();
+                inner.providers.contains_key(src) || inner.failed.contains_key(src)
+            };
+            if already {
+                continue;
+            }
+            match open_provider(src, &self.assets_dir) {
+                Ok(provider) => {
+                    self.inner.lock().providers.insert(src.clone(), provider);
+                }
+                Err(reason) => {
+                    // Loud, once per source (Lock 7): a clip that cannot decode
+                    // must be attributable, not just black.
+                    eprintln!("[native-preview] media source unavailable: {src} ({reason})");
+                    self.inner.lock().failed.insert(src.clone(), reason);
+                }
+            }
+        }
+
+        self.inner.lock().providers.clone()
+    }
+
+    /// How many providers are live. Diagnostics/tests.
+    pub fn provider_count(&self) -> usize {
+        self.inner.lock().providers.len()
+    }
+
+    /// How many sources are recorded as failing. Diagnostics/tests.
+    pub fn failed_count(&self) -> usize {
+        self.inner.lock().failed.len()
+    }
+
+    /// The recorded failure reason for a source, if any. Diagnostics/tests.
+    pub fn failure_reason(&self, src: &str) -> Option<String> {
+        self.inner.lock().failed.get(src).cloned()
+    }
+
+    /// The sources the CURRENT project needs but that could not be decoded,
+    /// sorted for a stable wire order.
+    ///
+    /// This is what lets a rendered frame say "I painted, but these clips are
+    /// missing from me". Without it the diagnostic surface reports the frame as
+    /// fully native, which is literally true (a native frame WAS produced) and
+    /// actively misleading: the clip the user is looking for was skipped, so the
+    /// monitor is black and the readout says `native`. That is a false green
+    /// inside the very tool meant to detect false greens.
+    ///
+    /// Reads the failure map, which `snapshot` prunes to the live project — so a
+    /// source that was removed, or a file that has since become decodable and
+    /// been re-snapshotted, does not linger here.
+    pub fn unresolved_sources(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.inner.lock().failed.keys().cloned().collect();
+        out.sort();
+        out
+    }
+}
+
+/// Every distinct `details.src` in the project that a frame provider is needed
+/// for. Deduplicated because one source may back many clips.
+fn required_sources(project: &Project) -> HashSet<String> {
+    project
+        .clips
+        .values()
+        .filter(|clip| needs_frame_provider(&clip.clip_type))
+        .filter_map(|clip| clip.details.get("src").and_then(|v| v.as_str()))
+        .filter(|src| !src.trim().is_empty())
+        .map(|src| src.to_string())
+        .collect()
+}
+
+/// Open a decoder for one source, choosing by the file that `src` names.
+fn open_provider(src: &str, assets_dir: &Path) -> Result<Provider, String> {
+    let path = octavius_media::resolve_media_source(src, assets_dir)
+        .ok_or_else(|| "source does not name a readable file".to_string())?;
+
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" | "tiff" | "tif" | "avif" => {
+            ner_decoder::ImageProvider::open(&path)
+                .map(|p| Arc::new(p) as Provider)
+                .map_err(|e| format!("{e:#}"))
+        }
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" => {
+            ner_decoder::VideoProvider::open_blocking(&path)
+                .map(|p| Arc::new(p) as Provider)
+                .map_err(|e| format!("{e:#}"))
+        }
+        other => Err(format!("unsupported media extension '{other}'")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use octavius_core::model::Clip;
+
+    /// The committed H.264/AAC fixture the parity harness also uses: 2.0s,
+    /// 320x240, 30fps, 60 frames, with a moving mid-grey pattern (mean luma
+    /// ~125, and ~11% of pixels change between 100ms and 1500ms). Chosen because
+    /// it is *decodable* and *distinguishable from black* — a black or static
+    /// fixture could not tell "the provider reached the renderer" from "nothing
+    /// was rendered", which is exactly the bug these tests pin.
+    const FIXTURE_W: u32 = 320;
+    const FIXTURE_H: u32 = 240;
+    const FIXTURE_MS: f64 = 2000.0;
+    const FIXTURE_FPS: f64 = 30.0;
+    /// The name the project references. The cache's assets dir is the fixture's
+    /// own directory, so the `src` is just the file name — the same shape a
+    /// native import produces.
+    const VIDEO_SRC: &str = "clip.mp4";
+
+    /// The fixture, resolved from this crate's manifest dir so the test does not
+    /// depend on the process CWD.
+    fn video_fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../verify/parity/media/clip.mp4")
+    }
+
+    /// ffmpeg is a HARD precondition for verifying the native preview's video
+    /// path, and this fails loudly rather than skipping.
+    ///
+    /// A silent skip would be the worst outcome: on a machine without ffmpeg the
+    /// native video preview cannot work at all (`VideoProvider::open_blocking`
+    /// fails, the cache records a failure, the clip renders transparent), so a
+    /// "pass" here would record a false green for a path that was never
+    /// exercised — the exact failure mode this project has already been bitten
+    /// by.
+    ///
+    /// Takes the resolution RESULT rather than calling the resolver itself so the
+    /// failure branch is reachable from a test. It cannot be reached by clearing
+    /// `PATH`: `resolve_tool` also searches `C:\ffmpeg\<version>\bin` (it recurses
+    /// one level into each well-known root) and the WinGet / Chocolatey / Scoop
+    /// shim directories, so a machine that has ffmpeg installed cannot hide it
+    /// from the resolver. An untestable guard is indistinguishable from no guard,
+    /// hence the injection.
+    fn assert_ffmpeg_present(found: Option<String>) {
+        if found.is_none() {
+            panic!(
+                "ffmpeg is required to verify the native preview's VIDEO path. \
+                 Install ffmpeg on PATH, or point OCTAVIUS_FFMPEG at the binary. \
+                 This test deliberately FAILS instead of skipping, so that a machine \
+                 without ffmpeg cannot report a green native video preview."
+            );
+        }
+    }
+
+    /// The precondition, as the video tests use it.
+    fn require_ffmpeg() {
+        assert_ffmpeg_present(ner_decoder::find_ffmpeg().ok());
+    }
+
+    /// Pin the "fail loudly, never skip" rule itself, in both directions.
+    #[test]
+    #[should_panic(expected = "ffmpeg is required")]
+    fn a_missing_ffmpeg_fails_loudly_instead_of_skipping() {
+        assert_ffmpeg_present(None);
+    }
+
+    /// The negative control: a present ffmpeg must NOT trip the guard. Without
+    /// this, the test above would still pass if `assert_ffmpeg_present` panicked
+    /// unconditionally.
+    #[test]
+    fn a_present_ffmpeg_does_not_panic() {
+        assert_ffmpeg_present(Some("ffmpeg".to_string()));
+    }
+
+    /// Open the fixture through the cache, asserting it really opened. Returns
+    /// the providers plus the project, so each test can render from them.
+    fn open_fixture() -> (Project, HashMap<String, Provider>) {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        assert!(
+            fixture.is_file(),
+            "video fixture missing: {} — it is committed at verify/parity/media/clip.mp4",
+            fixture.display()
+        );
+
+        let dir = fixture
+            .parent()
+            .expect("fixture has a parent dir")
+            .to_path_buf();
+        let project = media_project_with_src(VIDEO_SRC, "video", FIXTURE_W, FIXTURE_H);
+        let cache = MediaProviderCache::new(dir);
+        let providers = cache.snapshot(&project);
+
+        assert_eq!(
+            providers.len(),
+            1,
+            "the video must open; recorded failure: {:?}",
+            cache.failure_reason(VIDEO_SRC)
+        );
+        assert_eq!(cache.failed_count(), 0);
+
+        (project, providers)
+    }
+
+    /// Track 1's reported defect was that a native-imported asset showed no
+    /// usable metadata. For video that metadata comes from the provider, so pin
+    /// all three values against the fixture's *real* ones — a zero or garbage
+    /// duration is what made the clip unusable on the timeline.
+    #[test]
+    fn a_real_video_source_reports_its_own_dimensions_duration_and_fps() {
+        let (_project, providers) = open_fixture();
+        let provider = providers.get(VIDEO_SRC).expect("keyed by src verbatim");
+
+        assert_eq!(provider.dimensions(), (FIXTURE_W, FIXTURE_H));
+
+        let duration = provider.duration_ms();
+        assert!(
+            (duration - FIXTURE_MS).abs() < 150.0,
+            "duration must be the file's real ~{FIXTURE_MS}ms, got {duration:.1} — \
+             a zero/absent duration is the 'no usable duration' import defect"
+        );
+
+        let fps = provider.fps();
+        assert!(
+            (fps - FIXTURE_FPS).abs() < 1.5,
+            "fps must be the file's real ~{FIXTURE_FPS}, got {fps:.2}"
+        );
+    }
+
+    /// END-TO-END, for VIDEO: a video file on disk must reach the rendered frame.
+    ///
+    /// This is the decisive regression test for the black-program-monitor defect
+    /// as the user actually hit it — with a *video* clip, not an image. Same
+    /// shape as the image test: render the identical project twice, once with
+    /// the provider cache and once with an empty map (the old
+    /// `render_monitor` behaviour), and assert the pixels differ. If both
+    /// renders ever come out identical, the provider has stopped reaching the
+    /// renderer and this fails.
+    #[test]
+    fn a_real_video_file_reaches_the_rendered_frame() {
+        let (project, providers) = open_fixture();
+
+        let render = |map: &HashMap<String, Provider>| {
+            octavius_playback::scene::render_monitor_with_providers(
+                &project, 500.0, FIXTURE_W, FIXTURE_H, map,
+            )
+            .expect("render")
+        };
+
+        let rendered = render(&providers);
+        let bare = render(&HashMap::new());
+
+        assert_eq!((rendered.width, rendered.height), (FIXTURE_W, FIXTURE_H));
+        assert_eq!(rendered.rgba.len(), (FIXTURE_W * FIXTURE_H * 4) as usize);
+
+        let with = mean_luma(&rendered.rgba);
+        let without = mean_luma(&bare.rgba);
+
+        assert!(
+            with > 60.0,
+            "the decoded video must paint the frame (mean luma {with:.1}); a \
+             near-zero value means the provider never reached the renderer"
+        );
+        assert!(
+            without < 20.0,
+            "the provider-less render must stay on the black background (mean \
+             luma {without:.1}) — otherwise this test cannot detect the bug"
+        );
+        assert!(
+            with > without + 40.0,
+            "the two renders must differ: with={with:.1} without={without:.1}"
+        );
+    }
+
+    /// A provider that ignored its time argument would return the same frame
+    /// forever: playback would look frozen and every seek would land on frame 0.
+    /// The fixture's content genuinely changes over its 2 seconds, so requiring
+    /// the two renders to differ proves `get_frame(t)` honours `t`.
+    #[test]
+    fn a_video_provider_seeks_to_the_requested_time() {
+        let (project, providers) = open_fixture();
+
+        let render = |time_ms: f64| {
+            octavius_playback::scene::render_monitor_with_providers(
+                &project, time_ms, FIXTURE_W, FIXTURE_H, &providers,
+            )
+            .expect("render")
+        };
+
+        let early = render(100.0);
+        let late = render(1500.0);
+
+        // Count differing PIXELS, not mean brightness: the fixture's mean luma is
+        // nearly constant (~125) across the whole clip while its content moves,
+        // so a mean-based assertion would be blind to a frozen frame.
+        let pixels = (FIXTURE_W * FIXTURE_H) as usize;
+        let differing = early
+            .rgba
+            .chunks_exact(4)
+            .zip(late.rgba.chunks_exact(4))
+            .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 16))
+            .count();
+
+        assert!(
+            differing * 100 >= pixels * 2,
+            "frames at 100ms and 1500ms must differ: only {differing} of {pixels} \
+             pixels changed. Identical frames mean get_frame ignored its time \
+             argument and always returned the same frame — playback would appear \
+             frozen and every seek would land on the first frame."
+        );
+    }
+
+    /// Replicate Tauri's `convertFileSrc`, i.e. JS `encodeURIComponent` on the
+    /// whole path: alphanumerics and `-_.!~*'()` survive, everything else
+    /// becomes `%XX` of its UTF-8 byte. This is byte-for-byte what
+    /// `nativeFileUrl` (`native-asset-url.ts`) writes into `details.src` on a
+    /// native import, so the string built here is the real one.
+    fn tauri_asset_url(path: &Path) -> String {
+        let encoded: String = path
+            .to_string_lossy()
+            .bytes()
+            .map(|b| {
+                let c = b as char;
+                if c.is_ascii_alphanumeric() || "-_.!~*'()".contains(c) {
+                    c.to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect();
+        format!("http://asset.localhost/{encoded}")
+    }
+
+    /// THE M1 CHAIN, END TO END — the one seam that had no test at all.
+    ///
+    /// `octavius-media::source.rs` proves an asset-protocol URL decodes to its
+    /// file. This module's other tests prove a *relative* `src` reaches the
+    /// rendered frame. **Neither exercises what a native import actually writes
+    /// into `details.src`** — `nativeFileUrl` produces
+    /// `http://asset.localhost/<percent-encoded absolute path>` — so the whole
+    /// M1 -> native-preview chain could be broken at exactly that seam while
+    /// every existing test stayed green. That is the shape the user reported:
+    /// "native import succeeded" and "the native renderer can use the imported
+    /// asset" are different claims, and only the first was ever proven.
+    ///
+    /// The assets dir is deliberately a directory that does NOT hold the
+    /// fixture: an absolute asset URL must resolve without it, and pointing it
+    /// somewhere useless makes a relative-path fallback impossible, so a pass
+    /// here cannot be an accident of the CWD.
+    #[test]
+    fn a_native_import_asset_url_reaches_the_rendered_frame() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        assert!(
+            fixture.is_file(),
+            "video fixture missing: {}",
+            fixture.display()
+        );
+
+        let src = tauri_asset_url(&fixture);
+        let project = media_project_with_src(&src, "video", FIXTURE_W, FIXTURE_H);
+        let cache = MediaProviderCache::new(PathBuf::from("Z:/not-the-assets-dir"));
+        let providers = cache.snapshot(&project);
+
+        assert_eq!(
+            providers.len(),
+            1,
+            "the natively-imported asset URL must open a provider. Recorded \
+             failure: {:?}\nsrc = {src}",
+            cache.failure_reason(&src)
+        );
+        assert!(
+            cache.unresolved_sources().is_empty(),
+            "a resolvable import must not be reported as missing media"
+        );
+
+        let rendered = octavius_playback::scene::render_monitor_with_providers(
+            &project, 500.0, FIXTURE_W, FIXTURE_H, &providers,
+        )
+        .expect("render");
+
+        let with = mean_luma(&rendered.rgba);
+        assert!(
+            with > 60.0,
+            "the imported asset must paint the frame (mean luma {with:.1}). A \
+             near-zero value means the asset URL resolved to nothing and the \
+             monitor is black — the reported 'native import works but native \
+             preview is black' defect."
+        );
+
+        // And it must be the SAME pixels as the plain-path form of the same
+        // file: two interpretations of one `src` that disagree is the drift
+        // `resolve_media_source` exists to prevent.
+        let by_path = media_project_with_src(
+            &fixture.to_string_lossy(),
+            "video",
+            FIXTURE_W,
+            FIXTURE_H,
+        );
+        let path_cache = MediaProviderCache::new(PathBuf::from("Z:/not-the-assets-dir"));
+        let path_providers = path_cache.snapshot(&by_path);
+        let by_path_rendered = octavius_playback::scene::render_monitor_with_providers(
+            &by_path,
+            500.0,
+            FIXTURE_W,
+            FIXTURE_H,
+            &path_providers,
+        )
+        .expect("render");
+
+        let differing = rendered
+            .rgba
+            .chunks_exact(4)
+            .zip(by_path_rendered.rgba.chunks_exact(4))
+            .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
+            .count();
+        let pixels = (FIXTURE_W * FIXTURE_H) as usize;
+        assert!(
+            differing * 100 <= pixels * 2,
+            "the asset URL and the plain path must resolve to the SAME file: \
+             {differing} of {pixels} pixels differ, which means they decoded \
+             different content"
+        );
+    }
+
+    /// A clip fixture with an optional `src`. `clip_type` is the kebab-case
+    /// serde tag (`"video"`, `"image"`, `"audio"`, …).
+    fn clip_with_src(id: &str, clip_type: &str, src: Option<&str>) -> (String, Clip) {
+        let mut value = serde_json::json!({
+            "id": id,
+            "type": clip_type,
+            "trackId": "t1",
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+        });
+        if let Some(src) = src {
+            value["details"] = serde_json::json!({ "src": src });
+        }
+        (
+            id.to_string(),
+            serde_json::from_value(value).expect("clip fixture"),
+        )
+    }
+
+    fn project_with(clips: Vec<(String, Clip)>) -> Project {
+        let mut p = octavius_core::model::create_empty_project("providers");
+        p.clips = clips.into_iter().collect();
+        p
+    }
+
+    /// The cache must ask for exactly the sources the project references —
+    /// video and image clips, deduplicated, with audio, text, shape and colour
+    /// matte excluded (none of the latter can consume a provider).
+    #[test]
+    fn required_sources_selects_media_clips_only_and_deduplicates() {
+        let project = project_with(vec![
+            clip_with_src("v1", "video", Some("a.mp4")),
+            clip_with_src("v2", "video", Some("a.mp4")),
+            clip_with_src("i1", "image", Some("b.png")),
+            clip_with_src("a1", "audio", Some("c.mp3")),
+            clip_with_src("t1", "text", Some("ignored")),
+            clip_with_src("v3", "video", None),
+            clip_with_src("v4", "video", Some("   ")),
+            // A `src` on a procedural clip must NOT be opened: the renderer
+            // never looks a provider up for these, so opening one would spawn
+            // ffmpeg and log a failure for a clip that was never broken.
+            clip_with_src("s1", "shape", Some("not-a-file.svg")),
+            clip_with_src("m1", "colormatte", Some("not-a-file.png")),
+        ]);
+
+        let mut sources: Vec<String> = required_sources(&project).into_iter().collect();
+        sources.sort();
+        assert_eq!(sources, vec!["a.mp4".to_string(), "b.png".to_string()]);
+    }
+
+    /// A source that cannot be resolved is recorded once and reported — never
+    /// retried per frame, and never silently replaced.
+    #[test]
+    fn unresolvable_source_is_recorded_once_and_not_retried() {
+        let cache = MediaProviderCache::new(PathBuf::from("."));
+        let project = project_with(vec![clip_with_src("v1", "video", Some("gone.mp4"))]);
+
+        let first = cache.snapshot(&project);
+        assert!(
+            first.is_empty(),
+            "nothing to render for an unresolvable source"
+        );
+        assert_eq!(cache.failed_count(), 1);
+        assert!(cache.failure_reason("gone.mp4").is_some());
+
+        // Second call must not re-attempt (no second ffmpeg spawn).
+        let second = cache.snapshot(&project);
+        assert!(second.is_empty());
+        assert_eq!(cache.failed_count(), 1);
+    }
+
+    /// The `blob:` case is the one that made the web-imported clip go black:
+    /// it must be reported as unresolvable, not guessed at.
+    #[test]
+    fn blob_source_is_reported_as_unresolvable() {
+        let cache = MediaProviderCache::new(PathBuf::from("."));
+        let project = project_with(vec![clip_with_src(
+            "v1",
+            "video",
+            Some("blob:http://localhost/abc"),
+        )]);
+
+        assert!(cache.snapshot(&project).is_empty());
+        assert_eq!(cache.failed_count(), 1);
+        assert!(cache
+            .failure_reason("blob:http://localhost/abc")
+            .expect("reason recorded")
+            .contains("readable file"));
+    }
+
+    /// A rendered frame must be able to say WHICH clips are missing from it.
+    ///
+    /// `blob:` is the live case: the old web-import path produces it, Rust cannot
+    /// resolve it, the monitor goes black — and without this the diagnostic would
+    /// report the frame as plain `native`, because a native frame genuinely was
+    /// produced. The user sees black and is told it worked.
+    #[test]
+    fn unresolved_sources_reports_what_the_frame_is_missing() {
+        let dir = std::env::temp_dir().join("octavius-preview-unresolved");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_png(&dir.join("ok.png"), 4, 4, [0, 255, 0, 255]);
+
+        let cache = MediaProviderCache::new(dir);
+        let project = project_with(vec![
+            clip_with_src("v1", "video", Some("blob:http://localhost/abc")),
+            clip_with_src("v2", "video", Some("gone.mp4")),
+            clip_with_src("i1", "image", Some("ok.png")),
+        ]);
+
+        cache.snapshot(&project);
+
+        // Sorted, and only what actually failed — the resolvable image must not
+        // be listed, or the readout would cry wolf on a working project.
+        assert_eq!(
+            cache.unresolved_sources(),
+            vec![
+                "blob:http://localhost/abc".to_string(),
+                "gone.mp4".to_string()
+            ]
+        );
+
+        // A project that needs nothing unresolvable reports nothing: the failure
+        // map is pruned to the live project by `snapshot`.
+        let clean = project_with(vec![clip_with_src("i1", "image", Some("ok.png"))]);
+        cache.snapshot(&clean);
+        assert!(
+            cache.unresolved_sources().is_empty(),
+            "a fully decodable project must not report missing media"
+        );
+    }
+
+    /// Providers for sources the project dropped must be evicted, so the cache
+    /// tracks the live project rather than growing without bound.
+    #[test]
+    fn removing_a_clip_evicts_its_provider_and_failure() {
+        let cache = MediaProviderCache::new(PathBuf::from("."));
+        let with_clip = project_with(vec![clip_with_src("v1", "video", Some("gone.mp4"))]);
+        cache.snapshot(&with_clip);
+        assert_eq!(cache.failed_count(), 1);
+
+        let without = project_with(vec![]);
+        cache.snapshot(&without);
+        assert_eq!(cache.failed_count(), 0, "stale failure must be forgotten");
+        assert_eq!(cache.provider_count(), 0);
+    }
+
+    /// A real, decodable file must produce a live provider — the whole point.
+    /// Uses a PNG so the test needs no ffmpeg binary.
+    #[test]
+    fn a_real_image_source_produces_a_live_provider() {
+        let dir = std::env::temp_dir().join("octavius-preview-provider");
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("frame.png");
+        write_png(&png, 4, 4, [255, 0, 0, 255]);
+
+        let cache = MediaProviderCache::new(dir.clone());
+        let project = project_with(vec![clip_with_src("i1", "image", Some("frame.png"))]);
+
+        let providers = cache.snapshot(&project);
+        assert_eq!(providers.len(), 1, "the image must be openable");
+        assert_eq!(cache.provider_count(), 1);
+        assert_eq!(cache.failed_count(), 0);
+        let provider = providers.get("frame.png").expect("keyed by src verbatim");
+        assert_eq!(provider.dimensions(), (4, 4));
+    }
+
+    /// END-TO-END: a file on disk must reach the rendered frame.
+    ///
+    /// This is the regression test for the black-program-monitor defect. It
+    /// renders the *same* project twice — once with the provider cache, once
+    /// with an empty provider map — and asserts the pixels differ. The second
+    /// render is the old behaviour (`render_monitor`'s hardcoded empty map), so
+    /// this test fails against the code that produced the bug: if it ever
+    /// passes with both renders identical, the provider is no longer reaching
+    /// the renderer.
+    ///
+    /// The canvas is shrunk to the image's own size so the clip covers the
+    /// frame exactly. A small image in the default 1080x1920 canvas would be
+    /// sub-pixel once the frame is downscaled, and the test would then be
+    /// measuring the scale, not the provider.
+    #[test]
+    fn a_real_file_reaches_the_rendered_frame() {
+        const SIDE: u32 = 32;
+
+        let dir = std::env::temp_dir().join("octavius-preview-render");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_png(&dir.join("solid-red.png"), SIDE, SIDE, [255, 0, 0, 255]);
+
+        let project = media_project_with_src("solid-red.png", "image", SIDE, SIDE);
+
+        // 1) WITH providers — the fixed path.
+        let cache = MediaProviderCache::new(dir.clone());
+        let providers = cache.snapshot(&project);
+        assert_eq!(cache.provider_count(), 1, "the file must open");
+        let rendered = octavius_playback::scene::render_monitor_with_providers(
+            &project, 500.0, SIDE, SIDE, &providers,
+        )
+        .expect("render");
+
+        // 2) WITHOUT providers — the old, broken behaviour.
+        let bare = octavius_playback::scene::render_monitor_with_providers(
+            &project,
+            500.0,
+            SIDE,
+            SIDE,
+            &HashMap::new(),
+        )
+        .expect("render");
+
+        assert_eq!((rendered.width, rendered.height), (SIDE, SIDE));
+        assert_eq!(rendered.rgba.len(), (SIDE * SIDE * 4) as usize);
+
+        // Mean red over the whole frame. Deliberately typed on `&[u8]` so this
+        // test does not need `ner-renderer` as a direct dependency just to name
+        // the frame type.
+        let mean_red = |rgba: &[u8]| -> f64 {
+            rgba.chunks_exact(4).map(|px| px[0] as f64).sum::<f64>() / (rgba.len() / 4) as f64
+        };
+
+        let with = mean_red(&rendered.rgba);
+        let without = mean_red(&bare.rgba);
+
+        assert!(
+            with > 200.0,
+            "the decoded image must paint the frame (mean red {with:.1}); \
+             a low value means the provider never reached the renderer"
+        );
+        assert!(
+            without < 50.0,
+            "the provider-less render must stay on the black background \
+             (mean red {without:.1}) — otherwise this test cannot detect the bug"
+        );
+        assert!(
+            with > without + 150.0,
+            "the two renders must differ: with={with:.1} without={without:.1}"
+        );
+    }
+
+    /// A project whose single clip is a media clip on the cold-open video track,
+    /// sourcing `src` relative to the provider cache's assets dir. The canvas is
+    /// set to `width`x`height` so the clip fills the frame exactly.
+    ///
+    /// `clip_type` is the kebab-case serde tag (`"image"`, `"video"`).
+    fn media_project_with_src(src: &str, clip_type: &str, width: u32, height: u32) -> Project {
+        let mut project = octavius_core::model::create_empty_project("preview-render");
+        for seq in project.sequences.values_mut() {
+            seq.canvas = octavius_core::model::CanvasSize { width, height };
+        }
+        let track_id = project
+            .sequences
+            .values()
+            .next()
+            .and_then(|seq| {
+                seq.track_ids.iter().find(|id| {
+                    project
+                        .tracks
+                        .get(*id)
+                        .is_some_and(|t| t.track_type == octavius_core::model::TrackType::Video)
+                })
+            })
+            .cloned()
+            .expect("cold-open V1 track");
+
+        let value = serde_json::json!({
+            "id": "c1",
+            "type": clip_type,
+            "trackId": track_id,
+            "display": { "from": 0.0, "to": FIXTURE_MS },
+            "trim": { "from": 0.0, "to": FIXTURE_MS },
+            "details": { "src": src, "width": width, "height": height },
+        });
+
+        let clip: Clip = serde_json::from_value(value).expect("media clip fixture");
+        project
+            .tracks
+            .get_mut(&track_id)
+            .unwrap()
+            .clip_ids
+            .push("c1".to_string());
+        project.clips.insert("c1".to_string(), clip);
+        project
+    }
+
+    /// Mean luma (Rec. 709) over a frame, 0..255. Deliberately typed on `&[u8]`
+    /// so this module does not need `ner-renderer` as a direct dependency just
+    /// to name the frame type.
+    fn mean_luma(rgba: &[u8]) -> f64 {
+        rgba.chunks_exact(4)
+            .map(|px| 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64)
+            .sum::<f64>()
+            / (rgba.len() / 4) as f64
+    }
+
+    /// Minimal RGBA PNG writer (no compression dependency): one stored deflate
+    /// block wrapping the raw scanlines.
+    fn write_png(path: &Path, w: u32, h: u32, rgba: [u8; 4]) {
+        let mut bytes: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        push_chunk(&mut bytes, b"IHDR", &ihdr);
+
+        // One scanline = filter byte (0 = None) + w RGBA pixels; the image is a
+        // solid colour, so every scanline is identical and built once.
+        let mut scanline: Vec<u8> = Vec::with_capacity(1 + (w * 4) as usize);
+        scanline.push(0);
+        for _ in 0..w {
+            scanline.extend_from_slice(&rgba);
+        }
+        let mut raw: Vec<u8> = Vec::with_capacity(h as usize * scanline.len());
+        for _ in 0..h {
+            raw.extend_from_slice(&scanline);
+        }
+        let mut zlib: Vec<u8> = vec![0x78, 0x01];
+        let len = raw.len() as u16;
+        zlib.push(0x01);
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(&raw);
+        zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+        push_chunk(&mut bytes, b"IDAT", &zlib);
+        push_chunk(&mut bytes, b"IEND", &[]);
+
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let mut crc = Crc32::new();
+        crc.update(kind);
+        crc.update(data);
+        out.extend_from_slice(&crc.finish().to_be_bytes());
+    }
+
+    fn adler32(data: &[u8]) -> u32 {
+        let (mut a, mut b) = (1u32, 0u32);
+        for &byte in data {
+            a = (a + byte as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        (b << 16) | a
+    }
+
+    struct Crc32(u32);
+    impl Crc32 {
+        fn new() -> Self {
+            Crc32(0xFFFF_FFFF)
+        }
+        fn update(&mut self, data: &[u8]) {
+            for &b in data {
+                self.0 ^= b as u32;
+                for _ in 0..8 {
+                    let mask = (self.0 & 1).wrapping_neg();
+                    self.0 = (self.0 >> 1) ^ (0xEDB8_8320 & mask);
+                }
+            }
+        }
+        fn finish(self) -> u32 {
+            self.0 ^ 0xFFFF_FFFF
+        }
+    }
+}
