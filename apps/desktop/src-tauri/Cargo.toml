@@ -17,7 +17,12 @@ path = "src/lib.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# `protocol-asset` is REQUIRED and is validated by tauri-build against
+# `tauri.conf.json`: enabling `app.security.assetProtocol` there without this
+# feature fails the build script outright. The preview needs it because a media
+# asset's single `src` value is a Tauri asset URL — the same value the Rust
+# renderer resolves back to a file, and the webview needs to serve it too.
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
@@ -37,6 +42,11 @@ octavius-playback = { path = "../../../rust/engine/crates/octavius-playback", fe
 ner-protocol = { path = "../../../native-export-runtime/crates/protocol" }
 ner-capabilities = { path = "../../../native-export-runtime/crates/capabilities" }
 ner-evaluation = { path = "../../../native-export-runtime/crates/evaluation" }
+# Media frame providers for the native preview. Lock 5 explicitly allows the
+# `decoder/` READ path in the preview call graph (only `encoder/`/`muxer/`/
+# `runtime/` are export-only), and `render_monitor_with_providers` already
+# speaks this trait — without a provider the renderer skips every media clip.
+ner-decoder = { path = "../../../native-export-runtime/crates/decoder" }
 
 # PNG/base64 for shipping rendered preview frames over the IPC boundary.
 png = "0.17"
