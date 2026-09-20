@@ -515,7 +515,11 @@ mod tests {
         assert_eq!(None, cache.get_encoded(FrameKey::new(3, 32, 32)));
 
         cache.clear();
-        assert_eq!(0, cache.byte_len(), "clear must not leave encoded bytes behind");
+        assert_eq!(
+            0,
+            cache.byte_len(),
+            "clear must not leave encoded bytes behind"
+        );
     }
 
     /// The behaviour the preview loop depends on: the second hit is free.
