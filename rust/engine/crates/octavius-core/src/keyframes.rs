@@ -740,8 +740,8 @@ fn elastic_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
     let p = 0.3 * (2.0 / f);
     let s = p / 4.0;
     let decay = (-d * t * 1.2).exp();
-    let base = a * 2.0f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin()
-        + 1.0;
+    let base =
+        a * 2.0f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin() + 1.0;
     decay * base + (1.0 - decay) * t
 }
 fn elastic_in(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
@@ -1148,7 +1148,16 @@ mod tests {
         let samples: Vec<f64> = (0..=1000)
             .map(|i| i as f64 / 1000.0)
             .chain([
-                -1.0, -0.001, 0.0, 1.0, 1.001, 2.0, 1e-9, 1.0 - 1e-9, f64::NAN, f64::INFINITY,
+                -1.0,
+                -0.001,
+                0.0,
+                1.0,
+                1.001,
+                2.0,
+                1e-9,
+                1.0 - 1e-9,
+                f64::NAN,
+                f64::INFINITY,
             ])
             .collect();
 
