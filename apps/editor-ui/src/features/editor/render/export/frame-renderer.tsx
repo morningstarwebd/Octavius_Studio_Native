@@ -301,7 +301,12 @@ async function captureFrameToCanvas(
     ctx.translate(-anchorOffsetX, -anchorOffsetY);
 
     ctx.translate(transform.x, transform.y);
-    ctx.scale(transform.scaleX, transform.scaleY);
+    // Flip parity (Rust composite_block_transform_flip_x): mirror by negating
+    // the axis scale. `?? false` keeps legacy snapshots without the flags safe.
+    ctx.scale(
+      transform.flipX ? -transform.scaleX : transform.scaleX,
+      transform.flipY ? -transform.scaleY : transform.scaleY,
+    );
 
     if (transform.rotate !== 0) {
       ctx.rotate((transform.rotate * Math.PI) / 180);
@@ -406,7 +411,7 @@ async function captureFrameToCanvas(
     recordRendered(clip.id, frame, {
       drawn: true,
       filter: evaluation.filter || undefined,
-      transform: `translate(${transform.x},${transform.y}) scale(${transform.scaleX},${transform.scaleY}) rotate(${transform.rotate}deg)`,
+      transform: `translate(${transform.x},${transform.y}) scale(${transform.scaleX},${transform.scaleY}) rotate(${transform.rotate}deg) flip(${transform.flipX ? 1 : 0},${transform.flipY ? 1 : 0})`,
       opacity: evaluation.opacity,
     });
   }
