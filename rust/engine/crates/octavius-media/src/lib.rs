@@ -14,6 +14,8 @@ pub mod media_hash;
 pub mod media_probe;
 pub mod media_thumb;
 pub mod registry;
+pub mod source;
 
 pub use asset_id::AssetId;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry};
+pub use source::resolve_media_source;
