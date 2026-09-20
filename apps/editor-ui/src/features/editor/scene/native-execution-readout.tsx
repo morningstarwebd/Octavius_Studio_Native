@@ -41,6 +41,7 @@ import {
 	setExecutionProofEnabled,
 	type ExecutionProofSnapshot,
 } from "../player/native-execution-proof";
+import { NATIVE_BUILD_REV } from "../player/native-preview";
 
 const ACCENT = "#9B73FF";
 const IDLE_BG = "#15171D";
@@ -136,7 +137,7 @@ export default function NativeExecutionReadout() {
 
 			{open ? (
 				<div
-					className="absolute right-0 bottom-[36px] z-50 w-[290px] rounded-[9px] p-2.5 text-[11px]"
+					className="absolute right-0 bottom-[36px] z-50 w-[340px] rounded-[9px] p-2.5 text-[11px]"
 					style={{ background: "#101116", border: "1px solid rgba(255,255,255,0.08)" }}
 				>
 					<div className="mb-2 flex items-center justify-between">
@@ -160,11 +161,31 @@ export default function NativeExecutionReadout() {
 							? "Recording. Perform playback/scrub, then read the table."
 							: "OFF — nothing is being recorded. This is NOT a pass."}
 					</div>
+					{/* Wrapped, never truncated. A `degraded` reason ends with the
+					    `details.src` the shell had to skip (usually a `blob:` URL), and
+					    that tail is the whole point of the line — `truncate` would clip
+					    it and turn "the monitor is black because of X" back into "the
+					    monitor is black". `title` keeps the untruncated text on hover. */}
 					{(snap ? proofLines(snap) : []).map((line) => (
-						<div key={line} className="truncate py-0.5" style={{ color: "#B9B5C1" }}>
+						<div
+							key={line}
+							className="break-all py-0.5 leading-snug"
+							style={{ color: "#B9B5C1" }}
+							title={line}
+						>
 							{line}
 						</div>
 					))}
+					{/* D2 build stamp: tells us EXACTLY what is live in the
+					    running window, ending all rebuild doubt. Static text —
+					    no behaviour, no store, no shell calls. */}
+					<div
+						className="break-all py-0.5 leading-snug"
+						style={{ color: "#8B8792" }}
+						title="Native preview/transport build revision live in this window"
+					>
+						{`build: ${NATIVE_BUILD_REV}`}
+					</div>
 					{snap ? (
 						<div className="mt-2 flex justify-end">
 							<button
