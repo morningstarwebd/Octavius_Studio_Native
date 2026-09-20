@@ -1,0 +1,164 @@
+/**
+ * player/native-audio-driver.ts
+ *
+ * Phase 9 wiring — drives the native cpal sink alongside the video
+ * transport so sound follows playhead, seek, pause and stop natively.
+ *
+ * DOUBLE-AUDIO INVARIANT (why no mute arbitration): each clip is playable
+ * by at most one engine, and both engines fail closed on the other's
+ * addressing. Blob/OPFS rows carry `blob:`/`asset://` sources the native
+ * mixer cannot resolve against the filesystem (per-clip skip); native rows
+ * carry filesystem paths the web fetch/OPFS path cannot play (silent).
+ * So driving both transports plays each clip at most once. If a row ever
+ * carries BOTH a live web source and a native path, that is a migration
+ * bug: it is reported loudly here, never silently doubled.
+ *
+ * VOLUME/FADE OWNERSHIP: per-clip `details.volume` percent and
+ * `fadeInMs`/`fadeOutMs` are baked into the mixed buffer at `load()` time
+ * (see `audio_export.rs` snapshot semantics — the same source the export
+ * path reads). This driver therefore never maps the slider onto the sink
+ * master gain (that would double-apply). The `setVolume`/`setFade` legs
+ * stay API-complete for explicit master control; no per-tick producer is
+ * invented for them.
+ *
+ * FRESHNESS: the buffer is re-rendered lazily on play when the Lock 3
+ * revision observed since the last load has advanced — content edits bump
+ * it and emit `octavius://project-changed`, so the sink can never play a
+ * stale mix without re-rendering first.
+ */
+
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { nativeAudioTransport } from "../bridge/native-audio-transport";
+import { getLastSeenNativeRevision } from "../bridge/native-revision-mirror";
+import { engineStore } from "../engine/engine-core";
+import { recordExecution } from "./native-execution-proof";
+
+export type NativeAudioIntent =
+	| { type: "play" }
+	| { type: "pause" }
+	| { type: "seek"; timeMs: number }
+	| { type: "stop" };
+
+let installed = false;
+let loadedRevision = -1;
+
+function reportAudioError(error: unknown): void {
+	console.error("[octavius] native audio command failed; staying on the web path", error);
+}
+
+/**
+ * Loud double-coverage check: a clip carrying both a web source and a
+ * native path would play through both engines. Reports (Lock 7) and
+ * returns true so the caller can stand the web engine down for that
+ * gesture instead of doubling.
+ */
+export function hasDoubleCoveredClips(): boolean {
+	const state = engineStore.getState();
+	const clips = Object.values(state.clips ?? {});
+	return clips.some((clip) => {
+		const details = (clip as { details?: Record<string, unknown> }).details ?? {};
+		const webSrc = ["src", "objectUrl", "previewUrl"].some(
+			(key) =>
+				typeof details[key] === "string" && (details[key] as string).length > 0,
+		);
+		const nativePath =
+			typeof details["nativePath"] === "string" &&
+			(details["nativePath"] as string).length > 0;
+		return webSrc && nativePath;
+	});
+}
+
+/** Re-render the sink buffer when project truth has moved since the load. */
+function ensureFreshBuffer(): Promise<boolean> {
+	return (async () => {
+		const revision = getLastSeenNativeRevision();
+		if (revision === loadedRevision && (await nativeAudioTransport.isActive().catch(() => null))) {
+			return true;
+		}
+		await nativeAudioTransport.load("");
+		loadedRevision = getLastSeenNativeRevision();
+		return true;
+	})().catch((error: unknown) => {
+		reportAudioError(error);
+		return false;
+	});
+}
+
+/** Route an audio-transport intent to the native sink (if installed). */
+export function driveNativeAudio(intent: NativeAudioIntent): void {
+	if (!installed) {
+		recordExecution(
+			"timeline.audio",
+			"typescript",
+			isNativeShell() ? "driver-not-installed" : "not-in-shell",
+		);
+		return;
+	}
+	recordExecution("timeline.audio", "native", `intent:${intent.type}`);
+	switch (intent.type) {
+		case "play": {
+			if (hasDoubleCoveredClips()) {
+				console.error(
+					"[octavius] native audio: a clip carries both a web source and a native path; " +
+						"standing down the native sink for this gesture to avoid double audio.",
+				);
+				recordExecution("timeline.audio", "degraded", "double-covered-clip");
+				return;
+			}
+			void ensureFreshBuffer().then((fresh) => {
+				if (!fresh) return;
+				void nativeAudioTransport.play().catch(reportAudioError);
+			});
+			break;
+		}
+		case "pause":
+			void nativeAudioTransport.pause().catch(reportAudioError);
+			break;
+		case "seek":
+			void nativeAudioTransport.seek(intent.timeMs).catch(reportAudioError);
+			break;
+		case "stop":
+			void Promise.all([
+				nativeAudioTransport.pause().catch(reportAudioError),
+				nativeAudioTransport.seek(0).catch(reportAudioError),
+			]);
+			break;
+	}
+}
+
+/**
+ * Install the native audio driver. No-op outside the shell. Returns a
+ * teardown that releases the sink (pause) so disabling the bridge restores
+ * the web path exactly.
+ */
+export function installNativeAudioDriver(): () => void {
+	if (installed) return uninstallNativeAudioDriver;
+	if (!isNativeShell()) return () => {};
+	installed = true;
+	return uninstallNativeAudioDriver;
+}
+
+/** Release the sink and forget the buffer freshness watermark. */
+export function uninstallNativeAudioDriver(): void {
+	if (!installed) return;
+	installed = false;
+	loadedRevision = -1;
+	void nativeAudioTransport.pause().catch(() => {
+		// Best effort: the webview may already be gone.
+	});
+}
+
+/** True while native audio intents are routed (shell + installed). */
+export function isNativeAudioDriving(): boolean {
+	return installed;
+}
+
+/**
+ * Forget the buffer freshness watermark. Native-authority hydrators
+ * (undo/redo/paste/open) call this after applying Rust truth locally: the
+ * mixed buffer describes the pre-hydrate project, so the next play must
+ * re-render even if no `project-changed` event has landed yet.
+ */
+export function markNativeAudioStale(): void {
+	loadedRevision = -1;
+}
