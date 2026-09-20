@@ -411,7 +411,10 @@ mod tests {
         let mut last = 0u32;
         for (done, total) in &seen {
             assert!(*done >= last, "progress must be monotonic");
-            assert!(*done <= *total, "done ({done}) must never exceed total ({total})");
+            assert!(
+                *done <= *total,
+                "done ({done}) must never exceed total ({total})"
+            );
             last = *done;
         }
     }
