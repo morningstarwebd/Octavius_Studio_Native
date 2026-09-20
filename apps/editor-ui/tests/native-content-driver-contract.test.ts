@@ -241,32 +241,62 @@ test("the mirror helper prefers the real IPC and reports failures to its handler
 	delete (globalThis as unknown as { window?: unknown }).window;
 });
 
-test("every transition call site in the UI mirrors the same object it dispatched", () => {
-	// The D1 invariant: ONE builder, ONE object, TWO stores. A site that builds
-	// the command twice, or that mirrors a different command than it dispatched,
-	// reintroduces the divergence this fix removes.
-	const SITES: Array<{ file: string; label: string }> = [
+test("facade-backed sites route once; direct-store sites still mirror", () => {
+	// Lock 1: sites dispatching through useEngineDispatch (the facade) must NOT
+	// also call mirrorCommandToNative — that would dispatch natively twice.
+	// Sites dispatching via engineStore.dispatch directly (bypassing the facade:
+	// non-React modules, drop handlers reading the store) MUST still mirror.
+	const FACADE_SITES: Array<{ file: string; label: string }> = [
 		{ file: "src/features/editor/panels/effects-tab.tsx", label: "effects tab" },
 		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
-		{ file: "src/features/editor/timeline/timeline.tsx", label: "timeline" },
 		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
 		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
 		{ file: "src/features/editor/menu-bar.tsx", label: "menu bar" },
+	];
+
+	for (const { file, label } of FACADE_SITES) {
+		const raw = readFileSync(join(HERE, "..", file), "utf8");
+		const src = raw
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/.*$/gm, "");
+		assert.ok(
+			!src.includes("mirrorCommandToNative"),
+			`${label} (${file}) dispatches through the facade and must not double-mirror`,
+		);
+	}
+
+	const DIRECT_SITES: Array<{ file: string; label: string }> = [
 		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
 		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI tools" },
 	];
 
-	for (const { file, label } of SITES) {
+	for (const { file, label } of DIRECT_SITES) {
 		const src = readFileSync(join(HERE, "..", file), "utf8");
 		assert.ok(
 			src.includes("mirrorCommandToNative"),
-			`${label} (${file}) must mirror its transition commands into the native store`,
+			`${label} (${file}) bypasses the facade via engineStore.dispatch and must mirror`,
 		);
 		assert.ok(
 			src.includes("native-content-driver"),
 			`${label} (${file}) must import the mirror from the content driver`,
 		);
 	}
+
+	// timeline.tsx is fully facade-routed (Phase 2 region 1+2): every commit
+	// goes through useEngineDispatch or an explicit native batch mirror, so no
+	// direct mirrorCommandToNative call may remain (only the import-free
+	// batch legs in handlePaste use the router directly).
+	const timelineRaw = readFileSync(
+		join(HERE, "..", "src/features/editor/timeline/timeline.tsx"),
+		"utf8",
+	);
+	const timeline = timelineRaw
+		.replace(/\/\*[\s\S]*?\*\//g, "")
+		.replace(/\/\/.*$/gm, "");
+	assert.ok(
+		!timeline.includes("mirrorCommandToNative"),
+		"timeline must not call mirrorCommandToNative anywhere (facade or batch legs only)",
+	);
 });
 
 test("a mirror failure does not prevent the web dispatch from having run", async () => {
