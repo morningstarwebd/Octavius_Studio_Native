@@ -1,0 +1,100 @@
+/**
+ * bridge/native-persistence-client.ts
+ *
+ * Native persistence surface (plan V2 Phase 8: File Save/Save As/Open on the
+ * native project store).
+ *
+ * WHAT THIS IS
+ * ------------
+ * Injectable client over the EXISTING project endpoints
+ * (`octavius_project_save/load`, `octavius_new_project`, `octavius_get_project`)
+ * plus the picker (`octavius_pick_project_file`, kind "save"|"open").
+ *
+ * AUTHORITY RULE (read before wiring callers):
+ * - Save persists the NATIVE store — the migration authority. TS-only edits
+ *   not yet mirrored are tracked migration debt (memory log), never silently
+ *   merged; the save path must not pretend otherwise.
+ * - Open hydrates the TS store LOCALLY via LOAD_PROJECT: the Rust reducer
+ *   rejects LoadProject by design (full replace handled by the loader), so a
+ *   facade round-trip would be a pointless IPC returning false.
+ * - Autosave stays localStorage (recorded decision) until native
+ *   autosave-to-file is explicitly enabled.
+ *
+ * CONVENTIONS: gate-visible literals, off-shell nulls, rejections propagate.
+ */
+
+import { invokeNative } from "./native-event-bridge";
+
+/** The injectable IPC entry point, so the client is testable without Tauri. */
+export type NativeInvoke = <T>(
+	command: string,
+	args?: Record<string, unknown>,
+) => Promise<T> | null;
+
+/** `ProjectIo` wire shape. */
+export interface NativeProjectIo {
+	path: string;
+	bytes: number;
+}
+
+/**
+ * Opaque project JSON. Named (not inline `Record<string, unknown>`) so the
+ * bridge-wiring gate's `invoke<T>(...)` regex — which cannot span nested
+ * angle brackets — keeps seeing every command literal in this file.
+ */
+export type NativeProjectJson = Record<string, unknown>;
+
+/** Picker dialog kind. */
+export type ProjectPickerKind = "save" | "open";
+
+/**
+ * Routes persistence intents to the native engine.
+ *
+ * Pure with respect to app state — hydration and UI feedback are the
+ * caller's job.
+ */
+export interface NativePersistenceClient {
+	/** Native save/open dialog; null when cancelled or off-shell. */
+	pickProjectPath(kind: ProjectPickerKind): Promise<string | null>;
+	/** Persist the NATIVE store to `path`. */
+	saveProject(path: string): Promise<NativeProjectIo | null>;
+	/** Load `path` into the native store; returns the project for hydration. */
+	loadProject(path: string): Promise<Record<string, unknown> | null>;
+	/** Reset to a fresh project in the native store; returns it for hydration. */
+	newProject(name?: string): Promise<Record<string, unknown> | null>;
+	/** Read the native project (verification / hydration source). */
+	getProject(): Promise<Record<string, unknown> | null>;
+}
+
+/**
+ * Build the client over an injectable `invoke`.
+ *
+ * Literals stay directly inside the invoke calls: the bridge-wiring gate
+ * scans source text for `invoke("<command>")`.
+ */
+export function createNativePersistenceClient(invoke: NativeInvoke): NativePersistenceClient {
+	const settle = <T>(pending: Promise<T> | null): Promise<T | null> =>
+		pending ?? Promise.resolve(null);
+
+	return {
+		pickProjectPath: (kind: ProjectPickerKind) =>
+			settle(invoke<string | null>("octavius_pick_project_file", { kind })),
+
+		saveProject: (path: string) =>
+			settle(invoke<NativeProjectIo>("octavius_project_save", { path })),
+
+		loadProject: (path: string) =>
+			settle(invoke<NativeProjectJson>("octavius_project_load", { path })),
+
+		newProject: (name?: string) =>
+			settle(
+				invoke<NativeProjectJson>("octavius_new_project", { name: name ?? null }),
+			),
+
+		getProject: () => settle(invoke<NativeProjectJson>("octavius_get_project")),
+	};
+}
+
+/** The client bound to the real IPC entry point. */
+export const nativePersistenceClient: NativePersistenceClient =
+	createNativePersistenceClient(invokeNative);
