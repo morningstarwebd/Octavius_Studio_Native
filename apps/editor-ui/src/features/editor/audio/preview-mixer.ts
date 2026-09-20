@@ -267,7 +267,7 @@ function applyDirectLaneValues(
       if (bindings.length === 0) continue;
       const sampled = sampleLane(lane, localMs);
       for (const b of bindings) {
-        if (!bindingRequirementsMet(b.requires as Record<string, unknown>, staticParams)) continue;
+        if (!bindingRequirementsMet(b.requires, staticParams)) continue;
         const node = nodes.get(b.node);
         if (!node) continue;
         let param: AudioParam | undefined = (node as unknown as Record<string, unknown>)[b.param] as AudioParam | undefined;
