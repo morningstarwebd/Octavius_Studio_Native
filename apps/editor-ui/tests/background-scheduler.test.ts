@@ -31,6 +31,20 @@ async function tick(ms = 10) {
   await new Promise((r) => setTimeout(r, ms));
 }
 
+/**
+ * Poll for an OBSERVABLE state, then assert it holds.
+ *
+ * Needed because the mocked idle callback is `(d) => { void this.onIdle(d); }` —
+ * it returns immediately, so `await idleCallbacks[0](…)` does NOT wait for the
+ * drain to finish. Any assertion about state the drain produces must therefore
+ * wait for that state, not for a guessed duration.
+ */
+async function waitFor(pred: () => boolean, what: string, budgetMs = 2000) {
+  const giveUpAt = Date.now() + budgetMs;
+  while (!pred() && Date.now() < giveUpAt) await tick(10);
+  assert.ok(pred(), `${what} (not observed within ${budgetMs}ms)`);
+}
+
 function makeDeadline(remainingMs: number) {
   return { timeRemaining: () => remainingMs, didTimeout: false };
 }
@@ -152,10 +166,15 @@ test("interaction pause — pauses within one slice and resumes", async () => {
   // Give time for next idle to fire (our mock requires manual trigger; after resume, schedule() is called)
   // The resume timer calls schedule(), which will push a new callback
   assert.ok(idleCallbacks.length >= 1, "should have rescheduled after resume");
-  // Trigger the next idle
-  const lastCb = idleCallbacks[idleCallbacks.length - 1];
-  await lastCb(makeDeadline(10));
-  await tick(20);
+  // Trigger the next idle, and keep driving every idle the scheduler requests
+  // until the queue drains. `await lastCb(…)` does NOT await the drain (the mock
+  // callback is `void this.onIdle(…)`), so a fixed `tick(20)` races it and reads
+  // `ran.length === 1` under load. Bound by the QUEUE, not by a round count.
+  const giveUpAt = Date.now() + 5_000;
+  while (ran.length < 2 && Date.now() < giveUpAt) {
+    await idleCallbacks[idleCallbacks.length - 1](makeDeadline(10));
+    await tick(15);
+  }
   assert.equal(ran.length, 2);
   assert.deepEqual(ran, ["a", "b"]);
 
@@ -177,7 +196,10 @@ test("emergency brake — fires on threshold breach and auto-resumes after coold
 
   assert.equal(idleCallbacks.length, 1);
   await idleCallbacks[0](makeDeadline(10));
-  await tick(10);
+  // The brake is engaged INSIDE `onIdle`, and the mocked callback does not await
+  // it — so a fixed `tick(10)` here races the drain and, under load, reads the
+  // brake as not-yet-engaged (`false !== true`). Wait for the brake state itself.
+  await waitFor(() => scheduler.isPaused, "the brake must engage on threshold breach");
   // Brake engaged, job should not have run
   assert.equal(ran.length, 0);
   assert.equal(scheduler.isPaused, true);
@@ -210,9 +232,30 @@ test("priority ordering — higher priority runs first", async () => {
   scheduler.enqueue({ id: "mid", priority: BgPriority.PREVIEW_GEN, run: async () => { order.push(50); } });
 
   assert.equal(idleCallbacks.length, 1);
-  await idleCallbacks[0](makeDeadline(10));
-  await tick(20);
-  assert.deepEqual(order, [70, 50, 10]);
+  // Drain until the QUEUE IS EMPTY, then assert the ORDER.
+  //
+  // Why not "one idle callback and check": the scheduler yields as soon as its
+  // slice budget (`maxSliceMs`, 5 ms here) is spent, and how many jobs fit in
+  // one slice is a property of the HOST, not of the scheduler — under the full
+  // 1600-test suite the process is descheduled between jobs and only two fit,
+  // leaving the third queued for an idle callback this mock never auto-fires.
+  // That made the test fail intermittently while asserting nothing about
+  // priority. Ordering is what the test is named for; the slice split is
+  // already covered (and explicitly tolerated) by "slice never exceeds budget"
+  // above.
+  //
+  // The loop is bounded by the QUEUE, not by a round count: a fixed number of
+  // rounds is just the same wall-clock assumption in a different hat. The
+  // deadline only exists so a genuine stall fails loudly instead of hanging.
+  const giveUpAt = Date.now() + 5_000;
+  while (scheduler.size > 0 && Date.now() < giveUpAt) {
+    const cb = idleCallbacks[idleCallbacks.length - 1];
+    assert.ok(cb, "the scheduler must keep requesting idle while work remains");
+    await cb(makeDeadline(10));
+    await tick(15);
+  }
+  assert.equal(scheduler.size, 0, "the queue must drain within the guard window");
+  assert.deepEqual(order, [70, 50, 10], "jobs must run in descending priority order");
 
   scheduler.destroy();
 });
