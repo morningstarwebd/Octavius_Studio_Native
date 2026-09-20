@@ -59,6 +59,9 @@ export function proofTone(snapshot: ExecutionProofSnapshot): "off" | "native" | 
 	if (!snapshot.enabled) return "off";
 	const paths = Object.values(snapshot.surfaces).map((r) => r.path);
 	if (paths.length === 0) return "off";
+	// `degraded` (Lock 7) is neither a pass nor a TS takeover — it always reads
+	// as "mixed" so a deliberate stand-down is visible, never green.
+	if (paths.some((p) => p === "degraded")) return "mixed";
 	if (paths.every((p) => p === "native")) return "native";
 	if (paths.every((p) => p === "typescript")) return "ts";
 	return "mixed";
