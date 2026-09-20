@@ -48,6 +48,11 @@ import {
 	setNativePreviewEnabled,
 } from "../player/native-preview-driver";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
+import {
+	clearNativePreviewImage,
+	NATIVE_BUILD_REV,
+	setNativePreviewGate,
+} from "../player/native-preview";
 import { dbg } from "../utils/debug-logger";
 
 const ACCENT = "#9B73FF";
@@ -73,29 +78,56 @@ export type NativePreviewApply = (
 /** The immediate-paint call, injectable for the same reason. */
 export type NativePreviewRefresh = () => void;
 
+/** The P1 lifecycle calls, injectable for the same reason. */
+export type NativePreviewGate = (open: boolean) => void;
+export type NativePreviewClear = () => void;
+
 /**
  * Decide the next control state from one toggle attempt.
  *
- * Three rules that are easy to get wrong and invisible when they are:
+ * Four rules that are easy to get wrong and invisible when they are:
  *   - the displayed state comes from the shell's answer, so a command that
  *     resolved with `enabled: false` (or with no shell at all) does not light
  *     the control up;
  *   - a rejection keeps the previous state and reports the failure, instead of
  *     optimistically showing "on" for a loop that never started;
- *   - turning it **on** immediately asks for a frame, because the stream only
- *     runs while *playing* — without this, enabling the preview while paused
- *     would show nothing at all until the user pressed play, which reads as a
- *     broken switch.
+ *   - turning it **on** opens the paint gate and immediately asks for a
+ *     frame, because the stream only runs while *playing* — without this,
+ *     enabling the preview while paused would show nothing at all until the
+ *     user pressed play, which reads as a broken switch;
+ *   - turning it **off** closes the gate and drops the cached pixels (P1).
+ *     The mirror keeps the last frame until a new one arrives, so without
+ *     this a stale — possibly black — frame would keep covering the web
+ *     monitor after Native OFF, clearable only by a reload.
  */
 export async function applyNativePreviewToggle(
 	current: boolean,
 	apply: NativePreviewApply = setNativePreviewEnabled,
 	refresh: NativePreviewRefresh = refreshNativePreviewNow,
+	gate: NativePreviewGate = setNativePreviewGate,
+	clear: NativePreviewClear = clearNativePreviewImage,
 ): Promise<NativePreviewToggleOutcome> {
 	try {
 		const applied = await apply(!current);
 		const enabled = applied?.enabled ?? false;
-		if (enabled) refresh();
+		// D1: shell-only console trace (proof or not) — the toggle outcome is
+		// the first native fact of every preview session.
+		if (isNativeShell()) {
+			console.log(
+				`[octavius-diag ${NATIVE_BUILD_REV}] preview toggle ${current} -> ${enabled}`,
+			);
+		}
+		if (enabled) {
+			gate(true);
+			refresh();
+		} else {
+			// Gate-close already drops the pixels atomically; the explicit
+			// clear documents the invariant at the call site (OFF = no
+			// pixels) and covers a gate implementation that ever stops
+			// clearing on close.
+			gate(false);
+			clear();
+		}
 		return { enabled, failed: false };
 	} catch (err) {
 		// `"render"` because this switches the render pipeline; there is no
@@ -127,7 +159,15 @@ export default function NativePreviewToggle() {
 		let cancelled = false;
 		void adoptNativePreviewDefault()
 			.then((shellEnabled) => {
-				if (!cancelled) setEnabled(shellEnabled);
+				if (cancelled) return;
+				setEnabled(shellEnabled);
+				// P1: the gate lives in the mirror (the driver is pinned to
+				// bridge-only imports), so the toggle — the single
+				// orchestrator — syncs it here too. An adopted OFF (or a
+				// probe failure that keeps a previous OFF) must also mean no
+				// stale pixels on screen.
+				setNativePreviewGate(shellEnabled);
+				if (!shellEnabled) clearNativePreviewImage();
 			})
 			.catch(() => {
 				/* adopting a default never fails loudly: the shell's answer is
