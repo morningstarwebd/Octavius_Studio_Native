@@ -23,11 +23,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tauri::State;
 
+pub mod media_providers;
+use media_providers::MediaProviderCache;
+
 // Engine crates — reused as-is, never forked.
 use octavius_app::changed_slices;
 use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
-use octavius_app::media_ops::{import_media_file, kind_for_extension, media_rows};
+use octavius_app::media_ops::{
+    file_size_bytes, import_media_file, kind_for_extension, media_rows, mime_for_extension,
+};
 use octavius_app::persistence_ops;
 use octavius_app::timeline_ops::DropIntent;
 use octavius_core::commands::EditorCommand;
@@ -87,6 +92,14 @@ pub struct AppState {
     /// `octavius_perf_snapshot`. Measurement only — nothing reads it on the
     /// render path, so it cannot affect frame behaviour.
     pub perf: PerfCounters,
+    /// Lock 4-safe media decoders for the preview render path.
+    ///
+    /// `render_monitor` resolves a media clip's pixels by looking its
+    /// `details.src` up in a provider map; with an empty map every media clip
+    /// rasterized transparent, which is why Native Preview was black. This
+    /// cache owns the live providers and opens them OUTSIDE the store lock
+    /// (opening one spawns ffmpeg). See `media_providers`.
+    pub media: MediaProviderCache,
 }
 
 impl AppState {
@@ -99,6 +112,9 @@ impl AppState {
             frame_cache: Mutex::new(FrameCache::default()),
             export: Mutex::new(ExportQueue::default()),
             perf: PerfCounters::default(),
+            media: MediaProviderCache::new(
+                std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            ),
         }
     }
 }
@@ -135,6 +151,13 @@ pub struct ProbeResult {
     pub sample_rate: Option<u32>,
     pub channels: Option<u16>,
     pub hash: Option<String>,
+    /// Real on-disk byte size. Without this the UI had no size to show and
+    /// rendered a `0B` placeholder for a perfectly good file.
+    pub size_bytes: u64,
+    /// MIME type derived from the extension (`media_ops::mime_for_extension`).
+    /// The browser path fills `contentType` from `File.type`; this is the
+    /// native equivalent, so both paths produce a complete upload record.
+    pub mime: String,
     pub error: Option<String>,
 }
 
@@ -162,6 +185,14 @@ pub struct ImportResult {
     pub duration_ms: Option<f64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Absolute native path — the asset's canonical source identity, and what
+    /// the timeline clip's `details.src` must carry so the native renderer can
+    /// resolve it without a blob/object-URL step.
+    pub path: String,
+    /// Real on-disk size in bytes.
+    pub size_bytes: u64,
+    /// MIME type derived from the extension.
+    pub mime: String,
 }
 
 /// Result of `octavius_drop_media`: the committed clip/lane plus the project
@@ -188,6 +219,10 @@ pub struct MediaRowView {
     pub duration: String,
     pub dimensions: String,
     pub path: String,
+    /// Human-readable size (`12.4 MB`), empty when unknown.
+    pub size: String,
+    /// Exact byte size, for a caller that wants the raw number.
+    pub size_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,12 +399,23 @@ fn preview_size_for_canvas(canvas_w: u32, canvas_h: u32) -> (u32, u32) {
 /// One streamed preview frame: the transport at the moment of render plus the
 /// PNG (base64) of the rendered program-monitor frame. The UI paints this
 /// directly as `data:image/png;base64,…`.
+///
+/// `skipped_sources` names the media clips this frame is MISSING — sources the
+/// project references that could not be decoded. It is empty in the normal case.
+/// It exists because "a native frame was produced" and "the clip you are looking
+/// at is in that frame" are different facts, and only the first one is visible
+/// from the pixels: with a `blob:`-sourced clip the renderer skips the clip by
+/// design, the monitor is black, and the diagnostic surface would otherwise
+/// report `native` — a false green inside the tool built to catch false greens.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreviewFrame {
     pub transport: PlaybackTransport,
     pub width: u32,
     pub height: u32,
     pub png_base64: String,
+    /// `details.src` of every clip the renderer had to skip. Sorted.
+    #[serde(default)]
+    pub skipped_sources: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -431,6 +477,8 @@ fn octavius_probe_media(path: String) -> ProbeResult {
         .unwrap_or("")
         .to_lowercase();
     let kind = kind_for_extension(&ext).to_string();
+    let mime = mime_for_extension(&ext).to_string();
+    let size_bytes = file_size_bytes(&p);
     let hash = octavius_media::media_hash::sha256_of_file(&p).ok();
     match octavius_media::media_probe::probe_file(&p) {
         Ok(m) => ProbeResult {
@@ -443,6 +491,8 @@ fn octavius_probe_media(path: String) -> ProbeResult {
             sample_rate: m.sample_rate,
             channels: m.channels,
             hash,
+            size_bytes,
+            mime,
             error: None,
         },
         Err(e) => ProbeResult {
@@ -455,6 +505,8 @@ fn octavius_probe_media(path: String) -> ProbeResult {
             sample_rate: None,
             channels: None,
             hash,
+            size_bytes,
+            mime,
             error: Some(format!("{e:#}")),
         },
     }
@@ -529,12 +581,53 @@ fn octavius_project_load(
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
 
+/// Boot hydrate: swap the managed store to a project object pushed by the UI
+/// (the SAME bare TS-shaped JSON the editor restores from localStorage) and
+/// return the deserialized project so the UI can confirm what landed.
+///
+/// WHY THIS EXISTS: the Rust reducer rejects `LoadProject` by design
+/// (`reducer.rs`: full replace handled by loader), and the editor boots by
+/// dispatching `LOAD_PROJECT` to the TS store only — so after every reload
+/// the shell held an EMPTY project while the UI showed clips, and the native
+/// preview rendered black with zero skips (nothing to skip). Session drops
+/// mirror incrementally, but a reload wipes that. This is the loader the
+/// reducer comment points at: one boot-time replace, history dropped like
+/// File Open (the previous "file" is the seeded empty project).
+///
+/// Shape mismatches fail LOUDLY (Lock 7): silently keeping the empty store
+/// while the UI shows a project is the defect, so a `Err` string names the
+/// cause and the store is untouched.
+#[tauri::command]
+fn octavius_project_hydrate(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    project: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let (project, _meta) =
+        persistence_ops::load_project_from_value(&project).map_err(|e| format!("{e:#}"))?;
+    let (revision, changed) = {
+        let mut store = state.store.lock();
+        store.replace_project(project);
+        revision_and_changed(&store)
+    };
+    // Same as File Open: a different project invalidates every cached frame.
+    state.frame_cache.lock().clear();
+    emit_project_changed(&app, revision, changed);
+    let store = state.store.lock();
+    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
 /// Import a media file into the project's media library through the EXISTING
 /// `media_ops::import_media_file` — real ffprobe, SHA-256, transactional
 /// `ADD_MEDIA_ASSET` so it participates in undo/redo. The asset is addressed by
 /// stable id + filesystem path (plan §N12: native replaces object URLs).
 #[tauri::command]
 fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportResult, String> {
+    let ext = Path::new(&path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let mut store = state.store.lock();
     let imported =
         import_media_file(&mut store, Path::new(&path)).map_err(|e| format!("{e:#}"))?;
@@ -545,6 +638,9 @@ fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportR
         duration_ms: imported.duration_ms,
         width: imported.width,
         height: imported.height,
+        path: imported.path,
+        size_bytes: imported.size_bytes,
+        mime: mime_for_extension(&ext).to_string(),
     })
 }
 
@@ -1041,6 +1137,8 @@ fn octavius_get_media(state: State<AppState>) -> Vec<MediaRowView> {
             duration: r.duration,
             dimensions: r.dimensions,
             path: r.path,
+            size: r.size,
+            size_bytes: r.size_bytes,
         })
         .collect()
 }
@@ -1319,6 +1417,12 @@ impl AppState {
     /// (I.1) — and runs the full native pipeline (`render_monitor`: evaluate →
     /// rasterize, CPU + GPU). `width`/`height` of `0` mean "follow the canvas".
     ///
+    /// MEDIA PROVIDERS: `render_monitor` (the no-provider variant) skips every
+    /// media clip, so this path uses `render_monitor_with_providers` with the
+    /// live decoder cache. The project is cloned and the store lock RELEASED
+    /// before providers are opened, because the first open for a new source
+    /// spawns ffmpeg (Lock 4: never hold the store lock over expensive work).
+    ///
     /// The returned body carries **no** `data:` prefix; the UI adds it. Both
     /// facts are pinned by tests, because a prefix on both sides paints nothing.
     fn render_frame_png(
@@ -1327,17 +1431,25 @@ impl AppState {
         width: u32,
         height: u32,
     ) -> Result<RenderedFrameView, String> {
-        let rendered = {
+        let project = {
             let s = self.store.lock();
-            octavius_playback::scene::render_monitor(&s.project, time_ms, width, height)
-                .map_err(|e| format!("{e:#}"))?
+            s.project.clone()
         };
+        let providers = self.media.snapshot(&project);
+        let rendered =
+            octavius_playback::scene::render_monitor_with_providers(
+                &project, time_ms, width, height, &providers,
+            )
+            .map_err(|e| format!("{e:#}"))?;
         let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
             .map_err(|e| format!("{e:#}"))?;
         Ok(RenderedFrameView {
             width: rendered.width,
             height: rendered.height,
             png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+            // Read AFTER `snapshot` above, so the failure map is pruned to this
+            // project and this frame's skip list describes THIS frame.
+            skipped_sources: self.media.unresolved_sources(),
         })
     }
 }
@@ -1617,6 +1729,11 @@ pub struct RenderedFrameView {
     pub width: u32,
     pub height: u32,
     pub png_base64: String,
+    /// See `PreviewFrame::skipped_sources` — the same fact for the scrub/seek
+    /// path, which is the one that paints while paused (i.e. exactly when the
+    /// user is inspecting a still frame and deciding whether it looks right).
+    #[serde(default)]
+    pub skipped_sources: Vec<String>,
 }
 
 /// Encode raw RGBA8 pixels as a PNG (used for IPC transport).
@@ -1689,21 +1806,45 @@ fn octavius_preview_get_config(state: State<AppState>) -> PreviewConfig {
 /// Render + load the current project's mixed audio into the sink.
 ///
 /// `assets_dir` is the base the mixer resolves clip `src` filenames against.
-/// The native editor addresses media by absolute `native_path`, and
-/// `Path::join` with an absolute path ignores its base, so absolute `src`
-/// values resolve regardless of this argument. Best-effort: on any error the
-/// sink stays silent and playback continues without audio.
+///
+/// SOURCE RESOLUTION: the mixer joins `src` against `assets_dir`
+/// (`Path::join`), which only works for a plain path. A clip whose `src` is a
+/// Tauri asset-protocol URL — what the shell writes so the webview can load it
+/// — would silently fail to resolve and the clip would play silent. So every
+/// `src` is first put through the SAME resolver the preview providers use
+/// (`octavius_media::resolve_media_source`) and rewritten to an absolute path.
+/// One interpretation of `details.src` for both consumers, which is the only
+/// way "renders but is silent" cannot happen.
+///
+/// Best-effort: on any error the sink stays silent and playback continues
+/// without audio.
 #[tauri::command]
 fn octavius_audio_load(state: State<AppState>, assets_dir: String) -> Result<(), String> {
-    let project = {
-        let s = state.store.lock();
-        s.project.clone()
-    };
     let dir = if assets_dir.is_empty() {
         std::env::current_dir().unwrap_or_default()
     } else {
         PathBuf::from(&assets_dir)
     };
+    let mut project = {
+        let s = state.store.lock();
+        s.project.clone()
+    };
+    // Rewrite each clip's src to the absolute file it names. An unresolvable
+    // source is left untouched so the mixer's own error path reports it rather
+    // than this function inventing a path.
+    for clip in project.clips.values_mut() {
+        let Some(src) = clip.details.get("src").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if let Some(path) = octavius_media::resolve_media_source(src, &dir) {
+            let resolved = path.to_string_lossy().into_owned();
+            if resolved != src {
+                if let Some(obj) = clip.details.as_object_mut() {
+                    obj.insert("src".to_string(), serde_json::Value::String(resolved));
+                }
+            }
+        }
+    }
     state
         .audio
         .lock()
@@ -2145,17 +2286,42 @@ fn cached_frame_png(
 /// frames are requested on demand by the UI via `octavius_render_frame`; this
 /// loop only streams while `preview.enabled` AND `playing`, so it is idle
 /// otherwise and never blocks the lightweight transport clock.
+/// Newest-frame-wins deadline for one render-loop iteration.
+///
+/// Returns `true` when the frame the loop just produced is still the frame the
+/// playhead points at. A slow iteration (clone / snapshot / render slower than
+/// the frame budget) must NOT emit its stale result late — that is the
+/// frame → huge-gap → frame pattern. The caller keeps the cache insert (loop
+/// replay / scrub still benefits) but skips encode + emit, and the next
+/// iteration picks up the newest playhead instead.
+fn preview_frame_is_fresh(state: &AppState, cfg: PreviewConfig, key: FrameKey) -> bool {
+    current_preview_key(state, cfg) == key
+}
+
 fn spawn_render_loop(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        let mut next_tick = std::time::Instant::now();
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(33));
+            // FPS-aware pacing: sleep only until the next frame is due. When
+            // behind schedule there is no sleep and no debt — `next_tick` is
+            // re-anchored from the wake time below, so the loop renders the
+            // newest frame instead of queuing stale ones.
+            let now = std::time::Instant::now();
+            if let Some(remaining) = next_tick.checked_duration_since(now) {
+                if !remaining.is_zero() {
+                    std::thread::sleep(remaining);
+                }
+            }
+            let loop_t0 = std::time::Instant::now();
             let state = app.state::<AppState>();
             let cfg = *state.preview.lock();
             if !cfg.enabled {
+                next_tick = loop_t0 + std::time::Duration::from_millis(33);
                 continue;
             }
             let playing = state.playback.lock().transport.playing;
             if !playing {
+                next_tick = loop_t0 + std::time::Duration::from_millis(33);
                 continue;
             }
             // Clone the project (release the store lock) so the (potentially
@@ -2174,57 +2340,128 @@ fn spawn_render_loop(app: tauri::AppHandle) {
                 trace_perf(state.inner(), "render-loop.project-clone", _clone_t0);
                 (project, time_ms)
             };
-            let fps = select_fps(&project);
+            let fps = select_fps(&project).clamp(1.0, 120.0);
+            let budget = std::time::Duration::from_secs_f64(1.0 / fps);
+            next_tick = loop_t0 + budget;
             // Phase 11: video is discrete, so cache/serve by frame index —
             // that is what makes the cache hit at all during scrub/loop replay.
             let key = FrameKey::at_time(time_ms, fps, cfg.width, cfg.height);
 
+            // Stale before any work: the playhead moved during the clone.
+            // Drop here so a slow clone cannot seed a stale render.
+            if !preview_frame_is_fresh(state.inner(), cfg, key) {
+                trace_counter(state.inner(), "render-loop.dropped-stale");
+                trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
+                continue;
+            }
+
             // Cache hit: skip the expensive `render_monitor` pass entirely.
             if state.frame_cache.lock().contains(key) {
-                if let Some((width, height, bytes)) = cached_frame_png(&state.frame_cache, key) {
+                if !preview_frame_is_fresh(state.inner(), cfg, key) {
+                    trace_counter(state.inner(), "render-loop.dropped-stale");
+                    trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
+                    continue;
+                }
+                let _serve_t0 = std::time::Instant::now();
+                let served = cached_frame_png(&state.frame_cache, key);
+                trace_perf(state.inner(), "render-loop.cache-serve", _serve_t0);
+                if let Some((width, height, bytes)) = served {
+                    let _b64_t0 = std::time::Instant::now();
+                    let png_base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                    trace_perf(state.inner(), "render-loop.base64", _b64_t0);
                     let payload = PreviewFrame {
                         transport: PlaybackTransport::from(state.playback.lock().transport),
                         width,
                         height,
-                        png_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                        png_base64,
+                        skipped_sources: state.media.unresolved_sources(),
                     };
+                    let _emit_t0 = std::time::Instant::now();
                     let _ = app.emit("octavius://preview-frame", payload);
+                    trace_perf(state.inner(), "render-loop.emit", _emit_t0);
+                    trace_counter(state.inner(), "render-loop.emitted");
                 }
+                if loop_t0.elapsed() > budget {
+                    trace_counter(state.inner(), "render-loop.overrun");
+                }
+                trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
                 continue;
             }
 
-            match octavius_playback::scene::render_monitor(&project, time_ms, cfg.width, cfg.height)
-            {
+            // Media providers are resolved OUTSIDE the store lock (already
+            // released above) — opening a new source spawns ffmpeg. Without
+            // this map every media clip rasterizes transparent, which is
+            // exactly what made the native preview black.
+            let _snap_t0 = std::time::Instant::now();
+            let providers = state.media.snapshot(&project);
+            trace_perf(state.inner(), "render-loop.providers-snapshot", _snap_t0);
+
+            // Stale after snapshot: a first-time ffmpeg open can outlast the
+            // frame budget. Drop before paying for a render nobody will show.
+            if !preview_frame_is_fresh(state.inner(), cfg, key) {
+                trace_counter(state.inner(), "render-loop.dropped-stale");
+                trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
+                continue;
+            }
+
+            let _render_t0 = std::time::Instant::now();
+            let rendered = octavius_playback::scene::render_monitor_with_providers(
+                &project, time_ms, cfg.width, cfg.height, &providers,
+            );
+            trace_perf(state.inner(), "render-loop.render", _render_t0);
+
+            match rendered {
                 Ok(rendered) => {
                     // Store before encoding; the cache takes its own copy.
+                    // Kept even for a stale frame: loop replay / scrub reuses
+                    // it, only the *emit* is newest-wins.
+                    let _insert_t0 = std::time::Instant::now();
                     {
                         let mut cache = state.frame_cache.lock();
                         cache.insert(
                             key,
-                            RgbaFrame::new(
-                                rendered.width,
-                                rendered.height,
-                                rendered.rgba.clone(),
-                            ),
+                            RgbaFrame::new(rendered.width, rendered.height, rendered.rgba.clone()),
                             fps,
                         );
                     }
-                    if let Ok(png) =
-                        encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
-                    {
+                    trace_perf(state.inner(), "render-loop.cache-insert", _insert_t0);
+                    if !preview_frame_is_fresh(state.inner(), cfg, key) {
+                        trace_counter(state.inner(), "render-loop.dropped-stale");
+                        trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
+                        continue;
+                    }
+                    let _encode_t0 = std::time::Instant::now();
+                    let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height);
+                    trace_perf(state.inner(), "render-loop.encode", _encode_t0);
+                    if let Ok(png) = png {
                         // Store the encoding alongside the frame so the NEXT hit
                         // on this frame takes the zero-encode path (I.4).
                         state.frame_cache.lock().set_encoded(key, png.clone());
+                        let _b64_t0 = std::time::Instant::now();
+                        let png_base64 = base64::engine::general_purpose::STANDARD.encode(&png);
+                        trace_perf(state.inner(), "render-loop.base64", _b64_t0);
                         let payload = PreviewFrame {
                             transport: PlaybackTransport::from(state.playback.lock().transport),
                             width: rendered.width,
                             height: rendered.height,
-                            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+                            png_base64,
+                            // `snapshot` ran above, so this reflects the same
+                            // provider set the render just used.
+                            skipped_sources: state.media.unresolved_sources(),
                         };
+                        let _emit_t0 = std::time::Instant::now();
                         let _ = app.emit("octavius://preview-frame", payload);
+                        trace_perf(state.inner(), "render-loop.emit", _emit_t0);
+                        trace_counter(state.inner(), "render-loop.emitted");
                     }
+                    if loop_t0.elapsed() > budget {
+                        trace_counter(state.inner(), "render-loop.overrun");
+                    }
+                    trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
                 }
-                Err(_) => {}
+                Err(_) => {
+                    trace_perf(state.inner(), "render-loop.loop-total", loop_t0);
+                }
             }
         }
     });
@@ -2244,11 +2481,19 @@ fn spawn_render_loop(app: tauri::AppHandle) {
 pub struct PerfCounters {
     /// Last observed duration per phase, in microseconds.
     pub last_us: parking_lot::Mutex<std::collections::HashMap<&'static str, u64>>,
+    /// Monotonic event counters (emitted / dropped-stale / overrun). Kept next
+    /// to the timings so one snapshot answers both "where is the time going"
+    /// and "is the preview falling behind".
+    pub counts: parking_lot::Mutex<std::collections::HashMap<&'static str, u64>>,
 }
 
 impl PerfCounters {
     fn record(&self, phase: &'static str, micros: u64) {
         self.last_us.lock().insert(phase, micros);
+    }
+
+    fn increment(&self, counter: &'static str) {
+        *self.counts.lock().entry(counter).or_insert(0) += 1;
     }
 }
 
@@ -2258,10 +2503,18 @@ fn trace_perf(state: &AppState, phase: &'static str, start: std::time::Instant) 
     state.perf.record(phase, start.elapsed().as_micros() as u64);
 }
 
-/// Drain the render-loop phase timings (Fix 6). Returns phase → microseconds for
-/// the most recent frame in which each phase ran. Used by the manual playback
-/// test to attribute lag to a phase; the read is destructive-safe (values stay
-/// until overwritten), so calling it twice is harmless.
+/// Bump a monotonic render-loop event counter (emitted / dropped-stale /
+/// overrun). Single call at the site, like `trace_perf`.
+fn trace_counter(state: &AppState, counter: &'static str) {
+    state.perf.increment(counter);
+}
+
+/// Drain the render-loop phase timings (Fix 6) plus the newest-frame-wins event
+/// counters. Returns phase → microseconds for the most recent frame in which
+/// each phase ran, merged with counter → count for lifecycle events. Used by
+/// the manual playback test to attribute lag to a phase; the read is
+/// destructive-safe (values stay until overwritten), so calling it twice is
+/// harmless.
 #[tauri::command]
 fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<String, u64> {
     state
@@ -2270,7 +2523,30 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
         .lock()
         .iter()
         .map(|(k, v)| ((*k).to_string(), *v))
+        .chain(
+            state
+                .perf
+                .counts
+                .lock()
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), *v)),
+        )
         .collect()
+}
+
+/// Read the frame the playhead points at RIGHT NOW without cloning the
+/// project: one cheap lock hold for (playhead, fps). The render loop clones
+/// the project once per frame and then does expensive work; this is the
+/// freshness probe that lets it abandon that work when the playhead has
+/// already moved on (newest-frame-wins).
+fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> FrameKey {
+    let s = state.store.lock();
+    FrameKey::at_time(
+        s.project.ui.playhead_time,
+        select_fps(&s.project),
+        cfg.width,
+        cfg.height,
+    )
 }
 
 /// Tauri entry point shared with `main.rs`.
@@ -2292,6 +2568,7 @@ pub fn run() {
             octavius_pick_media,
             octavius_project_save,
             octavius_project_load,
+            octavius_project_hydrate,
             octavius_import_media,
             octavius_extract_thumbnail,
             octavius_pick_project_file,
@@ -2476,6 +2753,59 @@ mod tests {
             assert_eq!((w, h), (w2, h2));
             assert_eq!(first, again);
         }
+    }
+
+    #[test]
+    fn preview_frame_is_fresh_tracks_the_live_playhead() {
+        // Newest-frame-wins contract: a frame the loop produced for the
+        // playhead it cloned is fresh only while the playhead still points at
+        // it. A 500ms seek always crosses a frame boundary (any fps >= 1), so
+        // the pre-seek key must read stale afterwards — that staleness is what
+        // lets the loop drop late frames instead of emitting them into a gap.
+        let app = seeded_app();
+        let cfg = PreviewConfig {
+            enabled: true,
+            width: 64,
+            height: 64,
+        };
+        app.transport_seek(0.0);
+        let key_at_zero = current_preview_key(&app, cfg);
+        assert!(
+            preview_frame_is_fresh(&app, cfg, key_at_zero),
+            "the frame for the current playhead must read fresh"
+        );
+        app.transport_seek(500.0);
+        assert!(
+            !preview_frame_is_fresh(&app, cfg, key_at_zero),
+            "a frame produced before the seek must read stale, so the loop drops it"
+        );
+        assert!(
+            preview_frame_is_fresh(&app, cfg, current_preview_key(&app, cfg)),
+            "the frame for the new playhead must read fresh"
+        );
+    }
+
+    #[test]
+    fn perf_counters_keep_timings_and_event_counts_side_by_side() {
+        // The snapshot merges both maps, so timings and lifecycle counters
+        // must coexist without colliding: a dropped-stale count must never
+        // overwrite a phase timing or vice versa.
+        let perf = PerfCounters::default();
+        perf.record("render-loop.render", 123);
+        perf.increment("render-loop.emitted");
+        perf.increment("render-loop.dropped-stale");
+        perf.increment("render-loop.dropped-stale");
+
+        assert_eq!(Some(&123), perf.last_us.lock().get("render-loop.render"));
+        assert_eq!(Some(&1), perf.counts.lock().get("render-loop.emitted"));
+        assert_eq!(
+            Some(&2),
+            perf.counts.lock().get("render-loop.dropped-stale")
+        );
+        assert!(
+            perf.last_us.lock().get("render-loop.dropped-stale").is_none(),
+            "event counters must not leak into the timing map"
+        );
     }
 
     #[test]
@@ -3191,19 +3521,32 @@ mod tests {
             width: 640,
             height: 360,
             png_base64: "iVBORw0KGgo=".to_string(),
+            skipped_sources: vec!["blob:http://localhost/abc".to_string()],
         };
         let v = serde_json::to_value(&payload).unwrap();
 
-        // Top level: exactly these four keys, snake_case, nothing extra.
+        // Top level: exactly these five keys, snake_case, nothing extra.
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         keys.sort_unstable();
         assert_eq!(
-            vec!["height", "png_base64", "transport", "width"],
+            vec!["height", "png_base64", "skipped_sources", "transport", "width"],
             keys,
             "PreviewFrame field names ARE the UI contract"
         );
         assert_eq!(640, v["width"].as_u64().unwrap());
         assert_eq!(360, v["height"].as_u64().unwrap());
+        // The skip list must survive serialization — it is the only thing that
+        // distinguishes "a native frame" from "a native frame containing your clip".
+        assert_eq!(
+            vec!["blob:http://localhost/abc"],
+            v["skipped_sources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            "skipped_sources must round-trip as a JSON array of strings"
+        );
 
         // Nested transport: exactly the six snake_case fields the UI mirrors.
         let mut tkeys: Vec<&str> = v["transport"]
@@ -3252,6 +3595,9 @@ mod tests {
             width: rendered.width,
             height: rendered.height,
             png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+            // This test is about the PNG body; the skip list's own contract is
+            // pinned by `preview_frame_field_names_are_the_ui_contract`.
+            skipped_sources: Vec::new(),
         };
         let v = serde_json::to_value(&payload).unwrap();
         let encoded = v["png_base64"].as_str().unwrap();
@@ -3282,17 +3628,160 @@ mod tests {
             width: 64,
             height: 48,
             png_base64: "iVBORw0KGgo=".to_string(),
+            skipped_sources: vec!["blob:http://localhost/abc".to_string()],
         };
         let v = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         keys.sort_unstable();
         assert_eq!(
-            vec!["height", "png_base64", "width"],
+            vec!["height", "png_base64", "skipped_sources", "width"],
             keys,
             "RenderedFrameView field names ARE the UI contract"
         );
         let back: RenderedFrameView = serde_json::from_value(v).unwrap();
         assert_eq!((64, 48), (back.width, back.height));
+        assert_eq!(
+            vec!["blob:http://localhost/abc"],
+            back.skipped_sources,
+            "the skip list must survive the round trip the UI performs"
+        );
+    }
+
+    /// The skip list must be produced by the REAL command body from a REAL
+    /// project — not restated by the test. This is the end-to-end path a
+    /// `blob:`-sourced clip takes: the project references a source Rust cannot
+    /// resolve, so the frame must admit it.
+    #[test]
+    fn render_frame_png_reports_the_media_it_had_to_skip() {
+        let app = seeded_app();
+        {
+            let mut s = app.store.lock();
+            // Take the track id from the app's OWN project: ids are per-project,
+            // so a fixture built from a separate `create_empty_project` would
+            // name a track this project does not have.
+            let track_id = s
+                .project
+                .tracks
+                .values()
+                .find(|t| t.track_type == octavius_core::model::TrackType::Video)
+                .map(|t| t.id.clone())
+                .expect("the seeded project must have a video track");
+            let clip = blob_sourced_video_clip(&track_id);
+            s.project.clips.insert(clip.id.clone(), clip.clone());
+            s.project
+                .tracks
+                .get_mut(&track_id)
+                .expect("the track we just found")
+                .clip_ids
+                .push(clip.id.clone());
+        }
+
+        let view = app
+            .render_frame_png(0.0, 32, 32)
+            .expect("a project with an unresolvable clip must still render");
+
+        assert_eq!(
+            view.skipped_sources,
+            vec!["blob:http://localhost/abc".to_string()],
+            "the frame must name the clip it could not decode — otherwise the \
+             readout reports `native` for a monitor showing none of the user's media"
+        );
+
+        // The negative control: a project whose clips DO decode must not cry wolf.
+        let clean = AppState::new();
+        let clean_view = clean.render_frame_png(0.0, 32, 32).expect("render");
+        assert!(
+            clean_view.skipped_sources.is_empty(),
+            "an empty/decodable project must not report missing media, got {:?}",
+            clean_view.skipped_sources
+        );
+    }
+
+    /// A `Video` clip on `track_id` whose `src` is a webview-only `blob:` URL —
+    /// exactly what the OLD web import path produces, and the one source Rust
+    /// can never resolve.
+    fn blob_sourced_video_clip(track_id: &str) -> octavius_core::model::Clip {
+        let value = serde_json::json!({
+            "id": "blob-clip",
+            "type": "video",
+            "trackId": track_id,
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+            "details": { "src": "blob:http://localhost/abc" },
+        });
+        serde_json::from_value(value).expect("video clip fixture")
+    }
+
+    #[test]
+    fn project_hydrate_swaps_an_empty_store_to_the_pushed_project() {
+        // Boot contract for `octavius_project_hydrate` (tested at the engine
+        // level per §10.1: tauri::State cannot be constructed in a unit test).
+        // The editor boots by restoring localStorage into the TS store only;
+        // without this swap the shell keeps the seeded/empty project while the
+        // UI shows clips, and the native preview renders black with zero skips
+        // (nothing to skip) — the reload divergence.
+        let app = AppState::new();
+        assert!(
+            app.store.lock().project.clips.is_empty(),
+            "precondition: fresh shell, empty project"
+        );
+
+        // A project shaped exactly like a TS boot payload (serialize a real
+        // store project, as JSON.stringify would), carrying one clip.
+        let pushed = {
+            let s = seeded_store();
+            assert!(!s.project.clips.is_empty(), "precondition: pushed project has clips");
+            serde_json::to_value(&s.project).expect("project must serialize")
+        };
+        let before = app.store.lock().revision();
+
+        // The command body, minus Tauri wrappers: parse loudly, swap, clear
+        // the frame cache (a different project invalidates every cached frame).
+        let (project, _meta) =
+            octavius_app::persistence_ops::load_project_from_value(&pushed)
+                .expect("a TS-shaped project must hydrate");
+        app.frame_cache.lock().insert(
+            FrameKey::new(0, 64, 64),
+            RgbaFrame::new(64, 64, vec![1u8; 64 * 64 * 4]),
+            30.0,
+        );
+        {
+            let mut s = app.store.lock();
+            s.replace_project(project);
+        }
+        app.frame_cache.lock().clear();
+
+        let after = app.store.lock();
+        assert!(!after.project.clips.is_empty(), "the pushed clips must land");
+        assert!(
+            after.revision() > before,
+            "mirrors must re-read unconditionally after a swap"
+        );
+        assert!(
+            app.frame_cache.lock().is_empty(),
+            "stale frames from the previous project must not survive"
+        );
+    }
+
+    #[test]
+    fn project_hydrate_rejects_garbage_without_touching_the_store() {
+        // Lock 7: a shape mismatch fails LOUDLY and leaves the store alone —
+        // silently keeping the old project while the UI shows another is the
+        // defect this endpoint exists to remove.
+        let app = seeded_app();
+        let clip_count = app.store.lock().project.clips.len();
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!("not a project"),
+        ] {
+            let res = octavius_app::persistence_ops::load_project_from_value(&bad);
+            assert!(res.is_err(), "must reject {bad}");
+        }
+        assert_eq!(
+            app.store.lock().project.clips.len(),
+            clip_count,
+            "rejected hydrates must not touch the store"
+        );
     }
 
     #[test]
@@ -3404,18 +3893,20 @@ mod tests {
         for seq in s.project.sequences.values_mut() {
             seq.track_ids.clear();
         }
-        s.dispatch(EditorCommand::AddTrack(Track {
-            id: "v1".into(),
-            track_type: TrackType::Video,
-            group: TrackGroup::Video,
-            name: "V1".into(),
-            order: 0,
-            locked: false,
-            muted: false,
-            hidden: false,
-            clip_ids: vec![],
-            paired_track_id: None,
-        }));
+        s.dispatch(EditorCommand::AddTrack {
+            track: Track {
+                id: "v1".into(),
+                track_type: TrackType::Video,
+                group: TrackGroup::Video,
+                name: "V1".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec![],
+                paired_track_id: None,
+            },
+        });
         let clip = Clip {
             id: "a".into(),
             clip_type: ClipType::Video,
