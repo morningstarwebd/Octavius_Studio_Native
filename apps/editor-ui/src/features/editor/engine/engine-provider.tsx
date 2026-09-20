@@ -7,8 +7,10 @@ import {
   useState,
   useEffect,
   useCallback,
+  useMemo,
 } from "react";
 import type { ReactNode } from "react";
+import { createEditorDispatcher } from "../bridge/dispatch-facade";
 
 import { engineStore, type EditorCommand, type Project } from "./engine-core";
 import { shallowEqual } from "./shallow-equal";
@@ -27,6 +29,7 @@ import {
   selectHasSelection,
   selectClipCount,
 } from "./selectors";
+import { useCanUndo, useCanRedo } from "./engine-hooks";
 
 const EngineContext = createContext<typeof engineStore | null>(null);
 
@@ -92,12 +95,30 @@ export function useEngineSelector<T>(
 
 export function useEngineDispatch() {
   const store = useContext(EngineContext);
-  if (!store) {
-    return (_command: EditorCommand) => {};
-  }
-  return useCallback((command: EditorCommand, opts?: { skipHistory?: boolean }) => {
-    store.dispatch(command, opts);
+  // The facade is built lazily inside the callback so this hook keeps working
+  // when there is no store (returns a no-op) and never breaks hook ordering.
+  // Lock 1: every dispatch through this hook takes the single platform branch
+  // in bridge/dispatch-facade.ts — local TS store, plus Rust in the shell.
+  const dispatchThroughFacade = useMemo(() => {
+    if (!store) return null;
+    // Bound once per store: local leg is this store's dispatch, native leg is
+    // the shared content router. Callers keep passing the SAME frozen command
+    // object to both legs (D1 invariant).
+    return createEditorDispatcher(
+      (command, dispatchOpts) => store.dispatch(command, dispatchOpts),
+    );
   }, [store]);
+  // NOTE: intentionally `void`-returning, exactly like the old
+  // `(command, opts?) => store.dispatch(command, opts)` signature, so all 60+
+  // fire-and-forget call sites (including `Draggable onStop`, whose handler
+  // type forbids a Promise return) keep compiling unchanged. The facade's
+  // promise never rejects (native failures resolve null via reporter), so
+  // `void` here cannot produce an unhandled rejection. Callers that NEED the
+  // native outcome import the facade (or mirror helper) directly.
+  return useCallback((command: EditorCommand, opts?: { skipHistory?: boolean }) => {
+    if (!dispatchThroughFacade) return;
+    void dispatchThroughFacade(command, opts);
+  }, [dispatchThroughFacade]);
 }
 
 export function useEngineSelection() {
@@ -146,12 +167,14 @@ export function useEngineCanvasSize() {
 }
 
 export function useEngineHistory() {
-  const store = useContext(EngineContext);
-  return useEngineSelector(() => ({
-    canUndo: store?.canUndo ?? false,
-    canRedo: store?.canRedo ?? false,
-    clipCount: selectClipCount(store?.getState() ?? {} as Project),
-    hasSelection: selectHasSelection(store?.getState() ?? {} as Project),
-    selectedClips: selectSelectedClips(store?.getState() ?? {} as Project),
-  }));
+	const store = useContext(EngineContext);
+	const canUndo = useCanUndo();
+	const canRedo = useCanRedo();
+	return useEngineSelector(() => ({
+		canUndo,
+		canRedo,
+		clipCount: selectClipCount(store?.getState() ?? {} as Project),
+		hasSelection: selectHasSelection(store?.getState() ?? {} as Project),
+		selectedClips: selectSelectedClips(store?.getState() ?? {} as Project),
+	}));
 }
