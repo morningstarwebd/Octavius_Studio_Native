@@ -168,6 +168,11 @@ export interface CaptionNode {
   readonly tracks: {
     readonly x: PropertyTrack<number>;
     readonly y: PropertyTrack<number>;
+    readonly scaleX: PropertyTrack<number>;
+    readonly scaleY: PropertyTrack<number>;
+    readonly rotate: PropertyTrack<number>;
+    readonly flipX: PropertyTrack<number>;
+    readonly flipY: PropertyTrack<number>;
     readonly opacity: PropertyTrack<number>;
   };
   readonly renderer: NodeRenderer;
@@ -233,6 +238,8 @@ export interface NodeFrameState {
   readonly scaleX: number;
   readonly scaleY: number;
   readonly rotate: number;
+  readonly flipX: number;
+  readonly flipY: number;
   readonly opacity: number;
   readonly transitionOpacity: number;
   readonly transitionProgress: number;
