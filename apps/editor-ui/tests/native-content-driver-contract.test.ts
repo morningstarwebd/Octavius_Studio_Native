@@ -25,7 +25,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -241,17 +241,29 @@ test("the mirror helper prefers the real IPC and reports failures to its handler
 	delete (globalThis as unknown as { window?: unknown }).window;
 });
 
-test("facade-backed sites route once; direct-store sites still mirror", () => {
-	// Lock 1: sites dispatching through useEngineDispatch (the facade) must NOT
-	// also call mirrorCommandToNative — that would dispatch natively twice.
-	// Sites dispatching via engineStore.dispatch directly (bypassing the facade:
-	// non-React modules, drop handlers reading the store) MUST still mirror.
+test("facade-backed sites route once; nothing outside the bridge mirrors", () => {
+	// Lock 1: sites dispatching through the facade must NOT also call
+	// mirrorCommandToNative — that would dispatch natively twice.
+	//
+	// This test used to carry a DIRECT_SITES list ("scene drop handlers bypass
+	// the facade, so they must mirror"). Both of those files have since been
+	// migrated onto the facade, which is the outcome Lock 1 wants, so the list
+	// is now empty and the assertion has been inverted into the stronger
+	// invariant below: NOTHING outside `bridge/` may hand-roll a native mirror.
+	//
+	// That matters because a hand-rolled mirror is how state diverges. The
+	// monitor drop was the live example: it dispatched ADD_TRACK/ADD_CLIP
+	// straight into the TS store with no native leg at all, so a clip dropped on
+	// the monitor existed only in TypeScript — the native renderer never had it
+	// and drew black, and the next hydrate wiped it from the UI.
 	const FACADE_SITES: Array<{ file: string; label: string }> = [
 		{ file: "src/features/editor/panels/effects-tab.tsx", label: "effects tab" },
 		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
 		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
 		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
 		{ file: "src/features/editor/menu-bar.tsx", label: "menu bar" },
+		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
+		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI transition tools" },
 	];
 
 	for (const { file, label } of FACADE_SITES) {
@@ -265,27 +277,61 @@ test("facade-backed sites route once; direct-store sites still mirror", () => {
 		);
 	}
 
-	const DIRECT_SITES: Array<{ file: string; label: string }> = [
+	// Fully facade-routed sites: content mutations must not bypass the facade at
+	// all. `engineStore.getState()` reads are fine; `engineStore.dispatch(` is
+	// not. `menu-bar.tsx` is deliberately absent — its paste constructs clips
+	// locally and replays them through an explicit native batch, which is a
+	// different (documented) pattern, not a bypass.
+	const NO_RAW_DISPATCH_SITES: Array<{ file: string; label: string }> = [
 		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
-		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI tools" },
+		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI transition tools" },
+		{ file: "src/features/editor/panels/effects-tab.tsx", label: "effects tab" },
+		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
+		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
+		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
 	];
 
-	for (const { file, label } of DIRECT_SITES) {
+	for (const { file, label } of NO_RAW_DISPATCH_SITES) {
 		const src = readFileSync(join(HERE, "..", file), "utf8");
 		assert.ok(
-			src.includes("mirrorCommandToNative"),
-			`${label} (${file}) bypasses the facade via engineStore.dispatch and must mirror`,
-		);
-		assert.ok(
-			src.includes("native-content-driver"),
-			`${label} (${file}) must import the mirror from the content driver`,
+			!src.includes("engineStore.dispatch("),
+			`${label} (${file}) must route content mutations through the facade, not engineStore.dispatch`,
 		);
 	}
+
+	// THE STRONGER INVARIANT (Lock 1): the native mirror lives in exactly one
+	// module. Anything outside `bridge/` that names it is a hand-rolled second
+	// dispatch boundary waiting to drift.
+	const BRIDGE_DIR = join(HERE, "..", "src", "features", "editor", "bridge");
+	const offenders: string[] = [];
+	const walk = (dir: string): void => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				walk(full);
+				continue;
+			}
+			if (!/\.tsx?$/.test(entry.name)) continue;
+			if (full.startsWith(BRIDGE_DIR)) continue;
+			const src = readFileSync(full, "utf8")
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/\/\/.*$/gm, "");
+			if (src.includes("mirrorCommandToNative")) offenders.push(full);
+		}
+	};
+	walk(join(HERE, "..", "src"));
+	assert.deepEqual(
+		offenders,
+		[],
+		"the native mirror must live only in bridge/ (Lock 1)",
+	);
 
 	// timeline.tsx is fully facade-routed (Phase 2 region 1+2): every commit
 	// goes through useEngineDispatch or an explicit native batch mirror, so no
 	// direct mirrorCommandToNative call may remain (only the import-free
-	// batch legs in handlePaste use the router directly).
+	// batch legs in handlePaste use the router directly). The `offenders` walk
+	// above already covers this file; the explicit check is kept because
+	// timeline.tsx is the largest and most-migrated call site.
 	const timelineRaw = readFileSync(
 		join(HERE, "..", "src/features/editor/timeline/timeline.tsx"),
 		"utf8",
