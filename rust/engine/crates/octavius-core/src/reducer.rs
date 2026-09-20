@@ -862,7 +862,8 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             value,
             interpolation,
         } => {
-            if !project.clips.contains_key(&clipId) || (value.is_none() && interpolation.is_none()) {
+            if !project.clips.contains_key(&clipId) || (value.is_none() && interpolation.is_none())
+            {
                 return false;
             }
             let track = read_keyframe_track(project, &clipId, &property);
@@ -1005,9 +1006,7 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             if clip.clip_type != crate::model::ClipType::Shape {
                 return false;
             }
-            let tid = trackId
-                .clone()
-                .unwrap_or_else(|| clip.track_id.clone());
+            let tid = trackId.clone().unwrap_or_else(|| clip.track_id.clone());
             let Some(track) = project.tracks.get_mut(&tid) else {
                 return false;
             };
@@ -1040,7 +1039,11 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
 /// Read the clip-local keyframe track for `property` (`keyframes_by_clip`).
 /// Missing / malformed entries yield a fresh track seeded with the property
 /// default, so an edit on an un-keyframed property still creates a real track.
-fn read_keyframe_track(project: &Project, clip_id: &str, property: &str) -> crate::keyframes::KeyframeTrack {
+fn read_keyframe_track(
+    project: &Project,
+    clip_id: &str,
+    property: &str,
+) -> crate::keyframes::KeyframeTrack {
     project
         .keyframes_by_clip
         .get(clip_id)
@@ -4650,11 +4653,8 @@ mod tests {
         ));
         assert!(!reduce(
             &mut p,
-            EditorCommand::EffectPaste {
-                clipId: "a".into()
-            }
+            EditorCommand::EffectPaste { clipId: "a".into() }
         ));
         assert_eq!(p, before);
     }
-
 }
