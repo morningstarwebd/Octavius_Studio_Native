@@ -7,9 +7,10 @@
  *
  * THE CONTRACT:
  *   - the persistence client exposes pickProjectPath/saveProject/loadProject/
- *     newProject/getProject issuing the literals `octavius_pick_project_file`,
- *     `octavius_project_save`, `octavius_project_load`, `octavius_new_project`,
- *     `octavius_get_project` with camelCase args;
+ *     newProject/getProject/hydrateProject issuing the literals
+ *     `octavius_pick_project_file`, `octavius_project_save`,
+ *     `octavius_project_load`, `octavius_new_project`, `octavius_get_project`,
+ *     `octavius_project_hydrate` with camelCase args;
  *   - Save persists the NATIVE store (the authority); unmirrored TS-only edits
  *     are tracked migration debt, not silently merged — see memory log;
  *   - Open hydrates the TS store LOCALLY via LOAD_PROJECT (the Rust reducer
@@ -93,7 +94,47 @@ test("off-shell every leg resolves null and issues nothing", async () => {
 	assert.equal(await client.loadProject("/v/p"), null);
 	assert.equal(await client.newProject(), null);
 	assert.equal(await client.getProject(), null);
+	assert.equal(await client.hydrateProject({ clips: {} }), null);
 	assert.equal(calls.length, 0);
+});
+
+test("hydrateProject pushes the TS project object under a gate-visible literal", async () => {
+	// Boot contract: the editor restores localStorage into the TS store only,
+	// so it pushes the identical object here. Single `project` arg (no
+	// camelCase renaming surface); rejections propagate (Lock 7).
+	const calls: Call[] = [];
+	const project = { clips: {}, tracks: {}, name: "boot" };
+	const client = createNativePersistenceClient(recordingInvoke(calls, project));
+
+	assert.deepEqual(await client.hydrateProject(project), project);
+	assert.deepEqual(calls, [{ command: "octavius_project_hydrate", args: { project } }]);
+});
+
+test("hydrateProject rejections propagate (never swallowed)", async () => {
+	const client = createNativePersistenceClient(<T>() => {
+		return Promise.reject(new Error("shape mismatch")) as Promise<T>;
+	});
+	await assert.rejects(() => client.hydrateProject({}), /shape mismatch/);
+});
+
+test("boot hydrates the native store from the restored project", () => {
+	// The reload divergence: boot dispatched LOAD_PROJECT to the TS store
+	// only, so the shell kept an empty project while the UI showed clips and
+	// native preview rendered black with zero skips. The boot effect must push
+	// the restored project through hydrateProject (shell-gated; failures are
+	// reported, never swallowed).
+	const src = readFileSync(
+		join(HERE, "../src/features/editor/editor.tsx"),
+		"utf8",
+	);
+	assert.ok(
+		src.includes("hydrateProject("),
+		"boot must push the restored project to the native store",
+	);
+	assert.ok(
+		src.includes("native boot hydrate failed"),
+		"a rejected hydrate must be reported, never swallowed",
+	);
 });
 
 test("File Save / Save As / Open Project are enabled and wired (not dead chrome)", () => {
