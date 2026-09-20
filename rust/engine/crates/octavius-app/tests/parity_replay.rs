@@ -19,9 +19,7 @@ use std::path::{Path, PathBuf};
 fn parity_dir() -> PathBuf {
     std::env::var("PARITY_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity")
-        })
+        .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../verify/parity"))
 }
 
 fn subst(v: &mut Value, video: &str, audio: &str) {
@@ -65,7 +63,10 @@ fn replay_shared_sequence_and_dump_project() {
             _ => {}
         }
     }
-    assert!(!video.is_empty() && !audio.is_empty(), "default V1/A1 lanes");
+    assert!(
+        !video.is_empty() && !audio.is_empty(),
+        "default V1/A1 lanes"
+    );
 
     let actions = seq
         .get("actions")
@@ -87,5 +88,8 @@ fn replay_shared_sequence_and_dump_project() {
     )
     .expect("write native-project.json");
 
-    println!("native: dispatched {} actions", seq["actions"].as_array().unwrap().len());
+    println!(
+        "native: dispatched {} actions",
+        seq["actions"].as_array().unwrap().len()
+    );
 }
