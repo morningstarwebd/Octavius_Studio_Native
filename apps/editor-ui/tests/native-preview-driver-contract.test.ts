@@ -30,7 +30,9 @@ import { fileURLToPath } from "node:url";
 import {
 	NATIVE_PREVIEW_CONFIG_FIELDS,
 	NATIVE_RENDERED_FRAME_FIELDS,
+	adoptNativePreviewDefault,
 	createNativePreviewRouter,
+	isNativePreviewEnabled,
 	requestNativeFrame,
 	setNativePreviewEnabled,
 	type NativePreviewConfig,
@@ -249,4 +251,46 @@ test("the gate's own pattern can see both command literals", () => {
 			`the gate must see the literal ${command}`,
 		);
 	}
+});
+
+// ---------------------------------------------------------------------------
+// Lock 6 — the default is a Rust policy, adopted, never assumed
+// ---------------------------------------------------------------------------
+
+test("Lock 6: adopting the shell default mirrors the shell's answer, not the probe", async () => {
+	// The shell is authoritative. If it answers `enabled: true` (post-proof-gate
+	// state) the UI must believe it, even though the probe passed `false`.
+	const adoptedOn = await adoptNativePreviewDefault((enabled) => {
+		assert.equal(enabled, isNativePreviewEnabled(), "probe sends current belief");
+		return Promise.resolve({ enabled: true, width: 640, height: 360 });
+	});
+	assert.equal(adoptedOn, true);
+	assert.equal(isNativePreviewEnabled(), true);
+});
+
+test("Lock 6: a probe failure keeps the previous belief (never lights up from an error)", async () => {
+	// Ensure a known starting belief, then fail the probe.
+	await adoptNativePreviewDefault(() =>
+		Promise.resolve({ enabled: true, width: 640, height: 360 }),
+	);
+	const after = await adoptNativePreviewDefault(() =>
+		Promise.reject(new Error("ipc down")),
+	);
+	assert.equal(after, true, "a failed probe must not silently switch the preview off");
+});
+
+test("Lock 6: off-shell (null answer) keeps the current belief", async () => {
+	await adoptNativePreviewDefault(() =>
+		Promise.resolve({ enabled: true, width: 640, height: 360 }),
+	);
+	const after = await adoptNativePreviewDefault(() => Promise.resolve(null));
+	assert.equal(after, true, "no shell ⇒ no new information, keep what we had");
+});
+
+test("Lock 6: the driver mentions the Rust policy owner so the flip has a home", () => {
+	const src = readFileSync(DRIVER_SRC, "utf8");
+	assert.ok(
+		src.includes("preview_default.rs"),
+		"the driver must point at the single Rust policy file that owns the default",
+	);
 });
