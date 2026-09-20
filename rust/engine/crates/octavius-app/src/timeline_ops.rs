@@ -28,7 +28,6 @@
 
 use crate::dispatch::Store;
 use crate::timeline::TimelineMetrics;
-use serde::{Deserialize, Serialize};
 use octavius_core::commands::{
     add_clip, add_marker, add_track, clone_clip, delete_clips, link_clips, move_clip,
     remove_marker, remove_track, remove_transition, ripple_delete, set_mark_in, set_mark_out,
@@ -40,10 +39,11 @@ use octavius_core::model::{
     TrackType,
 };
 use octavius_core::ripple_delete::{plan_ripple_delete, ripple_plan_has_change, RippleOperation};
-use octavius_core::time::js_round;
 use octavius_core::selectors::{
     select_clip_at_playhead, select_fps, select_ordered_tracks, select_track_clips,
 };
+use octavius_core::time::js_round;
+use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
 // Snap engine port (`engine/subsystems/snap-engine.ts`)
@@ -875,11 +875,12 @@ pub fn add_shape_at(
         background_color,
         border_radius,
     );
-    store.dispatch(octavius_core::commands::EditorCommand::ShapeAdd {
-        clip,
-        trackId: Some(track_id.to_string()),
-    })
-    .then_some(id)
+    store
+        .dispatch(octavius_core::commands::EditorCommand::ShapeAdd {
+            clip,
+            trackId: Some(track_id.to_string()),
+        })
+        .then_some(id)
 }
 
 /// `rectangle` tool with drag-to-size: `drag_end` is the pointer release
@@ -2132,6 +2133,64 @@ mod tests {
         s
     }
 
+    // -- move commit: destination-lane single pass (plan V2 Phase 2) --
+    //
+    // Contract (mirror: TS runDragFlush after the destination-lane fix): a
+    // lane-switch step snaps against the DESTINATION lane's neighbors and
+    // commits position + lane in one pass — never origin-lane snap followed
+    // by a horizontal fix-up flush.
+    #[test]
+    fn commit_move_full_snaps_on_destination_lane_in_one_pass() {
+        // Arrange: m on v1 [1000,2000]; origin neighbor o1 on v1 [2900,3000];
+        // destination neighbor d1 on v2 [1400,1455]. Drag m toward 1450 onto v2.
+        let mut s = Store::new_without_default_lanes("t");
+        s.dispatch(add_track(mk_track("v1", 0)));
+        s.dispatch(add_track(mk_track("v2", 1)));
+        s.dispatch(add_clip(
+            mk_clip("m", "v1", 1000.0, 2000.0),
+            Some("v1".to_string()),
+        ));
+        s.dispatch(add_clip(
+            mk_clip("o1", "v1", 2900.0, 3000.0),
+            Some("v1".to_string()),
+        ));
+        s.dispatch(add_clip(
+            mk_clip("d1", "v2", 1400.0, 1455.0),
+            Some("v2".to_string()),
+        ));
+        s.project.ui.zoom = 1.0; // ppm 0.1 → magnetic zone 200ms.
+        s.history = octavius_core::history::History::new();
+
+        // Act: origin 1000 + delta 450, destination lane v2.
+        let mut snap = SnapEngine {
+            enabled: true,
+            snap_to_grid: false,
+            snap_to_playhead: false,
+            snap_to_clips: true,
+            ..Default::default()
+        };
+        let (changed, snap_out) = commit_move_full(
+            &mut s,
+            "m",
+            1000.0,
+            450.0,
+            Some("v2".to_string()),
+            Some(&mut snap),
+        );
+
+        // Assert: moved, onto v2, start snapped to d1's END (1455, dist 5) —
+        // not left at the desired 1450 (origin-lane basis would never see d1)
+        // and not pulled to o1's 2900. Collision holds: 1455 does not overlap
+        // d1 [1400,1455], so no push-out. One dispatch → one history entry.
+        assert!(changed);
+        let m = &s.project.clips["m"];
+        assert_eq!(m.track_id, "v2");
+        assert!((m.display.from - 1455.0).abs() < 1e-9);
+        let out = snap_out.expect("snap engine ran");
+        assert_eq!(out.boundary_clip_id.as_deref(), Some("d1"));
+        assert_eq!(s.history.depth(), 1);
+    }
+
     // -- snap --
     #[test]
     fn snap_collision_pushes_out_of_overlap() {
@@ -2457,13 +2516,22 @@ mod tests {
             );
         }
         assert_eq!(s.history.depth(), 0, "the paste was more than one entry");
-        assert!(s.project.clips.contains_key("a"), "one undo reached past the paste");
-        assert!(s.project.clips.contains_key("b"), "one undo reached past the paste");
+        assert!(
+            s.project.clips.contains_key("a"),
+            "one undo reached past the paste"
+        );
+        assert!(
+            s.project.clips.contains_key("b"),
+            "one undo reached past the paste"
+        );
 
         // Redo restores the whole paste as one step too.
         assert!(s.redo());
         for id in &ids {
-            assert!(s.project.clips.contains_key(id), "redo lost a pasted clip: {id}");
+            assert!(
+                s.project.clips.contains_key(id),
+                "redo lost a pasted clip: {id}"
+            );
         }
         assert_eq!(s.history.depth(), 1);
     }
@@ -2534,17 +2602,30 @@ mod tests {
         ));
         s.end_batch();
 
-        assert_eq!(s.history.depth(), 1, "the inner paste must not push its own entry");
+        assert_eq!(
+            s.history.depth(),
+            1,
+            "the inner paste must not push its own entry"
+        );
         assert!(s.undo());
-        assert!(!s.project.clips.contains_key("outer"), "the outer edit should undo");
-        assert!(!s.project.clips.contains_key("outer2"), "the outer batch closed early");
+        assert!(
+            !s.project.clips.contains_key("outer"),
+            "the outer edit should undo"
+        );
+        assert!(
+            !s.project.clips.contains_key("outer2"),
+            "the outer batch closed early"
+        );
         for id in &ids {
             assert!(
                 !s.project.clips.contains_key(id),
                 "the paste should undo together with the outer edit"
             );
         }
-        assert!(s.project.clips.contains_key("a"), "one undo reached past the batch");
+        assert!(
+            s.project.clips.contains_key("a"),
+            "one undo reached past the batch"
+        );
     }
 
     // -- markers / zoom / ripple --
@@ -2828,7 +2909,16 @@ mod tests {
     fn add_shape_at_guards_missing_track() {
         let mut s = seeded();
         assert!(add_shape_at(
-            &mut s, "nope", 0.0, 5000.0, 0.0, 0.0, 100.0, 100.0, DEFAULT_SHAPE_COLOR, 0.0
+            &mut s,
+            "nope",
+            0.0,
+            5000.0,
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            DEFAULT_SHAPE_COLOR,
+            0.0
         )
         .is_none());
     }
@@ -2992,7 +3082,9 @@ mod tests {
         let out = commit_external_drop(&mut s, &intent);
         assert!(out.success, "{:?}", out.error);
         assert_eq!(
-            s.project.clips[out.clip_id.as_deref().unwrap()].display.from,
+            s.project.clips[out.clip_id.as_deref().unwrap()]
+                .display
+                .from,
             9000.0
         );
     }
@@ -3006,7 +3098,9 @@ mod tests {
         let out = commit_external_drop(&mut s, &intent);
         assert!(out.success, "{:?}", out.error);
         assert_eq!(
-            s.project.clips[out.clip_id.as_deref().unwrap()].display.from,
+            s.project.clips[out.clip_id.as_deref().unwrap()]
+                .display
+                .from,
             3000.0
         );
     }
@@ -3024,7 +3118,12 @@ mod tests {
         assert_eq!(track.order, 0);
         assert_eq!(track.track_type, TrackType::Video);
         assert_eq!(track.group, TrackGroup::Video);
-        assert!(s.project.clips[out.clip_id.as_deref().unwrap()].display.from == 0.0);
+        assert!(
+            s.project.clips[out.clip_id.as_deref().unwrap()]
+                .display
+                .from
+                == 0.0
+        );
     }
 
     /// An audio drop into an empty timeline creates `A1`, not `V1` — the
@@ -3059,7 +3158,11 @@ mod tests {
             Some("Audio clips cannot be moved to Video tracks")
         );
         assert_eq!(s.project, before, "a refused drop must not mutate state");
-        assert_eq!(s.history.depth(), before_history, "and must not add history");
+        assert_eq!(
+            s.history.depth(),
+            before_history,
+            "and must not add history"
+        );
     }
 
     /// An unknown target lane fails with the TS message rather than creating
@@ -3163,8 +3266,14 @@ mod tests {
         assert!(s.project.clips.contains_key(&clip_id));
         assert_eq!(s.history.depth(), 1);
         assert!(s.undo());
-        assert!(!s.project.tracks.contains_key(&track_id), "lane restored away");
-        assert!(!s.project.clips.contains_key(&clip_id), "clip restored away");
+        assert!(
+            !s.project.tracks.contains_key(&track_id),
+            "lane restored away"
+        );
+        assert!(
+            !s.project.clips.contains_key(&clip_id),
+            "clip restored away"
+        );
     }
 
     /// Deriving the clip's type from the file type matches TS
@@ -3204,7 +3313,10 @@ mod tests {
         let out2 = commit_external_drop(&mut s2, &drop_intent("video", 1000.0));
         assert!(out2.success, "{:?}", out2.error);
         let clip2 = &s2.project.clips[out2.clip_id.as_deref().unwrap()];
-        assert!(clip2.details.get("color").is_none(), "video carries no colour");
+        assert!(
+            clip2.details.get("color").is_none(),
+            "video carries no colour"
+        );
         assert!(
             clip2.details.get("audioSourceType").is_none(),
             "video carries no audio source type"
