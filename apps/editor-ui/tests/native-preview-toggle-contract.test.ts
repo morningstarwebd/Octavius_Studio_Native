@@ -32,6 +32,16 @@ import NativePreviewToggle, {
 	NATIVE_PREVIEW_TOGGLE_ATTR,
 	applyNativePreviewToggle,
 } from "../src/features/editor/scene/native-preview-toggle";
+import {
+	clearNativePreviewImage,
+	getNativePreviewImage,
+	getVisibleNativePreviewImage,
+	installNativePreview,
+	isNativePreviewGateOpen,
+	publishNativePreviewImage,
+	setNativePreviewGate,
+	uninstallNativePreview,
+} from "../src/features/editor/player/native-preview";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../src/features/editor");
@@ -210,6 +220,133 @@ test("a failed enable does not ask for a frame", async () => {
 	);
 	assert.equal(refreshed, 0);
 	assert.equal(outcome.failed, true);
+});
+
+// ---------------------------------------------------------------------------
+// P1 — the disable path clears the lifecycle (no stuck frame after OFF)
+// ---------------------------------------------------------------------------
+
+function resetMirror(): void {
+	uninstallNativePreview();
+	setNativePreviewGate(false);
+}
+
+test("turning it on opens the gate and paints", async () => {
+	resetMirror();
+	let gated: boolean[] = [];
+	let refreshed = 0;
+	const outcome = await applyNativePreviewToggle(
+		false,
+		async () => ({ enabled: true }),
+		() => {
+			refreshed += 1;
+		},
+		(open: boolean) => {
+			gated.push(open);
+		},
+		() => {},
+	);
+	assert.equal(outcome.enabled, true);
+	assert.deepEqual(gated, [true], "enabling must open the paint gate");
+	assert.equal(refreshed, 1);
+	resetMirror();
+});
+
+test("turning it off closes the gate and clears the pixels", async () => {
+	resetMirror();
+	// Precondition: a painted frame, as after a real Native-ON session.
+	installNativePreview();
+	setNativePreviewGate(true);
+	publishNativePreviewImage({ width: 640, height: 360, png_base64: "AAAA" });
+	assert.notEqual(getVisibleNativePreviewImage(), null, "precondition: painting");
+
+	let gated: boolean[] = [];
+	let clears = 0;
+	let refreshed = 0;
+	const outcome = await applyNativePreviewToggle(
+		true,
+		async () => ({ enabled: false }),
+		() => {
+			refreshed += 1;
+		},
+		(open: boolean) => {
+			gated.push(open);
+		},
+		() => {
+			clears += 1;
+		},
+	);
+	assert.deepEqual(outcome, { enabled: false, failed: false });
+	assert.deepEqual(gated, [false], "disabling must close the paint gate");
+	assert.equal(clears, 1, "disabling must drop the cached pixels");
+	assert.equal(refreshed, 0, "disabling still asks for no frame");
+	resetMirror();
+});
+
+test("the production disable path leaves no visible pixels (default fns)", async () => {
+	resetMirror();
+	installNativePreview();
+	setNativePreviewGate(true);
+	publishNativePreviewImage({ width: 640, height: 360, png_base64: "AAAA" });
+	assert.notEqual(getVisibleNativePreviewImage(), null, "precondition: painting");
+
+	// Production defaults: the real gate + the real clear.
+	const outcome = await applyNativePreviewToggle(true, async () => ({
+		enabled: false,
+	}));
+	assert.deepEqual(outcome, { enabled: false, failed: false });
+	assert.equal(isNativePreviewGateOpen(), false);
+	assert.equal(getNativePreviewImage(), null, "cached pixels must be gone");
+	assert.equal(getVisibleNativePreviewImage(), null, "overlay must have nothing to paint");
+	resetMirror();
+});
+
+test("a refusal also closes the gate (never paint on a non-running loop)", async () => {
+	resetMirror();
+	let gated: boolean[] = [];
+	await applyNativePreviewToggle(
+		false,
+		async () => ({ enabled: false }),
+		() => {},
+		(open: boolean) => {
+			gated.push(open);
+		},
+		() => {},
+	);
+	assert.deepEqual(gated, [false]);
+	resetMirror();
+});
+
+test("a failed toggle touches neither gate nor pixels", async () => {
+	resetMirror();
+	installNativePreview();
+	setNativePreviewGate(true);
+	publishNativePreviewImage({ width: 640, height: 360, png_base64: "AAAA" });
+
+	let gated: boolean[] = [];
+	let clears = 0;
+	const outcome = await applyNativePreviewToggle(
+		true,
+		async () => {
+			throw new Error("ipc exploded");
+		},
+		() => {},
+		(open: boolean) => {
+			gated.push(open);
+		},
+		() => {
+			clears += 1;
+		},
+	);
+	assert.deepEqual(outcome, { enabled: true, failed: true });
+	assert.deepEqual(gated, [], "a failure must not move the gate");
+	assert.equal(clears, 0, "a failure must not drop pixels");
+	assert.notEqual(
+		getVisibleNativePreviewImage(),
+		null,
+		"the previous state — including its pixels — survives a failure",
+	);
+	resetMirror();
 });
 
 // ---------------------------------------------------------------------------
