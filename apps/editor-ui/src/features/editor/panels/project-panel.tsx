@@ -7,7 +7,8 @@
  * Single create button with context menu. Right-click context menus on all items.
  */
 
-import React, { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
+import React, { useState, useCallback, useRef,
+useEffect, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import {
@@ -36,6 +37,8 @@ import { useUploadStoreWithActions, addFileToTimeline, addVideoWithAudioExtracti
 import { setDragData } from "@/components/shared/drag-data";
 import { suppressDragGhost } from "@/components/shared/draggable";
 import EffectsTab from "./effects-tab";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { createNativeMediaOptIn } from "../bridge/native-media-opt-in";
 
 const ADD_VIDEO = "ADD_VIDEO";
 const ADD_IMAGE = "ADD_IMAGE";
@@ -668,6 +671,65 @@ const ProjectPanel: React.FC = () => {
   const [createMenu, setCreateMenu] = useState<{ x: number; y: number } | null>(null);
   const [panelTab, setPanelTab] = useState<"media" | "effects">("media");
 
+  // ── M1 one-surface opt-in (plan V2 Phase 7) ──────────────────────────
+  // Native pick → probe → import behind an explicit toggle. Shell-only UI;
+  // the web build keeps the blob+OPFS pipeline with no trace of this.
+  // The row lands in the bin with its nativePath + probe metadata;
+  // playable-URL plumbing is the next M1 slice, so timeline drop of the
+  // row fails loudly at source resolution instead of silently playing.
+  const [nativeOptIn, setNativeOptIn] = useState(false);
+  const nativeImporter = useMemo(
+    () =>
+      createNativeMediaOptIn({
+        storage:
+          typeof window !== "undefined" && window.localStorage
+            ? window.localStorage
+            : { getItem: () => null, setItem: () => {} },
+        pickMedia: () =>
+          import("../bridge/native-media-client").then((m) => m.nativeMediaClient.pickMedia()),
+        probeMedia: (path: string) =>
+          import("../bridge/native-media-client").then((m) => m.nativeMediaClient.probeMedia(path)),
+        importMedia: (path: string) =>
+          import("../bridge/native-media-client").then((m) => m.nativeMediaClient.importMedia(path)),
+        addBinRow: (row) => {
+          const kind = row.kind === "video" || row.kind === "image" || row.kind === "audio" ? row.kind : "video";
+          addUpload({
+            id: row.id,
+            fileName: row.fileName,
+            filePath: row.nativePath,
+            fileSize: 0,
+            contentType: kind,
+            type: kind,
+            objectUrl: "",
+            nativePath: row.nativePath,
+            status: "completed",
+            progress: 100,
+            createdAt: Date.now(),
+            duration: row.duration,
+            width: row.width,
+            height: row.height,
+          } as UploadedFile);
+        },
+      }),
+    [addUpload],
+  );
+  useEffect(() => {
+    setNativeOptIn(nativeImporter.isOptedIn());
+  }, [nativeImporter]);
+  const handleNativeImport = useCallback(async () => {
+    const { toast } = await import("sonner");
+    try {
+      const result = await nativeImporter.importViaNative();
+      if (result.ok) {
+        toast.success(`Imported ${result.name} natively`);
+      } else if (!result.cancelled) {
+        toast.error(result.error ?? "Native import failed");
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  }, [nativeImporter]);
+
   const filtered = uploads.filter((f) =>
     f.fileName.toLowerCase().includes(search.toLowerCase())
   );
@@ -917,6 +979,38 @@ const ProjectPanel: React.FC = () => {
               <Upload className="w-3 h-3 shrink-0" />
               Import
             </button>
+            {isNativeShell() && (
+              <button
+                onClick={handleNativeImport}
+                disabled={!nativeOptIn}
+                className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-foreground border border-[rgba(155,115,255,0.35)] hover:border-[rgba(155,115,255,0.6)] transition-[border-color,color] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                title={
+                  nativeOptIn
+                    ? "Import via the native engine (opt-in slice: dialog → probe → import; blob pipeline untouched)"
+                    : "Enable the M1 toggle first — native import is opt-in"
+                }
+              >
+                <Upload className="w-3 h-3 shrink-0" />
+                Native
+              </button>
+            )}
+            {isNativeShell() && (
+              <label
+                className="shrink-0 flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap cursor-pointer"
+                title="M1 opt-in: when on, the Native button is the migration path under test"
+              >
+                <input
+                  type="checkbox"
+                  checked={nativeOptIn}
+                  onChange={(e) => {
+                    nativeImporter.setOptedIn(e.target.checked);
+                    setNativeOptIn(e.target.checked);
+                  }}
+                  className="h-3 w-3 accent-[#9B73FF]"
+                />
+                M1
+              </label>
+            )}
             <div className="shrink-0 flex rounded-md overflow-hidden border border-border/40 bg-black/30">
               <button onClick={() => setView("list")} className={cn("p-1 transition-colors", view === "list" ? "bg-white/10" : "hover:bg-white/5")} title="List view">
                 <List className="w-3 h-3" />
