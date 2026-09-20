@@ -435,7 +435,6 @@ pub enum EditorCommand {
     // and the effect clipboard in a hook), so the reducer arms are documented
     // no-ops and `Store::dispatch` handles them before the history path.
     // -----------------------------------------------------------------------
-
     /// `timeline.tsx` handleCopy / menu-bar Copy. Empty `clipIds` ⇒ the current
     /// selection (TS reads the selection at the call site; native supports both).
     #[serde(rename = "COPY_SELECTION")]
@@ -525,7 +524,10 @@ pub enum EditorCommand {
     },
     /// `hooks/use-effect-clipboard.ts` copy — buffer the named effects.
     #[serde(rename = "EFFECT_COPY")]
-    EffectCopy { clipId: String, effectIds: Vec<String> },
+    EffectCopy {
+        clipId: String,
+        effectIds: Vec<String>,
+    },
     /// `use-effect-clipboard.ts` copy-all — buffer every effect on the clip.
     #[serde(rename = "EFFECT_COPY_ALL")]
     EffectCopyAll { clipId: String },
@@ -1378,19 +1380,13 @@ mod tests {
                 "KEYFRAME_UPDATE",
             ),
             (remove_keyframe("c", "opacity", "k"), "KEYFRAME_REMOVE"),
-            (move_keyframe_cmd("c", "opacity", "k", 100.0), "KEYFRAME_MOVE"),
             (
-                add_mask("c", Value::Null, None),
-                "MASK_ADD",
+                move_keyframe_cmd("c", "opacity", "k", 100.0),
+                "KEYFRAME_MOVE",
             ),
-            (
-                update_mask("c", "m", Value::Null, None),
-                "MASK_UPDATE",
-            ),
-            (
-                remove_mask("c", "m", None),
-                "MASK_REMOVE",
-            ),
+            (add_mask("c", Value::Null, None), "MASK_ADD"),
+            (update_mask("c", "m", Value::Null, None), "MASK_UPDATE"),
+            (remove_mask("c", "m", None), "MASK_REMOVE"),
             (copy_effects("c", vec!["e".into()]), "EFFECT_COPY"),
             (copy_all_effects("c"), "EFFECT_COPY_ALL"),
             (paste_effects("c"), "EFFECT_PASTE"),
@@ -1436,14 +1432,9 @@ mod tests {
             Value::from(1.0),
             None
         )));
-        assert!(is_edit_mutation_command(&add_mask(
-            "c",
-            Value::Null,
-            None
-        )));
+        assert!(is_edit_mutation_command(&add_mask("c", Value::Null, None)));
         assert!(is_edit_mutation_command(&paste_effects("c")));
         // Copying is not a mutation of committed state.
         assert!(!is_edit_mutation_command(&copy_selection(vec!["a".into()])));
     }
-
 }
