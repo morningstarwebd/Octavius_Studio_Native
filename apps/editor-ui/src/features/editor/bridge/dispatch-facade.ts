@@ -43,6 +43,7 @@
 
 import { isNativeShell } from "./native-event-bridge";
 import { isNativeAuthority } from "./native-authority";
+import { isNativelyRoutable } from "./native-command-scope";
 import {
 	nativeContentRouter,
 	type NativeContentRouter,
@@ -68,7 +69,8 @@ export interface FacadeDeps {
 	isShell: () => boolean;
 	/** Lock 2: true when Rust is the sole writer (local leg becomes preview-only). */
 	isAuthority: () => boolean;
-	router: Pick<NativeContentRouter, "dispatch">;
+	router: Pick<NativeContentRouter, "dispatch"> &
+		Partial<Pick<NativeContentRouter, "batchBegin" | "batchEnd" | "batchCancel">>;
 	reportError: (error: unknown) => void;
 }
 
@@ -110,6 +112,18 @@ export function createEditorDispatcher(
 		const localSkipHistory = deps.isAuthority() ? true : (opts?.skipHistory ?? false);
 		dispatchLocal(command, { skipHistory: localSkipHistory });
 
+		// COMMAND SCOPE: a UI/runtime-only command (a live JS reference payload —
+		// SET_PLAYER_REF, SET_SCENE_MOVEABLE_REF) has no Rust representation, so
+		// it stops here. The local dispatch above is the whole effect: that is
+		// where the ref is stored. Sending it on produced
+		// `invalid command: unknown variant` from serde, because Rust's
+		// `EditorCommand` legitimately has no such variant.
+		//
+		// `null` is the correct outcome — the same "no native leg applies" signal
+		// callers already handle for the web build. See `native-command-scope.ts`
+		// for the rule and the contract test that derives it from both sides.
+		if (!isNativelyRoutable(command)) return Promise.resolve(null);
+
 		if (!deps.isShell()) return Promise.resolve(null);
 
 		return deps.router.dispatch(command).catch((error: unknown) => {
@@ -128,5 +142,107 @@ export function createEditorDispatcher(
  * instead of hand-rolling `engineStore.dispatch` + `mirrorCommandToNative`.
  */
 export const dispatchEditorCommand = createEditorDispatcher((command, opts) =>
+	engineStore.dispatch(command, opts),
+);
+
+/**
+ * Dispatch SEVERAL commands that form ONE user intent.
+ *
+ * A gesture like "drop media on the monitor" is not one command: it creates a
+ * lane and then the clip on it. Sending those as independent fire-and-forget
+ * mirrors is not merely untidy — it is WRONG, for two reasons:
+ *
+ *   1. ORDERING. The native reducer declines `ADD_CLIP` whose track does not
+ *      exist yet (`octavius-core/reducer.rs`: `let Some(t) = project.tracks
+ *      .get_mut(&tid) else { return false }`). Two un-awaited IPC calls can
+ *      arrive in either order, so the clip could be silently dropped — the UI
+ *      would show it (optimistic local leg) while Rust never had it, which is
+ *      exactly the "clip exists but the native preview is black" divergence.
+ *   2. HISTORY. A drop is one gesture, so it must cost one undo entry, not N.
+ *
+ * So: every command is applied locally first, synchronously, in order (the UI
+ * stays responsive and the web build is untouched); then, only inside the
+ * shell, the SAME commands are replayed strictly sequentially inside ONE native
+ * batch. On failure the batch is cancelled with `restore: true` (the native
+ * store rolls back to the pre-gesture snapshot) and the failure is reported —
+ * Lock 7's explicit degraded, never a silent half-applied state.
+ *
+ * Resolves `null` when there is no native leg (off-shell, or nothing routable).
+ */
+export function createEditorBatchDispatcher(
+	dispatchLocal: LocalDispatch,
+	deps: FacadeDeps = defaultDeps,
+): (
+	commands: readonly EditorCommand[],
+	opts?: FacadeDispatchOpts,
+) => Promise<boolean | null> {
+	return (commands, opts) => {
+		if (commands.length === 0) return Promise.resolve(null);
+
+		const localSkipHistory = deps.isAuthority() ? true : (opts?.skipHistory ?? false);
+		for (const command of commands) {
+			dispatchLocal(command, { skipHistory: localSkipHistory });
+		}
+
+		// Same scope rule as the single-command path: a UI-only command has no
+		// Rust representation and stops here (see `native-command-scope.ts`).
+		const routable = commands.filter(isNativelyRoutable);
+		if (routable.length === 0) return Promise.resolve(null);
+		if (!deps.isShell()) return Promise.resolve(null);
+
+		return mirrorOrderedBatch(deps, routable, opts);
+	};
+}
+
+/** Replay commands into the native store, in order, inside one undo batch. */
+async function mirrorOrderedBatch(
+	deps: FacadeDeps,
+	commands: readonly EditorCommand[],
+	opts?: FacadeDispatchOpts,
+): Promise<boolean | null> {
+	const { router } = deps;
+	// `batch*` are absent only on injected test seams, where sequential
+	// dispatch is the honest degradation (order is still preserved).
+	const begin = router.batchBegin?.bind(router);
+	const end = router.batchEnd?.bind(router);
+	const cancel = router.batchCancel?.bind(router);
+
+	try {
+		await begin?.();
+		let last: boolean | null = null;
+		for (const command of commands) {
+			const applied = await router.dispatch(command);
+			// A decline is NOT a transport failure (no throw), but it is still
+			// a divergence: the local leg applied while Rust refused (e.g. an
+			// ADD_CLIP whose lane never landed). Resolving `false` silently
+			// into `void` callers is exactly how "clip shows, native preview
+			// is black" stays invisible — so a decline is reported loudly
+			// (Lock 7), through the same channel as a dispatch failure.
+			if (applied === false) {
+				const decline = new Error(
+					`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned false)`,
+				);
+				if (opts?.onNativeError) opts.onNativeError(decline);
+				else deps.reportError(decline);
+			}
+			last = applied;
+		}
+		await end?.();
+		return last;
+	} catch (error) {
+		try {
+			await cancel?.(true);
+		} catch {
+			// The report below is the contract; a failed rollback must not
+			// swallow the original failure.
+		}
+		if (opts?.onNativeError) opts.onNativeError(error);
+		else deps.reportError(error);
+		return null;
+	}
+}
+
+/** Module-level batch dispatcher over the `engineStore` singleton. */
+export const dispatchEditorCommands = createEditorBatchDispatcher((command, opts) =>
 	engineStore.dispatch(command, opts),
 );
