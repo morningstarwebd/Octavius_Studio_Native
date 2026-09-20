@@ -3005,6 +3005,42 @@ mod tests {
         assert_eq!(s.history.depth(), before + 1);
     }
 
+    /// Native-preview fixation: the drop intent's `src` is the boundary where
+    /// a Rust-resolvable reference is lost or kept. `commit_external_drop`
+    /// must preserve it verbatim into `details.src` (and video `previewUrl`)
+    /// — never rewrite, guess, or drop it — so the renderer can either
+    /// resolve it (`octavius_media::resolve_media_source`) or report it in
+    /// `skipped_sources` honestly. A fabricated src here is how a black
+    /// frame becomes indistinguishable from a real one.
+    #[test]
+    fn drop_preserves_src_verbatim_for_renderer_attribution() {
+        for src in [
+            "http://asset.localhost/D%3A%5Cmedia%5Cclip.mp4",
+            "asset://localhost/home/user/clip.mp4",
+            "blob:http://localhost/abc-def",
+        ] {
+            let mut s = seeded();
+            let mut intent = drop_intent("video", 1000.0);
+            intent.src = src.to_string();
+            let out = commit_external_drop(&mut s, &intent);
+            assert!(out.success, "{src}: {:?}", out.error);
+            let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+            assert_eq!(
+                clip.details.get("src").and_then(|v| v.as_str()),
+                Some(src),
+                "details.src must carry the intent src verbatim"
+            );
+            assert_eq!(
+                clip.metadata
+                    .as_ref()
+                    .and_then(|m| m.get("previewUrl"))
+                    .and_then(|v| v.as_str()),
+                Some(src),
+                "video previewUrl must carry the intent src verbatim"
+            );
+        }
+    }
+
     /// TS `upload-store.ts:325` — a drop inside a gap that can host the clip
     /// lands exactly at the drop position. The 1000 ms gap before `b` is
     /// [1000, 2000), so a 500 ms clip at 1200 fits.
