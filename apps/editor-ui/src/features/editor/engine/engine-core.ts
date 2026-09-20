@@ -920,7 +920,10 @@ interface HistoryEntry {
   description?: string;
 }
 
-const MAX_HISTORY = 10;
+// Web-build undo cap, pinned by tests/history-depth-contract.test.ts (Lock 2).
+// Native authority uses 120 (octavius-core history.rs, user decision 2026-09-19).
+// Change neither without a plan amendment.
+export const MAX_HISTORY = 10;
 
 // ── Store dispatch-cost telemetry (playback-stall hunt) ─────────────────────
 // composition renderMs proved React render is ~1-4ms while FRAME SKIP is
@@ -1126,6 +1129,18 @@ class EngineStore {
 
   get canUndo(): boolean { return this.past.length > 0; }
   get canRedo(): boolean { return this.future.length > 0; }
+
+  /**
+   * Drop both history stacks without touching state. Native-authority
+   * hydrates (undo/redo/paste/open in the shell) call this after applying
+   * the Rust truth locally: the TS stacks describe edits the native store
+   * has already superseded, and keeping them would let a later local
+   * undo restore a state neither store owns anymore.
+   */
+  resetHistory(): void {
+    this.past = [];
+    this.future = [];
+  }
 
   undo(): void {
     if (!this.past.length) return;
