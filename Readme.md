@@ -35,6 +35,7 @@ A full-featured, browser-based NLE (Non-Linear Editor) built with Next.js, React
 <details>
 <summary><strong>Click to expand Table of Contents</strong></summary>
 
+- [Native migration (Rust engine)](#native-migration-rust-engine)
 - [What Makes This Special](#what-makes-this-special)
 - [Tech Stack](#tech-stack)
 - [Installation & Running](#installation--running)
@@ -93,6 +94,37 @@ A full-featured, browser-based NLE (Non-Linear Editor) built with Next.js, React
 - [License](#license)
 
 </details>
+
+---
+
+## Native migration (Rust engine)
+
+The decision-making core (project state, computation, undo, transport clock) is being
+moved from TypeScript into the Rust engine while the React UI stays pixel-identical.
+The migration is governed by **8 architectural locks** and self-checks via a set of
+guards and a wiring tripwire.
+
+If you are picking this work up — or your context was lost — read these first:
+
+| Document | What it is |
+|---|---|
+| [`NATIVE_MIGRATION_PLAN_V2.md`](./NATIVE_MIGRATION_PLAN_V2.md) | The plan: 8 locks, Phases 0–14, per-surface contract |
+| [`docs/NATIVE_PARITY_MEMORY.md`](./docs/NATIVE_PARITY_MEMORY.md) | Live state: parked scopes, per-surface ownership, lock closures, gate results |
+| [`docs/NATIVE_IMPLEMENTATION_MEMORY.md`](./docs/NATIVE_IMPLEMENTATION_MEMORY.md) | Build-mode notes: blob-vs-native decisions, unpark log |
+
+Guards worth knowing about (all runnable, all expected to pass):
+
+| Check | Command | Guards |
+|---|---|---|
+| Bridge wiring tripwire | `node verify/bridge-wiring-gate.mjs` | every UI `invoke` reaches a registered Tauri command |
+| Lock 8 boundary | `cargo test -p octavius-app --test lock8_effects_boundary` | no effect/transition DSP execution leaked into Rust |
+| Lock 3 slices | `cargo test -p octavius-app changed_slices` | the change payload names real `Project` fields |
+| Lock 6 policy | `cargo test -p octavius-app preview_default` | the preview default can't outrun its proof |
+| Lock 2 authority | `node --import tsx --test apps/editor-ui/tests/native-authority-contract.test.ts` | Rust is the sole writer of record in native mode |
+
+**Current default policy:** the native preview is **opt-in** (`Migration`) until the
+GATE 2 proof run is recorded — see `rust/engine/crates/octavius-app/src/preview_default.rs`
+and `verify/parity/PARITY_REPORT.md` §GATE 2. Phases 11–14 (native rendering) are not started.
 
 ---
 
