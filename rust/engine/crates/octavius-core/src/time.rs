@@ -100,6 +100,9 @@ mod tests {
         // Clip at origin is the identity.
         assert_eq!(clip_local_time_ms(1500.0, 0.0), 1500.0);
         // Round-trip through the inverse.
-        assert_eq!(timeline_time_ms(clip_local_time_ms(2500.0, 1000.0), 1000.0), 2500.0);
+        assert_eq!(
+            timeline_time_ms(clip_local_time_ms(2500.0, 1000.0), 1000.0),
+            2500.0
+        );
     }
 }
