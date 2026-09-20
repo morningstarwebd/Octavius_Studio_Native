@@ -249,18 +249,20 @@ mod tests {
         let mut p = create_empty_project("t");
         reduce(
             &mut p,
-            EditorCommand::AddTrack(crate::model::Track {
-                id: "t".into(),
-                track_type: crate::model::TrackType::Video,
-                group: crate::model::TrackGroup::Video,
-                name: "V0".into(),
-                order: 0,
-                locked: false,
-                muted: false,
-                hidden: false,
-                clip_ids: vec![],
-                paired_track_id: None,
-            }),
+            EditorCommand::AddTrack {
+                track: crate::model::Track {
+                    id: "t".into(),
+                    track_type: crate::model::TrackType::Video,
+                    group: crate::model::TrackGroup::Video,
+                    name: "V0".into(),
+                    order: 0,
+                    locked: false,
+                    muted: false,
+                    hidden: false,
+                    clip_ids: vec![],
+                    paired_track_id: None,
+                },
+            },
         );
         reduce(
             &mut p,
@@ -418,18 +420,20 @@ mod tests {
         let mut p = create_empty_project("t");
         reduce(
             &mut p,
-            EditorCommand::AddTrack(crate::model::Track {
-                id: "t".into(),
-                track_type: crate::model::TrackType::Video,
-                group: crate::model::TrackGroup::Video,
-                name: "V0".into(),
-                order: 0,
-                locked: false,
-                muted: false,
-                hidden: false,
-                clip_ids: vec![],
-                paired_track_id: None,
-            }),
+            EditorCommand::AddTrack {
+                track: crate::model::Track {
+                    id: "t".into(),
+                    track_type: crate::model::TrackType::Video,
+                    group: crate::model::TrackGroup::Video,
+                    name: "V0".into(),
+                    order: 0,
+                    locked: false,
+                    muted: false,
+                    hidden: false,
+                    clip_ids: vec![],
+                    paired_track_id: None,
+                },
+            },
         );
         reduce(
             &mut p,
