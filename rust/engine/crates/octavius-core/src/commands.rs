@@ -87,7 +87,18 @@ pub enum EditorCommand {
     #[serde(rename = "LOAD_PROJECT")]
     LoadProject(serde_json::Value),
     #[serde(rename = "ADD_TRACK")]
-    AddTrack(Track),
+    // A NAMED field, not a newtype variant. The TS factory sends
+    // `{ type: "ADD_TRACK", payload: { track } }` — and the TS reducer reads
+    // `command.payload.track`, so that wrapper is the frozen reference, not a
+    // detail Rust may reinterpret. As `AddTrack(Track)` this variant expected
+    // the payload to BE a track, so serde rejected every `ADD_TRACK` with
+    // `missing field \`id\`` — the lane never reached the native store, and the
+    // `ADD_CLIP` that follows was declined because its track did not exist.
+    // Every sibling that carries a domain object already uses a named field
+    // (`AddMediaAsset { asset }`, `AddFolder { folder }`, `AddClip { clip, .. }`);
+    // this was the lone exception, and nothing pinned the shape.
+    // `the_ts_facade_payload_shapes_deserialize` now does.
+    AddTrack { track: Track },
     #[serde(rename = "REMOVE_TRACK")]
     RemoveTrack { trackId: String },
     #[serde(rename = "UPDATE_TRACK")]
@@ -717,7 +728,7 @@ pub fn set_scroll(scroll_x: Option<f64>, scroll_y: Option<f64>) -> EditorCommand
 }
 /// TS: `addTrack(track)`.
 pub fn add_track(track: Track) -> EditorCommand {
-    EditorCommand::AddTrack(track)
+    EditorCommand::AddTrack { track }
 }
 /// TS: `updateTrack(trackId, patch)` — no `pairedTrackId` convenience path.
 pub fn update_track(
@@ -1273,12 +1284,142 @@ fn default_true() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{TrackGroup, TrackType};
 
     fn wire_tag(cmd: EditorCommand) -> String {
         serde_json::to_value(&cmd).unwrap()["type"]
             .as_str()
             .unwrap()
             .to_string()
+    }
+
+    /// The TS facade sends the adjacently-tagged `{ type, payload }` object that
+    /// `engine/commands.ts` builds. **Every one of those shapes must
+    /// deserialize**, or the command is rejected at the boundary and the native
+    /// store silently never learns about the edit.
+    ///
+    /// This is the seam that made the native preview black. `AddTrack` used to be
+    /// a NEWTYPE variant — `AddTrack(Track)` — so its `payload` **had to be** the
+    /// track itself. `commands.ts`'s `addTrack` wraps it as `{ track }` instead,
+    /// and the TS reducer reads `command.payload.track`, so TS is the frozen
+    /// reference and Rust was the side that was wrong. Serde therefore rejected
+    /// every `ADD_TRACK` with `missing field \`id\``. The lane never reached
+    /// Rust, and the `ADD_CLIP` that follows was then declined by the reducer
+    /// because its track did not exist. The UI showed the clip; Rust had nothing
+    /// to render — which is exactly a black native monitor.
+    ///
+    /// The variant is now a named-field struct, like every sibling that carries a
+    /// domain object (`AddMediaAsset { asset }`, `AddFolder { folder }`,
+    /// `AddClip { clip, trackId }`). It was the lone exception.
+    ///
+    /// Nothing pinned this: the TS tests use a fake router (so they never touch
+    /// serde) and no Rust test built a command from TS-shaped JSON. The JSON
+    /// below is written out **literally**, as `commands.ts` produces it, so a
+    /// change on either side that breaks the contract fails here.
+    #[test]
+    fn the_ts_facade_payload_shapes_deserialize() {
+        // `addTrack(track)` -> `{ type: "ADD_TRACK", payload: { track } }`
+        let add_track = serde_json::json!({
+            "type": "ADD_TRACK",
+            "payload": { "track": {
+                "id": "t1",
+                "type": "video",
+                "group": "video",
+                "name": "V1",
+                "order": 0,
+                "locked": false,
+                "muted": false,
+                "hidden": false,
+                "clipIds": [],
+            }},
+        });
+        let parsed: Result<EditorCommand, _> = serde_json::from_value(add_track.clone());
+        assert!(
+            parsed.is_ok(),
+            "ADD_TRACK as `commands.ts` `addTrack` builds it must deserialize, \
+             or no lane ever reaches the native store. Error: {:?}\nJSON: {add_track}",
+            parsed.err()
+        );
+        assert_eq!(
+            parsed.unwrap(),
+            EditorCommand::AddTrack {
+                track: Track {
+                    id: "t1".into(),
+                    track_type: TrackType::Video,
+                    group: TrackGroup::Video,
+                    name: "V1".into(),
+                    order: 0,
+                    locked: false,
+                    muted: false,
+                    hidden: false,
+                    clip_ids: vec![],
+                    paired_track_id: None,
+                },
+            },
+            "the wire form must round-trip into the SAME value the reducer expects"
+        );
+
+        // `addClip(clip, trackId)` -> `{ type: "ADD_CLIP", payload: { clip, trackId } }`
+        let add_clip = serde_json::json!({
+            "type": "ADD_CLIP",
+            "payload": {
+                "clip": {
+                    "id": "c1",
+                    "type": "video",
+                    "trackId": "t1",
+                    "name": "clip.mp4",
+                    "display": { "from": 0.0, "to": 2000.0 },
+                    "trim": { "from": 0.0, "to": 2000.0 },
+                    "details": { "src": "http://asset.localhost/C%3A%5Ca.mp4" },
+                },
+                "trackId": "t1",
+            },
+        });
+        let parsed: EditorCommand = serde_json::from_value(add_clip.clone())
+            .unwrap_or_else(|e| panic!("ADD_CLIP must deserialize: {e}\nJSON: {add_clip}"));
+        match parsed {
+            EditorCommand::AddClip { clip, trackId } => {
+                assert_eq!(clip.id, "c1");
+                assert_eq!(trackId.as_deref(), Some("t1"));
+                // The source is what the native renderer decodes. If it does not
+                // survive deserialization the clip renders transparent.
+                assert_eq!(
+                    clip.details.get("src").and_then(|v| v.as_str()),
+                    Some("http://asset.localhost/C%3A%5Ca.mp4"),
+                    "`details.src` must survive the command boundary"
+                );
+            }
+            other => panic!("expected AddClip, got {other:?}"),
+        }
+    }
+
+    /// The two commands that MUST travel together for a drop to land: the lane
+    /// first, then the clip on it. `commands.ts` wraps the lane as `{ track }`,
+    /// so this asserts the pair as a unit — a shape that deserializes alone but
+    /// not in sequence would still drop the clip.
+    #[test]
+    fn a_drop_batch_carries_the_lane_and_the_clip_with_one_identity() {
+        let batch = serde_json::json!([
+            { "type": "ADD_TRACK", "payload": { "track": {
+                "id": "lane-1", "type": "video", "group": "video", "name": "V1",
+                "order": 0, "locked": false, "muted": false, "hidden": false, "clipIds": [],
+            }}},
+            { "type": "ADD_CLIP", "payload": {
+                "clip": {
+                    "id": "clip-1", "type": "video", "trackId": "lane-1", "name": "m.mp4",
+                    "display": { "from": 0.0, "to": 1000.0 },
+                    "trim": { "from": 0.0, "to": 1000.0 },
+                    "details": { "src": "http://asset.localhost/C%3A%5Cm.mp4" },
+                },
+                "trackId": "lane-1",
+            }},
+        ]);
+
+        let parsed: Vec<EditorCommand> = serde_json::from_value(batch)
+            .expect("a drop batch must deserialize as a unit");
+        assert_eq!(parsed.len(), 2);
+        assert!(matches!(parsed[0], EditorCommand::AddTrack { .. }));
+        assert!(matches!(parsed[1], EditorCommand::AddClip { .. }));
     }
 
     /// Wire tags must equal TS action strings byte-for-byte.
