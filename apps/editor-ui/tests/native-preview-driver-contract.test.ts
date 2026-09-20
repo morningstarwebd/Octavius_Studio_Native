@@ -52,6 +52,9 @@ const SAMPLE_FRAME: NativeRenderedFrame = {
 	width: 640,
 	height: 360,
 	png_base64: TINY_PNG_B64,
+	// Non-empty on purpose: an empty list would let the field be dropped without
+	// any assertion noticing.
+	skipped_sources: ["blob:http://localhost/abc"],
 };
 
 interface RecordedCall {
@@ -192,14 +195,21 @@ test("the config payload is exactly the three Rust PreviewConfig fields", () => 
 	assert.deepEqual([...NATIVE_PREVIEW_CONFIG_FIELDS].sort(), Object.keys(SAMPLE_CONFIG).sort());
 });
 
-test("the rendered-frame payload is exactly the three Rust RenderedFrameView fields", () => {
-	assert.deepEqual([...NATIVE_RENDERED_FRAME_FIELDS], ["width", "height", "png_base64"]);
+test("the rendered-frame payload is exactly the four Rust RenderedFrameView fields", () => {
+	assert.deepEqual(
+		[...NATIVE_RENDERED_FRAME_FIELDS],
+		["width", "height", "png_base64", "skipped_sources"],
+	);
 	assert.deepEqual(
 		[...NATIVE_RENDERED_FRAME_FIELDS].sort(),
 		Object.keys(SAMPLE_FRAME).sort(),
 	);
 	// The body must stay bare — the UI adds the data-url prefix exactly once.
 	assert.ok(!SAMPLE_FRAME.png_base64.startsWith("data:"));
+	// The scrub payload is the one that paints while PAUSED, i.e. exactly when
+	// the user is inspecting a still frame — so it must be able to say which
+	// clips it is missing, or a black monitor reports as fully native.
+	assert.deepEqual(SAMPLE_FRAME.skipped_sources, ["blob:http://localhost/abc"]);
 });
 
 test("a rendered frame decodes to a real PNG", () => {
