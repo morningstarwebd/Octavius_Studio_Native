@@ -44,8 +44,10 @@
  */
 
 import { livePlayheadRef } from "./live-playhead";
+import { isNativeShell } from "../bridge/native-event-bridge";
 import {
 	isNativePreviewInstalled,
+	NATIVE_BUILD_REV,
 	publishNativePreviewImage,
 	type NativePreviewImage,
 } from "./native-preview";
@@ -94,6 +96,10 @@ export function createNativePreviewScrubber(
 		let target: number | null = firstMs;
 		try {
 			while (target !== null) {
+				// D1: shell-only console trace (proof or not) — what was asked.
+				if (isNativeShell()) {
+					console.log(`[octavius-diag ${NATIVE_BUILD_REV}] scrub requesting frame at ${target}`);
+				}
 				let image: NativePreviewImage | null = null;
 				try {
 					image = await deps.requestFrame(target);
@@ -104,9 +110,21 @@ export function createNativePreviewScrubber(
 					break;
 				}
 				// A request can outlive the user switching preview off or tearing the
-				// surface down. The mirror's writer drops the frame in that case, so
-				// a stale scrub cannot repaint a monitor the user has released.
-				if (image) deps.publish(image);
+				// surface down. P1: re-check the gate AT PUBLISH TIME, not just at
+				// request time — `refreshAt` already gated the request, but the
+				// `await` above lets a disable slip in between, and publishing
+				// then would repaint a stale frame over a monitor the user has
+				// released (Native OFF must mean zero native pixels).
+				if (isNativeShell()) {
+					console.log(
+						`[octavius-diag ${NATIVE_BUILD_REV}] scrub frame back`,
+						image
+							? `${image.width}x${image.height} skipped=${(image.skipped_sources ?? []).length}`
+							: "null",
+						image && !deps.isEnabled() ? "(suppressed: disabled mid-flight)" : "",
+					);
+				}
+				if (image && deps.isEnabled()) deps.publish(image);
 				target = queuedMs;
 				queuedMs = null;
 			}
