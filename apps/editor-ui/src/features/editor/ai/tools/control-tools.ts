@@ -17,6 +17,7 @@ import {
 } from "@/features/editor/engine/commands";
 import { resolveClipStrict, resolveTrackStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { syncStoreTruthToNativeClock } from "@/features/editor/player/native-transport-driver";
 
 /** Read the project fps so frame-stepping/seeking convert ms -> player frames. */
 function projectFps(): number {
@@ -73,6 +74,7 @@ export function buildControlTools() {
       needsApproval: requiresApproval("undo"),
       execute: async () => {
         engineStore.undo();
+        syncStoreTruthToNativeClock();
         return { ok: true };
       },
     }),
@@ -83,6 +85,7 @@ export function buildControlTools() {
       needsApproval: requiresApproval("redo"),
       execute: async () => {
         engineStore.redo();
+        syncStoreTruthToNativeClock();
         return { ok: true };
       },
     }),
