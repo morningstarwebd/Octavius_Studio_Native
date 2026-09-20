@@ -10,6 +10,7 @@ import {
   createTrack,
   nanoid,
   type Clip,
+  type EditorCommand,
   type UploadedFile,
   type ProjectFolder,
 } from "@/features/editor/engine/engine-core";
@@ -33,10 +34,15 @@ import {
   linkClips,
 } from "@/features/editor/engine/commands";
 import { selectSequenceTracks, selectTracksByGroup, selectPairedAudioTrack } from "@/features/editor/engine/selectors";
+import {
+  dispatchEditorCommand,
+  dispatchEditorCommands,
+} from "@/features/editor/bridge/dispatch-facade";
 import { useUploads, useFolders, useMediaAssets, useShowUploadModal } from "@/features/editor/engine";
 import { importPipeline } from "@/features/editor/media/pipeline/import-pipeline";
 import { importEventBus, type ImportPersistFinishedEvent } from "@/features/editor/media/events";
 import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
+import { preferredMediaSrc } from "@/features/editor/bridge/native-asset-url";
 
 export function useUploadStore() {
   const uploads = useUploads();
@@ -221,18 +227,32 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
   upload = safeUpload;
   console.log("[addFileToTimeline] upload:", upload.fileName, "type:", upload.type, "targetTrackId:", targetTrackId?.slice(0,6), "dropTimeMs:", dropTimeMs);
 
-  // Resolve playable source before placing: dead blob URLs (after reload) must recover via assetRef
+  // Resolve playable source before placing: dead blob URLs (after reload) must recover via assetRef.
+  // Native-preview fixation: when the upload carries a native reference,
+  // the asset-protocol URL wins over any blob URL — it is the only `src`
+  // value `octavius_media::resolve_media_source` can decode, so both the
+  // TS clip (`details.src`) and the Rust mirror receive it. A bare `blob:`
+  // src would make the native renderer skip the clip (black monitor) while
+  // the web player still shows video.
+  const nativeSrc = preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl });
   const needsPlayableSource = upload.type === "video" || upload.type === "image" || upload.type === "audio";
-  let playableSrc: string | null = upload.objectUrl ?? null;
+  let playableSrc: string | null = nativeSrc || upload.objectUrl || null;
   if (needsPlayableSource) {
-    const resolved = await resolvePlayableSource(upload);
-    if (!resolved) {
-      return { success: false, error: "Media file missing — please re-import." };
-    }
-    playableSrc = resolved;
-    // Keep the sanitized upload in sync so details/metadata use the recovered URL
-    if (resolved !== upload.objectUrl) {
-      upload = { ...upload, objectUrl: resolved } as UploadedFile;
+    if (nativeSrc) {
+      playableSrc = nativeSrc;
+      if (nativeSrc !== upload.objectUrl) {
+        upload = { ...upload, objectUrl: nativeSrc } as UploadedFile;
+      }
+    } else {
+      const resolved = await resolvePlayableSource(upload);
+      if (!resolved) {
+        return { success: false, error: "Media file missing — please re-import." };
+      }
+      playableSrc = resolved;
+      // Keep the sanitized upload in sync so details/metadata use the recovered URL
+      if (resolved !== upload.objectUrl) {
+        upload = { ...upload, objectUrl: resolved } as UploadedFile;
+      }
     }
   }
 
@@ -251,11 +271,11 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     
     // Set canvas to match first video's resolution
     if (projectWidth && projectHeight) {
-      engineStore.dispatch(setCanvas(projectWidth, projectHeight));
+      dispatchEditorCommand(setCanvas(projectWidth, projectHeight));
     }
     // Set FPS to match first video
     if (projectFps) {
-      engineStore.dispatch(setFps(projectFps));
+      dispatchEditorCommand(setFps(projectFps));
     }
   }
   
@@ -378,6 +398,12 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
   const trackName = !targetTrack ? `${prefix}${trackNumber}` : targetTrack.name;
   
   let track: ReturnType<typeof createTrack> | undefined;
+  // Whether the lane below is brand new (vs. an existing lane we appended to).
+  // New lanes must travel to Rust together with the clip in ONE ordered batch —
+  // two un-awaited mirrors can arrive out of order and Rust's reducer declines
+  // ADD_CLIP whose track does not exist yet (the "clip shows but native preview
+  // is black" divergence). See dispatch-facade:dispatchEditorCommands.
+  let createdNewTrack = false;
   
   if (targetTrack) {
     // Use provided track
@@ -421,8 +447,8 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
       name: newTrackName,
       order: newOrder,
     });
+    createdNewTrack = true;
     console.log("[addFileToTimeline] creating new track:", newTrackName, track.id.slice(0,6), "for", upload.fileName);
- engineStore.dispatch(addTrack(track));
     startMs = 0;
   }
 
@@ -484,7 +510,17 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     },
   };
 
-  engineStore.dispatch(addClip(clip, track.id));
+  // Mirror lane + clip to Rust in ONE ordered batch (Lock 1: the only
+  // dispatch boundary). If we created the lane in this gesture it must precede
+  // the clip or Rust's reducer declines ADD_CLIP (track missing) and the native
+  // monitor stays black. The local leg still applies synchronously, so the UI
+  // is unaffected. Returns a promise we intentionally do not await: the web
+  // editor must stay responsive and the failure path is reported, never silent
+  // (Lock 7).
+  const nativeBatch: EditorCommand[] = [];
+  if (createdNewTrack) nativeBatch.push(addTrack(track));
+  nativeBatch.push(addClip(clip, track.id));
+  void dispatchEditorCommands(nativeBatch);
 
   // Extend sequence duration when the new clip exceeds the current bounds.
   // Use skipHistory so the undo stack stays clean (LOAD_PROJECT is otherwise undoable).
@@ -494,7 +530,7 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     const newEndMs = startMs + durationMs;
     if (newEndMs > currentSeq.duration) {
       const updatedSeq = { ...currentSeq, duration: newEndMs };
-      engineStore.dispatch(
+      void dispatchEditorCommand(
         {
           type: "LOAD_PROJECT",
           payload: {
@@ -507,12 +543,12 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
             },
           },
         },
-        { skipHistory: true }
+        { skipHistory: true },
       );
     }
   }
 
-  engineStore.dispatch(selectClip(clipId));
+  void dispatchEditorCommand(selectClip(clipId));
 
   // Reveal the new clip: move playhead + preview to the clip's start so a
   // plus-button append that lands off-screen is immediately visible. This
@@ -523,7 +559,7 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
   const fps = rootSeq?.fps ?? 30;
   const seekTargetMs = finalFrom;
   const seekFrame = Math.floor((seekTargetMs / 1000) * fps);
-  engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
+  void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
   seekPlayer(seekFrame);
 
   return { success: true, error: null, clipId };
@@ -549,7 +585,12 @@ export async function addVideoWithAudioExtraction(
   // Dead blob URLs (after reload/Fast Refresh) must be detected via fetch and
   // recovered through OPFS — the old ?? logic kept dead strings.
   const durationSec = sanitizePositiveFiniteDuration((upload as any).duration);
-  const sourceUrl = await resolvePlayableSource(upload);
+  // Native-preview fixation: prefer the asset-protocol URL for native
+  // uploads (see addFileToTimeline) so the video clip's `details.src`
+  // stays Rust-resolvable.
+  const sourceUrl =
+    preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl }) ||
+    (await resolvePlayableSource(upload));
 
   console.log("[audio-split] Starting audio extraction for:", upload.fileName, "source:", sourceUrl ? sourceUrl.slice(0, 60) : "null");
   if (!sourceUrl) {
@@ -590,7 +631,7 @@ export async function addVideoWithAudioExtraction(
     ? (freshState.clips[result.clipId] as Clip | undefined)
     : undefined;
   if (videoClip) {
-    engineStore.dispatch({
+    void dispatchEditorCommand({
       type: "UPDATE_CLIP",
       payload: { clipId: videoClip.id, details: { volume: 0 } },
     });
@@ -641,16 +682,16 @@ export async function addVideoWithAudioExtraction(
     },
   };
 
-  engineStore.dispatch(addClip(audioClip, audioTrack.id));
+  void dispatchEditorCommand(addClip(audioClip, audioTrack.id));
 
   // Step 5: Link the video clip to its audio companion via linkGroupId
   if (videoClip) {
-    engineStore.dispatch(linkClips([videoClip.id, audioClipId]));
+    void dispatchEditorCommand(linkClips([videoClip.id, audioClipId]));
   }
 
   // Step 6: Select both clips
   if (videoClip) {
-    engineStore.dispatch({
+    void dispatchEditorCommand({
       type: "SET_SELECTION",
       payload: { clipIds: [videoClip.id, audioClipId] },
     });
@@ -690,12 +731,12 @@ function ensurePairedAudioTrack(
     const existingByName = audioTracks.find((t) => t.name === candidateName && !t.pairedTrackId);
     if (existingByName) {
       if (videoTrack) {
-        engineStore.dispatch({
+        void dispatchEditorCommand({
           type: "UPDATE_TRACK",
           payload: { trackId: videoTrack.id, pairedTrackId: existingByName.id },
         });
       }
-      engineStore.dispatch({
+      void dispatchEditorCommand({
         type: "UPDATE_TRACK",
         payload: { trackId: existingByName.id, pairedTrackId: videoTrackId },
       });
@@ -718,16 +759,16 @@ function ensurePairedAudioTrack(
     order,
   });
   console.log("[ensurePairedAudioTrack] creating new audio track:", newAudioTrack.name, newAudioTrack.id.slice(0,6), "paired to video", videoTrack?.name);
-  engineStore.dispatch(addTrack(newAudioTrack));
+  void dispatchEditorCommand(addTrack(newAudioTrack));
 
   // Pair both directions by stable identity.
   if (videoTrack) {
-    engineStore.dispatch({
+    void dispatchEditorCommand({
       type: "UPDATE_TRACK",
       payload: { trackId: videoTrack.id, pairedTrackId: newAudioTrack.id },
     });
   }
-  engineStore.dispatch({
+  void dispatchEditorCommand({
     type: "UPDATE_TRACK",
     payload: { trackId: newAudioTrack.id, pairedTrackId: videoTrackId },
   });
