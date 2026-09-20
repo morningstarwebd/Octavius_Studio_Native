@@ -17,7 +17,6 @@ import {
 import { getCurrentTime } from "./utils/time";
 import { useEngineSelection, useEngineDispatch } from "./engine/engine-provider";
 import { deleteClips, splitClip, cloneClip, removeTransition } from "./engine/commands";
-import { mirrorCommandToNative } from "./bridge/native-content-driver";
 import { createTrack, type Clip } from "./engine/engine-core";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks, selectClipAtPlayhead } from "./engine/selectors";
@@ -105,9 +104,8 @@ export function TimelineToolbar({ onToolChange, className }: TimelineToolbarProp
     for (const id of safeSelection) {
       if (transitions[id]) {
         const removeCmd = removeTransition(id);
+        // Lock 1: engineDispatch IS the facade — native routing included.
         engineDispatch(removeCmd);
-        // Fix 4-D1: deletion must reach the native store too.
-        mirrorCommandToNative(removeCmd);
       } else {
         clipIds.push(id);
       }
