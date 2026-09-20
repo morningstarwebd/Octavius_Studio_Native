@@ -165,6 +165,64 @@ function compileClipNode(
   return node;
 }
 
+// ─── Compile Crop ───────────────────────────────────────────────────────────
+// Parity with Rust scene.rs `canonical_details`: new-style percent keys
+// (cropTop/Right/Bottom/Left, 0–100 per the AI tool contract) become 0–1
+// fractions; otherwise a legacy crop{x,y,width,height} object converts against
+// source dims. Absent/all-zero/non-finite → null (no-crop fast path).
+
+function numOrUndefined(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+function compileCrop(
+  details: Record<string, unknown>,
+  srcW: number,
+  srcH: number,
+): { top: number; right: number; bottom: number; left: number } | null {
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  const hasNew = ["cropTop", "cropRight", "cropBottom", "cropLeft"].some(
+    (k) => numOrUndefined(details[k]) !== undefined,
+  );
+  if (hasNew) {
+    const top = (numOrUndefined(details.cropTop) ?? 0) / 100;
+    const right = (numOrUndefined(details.cropRight) ?? 0) / 100;
+    const bottom = (numOrUndefined(details.cropBottom) ?? 0) / 100;
+    const left = (numOrUndefined(details.cropLeft) ?? 0) / 100;
+    if (top === 0 && right === 0 && bottom === 0 && left === 0) return null;
+    return {
+      top: clamp01(top),
+      right: clamp01(right),
+      bottom: clamp01(bottom),
+      left: clamp01(left),
+    };
+  }
+  const crop = details.crop;
+  if (!crop || typeof crop !== "object") return null;
+  const bag = crop as Record<string, unknown>;
+  const w = numOrUndefined(details.width) && (details.width as number) > 0
+    ? (details.width as number)
+    : srcW;
+  const h = numOrUndefined(details.height) && (details.height as number) > 0
+    ? (details.height as number)
+    : srcH;
+  const x = numOrUndefined(bag.x) ?? 0;
+  const y = numOrUndefined(bag.y) ?? 0;
+  const cw = numOrUndefined(bag.width) ?? w;
+  const ch = numOrUndefined(bag.height) ?? h;
+  const top = y / h;
+  const right = (w - (x + cw)) / w;
+  const bottom = (h - (y + ch)) / h;
+  const left = x / w;
+  if (top === 0 && right === 0 && bottom === 0 && left === 0) return null;
+  return {
+    top: clamp01(top),
+    right: clamp01(right),
+    bottom: clamp01(bottom),
+    left: clamp01(left),
+  };
+}
+
 // ─── Compile Video Node ───────────────────────────────────────────────────
 
 function compileVideoNode(
@@ -195,7 +253,11 @@ function compileVideoNode(
       width: box.width,
       height: box.height,
     },
-    crop: null,
+    crop: compileCrop(
+      clip.details as Record<string, unknown>,
+      box.width,
+      box.height,
+    ),
     effectIds: (clip.appliedEffects ?? []).filter((e) => e.enabled).map((e) => e.id),
     tracks: {
       x: compilePropertyTrack(clip, "x", input),
@@ -204,6 +266,10 @@ function compileVideoNode(
       scaleY: compilePropertyTrack(clip, "scaleY", input),
       rotate: compilePropertyTrack(clip, "rotate", input),
       opacity: compilePropertyTrack(clip, "opacity", input),
+      // Parity with Rust Transform{flip_x/flip_y}: booleans ride the numeric
+      // track type as 0/1 (getDefaultValue), so keyframed flips keep working.
+      flipX: compilePropertyTrack(clip, "flipX", input),
+      flipY: compilePropertyTrack(clip, "flipY", input),
     },
     renderer: STUB_RENDERER,
   };
@@ -248,6 +314,16 @@ function compileCaptionNode(
     textDecoration: (clip.details.textDecoration as string) || "none",
   };
 
+  // Layout follows the panel's wordBehavior (layout-section.tsx), validated
+  // against the node union — unknown values degrade to straight, never leak.
+  const wb = clip.details.wordBehavior as Record<string, unknown> | undefined;
+  const layoutMode =
+    wb?.layoutMode === "break" ||
+    wb?.layoutMode === "doubleLine" ||
+    wb?.layoutMode === "stackedLines"
+      ? wb.layoutMode
+      : "straight";
+
   return {
     kind: "caption",
     id: clip.id,
@@ -258,7 +334,7 @@ function compileCaptionNode(
     displayTo: clip.display.to,
     zIndex: trackIndex * 1000,
     trackOrder: trackIndex,
-    layoutMode: "straight",
+    layoutMode,
     words,
     lineBreaks: lineBreaks.map((idx, i) => ({ afterWordIndex: idx, lineIndex: i })),
     wordBehavior,
@@ -274,6 +350,12 @@ function compileCaptionNode(
     tracks: {
       x: compilePropertyTrack(clip, "x", input),
       y: compilePropertyTrack(clip, "y", input),
+      // Parity with Rust caption block transforms: full transform survives.
+      scaleX: compilePropertyTrack(clip, "scaleX", input),
+      scaleY: compilePropertyTrack(clip, "scaleY", input),
+      rotate: compilePropertyTrack(clip, "rotate", input),
+      flipX: compilePropertyTrack(clip, "flipX", input),
+      flipY: compilePropertyTrack(clip, "flipY", input),
       opacity: compilePropertyTrack(clip, "opacity", input),
     },
     renderer: STUB_RENDERER,
@@ -516,6 +598,10 @@ function getDefaultValue(clip: EvaluableClip, property: string): number {
       return clip.transform.rotate;
     case "opacity":
       return clip.transform.opacity;
+    case "flipX":
+      return clip.transform.flipX ? 1 : 0;
+    case "flipY":
+      return clip.transform.flipY ? 1 : 0;
     case "volume":
       return ((clip.details.volume as number) ?? 100) / 100;
     case "playbackRate":
