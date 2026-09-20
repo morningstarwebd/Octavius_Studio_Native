@@ -108,8 +108,16 @@ fn the_absent_option_keys_are_the_common_path() {
     let mut store = Store::new("t");
     let out = commit_external_drop(&mut store, &intent);
     assert!(out.success, "{:?}", out.error);
-    assert!(!out.created_track, "V1 exists and is empty, so it is reused");
-    assert_eq!(store.project.clips[out.clip_id.as_deref().unwrap()].display.from, 0.0);
+    assert!(
+        !out.created_track,
+        "V1 exists and is empty, so it is reused"
+    );
+    assert_eq!(
+        store.project.clips[out.clip_id.as_deref().unwrap()]
+            .display
+            .from,
+        0.0
+    );
 }
 
 #[test]
