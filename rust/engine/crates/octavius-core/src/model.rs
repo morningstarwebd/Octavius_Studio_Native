@@ -979,10 +979,7 @@ pub fn create_empty_project(name: &str) -> Project {
         version: 1,
         root_sequence_id: seq_id.clone(),
         sequences: HashMap::from([(seq_id.clone(), sequence)]),
-        tracks: HashMap::from([
-            (video_track_id, video_track),
-            (audio_track_id, audio_track),
-        ]),
+        tracks: HashMap::from([(video_track_id, video_track), (audio_track_id, audio_track)]),
         clips: HashMap::new(),
         assets: HashMap::new(),
         effects: HashMap::new(),
@@ -1037,8 +1034,14 @@ mod tests {
             track_id: "v1".into(),
             asset_id: None,
             name: "c1".into(),
-            display: TimeRange { from: 0.0, to: 1000.0 },
-            trim: TimeRange { from: 0.0, to: 1000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: Transform::default(),
             details: serde_json::json!({}),
             applied_effects: vec![],
@@ -1161,7 +1164,11 @@ mod tests {
         // TS `UiState` declares these `?` (engine-core.ts:341,400,403) → omitted.
         let v = serde_json::to_value(UiState::default()).unwrap();
         let obj = v.as_object().unwrap();
-        for key in ["activeTrackId", "rotoscopePanelPosition", "audioGraphPanelPosition"] {
+        for key in [
+            "activeTrackId",
+            "rotoscopePanelPosition",
+            "audioGraphPanelPosition",
+        ] {
             assert!(
                 !obj.contains_key(key),
                 "absent ui.{key} must be OMITTED, got {:?}",
@@ -1204,7 +1211,10 @@ mod tests {
         assert_eq!(p.ui.crop_area, [0.0, 0.0, 0.0, 0.0]);
         assert_eq!((p.ui.crop_size.width, p.ui.crop_size.height), (0, 0));
         assert_eq!(p.ui.export_type, "mp4");
-        assert!(!p.ui.guides.is_null(), "guides must default to the TS object");
+        assert!(
+            !p.ui.guides.is_null(),
+            "guides must default to the TS object"
+        );
         assert_eq!(p.ui.guides["visible"], serde_json::json!(true));
 
         assert_eq!(p.tracks.len(), 2);
