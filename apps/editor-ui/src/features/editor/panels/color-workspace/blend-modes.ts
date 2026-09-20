@@ -5,7 +5,17 @@
  * disabled optgroup labels — not selectable.
  */
 
-export const BLEND_MODE_GROUPS = [
+export interface BlendModeEntry {
+  readonly value: string;
+  readonly label: string;
+}
+
+export interface BlendModeGroup {
+  readonly group: string;
+  readonly modes: readonly BlendModeEntry[];
+}
+
+export const BLEND_MODE_GROUPS: readonly BlendModeGroup[] = [
   {
     group: "Normal",
     modes: [
@@ -63,9 +73,11 @@ export const BLEND_MODE_GROUPS = [
       { value: "luminosity", label: "Luminosity" },
     ],
   },
-] as const;
+] as const satisfies readonly BlendModeGroup[];
 
-export const BLEND_MODES_FLAT = BLEND_MODE_GROUPS.flatMap((g) => g.modes);
+export const BLEND_MODES_FLAT: readonly BlendModeEntry[] = BLEND_MODE_GROUPS.flatMap(
+  (g) => g.modes,
+);
 export type BlendMode = (typeof BLEND_MODES_FLAT)[number]["value"];
 export const DEFAULT_BLEND_MODE: BlendMode = "normal";
 
