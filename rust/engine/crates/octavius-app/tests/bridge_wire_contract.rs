@@ -170,9 +170,15 @@ fn apply_transition_without_options_omits_alignment_easing_and_reverse() {
         }
     })));
 
-    assert!(applied, "absent optional fields must fall back to their serde defaults");
     assert!(
-        s.project.transitions.values().any(|t| t.outgoing_clip_id == out),
+        applied,
+        "absent optional fields must fall back to their serde defaults"
+    );
+    assert!(
+        s.project
+            .transitions
+            .values()
+            .any(|t| t.outgoing_clip_id == out),
         "and the transition must actually be stored"
     );
 }
@@ -351,7 +357,10 @@ fn remove_transition_deletes_it_and_clears_the_clip_detail() {
         k("payload"): { "transitionId": id }
     }))));
 
-    assert!(!s.project.transitions.contains_key(&id), "the transition is gone");
+    assert!(
+        !s.project.transitions.contains_key(&id),
+        "the transition is gone"
+    );
     assert!(
         s.project.clips[&out].details.get("transition").is_none(),
         "and the outgoing clip's mirrored detail is cleared, as the TS reducer does"
