@@ -82,6 +82,8 @@ export {
   useMarkerById,
   useMarkersInRange,
   useMarkerTimes,
+  useCanUndo,
+  useCanRedo,
 } from "./engine-hooks";
 
 // ── Selectors ─────────────────────────────────────────────────────────────────
