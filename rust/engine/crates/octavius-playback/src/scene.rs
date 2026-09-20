@@ -277,39 +277,33 @@ fn canonical_details(
     map
 }
 
-fn snapshot_effects(clip: &octavius_core::model::Clip) -> Vec<Effect> {
-    let (cw, ch) = scene_canvas_for_clip(clip);
+/// Snapshot one clip's applied effects, canonicalizing effect-level masks
+/// against the REAL scene canvas (masks are stored in canvas units).
+/// `canonicalize_effect_masks` takes the whole params object: it rewrites
+/// `effectMasks.masks[]` in place AND migrates legacy `cdlMasks` (then removes
+/// the key), so no manual cdl handling is needed here.
+fn snapshot_effects(
+    clip: &octavius_core::model::Clip,
+    canvas_w: f64,
+    canvas_h: f64,
+) -> Vec<Effect> {
     clip.applied_effects
         .iter()
         .map(|e| {
-            let mut params: std::collections::HashMap<String, serde_json::Value> = e
-                .params
-                .as_object()
-                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                .unwrap_or_default();
+            let mut params_value = serde_json::Value::Object(
+                e.params
+                    .as_object()
+                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                    .unwrap_or_default(),
+            );
             // Effect-level masks are stored inside `params.effectMasks` (and
             // legacy `cdlMasks`). Canonicalize at the snapshot boundary to
             // keep the runtime feed identical for preview + export.
-            if let Some(em) = params.get_mut("effectMasks") {
-                let _ = canonicalize_effect_masks(em, cw, ch);
-            }
-            if params.contains_key("cdlMasks") {
-                let mut cloned = std::collections::HashMap::new();
-                for (k, v) in &params {
-                    cloned.insert(k.clone(), v.clone());
-                }
-                if let Some(c) = cloned.get_mut("cdlMasks") {
-                    let _ = canonicalize_effect_masks(c, cw, ch);
-                    // After migration the canonical writer has already
-                    // collapsed `cdlMasks` into `effectMasks`. Reflect that
-                    // here so the runtime sees the migrated shape.
-                    if let Some(em) = cloned.remove("effectMasks") {
-                        params.insert("effectMasks".into(), em);
-                    }
-                    params.remove("cdlMasks");
-                }
-                let _ = cloned;
-            }
+            canonicalize_effect_masks(&mut params_value, canvas_w, canvas_h);
+            let params = params_value
+                .as_object()
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default();
             Effect {
                 id: e.id.clone(),
                 kind: e.kind.clone(),
@@ -318,14 +312,6 @@ fn snapshot_effects(clip: &octavius_core::model::Clip) -> Vec<Effect> {
             }
         })
         .collect()
-}
-
-fn scene_canvas_for_clip(_clip: &octavius_core::model::Clip) -> (f64, f64) {
-    // Conservative: masks are anchored to the canvas, not source dims.
-    // The actual canvas size is consumed via the per-clip pipeline at the
-    // caller boundary (canonical_details); this is the per-effect fallback
-    // that mirrors the TS comment that mask geometry is in canvas units.
-    (DEFAULT_CANVAS_W as f64, DEFAULT_CANVAS_H as f64)
 }
 
 /// Live project → evaluation `ProjectState`.
@@ -390,7 +376,7 @@ pub fn project_to_state(project: &Project) -> ProjectState {
                     anchor_y: c.transform.anchor_y,
                 },
                 details,
-                effects: snapshot_effects(c),
+                effects: snapshot_effects(c, width as f64, height as f64),
                 keyframe_ids: c.keyframe_ids.clone(),
                 source_fps: c.source_fps,
                 source_duration: c.source_duration,
@@ -748,7 +734,7 @@ fn scale_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> RenderedFrame {
 mod tests {
     use super::*;
     use octavius_core::model::{
-        create_empty_project, Clip, TimeRange, Track, TrackGroup, TrackType,
+        create_empty_project, AppliedEffect, Clip, TimeRange, Track, TrackGroup, TrackType,
     };
 
     fn project_with_clip() -> Project {
@@ -878,6 +864,53 @@ mod tests {
         assert_eq!(frame.background_color, Some([0, 0, 0, 255]));
         let empty = evaluate_scene(&p, 500.0);
         assert!(empty.clips.iter().all(|c| !c.visible));
+    }
+
+    /// Per-effect mask canvas (plan V2 Phase 4): effect-level masks are stored
+    /// in canvas units, so `snapshot_effects` must canonicalize against the
+    /// REAL scene canvas — not the 1920x1080 DEFAULT fallback. The default
+    /// project is portrait 1080x1920, where the two denominators visibly
+    /// disagree (oval cx=270 → x=0.25 real vs ≈0.14 fallback).
+    #[test]
+    fn effect_masks_canonicalize_against_scene_canvas_not_default() {
+        let mut p = project_with_clip();
+        // Portrait default project canvas (asserted by bridge test above).
+        let seq_id = p.root_sequence_id.clone();
+        let canvas = p.sequences.get(&seq_id).map(|s| s.canvas).unwrap();
+        assert_eq!((canvas.width, canvas.height), (1080, 1920));
+        p.clips
+            .get_mut("c1")
+            .unwrap()
+            .applied_effects
+            .push(AppliedEffect {
+                id: "e1".into(),
+                kind: "brightness".into(),
+                params: serde_json::json!({
+                    "effectMasks": { "masks": [{
+                        "id": "m1", "enabled": true, "type": "oval",
+                        "centerX": 270.0, "centerY": 960.0,
+                        "radiusX": 108.0, "radiusY": 192.0
+                    }]},
+                }),
+                enabled: true,
+            });
+        let state = project_to_state(&p);
+        let masks = state.clips[0].effects[0].params["effectMasks"]["masks"]
+            .as_array()
+            .expect("effect masks survive snapshotting");
+        assert_eq!(masks.len(), 1);
+        let (x, y) = (
+            masks[0]["x"].as_f64().unwrap(),
+            masks[0]["y"].as_f64().unwrap(),
+        );
+        assert!(
+            (x - 0.25).abs() < 1e-9,
+            "x must use scene width 1080 (270/1080), got {x}"
+        );
+        assert!(
+            (y - 0.5).abs() < 1e-9,
+            "y must use scene height 1920 (960/1920), got {y}"
+        );
     }
 
     #[test]
