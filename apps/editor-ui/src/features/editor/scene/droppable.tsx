@@ -6,10 +6,14 @@ import {
 } from "../data/video-transitions";
 import {
 	addClip,
+	addTrack,
 	addUpload as addUploadCmd,
 	applyTransition,
 } from "../engine/commands";
-import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import {
+	dispatchEditorCommand,
+	dispatchEditorCommands,
+} from "../bridge/dispatch-facade";
 import {
 	type Clip,
 	type Track,
@@ -17,7 +21,7 @@ import {
 	engineStore,
 	nanoid,
 } from "../engine/engine-core";
-import { useEngineDispatch, useEngineZoom } from "../engine/engine-provider";
+import { useEngineZoom } from "../engine/engine-provider";
 import { selectOrderedTracks } from "../engine/selectors";
 import { pxToMs, zoomToPixelsPerMs } from "../engine/time-scale";
 
@@ -153,7 +157,10 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 		if (draggedData.assetId) {
 			const existingUploads = engineStore.getState().uploads || [];
 			if (!existingUploads.find((u: any) => u.id === draggedData.assetId)) {
-				engineStore.dispatch(
+				// Through the facade (Lock 1): the local store gets it AND the
+				// native store does, so a monitor-dropped asset is registered in
+				// Rust too — `octavius_get_media` and auto-caption read Rust.
+				void dispatchEditorCommand(
 					addUploadCmd({
 						id: draggedData.assetId,
 						fileName: draggedData.name || "Media",
@@ -190,10 +197,6 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 			name: `${trackType.toUpperCase()}${laneIndex + 1}`,
 			order: laneIndex,
 		});
-		// Single ADD_TRACK: the duplicate dispatch below (a second identical
-		// ADD_TRACK for the same track id) was removed — the reducer treats
-		// the repeat as a no-op locally but it doubled the native mirror.
-		engineStore.dispatch({ type: "ADD_TRACK", payload: { track } });
 
 		const metadata = draggedData.metadata || {};
 		const durationSec =
@@ -229,10 +232,12 @@ const useDragAndDrop = (onDragStateChange?: (isDragging: boolean) => void) => {
 			insertionOut: durationMs,
 		};
 
-		engineStore.dispatch({
-			type: "ADD_CLIP",
-			payload: { clip, trackId: track.id },
-		});
+		// ONE gesture, ONE ordered batch (`dispatchEditorCommands`): the lane must
+		// reach the native store BEFORE the clip that sits on it. Rust's
+		// `AddClip` declines a clip whose track does not exist yet, so sending
+		// these as two un-awaited mirrors could drop the clip natively while the
+		// UI still showed it — a clip the native renderer would never draw.
+		void dispatchEditorCommands([addTrack(track), addClip(clip, track.id)]);
 	}, []);
 
 	const parseDragData = (
