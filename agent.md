@@ -51,7 +51,7 @@ Now the native agent needs to systematically convert **2 + 3** from the existing
 Do not rewrite working native engine code:
 
 ```text
-native-export-runtime/crates/
+rust/export/crates/
 ├── audio
 ├── decoder
 ├── effects
