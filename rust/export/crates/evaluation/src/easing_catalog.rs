@@ -74,11 +74,7 @@ fn resolve_param(params: Option<&HashMap<String, f64>>, key: &str, default: f64)
 /// Public so the editor-side mirror (`octavius-core::keyframes`) and any future
 /// consumer can delegate instead of growing a fourth copy of the math
 /// (hard rule §1.15: easing math lives in exactly one Rust place).
-pub fn evaluate_preset(
-    preset_id: &str,
-    params: Option<&HashMap<String, f64>>,
-    u: f64,
-) -> f64 {
+pub fn evaluate_preset(preset_id: &str, params: Option<&HashMap<String, f64>>, u: f64) -> f64 {
     let t = u.clamp(0.0, 1.0);
     if t <= 0.0 {
         return 0.0;
@@ -186,15 +182,24 @@ pub fn evaluate_preset(
         "backOut" => back_out(t, resolve_param(params, "amount", 1.70158)),
         "backInOut" => back_in_out(t, resolve_param(params, "amount", 1.70158)),
         "overshoot" => back_out(t, resolve_param(params, "amount", 1.2)),
-        "elastic" | "elasticOut" => {
-            elastic_out(t, elastic_amp(params), elastic_freq(params), elastic_damp(params))
-        }
-        "elasticIn" => {
-            elastic_in(t, elastic_amp(params), elastic_freq(params), elastic_damp(params))
-        }
-        "elasticInOut" => {
-            elastic_in_out(t, elastic_amp(params), elastic_freq(params), elastic_damp(params))
-        }
+        "elastic" | "elasticOut" => elastic_out(
+            t,
+            elastic_amp(params),
+            elastic_freq(params),
+            elastic_damp(params),
+        ),
+        "elasticIn" => elastic_in(
+            t,
+            elastic_amp(params),
+            elastic_freq(params),
+            elastic_damp(params),
+        ),
+        "elasticInOut" => elastic_in_out(
+            t,
+            elastic_amp(params),
+            elastic_freq(params),
+            elastic_damp(params),
+        ),
         "bounceIn" => bounce_in(t),
         "bounceOut" => bounce_out(t),
         "bounceInOut" => bounce_in_out(t),
@@ -532,12 +537,45 @@ mod tests {
     #[test]
     fn every_known_preset_id_is_actually_dispatchable() {
         const IDS: &[&str] = &[
-            "linear", "quadIn", "quadOut", "quadInOut", "cubicIn", "cubicOut", "cubicInOut",
-            "quartIn", "quartOut", "quartInOut", "quintIn", "quintOut", "quintInOut", "sineIn",
-            "sineOut", "sineInOut", "expoIn", "expoOut", "expoInOut", "circIn", "circOut",
-            "circInOut", "ease", "easeIn", "easeOut", "easeInOut", "snappy", "elastic",
-            "elasticIn", "elasticOut", "elasticInOut", "backIn", "backOut", "backInOut",
-            "bounceIn", "bounceOut", "bounceInOut", "overshoot", "spring",
+            "linear",
+            "quadIn",
+            "quadOut",
+            "quadInOut",
+            "cubicIn",
+            "cubicOut",
+            "cubicInOut",
+            "quartIn",
+            "quartOut",
+            "quartInOut",
+            "quintIn",
+            "quintOut",
+            "quintInOut",
+            "sineIn",
+            "sineOut",
+            "sineInOut",
+            "expoIn",
+            "expoOut",
+            "expoInOut",
+            "circIn",
+            "circOut",
+            "circInOut",
+            "ease",
+            "easeIn",
+            "easeOut",
+            "easeInOut",
+            "snappy",
+            "elastic",
+            "elasticIn",
+            "elasticOut",
+            "elasticInOut",
+            "backIn",
+            "backOut",
+            "backInOut",
+            "bounceIn",
+            "bounceOut",
+            "bounceInOut",
+            "overshoot",
+            "spring",
         ];
         for id in IDS {
             assert!(is_known_preset_id(id), "{id} must be a known preset id");
@@ -569,7 +607,9 @@ mod tests {
     #[test]
     fn circ_family_matches_ts_formulas() {
         // circIn(u) = 1 - sqrt(1 - u^2)
-        assert!((evaluate_preset("circIn", None, 0.5) - (1.0 - (1.0 - 0.25f64).sqrt())).abs() < 1e-12);
+        assert!(
+            (evaluate_preset("circIn", None, 0.5) - (1.0 - (1.0 - 0.25f64).sqrt())).abs() < 1e-12
+        );
         // circOut(u) = sqrt(1 - (u-1)^2)
         assert!((evaluate_preset("circOut", None, 0.5) - (0.75f64).sqrt()).abs() < 1e-12);
         // circInOut: (1 - sqrt(1 - (2u)^2)) / 2 below the midpoint
@@ -592,7 +632,10 @@ mod tests {
     #[test]
     fn elastic_in_out_is_symmetric_and_overshoots() {
         let mid = evaluate_preset("elasticInOut", None, 0.5);
-        assert!((mid - 0.5).abs() < 1e-9, "elasticInOut(0.5) should be 0.5, got {mid}");
+        assert!(
+            (mid - 0.5).abs() < 1e-9,
+            "elasticInOut(0.5) should be 0.5, got {mid}"
+        );
         // Symmetry: f(t) + f(1-t) == 1 for the in/out pair.
         for i in 1..50 {
             let t = i as f64 / 100.0;
@@ -601,7 +644,8 @@ mod tests {
             assert!((a + b - 1.0).abs() < 1e-9, "asymmetric at t={t}: {a} + {b}");
         }
         // Overshoot: elasticInOut exceeds 1 somewhere before settling.
-        let overshoots = (1..200).any(|i| evaluate_preset("elasticInOut", None, i as f64 / 200.0) > 1.0);
+        let overshoots =
+            (1..200).any(|i| evaluate_preset("elasticInOut", None, i as f64 / 200.0) > 1.0);
         assert!(overshoots, "elasticInOut should overshoot 1.0");
     }
 
@@ -654,7 +698,12 @@ mod tests {
     #[test]
     fn spring_defaults_match_ts_mapping() {
         let spring = evaluate_preset("spring", None, 0.4);
-        let explicit = elastic_out(0.4, 1.0, (170.0f64 / 70.0).clamp(0.5, 8.0), (12.0f64 / 6.0).clamp(0.2, 6.0));
+        let explicit = elastic_out(
+            0.4,
+            1.0,
+            (170.0f64 / 70.0).clamp(0.5, 8.0),
+            (12.0f64 / 6.0).clamp(0.2, 6.0),
+        );
         assert!((spring - explicit).abs() < 1e-12);
     }
 
@@ -662,9 +711,22 @@ mod tests {
     #[test]
     fn all_presets_are_endpoint_exact() {
         const IDS: &[&str] = &[
-            "circIn", "circOut", "circInOut", "elasticIn", "elasticOut", "elasticInOut",
-            "backIn", "backOut", "backInOut", "bounceIn", "bounceOut", "bounceInOut",
-            "overshoot", "spring", "snappy", "expoInOut",
+            "circIn",
+            "circOut",
+            "circInOut",
+            "elasticIn",
+            "elasticOut",
+            "elasticInOut",
+            "backIn",
+            "backOut",
+            "backInOut",
+            "bounceIn",
+            "bounceOut",
+            "bounceInOut",
+            "overshoot",
+            "spring",
+            "snappy",
+            "expoInOut",
         ];
         for id in IDS {
             assert_eq!(evaluate_preset(id, None, 0.0), 0.0, "{id} at 0");
@@ -680,5 +742,4 @@ mod tests {
         assert!((evaluate_preset("nope", None, 0.25) - 0.25).abs() < 1e-12);
         assert!(!is_known_preset_id("nope"));
     }
-
 }
