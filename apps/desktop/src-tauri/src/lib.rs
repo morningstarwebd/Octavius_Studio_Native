@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use tauri::State;
 
 pub mod media_providers;
+mod startup_probe;
 use media_providers::MediaProviderCache;
 
 // Engine crates — reused as-is, never forked.
@@ -421,9 +422,11 @@ pub struct PreviewFrame {
 // Commands
 // ---------------------------------------------------------------------------
 
-/// Liveness check. No engine involvement.
+/// Liveness check. No engine involvement. Also marks the startup probe's
+/// `IpcReady` stage: a answered ping proves process → window → WebView → IPC.
 #[tauri::command]
 fn octavius_ping() -> String {
+    startup_probe::mark_global(startup_probe::Stage::IpcReady);
     "octavius-ok".to_string()
 }
 
@@ -2686,89 +2689,156 @@ fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> FrameKey {
 
 /// Tauri entry point shared with `main.rs`.
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
-        .manage(AppState::new())
-        .setup(|app| {
-            spawn_playback_clock(app.handle().clone());
-            spawn_render_loop(app.handle().clone());
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            octavius_ping,
-            octavius_versions,
-            octavius_new_project,
-            octavius_probe_media,
-            octavius_pick_media,
-            octavius_project_save,
-            octavius_project_load,
-            octavius_project_hydrate,
-            octavius_import_media,
-            octavius_extract_thumbnail,
-            octavius_pick_project_file,
-            octavius_dispatch,
-            octavius_drop_media,
-            octavius_undo,
-            octavius_redo,
-            octavius_batch_begin,
-            octavius_batch_end,
-            octavius_batch_cancel,
-            octavius_undo_redo_state,
-            octavius_get_project,
-            octavius_store_revision,
-            octavius_get_media,
-            octavius_runtime_status,
-            octavius_playback_play,
-            octavius_playback_pause,
-            octavius_playback_stop,
-            octavius_playback_seek,
-            octavius_playback_step_frame,
-            octavius_playback_set_rate,
-            octavius_playback_set_loop,
-            octavius_playback_get_transport,
-            octavius_playback_tick,
-            octavius_playback_sync_from_store,
-            octavius_evaluate_scene,
-            octavius_evaluate_scene_at_playhead,
-            octavius_render_frame,
-            octavius_preview_config,
-            octavius_preview_get_config,
-            octavius_audio_load,
-            octavius_audio_play,
-            octavius_audio_pause,
-            octavius_audio_seek,
-            octavius_audio_set_volume,
-            octavius_audio_set_fade,
-            octavius_audio_playhead,
-            octavius_audio_is_active,
-            octavius_cache_stats,
-            octavius_cache_clear,
-            octavius_cache_set_capacity,
-            octavius_cache_invalidate,
-            octavius_cache_tier,
-            octavius_perf_snapshot,
-            octavius_export_start,
-            octavius_export_status,
-            octavius_export_cancel,
-            octavius_export_clear,
-            octavius_clipboard_copy,
-            octavius_clipboard_paste,
-            octavius_clipboard_cut,
-            octavius_effect_copy,
-            octavius_effect_copy_all,
-            octavius_effect_paste,
-            octavius_keyframe_add,
-            octavius_keyframe_update,
-            octavius_keyframe_remove,
-            octavius_keyframe_move,
-            octavius_mask_add,
-            octavius_mask_update,
-            octavius_mask_remove,
-            octavius_shape_add,
-        ])
+    use startup_probe::Stage;
+
+    let probe = startup_probe::StartupProbe::install();
+    startup_probe::set_global(probe.clone());
+    probe.stage(Stage::RunEnter);
+    probe.stage(Stage::Builder);
+    let builder = tauri::Builder::default();
+    probe.stage(Stage::PluginDialog);
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    probe.stage(Stage::PluginFs);
+    let builder = builder.plugin(tauri_plugin_fs::init());
+    probe.stage(Stage::StateNewEnter);
+    let state = AppState::new();
+    probe.stage(Stage::StateNewExit);
+    let builder = builder.manage(state);
+    let probe_setup = probe.clone();
+    let builder = builder.setup(move |app| {
+        probe_setup.stage(Stage::SetupEnter);
+        spawn_playback_clock(app.handle().clone());
+        spawn_render_loop(app.handle().clone());
+        probe_setup.stage(Stage::WorkersSpawned);
+        // Watchdog thread: logging always happens on timeout; the native
+        // dialog inside is attempted only when a window was already shown
+        // (see `startup_probe` docs). Timeout is generous on purpose: a
+        // first dev boot compiles the frontend for ~40s before first paint.
+        let watchdog_probe = probe_setup.clone();
+        let handle = app.handle().clone();
+        std::thread::spawn(move || {
+            startup_probe::spawn_watchdog(watchdog_probe.clone(), startup_timeout(), move || {
+                show_startup_timeout_dialog(&handle, &watchdog_probe)
+            });
+        });
+        probe_setup.stage(Stage::SetupExit);
+        Ok(())
+    });
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        octavius_ping,
+        octavius_versions,
+        octavius_new_project,
+        octavius_probe_media,
+        octavius_pick_media,
+        octavius_project_save,
+        octavius_project_load,
+        octavius_project_hydrate,
+        octavius_import_media,
+        octavius_extract_thumbnail,
+        octavius_pick_project_file,
+        octavius_dispatch,
+        octavius_drop_media,
+        octavius_undo,
+        octavius_redo,
+        octavius_batch_begin,
+        octavius_batch_end,
+        octavius_batch_cancel,
+        octavius_undo_redo_state,
+        octavius_get_project,
+        octavius_store_revision,
+        octavius_get_media,
+        octavius_runtime_status,
+        octavius_playback_play,
+        octavius_playback_pause,
+        octavius_playback_stop,
+        octavius_playback_seek,
+        octavius_playback_step_frame,
+        octavius_playback_set_rate,
+        octavius_playback_set_loop,
+        octavius_playback_get_transport,
+        octavius_playback_tick,
+        octavius_playback_sync_from_store,
+        octavius_evaluate_scene,
+        octavius_evaluate_scene_at_playhead,
+        octavius_render_frame,
+        octavius_preview_config,
+        octavius_preview_get_config,
+        octavius_audio_load,
+        octavius_audio_play,
+        octavius_audio_pause,
+        octavius_audio_seek,
+        octavius_audio_set_volume,
+        octavius_audio_set_fade,
+        octavius_audio_playhead,
+        octavius_audio_is_active,
+        octavius_cache_stats,
+        octavius_cache_clear,
+        octavius_cache_set_capacity,
+        octavius_cache_invalidate,
+        octavius_cache_tier,
+        octavius_perf_snapshot,
+        octavius_export_start,
+        octavius_export_status,
+        octavius_export_cancel,
+        octavius_export_clear,
+        octavius_clipboard_copy,
+        octavius_clipboard_paste,
+        octavius_clipboard_cut,
+        octavius_effect_copy,
+        octavius_effect_copy_all,
+        octavius_effect_paste,
+        octavius_keyframe_add,
+        octavius_keyframe_update,
+        octavius_keyframe_remove,
+        octavius_keyframe_move,
+        octavius_mask_add,
+        octavius_mask_update,
+        octavius_mask_remove,
+        octavius_shape_add,
+    ]);
+    probe.stage(Stage::HandlerRegistered);
+    let probe_window = probe.clone();
+    let builder = builder.on_window_event(move |_, event| {
+        use tauri::WindowEvent;
+        let shown = matches!(
+            event,
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(true)
+        );
+        if shown && !probe_window.has(Stage::WindowShown) {
+            probe_window.stage(Stage::WindowShown);
+        }
+    });
+    // Last observable line before the event loop takes over: everything after
+    // this runs inside Tauri/winit/WebView2, outside application code.
+    probe.stage(Stage::EventLoopEnter);
+    builder
         .run(tauri::generate_context!())
         .expect("octavius tauri shell failed to run");
+}
+
+/// Startup watchdog timeout. Overridable via `OCTAVIUS_STARTUP_TIMEOUT_SECS`
+/// for slow machines; generous default because a first dev boot compiles the
+/// frontend for tens of seconds before first paint.
+fn startup_timeout() -> std::time::Duration {
+    std::env::var("OCTAVIUS_STARTUP_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(std::time::Duration::from_secs)
+        .unwrap_or(std::time::Duration::from_secs(120))
+}
+
+/// Last-resort user notification, attempted only when the watchdog proved a
+/// window was already shown. The log file stays the authoritative artifact.
+fn show_startup_timeout_dialog(app: &tauri::AppHandle, probe: &startup_probe::StartupProbe) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    app.dialog()
+        .message(format!(
+            "Octavius Studio is taking too long to start.\n\nStartup log: {}\n\nThe log names the last stage reached; attach it to a bug report.",
+            probe.log_path().display()
+        ))
+        .kind(MessageDialogKind::Error)
+        .title("Octavius Studio startup delayed")
+        .blocking_show();
 }
 
 #[cfg(test)]
