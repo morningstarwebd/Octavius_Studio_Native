@@ -115,10 +115,7 @@ fn bundled_binary_outranks_a_path_scan_match() {
     let bundled = dir.join(name);
     std::fs::write(&bundled, b"probe").expect("write bundled probe");
 
-    let tmp = std::env::temp_dir().join(format!(
-        "ner-decoder-bundle-rank-{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("ner-decoder-bundle-rank-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).expect("mkdir tmp");
     std::fs::write(tmp.join(name), b"probe").expect("write path probe");
 
