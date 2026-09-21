@@ -108,14 +108,14 @@ NATIVE_EXPORT_PARITY_PLAN.md
 # ============================================
 
 # Rust build artifacts
-native-export-runtime/target/
+rust/export/target/
 **/*.rs.bk
 # NOTE: Cargo.lock is COMMITTED for this repo. Octavius Studio is a shipped
 # desktop binary with byte-for-byte forensic/parity goldens that depend on the
 # exact dependency resolution (e.g. the ab_glyph rasterizer version). Ignoring
 # the lock lets `cargo` float deps on a clean build and silently breaks those
 # goldens (observed 2026-09-14). Keep these pins tracked:
-!native-export-runtime/Cargo.lock
+!rust/export/Cargo.lock
 !apps/desktop/Cargo.lock
 # Per-crate Cargo.lock files under crates/octavius-*/ are only used when
 # running `cargo test --manifest-path crates/octavius-X/Cargo.toml` directly;
@@ -129,52 +129,52 @@ target/forensic/
 **/target/forensic/
 
 # Rust binaries
-native-export-runtime/crates/*/target/
+rust/export/crates/*/target/
 
 # Node / TypeScript (SDK)
-native-export-runtime/sdk/node_modules/
-native-export-runtime/sdk/dist/
-native-export-runtime/sdk/.turbo/
+rust/export/sdk/node_modules/
+rust/export/sdk/dist/
+rust/export/sdk/.turbo/
 
 # Protocol schema codegen output
-native-export-runtime/sdk/src/protocol/generated/
+rust/export/sdk/src/protocol/generated/
 
 # Generated types (from JSON Schema)
-native-export-runtime/protocol-schema/generated/
+rust/export/protocol-schema/generated/
 
 # Temp files
-native-export-runtime/*.tmp
-native-export-runtime/*.temp
+rust/export/*.tmp
+rust/export/*.temp
 
 # Installer build output
-native-export-runtime/installer/output/
-native-export-runtime/installer/*.exe
-native-export-runtime/installer/*.pkg
-native-export-runtime/installer/*.deb
-native-export-runtime/installer/*.AppImage
+rust/export/installer/output/
+rust/export/installer/*.exe
+rust/export/installer/*.pkg
+rust/export/installer/*.deb
+rust/export/installer/*.AppImage
 
 # Certification fixture regenerates this duplicate of
 # tests/fixtures/gallery/gallery_golden.json — never commit it.
-native-export-runtime/tests/fixtures/certification/typography/gallery-golden.json
+rust/export/tests/fixtures/certification/typography/gallery-golden.json
 
 # Test fixtures / media files
-native-export-runtime/tests/fixtures/*.mp4
-native-export-runtime/tests/fixtures/*.mp3
-native-export-runtime/tests/fixtures/*.wav
-native-export-runtime/tests/fixtures/*.png
-native-export-runtime/tests/fixtures/*.jpg
+rust/export/tests/fixtures/*.mp4
+rust/export/tests/fixtures/*.mp3
+rust/export/tests/fixtures/*.wav
+rust/export/tests/fixtures/*.png
+rust/export/tests/fixtures/*.jpg
 
 # Benchmark results
-native-export-runtime/bench-results/
+rust/export/bench-results/
 
 # Service registration (runtime writes this)
 service.json
 graphify-out/
 
-# Project AGENTS.md - tracked inside native-export-runtime/
+# Project AGENTS.md - tracked inside rust/export/
 AGENTS.md
 
-# Project AGENTS.md - tracked inside native-export-runtime/
+# Project AGENTS.md - tracked inside rust/export/
 AGENTS.md
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
