@@ -114,6 +114,28 @@ export function invokeNative<T>(
 }
 
 /**
+ * Cold-start readiness ping (startup watchdog fix).
+ *
+ * Fire-and-forget `octavius_ping` proving WebView → IPC is alive end to end.
+ * The shell marks its `ipc-ready` startup stage and disarms the watchdog;
+ * without a ping from a live WebView the watchdog correctly keeps reporting.
+ *
+ * Off-shell this is a silent no-op (`invokeNative` returns `null`). A
+ * rejected ping is logged, never an unhandled rejection (Lock 7: failures
+ * are reported, not swallowed and not thrown into boot).
+ */
+export function reportBootReady(): void {
+	invokeNative<string>("octavius_ping")?.then(
+		(body) => {
+			console.log(`[native] boot ping ok (${body})`);
+		},
+		(error: unknown) => {
+			console.error("[native] boot ping failed", error);
+		},
+	);
+}
+
+/**
  * Subscribe to a native event emitted by the Rust shell.
  *
  * Returns `null` when not running in the native shell — callers treat that as

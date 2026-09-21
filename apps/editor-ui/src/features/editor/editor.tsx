@@ -149,7 +149,7 @@ import {
 // the shell's `octavius://project-changed`; a no-op outside the shell.
 import { installNativeRevisionMirror } from "./bridge/native-revision-mirror";
 import { refreshNativeHistoryState } from "./bridge/native-history-state";
-import { isNativeShell } from "./bridge/native-event-bridge";
+import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
 // Phase 9 wiring. Routes audio-transport intents to the native cpal sink
 // alongside the video transport; a no-op outside the Tauri shell.
@@ -1475,6 +1475,11 @@ function EditorShell() {
 		// mismatch rejects loudly and is reported, never swallowed — silently
 		// keeping the empty store is the defect.
 		if (isNativeShell()) {
+			// Cold-start readiness ping: proves WebView → IPC end to end so
+			// the shell marks `ipc-ready` and disarms the startup watchdog.
+			// Fire-and-forget and self-guarding (no-op off-shell, logged
+			// rejection) so boot can never break on it.
+			reportBootReady();
 			nativePersistenceClient
 				.hydrateProject(project as unknown as Record<string, unknown>)
 				.then((stored) => {

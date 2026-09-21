@@ -10,6 +10,12 @@
     }
   },
   "wired": {
+    "octavius_ping": {
+      "reason": "Cold-start readiness ping. reportBootReady() (bridge/native-event-bridge.ts, called once from the editor boot block in editor.tsx) invokes it fire-and-forget to prove WebView → IPC end to end; the shell marks its ipc-ready startup stage and disarms the watchdog. Side-effect-free by construction (Rust returns a constant string); off-shell it is a silent no-op.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 10 (bridge hardening)",
+      "contractTest": "apps/editor-ui/tests/native-boot-ping-contract.test.ts",
+      "wiredOn": "2026-09-22"
+    },
     "octavius://playback-tick": {
       "reason": "GATE 1.2 transport surface. The Rust shell's playback clock (spawn_playback_clock, apps/desktop/src-tauri/src/lib.rs) emits PlaybackTransport on this event. The UI subscribes READ-ONLY to mirror it; it does not write the playhead (that is the GATE 1.3 authority handoff).",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.2",
