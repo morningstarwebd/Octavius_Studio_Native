@@ -39,14 +39,19 @@ octavius-core = { path = "../../../rust/engine/crates/octavius-core" }
 octavius-app = { path = "../../../rust/engine/crates/octavius-app" }
 octavius-media = { path = "../../../rust/engine/crates/octavius-media" }
 octavius-playback = { path = "../../../rust/engine/crates/octavius-playback", features = ["audio-device"] }
-ner-protocol = { path = "../../../native-export-runtime/crates/protocol" }
-ner-capabilities = { path = "../../../native-export-runtime/crates/capabilities" }
-ner-evaluation = { path = "../../../native-export-runtime/crates/evaluation" }
+ner-protocol = { path = "../../../rust/export/crates/protocol" }
+ner-capabilities = { path = "../../../rust/export/crates/capabilities" }
+ner-evaluation = { path = "../../../rust/export/crates/evaluation" }
 # Media frame providers for the native preview. Lock 5 explicitly allows the
 # `decoder/` READ path in the preview call graph (only `encoder/`/`muxer/`/
 # `runtime/` are export-only), and `render_monitor_with_providers` already
 # speaks this trait — without a provider the renderer skips every media clip.
-ner-decoder = { path = "../../../native-export-runtime/crates/decoder" }
+ner-decoder = { path = "../../../rust/export/crates/decoder" }
+# Canonical in-process export pipeline (single-flight execution, EventSink
+# progress, cooperative cancellation). The shell keeps queue ownership
+# (ExportQueue + worker thread); execution lives in ner-runtime.
+ner-runtime = { path = "../../../rust/export/crates/runtime" }
+tokio-util = "0.7"
 
 # PNG/base64 for shipping rendered preview frames over the IPC boundary.
 png = "0.17"
