@@ -53,11 +53,20 @@ function mapNativeState(state: string): string {
 // ─── Native export backend ──────────────────────────────────────────────────
 
 async function runNativeExport(snapshot: any): Promise<void> {
-  const { tryNativeExport } = await import("../render/native-export-adapter");
+  // Transport selection: Tauri IPC (in-process pipeline) behind the
+  // `octavius.exportBackend` flag; legacy WS until the parity gate passes.
+  const { resolveExportTransport, tryTauriExport } = await import(
+    "../render/tauri-export-adapter"
+  );
+  const transport = resolveExportTransport();
+  const tryExport =
+    transport === "tauri-ipc"
+      ? tryTauriExport
+      : (await import("../render/native-export-adapter")).tryNativeExport;
 
-  console.log("[Export Native] Starting native export...");
+  console.log(`[Export Native] Starting native export via ${transport}...`);
 
-  const result = await tryNativeExport(snapshot, (progress) => {
+  const result = await tryExport(snapshot, (progress) => {
     console.log(
       `[Export Native] ${progress.state}: ${progress.percent.toFixed(1)}% — ${progress.message}`,
     );
