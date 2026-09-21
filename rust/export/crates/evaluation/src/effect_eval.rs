@@ -406,7 +406,11 @@ mod tests {
         }
     }
 
-    fn track(property: &str, default_value: f64, keyframes: Vec<ner_snapshot::Keyframe>) -> KeyframeTrack {
+    fn track(
+        property: &str,
+        default_value: f64,
+        keyframes: Vec<ner_snapshot::Keyframe>,
+    ) -> KeyframeTrack {
         KeyframeTrack {
             property: property.to_string(),
             default_value,
@@ -509,10 +513,7 @@ mod tests {
         let t = track(
             &key,
             0.0,
-            vec![
-                kf(0.0, 0.0, "hold", None),
-                kf(1000.0, 80.0, "hold", None),
-            ],
+            vec![kf(0.0, 0.0, "hold", None), kf(1000.0, 80.0, "hold", None)],
         );
         let out = evaluate_effect(
             &effect,
