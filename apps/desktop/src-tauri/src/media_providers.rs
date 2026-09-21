@@ -500,12 +500,8 @@ mod tests {
         // And it must be the SAME pixels as the plain-path form of the same
         // file: two interpretations of one `src` that disagree is the drift
         // `resolve_media_source` exists to prevent.
-        let by_path = media_project_with_src(
-            &fixture.to_string_lossy(),
-            "video",
-            FIXTURE_W,
-            FIXTURE_H,
-        );
+        let by_path =
+            media_project_with_src(&fixture.to_string_lossy(), "video", FIXTURE_W, FIXTURE_H);
         let path_cache = MediaProviderCache::new(PathBuf::from("Z:/not-the-assets-dir"));
         let path_providers = path_cache.snapshot(&by_path);
         let by_path_rendered = octavius_playback::scene::render_monitor_with_providers(
