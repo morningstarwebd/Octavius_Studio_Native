@@ -357,6 +357,30 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 2 fix-order item 1",
       "contractTest": "apps/editor-ui/tests/native-drop-client-contract.test.ts",
       "wiredOn": "2026-09-18"
+    },
+    "octavius_export_start": {
+      "reason": "Phase 8 / N13 export bridge (Tauri IPC half): queue a native export from use-download-state via tauri-export-adapter tryTauriExport. Returns the job id; progress arrives on octavius://export-progress and the outcome on octavius://export-done. Args are camelCase outputPath/assetDir (Rust output_path/asset_dir); fps clamped >= 1, width/height 0 = project canvas. Off-shell resolves null so the browser export path stays in charge.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
+      "wiredOn": "2026-09-21"
+    },
+    "octavius_export_cancel": {
+      "reason": "Phase 8 / N13 export bridge cancel half: ask a queued or running export to stop at the next frame boundary (cancelTauriExport). Arg is camelCase jobId (Rust job_id). Off-shell resolves false and issues nothing.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
+      "wiredOn": "2026-09-21"
+    },
+    "octavius://export-progress": {
+      "reason": "Phase 8 / N13 export progress event: the shell WorkerSink emits ExportProgress { job_id, name, progress_0_1, stage, done_frames, total_frames } as frames encode. The UI subscribes READ-ONLY to mirror percent/stage/frame counts; it never writes project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
+      "wiredOn": "2026-09-21"
+    },
+    "octavius://export-done": {
+      "reason": "Phase 8 / N13 export outcome event: exactly-once ExportDone { job_id, name, ok, cancelled, output, error } per job. The adapter settles one result per job id (resolve filesystem path, reject on cancel/error) and drops frames published after teardown.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
+      "wiredOn": "2026-09-21"
     }
   }
 }
