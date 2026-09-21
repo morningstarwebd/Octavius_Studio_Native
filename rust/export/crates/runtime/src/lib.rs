@@ -27,6 +27,21 @@ pub mod native_config;
 pub mod pipeline;
 pub mod service;
 
+#[cfg(test)]
+mod transport_parity;
+
+// Test-only inclusion of the legacy WS-coupled pipeline for the
+// transport-parity gate: the differential harness drives
+// `job::run_export_pipeline` in-process without sockets. These modules are
+// compiled into test builds only; the production library API is unchanged
+// and their behavior is untouched.
+#[cfg(test)]
+mod job;
+#[cfg(test)]
+mod lifecycle;
+#[cfg(test)]
+mod registration;
+
 pub use assets::{hash_file, is_staged_id, stage_path, StagedAsset};
 pub use error::{AssetError, ExportError, MuxError};
 pub use events::{
