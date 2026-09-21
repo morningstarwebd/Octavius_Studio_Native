@@ -2059,8 +2059,7 @@ mod tests {
         // keyframe_eval.
         let p = project_with_x_track("circOut", 500.0);
         let clip = p.clips[0].clone();
-        let evaluated =
-            evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("clip evaluates");
+        let evaluated = evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("clip evaluates");
         assert!(
             (evaluated.transform.x - 86.602540378).abs() < 1e-5,
             "transform.x must follow circOut, got {}",
@@ -2074,8 +2073,7 @@ mod tests {
         // the ramp. Without this the test above could pass for any reason.
         let p = project_with_x_track("linear", 500.0);
         let clip = p.clips[0].clone();
-        let evaluated =
-            evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("clip evaluates");
+        let evaluated = evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("clip evaluates");
         assert!(
             (evaluated.transform.x - 50.0).abs() < 1e-9,
             "linear preset must render the ramp, got {}",
@@ -2168,8 +2166,7 @@ mod tests {
         tracks.insert("x".to_string(), track);
         p.keyframe_tracks.insert("clip-1".to_string(), tracks);
         let clip = p.clips[0].clone();
-        let rendered =
-            evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("evaluates");
+        let rendered = evaluate_clip(&p, &clip, &ctx_at(500.0), 15, true).expect("evaluates");
 
         assert_eq!(
             rendered.transform.x, direct,
