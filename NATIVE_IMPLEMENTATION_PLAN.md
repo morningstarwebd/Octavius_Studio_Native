@@ -18,7 +18,7 @@
 ## 1. High-level plan (the whole job in one page)
 
 1. Freeze `video-editor/` as the specification. Every behavior ships from there.
-2. Reuse the working Rust execution engine as-is (`crates/*` + `native-export-runtime/crates/*`).
+2. Reuse the working Rust execution engine as-is (`rust/engine/crates/*` + `rust/export/crates/*`).
 3. Convert subsystem-by-subsystem **from the source outward**, following actual imports:
    main editor component → child components → panels → layout/Tailwind → state → hooks →
    handlers → stores → commands → registries → conditionals. Translate that implementation.
