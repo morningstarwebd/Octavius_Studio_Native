@@ -38,7 +38,6 @@ use octavius_app::timeline_ops::DropIntent;
 use octavius_core::commands::EditorCommand;
 use octavius_core::selectors::{select_canvas, select_duration, select_fps};
 use octavius_playback::audio_sink::{AudioSink, PreviewAudioSink};
-use octavius_playback::export_chain::ExportConfig;
 use octavius_playback::frame_cache::{FrameCache, FrameKey, RgbaFrame};
 use octavius_playback::{clamp_playback_rate, PlaybackEngine, TransportState};
 
@@ -629,8 +628,7 @@ fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportR
         .unwrap_or("")
         .to_ascii_lowercase();
     let mut store = state.store.lock();
-    let imported =
-        import_media_file(&mut store, Path::new(&path)).map_err(|e| format!("{e:#}"))?;
+    let imported = import_media_file(&mut store, Path::new(&path)).map_err(|e| format!("{e:#}"))?;
     Ok(ImportResult {
         id: imported.id,
         name: imported.name,
@@ -907,7 +905,10 @@ fn octavius_clipboard_cut(
 /// `EFFECT_COPY` — buffer the named effects of one clip.
 #[tauri::command]
 fn octavius_effect_copy(state: State<AppState>, clip_id: String, effect_ids: Vec<String>) -> bool {
-    state.store.lock().copy_effects_to_clipboard(&clip_id, Some(&effect_ids))
+    state
+        .store
+        .lock()
+        .copy_effects_to_clipboard(&clip_id, Some(&effect_ids))
 }
 
 /// `EFFECT_COPY_ALL` — buffer every effect of one clip.
@@ -1436,11 +1437,10 @@ impl AppState {
             s.project.clone()
         };
         let providers = self.media.snapshot(&project);
-        let rendered =
-            octavius_playback::scene::render_monitor_with_providers(
-                &project, time_ms, width, height, &providers,
-            )
-            .map_err(|e| format!("{e:#}"))?;
+        let rendered = octavius_playback::scene::render_monitor_with_providers(
+            &project, time_ms, width, height, &providers,
+        )
+        .map_err(|e| format!("{e:#}"))?;
         let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
             .map_err(|e| format!("{e:#}"))?;
         Ok(RenderedFrameView {
@@ -2002,6 +2002,18 @@ pub struct ExportProgress {
     pub job_id: String,
     pub name: String,
     pub progress_0_1: f64,
+    /// Pipeline stage (`preflighting`, `preparing`, `decoding`, `rendering`,
+    /// `readback`, `encoding`, `muxing`, `finalizing`). Added for the Tauri
+    /// IPC adapter so the UI can map stages without a WS `JobState` enum.
+    #[serde(default)]
+    pub stage: String,
+    /// Frames completed (manager units). Lets the IPC adapter report the
+    /// same frame counts the WS `ExportProgress` carried.
+    #[serde(default)]
+    pub done_frames: u32,
+    /// Total frames for this job.
+    #[serde(default)]
+    pub total_frames: u32,
 }
 
 /// Emitted on `octavius://export-done` when a job finishes, fails, or is
@@ -2014,6 +2026,91 @@ pub struct ExportDone {
     pub cancelled: bool,
     pub output: String,
     pub error: Option<String>,
+}
+
+/// Snake-case stage names for `ExportProgress.stage`, matching the WS
+/// `JobState` vocabulary the UI mapper already understands.
+fn stage_name(stage: ner_runtime::Stage) -> &'static str {
+    match stage {
+        ner_runtime::Stage::Queued => "queued",
+        ner_runtime::Stage::Preflighting => "preflighting",
+        ner_runtime::Stage::Preparing => "preparing",
+        ner_runtime::Stage::Decoding => "decoding",
+        ner_runtime::Stage::Rendering => "rendering",
+        ner_runtime::Stage::Readback => "readback",
+        ner_runtime::Stage::Encoding => "encoding",
+        ner_runtime::Stage::Muxing => "muxing",
+        ner_runtime::Stage::Finalizing => "finalizing",
+    }
+}
+
+/// Bridge between `ner_runtime`'s transport-independent event sink and the
+/// shell's queue + IPC events.
+///
+/// Terminal settlement stays in the worker below (single owner of
+/// exactly-once `export-done`); `on_outcome` is intentionally a no-op so the
+/// done event can never double-emit.
+struct WorkerSink {
+    app: tauri::AppHandle,
+    job_id: String,
+    job_name: String,
+    cancel: tokio_util::sync::CancellationToken,
+}
+
+impl ner_runtime::EventSink for WorkerSink {
+    fn on_progress(&self, p: ner_runtime::Progress) {
+        // Relay shell cancel → pipeline token (checked at frame boundaries).
+        // `false` from the old bool-callback is now this token.
+        let cancelled = {
+            let st = self.app.state::<AppState>();
+            let q = st.export.lock();
+            let c = q.manager.is_cancel_requested(&self.job_id);
+            drop(q);
+            c
+        };
+        if cancelled {
+            self.cancel.cancel();
+        }
+        let progress = {
+            let st = self.app.state::<AppState>();
+            let mut q = st.export.lock();
+            q.manager.set_progress(
+                &self.job_id,
+                p.frame_index.min(u32::MAX as u64) as u32,
+                p.total_frames.max(1).min(u32::MAX as u64) as u32,
+            );
+            q.manager
+                .get(&self.job_id)
+                .map(|j| j.progress_0_1)
+                .unwrap_or(0.0)
+        };
+        let _ = self.app.emit(
+            "octavius://export-progress",
+            ExportProgress {
+                job_id: self.job_id.clone(),
+                name: self.job_name.clone(),
+                progress_0_1: progress,
+                stage: stage_name(p.stage).to_string(),
+                done_frames: p.frame_index.min(u32::MAX as u64) as u32,
+                total_frames: p.total_frames.min(u32::MAX as u64) as u32,
+            },
+        );
+    }
+
+    fn on_log(&self, record: ner_runtime::LogRecord) {
+        // Engine diagnostics stay in the Rust log stream; surface warnings+.
+        if matches!(
+            record.level,
+            ner_runtime::Level::Warning | ner_runtime::Level::Error
+        ) {
+            eprintln!(
+                "[export:{}:{}] {}",
+                self.job_id, record.stage, record.message
+            );
+        }
+    }
+
+    fn on_outcome(&self, _outcome: ner_runtime::Outcome) {}
 }
 
 /// Queue a native export. Returns the job id immediately; progress arrives on
@@ -2086,44 +2183,84 @@ fn spawn_export_worker(app: tauri::AppHandle) {
                 None => None,
             }
         };
-        let Some((job, req, project)) = next else { break };
-
-        let output = job.output.clone().unwrap_or_else(|| req.output_path.clone());
-        let cfg = ExportConfig {
-            output: PathBuf::from(&output),
-            fps: req.fps,
-            width: if req.width > 0 { Some(req.width) } else { None },
-            height: if req.height > 0 { Some(req.height) } else { None },
+        let Some((job, req, project)) = next else {
+            break;
         };
+
         let job_id = job.id.clone();
         let job_name = job.name.clone();
+        // Rust owns the working output: a frontend path is honored only when
+        // its parent exists; otherwise the job renders to the Rust-owned
+        // work root (`%TEMP%/native-export/{job_id}.mp4`). The UI copies the
+        // result to the user destination via the save dialog afterwards.
+        let requested = job
+            .output
+            .clone()
+            .unwrap_or_else(|| req.output_path.clone());
+        let output = PathBuf::from(&requested);
+        let output = match output.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() && parent.is_dir() => requested,
+            _ => ner_runtime::NativeDirs::standard()
+                .output_for(&job_id)
+                .to_string_lossy()
+                .into_owned(),
+        };
 
-        let progress_app = app.clone();
-        let cancel_id = job_id.clone();
-        let summary = octavius_playback::export_chain::export_project_to_mp4_with_progress(
-            &project,
-            &req.asset_dir,
-            cfg,
-            &mut |done, total| {
-                let st = progress_app.state::<AppState>();
-                let mut q = st.export.lock();
-                q.manager.set_progress(&cancel_id, done, total);
-                let progress = q.manager.get(&cancel_id).map(|j| j.progress_0_1).unwrap_or(0.0);
-                // False => abort. We can't kill the render mid-frame, so this
-                // cooperative check between frames is the honest stopping point.
-                let keep_going = !q.manager.is_cancel_requested(&cancel_id);
-                drop(q);
-                let _ = progress_app.emit(
-                    "octavius://export-progress",
-                    ExportProgress {
-                        job_id: cancel_id.clone(),
-                        name: job_name.clone(),
-                        progress_0_1: progress,
-                    },
-                );
-                keep_going
-            },
-        );
+        // Canonical pipeline inputs. `state` is the render source of truth
+        // (full transitions via the scene bridge — the audio-snapshot writer
+        // drops them); the audio snapshot feeds the mixer + preflight audit.
+        // fps/dims are unified here so `snapshot.total_frames` matches the
+        // rendered frame count.
+        let fps = req.fps.max(1);
+        let mut state = octavius_playback::scene::project_to_state(&project);
+        let mut snapshot = octavius_playback::audio_export::project_to_audio_snapshot(&project);
+        let width = if req.width > 0 {
+            req.width
+        } else {
+            state.width
+        };
+        let height = if req.height > 0 {
+            req.height
+        } else {
+            state.height
+        };
+        let total = ((state.duration_ms / 1000.0) * f64::from(fps))
+            .round()
+            .max(1.0) as u32;
+        snapshot.fps = f64::from(fps);
+        snapshot.total_frames = total;
+        snapshot.width = width;
+        snapshot.height = height;
+        state.fps = f64::from(fps);
+        let settings = ner_protocol::messages::ExportSettings {
+            width,
+            height,
+            fps,
+            codec: ner_protocol::messages::VideoCodec::H264,
+            container: ner_protocol::messages::Container::Mp4,
+            quality: ner_protocol::messages::Quality::High,
+            color_range: ner_protocol::messages::ColorRange::Full,
+        };
+        let input = ner_runtime::PipelineInput {
+            job_id: job_id.clone(),
+            snapshot,
+            state,
+            settings,
+            assets_dir: req.asset_dir.clone(),
+            output_path: PathBuf::from(&output),
+            diagnostic: false,
+        };
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let sink = WorkerSink {
+            app: app.clone(),
+            job_id: job_id.clone(),
+            job_name: job_name.clone(),
+            cancel: cancel.clone(),
+        };
+        // The worker thread owns the queue; the pipeline owns execution.
+        // `block_on` enters Tauri's runtime without blocking IPC handling.
+        let summary =
+            tauri::async_runtime::block_on(ner_runtime::run_export_job(input, &sink, &cancel));
 
         // Settle the job and emit exactly one terminal event.
         let st = app.state::<AppState>();
@@ -2132,7 +2269,7 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         q.requests.remove(&job_id);
         let done = match summary {
             Ok(s) => {
-                let path = s.output.to_string_lossy().to_string();
+                let path = s.output_path.to_string_lossy().to_string();
                 q.manager.finish(&job_id, &path);
                 ExportDone {
                     output: path,
@@ -2266,9 +2403,7 @@ fn cached_frame_png(
     // Slow path — runs at most once per frame.
     let source = {
         let guard = cache.lock();
-        guard
-            .get(key)
-            .map(|f| (f.width, f.height, f.rgba.clone()))
+        guard.get(key).map(|f| (f.width, f.height, f.rgba.clone()))
     };
     let (width, height, rgba) = source?;
     let bytes = encode_rgba_to_png(&rgba, width, height).ok()?;
@@ -2803,7 +2938,10 @@ mod tests {
             perf.counts.lock().get("render-loop.dropped-stale")
         );
         assert!(
-            perf.last_us.lock().get("render-loop.dropped-stale").is_none(),
+            perf.last_us
+                .lock()
+                .get("render-loop.dropped-stale")
+                .is_none(),
             "event counters must not leak into the timing map"
         );
     }
@@ -2897,10 +3035,16 @@ mod tests {
             job_id: "j1".to_string(),
             name: "out.mp4".to_string(),
             progress_0_1: 0.5,
+            stage: "rendering".to_string(),
+            done_frames: 5,
+            total_frames: 10,
         })
         .unwrap();
         assert_eq!("j1", p["job_id"]);
         assert_eq!(0.5, p["progress_0_1"]);
+        assert_eq!("rendering", p["stage"]);
+        assert_eq!(5, p["done_frames"]);
+        assert_eq!(10, p["total_frames"]);
 
         let d = serde_json::to_value(ExportDone {
             job_id: "j1".to_string(),
@@ -2956,7 +3100,11 @@ mod tests {
         let after = app.store.lock().project.ui.playhead_time;
 
         assert!(playing, "still playing 500ms into a 1000ms timeline");
-        assert!((t.playhead_ms - 500.0).abs() < 1e-6, "engine advanced, got {}", t.playhead_ms);
+        assert!(
+            (t.playhead_ms - 500.0).abs() < 1e-6,
+            "engine advanced, got {}",
+            t.playhead_ms
+        );
         assert!(after > before, "playhead must advance on tick");
         assert!(
             (after - 500.0).abs() < 1e-6,
@@ -3129,7 +3277,10 @@ mod tests {
         let app = seeded_app();
         app.transport_seek(0.0);
         let t = app.transport_step_frame(-1);
-        assert_eq!(0.0, t.playhead_ms, "stepping back from 0 must not go negative");
+        assert_eq!(
+            0.0, t.playhead_ms,
+            "stepping back from 0 must not go negative"
+        );
     }
 
     #[test]
@@ -3197,8 +3348,14 @@ mod tests {
         // One tick far longer than the timeline.
         let (playing, t) = app.transport_tick(end + 5_000.0);
 
-        assert!(!playing, "the tick that reaches the end reports not-playing");
-        assert_eq!(end, t.playhead_ms, "playhead clamps exactly to the duration");
+        assert!(
+            !playing,
+            "the tick that reaches the end reports not-playing"
+        );
+        assert_eq!(
+            end, t.playhead_ms,
+            "playhead clamps exactly to the duration"
+        );
         let ui = app.store.lock().project.ui.clone();
         assert!(!ui.is_playing, "store mirrors the auto-pause");
         assert_eq!(end, ui.playhead_time, "store mirrors the clamped playhead");
@@ -3280,7 +3437,10 @@ mod tests {
         returns_engine_transport!("set_rate", app.transport_set_rate(1.5));
         returns_engine_transport!("set_loop", app.transport_set_loop(false, 0.0, 0.0));
         returns_engine_transport!("tick", app.transport_tick(16.0).1);
-        returns_engine_transport!("sync_from_store", app.transport_sync_from_store(50.0, false, 1.0));
+        returns_engine_transport!(
+            "sync_from_store",
+            app.transport_sync_from_store(50.0, false, 1.0)
+        );
     }
 
     #[test]
@@ -3291,14 +3451,54 @@ mod tests {
         let app = seeded_app();
 
         let steps: Vec<(&str, Box<dyn Fn(&AppState)>)> = vec![
-            ("play", Box::new(|a: &AppState| { a.transport_play(); })),
-            ("tick", Box::new(|a: &AppState| { a.transport_tick(100.0); })),
-            ("pause", Box::new(|a: &AppState| { a.transport_pause(); })),
-            ("seek", Box::new(|a: &AppState| { a.transport_seek(500.0); })),
-            ("step", Box::new(|a: &AppState| { a.transport_step_frame(1); })),
-            ("stop", Box::new(|a: &AppState| { a.transport_stop(); })),
-            ("play-again", Box::new(|a: &AppState| { a.transport_play(); })),
-            ("tick-to-end", Box::new(|a: &AppState| { a.transport_tick(99_999.0); })),
+            (
+                "play",
+                Box::new(|a: &AppState| {
+                    a.transport_play();
+                }),
+            ),
+            (
+                "tick",
+                Box::new(|a: &AppState| {
+                    a.transport_tick(100.0);
+                }),
+            ),
+            (
+                "pause",
+                Box::new(|a: &AppState| {
+                    a.transport_pause();
+                }),
+            ),
+            (
+                "seek",
+                Box::new(|a: &AppState| {
+                    a.transport_seek(500.0);
+                }),
+            ),
+            (
+                "step",
+                Box::new(|a: &AppState| {
+                    a.transport_step_frame(1);
+                }),
+            ),
+            (
+                "stop",
+                Box::new(|a: &AppState| {
+                    a.transport_stop();
+                }),
+            ),
+            (
+                "play-again",
+                Box::new(|a: &AppState| {
+                    a.transport_play();
+                }),
+            ),
+            (
+                "tick-to-end",
+                Box::new(|a: &AppState| {
+                    a.transport_tick(99_999.0);
+                }),
+            ),
         ];
 
         for (name, step) in steps {
@@ -3403,7 +3603,10 @@ mod tests {
         assert_eq!(rendered.height, 64);
         assert_eq!(rendered.rgba.len(), (64 * 64 * 4) as usize);
         let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height).unwrap();
-        assert!(png.len() > 8 && &png[1..4] == b"PNG", "encoded bytes must be a PNG");
+        assert!(
+            png.len() > 8 && &png[1..4] == b"PNG",
+            "encoded bytes must be a PNG"
+        );
     }
 
     #[test]
@@ -3529,7 +3732,13 @@ mod tests {
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         keys.sort_unstable();
         assert_eq!(
-            vec!["height", "png_base64", "skipped_sources", "transport", "width"],
+            vec![
+                "height",
+                "png_base64",
+                "skipped_sources",
+                "transport",
+                "width"
+            ],
             keys,
             "PreviewFrame field names ARE the UI contract"
         );
@@ -3612,7 +3821,10 @@ mod tests {
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .expect("png_base64 must be valid standard base64");
-        assert_eq!(decoded, png, "the encoded body must round-trip byte-for-byte");
+        assert_eq!(
+            decoded, png,
+            "the encoded body must round-trip byte-for-byte"
+        );
         assert!(
             decoded.len() > 8 && &decoded[1..4] == b"PNG",
             "decoded body must be a PNG"
@@ -3730,16 +3942,18 @@ mod tests {
         // store project, as JSON.stringify would), carrying one clip.
         let pushed = {
             let s = seeded_store();
-            assert!(!s.project.clips.is_empty(), "precondition: pushed project has clips");
+            assert!(
+                !s.project.clips.is_empty(),
+                "precondition: pushed project has clips"
+            );
             serde_json::to_value(&s.project).expect("project must serialize")
         };
         let before = app.store.lock().revision();
 
         // The command body, minus Tauri wrappers: parse loudly, swap, clear
         // the frame cache (a different project invalidates every cached frame).
-        let (project, _meta) =
-            octavius_app::persistence_ops::load_project_from_value(&pushed)
-                .expect("a TS-shaped project must hydrate");
+        let (project, _meta) = octavius_app::persistence_ops::load_project_from_value(&pushed)
+            .expect("a TS-shaped project must hydrate");
         app.frame_cache.lock().insert(
             FrameKey::new(0, 64, 64),
             RgbaFrame::new(64, 64, vec![1u8; 64 * 64 * 4]),
@@ -3752,7 +3966,10 @@ mod tests {
         app.frame_cache.lock().clear();
 
         let after = app.store.lock();
-        assert!(!after.project.clips.is_empty(), "the pushed clips must land");
+        assert!(
+            !after.project.clips.is_empty(),
+            "the pushed clips must land"
+        );
         assert!(
             after.revision() > before,
             "mirrors must re-read unconditionally after a swap"
@@ -3770,10 +3987,7 @@ mod tests {
         // defect this endpoint exists to remove.
         let app = seeded_app();
         let clip_count = app.store.lock().project.clips.len();
-        for bad in [
-            serde_json::json!({}),
-            serde_json::json!("not a project"),
-        ] {
+        for bad in [serde_json::json!({}), serde_json::json!("not a project")] {
             let res = octavius_app::persistence_ops::load_project_from_value(&bad);
             assert!(res.is_err(), "must reject {bad}");
         }
@@ -3816,7 +4030,10 @@ mod tests {
             let s = app.store.lock();
             select_canvas(&s.project)
         };
-        assert!(cw > 0 && ch > 0, "precondition: the seeded project has a canvas");
+        assert!(
+            cw > 0 && ch > 0,
+            "precondition: the seeded project has a canvas"
+        );
         let view = app.render_frame_png(0.0, 0, 0).expect("renders");
         assert_eq!(
             (cw, ch),
@@ -3841,7 +4058,10 @@ mod tests {
         assert!(returned.enabled, "the toggle must be honoured");
 
         let stored = *app.preview.lock();
-        assert!(stored.enabled, "the loop reads this cell — it must be enabled");
+        assert!(
+            stored.enabled,
+            "the loop reads this cell — it must be enabled"
+        );
         assert_eq!(
             (returned.width, returned.height),
             (stored.width, stored.height),
@@ -3913,8 +4133,14 @@ mod tests {
             track_id: "v1".into(),
             asset_id: None,
             name: "a".into(),
-            display: TimeRange { from: 0.0, to: 1000.0 },
-            trim: TimeRange { from: 0.0, to: 1000.0 },
+            display: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: Default::default(),
             details: serde_json::json!({"volume": 100}),
             applied_effects: vec![],
@@ -3965,7 +4191,10 @@ mod tests {
         assert!(s.dispatch(EditorCommand::SetZoom { zoom: 9.0 }));
         s.cancel_batch(true);
         assert_eq!(s.history.depth(), h0, "cancelled batch burns no entry");
-        assert_eq!(s.project.ui.zoom, zoom_before, "cancel(true) restores state");
+        assert_eq!(
+            s.project.ui.zoom, zoom_before,
+            "cancel(true) restores state"
+        );
     }
 
     /// Clipboard copy → paste is ONE undo entry through the endpoint path.
@@ -4041,11 +4270,20 @@ mod tests {
     /// Shape endpoint contract: a real Shape clip carrying the render keys.
     #[test]
     fn shape_endpoint_contract_emits_real_shape() {
-        use octavius_core::model::ClipType;
         use octavius_app::timeline_ops::{add_shape_at, DEFAULT_SHAPE_COLOR};
+        use octavius_core::model::ClipType;
         let mut s = seeded_store();
         let id = add_shape_at(
-            &mut s, "v1", 1000.0, 5000.0, 10.0, 20.0, 300.0, 150.0, DEFAULT_SHAPE_COLOR, 8.0,
+            &mut s,
+            "v1",
+            1000.0,
+            5000.0,
+            10.0,
+            20.0,
+            300.0,
+            150.0,
+            DEFAULT_SHAPE_COLOR,
+            8.0,
         )
         .expect("shape created");
         let clip = &s.project.clips[&id];
@@ -4063,12 +4301,17 @@ mod tests {
         use octavius_core::commands::EditorCommand;
         use octavius_core::model::AppliedEffect;
         let mut s = seeded_store();
-        s.project.clips.get_mut("a").unwrap().applied_effects.push(AppliedEffect {
-            id: "e1".into(),
-            kind: "blur".into(),
-            params: serde_json::json!({"radius": 2.0, "__preset": "x"}),
-            enabled: false,
-        });
+        s.project
+            .clips
+            .get_mut("a")
+            .unwrap()
+            .applied_effects
+            .push(AppliedEffect {
+                id: "e1".into(),
+                kind: "blur".into(),
+                params: serde_json::json!({"radius": 2.0, "__preset": "x"}),
+                enabled: false,
+            });
         assert!(s.copy_effects_to_clipboard("a", None));
         assert!(s.dispatch(EditorCommand::EffectPaste { clipId: "a".into() }));
         let fx = &s.project.clips["a"].applied_effects;
@@ -4077,5 +4320,4 @@ mod tests {
         assert!(fx[1].enabled);
         assert!(fx[1].params.get("__preset").is_none());
     }
-
 }
