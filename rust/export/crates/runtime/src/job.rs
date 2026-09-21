@@ -207,7 +207,10 @@ impl DiagReached {
     }
 }
 
-async fn run_export_pipeline(
+/// Test-only visibility for the transport-parity gate (`transport_parity`):
+/// the differential harness drives the legacy pipeline in-process without
+/// sockets. No behavior change; the WS/HTTP layers stay excluded.
+pub(crate) async fn run_export_pipeline(
     job_id: String,
     snapshot: ExportSnapshot,
     settings: ExportSettings,
