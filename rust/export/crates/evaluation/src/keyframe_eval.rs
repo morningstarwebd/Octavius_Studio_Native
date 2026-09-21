@@ -45,8 +45,7 @@ pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
                 return b.value;
             }
             let u = (time_ms - a.time) / span;
-            let progressed =
-                super::easing_catalog::segment_progress_snapshot(a, b, u);
+            let progressed = super::easing_catalog::segment_progress_snapshot(a, b, u);
             return a.value + (b.value - a.value) * progressed;
         }
     }
@@ -797,8 +796,8 @@ mod tests {
         };
         let unknown = sample_track(&make("magnitude"), 750.0);
         let declared_default = sample_track(&make("amount"), 750.0 * 0.4); // 1.2 default
-        // The default-amount curve is what an unknown key must produce, so
-        // compare against a track that passes no params at all.
+                                                                           // The default-amount curve is what an unknown key must produce, so
+                                                                           // compare against a track that passes no params at all.
         let bare = preset_track("overshoot");
         let bare_at = sample_track(&bare, 750.0);
         assert!(
