@@ -7,12 +7,12 @@ on:
       - 'apps/editor-ui/src/features/editor/render/shared/canonical*.ts'
       - 'apps/editor-ui/src/features/editor/render/shared/caption-word-evaluator.ts'
       - 'apps/editor-ui/src/features/editor/render/shared/caption-layout.ts'
-      - 'native-export-runtime/crates/evaluation/src/canonical.rs'
-      - 'native-export-runtime/crates/evaluation/src/word_resolve.rs'
-      - 'native-export-runtime/crates/evaluation/src/typography_eval.rs'
-      - 'native-export-runtime/crates/evaluation/src/transition_eval.rs'
-      - 'native-export-runtime/crates/evaluation/src/clip_eval.rs'
-      - 'native-export-runtime/tests/tests/canonical_parity_test.rs'
+      - 'rust/export/crates/evaluation/src/canonical.rs'
+      - 'rust/export/crates/evaluation/src/word_resolve.rs'
+      - 'rust/export/crates/evaluation/src/typography_eval.rs'
+      - 'rust/export/crates/evaluation/src/transition_eval.rs'
+      - 'rust/export/crates/evaluation/src/clip_eval.rs'
+      - 'rust/export/tests/tests/canonical_parity_test.rs'
       - '.github/workflows/canonical-parity.yml'
   pull_request:
     paths:
@@ -20,18 +20,18 @@ on:
       - 'apps/editor-ui/src/features/editor/render/shared/canonical*.ts'
       - 'apps/editor-ui/src/features/editor/render/shared/caption-word-evaluator.ts'
       - 'apps/editor-ui/src/features/editor/render/shared/caption-layout.ts'
-      - 'native-export-runtime/crates/evaluation/src/canonical.rs'
-      - 'native-export-runtime/crates/evaluation/src/word_resolve.rs'
-      - 'native-export-runtime/crates/evaluation/src/typography_eval.rs'
-      - 'native-export-runtime/crates/evaluation/src/clip_eval.rs'
-      - 'native-export-runtime/tests/tests/canonical_parity_test.rs'
-      - 'native-export-runtime/tests/tests/transition_parity_18.rs'
-      - 'native-export-runtime/crates/gpu/src/executor.rs'
-      - 'native-export-runtime/crates/gpu/src/shaders.rs'
-      - 'native-export-runtime/crates/evaluation/src/types.rs'
-      - 'native-export-runtime/crates/evaluation/src/transition_catalog.rs'
-      - 'native-export-runtime/crates/evaluation/src/transition_eval.rs'
-      - 'native-export-runtime/crates/render-graph/src/builder.rs'
+      - 'rust/export/crates/evaluation/src/canonical.rs'
+      - 'rust/export/crates/evaluation/src/word_resolve.rs'
+      - 'rust/export/crates/evaluation/src/typography_eval.rs'
+      - 'rust/export/crates/evaluation/src/clip_eval.rs'
+      - 'rust/export/tests/tests/canonical_parity_test.rs'
+      - 'rust/export/tests/tests/transition_parity_18.rs'
+      - 'rust/export/crates/gpu/src/executor.rs'
+      - 'rust/export/crates/gpu/src/shaders.rs'
+      - 'rust/export/crates/evaluation/src/types.rs'
+      - 'rust/export/crates/evaluation/src/transition_catalog.rs'
+      - 'rust/export/crates/evaluation/src/transition_eval.rs'
+      - 'rust/export/crates/render-graph/src/builder.rs'
 
 jobs:
   ts-parity:
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: native-export-runtime
+        working-directory: rust/export
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -73,8 +73,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            native-export-runtime/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('native-export-runtime/Cargo.lock') }}
+            rust/export/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/export/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
       - name: Rust parity gate
         run: CANONICAL_PARITY_TEST=1 cargo test -p integration-tests --test canonical_parity_test -- --test-threads=1
@@ -86,7 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: native-export-runtime
+        working-directory: rust/export
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -96,8 +96,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            native-export-runtime/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('native-export-runtime/Cargo.lock') }}
+            rust/export/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/export/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
       - name: Transition parity gate (GPU preferred, CPU fallback)
         run: cargo test -p integration-tests --test transition_parity_18 -- --test-threads=1
@@ -132,10 +132,10 @@ jobs:
           fi
       - uses: dtolnay/rust-toolchain@stable
       - name: Pre-build parity test (outside timer)
-        working-directory: native-export-runtime
+        working-directory: rust/export
         run: cargo test -p integration-tests --test canonical_parity_test --no-run
       - name: Check Rust evaluator perf budget (500ms)
-        working-directory: native-export-runtime
+        working-directory: rust/export
         run: |
           START=$(date +%s%N)
           CANONICAL_PARITY_TEST=1 cargo test -p integration-tests --test canonical_parity_test -- --test-threads=1
