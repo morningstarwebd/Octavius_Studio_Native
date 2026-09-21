@@ -149,7 +149,7 @@ Applies to: `octavius_probe_media`, `import_media`, `extract_thumbnail`, `projec
 
 Current grounding:
 
-* Shared, preview-safe: `native-export-runtime/crates/evaluation/` (engine, `clip_eval`, `keyframe_eval`,
+* Shared, preview-safe: `rust/export/crates/evaluation/` (engine, `clip_eval`, `keyframe_eval`,
   `transition_eval` time model, typography/word/text IR), `render-graph/` (builder chain
   source->transform->crop->masks->effects->composite, `effective_opacity`), `renderer/` (`render_frame`,
   `render_media_clip`, `render_text_clip`, `render_colormatte`, `render_shape`, `composite_*`, `sample_bilinear`),
@@ -229,7 +229,7 @@ without changing any kernel output.
 
 Sources: `apps/editor-ui/tests/` (~120), `render/shared/parity*`, `specs/`, `verify/bridge-wiring-gate.mjs`,
 `verify/bridge-wiring-allowlist.json`, `verify/capture-preview.mjs`.
-Destinations: `rust/engine/crates/*/tests/`, `native-export-runtime/tests/`, `apps/desktop/.../lib.rs` tests module, per-phase checklists.
+Destinations: `rust/engine/crates/*/tests/`, `rust/export/tests/`, `apps/desktop/.../lib.rs` tests module, per-phase checklists.
 Do: one-surface-per-change allowlist discipline; failing-first contract tests both sides (Rust payload-shape +
 TS `native-*-contract.test.ts`); shared seeded fixtures (empty, 1-track-1-clip, linked pair, marked, keyframed,
 masked, text, caption) driving TS reducer and Rust `Store` equally.
@@ -480,7 +480,7 @@ Scope: CSS-equivalent effects, WebGL effects, effect stacks, multiple instances 
 independent parameters per instance (no same-kind instance collision — see `effect-multipass-chain` tests),
 effect ordering/stacking, effect keyframes + curves, enable/disable, removal/reorder, GPU resource lifecycle
 (shader/program caching, uniform binding, texture/sampler management).
-Rust: `native-export-runtime/crates/effects/` kernels, `renderer/apply_effects` + `apply_css_fx`,
+Rust: `rust/export/crates/effects/` kernels, `renderer/apply_effects` + `apply_css_fx`,
 `evaluation/effect_eval.rs` (+ `keyframe_eval` for animated params), `render-graph` EffectStack nodes;
 `octavius-core/effects.rs` + `effects_registry.rs` stay the catalog authority.
 Wire: Effect Controls panel stays React; every param/keyframe/order commit goes through the ONE facade
@@ -570,7 +570,7 @@ Python + Next sidecar; web IDB/OPFS/localStorage/blob; Remotion fallback when na
   persistence_ops,export_manager,notices,inspectors}.rs`.
 * Playback: `rust/engine/crates/octavius-playback/src/{engine,scene,frame_cache,audio_sink,audio_chain}.rs`.
 * Media: `rust/engine/crates/octavius-media/src/{probe,registry,thumbnail,media_hash,asset_id}.rs`.
-* Shared render core: `native-export-runtime/crates/{evaluation,render-graph,renderer,snapshot,decoder,
+* Shared render core: `rust/export/crates/{evaluation,render-graph,renderer,snapshot,decoder,
   capabilities,preflight,forensic}/src/**` (preview path only).
 * UI surfaces: `timeline/*`, `player/*`, `scene/*`, `panels/*`, `control-item/*`, `menu-item/*`, `curves/*`,
   `crop-modal/*`, `media/*`, `audio/*` (transport shell), `render/shared/*` + `preview-cache/*`,
