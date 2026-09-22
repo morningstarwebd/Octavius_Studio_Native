@@ -615,9 +615,9 @@ test("classifyKeyframeName returns four distinct verdicts", () => {
 //
 // The tests above prove `validateSnapshot` *reports* correctly. None of them
 // prove the export pipeline *acts* on the report: deleting the `throw` in
-// `export-controller.ts` would leave all 30+ of them green while the gate
-// stopped gating. That is the specific gap item 3 names ("the contract gate must
-// actually gate").
+// `store/use-download-state.ts` would leave all 30+ of them green while the
+// gate stopped gating. That is the specific gap item 3 names ("the contract
+// gate must actually gate").
 //
 // The scan is a pure function over source text so the guard is negatively
 // testable by feeding it mutated copies — the frozen file is never modified to
@@ -631,9 +631,8 @@ const EXPORT_CONTROLLER = join(
   "src",
   "features",
   "editor",
-  "render",
-  "export",
-  "export-controller.ts",
+  "store",
+  "use-download-state.ts",
 );
 
 function stripComments(text: string): string {
@@ -723,7 +722,8 @@ const RUST_VALIDATOR_SRC = join(
   "..",
   "..",
   "..",
-  "native-export-runtime",
+  "rust",
+  "export",
   "crates",
   "snapshot",
   "src",
