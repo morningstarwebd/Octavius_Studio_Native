@@ -222,7 +222,7 @@ export default function Navbar({
   const handleExport = useCallback(async () => {
     try {
       const { routeExport } = await import("./hooks/use-native-runtime");
-      await routeExport((opts: { backend: "native" | "browser" }) => exportActionsRef.current.startExport(opts));
+      await routeExport((opts: { backend: "native" }) => exportActionsRef.current.startExport(opts));
     } catch (error) {
       console.error("Export failed:", error instanceof Error ? error.message : "Unknown error");
       const { setExportState: setExportStateCmd } = await import("./engine/commands");
@@ -416,17 +416,12 @@ const DownloadPopover = () => {
     try {
       const { routeExport } = await import("./hooks/use-native-runtime");
       await routeExport(
-        (opts: { backend: "native" | "browser" }) => actions.startExport(opts),
+        (opts: { backend: "native" }) => actions.startExport(opts),
         () => setShowSetupModal(true),
       );
     } finally {
       exportLockRef.current = false;
     }
-  };
-
-  const handleBrowserExport = () => {
-    setShowSetupModal(false);
-    actions.startExport({ backend: "browser" });
   };
 
   const handleNativeReady = () => {
@@ -442,7 +437,6 @@ const DownloadPopover = () => {
         onOpenChange={setShowSetupModal}
         state={runtimeState}
         onDetect={checkRuntime}
-        onBrowserExport={handleBrowserExport}
         onReady={handleNativeReady}
       />
       <Popover open={open} onOpenChange={setOpen}>
