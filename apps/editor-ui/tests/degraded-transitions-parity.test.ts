@@ -50,7 +50,7 @@ test("the TS flip animations are genuinely 3D rotateY (so native degradation is 
 });
 
 test("the native capability registry declares flip/flipEntry DEGRADED (not verified)", () => {
-  const g = resolve(ROOT, "native-export-runtime/crates/evaluation/src/typography/animation/gallery.rs");
+  const g = resolve(ROOT, "rust/export/crates/evaluation/src/typography/animation/gallery.rs");
   assert.ok(existsSync(g), "native gallery source must exist");
   const clean = stripComments(readFileSync(g, "utf8"));
   assert.ok(/DEGRADED: 3D rotateY/.test(clean), "flip must be declared DEGRADED: 3D rotateY in the registry");
@@ -74,7 +74,7 @@ test("the native capability registry declares flip/flipEntry DEGRADED (not verif
 test("negative control: a registry that marked flip as parity_verified would be rejected", () => {
   // If someone 'fixes' flip by setting parity_verified: true without geometry,
   // this assertion (which the real source passes) must fail loudly.
-  const g = resolve(ROOT, "native-export-runtime/crates/evaluation/src/typography/animation/gallery.rs");
+  const g = resolve(ROOT, "rust/export/crates/evaluation/src/typography/animation/gallery.rs");
   const clean = stripComments(readFileSync(g, "utf8"));
   assert.ok(
     !/Flip[\s\S]{0,200}parity_verified:\s*true/.test(clean),
