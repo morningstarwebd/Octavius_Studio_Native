@@ -18,6 +18,7 @@ import type { RuntimeStatus, Capability } from "../render/shared/protocol";
 import type { ExportBackend } from "../store/use-download-state";
 import { nativeExportConfig } from "../native-export/config";
 import { canExport, getStatusText } from "../render/shared/protocol";
+import { isNativeShell } from "../bridge/native-event-bridge";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -167,14 +168,23 @@ export async function routeExport(
   startExport: (opts: { backend: ExportBackend }) => Promise<void>,
   onShowSetupModal?: () => void,
 ): Promise<void> {
+  // In the Tauri shell the in-process Rust pipeline is always available —
+  // no WebSocket probe needed.
+  if (isNativeShell()) {
+    await startExport({ backend: "native" });
+    return;
+  }
+
   const state = await detectRuntime();
 
   if (state.connection === "connected" && state.compatibility === "compatible") {
     await startExport({ backend: "native" });
-  } else if (nativeExportConfig.installersAvailable) {
+  } else if (nativeExportConfig.installersAvailable || onShowSetupModal) {
     onShowSetupModal?.();
   } else {
-    await startExport({ backend: "browser" });
+    throw new Error(
+      "Native export runtime is not available. Start the runtime and try again.",
+    );
   }
 }
 
