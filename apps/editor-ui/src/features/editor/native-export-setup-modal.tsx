@@ -47,7 +47,6 @@ interface NativeExportSetupModalProps {
   onOpenChange: (open: boolean) => void;
   state: RuntimeState;
   onDetect: () => Promise<RuntimeState>;
-  onBrowserExport: () => void;
   onReady: () => void;
 }
 
@@ -58,7 +57,6 @@ export function NativeExportSetupModal({
   onOpenChange,
   state,
   onDetect,
-  onBrowserExport,
   onReady,
 }: NativeExportSetupModalProps) {
   const hasCalledReady = useRef(false);
@@ -174,11 +172,11 @@ export function NativeExportSetupModal({
                 Native Export isn&apos;t available on this platform
               </div>
               <div className="mt-1 text-sm text-muted-foreground">
-                You can still export using the browser pipeline.
+                Export requires the native Rust runtime for this project.
               </div>
             </div>
-            <Button variant="outline" onClick={onBrowserExport}>
-              Use Browser Export
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Close
             </Button>
           </div>
         </DialogContent>
@@ -253,7 +251,7 @@ export function NativeExportSetupModal({
             </div>
           ) : (
             <div className="text-sm text-muted-foreground">
-              You can continue using Browser Export in the meantime.
+              The native runtime is required for export.
             </div>
           )}
 
@@ -286,8 +284,8 @@ export function NativeExportSetupModal({
             >
               Detect Again
             </button>
-            <Button variant="ghost" size="sm" onClick={onBrowserExport}>
-              Use Browser Export
+            <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+              Close
             </Button>
           </div>
         </div>
