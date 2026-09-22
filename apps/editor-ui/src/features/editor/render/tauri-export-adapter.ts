@@ -79,7 +79,7 @@ interface TauriExportDoneEvent {
 
 /**
  * Export via the in-process Tauri pipeline. Returns null outside the shell
- * (caller falls back to browser export, same contract as `tryNativeExport`).
+ * (caller reports native-unavailable, same contract as `tryNativeExport`).
  */
 export async function tryTauriExport(
   snapshot: ExportSnapshot,
