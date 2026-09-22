@@ -35,10 +35,10 @@ export function buildExportTools() {
 
     set_export_quality: tool({
       description:
-        "Open the MP4 export flow with a preferred engine backend (native runtime or browser). The user confirms in the export dialog.",
+        "Open the MP4 export flow via the native Rust runtime. The user confirms in the export dialog.",
       inputSchema: zodSchema(
         z.object({
-          backend: z.enum(["native", "browser"]).optional(),
+          backend: z.enum(["native"]).optional(),
         }),
       ),
       needsApproval: requiresApproval("set_export_quality"),
