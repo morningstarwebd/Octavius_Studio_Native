@@ -1,12 +1,12 @@
 /**
  * useDownloadState - Local export system
  *
- * Two explicit export backends:
- *   - native: Rust runtime via WebSocket (requires runtime running)
- *   - browser: WebCodecs + FFmpeg.wasm (always available)
+ * Native-only export: Rust runtime via Tauri IPC (in-shell) or WebSocket
+ * (legacy standalone runtime). The browser export backend (WebCodecs +
+ * FFmpeg.wasm) was removed — see render/export/* deletion.
  *
  * Backend selection is made by the caller (navbar.tsx) via useNativeRuntime hook.
- * This module does NOT auto-detect — it executes whichever backend is requested.
+ * This module does NOT auto-detect — it executes the native backend.
  */
 
 import { useDownloadState as useDownloadStateEngine, engineStore } from "../engine";
@@ -32,7 +32,7 @@ interface DownloadState {
   exportCurrentFrame: number;
 }
 
-export type ExportBackend = "native" | "browser";
+export type ExportBackend = "native";
 
 // ─── Phase mapping (native runtime → editor stages) ─────────────────────────
 
@@ -102,42 +102,6 @@ async function runNativeExport(snapshot: any): Promise<void> {
   );
 }
 
-// ─── Browser export backend ─────────────────────────────────────────────────
-
-async function runBrowserExport(snapshot: any): Promise<void> {
-  const { ExportSession } = await import("../render/export-v2");
-
-  console.log("[Export Browser] Starting browser export...");
-
-  const session = new ExportSession(snapshot, (progress) => {
-    console.log(
-      `[Export Browser] Progress: ${(progress.progress * 100).toFixed(1)}% stage=${progress.stage}`,
-    );
-    engineStore.dispatch(
-      setExportStateCmd({
-        exportProgress: Math.round(progress.progress * 100),
-        exportStage: progress.stage,
-        exportDetail: progress.detail ?? "",
-        exportElapsedMs: progress.elapsedMs,
-        exportEstimatedMs: progress.estimatedRemainingMs,
-        exportTotalFrames: progress.totalFrames,
-        exportCurrentFrame: progress.currentFrame,
-      }),
-    );
-  });
-
-  const result = await session.export();
-
-  engineStore.dispatch(
-    setExportStateCmd({
-      exporting: false,
-      exportOutput: { url: result.url, type: "mp4" },
-      exportProgress: 100,
-      exportStage: "done",
-    }),
-  );
-}
-
 // ─── Hook ───────────────────────────────────────────────────────────────────
 
 export function useDownloadState() {
@@ -173,13 +137,13 @@ export function useDownloadState() {
         engineStore.dispatch(setExportStateCmd({ displayProgressModal })),
 
       /**
-       * Start export with explicit backend selection.
-       * @param options.backend - "native" (Rust runtime) or "browser" (WebCodecs + FFmpeg.wasm)
+       * Start export via the native Rust backend.
+       * @param options.backend - accepted ("native") for backward compat, ignored.
        */
       startExport: async (options?: { backend?: ExportBackend }) => {
-        const backend = options?.backend ?? "browser";
+        const backend = "native" as const;
 
-        // Create snapshot from live engine state (shared by both backends)
+        // Create snapshot from live engine state (fps/dimensions for native)
         const { createExportSnapshot } = await import("../render/export/snapshot");
         const snapshot = createExportSnapshot();
 
@@ -193,11 +157,14 @@ export function useDownloadState() {
         );
 
         try {
-          if (backend === "native") {
-            await runNativeExport(snapshot);
-          } else {
-            await runBrowserExport(snapshot);
+          // Gate: an invalid snapshot must abort before reaching native.
+          const { validateSnapshot } = await import("../render/shared/snapshot-validator");
+          const validation = validateSnapshot(snapshot);
+          if (!validation.valid) {
+            const errors = validation.structural.map((e) => e.message).join(", ");
+            throw new Error(`Invalid snapshot: ${errors}`);
           }
+          await runNativeExport(snapshot);
         } catch (error: any) {
           console.error(`[Export ${backend}] Failed:`, error);
           engineStore.dispatch(
