@@ -7,7 +7,7 @@
  * keeps the agent on the same code path a user uses — no separate render logic.
  */
 export interface ExportOptions {
-  backend?: "native" | "browser";
+  backend?: "native";
 }
 
 type ExportImpl = (opts: ExportOptions) => Promise<{ ok: boolean; url?: string; error?: string }>;
