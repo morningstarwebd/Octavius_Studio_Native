@@ -4,7 +4,7 @@
  * Checks if the Rust native export runtime is running locally,
  * submits the export snapshot, and streams progress.
  *
- * Returns null if the runtime is not available (fall back to browser export).
+ * Returns null if the runtime is not available (caller reports native-unavailable).
  */
 
 import type { ExportSnapshot } from "./export/types";
