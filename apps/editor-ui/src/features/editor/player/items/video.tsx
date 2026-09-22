@@ -705,7 +705,7 @@ export const Video = ({
   // Rotoscope subject: a cutout clip driven by a browser-native matte set.
   // Replaces the raw <video>/GPU media with a canvas that composites the
   // IndexedDB matte via destination-in — the single shared path used by
-  // live preview, preview-cache bakes, and export-v2.
+  // live preview, preview-cache bakes, and native export.
   const rotoSetId = ((item as any).rotoscopeMatteSetId ??
     (details as any).rotoscopeMatteSetId) as string | undefined;
   const rotoVersion = ((item as any).rotoscopeMatteVersion ??
