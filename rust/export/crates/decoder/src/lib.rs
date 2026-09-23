@@ -17,6 +17,8 @@ use tracing::{debug, info, warn};
 
 pub mod prefetch;
 pub use prefetch::{PrefetchBuffer, PrefetchProvider};
+pub mod streaming;
+pub use streaming::StreamingVideoProvider;
 
 // ─── Frame data types ────────────────────────────────────────────────────────
 
@@ -814,8 +816,10 @@ impl VideoProvider {
                     .arg("rgba")
                     .arg("-");
             }
+            let attempt_t0 = Instant::now();
             let output = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path)
                 .context("ffmpeg decode failed")?;
+            let attempt_elapsed_us = attempt_t0.elapsed().as_micros() as u64;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -847,6 +851,7 @@ impl VideoProvider {
                     requested_source_ms = original_target_ms,
                     decoded_pts_ms = target_ms,
                     attempt = attempt + 1,
+                    attempt_elapsed_us = attempt_elapsed_us,
                     "video.decode",
                 );
                 return Ok(VideoFrame {
@@ -872,6 +877,7 @@ impl VideoProvider {
                 requested_source_ms = original_target_ms,
                 decoded_pts_ms = target_ms,
                 attempt = attempt + 1,
+                attempt_elapsed_us = attempt_elapsed_us,
                 data_len = data.len(),
                 "video.decode-truncated",
             );
@@ -990,6 +996,8 @@ impl FrameProvider for VideoProvider {
                 return Ok(cached.clone());
             }
         }
+        // Diagnostic only: wall time of the ffmpeg decode (cache misses only).
+        let decode_t0 = Instant::now();
         let frame = self.decode_frame_sync(time_ms)?;
         debug!(
             target: "native_preview",
@@ -997,6 +1005,7 @@ impl FrameProvider for VideoProvider {
             requested_frame_idx = frame_idx,
             decoded_pts_ms = frame.pts_ms,
             data_len = frame.data.len(),
+            decode_elapsed_us = decode_t0.elapsed().as_micros() as u64,
             "video.decode-result",
         );
         {
