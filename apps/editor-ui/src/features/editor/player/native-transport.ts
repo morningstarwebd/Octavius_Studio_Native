@@ -45,6 +45,14 @@ import {
 export const NATIVE_PLAYBACK_TICK_EVENT = "octavius://playback-tick";
 
 /**
+ * Anchor event — emitted on play / pause / seek / play-after-end transitions,
+ * NOT every tick. The browser uses the anchor to derive a continuous playhead
+ * on every browser-driven repaint, independent of how often Rust emits the
+ * playback-tick event. See `native-playhead-anchor.ts`.
+ */
+export const NATIVE_PLAYBACK_ANCHOR_EVENT = "octavius://playback-anchor";
+
+/**
  * Mirror of `octavius_app`'s serialized `PlaybackTransport`.
  *
  * `playhead_ms` / `playback_rate` / `loop_in_ms` / `loop_out_ms` are `f64` in
@@ -64,6 +72,38 @@ export interface NativePlaybackTransport {
 	/** Loop out-point in milliseconds. */
 	loop_out_ms: number;
 }
+
+/**
+ * Mirror of `octavius_app`'s serialized `PlaybackAnchor`. Emitted only on
+ * transport transitions (play / pause / seek / play-after-end), so the IPC
+ * cost is paid once per state change. The browser derives the visible
+ * playhead from this anchor on every rAF — see
+ * `native-playhead-anchor.ts`.
+ */
+export interface NativePlaybackAnchor {
+	/** Playhead position at the moment the anchor was captured (ms). */
+	anchor_playhead_ms: number;
+	/** Wall-clock millisecond at the Rust side when the anchor was captured.
+	 *  Field is reserved for future cross-process wall-clock use; the browser
+	 *  today uses its own `performance.now()` receive-stamp instead, because
+	 *  Rust's monotonic `Instant` and the browser's `performance.now()` are
+	 *  not in a shared time origin. */
+	anchor_epoch_ms: number;
+	/** Playback rate active at the anchor moment (1 = real time). */
+	playback_rate: number;
+	/** True iff the transport is currently playing at the anchor moment. */
+	playing: boolean;
+}
+
+/** The four wire fields, used by the contract test to detect drift. */
+export const NATIVE_ANCHOR_FIELDS = [
+	"anchor_playhead_ms",
+	"anchor_epoch_ms",
+	"playback_rate",
+	"playing",
+] as const satisfies readonly (keyof NativePlaybackAnchor)[];
+
+export type NativeAnchorListener = (anchor: NativePlaybackAnchor) => void;
 
 /** The six wire fields, used by the contract test to detect drift. */
 export const NATIVE_TRANSPORT_FIELDS = [
