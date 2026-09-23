@@ -400,6 +400,9 @@ impl TimelineRenderer {
             }
         };
 
+        // Diagnostic only: wall time of the provider fetch (cache hit or ffmpeg
+        // decode inside `VideoProvider::get_frame`).
+        let fetch_t0 = std::time::Instant::now();
         let frame = match provider.get_frame(media.local_time_ms) {
             Ok(f) => f,
             Err(e) => {
@@ -421,6 +424,7 @@ impl TimelineRenderer {
             decoded_pts_ms = frame.pts_ms,
             decoded_w = frame.width,
             decoded_h = frame.height,
+            fetch_elapsed_us = fetch_t0.elapsed().as_micros() as u64,
             "video.frame",
         );
 
