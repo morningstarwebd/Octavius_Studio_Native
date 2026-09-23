@@ -153,6 +153,8 @@ test("the adapter subscribes to octavius://playback-anchor via the bridge", () =
 		assert.ok(listen, "must subscribe to the anchor event");
 		const payload = listen!.payload as { event: string };
 		assert.equal(payload.event, NATIVE_PLAYBACK_ANCHOR_EVENT);
+		// Gate provability: quoted literal required in contract test (see verify/bridge-wiring-gate.mjs checkEntryProvability)
+		assert.equal(NATIVE_PLAYBACK_ANCHOR_EVENT, "octavius://playback-anchor");
 	} finally {
 		host.teardown();
 		reset();

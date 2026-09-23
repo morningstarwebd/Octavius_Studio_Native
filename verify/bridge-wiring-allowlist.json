@@ -64,6 +64,12 @@
       "contractTest": "apps/editor-ui/tests/native-preview-contract.test.ts",
       "wiredOn": "2026-09-18"
     },
+    "octavius://playback-anchor": {
+      "reason": "Phase 6 continuous-playhead anchor surface. The Rust shell's playback clock (spawn_playback_clock, apps/desktop/src-tauri/src/lib.rs:2667) emits PlaybackAnchor { anchor_playhead_ms, anchor_epoch_ms, playback_rate, playing } on every transport transition (play/pause/seek/play-after-end). The browser derives a continuous playhead at rAF via anchor + (performance.now() - anchorReceivedAt) * rate, independent of the 8 ms tick cadence. Read-only — the tick surface still carries the discrete playhead_ms for legacy consumers.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md Phase 6",
+      "contractTest": "apps/editor-ui/tests/native-playhead-anchor-contract.test.ts",
+      "wiredOn": "2026-09-21"
+    },
     "octavius_preview_config": {
       "reason": "GATE 1.4 write half. The ONLY way PreviewConfig.enabled becomes true (no compiled-in default). Also derives the streamed size from the sequence canvas when given 0 and clamps a hostile size at the boundary. Called from player/native-preview-driver.ts.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; IMPLEMENTATION_CHECKLIST.md GATE 1.4",
