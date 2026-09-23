@@ -1,6 +1,7 @@
 // player/live-playhead.ts
 //
-// Frame-accurate playhead channel (Phase 2 — store-decoupling refactor).
+// Frame-accurate playhead channel (Phase 2 — store-decoupling refactor,
+// extended in the preview-pipeline refactor for Phase 6).
 //
 // Before: every live/cached playback frame dispatched SET_PLAYHEAD into the
 // engine store, waking the ~10 playhead-dependent UI subscribers
@@ -15,10 +16,19 @@
 // subscribers; 10Hz is plenty for a scrubber / timecode and cuts the cascade
 // cost by ~3x. Critical handoff positions (segment boundaries, mark-out loops,
 // seeks, pause) use { force: true } to land in the store immediately.
+//
+// Phase 6 (preview-pipeline refactor): the native Rust clock publishes a
+// monotonic-time anchor on play / pause / seek transitions, and the browser
+// derives the visible playhead from that anchor on every rAF. The
+// `livePlayheadRef.current` value is now derived from the anchor when one is
+// available, falling back to the legacy discrete-tick value otherwise. This
+// makes the playhead motion independent of Rust's clock tick cadence — see
+// `native-playhead-anchor.ts` for the full derivation.
 
 import { engineStore } from "../engine/engine-core";
 import { setPlayhead } from "../engine/commands";
 import { recordExecution } from "./native-execution-proof";
+import { readNativePlayheadMs } from "./native-playhead-anchor";
 
 export const livePlayheadRef: { current: number } = { current: 0 };
 
@@ -92,11 +102,16 @@ export function hasNativePlayheadAuthority(): boolean {
  * The native clock's writer. Deliberately bypasses the latch — this IS the
  * authority — and reuses the same throttled store path so the UI subscriber
  * cascade is unchanged from the web path.
+ *
+ * Phase 6: prefer the continuous anchor-based read when an anchor is
+ * installed (`readNativePlayheadMs()`); fall back to the legacy discrete
+ * value when the anchor has not been published yet (boot / web-only build).
  */
 export function pushNativePlayhead(ms: number): void {
 	recordExecution("live.playhead", "native", "native-clock-writer");
-	livePlayheadRef.current = ms;
-	dispatchStoreThrottled(ms, false);
+	const continuous = readNativePlayheadMs();
+	livePlayheadRef.current = continuous ?? ms;
+	dispatchStoreThrottled(continuous ?? ms, false);
 }
 
 // Store-only path for the player.tsx rAF sync loop. It mirrors the live frame
