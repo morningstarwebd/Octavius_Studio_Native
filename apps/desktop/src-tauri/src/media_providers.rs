@@ -266,6 +266,19 @@ pub fn required_sources_pub(project: &Project) -> Vec<String> {
     v
 }
 
+/// Whether new video sources open as `StreamingVideoProvider` (persistent
+/// ffmpeg pipe) instead of `VideoProvider` (per-frame spawn).
+///
+/// Defaults to ON: the streaming provider falls back to single-frame decode
+/// per request on any stream trouble, so it degrades rather than breaks. Set
+/// `OCTAVIUS_STREAMING_DECODE=0|false|no|off` to force the legacy path (e.g.
+/// for a file the persistent child mishandles).
+fn streaming_decode_enabled() -> bool {
+    std::env::var("OCTAVIUS_STREAMING_DECODE")
+        .map(|v| !matches!(v.to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .unwrap_or(true)
+}
+
 /// Open a decoder for one source, choosing by the file that `src` names,
 /// with a caller-supplied ffmpeg budget.
 ///
@@ -293,9 +306,15 @@ fn open_provider_with_timeout(
                 .map_err(|e| format!("{e:#}"))
         }
         "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" => {
-            ner_decoder::VideoProvider::open_blocking_with_timeout(&path, timeout)
-                .map(|p| Arc::new(p) as Provider)
-                .map_err(|e| format!("{e:#}"))
+            if streaming_decode_enabled() {
+                ner_decoder::StreamingVideoProvider::open_blocking_with_timeout(&path, timeout)
+                    .map(|p| Arc::new(p) as Provider)
+                    .map_err(|e| format!("{e:#}"))
+            } else {
+                ner_decoder::VideoProvider::open_blocking_with_timeout(&path, timeout)
+                    .map(|p| Arc::new(p) as Provider)
+                    .map_err(|e| format!("{e:#}"))
+            }
         }
         other => Err(format!("unsupported media extension '{other}'")),
     }
