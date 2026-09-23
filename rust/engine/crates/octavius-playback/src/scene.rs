@@ -52,7 +52,7 @@ use ner_evaluation::types::{CancellationToken, EvaluatedFrame, FrameContext};
 use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
 use ner_renderer::{
-    fonts::build_font_store, fonts::used_families_for, RenderedFrame, TimelineRenderer,
+    fonts::build_font_store, fonts::used_families_for, FontStore, RenderedFrame, TimelineRenderer,
 };
 use ner_snapshot::{
     Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState,
@@ -712,6 +712,48 @@ pub fn render_monitor_with_providers(
     Ok(scale_rgba(&rendered.rgba, full_w, full_h, width, height))
 }
 
+/// Monitor render that reuses a caller-owned font store.
+///
+/// Same pixels as [`render_monitor_with_providers`]; the only difference is
+/// that the expensive `build_font_store` step is skipped. The preview
+/// pipeline holds one `Arc<FontStore>` per render snapshot and calls this on
+/// every frame, so per-frame font rebuilds (HTTP client construction, disk
+/// cache reads, font parsing) do not recur during steady-state playback.
+///
+/// The caller must rebuild its font store when the project's font list or the
+/// set of families referenced by text/caption clips changes; otherwise text
+/// renders with stale typefaces.
+pub fn render_monitor_with_cached_resources(
+    project: &Project,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+    font_store: &Arc<FontStore>,
+) -> anyhow::Result<RenderedFrame> {
+    let state = project_to_state(project);
+    let full_w = state.width.max(1);
+    let full_h = state.height.max(1);
+    let fps = scene_fps(project);
+    let ctx = FrameContext {
+        frame_index: frame_index_at(time_ms, fps),
+        time_ms,
+        fps,
+        width: full_w,
+        height: full_h,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
+    };
+    let frame = EvaluationEngine::new().evaluate(&state, &ctx);
+    let rendered = TimelineRenderer::new(full_w, full_h)
+        .with_font_store(Arc::clone(font_store))
+        .render_frame(&frame, providers)?;
+    if (width, height) == (full_w, full_h) || width == 0 || height == 0 {
+        return Ok(rendered);
+    }
+    Ok(scale_rgba(&rendered.rgba, full_w, full_h, width, height))
+}
+
 fn scale_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> RenderedFrame {
     let mut out = vec![0u8; (dw * dh * 4) as usize];
     for y in 0..dh {
@@ -928,5 +970,26 @@ mod tests {
         }
         assert!((r / n as u64) > 200, "red matte must dominate");
         assert!((b / n as u64) < 50, "blue must stay near background");
+    }
+
+    #[test]
+    fn render_monitor_with_cached_resources_matches_uncached_pixels() {
+        // The preview pipeline caches the font store across frames; the
+        // cached path must produce byte-identical pixels to the uncached
+        // path, or "persistent fonts" would be a visual regression.
+        let p = project_with_clip();
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let plain = render_monitor_with_providers(&p, 2000.0, 64, 36, &providers).unwrap();
+        let state = project_to_state(&p);
+        let used = used_families_for(&state.clips);
+        let font_store = Arc::new(build_font_store(&state.fonts, &used, &font_cache_dir()));
+        let cached =
+            render_monitor_with_cached_resources(&p, 2000.0, 64, 36, &providers, &font_store)
+                .unwrap();
+        assert_eq!((cached.width, cached.height), (plain.width, plain.height));
+        assert_eq!(
+            cached.rgba, plain.rgba,
+            "cached font store must not change rendered pixels"
+        );
     }
 }
