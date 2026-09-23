@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use symphonia::core::audio::{AudioBufferRef, Signal};
 use symphonia::core::codecs::{Decoder, DecoderOptions};
 use symphonia::core::formats::FormatOptions;
@@ -36,11 +37,146 @@ pub struct DecodedAudio {
 
 // ─── Video info ──────────────────────────────────────────────────────────────
 
+#[derive(Debug)]
 struct VideoInfo {
     width: u32,
     height: u32,
     fps: f64,
     duration_ms: f64,
+}
+
+/// Upper bound for one synchronous ffmpeg probe (`-i` header read).
+///
+/// Probing only reads container headers and normally finishes in well under a
+/// second. Without a bound, a hung ffmpeg (network stall, AV lock, corrupt
+/// file) blocks the caller forever — observed as the whole Tauri window going
+/// "Not Responding" the moment native preview opened its first video source.
+pub const FFMPEG_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Upper bound for ONE synchronous ffmpeg frame-decode attempt.
+///
+/// A single 640p raw frame normally decodes in seconds at most. Each retry in
+/// `decode_frame_sync` gets its own budget; the whole decode stays bounded by
+/// `attempts × this value` instead of hanging indefinitely.
+pub const FFMPEG_DECODE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Typed failure for a bounded ffmpeg invocation that exceeded its budget.
+///
+/// The child is killed before this is returned, so the caller can record the
+/// source as failed/skipped instead of waiting forever.
+#[derive(thiserror::Error, Debug)]
+pub enum FfmpegTimeout {
+    #[error("ffmpeg {op} timed out after {timeout:?} for {path}")]
+    TimedOut {
+        op: &'static str,
+        timeout: Duration,
+        path: String,
+    },
+}
+
+/// Kill an ffmpeg child that exceeded its budget and reap it.
+///
+/// On Windows this kills the whole process TREE (`taskkill /T`): a plain
+/// `Child::kill` only terminates the direct child, so any grandchild it
+/// spawned keeps running with our drained pipes open — which would stall the
+/// reader-thread joins in `run_ffmpeg_bounded` until the grandchild exits on
+/// its own (the timeout that wasn't). Direct-spawned ffmpeg has no
+/// grandchildren, so the tree kill is a no-op there beyond the child itself.
+fn kill_child_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        let _ = StdCommand::new("taskkill")
+            .arg("/PID")
+            .arg(child.id().to_string())
+            .arg("/T")
+            .arg("/F")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+/// Run one ffmpeg child to completion with a hard wall-clock budget.
+///
+/// Spawns the child with piped stdout/stderr, drains both on reader threads
+/// (so a large raw frame can never fill the OS pipe and deadlock the wait),
+/// then polls for exit. On expiry the child is killed and reaped before the
+/// typed timeout error is returned — no orphan ffmpeg survives the call.
+fn run_ffmpeg_bounded(
+    command: &mut StdCommand,
+    timeout: Duration,
+    op: &'static str,
+    path: &Path,
+) -> Result<std::process::Output> {
+    use std::io::Read as _;
+
+    tracing::debug!(
+        target: "native_preview",
+        op,
+        timeout_ms = timeout.as_millis() as u64,
+        path = %path.display(),
+        "ffmpeg.start",
+    );
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().context("failed to spawn ffmpeg")?;
+
+    let mut stdout = child.stdout.take();
+    let stdout_drain = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(handle) = stdout.as_mut() {
+            let _ = handle.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let mut stderr = child.stderr.take();
+    let stderr_drain = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(handle) = stderr.as_mut() {
+            let _ = handle.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait().context("failed to wait on ffmpeg")? {
+            Some(status) => {
+                let stdout = stdout_drain.join().unwrap_or_default();
+                let stderr = stderr_drain.join().unwrap_or_default();
+                return Ok(std::process::Output {
+                    status,
+                    stdout,
+                    stderr,
+                });
+            }
+            None => {
+                if Instant::now() >= deadline {
+                    kill_child_tree(&mut child);
+                    let _ = stdout_drain.join();
+                    let _ = stderr_drain.join();
+                    tracing::warn!(
+                        target: "native_preview",
+                        op,
+                        timeout_ms = timeout.as_millis() as u64,
+                        path = %path.display(),
+                        "ffmpeg.timeout",
+                    );
+                    return Err(FfmpegTimeout::TimedOut {
+                        op,
+                        timeout,
+                        path: path.display().to_string(),
+                    }
+                    .into());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
 }
 
 fn detect_file_type(path: &Path) -> Option<String> {
@@ -277,13 +413,26 @@ async fn probe_video(path: &Path) -> Result<VideoInfo> {
 ///
 /// Identical parsing to the async path — both funnel through
 /// [`parse_video_info`], so the two cannot drift.
-fn probe_video_sync(path: &Path) -> Result<VideoInfo> {
+///
+/// Probe with a caller-supplied budget, clamped to [`FFMPEG_PROBE_TIMEOUT`].
+///
+/// The snapshot path passes its *remaining* whole-operation budget here so a
+/// single probe can never outlive the snapshot deadline (a bare
+/// between-sources deadline check would still let one 10 s probe blow an 8 s
+/// budget). A non-positive budget fails fast without spawning.
+fn probe_video_sync_with_timeout(path: &Path, timeout: Duration) -> Result<VideoInfo> {
+    if timeout.is_zero() {
+        return Err(FfmpegTimeout::TimedOut {
+            op: "probe",
+            timeout,
+            path: path.display().to_string(),
+        }
+        .into());
+    }
     let ffmpeg = find_ffmpeg()?;
-    let output = StdCommand::new(&ffmpeg)
-        .arg("-i")
-        .arg(path)
-        .arg("-hide_banner")
-        .output()
+    let mut cmd = StdCommand::new(&ffmpeg);
+    cmd.arg("-i").arg(path).arg("-hide_banner");
+    let output = run_ffmpeg_bounded(&mut cmd, timeout.min(FFMPEG_PROBE_TIMEOUT), "probe", path)
         .context("Failed to run ffmpeg")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     parse_video_info(&stderr)
@@ -550,7 +699,16 @@ impl VideoProvider {
     /// [`VideoProvider::open`]; only the wait differs. Callers cache the
     /// provider, so this spawns ffmpeg once per distinct source.
     pub fn open_blocking(path: &Path) -> Result<Self> {
-        let info = probe_video_sync(path)?;
+        Self::open_blocking_with_timeout(path, FFMPEG_PROBE_TIMEOUT)
+    }
+
+    /// Blocking open with a caller-supplied probe budget.
+    ///
+    /// Carries the snapshot's remaining budget into the probe so enabling
+    /// native preview can never stall on one source past the whole-snapshot
+    /// deadline. Fails fast (no spawn) on a non-positive budget.
+    pub fn open_blocking_with_timeout(path: &Path, timeout: Duration) -> Result<Self> {
+        let info = probe_video_sync_with_timeout(path, timeout)?;
         info!(
             "Video (blocking): {}x{} @ {:.2}fps, {:.1}s",
             info.width,
@@ -575,6 +733,20 @@ impl VideoProvider {
     }
 
     fn decode_frame_sync(&self, target_ms: f64) -> Result<VideoFrame> {
+        self.decode_frame_sync_with_timeout(target_ms, FFMPEG_DECODE_TIMEOUT)
+    }
+
+    /// Decode with a caller-supplied per-attempt budget, clamped to
+    /// [`FFMPEG_DECODE_TIMEOUT`].
+    ///
+    /// Each retry gets at most `timeout`, so the whole decode stays within
+    /// `attempts × timeout` instead of hanging past the snapshot deadline.
+    fn decode_frame_sync_with_timeout(
+        &self,
+        target_ms: f64,
+        timeout: Duration,
+    ) -> Result<VideoFrame> {
+        let attempt_budget = timeout.min(FFMPEG_DECODE_TIMEOUT);
         let ffmpeg = find_ffmpeg()?;
         let expected = (self.width * self.height * 4) as usize;
         let duration_sec = self.duration_ms / 1000.0;
@@ -603,10 +775,10 @@ impl VideoProvider {
         let offsets = [0.0_f64, 0.5, 2.0];
 
         for (attempt, offset) in offsets.iter().enumerate() {
-            let output = if *offset == 0.0 {
+            let mut cmd = StdCommand::new(&ffmpeg);
+            if *offset == 0.0 {
                 // Direct input seek — current approach
-                StdCommand::new(&ffmpeg)
-                    .arg("-hide_banner")
+                cmd.arg("-hide_banner")
                     .arg("-loglevel")
                     .arg("error")
                     .arg("-ss")
@@ -619,18 +791,13 @@ impl VideoProvider {
                     .arg("rawvideo")
                     .arg("-pix_fmt")
                     .arg("rgba")
-                    .arg("-")
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .output()
-                    .context("ffmpeg decode failed")?
+                    .arg("-");
             } else {
                 // Two-stage seek: input seek earlier for keyframe stability,
                 // then output seek forward to the exact requested timestamp.
                 let early_sec = (time_sec - offset).max(0.0);
                 let fwd_sec = time_sec - early_sec;
-                StdCommand::new(&ffmpeg)
-                    .arg("-hide_banner")
+                cmd.arg("-hide_banner")
                     .arg("-loglevel")
                     .arg("error")
                     .arg("-ss")
@@ -645,12 +812,10 @@ impl VideoProvider {
                     .arg("rawvideo")
                     .arg("-pix_fmt")
                     .arg("rgba")
-                    .arg("-")
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .output()
-                    .context("ffmpeg decode failed")?
-            };
+                    .arg("-");
+            }
+            let output = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path)
+                .context("ffmpeg decode failed")?;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -674,6 +839,16 @@ impl VideoProvider {
                     "pre_native_decoder_output",
                     &format!("t{:.0}", target_ms),
                 );
+                // Phase 0 frame-identity trace (diagnostic only): which
+                // attempt produced the frame, and which (possibly clamped)
+                // timestamp its `pts_ms` carries.
+                debug!(
+                    target: "native_preview",
+                    requested_source_ms = original_target_ms,
+                    decoded_pts_ms = target_ms,
+                    attempt = attempt + 1,
+                    "video.decode",
+                );
                 return Ok(VideoFrame {
                     width: self.width,
                     height: self.height,
@@ -691,6 +866,15 @@ impl VideoProvider {
             }
 
             // data.len() > expected: truncate to exactly one frame
+            // Phase 0 frame-identity trace (diagnostic only).
+            debug!(
+                target: "native_preview",
+                requested_source_ms = original_target_ms,
+                decoded_pts_ms = target_ms,
+                attempt = attempt + 1,
+                data_len = data.len(),
+                "video.decode-truncated",
+            );
             return Ok(VideoFrame {
                 width: self.width,
                 height: self.height,
@@ -711,8 +895,8 @@ impl VideoProvider {
                     self.path.display(), target_ms, near_end, last_frame_ms,
                 );
                 let time_sec = last_frame_ms / 1000.0;
-                let out = StdCommand::new(&ffmpeg)
-                    .arg("-hide_banner")
+                let mut cmd = StdCommand::new(&ffmpeg);
+                cmd.arg("-hide_banner")
                     .arg("-loglevel")
                     .arg("error")
                     .arg("-ss")
@@ -725,15 +909,25 @@ impl VideoProvider {
                     .arg("rawvideo")
                     .arg("-pix_fmt")
                     .arg("rgba")
-                    .arg("-")
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .output();
+                    .arg("-");
+                let out = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path);
                 if let Ok(output) = out {
                     if output.status.success() && output.stdout.len() == expected {
                         warn!(
                             "[DECODE] path={} last-frame retry at {:.2}ms SUCCEEDED — holding last frame",
                             self.path.display(), last_frame_ms,
+                        );
+                        // Phase 0 frame-identity trace (diagnostic only).
+                        // Note `pts_ms` carries `target_ms` (existing
+                        // behavior, unchanged) while the pixels are the last
+                        // frame — the pair exposes hold-last-frame in the
+                        // trace instead of hiding it.
+                        debug!(
+                            target: "native_preview",
+                            requested_source_ms = original_target_ms,
+                            decoded_pts_ms = target_ms,
+                            last_frame_ms = last_frame_ms,
+                            "video.decode-last-frame",
                         );
                         return Ok(VideoFrame {
                             width: self.width,
@@ -774,13 +968,37 @@ impl FrameProvider for VideoProvider {
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
         let frame_idx = (time_ms * self.fps / 1000.0).round() as i64;
+        // Phase 0 frame-identity trace (diagnostic only): requested source
+        // time → quantized cache key. No behavior change.
+        debug!(
+            target: "native_preview",
+            requested_source_ms = time_ms,
+            requested_frame_idx = frame_idx,
+            provider_fps = self.fps,
+            "video.request",
+        );
         {
             let cache = self.cache.lock().unwrap();
             if let Some(cached) = cache.get(&frame_idx) {
+                debug!(
+                    target: "native_preview",
+                    requested_source_ms = time_ms,
+                    requested_frame_idx = frame_idx,
+                    decoded_pts_ms = cached.pts_ms,
+                    "video.cache-hit",
+                );
                 return Ok(cached.clone());
             }
         }
         let frame = self.decode_frame_sync(time_ms)?;
+        debug!(
+            target: "native_preview",
+            requested_source_ms = time_ms,
+            requested_frame_idx = frame_idx,
+            decoded_pts_ms = frame.pts_ms,
+            data_len = frame.data.len(),
+            "video.decode-result",
+        );
         {
             let mut cache = self.cache.lock().unwrap();
             if cache.len() >= self.cache_size {
@@ -1065,5 +1283,104 @@ mod tests {
             normalized.iter().any(|d| d.contains("c:/ffmpeg")),
             "well-known dirs must search C:/ffmpeg (and its bin): {normalized:?}"
         );
+    }
+
+    /// A command that sleeps ~30s on any platform, without depending on ffmpeg.
+    #[cfg(windows)]
+    fn sleep_command() -> StdCommand {
+        // `ping -n 30` waits ~29s; `timeout /T` would be the obvious choice
+        // but it aborts when stdin is not a console (as in tests/services).
+        let mut cmd = StdCommand::new("cmd");
+        cmd.arg("/C").arg("ping -n 30 127.0.0.1 > NUL");
+        cmd
+    }
+
+    /// A command that sleeps ~30s on any platform, without depending on ffmpeg.
+    #[cfg(not(windows))]
+    fn sleep_command() -> StdCommand {
+        let mut cmd = StdCommand::new("sleep");
+        cmd.arg("30");
+        cmd
+    }
+
+    /// A command that exits immediately with success on any platform.
+    #[cfg(windows)]
+    fn noop_command() -> StdCommand {
+        let mut cmd = StdCommand::new("cmd");
+        cmd.arg("/C").arg("exit 0");
+        cmd
+    }
+
+    /// A command that exits immediately with success on any platform.
+    #[cfg(not(windows))]
+    fn noop_command() -> StdCommand {
+        StdCommand::new("true")
+    }
+
+    #[test]
+    fn bounded_runner_kills_a_hung_child_and_names_the_source() {
+        // A hung child must surface as a typed timeout quickly — never hang
+        // the caller. The budget here is deliberately tiny so the test stays
+        // fast; production uses `FFMPEG_PROBE_TIMEOUT` / `FFMPEG_DECODE_TIMEOUT`.
+        let budget = Duration::from_millis(300);
+        let path = Path::new("Z:/hung/clip.mp4");
+        let t0 = Instant::now();
+        let mut cmd = sleep_command();
+        let err = run_ffmpeg_bounded(&mut cmd, budget, "probe", path)
+            .expect_err("a 30s sleep must exceed a 300ms budget");
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "the runner must return near the budget, took {elapsed:?}"
+        );
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("timed out") && msg.contains("clip.mp4"),
+            "the timeout error must name the op and the source, got: {msg}"
+        );
+        assert!(
+            err.downcast_ref::<FfmpegTimeout>().is_some(),
+            "the timeout must be a typed FfmpegTimeout, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn bounded_runner_passes_through_a_fast_child_untouched() {
+        // Bounding must not change the success path: exit status and piped
+        // stdout/stderr still arrive intact.
+        let mut cmd = noop_command();
+        let out = run_ffmpeg_bounded(&mut cmd, Duration::from_secs(10), "probe", Path::new("x"))
+            .expect("a fast child must succeed");
+        assert!(out.status.success());
+    }
+
+    #[test]
+    fn probe_with_zero_budget_fails_fast_without_spawning() {
+        // A non-positive remaining budget (snapshot deadline already gone)
+        // must surface the typed timeout without spawning a child at all.
+        let err = probe_video_sync_with_timeout(Path::new("x.mp4"), Duration::ZERO)
+            .expect_err("zero budget must fail");
+        assert!(
+            err.downcast_ref::<FfmpegTimeout>().is_some(),
+            "must be the typed timeout, got: {err:#}"
+        );
+        let opened = VideoProvider::open_blocking_with_timeout(Path::new("x.mp4"), Duration::ZERO);
+        assert!(
+            opened.is_err(),
+            "the blocking open carries the same fast-fail contract"
+        );
+    }
+
+    #[test]
+    fn ffmpeg_timeout_error_display_names_op_budget_and_source() {
+        let err = FfmpegTimeout::TimedOut {
+            op: "decode",
+            timeout: Duration::from_secs(15),
+            path: "C:/media/clip.mp4".to_string(),
+        };
+        let msg = format!("{err}");
+        assert!(msg.contains("decode"), "op named: {msg}");
+        assert!(msg.contains("15s"), "budget named: {msg}");
+        assert!(msg.contains("clip.mp4"), "source named: {msg}");
     }
 }
