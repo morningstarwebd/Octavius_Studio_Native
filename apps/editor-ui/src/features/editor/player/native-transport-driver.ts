@@ -50,6 +50,10 @@ import {
 import { NATIVE_BUILD_REV } from "./native-preview";
 import { pushNativePlayhead, setNativePlayheadAuthority } from "./live-playhead";
 import { noteNativePreviewTransport } from "./native-preview-scrub";
+import {
+	installNativeAnchor,
+	uninstallNativeAnchor,
+} from "./native-playhead-anchor";
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
 export type NativeInvoke = <T>(
@@ -335,6 +339,9 @@ export function installNativeTransportDriver(): () => void {
 	installed = true;
 	unlistenTick = installNativeTransport();
 	unsubscribeAuthority = subscribeNativeTransport(applyNativeTransport);
+	// Phase 6: also install the anchor surface so `livePlayheadRef` reads a
+	// continuous value (anchor + rAF delta) instead of discrete tick samples.
+	installNativeAnchor();
 
 	return uninstallNativeTransportDriver;
 }
@@ -348,6 +355,7 @@ export function uninstallNativeTransportDriver(): void {
 	unlistenTick?.();
 	unlistenTick = null;
 	uninstallNativeTransport();
+	uninstallNativeAnchor();
 	setNativePlayheadAuthority(false);
 }
 
