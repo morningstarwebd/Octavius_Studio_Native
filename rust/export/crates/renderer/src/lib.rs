@@ -5,7 +5,7 @@ use ner_evaluation::types::*;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 pub mod fonts;
 pub mod grading;
@@ -410,6 +410,19 @@ impl TimelineRenderer {
                 return Ok(());
             }
         };
+        // Phase 0 frame-identity trace (diagnostic only): timeline frame →
+        // requested source time → decoded frame identity. No behavior change.
+        debug!(
+            target: "native_preview",
+            timeline_frame = frame_idx,
+            clip_id = clip.clip_id.as_str(),
+            src = media.src.as_str(),
+            requested_source_ms = media.local_time_ms,
+            decoded_pts_ms = frame.pts_ms,
+            decoded_w = frame.width,
+            decoded_h = frame.height,
+            "video.frame",
+        );
 
         // Validate frame data size before any processing
         let expected_bytes = (frame.width * frame.height * 4) as usize;
