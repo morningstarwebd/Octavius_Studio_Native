@@ -10,8 +10,26 @@
 //!   `Math.floor((t / 1000) * fps)` frame mapping).
 //! - mark-in/out loop wrap (existing `advance` behavior).
 //!
-//! The engine clock is the per-frame authority (live-playhead split); the
-//! desktop layer mirrors it into the `Store` via `SET_PLAYHEAD` (history-
+//! Monotonic playback anchor (preview-pipeline fix)
+//! -----------------------------------------------
+//! Before this change the clock advanced the playhead by per-tick `dt`:
+//!     playhead_ms += dt
+//! which made timer jitter visible as the playhead stepping in irregular
+//! chunks. The fix is to treat playback time as an *absolute* function of a
+//! monotonic clock:
+//!     current_playhead_ms =
+//!         anchor_playhead_ms
+//!       + (Instant::now() - anchor_instant).as_secs_f64() * 1000.0 * rate
+//!
+//! The clock thread now wakes up at whatever cadence it likes (16 ms, 120 ms,
+//! 4 ms) and the playhead remains continuous. The visible motion on screen
+//! depends on the *frontend's* sampling rate, not on the clock's wake cadence.
+//!
+//! `tick(dt_ms)` keeps its old semantics for the test suite (manual advance +
+//! pause-at-end), but while `playing` it also re-anchors so callers can read
+//! `current_playhead_ms()` and get a value consistent with the manual advance.
+//!
+//! The desktop layer mirrors it into the `Store` via `SET_PLAYHEAD` (history-
 //! excluded, like the TS ~10Hz store throttle but lossless natively).
 
 /// Clamp matching the `SET_PLAYBACK_RATE` reducer rule.
@@ -23,6 +41,13 @@ pub fn clamp_playback_rate(rate: f64) -> f64 {
 }
 
 /// TS play/pause/loop transport state.
+///
+/// `anchor_playhead_ms` + `anchor_instant` form a (playhead, wall-clock) pair:
+/// `current_playhead = anchor + (now - anchor_instant) * rate`. The pair is
+/// refreshed by [`PlaybackEngine::play`], [`PlaybackEngine::tick`],
+/// [`PlaybackEngine::seek`], [`PlaybackEngine::step_frame`] and
+/// [`PlaybackEngine::sync_from_store`], and cleared by
+/// [`PlaybackEngine::pause`] and [`PlaybackEngine::stop`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TransportState {
     pub playing: bool,
@@ -31,6 +56,13 @@ pub struct TransportState {
     pub loop_enabled: bool,
     pub loop_in_ms: f64,
     pub loop_out_ms: f64,
+    /// Playhead position at `anchor_instant`. Together with `anchor_instant`,
+    /// this anchors the monotonic playback time used by [`PlaybackEngine::current_playhead_ms`].
+    pub anchor_playhead_ms: f64,
+    /// Monotonic instant at which `anchor_playhead_ms` was captured. `None`
+    /// when paused / stopped / never played — in that case
+    /// [`PlaybackEngine::current_playhead_ms`] falls back to `playhead_ms`.
+    pub anchor_instant: Option<std::time::Instant>,
 }
 
 impl Default for TransportState {
@@ -42,6 +74,8 @@ impl Default for TransportState {
             loop_enabled: false,
             loop_in_ms: 0.0,
             loop_out_ms: 0.0,
+            anchor_playhead_ms: 0.0,
+            anchor_instant: None,
         }
     }
 }
@@ -56,6 +90,17 @@ impl PlaybackEngine {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Capture the monotonic-time anchor at the current `playhead_ms`.
+    ///
+    /// Called by every playhead-mutating API so that
+    /// [`Self::current_playhead_ms`] returns a value consistent with what the
+    /// mutation wrote.
+    fn reanchor(&mut self) {
+        self.transport.anchor_playhead_ms = self.transport.playhead_ms;
+        self.transport.anchor_instant = Some(std::time::Instant::now());
+    }
+
     /// Advance clock by dt; applies mark-in/out loop clamp (TS loop behavior).
     pub fn advance(&mut self, dt_ms: f64) {
         if !self.transport.playing {
@@ -78,23 +123,35 @@ impl PlaybackEngine {
             self.transport.playhead_ms = 0.0;
         }
         self.transport.playing = true;
+        // Anchor at "this instant, the playhead is where the legacy field
+        // says it is". The clock thread reads this to derive the continuous
+        // playback position via `current_playhead_ms`.
+        self.reanchor();
     }
 
-    /// SET_PLAYING(false).
+    /// SET_PLAYING(false). Clears the anchor so [`Self::current_playhead_ms`]
+    /// falls back to the frozen `playhead_ms`.
     pub fn pause(&mut self) {
         self.transport.playing = false;
+        self.transport.anchor_instant = None;
     }
 
     /// STOP: pause + return to 0 (capability-map transport row).
     pub fn stop(&mut self) {
         self.transport.playing = false;
         self.transport.playhead_ms = 0.0;
+        self.transport.anchor_instant = None;
+        self.transport.anchor_playhead_ms = 0.0;
     }
 
     /// Scrub/seek: clamp into content and pause (TS SEEK pauses playback).
     pub fn seek(&mut self, time_ms: f64, upper_ms: f64) {
         self.transport.playing = false;
         self.transport.playhead_ms = time_ms.max(0.0).min(upper_ms.max(0.0));
+        // A paused engine has no anchor — `current_playhead_ms` returns the
+        // clamped `playhead_ms` directly. The next `play()` re-anchors.
+        self.transport.anchor_playhead_ms = self.transport.playhead_ms;
+        self.transport.anchor_instant = None;
     }
 
     /// Frame step (`preview-transport.tsx` step back/forward). A step is a
@@ -110,6 +167,10 @@ impl PlaybackEngine {
     /// One clock tick: advance, then pause exactly at the content end when
     /// not looping (Remotion `loop={false}` parity). Returns true while
     /// playing after the tick.
+    ///
+    /// On every tick that keeps `playing = true` the anchor is refreshed, so
+    /// the legacy field and `current_playhead_ms` agree. On the tick that
+    /// pauses at content end the anchor is dropped (mirrors `pause()`).
     pub fn tick(&mut self, dt_ms: f64, upper_ms: f64) -> bool {
         if !self.transport.playing {
             return false;
@@ -120,8 +181,11 @@ impl PlaybackEngine {
         {
             self.transport.playhead_ms = upper_ms.max(0.0);
             self.transport.playing = false;
+            self.transport.anchor_instant = None;
+            self.transport.anchor_playhead_ms = self.transport.playhead_ms;
             return false;
         }
+        self.reanchor();
         true
     }
 
@@ -131,6 +195,37 @@ impl PlaybackEngine {
         self.transport.playhead_ms = playhead_ms.max(0.0);
         self.transport.playing = playing;
         self.transport.playback_rate = clamp_playback_rate(rate);
+        if playing {
+            // The store is asserting playback — anchor so the next tick
+            // reads a continuous position rather than jumping to the legacy
+            // value.
+            self.reanchor();
+        } else {
+            self.transport.anchor_instant = None;
+            self.transport.anchor_playhead_ms = self.transport.playhead_ms;
+        }
+    }
+
+    /// The monotonic-time playback position.
+    ///
+    /// While `playing` and `anchor_instant.is_some()`, this is the linear
+    /// function `anchor + (now - anchor) * rate` — a continuous value that
+    /// the clock thread can sample at any cadence without stepping. While
+    /// paused/stopped, it falls back to the frozen `playhead_ms`.
+    ///
+    /// `upper_ms` is applied identically to [`Self::tick`]: the function
+    /// clamps to `[0, upper_ms]` and reports whether the playhead is still
+    /// inside content. Returning `current_playhead_ms().max(0.0).min(upper_ms)`
+    /// is what the preview render loop wants.
+    pub fn current_playhead_ms(&self, upper_ms: f64) -> f64 {
+        let raw = match (self.transport.playing, self.transport.anchor_instant) {
+            (true, Some(instant)) => {
+                let elapsed_ms = instant.elapsed().as_secs_f64() * 1000.0;
+                self.transport.anchor_playhead_ms + elapsed_ms * self.transport.playback_rate
+            }
+            _ => self.transport.playhead_ms,
+        };
+        raw.max(0.0).min(upper_ms.max(0.0))
     }
 }
 
@@ -192,5 +287,143 @@ mod tests {
         e.transport.playhead_ms = 900.0;
         e.advance(200.0);
         assert!(e.transport.playhead_ms < 1000.0);
+    }
+
+    // ── monotonic anchor ─────────────────────────────────────────────────
+    //
+    // The preview pipeline derives the visible playhead from the anchor on
+    // every render-loop iteration. These tests pin the contract:
+    //   1. play() re-anchors at the current playhead;
+    //   2. current_playhead_ms() advances continuously with wall time;
+    //   3. pause() clears the anchor and freezes the value;
+    //   4. seek() clears the anchor and freezes the value at the clamp;
+    //   5. tick() during playback re-anchors (manual advance stays coherent).
+    //
+    // The point is to guarantee that NO OTHER wake cadence is needed: the
+    // clock thread can sample `current_playhead_ms` at any rate and read a
+    // continuous value, instead of accumulating `dt` per tick.
+
+    #[test]
+    fn play_anchors_at_current_playhead() {
+        let mut e = PlaybackEngine::new();
+        e.transport.playhead_ms = 1234.0;
+        e.play(10_000.0);
+        assert!(e.transport.playing);
+        assert!(e.transport.anchor_instant.is_some());
+        assert!((e.transport.anchor_playhead_ms - 1234.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn current_playhead_advances_with_wall_time_while_playing() {
+        let mut e = PlaybackEngine::new();
+        e.play(10_000.0);
+        // The anchor is captured at `play()`. Wait a measurable interval
+        // (long enough that scheduling jitter cannot fake the result) and
+        // assert the function has advanced.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = e.current_playhead_ms(10_000.0);
+        assert!(
+            now >= 15.0,
+            "after ~20ms the anchor formula must report ~20ms (rate=1); got {now}"
+        );
+        // Without the anchor (paused), the value freezes — even though wall
+        // time keeps passing.
+        e.pause();
+        let frozen = e.current_playhead_ms(10_000.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let still_frozen = e.current_playhead_ms(10_000.0);
+        assert!(
+            (frozen - still_frozen).abs() < 1e-9,
+            "paused anchor must freeze the value at {frozen}, got {still_frozen}"
+        );
+    }
+
+    #[test]
+    fn current_playhead_scales_with_playback_rate() {
+        let mut e = PlaybackEngine::new();
+        e.play(10_000.0);
+        e.transport.playback_rate = 2.0;
+        e.transport.anchor_playhead_ms = 0.0;
+        e.transport.anchor_instant = Some(std::time::Instant::now());
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let now = e.current_playhead_ms(10_000.0);
+        // rate=2 means a 10ms sleep reports ~20ms of playhead advance. The
+        // bound is wide on purpose: under workspace test load the OS can
+        // deliver a much later wake than the requested sleep duration, and
+        // the assertion is about the *direction* (rate-scaled, positive)
+        // rather than the precise delta.
+        assert!(
+            (15.0..=100.0).contains(&now),
+            "rate=2 over a 10ms sleep must report at least 15ms (rate-scaled); got {now}"
+        );
+        // And, also defensively, that the read is bounded by elapsed wall
+        // time × rate + a small slack for arithmetic noise. If this fails the
+        // anchor formula is leaking `playhead_ms` instead of elapsed*rate.
+        assert!(
+            now <= 100.0,
+            "rate=2 over a 10ms sleep must not report more than 100ms; got {now}"
+        );
+    }
+
+    #[test]
+    fn current_playhead_clamps_to_upper_when_overshooting() {
+        let mut e = PlaybackEngine::new();
+        e.play(50.0);
+        // Anchor far past the upper so the formula exceeds the boundary.
+        e.transport.anchor_playhead_ms = 100.0;
+        e.transport.anchor_instant = Some(std::time::Instant::now());
+        let now = e.current_playhead_ms(50.0);
+        assert!(
+            (now - 50.0).abs() < 1e-9,
+            "the anchor formula must clamp to upper_ms; got {now}"
+        );
+    }
+
+    #[test]
+    fn stop_clears_anchor_and_returns_to_zero() {
+        let mut e = PlaybackEngine::new();
+        e.transport.playhead_ms = 500.0;
+        e.play(10_000.0);
+        assert!(e.transport.anchor_instant.is_some());
+        e.stop();
+        assert!(!e.transport.playing);
+        assert_eq!(e.transport.playhead_ms, 0.0);
+        assert!(e.transport.anchor_instant.is_none());
+        // current_playhead falls back to playhead_ms.
+        assert_eq!(e.current_playhead_ms(10_000.0), 0.0);
+    }
+
+    #[test]
+    fn tick_re_anchors_so_current_playhead_stays_consistent() {
+        // The legacy manual tick API must continue to be coherent with the
+        // anchor: after a tick of 500ms, current_playhead_ms() reads 500ms
+        // immediately (no waiting required).
+        let mut e = PlaybackEngine::new();
+        e.play(10_000.0);
+        assert!(e.tick(500.0, 10_000.0));
+        let now = e.current_playhead_ms(10_000.0);
+        // The anchor was just set to 500; even if no wall time has passed
+        // (or a tiny bit has), the read must be at or just above 500.
+        assert!(
+            (500.0..=510.0).contains(&now),
+            "tick should re-anchor so current_playhead reads ~500ms; got {now}"
+        );
+    }
+
+    #[test]
+    fn sync_from_store_with_playing_true_anchors_immediately() {
+        // Hydration after load/undo/redo: the store asserts playback truth,
+        // and the engine must anchor at that instant so the next tick does
+        // not jump back to a stale position.
+        let mut e = PlaybackEngine::new();
+        e.sync_from_store(750.0, true, 1.0);
+        assert!(e.transport.playing);
+        assert!(e.transport.anchor_instant.is_some());
+        assert!((e.transport.anchor_playhead_ms - 750.0).abs() < 1e-9);
+        let now = e.current_playhead_ms(10_000.0);
+        assert!(
+            (750.0..=760.0).contains(&now),
+            "anchored engine reads the store playhead immediately; got {now}"
+        );
     }
 }
