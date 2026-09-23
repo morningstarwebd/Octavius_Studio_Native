@@ -28,6 +28,8 @@ tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
+thiserror = "1"
+tracing = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 rfd = "0.14"
@@ -42,6 +44,11 @@ octavius-playback = { path = "../../../rust/engine/crates/octavius-playback", fe
 ner-protocol = { path = "../../../rust/export/crates/protocol" }
 ner-capabilities = { path = "../../../rust/export/crates/capabilities" }
 ner-evaluation = { path = "../../../rust/export/crates/evaluation" }
+# Preview pipeline caches font-store across frames; expose the canonical
+# `build_font_store` / `used_families_for` boundary. Already a transitive
+# dep through `ner-runtime`, but spelled out so the cache layer doesn't
+# depend on the runtime crate's re-export surface.
+ner-renderer = { path = "../../../rust/export/crates/renderer" }
 # Media frame providers for the native preview. Lock 5 explicitly allows the
 # `decoder/` READ path in the preview call graph (only `encoder/`/`muxer/`/
 # `runtime/` are export-only), and `render_monitor_with_providers` already
