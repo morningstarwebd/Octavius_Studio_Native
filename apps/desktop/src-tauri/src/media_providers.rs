@@ -37,12 +37,39 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use octavius_core::model::{ClipType, Project};
 use parking_lot::Mutex;
 
 /// A live decoder for one media source.
 type Provider = Arc<dyn ner_decoder::FrameProvider>;
+
+/// Backstop budget for the legacy unbounded [`MediaProviderCache::snapshot`]
+/// shape (scrub path). Generous on purpose: per-source ffmpeg timeouts bound
+/// each open, this only caps pathological many-source projects.
+const SNAPSHOT_FALLBACK_BUDGET: Duration = Duration::from_secs(60);
+
+/// Outcome of a deadline-bounded provider snapshot.
+///
+/// `providers` is the map the renderer consumes. `timed_out_sources` names
+/// sources never attempted because the deadline expired first — the caller
+/// must surface them (log + skipped-media reporting) since they are absent
+/// from both the provider map and the failure map by design.
+pub struct MediaSnapshot {
+    providers: HashMap<String, Provider>,
+    timed_out: Vec<String>,
+}
+
+impl MediaSnapshot {
+    pub(crate) fn providers(self) -> HashMap<String, Provider> {
+        self.providers
+    }
+
+    pub(crate) fn timed_out_sources(&self) -> &[String] {
+        &self.timed_out
+    }
+}
 
 /// Which `ClipType`s can actually *consume* a frame provider.
 ///
@@ -94,7 +121,33 @@ impl MediaProviderCache {
     /// MUST be called with the store lock **released** (Lock 4): the first call
     /// for a new source spawns ffmpeg. The caller passes an already-cloned
     /// project for the same reason.
+    ///
+    /// Backstopped by [`SNAPSHOT_FALLBACK_BUDGET`]: no caller of the
+    /// unbounded shape can wait indefinitely. Prefer
+    /// [`MediaProviderCache::snapshot_with_deadline`] with the caller's own
+    /// deadline wherever one exists (the streaming snapshot path always has
+    /// one).
     pub fn snapshot(&self, project: &Project) -> HashMap<String, Provider> {
+        self.snapshot_with_deadline(project, Instant::now() + SNAPSHOT_FALLBACK_BUDGET)
+            .providers
+    }
+
+    /// Deadline-bounded provider snapshot.
+    ///
+    /// Before each source the remaining budget is checked; a source reached
+    /// after the deadline is recorded in [`MediaSnapshot::timed_out_sources`]
+    /// and never attempted, so one bad source cannot stall the whole preview.
+    /// Each attempted open receives only the *remaining* budget
+    /// (`deadline.saturating_duration_since(now)`), so no single ffmpeg
+    /// invocation outlives the snapshot deadline.
+    ///
+    /// Sources skipped by the deadline are NOT recorded as failed: the
+    /// deadline is transient, and poisoning the failure map would blacken the
+    /// clip until the project changes. Genuinely failing opens (including
+    /// ffmpeg timeouts, whose child is already killed) are recorded as failed
+    /// exactly like before.
+    #[must_use = "timed-out sources must be surfaced (log + skipped_sources), never dropped silently"]
+    pub fn snapshot_with_deadline(&self, project: &Project, deadline: Instant) -> MediaSnapshot {
         let needed = required_sources(project);
 
         // Phase 1 — drop providers and failure records for sources the project
@@ -106,31 +159,52 @@ impl MediaProviderCache {
             inner.failed.retain(|src, _| needed.contains(src));
         }
 
+        // Sorted for a deterministic open order (the set iteration order is
+        // random, which made multi-source timeout behavior unreproducible).
+        let mut pending: Vec<String> = needed.into_iter().collect();
+        pending.sort();
+
         // Phase 2 — open whatever is missing. Done one at a time so a slow or
         // hanging decoder cannot stall the whole preview: each open is
         // independent and failures are isolated.
-        for src in &needed {
+        let mut timed_out = Vec::new();
+        for src in pending {
             let already = {
                 let inner = self.inner.lock();
-                inner.providers.contains_key(src) || inner.failed.contains_key(src)
+                inner.providers.contains_key(&src) || inner.failed.contains_key(&src)
             };
             if already {
                 continue;
             }
-            match open_provider(src, &self.assets_dir) {
+            if Instant::now() >= deadline {
+                timed_out.push(src);
+                continue;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match open_provider_with_timeout(&src, &self.assets_dir, remaining) {
                 Ok(provider) => {
-                    self.inner.lock().providers.insert(src.clone(), provider);
+                    self.inner.lock().providers.insert(src, provider);
                 }
                 Err(reason) => {
                     // Loud, once per source (Lock 7): a clip that cannot decode
-                    // must be attributable, not just black.
-                    eprintln!("[native-preview] media source unavailable: {src} ({reason})");
-                    self.inner.lock().failed.insert(src.clone(), reason);
+                    // must be attributable, not just black. Structured so
+                    // `RUST_LOG=native_preview=...` isolates the stall.
+                    tracing::warn!(
+                        target: "native_preview",
+                        src = src.as_str(),
+                        reason = reason.as_str(),
+                        "media source unavailable",
+                    );
+                    self.inner.lock().failed.insert(src, reason);
                 }
             }
         }
 
-        self.inner.lock().providers.clone()
+        let providers = self.inner.lock().providers.clone();
+        MediaSnapshot {
+            providers,
+            timed_out,
+        }
     }
 
     /// How many providers are live. Diagnostics/tests.
@@ -181,8 +255,28 @@ fn required_sources(project: &Project) -> HashSet<String> {
         .collect()
 }
 
-/// Open a decoder for one source, choosing by the file that `src` names.
-fn open_provider(src: &str, assets_dir: &Path) -> Result<Provider, String> {
+/// Public version of `required_sources` for callers that want to compute the
+/// snapshot identity without paying the open cost. Used by
+/// [`crate::preview_pipeline::build_snapshot`] to derive a render-relevant
+/// diff key.
+pub fn required_sources_pub(project: &Project) -> Vec<String> {
+    let set = required_sources(project);
+    let mut v: Vec<String> = set.into_iter().collect();
+    v.sort();
+    v
+}
+
+/// Open a decoder for one source, choosing by the file that `src` names,
+/// with a caller-supplied ffmpeg budget.
+///
+/// Only the video arm consumes `timeout` (image opens are local disk decodes
+/// with no child process). The video probe is clamped to `timeout`, so this
+/// open can never outlive the snapshot's remaining budget.
+fn open_provider_with_timeout(
+    src: &str,
+    assets_dir: &Path,
+    timeout: Duration,
+) -> Result<Provider, String> {
     let path = octavius_media::resolve_media_source(src, assets_dir)
         .ok_or_else(|| "source does not name a readable file".to_string())?;
 
@@ -199,7 +293,7 @@ fn open_provider(src: &str, assets_dir: &Path) -> Result<Provider, String> {
                 .map_err(|e| format!("{e:#}"))
         }
         "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" => {
-            ner_decoder::VideoProvider::open_blocking(&path)
+            ner_decoder::VideoProvider::open_blocking_with_timeout(&path, timeout)
                 .map(|p| Arc::new(p) as Provider)
                 .map_err(|e| format!("{e:#}"))
         }
@@ -596,6 +690,62 @@ mod tests {
         // Second call must not re-attempt (no second ffmpeg spawn).
         let second = cache.snapshot(&project);
         assert!(second.is_empty());
+        assert_eq!(cache.failed_count(), 1);
+    }
+
+    /// A video file ffmpeg cannot probe (corrupt bytes, hung-transport
+    /// stand-in) is recorded once and reported as skipped — the same
+    /// `Err → failed map → unresolved_sources` path a probe/decode timeout
+    /// takes. The frame renders without the clip instead of hanging the
+    /// caller, and the failure is never retried per frame.
+    #[test]
+    fn corrupt_video_is_recorded_once_and_reported_skipped() {
+        require_ffmpeg();
+        let dir = std::env::temp_dir().join("octavius-preview-corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bad.mp4"), b"not a video file at all").unwrap();
+
+        let cache = MediaProviderCache::new(dir);
+        let project = project_with(vec![clip_with_src("v1", "video", Some("bad.mp4"))]);
+
+        let providers = cache.snapshot(&project);
+        assert!(providers.is_empty(), "nothing decodable to provide");
+        assert_eq!(cache.failed_count(), 1);
+        assert!(cache.failure_reason("bad.mp4").is_some());
+        assert_eq!(
+            cache.unresolved_sources(),
+            vec!["bad.mp4".to_string()],
+            "the frame must be able to say which clip is missing from it"
+        );
+
+        // A second snapshot must reuse the recorded failure, not respawn ffmpeg.
+        assert!(cache.snapshot(&project).is_empty());
+        assert_eq!(cache.failed_count(), 1);
+    }
+
+    /// An expired snapshot deadline skips unattempted sources WITHOUT
+    /// poisoning the failure map: the deadline is transient, so the next
+    /// snapshot with a live budget retries the source normally.
+    #[test]
+    fn snapshot_with_expired_deadline_skips_without_poisoning_failures() {
+        let cache = MediaProviderCache::new(PathBuf::from("."));
+        let project = project_with(vec![clip_with_src("v1", "video", Some("gone.mp4"))]);
+
+        // `Instant::now()` is already past by the time the loop checks it:
+        // no open is ever attempted, so no ffmpeg spawns here at all.
+        let outcome = cache.snapshot_with_deadline(&project, Instant::now());
+        assert_eq!(outcome.timed_out_sources(), &["gone.mp4".to_string()]);
+        assert_eq!(
+            cache.failed_count(),
+            0,
+            "deadline-skipped sources must not be recorded as failed"
+        );
+        assert!(outcome.providers().is_empty());
+
+        // A later snapshot with a live budget attempts the source for real
+        // (and records the genuine resolution failure for THIS project).
+        let retry = cache.snapshot(&project);
+        assert!(retry.is_empty());
         assert_eq!(cache.failed_count(), 1);
     }
 
