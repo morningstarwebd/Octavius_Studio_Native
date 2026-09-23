@@ -657,6 +657,8 @@ pub fn render_frame(
     fps: f64,
 ) -> Result<RenderedFrame, anyhow::Error> {
     let key = PreviewFrameKey::at_time(time_ms, fps, width, height);
+    // Diagnostic only: wall time of the scene pass below.
+    let render_t0 = Instant::now();
     // Phase 0 frame-identity trace (diagnostic only): the timeline time the
     // snapshot renderer is asked for, and the key it maps to.
     tracing::debug!(
@@ -676,6 +678,17 @@ pub fn render_frame(
         &snapshot.providers,
         &snapshot.font_store,
     )?;
+    // Diagnostic only: wall time of the scene pass (evaluate + rasterize +
+    // the provider fetch inside). Pairs with `render_frame.build` above.
+    tracing::debug!(
+        target: "native_preview",
+        time_ms = time_ms,
+        desired_frame = key.frame_index,
+        out_w = rendered.width,
+        out_h = rendered.height,
+        elapsed_us = render_t0.elapsed().as_micros() as u64,
+        "render_frame.done",
+    );
     let skipped_sources = collect_skipped(snapshot, time_ms);
     Ok(RenderedFrame {
         key,
