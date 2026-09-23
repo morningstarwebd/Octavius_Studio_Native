@@ -8,6 +8,7 @@ description = "Media decoding (video, audio, image)"
 [dependencies]
 ner-protocol.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
 image.workspace = true
 symphonia.workspace = true
 tokio.workspace = true
