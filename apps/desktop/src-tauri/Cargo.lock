@@ -3522,6 +3522,7 @@ dependencies = [
  "image",
  "ner-protocol",
  "symphonia",
+ "thiserror 1.0.69",
  "tokio",
  "tracing",
 ]
@@ -3655,6 +3656,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "thiserror 1.0.69",
  "tracing",
 ]
 
@@ -4189,6 +4191,7 @@ dependencies = [
  "ner-decoder",
  "ner-evaluation",
  "ner-protocol",
+ "ner-renderer",
  "ner-runtime",
  "octavius-app",
  "octavius-core",
@@ -4203,7 +4206,9 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
+ "thiserror 1.0.69",
  "tokio-util",
+ "tracing",
  "uuid",
 ]
 
