@@ -12,10 +12,23 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::Instant;
 
 use ner_protocol::snapshot::Font;
 
 use crate::FontStore;
+
+/// Typed failure for a deadline-bounded font-store build.
+///
+/// The build never blocks past `deadline`; the first font reached after
+/// expiry aborts the whole build with the family name attached, so the caller
+/// (native preview snapshot) can fall back to its cached store instead of
+/// hanging Native activation on a network fetch.
+#[derive(thiserror::Error, Debug)]
+pub enum FontStoreTimeout {
+    #[error("font store build exceeded deadline while resolving family '{family}'")]
+    DeadlineExceeded { family: String },
+}
 
 /// Infer a font weight from its PostScript name (or family name) when the
 /// snapshot does not carry explicit weight metadata. Fonts that follow the
@@ -318,14 +331,56 @@ pub fn used_families_for(clips: &[ner_snapshot::Clip]) -> HashSet<String> {
 /// `cache_dir` is the caller-owned font cache directory (the runtime uses
 /// `temp/native-export/font-cache`; the native application uses
 /// `%LOCALAPPDATA%\OctaviusStudio\cache\fonts`).
+///
+/// Infallible by construction: network/parse failures are warned and skipped
+/// per font (a missing webfont must never fail a render). Callers with a
+/// wall-clock budget must use [`build_font_store_with_deadline`] instead.
 pub fn build_font_store(
     fonts: &[Font],
     used_families: &HashSet<String>,
     cache_dir: &Path,
 ) -> FontStore {
+    build_font_store_with_deadline(
+        fonts,
+        used_families,
+        cache_dir,
+        Instant::now() + std::time::Duration::from_secs(300),
+    )
+    .unwrap_or_else(|e| {
+        tracing::warn!(target: "native_preview", error = %e, "font store build failed");
+        FontStore::new()
+    })
+}
+
+/// Deadline-bounded font-store build for the interactive preview path.
+///
+/// The HTTP client timeout is clamped to the remaining budget and the
+/// deadline is re-checked before every font that needs network or disk-cache
+/// work, so this call returns at most ~one request past `deadline` instead of
+/// blocking Native activation on a slow CDN. Pure metadata fonts (no URL)
+/// never touch the network and cannot stall.
+///
+/// # Errors
+///
+/// Returns [`FontStoreTimeout::DeadlineExceeded`] naming the family being
+/// resolved when the deadline expires first. The caller is expected to fall
+/// back to its cached store (or an empty one) and keep rendering.
+pub fn build_font_store_with_deadline(
+    fonts: &[Font],
+    used_families: &HashSet<String>,
+    cache_dir: &Path,
+    deadline: Instant,
+) -> Result<FontStore, FontStoreTimeout> {
+    tracing::debug!(
+        target: "native_preview",
+        font_count = fonts.len(),
+        remaining_ms = deadline.saturating_duration_since(Instant::now()).as_millis() as u64,
+        "font_store.start",
+    );
     let mut store = FontStore::new();
+    let remaining = deadline.saturating_duration_since(Instant::now());
     let http_client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(remaining.min(std::time::Duration::from_secs(10)))
         .build()
         .unwrap_or_default();
 
@@ -365,6 +420,14 @@ pub fn build_font_store(
 
         if let Some(ref url) = font.url {
             if !url.is_empty() {
+                if Instant::now() >= deadline {
+                    tracing::warn!(
+                        target: "native_preview",
+                        family = family.as_str(),
+                        "font_store.timeout",
+                    );
+                    return Err(FontStoreTimeout::DeadlineExceeded { family });
+                }
                 // Prefer snapshot metadata (postScriptName encodes weight, e.g.
                 // "Kalam-Bold"); fall back to name-based inference when the
                 // metadata yields no explicit weight hint.
@@ -432,7 +495,7 @@ pub fn build_font_store(
             }
         }
     }
-    store
+    Ok(store)
 }
 
 #[cfg(test)]
@@ -463,6 +526,34 @@ mod tests {
         assert_eq!(infer_font_family("MyFont-Book").as_deref(), Some("MyFont"));
         // No separator and no style suffix — the name IS the family.
         assert_eq!(infer_font_family("Arial").as_deref(), Some("Arial"));
+    }
+
+    /// A deadline already past aborts before any network I/O and names the
+    /// family being resolved, so the preview snapshot can fall back instead
+    /// of hanging Native activation on a CDN fetch.
+    #[test]
+    fn font_store_with_expired_deadline_fails_fast_naming_the_family() {
+        let fonts = vec![Font {
+            name: "TestFamily".to_string(),
+            post_script_name: "TestFamily-Regular".to_string(),
+            url: Some("https://example.invalid/test-family.ttf".to_string()),
+        }];
+        let mut used = HashSet::new();
+        used.insert(canonical_family_key("TestFamily"));
+        let dir = std::env::temp_dir().join("octavius-font-deadline");
+        // `FontStore` is not `Debug`, so match instead of `expect_err`.
+        let err = match build_font_store_with_deadline(&fonts, &used, &dir, Instant::now()) {
+            Ok(_) => panic!("an expired deadline must abort the build"),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, FontStoreTimeout::DeadlineExceeded { .. }),
+            "must be the typed timeout, got: {err:?}"
+        );
+        assert!(
+            format!("{err}").contains("TestFamily"),
+            "the error must name the family, got: {err}"
+        );
     }
 
     #[test]
