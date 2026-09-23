@@ -3154,8 +3154,12 @@ fn delivery_worker_main(app: tauri::AppHandle) {
         let png = if let Some(bytes) = frame.encoded_png {
             bytes
         } else {
+            // Diagnostic only: per-frame PNG encode cost (live-visible via
+            // `octavius_perf_snapshot` as `render-loop.png-encode`).
+            let _enc_t0 = std::time::Instant::now();
             match encode_rgba_to_png(&frame.rgba, frame.width, frame.height) {
                 Ok(bytes) => {
+                    trace_perf(state.inner(), "render-loop.png-encode", _enc_t0);
                     // Persist the encoding for next time.
                     let fps = select_fps_for_frame(state.inner(), frame.key.frame_index);
                     state
@@ -5416,6 +5420,206 @@ mod tests {
         assert_eq!(clip.details["borderRadius"].as_f64().unwrap(), 8.0);
         assert_eq!(clip.transform.x, 10.0);
         assert_eq!(clip.transform.y, 20.0);
+    }
+
+    /// MEASUREMENT ONLY — no performance assertions, no tuning, no behavior
+    /// change anywhere in the pipeline.
+    ///
+    /// Drives the REAL native frame-production path headlessly for ~10 s of
+    /// wall clock on the moving-pattern fixture (`verify/parity/media/clip.mp4`,
+    /// 2 s / 320x240 / 30 fps) and reports mean/p50/max wall time per stage:
+    /// snapshot build (once) → provider fetch (≈ ffmpeg decode: every fetch is
+    /// cold because the 32-entry provider cache cannot hold the 60-frame
+    /// cycle) → `render_frame` (evaluate + rasterize; the render's internal
+    /// fetch hits the just-warmed entry, so render ≈ evaluate + rasterize) →
+    /// PNG encode (Fast, exactly as the delivery worker calls it) → base64 +
+    /// delivery-slot handoff.
+    ///
+    /// `app.emit` IPC is NOT exercised headlessly (it needs a Tauri app hands
+    /// on a window); live it is covered by the `render-loop.emit` perf phase.
+    /// Run with `-- --nocapture` to see the table.
+    #[test]
+    fn measure_native_preview_stage_timings_over_10s() {
+        use crate::media_providers::MediaProviderCache;
+        use crate::preview_pipeline::{self, DeliverySlot};
+        use ner_decoder::FrameProvider;
+        use std::time::{Duration, Instant};
+
+        const FPS: f64 = 30.0;
+        const W: u32 = 320;
+        const H: u32 = 240;
+        const FRAMES: u64 = 60; // one full pass of the 2 s fixture per cycle
+
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../verify/parity/media/clip.mp4");
+        assert!(
+            fixture.is_file(),
+            "video fixture missing: {}",
+            fixture.display()
+        );
+        let dir = fixture
+            .parent()
+            .expect("fixture has a parent")
+            .to_path_buf();
+
+        let project = timing_project_with_clip("clip.mp4");
+        let media = MediaProviderCache::new(dir);
+        let opened = media.snapshot(&project);
+        assert_eq!(
+            opened.len(),
+            1,
+            "fixture must open: {:?}",
+            media.failure_reason("clip.mp4")
+        );
+
+        let snap_t0 = Instant::now();
+        let snapshot = match preview_pipeline::build_snapshot(
+            Arc::new(project),
+            &media,
+            Duration::from_secs(30),
+            None,
+        ) {
+            Ok(s) => s,
+            Err(e) => panic!("generous-budget snapshot must succeed: {e}"),
+        };
+        let snapshot_us = snap_t0.elapsed().as_micros() as u64;
+        // The exact provider map the renderer sees (same Arcs as `opened`).
+        let provider = snapshot
+            .providers
+            .get("clip.mp4")
+            .cloned()
+            .expect("keyed by src verbatim");
+        let snapshot = Arc::new(snapshot);
+
+        let slot = DeliverySlot::new();
+        let mut fetch_us: Vec<u64> = Vec::new();
+        let mut render_us: Vec<u64> = Vec::new();
+        let mut encode_us: Vec<u64> = Vec::new();
+        let mut deliver_us: Vec<u64> = Vec::new();
+
+        let wall_t0 = Instant::now();
+        let mut n = 0u64;
+        while wall_t0.elapsed() < Duration::from_secs(10) {
+            let idx = n % FRAMES;
+            let time_ms = idx as f64 * 1000.0 / FPS;
+
+            // Stage 1 — provider fetch (≈ ffmpeg decode; cold every frame).
+            let t0 = Instant::now();
+            let fetched = provider.get_frame(time_ms).expect("decode");
+            fetch_us.push(t0.elapsed().as_micros() as u64);
+            assert_eq!(
+                fetched.data.len(),
+                (fetched.width * fetched.height * 4) as usize
+            );
+
+            // Stage 2 — scene render (evaluate + rasterize).
+            let t0 = Instant::now();
+            let rendered =
+                preview_pipeline::render_frame(&snapshot, time_ms, W, H, FPS).expect("render");
+            render_us.push(t0.elapsed().as_micros() as u64);
+
+            // Stage 3 — PNG encode (Fast), exactly as the delivery worker does.
+            let t0 = Instant::now();
+            let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
+                .expect("encode");
+            encode_us.push(t0.elapsed().as_micros() as u64);
+
+            // Stage 4 — base64 + delivery-slot handoff (IPC emit excluded).
+            let t0 = Instant::now();
+            let _png_base64 = base64::engine::general_purpose::STANDARD.encode(&png);
+            slot.push(preview_pipeline::RenderedFrame {
+                key: rendered.key,
+                time_ms: rendered.time_ms,
+                width: rendered.width,
+                height: rendered.height,
+                rgba: Vec::new(),
+                encoded_png: Some(png),
+                skipped_sources: rendered.skipped_sources,
+            });
+            let taken = slot.take().expect("just pushed");
+            assert_eq!(taken.key, rendered.key);
+            deliver_us.push(t0.elapsed().as_micros() as u64);
+
+            n += 1;
+        }
+
+        assert!(!fetch_us.is_empty(), "must have produced frames");
+        assert_eq!(fetch_us.len(), render_us.len());
+        assert_eq!(fetch_us.len(), encode_us.len());
+        assert_eq!(fetch_us.len(), deliver_us.len());
+
+        println!("native preview stage timings ({n} frames, fixture 320x240 @30fps):");
+        let (fetch_mean, _) = summarize_stage("fetch(decode)", &mut fetch_us);
+        let (render_mean, _) = summarize_stage("render(scene)", &mut render_us);
+        let (encode_mean, _) = summarize_stage("encode(png)", &mut encode_us);
+        let (deliver_mean, _) = summarize_stage("deliver(slot)", &mut deliver_us);
+        let total = fetch_mean + render_mean + encode_mean + deliver_mean;
+        println!("snapshot(build-once): {snapshot_us}us");
+        println!(
+            "per-frame total ≈ {total:.1}us ({:.1}/s) — fetch {:.0}% / render {:.0}% / encode {:.0}% / deliver {:.0}%",
+            1_000_000.0 / total,
+            100.0 * fetch_mean / total,
+            100.0 * render_mean / total,
+            100.0 * encode_mean / total,
+            100.0 * deliver_mean / total,
+        );
+    }
+
+    /// Mean/p50/max printer for one stage's samples (measurement helper).
+    fn summarize_stage(name: &str, samples: &mut [u64]) -> (f64, f64) {
+        samples.sort_unstable();
+        let n = samples.len() as f64;
+        let mean = samples.iter().sum::<u64>() as f64 / n;
+        let p50 = samples[(n * 0.5) as usize] as f64;
+        let max = samples[samples.len() - 1] as f64;
+        println!(
+            "{name:>14}: n={} mean={mean:.1}us p50={p50:.1}us max={max:.1}us",
+            samples.len(),
+        );
+        (mean, p50)
+    }
+
+    /// Single-clip video project over the moving-pattern fixture, canvas sized
+    /// to the clip so it fills the frame exactly.
+    fn timing_project_with_clip(src: &str) -> octavius_core::model::Project {
+        let mut project = octavius_core::model::create_empty_project("preview-timing");
+        for seq in project.sequences.values_mut() {
+            seq.canvas = octavius_core::model::CanvasSize {
+                width: 320,
+                height: 240,
+            };
+        }
+        let track_id = project
+            .sequences
+            .values()
+            .next()
+            .and_then(|seq| {
+                seq.track_ids.iter().find(|id| {
+                    project
+                        .tracks
+                        .get(*id)
+                        .is_some_and(|t| t.track_type == octavius_core::model::TrackType::Video)
+                })
+            })
+            .cloned()
+            .expect("cold-open V1 track");
+        let value = serde_json::json!({
+            "id": "c1",
+            "type": "video",
+            "trackId": track_id,
+            "display": { "from": 0.0, "to": 2000.0 },
+            "trim": { "from": 0.0, "to": 2000.0 },
+            "details": { "src": src, "width": 320, "height": 240 },
+        });
+        let clip: octavius_core::model::Clip = serde_json::from_value(value).expect("clip fixture");
+        project
+            .tracks
+            .get_mut(&track_id)
+            .expect("V1 track")
+            .clip_ids
+            .push("c1".to_string());
+        project.clips.insert("c1".to_string(), clip);
+        project
     }
 
     /// Effect-clipboard endpoint contract: fresh ids, force-enabled, no __preset.
