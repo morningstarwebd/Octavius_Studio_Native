@@ -24,6 +24,7 @@ export {
   createTrack,
   nanoid,
   getLinkedClipIds,
+  getTrackGroup,
   type Project,
   type Sequence,
   type Track,
