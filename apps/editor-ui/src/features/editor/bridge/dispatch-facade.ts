@@ -70,7 +70,7 @@ export interface FacadeDeps {
 	/** Lock 2: true when Rust is the sole writer (local leg becomes preview-only). */
 	isAuthority: () => boolean;
 	router: Pick<NativeContentRouter, "dispatch"> &
-		Partial<Pick<NativeContentRouter, "batchBegin" | "batchEnd" | "batchCancel">>;
+		Partial<Pick<NativeContentRouter, "batchCommands" | "batchBegin" | "batchEnd" | "batchCancel">>;
 	reportError: (error: unknown) => void;
 }
 
@@ -207,6 +207,16 @@ async function mirrorOrderedBatch(
 	const end = router.batchEnd?.bind(router);
 	const cancel = router.batchCancel?.bind(router);
 
+	if (router.batchCommands) {
+		try {
+			return await router.batchCommands(commands);
+		} catch (error) {
+			if (opts?.onNativeError) opts.onNativeError(error);
+			else deps.reportError(error);
+			return null;
+		}
+	}
+
 	try {
 		await begin?.();
 		let last: boolean | null = null;
@@ -222,8 +232,14 @@ async function mirrorOrderedBatch(
 				const decline = new Error(
 					`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned false)`,
 				);
+				try {
+					await cancel?.(true);
+				} catch (rollbackError) {
+					void rollbackError;
+				}
 				if (opts?.onNativeError) opts.onNativeError(decline);
 				else deps.reportError(decline);
+				return null;
 			}
 			last = applied;
 		}
