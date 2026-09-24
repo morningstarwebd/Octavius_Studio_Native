@@ -1,0 +1,192 @@
+import {
+	invokeNative,
+	listenNativeEvent,
+} from "@/features/editor/bridge/native-event-bridge";
+import type {
+	BrowserCommandResult,
+	BrowserObservation,
+	BrowserStatus,
+} from "./types";
+
+interface BrowserWireObservation {
+	session_id: string;
+	surface_id: string;
+	page_state_id: string;
+	active_tab_id: string;
+	owner: "agent" | "user";
+	url: string;
+	origin: string;
+	title: string;
+	loading: boolean;
+	lifecycle: BrowserObservation["lifecycle"];
+	auth_state: BrowserObservation["authState"];
+	elements: Array<{
+		id: string;
+		role: string;
+		name: string;
+		value?: string;
+		enabled: boolean;
+		visible: boolean;
+	}>;
+	relevant_text: string;
+	changed_since_previous_state: boolean;
+}
+
+interface BrowserWireStatus {
+	running: boolean;
+	protocol_version: string;
+	session_id: string | null;
+	surface_id: string | null;
+	browser_instance_id: string | null;
+	profile_id: string | null;
+	cdp_url: string | null;
+	observation: BrowserWireObservation | null;
+}
+
+function observation(value: BrowserWireObservation): BrowserObservation {
+	return {
+		sessionId: value.session_id,
+		surfaceId: value.surface_id,
+		pageStateId: value.page_state_id,
+		activeTabId: value.active_tab_id,
+		owner: value.owner,
+		url: value.url,
+		origin: value.origin,
+		title: value.title,
+		loading: value.loading,
+		lifecycle: value.lifecycle,
+		authState: value.auth_state,
+		elements: value.elements,
+		relevantText: value.relevant_text,
+		changedSincePreviousState: value.changed_since_previous_state,
+	};
+}
+
+function status(value: BrowserWireStatus): BrowserStatus {
+	return {
+		running: value.running,
+		protocolVersion: value.protocol_version,
+		sessionId: value.session_id,
+		surfaceId: value.surface_id,
+		browserInstanceId: value.browser_instance_id,
+		profileId: value.profile_id,
+		cdpUrl: value.cdp_url,
+		observation: value.observation ? observation(value.observation) : null,
+	};
+}
+
+async function command(
+	value: Record<string, unknown>,
+): Promise<BrowserCommandResult> {
+	const pending = invokeNative<{
+		observation?: BrowserWireObservation;
+		download?: BrowserCommandResult["download"];
+	}>("octavius_browser_command", { command: value });
+	if (!pending)
+		throw new Error("BROWSER_NOT_READY: native browser runtime is unavailable");
+	const result = await pending;
+	return {
+		...result,
+		observation: result.observation
+			? observation(result.observation)
+			: undefined,
+	};
+}
+
+export const browserService = {
+	status: async (): Promise<BrowserStatus> => {
+		const pending = invokeNative<BrowserWireStatus>("octavius_browser_status");
+		if (!pending) throw new Error("BROWSER_NOT_READY");
+		return status(await pending);
+	},
+	open: async (): Promise<BrowserStatus> => {
+		const pending = invokeNative<BrowserWireStatus>("octavius_browser_open");
+		if (!pending) throw new Error("BROWSER_NOT_READY");
+		return status(await pending);
+	},
+	close: () =>
+		invokeNative<boolean>("octavius_browser_close") ?? Promise.resolve(false),
+	clearSession: () =>
+		invokeNative<boolean>("octavius_browser_clear_session") ??
+		Promise.resolve(false),
+	sessions: async (): Promise<BrowserStatus[]> => {
+		const pending = invokeNative<BrowserWireStatus[]>(
+			"octavius_browser_list_sessions",
+		);
+		if (!pending) return [];
+		return (await pending).map(status);
+	},
+	stop: () =>
+		invokeNative<boolean>("octavius_browser_stop") ?? Promise.resolve(false),
+	setWindowBounds: (x: number, y: number, width: number, height: number) =>
+		invokeNative<boolean>("octavius_browser_window_set_bounds", {
+			x,
+			y,
+			width,
+			height,
+		}) ?? Promise.resolve(false),
+	minimize: () =>
+		invokeNative<boolean>("octavius_browser_window_minimize") ??
+		Promise.resolve(false),
+	maximize: () =>
+		invokeNative<boolean>("octavius_browser_window_maximize") ??
+		Promise.resolve(false),
+	closeWindow: () =>
+		invokeNative<boolean>("octavius_browser_window_close") ??
+		Promise.resolve(false),
+	bringToFront: () =>
+		invokeNative<boolean>("octavius_browser_window_front") ??
+		Promise.resolve(false),
+	navigate: (url: string) => command({ type: "page.navigate", url }),
+	observe: () => command({ type: "page.observe" }),
+	click: (elementId: string, authorizationToken?: string) =>
+		command({ type: "input.click", element_id: elementId, authorizationToken }),
+	type: (elementId: string, text: string, authorizationToken?: string) =>
+		command({
+			type: "input.type",
+			element_id: elementId,
+			text,
+			authorizationToken,
+		}),
+	press: (key: string) => command({ type: "input.press", key }),
+	scroll: (deltaX: number, deltaY: number) =>
+		command({ type: "input.scroll", delta_x: deltaX, delta_y: deltaY }),
+	back: () => command({ type: "page.back" }),
+	forward: () => command({ type: "page.forward" }),
+	reload: () => command({ type: "page.reload" }),
+	takeControl: () => command({ type: "session.take_control" }),
+	resume: () => command({ type: "session.resume" }),
+	pause: () => command({ type: "session.pause" }),
+	download: (url: string, filename: string, authorizationToken?: string) =>
+		command({ type: "download.request", url, filename, authorizationToken }),
+	authorize: async (actionType: string, targetId: string): Promise<string> => {
+		const pending = invokeNative<string>("octavius_browser_authorize", {
+			actionType,
+			targetId,
+		});
+		if (!pending) throw new Error("BROWSER_NOT_READY");
+		return pending;
+	},
+	importDownload: (downloadId: string, expectedRevision?: number) =>
+		invokeNative<unknown>("octavius_browser_import_download", {
+			downloadId,
+			expectedRevision,
+		}) ?? Promise.resolve(null),
+	addToTimeline: (
+		downloadId: string,
+		targetTrackId?: string,
+		dropTimeMs?: number,
+		expectedRevision?: number,
+	) =>
+		invokeNative<unknown>("octavius_browser_add_to_timeline", {
+			downloadId,
+			targetTrackId,
+			dropTimeMs,
+			expectedRevision,
+		}) ?? Promise.resolve(null),
+	listen: (handler: (payload: BrowserObservation) => void) =>
+		listenNativeEvent<BrowserWireObservation>(
+			"octavius://browser-event",
+			(payload) => handler(observation(payload)),
+		),
+};
