@@ -16,6 +16,8 @@
  *  - Precedence: real track under pointer → new-track zone → fallback.
  */
 
+import { getTrackGroup } from "../engine/engine-core";
+
 export const PREVIEW_TRACK_ID = "__preview_new_video_track__";
 export const GROUP_SEPARATOR_HEIGHT = 4;
 
@@ -30,7 +32,7 @@ export type MinimalTrack = {
 };
 
 function getGroup(t: MinimalTrack): string {
-  return t.group ?? (t.type === "audio" ? "audio" : t.type === "caption" ? "subtitle" : t.type === "text" ? "text" : "video");
+  return getTrackGroup(t);
 }
 
 const FILE_GROUP_RE = /^(subtitle|text|video|audio)$/;
