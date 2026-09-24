@@ -1,6 +1,6 @@
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
-import { engineStore, addTrack, createTrack, removeTrack, updateTrack } from "@/features/editor/engine";
+import { engineStore, addTrack, createTrack, removeTrack, updateTrack, getTrackGroup } from "@/features/editor/engine";
 import { resolveTrackStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
 
@@ -47,7 +47,7 @@ export function nextTrackNameAndOrder(type: string): { name: string; order: numb
   }
   const prefix = TYPE_TO_PREFIX[type] ?? "V";
   const tracks = Object.values(engineStore.getState().tracks) as any[];
-  const groupTracks = tracks.filter((t) => t.group === group);
+  const groupTracks = tracks.filter((t) => getTrackGroup(t) === group);
 
   let maxNum = 0;
   let maxOrder = -1;
@@ -73,7 +73,7 @@ export function nextTrackNameAndOrder(type: string): { name: string; order: numb
 function renumberGroup(group: string) {
   const tracks = Object.values(engineStore.getState().tracks) as any[];
   const lanes = tracks
-    .filter((t) => t.group === group)
+    .filter((t) => getTrackGroup(t) === group)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const prefix = lanes[0] ? TYPE_TO_PREFIX[lanes[0].type] ?? "V" : "V";
   let autoNum = 1;
@@ -140,7 +140,7 @@ export function buildTrackTools() {
             const group = TYPE_TO_GROUP[type];
             const anchor = engineStore.getState().tracks[anchorId];
             const lanes = (Object.values(engineStore.getState().tracks) as any[])
-              .filter((t) => t.group === group)
+              .filter((t) => getTrackGroup(t) === group)
               .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
             const createdIds = new Set(created.map((c) => c.trackId));
             const block = lanes.filter((t) => createdIds.has(t.id));
