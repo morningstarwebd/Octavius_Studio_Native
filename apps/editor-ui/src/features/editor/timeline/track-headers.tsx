@@ -6,7 +6,7 @@ import { Lock, Unlock, Eye, EyeOff, VolumeX, Volume2 } from "lucide-react";
 import { useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
 import { updateTrack, addTrack, removeTrack } from "../engine/commands";
 import type { Track } from "../engine/engine-core";
-import { createTrack } from "../engine/engine-core";
+import { createTrack, getTrackGroup } from "../engine/engine-core";
 import ContextMenu from "./context-menu";
 import AddTracksModal from "./add-tracks-modal";
 import DeleteTrackModal from "./delete-track-modal";
@@ -19,7 +19,7 @@ function assignLabels(tracks: Track[]) {
   const groups = { subtitle: [] as Track[], video: [] as Track[], text: [] as Track[], audio: [] as Track[] };
   
   for (const track of tracks) {
-    const group = track.group || (track.type === "audio" ? "audio" : track.type === "caption" ? "subtitle" : track.type === "text" ? "text" : "video");
+    const group = getTrackGroup(track);
     if (groups[group]) {
       groups[group].push(track);
     }
@@ -151,7 +151,7 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
       if (trackIds.length === 0) return;
       
       const tracksOfType = Object.values(allTracks)
-        .filter(t => t.group === group)
+        .filter(t => getTrackGroup(t) === group)
         .sort((a, b) => a.order - b.order);
       
       const prefix = group === "video" ? "V" : group === "audio" ? "A" : group === "text" ? "T" : "S";
