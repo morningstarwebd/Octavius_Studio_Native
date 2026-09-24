@@ -81,7 +81,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 
 use octavius_playback::frame_cache::FrameKey;
-use octavius_playback::scene::render_monitor_with_cached_resources;
+use octavius_playback::scene::render_monitor_with_cached_resources_timed;
 
 use ner_decoder::FrameProvider;
 use ner_renderer::fonts::build_font_store_with_deadline;
@@ -670,7 +670,7 @@ pub fn render_frame(
         height = height,
         "render_frame.build",
     );
-    let rendered = render_monitor_with_cached_resources(
+    let (rendered, stages) = render_monitor_with_cached_resources_timed(
         &snapshot.project,
         time_ms,
         width,
@@ -680,6 +680,29 @@ pub fn render_frame(
     )?;
     // Diagnostic only: wall time of the scene pass (evaluate + rasterize +
     // the provider fetch inside). Pairs with `render_frame.build` above.
+    // P0 split events below attribute the same span to its four stages; their
+    // sum must match this total within noise.
+    tracing::debug!(
+        target: "native_preview",
+        time_ms = time_ms,
+        desired_frame = key.frame_index,
+        project_to_state_us = stages.project_to_state_us,
+        eval_us = stages.eval_us,
+        raster_us = stages.raster_us,
+        raster_media_us = stages.raster.media_fetch_us,
+        raster_effects_us = stages.raster.effects_us,
+        raster_composite_us = stages.raster.composite_us,
+        raster_grading_us = stages.raster.grading_us,
+        raster_other_us = stages.raster.other_us,
+        c_setup_us = stages.raster.composite_detail.setup_us,
+        c_loop_us = stages.raster.composite_detail.loop_us,
+        c_visited = stages.raster.composite_detail.visited,
+        c_blend = stages.raster.composite_detail.blend_normal
+            + stages.raster.composite_detail.blend_additive
+            + stages.raster.composite_detail.blend_dissolve,
+        scale_us = stages.scale_us,
+        "render.scene.stages",
+    );
     tracing::debug!(
         target: "native_preview",
         time_ms = time_ms,
