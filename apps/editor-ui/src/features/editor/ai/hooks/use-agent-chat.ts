@@ -11,6 +11,7 @@ import {
 	withAgentTaskEnvelope,
 } from "../runtime/agent-tasks";
 import { buildProjectDigest } from "../runtime/context-digest";
+import { buildBrowserContext } from "@/features/browser-agent/browser-context";
 import {
 	type QueuedVisionFrame,
 	useVisionQueue,
@@ -59,7 +60,7 @@ export function useAgentChat() {
 			model: cfg?.model ?? null,
 			provider: cfg?.id ?? null,
 		});
-	}, []);
+	}, [connection]);
 
 	const agent = useMemo(() => {
 		const cfg: AIConnectionConfig | null = connection ?? null;
@@ -78,9 +79,11 @@ export function useAgentChat() {
 				prepareStep: async () => {
 					const digest = buildProjectDigest();
 					const personal = composePersonalization();
+					const browserContext = await buildBrowserContext();
 					const block = [
 						personal ? `ACTIVE PERSONALIZATION:\n${personal}` : "",
 						`LIVE PROJECT DIGEST (auto-injected, current as of this step):\n${digest}`,
+						browserContext,
 					]
 						.filter(Boolean)
 						.join("\n\n");
