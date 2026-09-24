@@ -38,6 +38,7 @@
   ],
   "exclude": [
     "node_modules",
+    "out",
     "src/features/editor/render/render-test.ts",
     "tests/audio/browser/**",
     "playwright.audio.config.ts"
