@@ -1,5 +1,6 @@
 import React, { cloneElement, type ReactElement } from "react";
 import { setDragData } from "./drag-data";
+import { MEDIA_DRAG_MIME, MEDIA_DRAG_TEXT_MIME } from "./media-drop-contract";
 
 // Persistent transparent element in DOM for suppressing native drag ghost.
 // Exported so other drag sources (project-panel) can reuse it.
@@ -25,13 +26,28 @@ interface DraggableProps {
   renderCustomPreview?: ReactElement;
 }
 
+export function beginCopyDragTransfer(event: React.DragEvent, payload: Record<string, unknown>): void {
+  const serialized = JSON.stringify(payload);
+  setDragData(payload);
+  event.dataTransfer.setData(MEDIA_DRAG_MIME, serialized);
+  event.dataTransfer.setData(MEDIA_DRAG_TEXT_MIME, serialized);
+  event.dataTransfer.effectAllowed = "copy";
+  suppressDragGhost(event);
+  document.body.style.cursor = "grabbing";
+}
+
+export function endCopyDragTransfer(): void {
+  setDragData(null);
+  document.body.style.cursor = "";
+}
+
 const Draggable: React.FC<DraggableProps> = ({
   children,
   data = {},
 }) => {
   const handleDragStart = (e: React.DragEvent<HTMLElement>) => {
     setDragData(data);
-    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.effectAllowed = "copy";
 
     // Serialize drag data for timeline drop handler
     let jsonString = "{}";
