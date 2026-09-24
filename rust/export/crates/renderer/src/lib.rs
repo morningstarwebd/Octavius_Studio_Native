@@ -25,6 +25,124 @@ pub struct RenderedFrame {
     pub rgba: Vec<u8>,
 }
 
+/// Per-stage wall times (microseconds) for one `render_frame_timed` call.
+/// Diagnostic only: attributes raster cost to media fetch vs effects vs
+/// compositing vs grading vs everything else, without changing any of them.
+///
+/// `other_us` covers background fill, canvas checksums, loop overhead, and the
+/// text/shape/colormatte/adjustment dispatch arms. Merged/transition interior
+/// overhead beyond their media legs (which attribute normally via pass-through)
+/// is unattributed remainder — negligible for single-clip fixtures and called
+/// out here so the fields summing to the raster total stays checkable.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RasterStageTimings {
+    /// `provider.get_frame` across media clips (all paths).
+    pub media_fetch_us: u64,
+    /// `apply_effects` across media clips.
+    pub effects_us: u64,
+    /// `composite_clip` across media clips.
+    pub composite_us: u64,
+    /// `grading::apply_global_grading` full-frame post pass.
+    pub grading_us: u64,
+    /// Everything else in the raster span (see docs above).
+    pub other_us: u64,
+    /// `composite_clip` inner breakdown (setup vs loop + per-branch counts).
+    pub composite_detail: CompositeDetail,
+}
+
+/// Inner breakdown of one `composite_clip` call. Diagnostic only: counts are
+/// cheap integer increments alongside the float work (negligible perturbation).
+///
+/// Per-section *times* (`*_ns`, nanoseconds) accumulate only while section
+/// diagnosis is enabled via `set_composite_section_diagnosis` (off by
+/// default: production runs pay a single predictable branch per pixel and
+/// nothing else). When enabled, per-pixel `Instant` reads slow the loop by an
+/// amount comparable to small sections, so gross section values must be used
+/// as *ratios* scaled to an untimed truth (interleaved on/off frames) — never
+/// as absolute costs, and never via additive per-section calibration, which
+/// the timer/pipeline interaction renders invalid (it can exceed small
+/// sections' gross totals).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CompositeDetail {
+    /// Transform geometry + `checksum_before` span (outside the pixel loop).
+    pub setup_us: u64,
+    /// The `dy`/`dx` pixel-loop nest span.
+    pub loop_us: u64,
+    /// Destination pixels iterated.
+    pub visited: u64,
+    /// Rejected by the crop test.
+    pub crop_reject: u64,
+    /// Rejected by the mask test.
+    pub mask_reject: u64,
+    /// Rejected: sampled alpha zero.
+    pub alpha0: u64,
+    /// Rejected: outside canvas or destination bounds.
+    pub oob_reject: u64,
+    /// Pixels taking the additive path.
+    pub blend_additive: u64,
+    /// Pixels taking the dissolve path.
+    pub blend_dissolve: u64,
+    /// Pixels taking the normal `composite_blend` path.
+    pub blend_normal: u64,
+    /// Gated section times below: coordinate/inverse transform per pixel.
+    pub xform_ns: u64,
+    /// Crop test + mask coverage + alpha-zero early-outs per pixel.
+    pub clip_ns: u64,
+    /// `sample_bilinear_zero_pad` (LUT fetches + interpolation + the 3
+    /// remaining `linear_to_srgb` conversions) per pixel.
+    pub sample_ns: u64,
+    /// Canvas coords + OOB tests + destination index per pixel.
+    pub bounds_ns: u64,
+    /// Opacity + u8/f64 converts + `composite_blend` + stores per pixel.
+    pub blend_ns: u64,
+}
+
+/// One-shot switch for `CompositeDetail` section timing. Process-global so the
+/// timing harness can interleave diagnosed/undiagnosed frames in one run;
+/// production never enables it. Relaxed load: cached per `composite_clip`
+/// call into one predictable branch per pixel.
+static DIAGNOSE_SECTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enable or disable `composite_clip` per-section timing (measurement only).
+/// Not for production use: while enabled every pixel pays six `Instant` reads.
+pub fn set_composite_section_diagnosis(on: bool) {
+    DIAGNOSE_SECTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Per-pixel section stopwatch. When diagnosis is off this holds `None` and
+/// each `split` is a single branch — the production loop is untouched.
+struct SectionTimer {
+    t0: Option<std::time::Instant>,
+}
+
+impl SectionTimer {
+    #[inline]
+    fn start(diagnose: bool) -> Self {
+        Self {
+            t0: if diagnose {
+                Some(std::time::Instant::now())
+            } else {
+                None
+            },
+        }
+    }
+
+    /// Close the current section into `slot` and open the next one. The
+    /// closing timestamp doubles as the next section's opening timestamp, so
+    /// N sections cost N+1 `Instant::now` reads per pixel.
+    #[inline]
+    fn split(&mut self, diagnose: bool, slot: &mut u64) {
+        if diagnose {
+            let t1 = std::time::Instant::now();
+            // `t0` is always `Some` when `diagnose` is true (`start` above).
+            if let Some(t0) = self.t0 {
+                *slot += t1.duration_since(t0).as_nanos() as u64;
+            }
+            self.t0 = Some(t1);
+        }
+    }
+}
+
 pub struct TimelineRenderer {
     width: u32,
     height: u32,
@@ -115,6 +233,20 @@ impl TimelineRenderer {
         evaluated: &EvaluatedFrame,
         providers: &HashMap<String, Arc<dyn FrameProvider>>,
     ) -> Result<RenderedFrame> {
+        self.render_frame_timed(evaluated, providers)
+            .map(|(rendered, _)| rendered)
+    }
+
+    /// [`render_frame`] additionally reporting per-stage wall times. Same
+    /// pixels; the only difference is the returned [`RasterStageTimings`].
+    pub fn render_frame_timed(
+        &self,
+        evaluated: &EvaluatedFrame,
+        providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    ) -> Result<(RenderedFrame, RasterStageTimings)> {
+        let mut timings = RasterStageTimings::default();
+        // Diagnostic only: canvas alloc + background fill.
+        let setup_t0 = std::time::Instant::now();
         let mut canvas = vec![0u8; (self.width * self.height * 4) as usize];
 
         // Fill scene background (opaque) so text antialiasing composites correctly.
@@ -126,6 +258,7 @@ impl TimelineRenderer {
                 px[3] = 255;
             }
         }
+        timings.other_us += setup_t0.elapsed().as_micros() as u64;
 
         let frame_idx = evaluated.frame_index;
         let is_representative =
@@ -144,7 +277,10 @@ impl TimelineRenderer {
         let mut effects_executed = 0u32;
         let mut text_layers = 0u32;
         let mut transitions_active = 0u32;
+        // Diagnostic only: full-canvas checksum pass.
+        let ck_t0 = std::time::Instant::now();
         let checksum_before = pixel_checksum(&canvas);
+        timings.other_us += ck_t0.elapsed().as_micros() as u64;
 
         // Track clip IDs already consumed by a non-dissolve transition pair
         // (mirrors the render-graph builder's consumed_by_transition set).
@@ -221,6 +357,7 @@ impl TimelineRenderer {
                         providers,
                         frame_idx,
                         is_representative,
+                        &mut timings,
                     )?;
                     rendered_count += 1;
                     transitions_active += 1;
@@ -246,7 +383,10 @@ impl TimelineRenderer {
             }
 
             if clip.is_colormatte {
+                // Diagnostic only: leaf arm cost (see `RasterStageTimings`).
+                let arm_t0 = std::time::Instant::now();
                 self.render_colormatte(&mut canvas, clip, frame_idx, is_representative)?;
+                timings.other_us += arm_t0.elapsed().as_micros() as u64;
                 rendered_count += 1;
                 if is_representative {
                     let color = clip.colormatte_color.unwrap_or([0, 0, 0, 255]);
@@ -265,7 +405,10 @@ impl TimelineRenderer {
             }
 
             if clip.clip_type == ClipType::Shape {
+                // Diagnostic only: leaf arm cost (see `RasterStageTimings`).
+                let arm_t0 = std::time::Instant::now();
                 self.render_shape(&mut canvas, clip, frame_idx, is_representative)?;
+                timings.other_us += arm_t0.elapsed().as_micros() as u64;
                 rendered_count += 1;
                 if is_representative {
                     let color = clip
@@ -292,7 +435,10 @@ impl TimelineRenderer {
             }
 
             if clip.is_adjustment {
+                // Diagnostic only: leaf arm cost (see `RasterStageTimings`).
+                let arm_t0 = std::time::Instant::now();
                 self.render_adjustment_layer(&mut canvas, clip, frame_idx, is_representative)?;
+                timings.other_us += arm_t0.elapsed().as_micros() as u64;
                 rendered_count += 1;
                 if is_representative {
                     info!(
@@ -333,12 +479,16 @@ impl TimelineRenderer {
                         providers,
                         frame_idx,
                         is_representative,
+                        &mut timings,
                     )?;
                     rendered_count += 1;
                     effects_executed += clip.effects.len() as u32;
                 }
                 ClipType::Text | ClipType::Caption => {
+                    // Diagnostic only: leaf arm cost (see `RasterStageTimings`).
+                    let arm_t0 = std::time::Instant::now();
                     self.render_text_clip(&mut canvas, clip, frame_idx, is_representative);
+                    timings.other_us += arm_t0.elapsed().as_micros() as u64;
                     rendered_count += 1;
                     text_layers += 1;
                 }
@@ -346,17 +496,23 @@ impl TimelineRenderer {
             }
         }
 
+        // Diagnostic only: full-canvas checksum pass.
+        let ck_t0 = std::time::Instant::now();
         let checksum_after = pixel_checksum(&canvas);
+        timings.other_us += ck_t0.elapsed().as_micros() as u64;
 
-        // Global color grading â€” full-frame post pass after compositing,
+        // Global color grading — full-frame post pass after compositing,
         // matching the preview's `globalGrading` shader output.
         if evaluated.global_grading.enabled {
+            // Diagnostic only.
+            let g_t0 = std::time::Instant::now();
             grading::apply_global_grading(
                 &mut canvas,
                 self.width,
                 self.height,
                 &evaluated.global_grading,
             );
+            timings.grading_us += g_t0.elapsed().as_micros() as u64;
         }
 
         if is_representative {
@@ -369,11 +525,14 @@ impl TimelineRenderer {
             );
         }
 
-        Ok(RenderedFrame {
-            width: self.width,
-            height: self.height,
-            rgba: canvas,
-        })
+        Ok((
+            RenderedFrame {
+                width: self.width,
+                height: self.height,
+                rgba: canvas,
+            },
+            timings,
+        ))
     }
 
     fn render_media_clip(
@@ -383,6 +542,7 @@ impl TimelineRenderer {
         providers: &HashMap<String, Arc<dyn FrameProvider>>,
         frame_idx: u64,
         is_representative: bool,
+        timings: &mut RasterStageTimings,
     ) -> Result<()> {
         let media = match &clip.media {
             Some(m) => m,
@@ -427,6 +587,7 @@ impl TimelineRenderer {
             fetch_elapsed_us = fetch_t0.elapsed().as_micros() as u64,
             "video.frame",
         );
+        timings.media_fetch_us += fetch_t0.elapsed().as_micros() as u64;
 
         // Validate frame data size before any processing
         let expected_bytes = (frame.width * frame.height * 4) as usize;
@@ -455,6 +616,8 @@ impl TimelineRenderer {
             "pre_native_effects_input",
             &format!("{}_f{}", clip.clip_id, frame_idx),
         );
+        // Diagnostic only: effects leg of this media clip.
+        let fx_t0 = std::time::Instant::now();
         self.apply_effects(
             &mut working,
             frame.width,
@@ -464,6 +627,7 @@ impl TimelineRenderer {
             &clip.clip_id,
             is_representative,
         )?;
+        timings.effects_us += fx_t0.elapsed().as_micros() as u64;
         diag_capture_rgba(
             &working,
             frame.width,
@@ -471,6 +635,8 @@ impl TimelineRenderer {
             "post_native_effects_output",
             &format!("{}_f{}", clip.clip_id, frame_idx),
         );
+        // Diagnostic only: composite leg of this media clip.
+        let comp_t0 = std::time::Instant::now();
         self.composite_clip(
             canvas,
             &working,
@@ -479,7 +645,9 @@ impl TimelineRenderer {
             clip,
             frame_idx,
             is_representative,
+            &mut timings.composite_detail,
         )?;
+        timings.composite_us += comp_t0.elapsed().as_micros() as u64;
 
         Ok(())
     }
@@ -1417,6 +1585,10 @@ impl TimelineRenderer {
                                     transition_is_incoming: false,
                                 };
 
+                                // Diagnostic only: merged interiors have no
+                                // timings accumulator in scope; their composite
+                                // work is unattributed remainder by design
+                                // (documented on `RasterStageTimings`).
                                 self.composite_clip(
                                     canvas,
                                     &working,
@@ -1425,6 +1597,7 @@ impl TimelineRenderer {
                                     &entry_clip,
                                     frame_idx,
                                     is_representative,
+                                    &mut CompositeDetail::default(),
                                 )?;
                             }
                         }
@@ -1753,6 +1926,7 @@ impl TimelineRenderer {
         clip: &EvaluatedClip,
         frame_idx: u64,
         is_representative: bool,
+        detail: &mut CompositeDetail,
     ) -> Result<()> {
         let canvas_w = self.width as i64;
         let canvas_h = self.height as i64;
@@ -1766,6 +1940,9 @@ impl TimelineRenderer {
             return Ok(());
         }
 
+        // Diagnostic only: geometry + checksum setup vs pixel loop split
+        // (see `CompositeDetail`). Timer starts after the no-work early outs.
+        let setup_t0 = std::time::Instant::now();
         // ── Transform geometry (mirrors composite_block_transform) ─────────
         // The video frame is the content box. Its unscaled size is src_w×src_h,
         // placed at (t.x, t.y) as the box top-left. Scale and rotate are about
@@ -1835,9 +2012,17 @@ impl TimelineRenderer {
         let crop_bottom_f = crop_bottom * src_h as f64;
 
         let checksum_before = pixel_checksum(canvas);
+        detail.setup_us += setup_t0.elapsed().as_micros() as u64;
 
+        // Diagnostic only: pixel-loop nest span.
+        let loop_t0 = std::time::Instant::now();
+        // Gated section timing (one branch per pixel when off; see
+        // `CompositeDetail`). Enabled only by the timing harness.
+        let diagnose = DIAGNOSE_SECTIONS.load(std::sync::atomic::Ordering::Relaxed);
         for dy in 0..dst_h_i {
             for dx in 0..dst_w_i {
+                detail.visited += 1;
+                let mut sections = SectionTimer::start(diagnose);
                 // Output-local pivot + inverse map (bilinear, zero-pad).
                 // Forward is R(+θ) (clockwise in y-down), so inverse is R(-θ):
                 // [[c, s],[-s, c]] -- matches GPU fs_transform.
@@ -1853,6 +2038,7 @@ impl TimelineRenderer {
                 if t.flip_y {
                     sy = src_h as f64 - 1.0 - sy;
                 }
+                sections.split(diagnose, &mut detail.xform_ns);
 
                 // Crop test in source space (fractional, zero-pad semantics).
                 if sx < crop_left_f
@@ -1860,6 +2046,8 @@ impl TimelineRenderer {
                     || sy < crop_top_f
                     || sy >= src_h as f64 - crop_bottom_f
                 {
+                    detail.crop_reject += 1;
+                    sections.split(diagnose, &mut detail.clip_ns);
                     continue;
                 }
 
@@ -1871,16 +2059,22 @@ impl TimelineRenderer {
                     mask_coverage =
                         Mask::combined_coverage(&clip.masks, nx, ny, src_w as f64, src_h as f64);
                     if mask_coverage <= 0.0 {
+                        detail.mask_reject += 1;
+                        sections.split(diagnose, &mut detail.clip_ns);
                         continue;
                     }
                 }
+                sections.split(diagnose, &mut detail.clip_ns);
 
                 // Bilinear sample with zero-pad beyond source rect (AABB corners
                 // are empty, not edge-repeat — matches composite_block_transform).
                 let (r, g, b, a) = sample_bilinear_zero_pad(src_pixels, src_w, src_h, sx, sy);
                 if a == 0 {
+                    detail.alpha0 += 1;
+                    sections.split(diagnose, &mut detail.sample_ns);
                     continue;
                 }
+                sections.split(diagnose, &mut detail.sample_ns);
 
                 let canvas_px_x = org_x as i64 + dx;
                 let canvas_px_y = org_y as i64 + dy;
@@ -1890,17 +2084,23 @@ impl TimelineRenderer {
                     || canvas_px_y < 0
                     || canvas_px_y >= canvas_h
                 {
+                    detail.oob_reject += 1;
+                    sections.split(diagnose, &mut detail.bounds_ns);
                     continue;
                 }
 
                 let dst_idx = ((canvas_px_y as u32 * self.width + canvas_px_x as u32) * 4) as usize;
                 if dst_idx + 3 >= canvas.len() {
+                    detail.oob_reject += 1;
+                    sections.split(diagnose, &mut detail.bounds_ns);
                     continue;
                 }
+                sections.split(diagnose, &mut detail.bounds_ns);
 
                 let eff_opacity = opacity * mask_coverage;
 
                 if clip.additive_blend {
+                    detail.blend_additive += 1;
                     let src_r = r as f64 / 255.0;
                     let src_g = g as f64 / 255.0;
                     let src_b = b as f64 / 255.0;
@@ -1938,6 +2138,7 @@ impl TimelineRenderer {
                     };
                     // Dissolve: probabilistic per-pixel selection based on src alpha
                     if blend_mode == BlendMode::Dissolve {
+                        detail.blend_dissolve += 1;
                         let h = dissolve_hash(canvas_px_x, canvas_px_y, blend_param);
                         if h < src_a {
                             // source wins — normal source-over composite at full src_a
@@ -1955,6 +2156,7 @@ impl TimelineRenderer {
                             // backdrop wins — leave canvas unchanged
                         }
                     } else {
+                        detail.blend_normal += 1;
                         let (out_r, out_g, out_b, out_a) = composite_blend(
                             dst_r,
                             dst_g,
@@ -1973,8 +2175,10 @@ impl TimelineRenderer {
                         canvas[dst_idx + 3] = (out_a * 255.0) as u8;
                     }
                 }
+                sections.split(diagnose, &mut detail.blend_ns);
             }
         }
+        detail.loop_us += loop_t0.elapsed().as_micros() as u64;
 
         if is_representative {
             let checksum_after = pixel_checksum(canvas);
@@ -1998,6 +2202,7 @@ impl TimelineRenderer {
         providers: &HashMap<String, Arc<dyn FrameProvider>>,
         frame_idx: u64,
         is_representative: bool,
+        timings: &mut RasterStageTimings,
     ) -> Result<()> {
         let progress = outgoing.transition_progress;
         let kind = outgoing.transition_kind.as_ref().unwrap();
@@ -2011,6 +2216,7 @@ impl TimelineRenderer {
             providers,
             frame_idx,
             is_representative,
+            timings,
         )?;
 
         // Render incoming clip into a temp buffer (or blank if no incoming)
@@ -2022,6 +2228,7 @@ impl TimelineRenderer {
                 providers,
                 frame_idx,
                 is_representative,
+                timings,
             )?;
         } else {
             // Edge placement (IN / OUT): the second side is OPAQUE BLACK,
@@ -2130,10 +2337,18 @@ impl TimelineRenderer {
         providers: &HashMap<String, Arc<dyn FrameProvider>>,
         frame_idx: u64,
         is_representative: bool,
+        timings: &mut RasterStageTimings,
     ) -> Result<()> {
         match clip.clip_type {
             ClipType::Video | ClipType::Image => {
-                self.render_media_clip(buffer, clip, providers, frame_idx, is_representative)?;
+                self.render_media_clip(
+                    buffer,
+                    clip,
+                    providers,
+                    frame_idx,
+                    is_representative,
+                    timings,
+                )?;
             }
             ClipType::ColorMatte => {
                 self.render_colormatte(buffer, clip, frame_idx, is_representative)?;
@@ -2328,14 +2543,37 @@ fn sample_bilinear(src: &[u8], src_w: u32, src_h: u32, sx: f64, sy: f64) -> (u8,
     let i11 = (y1i * src_w as usize + x1i) * 4;
 
     let mut out = [0u8; 4];
+    // Texel-center fast path: `fx == fy == 0` means the sample lands exactly
+    // on texel (x0i, y0i), so every weight product is exact (`v*1.0+u*0.0 =
+    // v` in IEEE-754 for nonnegative `v`, `u`) and the slow path provably
+    // computes the float round-trip of the raw bytes — which
+    // `srgb_roundtrip_is_identity_for_all_256` proves is the identity for all
+    // 256 inputs (alpha likewise: `a*1.0+0.0 = a`). Returning the texel
+    // bytes skips all 12 LUT reads, interpolation, and 3 `linear_to_srgb`
+    // conversions with byte-identical output. Identity/unit transforms (the
+    // dominant full-frame-video case) hit this for every pixel.
+    if fx == 0.0 && fy == 0.0 {
+        return (src[i00], src[i00 + 1], src[i00 + 2], src[i00 + 3]);
+    }
     for c in 0..3 {
-        let v00 = srgb_to_linear(src[i00 + c] as f64 / 255.0);
-        let v10 = srgb_to_linear(src[i10 + c] as f64 / 255.0);
-        let v01 = srgb_to_linear(src[i01 + c] as f64 / 255.0);
-        let v11 = srgb_to_linear(src[i11 + c] as f64 / 255.0);
+        // LUT path: source channels are 8-bit (256 possible values), so the
+        // sRGB→linear decode is precomputed exactly (bit-identical to the
+        // scalar `srgb_to_linear` call it replaces). This removes 12 `powf`
+        // evaluations per destination pixel; the 3 `linear_to_srgb` calls
+        // below stay scalar because their inputs are interpolated floats.
+        let v00 = srgb_byte_to_linear(src[i00 + c]);
+        let v10 = srgb_byte_to_linear(src[i10 + c]);
+        let v01 = srgb_byte_to_linear(src[i01 + c]);
+        let v11 = srgb_byte_to_linear(src[i11 + c]);
         let top = v00 * (1.0 - fx) + v10 * fx;
         let bot = v01 * (1.0 - fx) + v11 * fx;
-        out[c] = (linear_to_srgb(top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        // No `.clamp(0.0, 1.0)`: the weights are nonnegative and sum to 1 in
+        // exact arithmetic over LUT values in [0, 1], and every partial
+        // product/sum of nonnegatives stays nonnegative in IEEE-754, so the
+        // interpolated value is already in [+0.0, ~1.0]; the clamp is a
+        // proven no-op (upper overshoot is bounded by ~2ulp, far below the
+        // +1 LSB rounding boundary; `as u8` saturates identically anyway).
+        out[c] = (linear_to_srgb(top * (1.0 - fy) + bot * fy) * 255.0 + 0.5) as u8;
     }
     let a00 = src[i00 + 3] as f64;
     let a10 = src[i10 + 3] as f64;
@@ -3745,6 +3983,29 @@ fn srgb_to_linear(c: f64) -> f64 {
     }
 }
 
+/// Precomputed sRGB→linear decode for every 8-bit channel value.
+///
+/// `SRGB_TO_LINEAR_LUT[b] == srgb_to_linear(b as f64 / 255.0)` bit-for-bit:
+/// the table is built by that same pure function over the same input
+/// expression, so lookups reproduce the scalar path exactly while avoiding a
+/// `powf` per texel fetch. Neighboring destination pixels resample
+/// overlapping source texels, so without this table the same 256 conversions
+/// are re-evaluated millions of times per frame (12 per pixel in
+/// `sample_bilinear`). The reverse direction (`linear_to_srgb`) operates on
+/// interpolated floats and intentionally stays scalar.
+static SRGB_TO_LINEAR_LUT: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
+    let mut table = [0.0f64; 256];
+    for (b, slot) in table.iter_mut().enumerate() {
+        *slot = srgb_to_linear(b as f64 / 255.0);
+    }
+    table
+});
+
+#[inline]
+fn srgb_byte_to_linear(b: u8) -> f64 {
+    SRGB_TO_LINEAR_LUT[b as usize]
+}
+
 fn linear_to_srgb(c: f64) -> f64 {
     if c <= 0.0031308 {
         c * 12.92
@@ -4050,6 +4311,470 @@ fn pixel_checksum(pixels: &[u8]) -> u64 {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// MEASUREMENT ONLY — section replicas of `composite_clip`'s pixel loop.
+    ///
+    /// Times each inner-loop section in isolation over the same 320×240 frame
+    /// the fixture composites, with the identity transform the fixture uses
+    /// (scale 1, rotate 0, no flip, opacity 1, normal blend, no crop/masks).
+    /// `black_box` sinks prevent dead-code elimination. These numbers
+    /// attribute the `composite_us` total from the shell benchmark; they
+    /// change nothing. Run with `-- --nocapture` to see the table.
+    #[test]
+    fn measure_composite_inner_sections() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const W: i64 = 320;
+        const H: i64 = 240;
+        const N: u64 = W as u64 * H as u64; // 76,800 dst pixels
+        const REPS: u32 = 30;
+        // Identity transform constants (fixture: clip fills canvas exactly).
+        const COS: f64 = 1.0;
+        const SIN: f64 = 0.0;
+        const INV: f64 = 1.0;
+        const PIVOT: f64 = 0.0;
+        const POS: f64 = 0.0;
+
+        // Representative buffers: a decoded frame and an opaque canvas.
+        let src: Vec<u8> = (0..N * 4).map(|i| (i % 251) as u8).collect();
+        let mut canvas = vec![128u8; (N * 4) as usize];
+
+        // (§1) inverse-transform + source-coordinate math.
+        let mut xform_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            let mut acc = 0.0;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let rel_x = (dx as f64 + 0.5) - POS;
+                    let rel_y = (dy as f64 + 0.5) - POS;
+                    let rx = rel_x * COS + rel_y * SIN;
+                    let ry = -rel_x * SIN + rel_y * COS;
+                    acc += rx * INV + PIVOT + ry * INV + PIVOT;
+                }
+            }
+            black_box(acc);
+            xform_us.push(t0.elapsed().as_micros() as u64);
+        }
+
+        // (§2) bilinear sampling incl. the sRGB↔linear powf per channel.
+        let mut sample_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let (r, g, b, a) = sample_bilinear_zero_pad(
+                        &src,
+                        W as u32,
+                        H as u32,
+                        dx as f64 + 0.5,
+                        dy as f64 + 0.5,
+                    );
+                    acc += r as u64 + g as u64 + b as u64 + a as u64;
+                }
+            }
+            black_box(acc);
+            sample_us.push(t0.elapsed().as_micros() as u64);
+        }
+
+        // (§3) normal-path blend incl. the `composite_blend` call.
+        let mut blend_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            for dy in 0..H {
+                for dx in 0..W {
+                    let di = ((dy * W + dx) * 4) as usize;
+                    let src_r = src[di] as f64 / 255.0;
+                    let src_g = src[di + 1] as f64 / 255.0;
+                    let src_b = src[di + 2] as f64 / 255.0;
+                    let src_a = src[di + 3] as f64 / 255.0;
+                    let dst_r = canvas[di] as f64 / 255.0;
+                    let dst_g = canvas[di + 1] as f64 / 255.0;
+                    let dst_b = canvas[di + 2] as f64 / 255.0;
+                    let dst_a = canvas[di + 3] as f64 / 255.0;
+                    let (out_r, out_g, out_b, out_a) = composite_blend(
+                        dst_r,
+                        dst_g,
+                        dst_b,
+                        dst_a,
+                        src_r,
+                        src_g,
+                        src_b,
+                        src_a,
+                        BlendMode::Normal,
+                        0.0,
+                    );
+                    canvas[di] = (out_r.clamp(0.0, 1.0) * 255.0) as u8;
+                    canvas[di + 1] = (out_g.clamp(0.0, 1.0) * 255.0) as u8;
+                    canvas[di + 2] = (out_b.clamp(0.0, 1.0) * 255.0) as u8;
+                    canvas[di + 3] = (out_a * 255.0) as u8;
+                }
+            }
+            black_box(canvas.as_ptr());
+            blend_us.push(t0.elapsed().as_micros() as u64);
+        }
+
+        // (§4) canvas bounds + destination index math.
+        let mut bounds_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            let mut hits = 0u64;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let canvas_px_x = dx;
+                    let canvas_px_y = dy;
+                    if canvas_px_x < 0 || canvas_px_x >= W || canvas_px_y < 0 || canvas_px_y >= H {
+                        continue;
+                    }
+                    let dst_idx =
+                        ((canvas_px_y as u32 * W as u32 + canvas_px_x as u32) * 4) as usize;
+                    black_box(dst_idx);
+                    hits += 1;
+                }
+            }
+            assert_eq!(hits, N, "bounds replica must visit every pixel");
+            bounds_us.push(t0.elapsed().as_micros() as u64);
+        }
+
+        println!("composite inner sections ({REPS}× {N}px frame, identity transform):");
+        for (name, samples) in [
+            ("xform", &mut xform_us),
+            ("sample", &mut sample_us),
+            ("blend", &mut blend_us),
+            ("bounds", &mut bounds_us),
+        ] {
+            samples.sort_unstable();
+            let n = samples.len() as f64;
+            let mean = samples.iter().sum::<u64>() as f64 / n;
+            let p50 = samples[(n * 0.5) as usize] as f64;
+            let max = samples[samples.len() - 1] as f64;
+            println!(
+                "{name:>8}: mean={mean:.1}us p50={p50:.1}us max={max:.1}us ({:.1}ns/px)",
+                mean * 1000.0 / N as f64,
+            );
+        }
+    }
+
+    /// Pre-change scalar oracle for `sample_bilinear`: the exact `powf` path
+    /// the LUT replaced. Kept so parity tests compare the optimized output
+    /// against the semantics we shipped, not against itself.
+    #[cfg(test)]
+    fn sample_bilinear_scalar_oracle(
+        src: &[u8],
+        src_w: u32,
+        src_h: u32,
+        sx: f64,
+        sy: f64,
+    ) -> (u8, u8, u8, u8) {
+        let cx = (sx - 0.5).clamp(0.0, (src_w - 1) as f64);
+        let cy = (sy - 0.5).clamp(0.0, (src_h - 1) as f64);
+        let x0i = cx.floor() as usize;
+        let y0i = cy.floor() as usize;
+        let x1i = (x0i + 1).min(src_w as usize - 1);
+        let y1i = (y0i + 1).min(src_h as usize - 1);
+        let fx = cx - x0i as f64;
+        let fy = cy - y0i as f64;
+
+        let i00 = (y0i * src_w as usize + x0i) * 4;
+        let i10 = (y0i * src_w as usize + x1i) * 4;
+        let i01 = (y1i * src_w as usize + x0i) * 4;
+        let i11 = (y1i * src_w as usize + x1i) * 4;
+
+        let mut out = [0u8; 4];
+        for c in 0..3 {
+            let v00 = srgb_to_linear(src[i00 + c] as f64 / 255.0);
+            let v10 = srgb_to_linear(src[i10 + c] as f64 / 255.0);
+            let v01 = srgb_to_linear(src[i01 + c] as f64 / 255.0);
+            let v11 = srgb_to_linear(src[i11 + c] as f64 / 255.0);
+            let top = v00 * (1.0 - fx) + v10 * fx;
+            let bot = v01 * (1.0 - fx) + v11 * fx;
+            out[c] =
+                (linear_to_srgb(top * (1.0 - fy) + bot * fy).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+        let a00 = src[i00 + 3] as f64;
+        let a10 = src[i10 + 3] as f64;
+        let a01 = src[i01 + 3] as f64;
+        let a11 = src[i11 + 3] as f64;
+        let top = a00 * (1.0 - fx) + a10 * fx;
+        let bot = a01 * (1.0 - fx) + a11 * fx;
+        out[3] = (top * (1.0 - fy) + bot * fy) as u8;
+        (out[0], out[1], out[2], out[3])
+    }
+
+    #[test]
+    fn srgb_lut_matches_scalar_for_all_256_inputs() {
+        for b in 0..=u8::MAX {
+            assert_eq!(
+                srgb_byte_to_linear(b).to_bits(),
+                srgb_to_linear(b as f64 / 255.0).to_bits(),
+                "LUT mismatch at input {b}"
+            );
+        }
+    }
+
+    #[test]
+    fn sample_bilinear_lut_matches_scalar_oracle() {
+        // Sources: black/white, primaries, threshold-straddling dark values
+        // (0.04045·255 ≈ 10.3, so 10 takes the linear branch, 11 the powf
+        // branch), mid-grays, alpha sweep, gradient, checker.
+        let solid = |px: (u8, u8, u8, u8)| {
+            let mut v = Vec::with_capacity(4 * 4 * 4);
+            for _ in 0..16 {
+                v.extend_from_slice(&[px.0, px.1, px.2, px.3]);
+            }
+            (v, 4u32, 4u32)
+        };
+        let gradient: (Vec<u8>, u32, u32) = {
+            let (w, h) = (8u32, 8u32);
+            let mut v = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    v.extend_from_slice(&[
+                        ((x * 37) % 256) as u8,
+                        ((y * 53) % 256) as u8,
+                        (((x + y) * 29) % 256) as u8,
+                        255,
+                    ]);
+                }
+            }
+            (v, w, h)
+        };
+        let checker: (Vec<u8>, u32, u32) = {
+            let (w, h) = (5u32, 3u32);
+            let mut v = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let on = (x + y) % 2 == 0;
+                    v.extend_from_slice(&[
+                        if on { 250 } else { 5 },
+                        if on { 10 } else { 240 },
+                        if on { 11 } else { 9 },
+                        if on { 255 } else { 0 },
+                    ]);
+                }
+            }
+            (v, w, h)
+        };
+        let one_px = (vec![123u8, 45, 200, 128], 1u32, 1u32);
+
+        let sources: Vec<(Vec<u8>, u32, u32)> = [
+            solid((0, 0, 0, 255)),
+            solid((255, 255, 255, 255)),
+            solid((255, 0, 0, 255)),
+            solid((0, 255, 0, 255)),
+            solid((0, 0, 255, 255)),
+            solid((10, 10, 10, 255)),
+            solid((11, 11, 11, 255)),
+            solid((128, 128, 128, 128)),
+            solid((200, 100, 50, 37)),
+            gradient,
+            checker,
+            one_px,
+        ]
+        .into_iter()
+        .collect();
+
+        // Sample points: texel centers, quarter offsets, edges, corners,
+        // and out-of-range (exercises the clamp path).
+        let points: Vec<(f64, f64)> = [
+            (0.5, 0.5),
+            (1.0, 1.0),
+            (1.25, 1.75),
+            (2.5, 2.5),
+            (0.0, 0.0),
+            (3.99, 3.99),
+            (-2.0, -2.0),
+            (100.0, 100.0),
+            (0.51, 2.49),
+            (1.5, 0.5),
+        ]
+        .into_iter()
+        .collect();
+
+        for (src, w, h) in &sources {
+            for (sx, sy) in &points {
+                assert_eq!(
+                    sample_bilinear(src, *w, *h, *sx, *sy),
+                    sample_bilinear_scalar_oracle(src, *w, *h, *sx, *sy),
+                    "parity mismatch w={w} h={h} at ({sx}, {sy})"
+                );
+                // Zero-pad wrapper delegates for in-range points and must
+                // agree with the oracle there too.
+                if *sx >= 0.0 && *sy >= 0.0 && *sx < *w as f64 && *sy < *h as f64 {
+                    assert_eq!(
+                        sample_bilinear_zero_pad(src, *w, *h, *sx, *sy),
+                        sample_bilinear_scalar_oracle(src, *w, *h, *sx, *sy),
+                        "zero-pad parity mismatch w={w} h={h} at ({sx}, {sy})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sample_bilinear_zero_pad_transparent_outside() {
+        let src = vec![255u8, 255, 255, 255];
+        for (sx, sy) in [(-0.1, 0.5), (0.5, -0.1), (1.0, 0.5), (0.5, 1.0)] {
+            assert_eq!(
+                sample_bilinear_zero_pad(&src, 1, 1, sx, sy),
+                (0, 0, 0, 0),
+                "expected transparent at ({sx}, {sy})"
+            );
+        }
+    }
+
+    /// MEASUREMENT ONLY — cost of the 3 remaining `linear_to_srgb` (`powf`)
+    /// conversions per pixel that the LUT deliberately left scalar.
+    ///
+    /// Pure-ALU loop over 76,800 interpolated floats × 3 channels; no cache or
+    /// call-overhead effects, so this estimates the conversion floor inside
+    /// the post-LUT sample section — not the section total. Run with
+    /// `-- --nocapture` to see the number.
+    #[test]
+    fn measure_linear_to_srgb_cost() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const N: usize = 320 * 240; // 76,800 dst pixels
+        const REPS: u32 = 30;
+        // Interpolated linear values spanning the convert's two branches.
+        let lin: Vec<f64> = (0..N).map(|i| (i % 1000) as f64 / 1000.0).collect();
+
+        let mut us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            for &v in &lin {
+                acc = acc.wrapping_add(linear_to_srgb(v).to_bits());
+                acc = acc.wrapping_add(linear_to_srgb(v * 0.5).to_bits());
+                acc = acc.wrapping_add(linear_to_srgb(1.0 - v * 0.25).to_bits());
+            }
+            black_box(acc);
+            us.push(t0.elapsed().as_micros() as u64);
+        }
+        us.sort_unstable();
+        let n = us.len() as f64;
+        let mean = us.iter().sum::<u64>() as f64 / n;
+        let p50 = us[(n * 0.5) as usize] as f64;
+        println!("linear_to_srgb 3×{N}px: mean={mean:.1}us p50={p50:.1}us");
+    }
+
+    /// ORACLE — does the float round-trip reproduce every 8-bit input?
+    /// `sample_bilinear`'s tail is `linear_to_srgb(srgb_to_linear(b/255))`
+    /// clamped, scaled, and truncated. If this is the identity for all 256
+    /// inputs, texel-center samples (`fx == fy == 0`) provably equal the raw
+    /// source bytes and the float work can be skipped exactly there.
+    #[test]
+    fn srgb_roundtrip_is_identity_for_all_256() {
+        for b in 0..=u8::MAX {
+            let back = (linear_to_srgb(srgb_byte_to_linear(b)).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            assert_eq!(back, b, "round-trip must reproduce input {b}");
+        }
+    }
+
+    /// MEASUREMENT ONLY — ablation copy of `sample_bilinear` with the 3
+    /// `linear_to_srgb` conversions replaced by the identity. Downstream ops
+    /// (clamp/mul/add/cast) run unchanged, so full-minus-ablation isolates the
+    /// in-situ convert cost inside the real loop shape. Test-only scaffold.
+    #[cfg(test)]
+    fn sample_bilinear_no_convert(
+        src: &[u8],
+        src_w: u32,
+        src_h: u32,
+        sx: f64,
+        sy: f64,
+    ) -> (u8, u8, u8, u8) {
+        let cx = (sx - 0.5).clamp(0.0, (src_w - 1) as f64);
+        let cy = (sy - 0.5).clamp(0.0, (src_h - 1) as f64);
+        let x0i = cx.floor() as usize;
+        let y0i = cy.floor() as usize;
+        let x1i = (x0i + 1).min(src_w as usize - 1);
+        let y1i = (y0i + 1).min(src_h as usize - 1);
+        let fx = cx - x0i as f64;
+        let fy = cy - y0i as f64;
+
+        let i00 = (y0i * src_w as usize + x0i) * 4;
+        let i10 = (y0i * src_w as usize + x1i) * 4;
+        let i01 = (y1i * src_w as usize + x0i) * 4;
+        let i11 = (y1i * src_w as usize + x1i) * 4;
+
+        let mut out = [0u8; 4];
+        for c in 0..3 {
+            let v00 = srgb_byte_to_linear(src[i00 + c]);
+            let v10 = srgb_byte_to_linear(src[i10 + c]);
+            let v01 = srgb_byte_to_linear(src[i01 + c]);
+            let v11 = srgb_byte_to_linear(src[i11 + c]);
+            let top = v00 * (1.0 - fx) + v10 * fx;
+            let bot = v01 * (1.0 - fx) + v11 * fx;
+            // Ablation: identity instead of `linear_to_srgb`.
+            let s = top * (1.0 - fy) + bot * fy;
+            out[c] = (s.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+        let a00 = src[i00 + 3] as f64;
+        let a10 = src[i10 + 3] as f64;
+        let a01 = src[i01 + 3] as f64;
+        let a11 = src[i11 + 3] as f64;
+        let top = a00 * (1.0 - fx) + a10 * fx;
+        let bot = a01 * (1.0 - fx) + a11 * fx;
+        out[3] = (top * (1.0 - fy) + bot * fy) as u8;
+        (out[0], out[1], out[2], out[3])
+    }
+
+    /// MEASUREMENT ONLY — full vs no-convert over the identity-coord frame
+    /// the fixture composites. The delta is the in-situ cost of the 3
+    /// remaining `linear_to_srgb` conversions. Run with `-- --nocapture`.
+    #[test]
+    fn measure_sample_convert_share() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const W: u32 = 320;
+        const H: u32 = 240;
+        const REPS: u32 = 30;
+        const N: u64 = W as u64 * H as u64;
+        let src: Vec<u8> = (0..N * 4).map(|i| (i % 251) as u8).collect();
+
+        let mut full_us = Vec::with_capacity(REPS as usize);
+        let mut ablated_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let (r, g, b, a) =
+                        sample_bilinear(&src, W, H, dx as f64 + 0.5, dy as f64 + 0.5);
+                    acc += r as u64 + g as u64 + b as u64 + a as u64;
+                }
+            }
+            black_box(acc);
+            full_us.push(t0.elapsed().as_micros() as u64);
+
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let (r, g, b, a) =
+                        sample_bilinear_no_convert(&src, W, H, dx as f64 + 0.5, dy as f64 + 0.5);
+                    acc += r as u64 + g as u64 + b as u64 + a as u64;
+                }
+            }
+            black_box(acc);
+            ablated_us.push(t0.elapsed().as_micros() as u64);
+        }
+        for samples in [&mut full_us, &mut ablated_us] {
+            samples.sort_unstable();
+        }
+        let median = |s: &[u64]| s[(s.len() as f64 * 0.5) as usize] as f64;
+        let (full, ablated) = (median(&full_us), median(&ablated_us));
+        println!(
+            "sample_bilinear identity frame: full={full:.1}us no-convert={ablated:.1}us \
+             convert≈{:.1}us ({:.0}% of section)",
+            full - ablated,
+            100.0 * (full - ablated) / full,
+        );
+    }
 
     fn a_pixel() -> (u8, u8, u8, u8) {
         (200, 100, 50, 255)
@@ -5894,7 +6619,16 @@ mod tests {
         let mut canvas = vec![0u8; 128 * 128 * 4];
         let clip = video_clip_for_test(32.0, 32.0, 1.0, 90.0, 0.5, 0.5);
         renderer
-            .composite_clip(&mut canvas, &src, 64, 64, &clip, 0, false)
+            .composite_clip(
+                &mut canvas,
+                &src,
+                64,
+                64,
+                &clip,
+                0,
+                false,
+                &mut CompositeDetail::default(),
+            )
             .unwrap();
         assert_eq!(
             pixel_at(&canvas, 128, 64, 64),
@@ -5919,7 +6653,16 @@ mod tests {
         let mut canvas = vec![0u8; 128 * 128 * 4];
         let clip = video_clip_for_test(32.0, 32.0, 1.0, 30.0, 0.5, 0.5);
         renderer
-            .composite_clip(&mut canvas, &src, 64, 64, &clip, 0, false)
+            .composite_clip(
+                &mut canvas,
+                &src,
+                64,
+                64,
+                &clip,
+                0,
+                false,
+                &mut CompositeDetail::default(),
+            )
             .unwrap();
         let mut min_x = 128;
         let mut max_x = 0;
@@ -5995,10 +6738,28 @@ mod tests {
         let mut canvas_pos = vec![0u8; 128 * 128 * 4];
         let mut canvas_neg = vec![0u8; 128 * 128 * 4];
         renderer
-            .composite_clip(&mut canvas_pos, &src, 64, 64, &clip_pos, 0, false)
+            .composite_clip(
+                &mut canvas_pos,
+                &src,
+                64,
+                64,
+                &clip_pos,
+                0,
+                false,
+                &mut CompositeDetail::default(),
+            )
             .unwrap();
         renderer
-            .composite_clip(&mut canvas_neg, &src, 64, 64, &clip_neg, 0, false)
+            .composite_clip(
+                &mut canvas_neg,
+                &src,
+                64,
+                64,
+                &clip_neg,
+                0,
+                false,
+                &mut CompositeDetail::default(),
+            )
             .unwrap();
         // Bounding boxes must be same size (mirrored) and pivot inside.
         let mut min_x_pos = 128;
