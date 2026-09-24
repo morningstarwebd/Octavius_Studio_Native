@@ -10,6 +10,12 @@
 import { type Project, engineStore } from "@/features/editor/engine";
 import type { ToolSet } from "ai";
 
+export type AgentToolMetadata = {
+	mutatesEditor: boolean;
+	mutatesBrowser: boolean;
+	requiresFreshObservation: boolean;
+};
+
 export interface AgentTaskOp {
 	tool: string;
 	ok: boolean;
@@ -55,6 +61,7 @@ interface RuntimeState {
 	activeTask: AgentTaskRecord | null;
 	activeRun: AgentRunRecord | null;
 	batchOpen: boolean;
+	editorMutated: boolean;
 	taskHistory: AgentTaskRecord[];
 	taskRedoStack: AgentTaskRecord[];
 	runHistory: AgentRunRecord[];
@@ -64,6 +71,7 @@ const runtime: RuntimeState = {
 	activeTask: null,
 	activeRun: null,
 	batchOpen: false,
+	editorMutated: false,
 	taskHistory: [],
 	taskRedoStack: [],
 	runHistory: [],
@@ -108,6 +116,7 @@ export function beginAgentTask(
 		outputTokens: 0,
 	};
 	runtime.activeTask = task;
+	runtime.editorMutated = false;
 	return task;
 }
 
@@ -134,11 +143,7 @@ export function endAgentTask(
 	}
 	const after = engineStore.getState();
 	task.after = after;
-	if (task.before && after !== task.before && status !== "aborted") {
-		runtime.taskHistory.push(task);
-		if (runtime.taskHistory.length > MAX_TASK_HISTORY)
-			runtime.taskHistory.shift();
-	} else if (!task.before) {
+	if (runtime.editorMutated && task.before && after !== task.before && status !== "aborted") {
 		runtime.taskHistory.push(task);
 		if (runtime.taskHistory.length > MAX_TASK_HISTORY)
 			runtime.taskHistory.shift();
@@ -319,6 +324,52 @@ const TASK_BOUNDARY_TOOLS = new Set([
 	"redo_agent_task",
 ]);
 
+const READ_ONLY_TOOLS = new Set([
+	"get_project_summary",
+	"get_media_assets",
+	"search_clips",
+	"get_clip",
+	"get_track",
+	"get_available_effects",
+	"list_markers",
+	"list_transitions",
+	"get_agent_usage",
+	"get_context",
+	"get_vision_status",
+	"list_skills",
+]);
+
+export const TOOL_METADATA: Record<string, AgentToolMetadata> = {
+	browser_open: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_close: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_navigate: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_back: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_forward: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_reload: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_observe: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: true },
+	browser_click: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_type: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_press: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_scroll: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_wait: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: false },
+	browser_take_control: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_resume: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_pause: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_stop: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_new_tab: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_switch_tab: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_close_tab: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
+	browser_authorize_action: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: false },
+	browser_download: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
+	browser_import: { mutatesEditor: true, mutatesBrowser: false, requiresFreshObservation: false },
+	browser_add_to_timeline: { mutatesEditor: true, mutatesBrowser: false, requiresFreshObservation: false },
+	research_extract: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: false },
+};
+
+function toolMetadata(name: string): AgentToolMetadata {
+	return TOOL_METADATA[name] ?? { mutatesEditor: !READ_ONLY_TOOLS.has(name), mutatesBrowser: false, requiresFreshObservation: false };
+}
+
 /**
  * Wrap a ToolSet so every execute() is tracked by the active task. The first
  * mutating tool opens the engine batch; task end commits it as one undo entry.
@@ -337,6 +388,7 @@ export function withAgentTaskEnvelope<T extends ToolSet>(
 		wrapped[name] = {
 			...tool,
 			execute: async (...args: unknown[]) => {
+				const metadata = toolMetadata(name);
 				const isBoundary = TASK_BOUNDARY_TOOLS.has(name);
 				if (isBoundary && runtime.activeTask) {
 					endAgentTask("completed");
@@ -346,15 +398,14 @@ export function withAgentTaskEnvelope<T extends ToolSet>(
 				}
 				const task = runtime.activeTask;
 				if (!task) throw new Error("agent-tasks: failed to open a task");
-				if (!runtime.batchOpen) {
+				if (metadata.mutatesEditor && !runtime.batchOpen) {
 					engineStore.beginBatch();
 					runtime.batchOpen = true;
+					runtime.editorMutated = true;
 					if (!task.before) task.before = engineStore.getState();
 				}
 				try {
-					const result = await (
-						tool.execute as (a: unknown, b: unknown) => unknown
-					)(args[0], args[1]);
+					const result = await (tool.execute as (a: unknown, b: unknown) => unknown)(args[0], args[1]);
 					const ok = (result as { ok?: boolean })?.ok !== false;
 					task.ops.push({ tool: name, ok, at: Date.now() });
 					return result;
