@@ -275,7 +275,12 @@ pub fn required_sources_pub(project: &Project) -> Vec<String> {
 /// for a file the persistent child mishandles).
 fn streaming_decode_enabled() -> bool {
     std::env::var("OCTAVIUS_STREAMING_DECODE")
-        .map(|v| !matches!(v.to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .map(|v| {
+            !matches!(
+                v.to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            )
+        })
         .unwrap_or(true)
 }
 
