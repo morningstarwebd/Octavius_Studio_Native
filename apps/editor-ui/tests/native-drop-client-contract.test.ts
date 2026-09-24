@@ -52,6 +52,8 @@ function intent() {
 		fileType: "video",
 		src: "asset://clip.mp4",
 		durationMs: 5000,
+		sourceInMs: 500,
+		sourceOutMs: 1500,
 		width: 1920,
 		height: 1080,
 		fps: 30,
@@ -138,6 +140,8 @@ test("the intent KEYS are the camelCase names the Rust DropIntent expects", asyn
 		"assetId",
 		"fileType",
 		"durationMs",
+		"sourceInMs",
+		"sourceOutMs",
 		"dropTimeMs",
 		"targetTrackId",
 	]) {
@@ -146,7 +150,14 @@ test("the intent KEYS are the camelCase names the Rust DropIntent expects", asyn
 			`the intent must carry \`${camel}\``,
 		);
 	}
-	for (const snake of ["asset_id", "file_type", "duration_ms", "drop_time_ms"]) {
+	for (const snake of [
+		"asset_id",
+		"file_type",
+		"duration_ms",
+		"source_in_ms",
+		"source_out_ms",
+		"drop_time_ms",
+	]) {
 		assert.ok(
 			!Object.prototype.hasOwnProperty.call(sent, snake),
 			`the intent must not carry \`${snake}\``,
@@ -267,24 +278,12 @@ test("the command string stays a source-visible literal", () => {
 	);
 });
 
-test("timeline.tsx mirrors its media drop through this client", () => {
+test("timeline.tsx uses one engine placement path for media drops", () => {
 	const src = readFileSync(TIMELINE_SRC, "utf8");
-	assert.ok(
-		/import\s*\{[^}]*commitNativeDrop[^}]*\}\s*from\s*"\.\.\/bridge\/native-drop-client"/.test(
-			src,
-		),
-		"timeline.tsx must import the drop client",
-	);
-	assert.ok(
-		/commitNativeDrop\s*\(/.test(src),
-		"and must call it on the media-drop path",
-	);
-	// Both placement branches must sit AFTER the mirror is issued, so a single
-	// intent feeds both reducers regardless of which branch runs.
-	const mirrorAt = src.indexOf("const nativeDrop = commitNativeDrop(");
-	const videoAt = src.indexOf("addVideoWithAudioExtraction(mockUpload");
-	const fileAt = src.indexOf("addFileToTimeline(mockUpload");
-	assert.ok(mirrorAt > 0, "the mirror call must be present");
-	assert.ok(videoAt > mirrorAt, "the video branch must follow the mirror");
-	assert.ok(fileAt > mirrorAt, "the generic branch must follow the mirror");
+	assert.doesNotMatch(src, /commitNativeDrop/);
+	assert.match(src, /getDragPayload\(e\)/);
+	assert.match(src, /readMediaDragPayload\(/);
+	assert.match(src, /placeMediaDrop\(\{/);
+	assert.match(src, /targetTrackId: effectiveTargetTrackId/);
+	assert.match(src, /range: sourceRange/);
 });
