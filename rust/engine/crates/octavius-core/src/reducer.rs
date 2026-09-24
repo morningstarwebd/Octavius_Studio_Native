@@ -4,7 +4,7 @@
 //! reducer switch. Semantics preserved:
 //! - Time = `display{from,to}` + `trim{from,to}` (absolute, NOT deltas).
 //! - `ADD_CLIP` requires an existing track, appends the clip id, defaults
-//!   missing `appliedEffects`, and performs no sequence-duration side effect.
+//!   missing `appliedEffects`, and extends the root sequence duration.
 //! - `ADD_TRACK` requires the root sequence and appends the track id.
 //! - `REMOVE_TRACK` deletes exactly `track.clipIds` and the root sequence
 //!   membership; it does not perform the broader clip/track cleanup used by
@@ -133,17 +133,23 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
         }
         EditorCommand::AddClip { clip, trackId } => {
             let tid = trackId.unwrap_or_else(|| clip.track_id.clone());
-            let Some(t) = project.tracks.get_mut(&tid) else {
-                return false;
-            };
             let mut clip = clip;
             if clip.applied_effects.is_empty() && clip.details.get("appliedEffects").is_none() {
                 clip.applied_effects = Vec::new();
             }
             clip.track_id = tid.clone();
             let id = clip.id.clone();
-            project.clips.insert(id.clone(), clip);
-            t.clip_ids.push(id);
+            let clip_end = {
+                let Some(track) = project.tracks.get_mut(&tid) else {
+                    return false;
+                };
+                track.clip_ids.push(id.clone());
+                clip.display.to
+            };
+            if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
+                seq.duration = seq.duration.max(clip_end);
+            }
+            project.clips.insert(id, clip);
             true
         }
         EditorCommand::DeleteClip { clipIds } => delete_clips_linked(project, clipIds),
@@ -2513,6 +2519,24 @@ mod tests {
         ));
         assert!(p.clips.is_empty());
         assert!(p.tracks["t1"].clip_ids.is_empty());
+    }
+
+    #[test]
+    fn add_clip_extends_root_sequence_duration() {
+        let mut p = create_empty_project("t");
+        reduce(&mut p, EditorCommand::AddTrack { track: track("t1", 0) });
+        let root_id = p.root_sequence_id.clone();
+        let before = p.sequences[&root_id].duration;
+
+        assert!(reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 2500.0),
+                trackId: Some("t1".into()),
+            },
+        ));
+
+        assert_eq!(p.sequences[&root_id].duration, before.max(2500.0));
     }
 
     #[test]
