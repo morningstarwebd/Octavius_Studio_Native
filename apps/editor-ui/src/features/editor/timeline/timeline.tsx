@@ -81,7 +81,6 @@ import { nativePersistenceClient } from "../bridge/native-persistence-client";
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { showEditorNotice } from "../editor-notice";
-import { commitNativeDrop } from "../bridge/native-drop-client";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
 import { setSelection, setPlayhead, seekPlayer, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete, type RipplePlan } from "../engine/ripple-delete";
@@ -92,8 +91,9 @@ import { engineStore, nanoid, validateClipMoveToTrack, getTrackGroup, getLinkedC
 import { snapEngine } from "../engine/subsystems/snap-engine";
 import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import { computeTrackForwardSelection } from "../engine/track-select";
-import { getDragData, clearDragData } from "@/components/shared/drag-data";
-import { addFileToTimeline, addVideoWithAudioExtraction, validateFileTypeForTrack, type UploadedFile } from "@/store/upload-store";
+import { getDragData, setDragData, clearDragData } from "@/components/shared/drag-data";
+import { applyMediaDropEffect, parseJsonRecord, readMediaDragPayload } from "@/components/shared/media-drop-contract";
+import { placeMediaDrop, resolveMediaInsertionRange, validateFileTypeForTrack, type UploadedFile } from "@/store/upload-store";
 import { usePlayerRef } from "../engine/engine-hooks";
 import ClipContextMenu from "./clip-context-menu";
 import AutoCutSilencePanel from "./auto-cut-silence-panel";
@@ -111,6 +111,7 @@ import {
   shouldActivateNewTrackPreview,
 } from "./new-track-drop-resolver";
 import { trackPreviewManager, useTrackPreview } from "./track-preview-manager";
+import { pointerMediaDragSession, type MediaPointerDropHit, type MediaDragPayload } from "../drag/pointer-media-drag";
 import { NewTrackPreviewLane } from "./track-preview-lane";
 
 const TRACK_HEIGHT = 36;
@@ -151,7 +152,52 @@ function isTrackValidForFileType(trackGroup: string, fileType: string): boolean 
 // Helper to get file type from drag data
 function getFileTypeFromDrag(dragData: Record<string, any> | null): string {
   if (!dragData) return "video";
+  if (dragData.mediaType) return dragData.mediaType;
+  if (dragData.type === "track-item") return dragData.fileType || "video";
   return dragData.type || dragData.fileType || "video";
+}
+
+function getDragPayload(e: React.DragEvent): Record<string, any> | null {
+  const shared = getDragData();
+  const media = readMediaDragPayload(e.dataTransfer, shared);
+  if (media) {
+    setDragData(media as Record<string, any>);
+    return media as unknown as Record<string, any>;
+  }
+  const parsed = parseJsonRecord(e.dataTransfer.getData("text/plain"));
+  if (parsed) {
+    setDragData(parsed as Record<string, any>);
+    return parsed as unknown as Record<string, any>;
+  }
+  return shared;
+}
+
+function getDragTiming(dragData: Record<string, any>): {
+  sourceDurationMs: number;
+  sourceInMs: number;
+  sourceOutMs: number;
+  placedDurationMs: number;
+} {
+  const rawDurationMs = Number(dragData.durationMs);
+  const rawDurationSeconds = Number(dragData.duration);
+  const rawDisplayTo = Number(dragData.display?.to);
+  const sourceDurationMs = Number.isFinite(rawDurationMs) && rawDurationMs > 0
+    ? rawDurationMs
+    : Number.isFinite(rawDurationSeconds) && rawDurationSeconds > 0
+      ? rawDurationSeconds * 1000
+      : Number.isFinite(rawDisplayTo) && rawDisplayTo > 0
+        ? rawDisplayTo * 1000
+        : 5000;
+  const resolved = resolveMediaInsertionRange(sourceDurationMs, {
+    sourceInMs: dragData.sourceInMs,
+    sourceOutMs: dragData.sourceOutMs,
+  });
+  return {
+    sourceDurationMs,
+    sourceInMs: resolved.sourceInMs,
+    sourceOutMs: resolved.sourceOutMs,
+    placedDurationMs: resolved.durationMs,
+  };
 }
 
 function getTrackGroups(tracks: { id: string; type: string; group?: string; name?: string }[]) {
@@ -160,7 +206,7 @@ function getTrackGroups(tracks: { id: string; type: string; group?: string; name
   const groupMap = new Map<string, { id: string; type: string; group?: string }[]>();
   
   for (const track of tracks) {
-    const group = track.group || (track.type === "audio" ? "audio" : track.type === "caption" ? "subtitle" : track.type === "text" ? "text" : "video");
+    const group = getTrackGroup(track);
     if (!groupMap.has(group)) {
       groupMap.set(group, []);
     }
@@ -332,9 +378,7 @@ const Timeline = () => {
 
   // Pointer Y relative to the timeline content (same coordinate space as layout walks)
   const getPointerRelativeY = useCallback((clientY: number, timelineElement: HTMLElement): number | null => {
-    const innerContainer = timelineElement.querySelector(
-      '.relative[style*="minHeight"], .relative:not(.bg-sidebar)',
-    ) as HTMLElement | null;
+    const innerContainer = timelineElement.querySelector("[data-timeline-content]") as HTMLElement | null;
     let trackAreaTop: number;
     let scrollTop = 0;
     if (innerContainer) {
@@ -373,6 +417,7 @@ const Timeline = () => {
   const playerRef = usePlayerRef();
 
   const timelineRef = useRef<HTMLDivElement>(null);
+  const timelineContentRef = useRef<HTMLDivElement>(null);
   const trackHeadersRef = useRef<HTMLDivElement>(null);
   // Horizontal scroll position lives in the external scroll-sync store
   // (scroll-sync.ts) â€” NOT in root state. Root re-rendering on scroll was
@@ -1205,7 +1250,7 @@ const Timeline = () => {
       if (razorHoverRef.current) setRazorHover(null);
       return;
     }
-    const trackGroup = track.group || (track.type === "audio" ? "audio" : track.type === "caption" ? "subtitle" : track.type === "text" ? "text" : "video");
+    const trackGroup = getTrackGroup(track);
     const trackHeight = getTrackHeight(trackGroup);
     const trackEl = document.querySelector(`[data-track-id="${clip.trackId}"]`) as HTMLElement | null;
     const contentEl = trackEl?.parentElement?.parentElement?.parentElement; // best-effort: walk up to the timeline content container
@@ -1607,7 +1652,7 @@ const Timeline = () => {
   // Helper to detect which track the mouse is over during drag
   const detectTrackFromMousePosition = useCallback((clientY: number, timelineElement: HTMLElement): { trackId: string; trackGroup: string } | null => {
     // Find the inner container that holds the track lanes
-    const innerContainer = timelineElement.querySelector('.relative[style*="minHeight"], .relative:not(.bg-sidebar)') as HTMLElement;
+    const innerContainer = timelineElement.querySelector("[data-timeline-content]") as HTMLElement;
     
     let trackAreaTop: number;
     let scrollTop = 0;
@@ -1649,10 +1694,26 @@ const Timeline = () => {
     return null;
   }, [displayTracks, segmentHeights]);
 
+  const resolveLiveTrackInfo = useCallback((clientY: number, target: EventTarget | null, timelineElement: HTMLElement): { trackId: string; trackGroup: string } | null => {
+    const lane = (target as HTMLElement | null)?.closest?.("[data-track-id]") as HTMLElement | null;
+    const laneTrackId = lane?.dataset?.trackId ?? null;
+    if (laneTrackId && laneTrackId !== PREVIEW_TRACK_ID) {
+      const laneTrack = (engineStore.getState().tracks as Record<string, any>)[laneTrackId];
+      if (laneTrack) {
+        return { trackId: laneTrackId, trackGroup: getTrackGroup(laneTrack) };
+      }
+    }
+    return detectTrackFromMousePosition(clientY, timelineElement);
+  }, [detectTrackFromMousePosition]);
+
+  const resolveTimelineContent = useCallback((timelineElement: HTMLElement): HTMLElement => {
+    return timelineContentRef.current ?? timelineElement.querySelector("[data-timeline-content]") as HTMLElement ?? timelineElement;
+  }, []);
+
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
 
-    const dragData = getDragData();
+    const dragData = getDragPayload(e);
     const fileType = getFileTypeFromDrag(dragData);
 
     // â”€â”€ Transitions: always allow drop, no track validation needed â”€â”€
@@ -1671,7 +1732,7 @@ const Timeline = () => {
     }
 
     const timelineElement = e.currentTarget as HTMLElement;
-    const trackInfo = detectTrackFromMousePosition(e.clientY, timelineElement);
+    const trackInfo = resolveLiveTrackInfo(e.clientY, e.target, timelineElement);
 
     // â”€â”€ New-track preview zone (video-group drags only, preview never hijacks real lanes) â”€â”€
     const fileGroup = deriveFileTypeGroup(fileType);
@@ -1721,16 +1782,15 @@ const Timeline = () => {
       e.dataTransfer.dropEffect = "copy";
     }
 
-    if (dragData && dragData.type) {
+    if (dragData && (dragData.type || dragData.mediaType)) {
       setIsDragOver(true);
 
-      const rect = timelineElement.getBoundingClientRect();
-      const x = e.clientX - rect.left + timelineScrollSync.get();
+      const contentRect = resolveTimelineContent(timelineElement).getBoundingClientRect();
+      const x = e.clientX - contentRect.left;
       const timeMs = Math.max(0, pxToMs(x, pixelsPerMs));
       setDragOverTime(timeMs);
 
-      const durationSec = dragData.display?.to || dragData.duration || 5;
-      const durationMs = durationSec * 1000;
+      const { placedDurationMs: durationMs } = getDragTiming(dragData);
       const ghostWidth = durationMs * pixelsPerMs;
 
       // When preview is active, ghost is hidden â€” the lane itself shows the clip preview
@@ -1782,10 +1842,14 @@ const Timeline = () => {
         visible: true,
       });
     }
-  }, [pixelsPerMs, detectTrackFromMousePosition, tracks, displayTracks, segmentHeights, getPointerRelativeY, previewState.active]);
+  }, [pixelsPerMs, resolveLiveTrackInfo, resolveTimelineContent, tracks, displayTracks, segmentHeights, getPointerRelativeY, previewState.active]);
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault();
+    const next = e.relatedTarget as unknown as Node | null;
+    if (next && e.currentTarget.contains(next)) {
+      return;
+    }
     setIsDragOver(false);
     setDragOverTime(null);
     setHoveredTrackId(null);
@@ -1801,18 +1865,21 @@ const Timeline = () => {
     setDropError(null);
     setDragGhost(prev => ({ ...prev, visible: false }));
     
-    const dragData = getDragData();
-    if (!dragData || !dragData.type) {
+    const dragData = getDragPayload(e);
+    if (!dragData || (!dragData.type && !dragData.mediaType)) {
       setDragOverTime(null);
       if (previewState.active || previewState.collapsing) trackPreviewManager.collapse();
+      clearDragData();
       return;
     }
 
-    // Get duration from display.to - buildDragPayload uses file.duration which is in SECONDS
-    // So display.to is already in seconds (e.g., 7 for 7 seconds, not 7000)
-    // The default 5000 is also in seconds (5 seconds), not ms
-    const durationSec = dragData.display?.to || dragData.duration || 5;
-    const fileType = dragData.type;
+    const timing = getDragTiming(dragData);
+    const durationSec = timing.sourceDurationMs / 1000;
+    const fileType = getFileTypeFromDrag(dragData);
+    const sourceRange = {
+      sourceInMs: timing.sourceInMs,
+      sourceOutMs: timing.sourceOutMs,
+    };
 
     // â”€â”€ Transition drop: find clips at drop point, apply transition â”€â”€
     if (fileType === "transition") {
@@ -1994,14 +2061,13 @@ const Timeline = () => {
       return;
     }
 
-    // â”€â”€ New-track commit: virtual â†’ real. Produces the target first, then feeds it into the
-    // existing placement pipeline so no second media-placement implementation exists. The dispatch
-    // is synchronous (EngineStore.state = next immediately), so engineStore.getState() already
-    // sees the new track when the placement function runs â€” no stale-closure fallback needed.
-    // We read the fresh track via the store, not via the render's `tracks` closure.
-    let effectiveTargetTrackId: string | null = hoveredTrackId;
-    let effectiveTargetTrackGroup = hoveredTrackGroup;
-    const isPreviewDrop = previewState.active || hoveredTrackId === PREVIEW_TRACK_ID;
+    const timelineElement = e.currentTarget as HTMLElement;
+    const liveTrackInfo = resolveLiveTrackInfo(e.clientY, e.target, timelineElement);
+    let effectiveTargetTrackId: string | null = liveTrackInfo?.trackId ?? null;
+    let effectiveTargetTrackGroup = liveTrackInfo?.trackGroup ?? getTrackGroupForFileType(fileType);
+    const isPreviewDrop = effectiveTargetTrackId === PREVIEW_TRACK_ID;
+    let createdPreviewTrackId: string | null = null;
+    if (!isPreviewDrop && previewState.active) trackPreviewManager.collapse();
     if (isPreviewDrop) {
       // Only materialize for video-group media (preview only ever activates for those)
       if (isVideoGroupFileType(fileType) && hasVideoTracks(tracks)) {
@@ -2009,6 +2075,7 @@ const Timeline = () => {
         const newTrack = createTrack("video", identity);
         // Lock 1: drop-commit track creation through the facade.
         dispatch(addTrack(newTrack));
+        createdPreviewTrackId = newTrack.id;
         trackPreviewManager.commit();
         effectiveTargetTrackId = newTrack.id;
         effectiveTargetTrackGroup = "video";
@@ -2023,14 +2090,13 @@ const Timeline = () => {
     let targetTrackGroup = effectiveTargetTrackGroup;
     if (effectiveTargetTrackId && effectiveTargetTrackId !== PREVIEW_TRACK_ID) {
       const freshTrack = (engineStore.getState().tracks as Record<string, any>)[effectiveTargetTrackId];
-      if (freshTrack) targetTrackGroup = (freshTrack as any).group || "video";
+      if (freshTrack) targetTrackGroup = getTrackGroup(freshTrack);
     }
 
     const validation = validateFileTypeForTrack(fileType, targetTrackGroup);
     if (!validation.valid) {
-      if (isPreviewDrop && effectiveTargetTrackId && effectiveTargetTrackId !== hoveredTrackId) {
-        // Lock 1: validation-fail cleanup through the facade.
-        dispatch(removeTrack(effectiveTargetTrackId));
+      if (createdPreviewTrackId) {
+        dispatch(removeTrack(createdPreviewTrackId));
       }
       if (previewState.active || previewState.collapsing) trackPreviewManager.collapse();
       setDropError(validation.error);
@@ -2066,68 +2132,82 @@ const Timeline = () => {
       type: fileType as "video" | "image" | "audio" | "adjustment" | "colormatte",
     };
 
-    // Ensure the upload is registered in the engine store so auto-caption can find it
-    const existingUploads = engineStore.getState().uploads || [];
-    if (!existingUploads.find((u: any) => u.id === mockUpload.id)) {
-      // Lock 1: upload registration through the facade.
-      dispatch(addUploadCmd(mockUpload));
-    }
-
     // Calculate drop time from mouse position for precise placement
-    const dropRect = e.currentTarget.getBoundingClientRect();
-    const dropX = e.clientX - dropRect.left + timelineScrollSync.get();
+    const dropRect = resolveTimelineContent(e.currentTarget as HTMLElement).getBoundingClientRect();
+    const dropX = e.clientX - dropRect.left;
     const dropTimeMs = dropX > 0 ? pxToMs(dropX, pixelsPerMs) : undefined;
 
-    // Video drops get audio extraction; everything else uses the async path.
-    // The effective target (real track, or freshly-created V) is fed into the EXISTING pipeline.
-    //
-    // Fix 1 — the SAME intent also goes to the native store through
-    // `octavius_drop_media`, which owns the equivalent gesture
-    // (`octavius_app::timeline_ops::commit_external_drop`) as one undo entry.
-    // Ordering matters: the web path places the clip first so the pointer
-    // feedback stays instant, then the native mirror commits the authoritative
-    // copy. A native refusal is reported through the same `setDropError` path
-    // when the web path succeeded, so the two can never disagree silently.
-    const dropIntent = {
-      assetId: mockUpload.id,
-      name: mockUpload.fileName,
-      fileType,
-      src: mockUpload.objectUrl || "",
-      durationMs: durationSec * 1000,
-      width: mockUpload.width,
-      height: mockUpload.height,
-      fps: mockUpload.fps,
-      dropTimeMs,
+    const result = await placeMediaDrop({
+      upload: mockUpload,
       targetTrackId: effectiveTargetTrackId || undefined,
-    };
-    const nativeDrop = commitNativeDrop(dropIntent);
+      dropTimeMs,
+      range: sourceRange,
+    });
 
-    let result: { success: boolean; error: string | null };
-    if (fileType === "video") {
-      result = await addVideoWithAudioExtraction(mockUpload, effectiveTargetTrackId || undefined, dropTimeMs);
-    } else {
-      result = await addFileToTimeline(mockUpload, effectiveTargetTrackId || undefined, dropTimeMs);
-    }
-
-    // Settle the native mirror: off-shell it is inert (`applied: false`), so
-    // the web build keeps behaving exactly as before.
-    const nativeResult = await nativeDrop;
-    if (nativeResult.applied && !nativeResult.success && result.success) {
-      console.error("[timeline] native drop refused what the web store accepted:", nativeResult.error);
-    }
-
-    // If placement failed after we created a preview track, keep the empty track so undo stays predictable
-    // (matches the existing addFileToTimeline-on-empty-track behaviour) â€” just clear preview state.
     if (previewState.active || previewState.collapsing) trackPreviewManager.commit();
 
     if (!result.success) {
+      if (createdPreviewTrackId) {
+        dispatch(removeTrack(createdPreviewTrackId));
+      }
+      if (previewState.active || previewState.collapsing) trackPreviewManager.collapse();
       setDropError(result.error);
       setDragOverTime(null);
+      clearDragData();
       return;
     }
 
+    clearDragData();
     setDragOverTime(null);
-  }, [hoveredTrackId, hoveredTrackGroup, tracks, pixelsPerMs, previewState.active, previewState.collapsing]);
+  }, [hoveredTrackId, hoveredTrackGroup, tracks, pixelsPerMs, previewState.active, previewState.collapsing, resolveLiveTrackInfo, resolveTimelineContent]);
+
+  const dispatchPointerMediaEvent = useCallback((kind: "over" | "drop", hit: MediaPointerDropHit, payload: MediaDragPayload) => {
+    const timelineElement = timelineRef.current;
+    if (!timelineElement) {
+      return;
+    }
+    const serialized = JSON.stringify(payload);
+    const synthetic = {
+      preventDefault: () => undefined,
+      clientX: hit.x,
+      clientY: hit.y,
+      target: typeof document === "undefined" ? null : document.elementFromPoint(hit.x, hit.y),
+      currentTarget: timelineElement,
+      dataTransfer: {
+        getData: (format: string) =>
+          format === "application/x-octavius-media" || format === "text/plain" ? serialized : "",
+        dropEffect: "copy",
+        files: [] as unknown as FileList,
+      },
+    } as unknown as React.DragEvent;
+    if (kind === "over") {
+      handleDragOver(synthetic);
+    } else {
+      void handleDrop(synthetic);
+    }
+  }, [handleDragOver, handleDrop]);
+
+  useEffect(() => pointerMediaDragSession.registerTarget({
+    id: "timeline-pointer-media",
+    kind: "timeline",
+    canAccept: () => true,
+    onHover: (hit, payload) => {
+      dispatchPointerMediaEvent("over", hit, payload);
+    },
+    onLeave: () => {
+      setIsDragOver(false);
+      setDragOverTime(null);
+      setHoveredTrackId(null);
+      setDropError(null);
+      setDragGhost((previous) => ({ ...previous, visible: false }));
+      if (previewState.active) {
+        trackPreviewManager.collapse();
+      }
+    },
+    onDrop: (hit, payload) => {
+      dispatchPointerMediaEvent("drop", hit, payload);
+    },
+  }), [dispatchPointerMediaEvent, previewState.active]);
 
   // UI geometry uses displayTracks so the virtual lane shifts every dependent.
   const trackIndexMap = useMemo(() => {
@@ -2164,7 +2244,7 @@ const Timeline = () => {
   const trackInfoById = useMemo(() => {
     const map = new Map<string, { group: string; height: number; locked: boolean }>();
     for (const track of tracks) {
-      const group = track.group || (track.type === "audio" ? "audio" : track.type === "caption" ? "subtitle" : track.type === "text" ? "text" : "video");
+      const group = getTrackGroup(track);
       map.set(track.id, { group, height: getTrackHeight(group), locked: track.locked || false });
     }
     return map;
@@ -2333,19 +2413,21 @@ const Timeline = () => {
             ref={timelineRef}
             className="flex-1 min-w-0 overflow-auto relative"
             data-timeline
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
           >
           {/* Timeline content â€” min-h-full ensures playhead spans expanded viewport when tracks are short */}
           <div
             className={`flex-1 relative bg-[#0B0B0E] min-h-full h-full ${isDragOver ? 'bg-primary/5 ring-2 ring-primary/30' : ''}`}
             onClick={() => dispatch(setSelection([]))}
             onContextMenu={handleEmptyContextMenu}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
           >
-            <div
-              className="relative"
-              style={{
+             <div
+               ref={timelineContentRef}
+               data-timeline-content
+               className="relative"
+               style={{
                 width: timelineWidth,
                 minWidth: "100%",
                 minHeight: timelineInnerHeight,
@@ -2394,7 +2476,7 @@ const Timeline = () => {
                       }
 
                       const isThisTrackHovered = hoveredTrackId === track.id;
-                      const trackGroup = track.group || track.type;
+                      const trackGroup = getTrackGroup(track);
                       const fileType = getFileTypeFromDrag(getDragData());
                       const isValidDrop = isTrackValidForFileType(trackGroup, fileType) && !dropError;
 
