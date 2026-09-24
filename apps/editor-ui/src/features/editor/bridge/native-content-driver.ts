@@ -75,6 +75,7 @@ export interface NativeContentRouter {
 	 * Open a native undo batch: dispatches until `batchEnd` collapse into ONE
 	 * history entry (mirrors TS beginBatch). Resolves `null` off-shell.
 	 */
+	batchCommands?(commands: readonly EditorCommand[]): Promise<boolean | null>;
 	batchBegin(): Promise<null>;
 	/**
 	 * Close a native undo batch. Safe without a matching begin (the Rust side
@@ -157,7 +158,16 @@ export interface NativeContentRouter {
  * source text for `invoke("<command>")`, so routing it through a constants map
  * would make the tripwire blind to this surface.
  */
-export function createNativeContentRouter(invoke: NativeInvoke): NativeContentRouter {
+export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeContentRouter {
+	let queue: Promise<void> = Promise.resolve();
+	const enqueue = <T>(operation: () => Promise<T> | null): Promise<T | null> => {
+		const result = queue.then(operation, operation);
+		queue = result.then(() => undefined, () => undefined);
+		return result;
+	};
+	const invoke = <T>(command: string, args?: Record<string, unknown>) =>
+		enqueue<T>(() => nativeInvoke<T>(command, args) ?? null);
+
 	return {
 		dispatch: (command) => {
 			// STRUCTURAL SCOPE GUARD (belt to the facade's braces).
@@ -179,6 +189,35 @@ export function createNativeContentRouter(invoke: NativeInvoke): NativeContentRo
 		// Each command string below is a literal directly inside its invoke
 		// call on purpose: verify/bridge-wiring-gate.mjs scans source text for
 		// invoke("<command>"), and routing through a helper would blind it.
+		batchCommands: (commands) => {
+			const routable = commands.filter((command) => !isNativeUiOnly(command));
+			if (routable.length === 0) return Promise.resolve(null);
+			return enqueue(async () => {
+				const begin = nativeInvoke<null>("octavius_batch_begin");
+				if (begin === null) return null;
+				await begin;
+				let last: boolean | null = null;
+				try {
+					for (const command of routable) {
+						const pending = nativeInvoke<boolean>("octavius_dispatch", {
+							command: command as unknown as Record<string, unknown>,
+						});
+						if (pending === null) return null;
+						last = await pending;
+						if (last === false) {
+							throw new Error(`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned false)`);
+						}
+					}
+					const end = nativeInvoke<null>("octavius_batch_end");
+					if (end !== null) await end;
+					return last;
+				} catch (error) {
+					const cancel = nativeInvoke<null>("octavius_batch_cancel", { restore: true });
+					if (cancel !== null) await cancel;
+					throw error;
+				}
+			});
+		},
 		batchBegin: () => {
 			const pending = invoke<null>("octavius_batch_begin");
 			return pending ?? Promise.resolve(null);
