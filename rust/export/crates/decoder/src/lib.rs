@@ -18,7 +18,7 @@ use tracing::{debug, info, warn};
 pub mod prefetch;
 pub use prefetch::{PrefetchBuffer, PrefetchProvider};
 pub mod streaming;
-pub use streaming::StreamingVideoProvider;
+pub use streaming::{set_stream_diagnosis, StreamOpRecord, StreamingVideoProvider};
 
 // ─── Frame data types ────────────────────────────────────────────────────────
 
