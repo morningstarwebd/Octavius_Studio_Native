@@ -1512,6 +1512,10 @@ pub struct DropIntent {
     /// Source duration in ms (TS `durationSec * 1000`).
     pub duration_ms: f64,
     #[serde(default)]
+    pub source_in_ms: Option<f64>,
+    #[serde(default)]
+    pub source_out_ms: Option<f64>,
+    #[serde(default)]
     pub width: f64,
     #[serde(default)]
     pub height: f64,
@@ -1584,6 +1588,25 @@ fn sanitize_duration_ms(raw: f64) -> f64 {
     } else {
         5000.0
     }
+}
+
+fn sanitize_source_range(
+    total_duration_ms: f64,
+    source_in_ms: Option<f64>,
+    source_out_ms: Option<f64>,
+) -> (f64, f64) {
+    let source_in = source_in_ms
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, total_duration_ms))
+        .unwrap_or(0.0);
+    let source_out = source_out_ms
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(source_in, total_duration_ms))
+        .unwrap_or(total_duration_ms);
+    if source_in_ms == Some(0.0) && source_out_ms == Some(0.0) {
+        return (0.0, total_duration_ms);
+    }
+    (source_in, source_out)
 }
 
 /// TS `upload.width || 1920` style fallback. Rust has no `undefined`, so an
@@ -1684,6 +1707,9 @@ fn make_drop_clip(
     intent: &DropIntent,
     start_ms: f64,
     duration_ms: f64,
+    source_in_ms: f64,
+    source_out_ms: f64,
+    source_duration_ms: f64,
 ) -> Clip {
     let mut details = serde_json::json!({
         "src": intent.src,
@@ -1710,7 +1736,7 @@ fn make_drop_clip(
     }
 
     let mut metadata = serde_json::json!({
-        "duration": duration_ms / 1000.0,
+        "duration": source_duration_ms / 1000.0,
         "width": intent.width,
         "height": intent.height,
         "fps": intent.fps,
@@ -1734,8 +1760,8 @@ fn make_drop_clip(
             to: start_ms + duration_ms,
         },
         trim: TimeRange {
-            from: 0.0,
-            to: duration_ms,
+            from: source_in_ms,
+            to: source_out_ms,
         },
         transform: octavius_core::model::Transform::default(),
         details,
@@ -1753,11 +1779,9 @@ fn make_drop_clip(
         is_merged: false,
         merged_clip_data: None,
         source_fps: Some(intent.fps),
-        // Soft recovery bounds = the placed source window, TS
-        // `insertionIn: 0`, `insertionOut: durationMs`.
-        source_duration: Some(duration_ms / 1000.0),
-        insertion_in: Some(0.0),
-        insertion_out: Some(duration_ms),
+        source_duration: Some(source_duration_ms / 1000.0),
+        insertion_in: Some(source_in_ms),
+        insertion_out: Some(source_out_ms),
     }
 }
 
@@ -1775,9 +1799,15 @@ fn make_drop_clip(
 /// playable source, registering the drag payload as an upload, and (for a
 /// video drop) the audio-extraction gesture that wraps this call.
 pub fn commit_external_drop(store: &mut Store, intent: &DropIntent) -> DropOutcome {
-    let duration_ms = sanitize_duration_ms(intent.duration_ms);
+    let source_duration_ms = sanitize_duration_ms(intent.duration_ms);
+    let (source_in_ms, source_out_ms) = sanitize_source_range(
+        source_duration_ms,
+        intent.source_in_ms,
+        intent.source_out_ms,
+    );
+    let duration_ms = source_out_ms - source_in_ms;
     if !duration_ms.is_finite() || duration_ms <= 0.0 {
-        return DropOutcome::failed("Invalid clip timing — please re-import the media.");
+        return DropOutcome::failed("Invalid source In/Out range — please re-import the media.");
     }
 
     // ── Target resolution happens BEFORE the batch: a rejection must not
@@ -1861,7 +1891,16 @@ pub fn commit_external_drop(store: &mut Store, intent: &DropIntent) -> DropOutco
         }
     };
 
-    let clip = make_drop_clip(&clip_id, &track_id, intent, final_from, duration_ms);
+    let clip = make_drop_clip(
+        &clip_id,
+        &track_id,
+        intent,
+        final_from,
+        duration_ms,
+        source_in_ms,
+        source_out_ms,
+        source_duration_ms,
+    );
     store.dispatch(add_clip(clip, Some(track_id.clone())));
 
     // First video on an empty timeline adopts the project's canvas + fps
@@ -2971,6 +3010,8 @@ mod tests {
             file_type: file_type.to_string(),
             src: "asset://clip.mp4".to_string(),
             duration_ms,
+            source_in_ms: None,
+            source_out_ms: None,
             width: 1920.0,
             height: 1080.0,
             fps: 30.0,
@@ -3003,6 +3044,63 @@ mod tests {
         assert_eq!(s.project.ui.playhead_time, 3000.0);
         // ONE undo entry for the whole gesture.
         assert_eq!(s.history.depth(), before + 1);
+    }
+
+    #[test]
+    fn drop_uses_source_in_out_for_trim_and_duration() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 5000.0);
+        intent.source_in_ms = Some(500.0);
+        intent.source_out_ms = Some(1500.0);
+        intent.drop_time_ms = Some(1000.0);
+        let out = commit_external_drop(&mut s, &intent);
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(
+            clip.display,
+            TimeRange {
+                from: 1000.0,
+                to: 2000.0
+            }
+        );
+        assert_eq!(
+            clip.trim,
+            TimeRange {
+                from: 500.0,
+                to: 1500.0
+            }
+        );
+        assert_eq!(clip.source_duration, Some(5.0));
+        assert_eq!(clip.insertion_in, Some(500.0));
+        assert_eq!(clip.insertion_out, Some(1500.0));
+    }
+
+    #[test]
+    fn zero_source_range_uses_full_source() {
+        let mut s = seeded();
+        let mut intent = drop_intent("video", 5000.0);
+        intent.source_in_ms = Some(0.0);
+        intent.source_out_ms = Some(0.0);
+        intent.drop_time_ms = Some(1000.0);
+
+        let out = commit_external_drop(&mut s, &intent);
+
+        assert!(out.success, "{:?}", out.error);
+        let clip = &s.project.clips[out.clip_id.as_deref().unwrap()];
+        assert_eq!(
+            clip.trim,
+            TimeRange {
+                from: 0.0,
+                to: 5000.0
+            }
+        );
+        assert_eq!(
+            clip.display,
+            TimeRange {
+                from: 3000.0,
+                to: 8000.0
+            }
+        );
     }
 
     /// Native-preview fixation: the drop intent's `src` is the boundary where
