@@ -6,8 +6,9 @@
   "scripts": {
     "dev:web": "pnpm --dir ../editor-ui dev",
     "tauri": "tauri",
-    "dev": "tauri dev",
-    "build": "tauri build"
+		"dev": "tauri dev",
+		"build": "tauri build",
+		"stage:tauri-runtime": "node scripts/stage-tauri-runtime.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
