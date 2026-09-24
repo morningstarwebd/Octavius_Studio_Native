@@ -153,3 +153,221 @@ fn streaming_beginning_and_end_match_oracle() {
         assert_same_frame(t, &stream, &oracle);
     }
 }
+
+/// Regression tests for the forward-discard reader deadlock: any jump ahead
+/// of the 8-frame prefetch horizon used to park the reader on stale frames
+/// while the consumer waited for an unreachable PTS, burning the full 5 s
+/// `STREAM_READ_TIMEOUT` before falling back. The crisp signal is
+/// `timed_out == false && fallback == false` on the diagnosis records
+/// (plus a generous wall-time bound well under the timeout).
+fn enable_diagnosis() -> std::sync::MutexGuard<'static, ()> {
+    // Hold the serial guard for the whole diagnosis phase (caller binds it).
+    let guard = DIAG_SERIAL.lock().unwrap();
+    ner_decoder::set_stream_diagnosis(true);
+    guard
+}
+
+fn disable_diagnosis() {
+    ner_decoder::set_stream_diagnosis(false);
+}
+
+/// Diagnosis rides a process-global flag, so diagnosis phases run serially:
+/// one test must not truncate another's record window (missing records would
+/// weaken the no-timeout asserts below into vacuous passes).
+static DIAG_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn assert_live_service(recs: &[ner_decoder::StreamOpRecord], label: &str) {
+    assert!(
+        recs.iter().all(|r| r.ok),
+        "{label}: every request must succeed"
+    );
+    assert!(
+        recs.iter().all(|r| !r.timed_out),
+        "{label}: no request may exhaust the read timeout"
+    );
+    assert!(
+        recs.iter().all(|r| !r.fallback),
+        "{label}: no request may need the single-frame fallback"
+    );
+    assert!(
+        recs.iter().all(|r| r.total_us < 4_000_000),
+        "{label}: every request must finish far below the 5 s timeout"
+    );
+}
+
+/// 1. Jump of 45 frames (> 8-frame horizon) serves promptly from the stream.
+#[test]
+fn streaming_jump_beyond_prefetch_horizon_never_times_out() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    stream.get_frame(0.0).expect("first frame");
+    stream.get_frame(1500.0).expect("45-frame jump");
+    disable_diagnosis();
+    assert_live_service(&stream.take_stream_op_records(), "45-frame jump");
+}
+
+/// 2. Consumer lagging ~12 frames per request (production catch-up pattern).
+#[test]
+fn streaming_forward_catchup_after_lag_never_times_out() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for t in [0.0, 400.0, 800.0, 1200.0, 1600.0, 1900.0] {
+        stream.get_frame(t).expect("catch-up jump");
+    }
+    disable_diagnosis();
+    assert_live_service(&stream.take_stream_op_records(), "12-frame catch-up");
+}
+
+/// 3. Repeated mixed-direction large jumps never deadlock in aggregate.
+#[test]
+fn streaming_repeated_large_jumps_never_time_out() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for t in [0.0, 500.0, 1000.0, 1500.0, 1900.0, 250.0, 1750.0] {
+        stream.get_frame(t).expect("jump");
+    }
+    disable_diagnosis();
+    let recs = stream.take_stream_op_records();
+    assert_live_service(&recs, "repeated jumps");
+    assert!(
+        stream.stream_restarts() >= 1,
+        "backward jumps must still restart the child"
+    );
+}
+
+/// 4. Loop boundary 1967→0 keeps working (respawn path, no new deadlock).
+#[test]
+fn streaming_loop_boundary_wrap_respawns_without_timeout() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for k in 55..FRAMES {
+        stream
+            .get_frame(k as f64 * 1000.0 / FPS)
+            .expect("end-of-clip frame");
+    }
+    stream.get_frame(0.0).expect("wrap to start");
+    disable_diagnosis();
+    let recs = stream.take_stream_op_records();
+    assert_live_service(&recs, "loop wrap");
+    assert_eq!(
+        stream.stream_restarts(),
+        2,
+        "wrap must respawn exactly once (spawn + wrap)"
+    );
+}
+
+/// 5. A genuinely dead stream (EOF, frames exhausted) still falls back to
+/// single-frame decode with pixel-exact output.
+#[test]
+fn streaming_eof_dead_stream_falls_back_with_exact_pixels() {
+    let path = testsrc_video_path();
+    let (stream, oracle) = open_pair(&path);
+    let _diag = enable_diagnosis();
+    stream.get_frame(0.0).expect("first frame");
+    // Jump to the last frame: the reader drains toward it, then hits EOF.
+    stream.get_frame(59.0 * 1000.0 / FPS).expect("last frame");
+    // Frame 58 was discarded, never served: covered by tolerance, buffer
+    // empty, child dead → must fall back, not time out.
+    let via_fallback = stream
+        .get_frame(58.0 * 1000.0 / FPS)
+        .expect("fallback frame");
+    disable_diagnosis();
+    let recs = stream.take_stream_op_records();
+    let last = recs.last().expect("records");
+    assert!(
+        last.fallback,
+        "exhausted stream must take the fallback path"
+    );
+    assert!(last.ok, "fallback must succeed");
+    let expected = oracle.get_frame(58.0 * 1000.0 / FPS).expect("oracle frame");
+    assert_eq!(
+        via_fallback.data, expected.data,
+        "fallback pixels must equal the oracle"
+    );
+}
+/// MEASUREMENT ONLY — stall reproduction (now post-fix verification):
+/// sequential pass plus loop wrap, slow cadence, and seeks. Diagnosis records
+/// every phase; slow requests print with their breakdown. Run with
+/// `-- --nocapture` to see the table.
+#[test]
+fn streaming_stall_repro_reports_slow_phases() {
+    use ner_decoder::StreamOpRecord;
+
+    fn summarize(label: &str, recs: &[StreamOpRecord]) {
+        let slow: Vec<&StreamOpRecord> = recs.iter().filter(|r| r.total_us > 50_000).collect();
+        println!(
+            "{label}: n={} restarts={} timeouts={} fallbacks={} slow(>50ms)={}",
+            recs.len(),
+            recs.iter().map(|r| r.restarts_after).max().unwrap_or(0),
+            recs.iter().filter(|r| r.timed_out).count(),
+            recs.iter().filter(|r| r.fallback).count(),
+            slow.len(),
+        );
+        for r in slow {
+            println!(
+                "  req={:.1}ms tgt={:.1}ms total={:.0}ms covered={} buf={} disc={} \
+                 kill={:.0}ms spawn={:.0}ms wait={:.0}ms rounds={} timeout={} dead={} \
+                 fallback={} fbus={:.0}ms pts={:?} ok={}",
+                r.requested_ms,
+                r.target_ms,
+                r.total_us as f64 / 1000.0,
+                r.covered,
+                r.buf_len_at_entry,
+                r.discarded,
+                r.kill_us as f64 / 1000.0,
+                r.spawn_us as f64 / 1000.0,
+                r.wait_us as f64 / 1000.0,
+                r.wait_rounds,
+                r.timed_out,
+                r.dead_seen,
+                r.fallback,
+                r.fallback_us as f64 / 1000.0,
+                r.served_pts_ms,
+                r.ok,
+            );
+        }
+    }
+
+    let path = testsrc_video_path();
+
+    // (a) Fast sequential full pass + loop wrap 1967→0.
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for k in 0..FRAMES {
+        stream
+            .get_frame(k as f64 * 1000.0 / FPS)
+            .expect("sequential must succeed");
+    }
+    stream.get_frame(0.0).expect("wrap must succeed");
+    drop(_diag);
+    disable_diagnosis();
+    summarize("fast-sequential+wrap", &stream.take_stream_op_records());
+
+    // (b) Slow cadence (~140 ms gaps, like a 7 renders/s consumer) + wrap.
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for k in 0..20 {
+        stream
+            .get_frame(k as f64 * 1000.0 / FPS)
+            .expect("spaced must succeed");
+        std::thread::sleep(std::time::Duration::from_millis(140));
+    }
+    stream.get_frame(0.0).expect("wrap must succeed");
+    drop(_diag);
+    disable_diagnosis();
+    summarize("slow-cadence+wrap", &stream.take_stream_op_records());
+
+    // (c) Backward seek, far-forward seek, return.
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for t in [0.0, 1900.0, 100.0, 0.0, 1500.0] {
+        stream.get_frame(t).expect("seek must succeed");
+    }
+    drop(_diag);
+    disable_diagnosis();
+    summarize("seeks", &stream.take_stream_op_records());
+}
