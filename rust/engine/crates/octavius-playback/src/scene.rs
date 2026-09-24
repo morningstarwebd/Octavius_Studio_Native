@@ -47,12 +47,14 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ner_evaluation::types::{CancellationToken, EvaluatedFrame, FrameContext};
 use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
 use ner_renderer::{
-    fonts::build_font_store, fonts::used_families_for, FontStore, RenderedFrame, TimelineRenderer,
+    fonts::build_font_store, fonts::used_families_for, FontStore, RasterStageTimings,
+    RenderedFrame, TimelineRenderer,
 };
 use ner_snapshot::{
     Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState,
@@ -712,6 +714,24 @@ pub fn render_monitor_with_providers(
     Ok(scale_rgba(&rendered.rgba, full_w, full_h, width, height))
 }
 
+/// Per-stage wall times (microseconds) for one
+/// [`render_monitor_with_cached_resources_timed`] call. Diagnostic only: lets
+/// the preview pipeline attribute scene cost to project-state construction vs
+/// evaluation vs rasterization vs scaling without changing any of them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SceneStageTimings {
+    /// `project_to_state` (tracks/clips/effects/keyframes/fonts/background).
+    pub project_to_state_us: u64,
+    /// `EvaluationEngine::evaluate` (per-clip eval + transitions + z-sort).
+    pub eval_us: u64,
+    /// `TimelineRenderer::render_frame` (fetch + effects + compositing).
+    pub raster_us: u64,
+    /// `TimelineRenderer::render_frame` substage split (P2 instrumentation).
+    pub raster: RasterStageTimings,
+    /// `scale_rgba` monitor downscale (0 when sizes already match).
+    pub scale_us: u64,
+}
+
 /// Monitor render that reuses a caller-owned font store.
 ///
 /// Same pixels as [`render_monitor_with_providers`]; the only difference is
@@ -731,7 +751,36 @@ pub fn render_monitor_with_cached_resources(
     providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
     font_store: &Arc<FontStore>,
 ) -> anyhow::Result<RenderedFrame> {
+    render_monitor_with_cached_resources_timed(
+        project, time_ms, width, height, providers, font_store,
+    )
+    .map(|(rendered, _)| rendered)
+}
+
+/// Monitor render that reuses a caller-owned font store, additionally
+/// reporting per-stage wall times.
+///
+/// Same pixels as [`render_monitor_with_cached_resources`]; the only
+/// difference is the returned [`SceneStageTimings`]. The preview pipeline
+/// holds one `Arc<FontStore>` per render snapshot and calls this on every
+/// frame, so per-frame font rebuilds (HTTP client construction, disk cache
+/// reads, font parsing) do not recur during steady-state playback.
+///
+/// The caller must rebuild its font store when the project's font list or the
+/// set of families referenced by text/caption clips changes; otherwise text
+/// renders with stale typefaces.
+pub fn render_monitor_with_cached_resources_timed(
+    project: &Project,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+    font_store: &Arc<FontStore>,
+) -> anyhow::Result<(RenderedFrame, SceneStageTimings)> {
+    let mut stages = SceneStageTimings::default();
+    let t0 = Instant::now();
     let state = project_to_state(project);
+    stages.project_to_state_us = t0.elapsed().as_micros() as u64;
     let full_w = state.width.max(1);
     let full_h = state.height.max(1);
     let fps = scene_fps(project);
@@ -744,14 +793,22 @@ pub fn render_monitor_with_cached_resources(
         cancel_token: CancellationToken::new(),
         measurer: None,
     };
+    let t0 = Instant::now();
     let frame = EvaluationEngine::new().evaluate(&state, &ctx);
-    let rendered = TimelineRenderer::new(full_w, full_h)
+    stages.eval_us = t0.elapsed().as_micros() as u64;
+    let t0 = Instant::now();
+    let (rendered, raster) = TimelineRenderer::new(full_w, full_h)
         .with_font_store(Arc::clone(font_store))
-        .render_frame(&frame, providers)?;
+        .render_frame_timed(&frame, providers)?;
+    stages.raster_us = t0.elapsed().as_micros() as u64;
+    stages.raster = raster;
     if (width, height) == (full_w, full_h) || width == 0 || height == 0 {
-        return Ok(rendered);
+        return Ok((rendered, stages));
     }
-    Ok(scale_rgba(&rendered.rgba, full_w, full_h, width, height))
+    let t0 = Instant::now();
+    let scaled = scale_rgba(&rendered.rgba, full_w, full_h, width, height);
+    stages.scale_us = t0.elapsed().as_micros() as u64;
+    Ok((scaled, stages))
 }
 
 fn scale_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> RenderedFrame {
