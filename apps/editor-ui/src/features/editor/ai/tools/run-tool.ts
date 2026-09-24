@@ -8,6 +8,7 @@
  */
 import type { ToolSet } from "ai";
 import { buildEditorTools } from "./registry";
+import { withAgentTaskEnvelope } from "../runtime/agent-tasks";
 import { requiresApproval } from "./approval-policy";
 
 export interface ToolExecutionResult {
@@ -26,7 +27,7 @@ export function isToolApprovalRequired(toolName: string): boolean {
 
 /** Resolve a registered tool by name (same object the LLM agent uses). */
 export function getEditorTool(toolName: string): ToolSet[string] | undefined {
-  return buildEditorTools()[toolName];
+  return withAgentTaskEnvelope(buildEditorTools())[toolName];
 }
 
 /**
