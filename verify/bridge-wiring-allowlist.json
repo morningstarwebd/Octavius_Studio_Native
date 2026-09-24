@@ -393,6 +393,108 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
       "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
       "wiredOn": "2026-09-21"
+    },
+    "octavius_browser_status": {
+      "reason": "Agent X browser runtime status for the visible real browser session.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_open": {
+      "reason": "Starts the controlled visible Chromium/Edge session and its isolated CDP worker.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_close": {
+      "reason": "Closes the browser session without affecting the editor process.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_command": {
+      "reason": "Routes constrained navigation, observation, interaction, ownership, and download commands to the isolated worker.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_stop": {
+      "reason": "Stops the current browser action while preserving the visible browser session.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_authorize": {
+      "reason": "Issues one-time native authorization capabilities bound to the current browser session and page state.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_list_sessions": {
+      "reason": "Lists the controlled browser session identities for the native status surface.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_clear_session": {
+      "reason": "Clears the controlled browser session and pending authorizations.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_import_download": {
+      "reason": "Imports a validated browser download into the authoritative native media store.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §17",
+      "contractTest": "apps/editor-ui/tests/browser-editor-client-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_add_to_timeline": {
+      "reason": "Imports and places a browser download through native drop semantics as one revision-aware transaction.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §17",
+      "contractTest": "apps/editor-ui/tests/browser-editor-client-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_window_set_bounds": {
+      "reason": "Rust/Tauri single-writer control of the visible native browser window bounds.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_window_minimize": {
+      "reason": "Rust/Tauri single-writer control of the visible native browser window lifecycle.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_window_maximize": {
+      "reason": "Rust/Tauri single-writer control of the visible native browser window lifecycle.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_window_close": {
+      "reason": "Rust/Tauri single-writer close request for the visible native browser window.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_browser_window_front": {
+      "reason": "Rust/Tauri z-order control for the visible native browser window.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius://browser-event": {
+      "reason": "Compact browser session events for the visible native browser and Agent X control surface.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-09-24"
+    },
+    "octavius_research_extract": {
+      "reason": "Runs optional Makra JavaScript extraction against an explicit URL and bounded schema.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
+      "contractTest": "apps/editor-ui/tests/research-extraction-contract.test.ts",
+      "wiredOn": "2026-09-24"
     }
   }
 }
