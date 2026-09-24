@@ -16,6 +16,7 @@
  */
 
 import type { Project, Clip, Track, Sequence, KeyframeTrack, TimelineMarker, Transition } from "./engine-core";
+import { getTrackGroup } from "./engine-core";
 import type { ICompactFont } from "../interfaces/editor";
 import { groupFontFamilies } from "../utils/fonts";
 
@@ -235,8 +236,8 @@ export function selectOrderedTracks(p: Project): Track[] {
     .map((id) => tracks[id])
     .filter((t): t is Track => !!t)
     .sort((a, b) => {
-      const groupA = a.group || (a.type === "audio" ? "audio" : a.type === "caption" ? "subtitle" : a.type === "text" ? "text" : "video");
-      const groupB = b.group || (b.type === "audio" ? "audio" : b.type === "caption" ? "subtitle" : b.type === "text" ? "text" : "video");
+      const groupA = getTrackGroup(a);
+      const groupB = getTrackGroup(b);
       const orderA = GROUP_ORDER[groupA] ?? 4;
       const orderB = GROUP_ORDER[groupB] ?? 4;
       if (orderA !== orderB) return orderA - orderB;
@@ -272,7 +273,7 @@ export function selectTracksByGroup(group: TrackGroup) {
   return (p: Project): Track[] => {
     const tracks = getTracks(p);
     return Object.values(tracks)
-      .filter((t): t is Track => !!t && t.group === group)
+      .filter((t): t is Track => !!t && getTrackGroup(t) === group)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   };
 }
@@ -307,7 +308,7 @@ export function selectTrackMatrix(p: Project): Record<TrackGroup, Track[]> {
   
   for (const group of groups) {
     matrix[group] = Object.values(tracks)
-      .filter((t): t is Track => !!t && t.group === group)
+      .filter((t): t is Track => !!t && getTrackGroup(t) === group)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }
   
