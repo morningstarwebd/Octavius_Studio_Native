@@ -53,6 +53,65 @@ const FORWARD_DISCARD_MAX_FRAMES: i64 = 90;
 /// [`FFMPEG_DECODE_TIMEOUT`] for first-frame arrival instead.
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// One-shot switch for per-`get_frame` stall diagnosis. Off by default:
+/// production pays a single atomic load per call and nothing else. The
+/// harness enables it around reproduction runs and drains the records after.
+static DIAGNOSE_STREAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enable or disable streaming stall diagnosis (measurement only).
+pub fn set_stream_diagnosis(on: bool) {
+    DIAGNOSE_STREAM.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Per-`get_frame` stall record: which phase consumed the wall time.
+/// Diagnostic only — pushed solely while diagnosis is enabled, ring-capped so
+/// a long reproduction run cannot grow memory.
+#[derive(Debug, Clone)]
+pub struct StreamOpRecord {
+    /// Caller-requested timestamp.
+    pub requested_ms: f64,
+    /// EOF-clamped timestamp actually served.
+    pub target_ms: f64,
+    /// Memoize-cache frame index.
+    pub frame_idx: i64,
+    /// Served from the memoize cache (no stream interaction).
+    pub cache_hit: bool,
+    /// Live child covered the request (no kill/respawn).
+    pub covered: bool,
+    /// Child restarts before/after this call.
+    pub restarts_before: u64,
+    pub restarts_after: u64,
+    /// Prefetch buffer length when the call arrived.
+    pub buf_len_at_entry: usize,
+    /// Prefetched frames discarded as older than the request.
+    pub discarded: u64,
+    /// `kill_child_tree` wall time (0 when no kill).
+    pub kill_us: u64,
+    /// `spawn_stream` wall time, including reader-thread startup (0 when none).
+    pub spawn_us: u64,
+    /// Total time parked in the buffer-wait loop.
+    pub wait_us: u64,
+    /// Wait-loop iterations (each parks up to `STREAM_READ_TIMEOUT`).
+    pub wait_rounds: u32,
+    /// A wait round exhausted `STREAM_READ_TIMEOUT`.
+    pub timed_out: bool,
+    /// The stream was observed dead while waiting.
+    pub dead_seen: bool,
+    /// Served through the single-frame fallback path.
+    pub fallback: bool,
+    /// Fallback wall time (0 when none).
+    pub fallback_us: u64,
+    /// PTS handed to the renderer (None on error).
+    pub served_pts_ms: Option<f64>,
+    /// Whole-`get_frame` wall time.
+    pub total_us: u64,
+    /// Whether the call succeeded.
+    pub ok: bool,
+}
+
+/// Ring capacity for stall records; oldest evicted first.
+const OP_RECORD_CAP: usize = 1024;
+
 /// Reader/writer state for one live child, shared with its reader thread.
 struct Shared {
     buf: Mutex<VecDeque<VideoFrame>>,
@@ -91,6 +150,9 @@ pub struct StreamingVideoProvider {
     state: Mutex<StreamState>,
     /// Diagnostic: how often the child was (re)spawned. Exposed for tests.
     restarts: AtomicU64,
+    /// Diagnostic: per-call stall records (populated only while
+    /// `set_stream_diagnosis(true)`; ring-capped at `OP_RECORD_CAP`).
+    ops: Mutex<std::collections::VecDeque<StreamOpRecord>>,
 }
 
 enum StreamState {
@@ -136,7 +198,23 @@ impl StreamingVideoProvider {
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
             state: Mutex::new(StreamState::Idle),
             restarts: AtomicU64::new(0),
+            ops: Mutex::new(std::collections::VecDeque::new()),
         })
+    }
+
+    /// Drain and clear the stall records collected while diagnosis was on.
+    pub fn take_stream_op_records(&self) -> Vec<StreamOpRecord> {
+        self.ops.lock().unwrap().drain(..).collect()
+    }
+
+    /// Store one stall record, evicting the oldest past the ring cap.
+    /// Callers gate on the diagnosis flag; this never runs in production.
+    fn push_op_record(&self, rec: StreamOpRecord) {
+        let mut ops = self.ops.lock().unwrap();
+        if ops.len() >= OP_RECORD_CAP {
+            ops.pop_front();
+        }
+        ops.push_back(rec);
     }
 
     /// How often the ffmpeg child was (re)spawned. Diagnostic/test counter:
@@ -356,22 +434,66 @@ impl FrameProvider for StreamingVideoProvider {
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
+        // Diagnostic reads: a handful of `Instant::now` per call (sub-µs
+        // total, no control-flow effect). The record is built and stored only
+        // while diagnosis is enabled; production pays one atomic load.
+        let diagnose = DIAGNOSE_STREAM.load(std::sync::atomic::Ordering::Relaxed);
+        let total_t0 = std::time::Instant::now();
         let frame_idx = self.frame_index(time_ms);
         if let Some(hit) = self.cache.lock().unwrap().get(&frame_idx).cloned() {
+            if diagnose {
+                self.push_op_record(StreamOpRecord {
+                    requested_ms: time_ms,
+                    target_ms: time_ms,
+                    frame_idx,
+                    cache_hit: true,
+                    covered: true,
+                    restarts_before: self.stream_restarts(),
+                    restarts_after: self.stream_restarts(),
+                    buf_len_at_entry: 0,
+                    discarded: 0,
+                    kill_us: 0,
+                    spawn_us: 0,
+                    wait_us: 0,
+                    wait_rounds: 0,
+                    timed_out: false,
+                    dead_seen: false,
+                    fallback: false,
+                    fallback_us: 0,
+                    served_pts_ms: Some(hit.pts_ms),
+                    total_us: total_t0.elapsed().as_micros() as u64,
+                    ok: true,
+                });
+            }
             return Ok(hit);
         }
         let frame_duration_ms = self.frame_duration_ms();
         let target_ms = self.clamp_target(time_ms);
+        let restarts_before = self.stream_restarts();
 
         // Ensure a live child positioned at (or before) the request.
+        let mut kill_us = 0u64;
+        let mut spawn_us = 0u64;
+        let mut buf_len_at_entry = 0usize;
+        let mut discarded = 0u64;
+        let mut covered = true;
+        let mut wait_us = 0u64;
+        let mut wait_rounds = 0u32;
+        let mut timed_out = false;
+        let mut dead_seen = false;
         let served = {
             let mut state = self.state.lock().unwrap();
             if !Self::stream_covers(&state, target_ms, frame_duration_ms) {
+                covered = false;
                 if let StreamState::Live(stream) = &mut *state {
+                    let kill_t0 = std::time::Instant::now();
                     Self::kill_stream(stream);
+                    kill_us = kill_t0.elapsed().as_micros() as u64;
                 }
                 *state = StreamState::Idle;
+                let spawn_t0 = std::time::Instant::now();
                 let stream = self.spawn_stream(target_ms)?;
+                spawn_us = spawn_t0.elapsed().as_micros() as u64;
                 *state = StreamState::Live(stream);
             }
             let stream = match &mut *state {
@@ -380,18 +502,38 @@ impl FrameProvider for StreamingVideoProvider {
             };
             let shared = Arc::clone(&stream.shared);
             let tol = frame_duration_ms * 0.5;
-            // Discard prefetched frames older than the request (forward jumps
-            // inside the discard window land here).
-            {
-                let mut buf = shared.buf.lock().unwrap();
+            // Buffer level at entry (diagnostic only); stale-frame discarding
+            // happens inside the wait loop below, every round.
+            buf_len_at_entry = shared.buf.lock().unwrap().len();
+            // Wait episode: plain `wait_timeout` (NOT `wait_timeout_while`) so
+            // every reader push wakes this loop to discard stale frames and
+            // re-check the front. `wait_timeout_while` would keep sleeping
+            // through pushes whose frames are all older than the target (its
+            // predicate only exits on match/dead) — the exact 5 s deadlock
+            // this diagnoses. One deadline bounds the whole episode, matching
+            // the old single-shot timeout semantics.
+            let wait_t0 = std::time::Instant::now();
+            let deadline = wait_t0 + STREAM_READ_TIMEOUT;
+            let mut buf = shared.buf.lock().unwrap();
+            let outcome = loop {
+                // Discard stale frames EVERY round and wake the reader when
+                // slots free up — not just at entry. The reader parks at
+                // PREFETCH_CAP; a jump ahead of the prefetch horizon would
+                // otherwise leave it parked on stale frames while this loop
+                // waits for a PTS that can never arrive (5 s timeout). Per
+                // round discarding keeps the reader producing toward the
+                // target; only genuinely stalled/dead children still time out.
+                let mut freed = false;
                 while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
                     if let Some(old) = buf.pop_front() {
                         stream.last_served_ms = old.pts_ms;
+                        discarded += 1;
+                        freed = true;
                     }
                 }
-            }
-            let mut buf = shared.buf.lock().unwrap();
-            loop {
+                if freed {
+                    shared.cvar.notify_one();
+                }
                 if let Some(front) = buf.front() {
                     if (front.pts_ms - target_ms).abs() <= tol {
                         let hit = buf.pop_front().expect("front checked");
@@ -402,19 +544,12 @@ impl FrameProvider for StreamingVideoProvider {
                     }
                 }
                 if *shared.dead.lock().unwrap() {
+                    dead_seen = true;
                     break None;
                 }
-                let (guard, timeout) = shared
-                    .cvar
-                    .wait_timeout_while(buf, STREAM_READ_TIMEOUT, |b| {
-                        !*shared.dead.lock().unwrap()
-                            && !(b
-                                .front()
-                                .is_some_and(|f| (f.pts_ms - target_ms).abs() <= tol))
-                    })
-                    .unwrap();
-                buf = guard;
-                if timeout.timed_out() {
+                wait_rounds += 1;
+                if std::time::Instant::now() >= deadline {
+                    timed_out = true;
                     warn!(
                         target: "native_preview",
                         requested_source_ms = target_ms,
@@ -422,12 +557,25 @@ impl FrameProvider for StreamingVideoProvider {
                     );
                     break None;
                 }
-            }
+                let remaining = deadline - std::time::Instant::now();
+                let (guard, _) = shared.cvar.wait_timeout(buf, remaining).unwrap();
+                buf = guard;
+                // Any wakeup (reader push, shutdown, dead, spurious) falls
+                // through to the discard/match above; the deadline bounds us.
+            };
+            wait_us = wait_t0.elapsed().as_micros() as u64;
+            outcome
         };
 
-        match served {
+        let restarts_after = self.stream_restarts();
+        let mut fallback = false;
+        let mut fallback_us = 0u64;
+        let mut served_pts_ms: Option<f64> = None;
+        let mut ok = true;
+        let result = match served {
             Some(frame) => {
                 self.memoize(frame_idx, frame.clone());
+                served_pts_ms = Some(frame.pts_ms);
                 Ok(frame)
             }
             None => {
@@ -441,11 +589,48 @@ impl FrameProvider for StreamingVideoProvider {
                     }
                     *state = StreamState::Idle;
                 }
-                let frame = self.single_frame_fallback(target_ms)?;
-                self.memoize(frame_idx, frame.clone());
-                Ok(frame)
+                fallback = true;
+                let fallback_t0 = std::time::Instant::now();
+                let outcome = self.single_frame_fallback(target_ms);
+                fallback_us = fallback_t0.elapsed().as_micros() as u64;
+                match outcome {
+                    Ok(frame) => {
+                        self.memoize(frame_idx, frame.clone());
+                        served_pts_ms = Some(frame.pts_ms);
+                        Ok(frame)
+                    }
+                    Err(e) => {
+                        ok = false;
+                        Err(e)
+                    }
+                }
             }
+        };
+        if diagnose {
+            self.push_op_record(StreamOpRecord {
+                requested_ms: time_ms,
+                target_ms,
+                frame_idx,
+                cache_hit: false,
+                covered,
+                restarts_before,
+                restarts_after,
+                buf_len_at_entry,
+                discarded,
+                kill_us,
+                spawn_us,
+                wait_us,
+                wait_rounds,
+                timed_out,
+                dead_seen,
+                fallback,
+                fallback_us,
+                served_pts_ms,
+                total_us: total_t0.elapsed().as_micros() as u64,
+                ok,
+            });
         }
+        result
     }
 }
 
