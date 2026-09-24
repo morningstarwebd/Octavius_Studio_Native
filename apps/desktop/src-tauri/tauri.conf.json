@@ -7,7 +7,7 @@
     "devUrl": "http://localhost:3000",
     "frontendDist": "../../editor-ui/out",
     "beforeDevCommand": "pnpm --dir ../editor-ui dev",
-    "beforeBuildCommand": ""
+    "beforeBuildCommand": "pnpm --dir ../editor-ui build:tauri && pnpm stage:tauri-runtime"
   },
   "app": {
     "windows": [
@@ -20,10 +20,16 @@
       }
     ],
     "security": {
-      "csp": null,
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https: data: blob:; connect-src 'self' ipc: http://ipc.localhost https: wss: ws://localhost:3000; frame-src 'self' https:; object-src 'none'; base-uri 'self';",
       "assetProtocol": {
         "enable": true,
-        "scope": ["**"]
+        "scope": [
+          "$APPDATA/Octavius/**",
+          "$HOME/Videos/**",
+          "$HOME/Pictures/**",
+          "$HOME/Music/**",
+          "$HOME/Downloads/**"
+        ]
       }
     }
   },
@@ -31,6 +37,9 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "resources": [
+      "runtime-resources/**/*"
+    ],
     "windows": {
       "webviewInstallMode": {
         "type": "offlineInstaller"
