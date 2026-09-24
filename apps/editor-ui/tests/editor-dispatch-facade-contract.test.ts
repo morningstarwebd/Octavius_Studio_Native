@@ -457,12 +457,7 @@ test("batch: native-authority mode makes the local leg a non-undoable preview", 
 	);
 });
 
-test("batch: a native decline is reported loudly, not resolved silently (Lock 7)", async () => {
-	// The reload-divergence class: the local leg applied while Rust refused
-	// (e.g. ADD_CLIP on a missing lane). The promise still resolves `false`
-	// (outcome contract unchanged), but resolving into `void` callers must
-	// not be the only trace — "clip shows, native preview is black" with no
-	// diagnostic anywhere is exactly what this removes.
+test("batch: a native decline rolls back and is reported", async () => {
 	const localCalls: LocalCall[] = [];
 	const { deps, reported } = makeBatchDeps();
 	deps.router.dispatch = () => Promise.resolve(false);
@@ -471,13 +466,9 @@ test("batch: a native decline is reported loudly, not resolved silently (Lock 7)
 	const track = batchTrack();
 	const outcome = await dispatchBatch([addTrack(track), addClip(stubClip("c1"), track.id)]);
 
-	assert.equal(outcome, false, "decline still resolves false (outcome contract unchanged)");
-	assert.equal(reported.length, 2, "each declined command is reported");
-	assert.match(
-		String(reported[0]),
-		/ADD_TRACK/,
-		"the report names the declined command so the gesture is attributable",
-	);
+	assert.equal(outcome, null, "a native decline cancels the native transaction");
+	assert.equal(reported.length, 1, "the declined command is reported");
+	assert.match(String(reported[0]), /ADD_TRACK/);
 });
 
 test("batch: without a batch seam the commands still go natively, in order", async () => {
