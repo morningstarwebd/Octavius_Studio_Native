@@ -19,7 +19,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use octavius_core::commands::add_media_asset;
-use octavius_core::model::MediaAsset;
+use octavius_core::model::{AssetProvenance, MediaAsset};
 
 use crate::dispatch::Store;
 
@@ -38,6 +38,7 @@ pub struct ImportedAsset {
     pub size_bytes: u64,
     /// Absolute filesystem path — the canonical native source identity.
     pub path: String,
+    pub hash: String,
 }
 
 /// Map a file extension to the TS media kind.
@@ -105,6 +106,10 @@ pub fn file_size_bytes(path: &Path) -> u64 {
 ///
 /// The import is transactional: if probing fails, nothing is written.
 pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset> {
+    import_media_file_with_provenance(store, path, None)
+}
+
+pub fn import_media_file_with_provenance(store: &mut Store, path: &Path, provenance: Option<AssetProvenance>) -> Result<ImportedAsset> {
     if !path.is_file() {
         anyhow::bail!("import failed: '{}' is not a file", path.display());
     }
@@ -119,7 +124,9 @@ pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset
 
     // Real probe. `probe_to_record` shells out to ffprobe for audio/video and
     // reads image headers directly; it never invents numbers.
-    let record = octavius_media::media_probe::probe_to_record(path, &id, "")
+    let hash = octavius_media::media_hash::sha256_of_file(path)
+        .with_context(|| format!("hash '{}'", path.display()))?;
+    let record = octavius_media::media_probe::probe_to_record(path, &id, &hash)
         .with_context(|| format!("probe '{}'", path.display()))?;
 
     let asset = MediaAsset {
@@ -137,7 +144,8 @@ pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset
         // The native editor addresses media by filesystem path (plan §N12:
         // "N12 replaces object URLs with FS paths + rfd").
         native_path: Some(path.to_string_lossy().into_owned()),
-        source_url: None,
+        source_url: provenance.as_ref().and_then(|value| value.source_url.clone()),
+        provenance,
     };
 
     if !store.dispatch(add_media_asset(asset.clone())) {
@@ -153,6 +161,7 @@ pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset
         height: record.height,
         size_bytes: file_size_bytes(path),
         path: path.to_string_lossy().into_owned(),
+        hash,
     })
 }
 
