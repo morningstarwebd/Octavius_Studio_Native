@@ -30,6 +30,7 @@ import { useCurrentPlayerFrame } from "./hooks/use-current-frame";
 import { usePlayerRef } from "./engine/engine-hooks";
 import { selectFps } from "./engine/selectors";
 import type { ReactNode, RefObject } from "react";
+import { BrowserAgentMount } from "@/features/browser-agent";
 
 // Engine
 import { EngineProvider } from "./engine/engine-provider";
@@ -1757,7 +1758,7 @@ export default function Editor() {
 			<PanelVisibilityProvider>
 				<MaskDrawingProvider>
 					<HSLEyedropperProvider>
-				<AudioGraphMount /><EditorShell />
+					<AudioGraphMount /><EditorShell /><BrowserAgentMount />
 				</HSLEyedropperProvider>
 				</MaskDrawingProvider>
 			</PanelVisibilityProvider>
