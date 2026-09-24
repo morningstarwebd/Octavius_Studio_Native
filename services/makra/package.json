@@ -1,0 +1,11 @@
+{
+  "name": "@octavius/makra-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.mjs"
+  },
+  "dependencies": {
+    "makra": "file:./vendor"
+  }
+}
