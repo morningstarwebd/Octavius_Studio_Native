@@ -193,6 +193,7 @@ import Navbar from "./navbar";
 import ControlItemHorizontal from "./control-item-horizontal";
 import CropModal from "./crop-modal/crop-modal";
 import DragOverlay from "./drag-overlay";
+import PointerMediaDragLayer from "./drag/pointer-media-drag-layer";
 import MenuList from "./menu-list";
 import FloatingControl from "./control-item/floating-controls/floating-control";
 import VideoScopesPanel from "./panels/video-scopes-panel";
@@ -1720,6 +1721,7 @@ function EditorShell() {
 					<VideoScopesPanelWrapper />
 					<RotoscopePanelWrapper />
 					<DragOverlay />
+					<PointerMediaDragLayer />
 				</div>
 			</FullscreenProvider>
 		);
