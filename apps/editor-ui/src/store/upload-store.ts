@@ -8,6 +8,7 @@ import { extractAudioOnly } from "@/features/editor/utils/media-extraction";
 import {
   engineStore,
   createTrack,
+  getTrackGroup,
   nanoid,
   type Clip,
   type EditorCommand,
@@ -153,6 +154,35 @@ export function validateFileTypeForTrack(fileType: string, trackGroup: string): 
 
 export { type UploadedFile, type ProjectFolder };
 
+export interface MediaInsertionRange {
+  sourceInMs?: number;
+  sourceOutMs?: number;
+}
+
+export interface ResolvedInsertionRange {
+  sourceInMs: number;
+  sourceOutMs: number;
+  durationMs: number;
+}
+
+export function resolveMediaInsertionRange(totalDurationMs: number, range?: MediaInsertionRange): ResolvedInsertionRange {
+  const safeTotal = Number.isFinite(totalDurationMs) && totalDurationMs > 0 ? totalDurationMs : 0;
+  const rawIn = range?.sourceInMs;
+  const rawOut = range?.sourceOutMs;
+  const sourceInMs =
+    rawIn !== undefined && Number.isFinite(rawIn)
+      ? Math.min(Math.max(rawIn, 0), safeTotal)
+      : 0;
+  const sourceOutMs =
+    rawOut !== undefined && Number.isFinite(rawOut)
+      ? Math.min(Math.max(rawOut, sourceInMs), safeTotal)
+      : safeTotal;
+  if (rawIn === 0 && rawOut === 0) {
+    return { sourceInMs: 0, sourceOutMs: safeTotal, durationMs: safeTotal };
+  }
+  return { sourceInMs, sourceOutMs, durationMs: sourceOutMs - sourceInMs };
+}
+
 // ── Centralized sanitization — invariant: no clip with NaN/Infinity/negative display may enter state ──
 function sanitizePositiveFiniteDuration(raw: unknown): number {
   const n = typeof raw === "number" ? raw : Number(raw);
@@ -214,7 +244,12 @@ export async function resolvePlayableSource(upload: UploadedFile): Promise<strin
   return null;
 }
 
-export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: string, dropTimeMs?: number): Promise<{ success: boolean; error: string | null; clipId?: string }> {
+export async function addFileToTimeline(
+  upload: UploadedFile,
+  targetTrackId?: string,
+  dropTimeMs?: number,
+  range?: MediaInsertionRange
+): Promise<{ success: boolean; error: string | null; clipId?: string }> {
   // Normalize ingestion fields at the boundary — covers Pexels, research-download, and direct imports
   const safeUpload: UploadedFile = {
     ...upload,
@@ -279,9 +314,10 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     }
   }
   
-  // Use duration from upload (probed with correct metadata) — already sanitized
-  const durationSec = sanitizePositiveFiniteDuration(upload.duration);
-  const durationMs = durationSec * 1000;
+  const sourceDurationSec = sanitizePositiveFiniteDuration(upload.duration);
+  const sourceRange = resolveMediaInsertionRange(sourceDurationSec * 1000, range);
+  const durationSec = sourceRange.durationMs / 1000;
+  const durationMs = sourceRange.durationMs;
   const playheadTime = state.ui?.playheadTime ?? 0;
 
   type ClipType = Clip["type"];
@@ -336,7 +372,7 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     }
 
     // VALIDATE: Check if file type is allowed on this track
-    const trackGroup = targetTrack.group || (targetTrack.type === "audio" ? "audio" : targetTrack.type === "caption" ? "subtitle" : targetTrack.type === "text" ? "text" : "video");
+    const trackGroup = getTrackGroup(targetTrack);
     const uploadType = upload.type || "video";
     const validation = validateFileTypeForTrack(uploadType, trackGroup);
     if (!validation.valid) {
@@ -470,7 +506,7 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     assetId: upload.id,
     name: upload.fileName,
     display: { from: finalFrom, to: finalTo },
-    trim: { from: 0, to: durationMs },
+    trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
     transform: {
       x: 0,
       y: 0,
@@ -497,30 +533,22 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
     effectIds: [],
     keyframeIds: [],
     sourceFps: upload.fps,
-    sourceDuration: upload.duration,
-    // Soft recovery bounds = original placed source window. Default full source.
-    insertionIn: 0,
-    insertionOut: durationMs,
+    sourceDuration: sourceDurationSec,
+    insertionIn: sourceRange.sourceInMs,
+    insertionOut: sourceRange.sourceOutMs,
     metadata: {
       previewUrl: upload.type === "video" ? (playableSrc ?? upload.objectUrl) : undefined,
-      duration: upload.duration,
+      duration: sourceDurationSec,
       width: upload.width,
       height: upload.height,
       fps: upload.fps,
     },
   };
 
-  // Mirror lane + clip to Rust in ONE ordered batch (Lock 1: the only
-  // dispatch boundary). If we created the lane in this gesture it must precede
-  // the clip or Rust's reducer declines ADD_CLIP (track missing) and the native
-  // monitor stays black. The local leg still applies synchronously, so the UI
-  // is unaffected. Returns a promise we intentionally do not await: the web
-  // editor must stay responsive and the failure path is reported, never silent
-  // (Lock 7).
   const nativeBatch: EditorCommand[] = [];
   if (createdNewTrack) nativeBatch.push(addTrack(track));
   nativeBatch.push(addClip(clip, track.id));
-  void dispatchEditorCommands(nativeBatch);
+  await dispatchEditorCommands(nativeBatch);
 
   // Extend sequence duration when the new clip exceeds the current bounds.
   // Use skipHistory so the undo stack stays clean (LOAD_PROJECT is otherwise undoable).
@@ -574,7 +602,8 @@ export async function addFileToTimeline(upload: UploadedFile, targetTrackId?: st
 export async function addVideoWithAudioExtraction(
   upload: UploadedFile,
   targetTrackId?: string,
-  dropTimeMs?: number
+  dropTimeMs?: number,
+  range?: MediaInsertionRange
 ): Promise<{
   success: boolean;
   error: string | null;
@@ -584,7 +613,8 @@ export async function addVideoWithAudioExtraction(
   // Normalize duration and resolve playable source before anything else.
   // Dead blob URLs (after reload/Fast Refresh) must be detected via fetch and
   // recovered through OPFS — the old ?? logic kept dead strings.
-  const durationSec = sanitizePositiveFiniteDuration((upload as any).duration);
+  const sourceDurationSec = sanitizePositiveFiniteDuration((upload as any).duration);
+  const sourceRange = resolveMediaInsertionRange(sourceDurationSec * 1000, range);
   // Native-preview fixation: prefer the asset-protocol URL for native
   // uploads (see addFileToTimeline) so the video clip's `details.src`
   // stays Rust-resolvable.
@@ -601,7 +631,7 @@ export async function addVideoWithAudioExtraction(
 
   let extractedAudioUrl: string;
   try {
-    const extraction = extractAudioOnly(sourceUrl, 0, durationSec);
+    const extraction = extractAudioOnly(sourceUrl, sourceRange.sourceInMs / 1000, sourceRange.sourceOutMs / 1000);
     // Watchdog: if metadata never loads / decode hangs, don't leave the + button dead forever.
     const timeoutMs = 25000;
     const extracted = await Promise.race([
@@ -614,12 +644,12 @@ export async function addVideoWithAudioExtraction(
     const msg = err instanceof Error ? err.message : String(err);
     const isTimeout = msg.includes("timed out");
     console.warn(isTimeout ? "[audio-split] Audio extraction timed out, adding video without audio split" : "[audio-split] Audio extraction failed, adding video without audio split:", err);
-    const r = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs);
+    const r = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
     return { success: r.success, error: r.error, videoClipId: r.clipId ?? null };
   }
 
   // Step 1: Add the video clip (muted, since audio is extracted) — use the resolved upload so details.src is playable
-  const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs);
+  const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
   if (!result.success) return result;
 
   // Step 2: Mute the video clip (addFileToTimeline sets volume: 100).
@@ -644,7 +674,7 @@ export async function addVideoWithAudioExtraction(
 
   // Step 4: Create the audio clip with the extracted audio blob
   const videoStartMs = videoClip?.display.from ?? 0;
-  const videoEndMs = videoClip?.display.to ?? videoStartMs + durationSec * 1000;
+  const videoEndMs = videoClip?.display.to ?? videoStartMs + sourceRange.durationMs;
 
   const audioClipId = nanoid();
   const audioClip: Clip = {
@@ -654,13 +684,10 @@ export async function addVideoWithAudioExtraction(
     assetId: upload.id,
     name: upload.fileName,
     display: { from: videoStartMs, to: videoEndMs },
-    trim: { from: 0, to: durationSec * 1000 },
-    // Full-source bounds so the clip can be lengthened back to its entire
-    // existence after it has been trimmed (hard bound falls back to the
-    // current window when sourceDuration is missing, which blocks extension).
-    sourceDuration: durationSec,
-    insertionIn: 0,
-    insertionOut: durationSec * 1000,
+    trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
+    sourceDuration: sourceDurationSec,
+    insertionIn: sourceRange.sourceInMs,
+    insertionOut: sourceRange.sourceOutMs,
     transform: {
       x: 0, y: 0, scaleX: 1, scaleY: 1,
       rotate: 0, opacity: 1, flipX: false, flipY: false,
@@ -678,7 +705,7 @@ export async function addVideoWithAudioExtraction(
     effectIds: [],
     keyframeIds: [],
     metadata: {
-      duration: upload.duration,
+      duration: sourceDurationSec,
     },
   };
 
@@ -698,6 +725,28 @@ export async function addVideoWithAudioExtraction(
   }
 
   return { success: true, error: null, videoClipId: videoClip?.id ?? null, audioClipId };
+}
+
+export interface MediaDropPlacement {
+  upload: UploadedFile;
+  targetTrackId?: string;
+  dropTimeMs?: number;
+  range?: MediaInsertionRange;
+}
+
+export async function placeMediaDrop({
+  upload,
+  targetTrackId,
+  dropTimeMs,
+  range,
+}: MediaDropPlacement): Promise<{ success: boolean; error: string | null }> {
+  const existingUploads = engineStore.getState().uploads || [];
+  if (!existingUploads.find((candidate) => candidate.id === upload.id)) {
+    void dispatchEditorCommand(addUploadCmd(upload));
+  }
+  return upload.type === "video"
+    ? addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range)
+    : addFileToTimeline(upload, targetTrackId, dropTimeMs, range);
 }
 
 /**
