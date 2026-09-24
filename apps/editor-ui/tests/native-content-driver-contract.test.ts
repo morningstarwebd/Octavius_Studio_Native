@@ -37,7 +37,10 @@ import {
 	applyTransition,
 	updateTransition,
 	removeTransition,
+	addTrack,
+	addClip,
 } from "../src/features/editor/engine/commands";
+import { createTrack, type Clip } from "../src/features/editor/engine/engine-core";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVER_SRC = join(
@@ -77,6 +80,75 @@ test("the router sends the command object verbatim on octavius_dispatch", async 
 		calls[0].args,
 		{ command },
 		"the payload is the { type, payload } object itself, under the `command` key",
+	);
+});
+
+test("native writes are queued in invocation order", async () => {
+	const calls: Call[] = [];
+	let release: () => void = () => {};
+	const firstGate = new Promise<void>((resolve) => { release = resolve; });
+	let first = true;
+	const router = createNativeContentRouter(((command, args) => {
+		calls.push({ command, args });
+		if (first) {
+			first = false;
+			return firstGate.then(() => true);
+		}
+		return Promise.resolve(true);
+	}) as NativeInvoke);
+
+	const firstWrite = router.dispatch(updateTransition("tr-order", { durationMs: 100 }));
+	const secondWrite = router.dispatch(removeTransition("tr-order-2"));
+	assert.equal(calls.length, 0);
+	release();
+	await Promise.all([firstWrite, secondWrite]);
+	assert.deepEqual(
+		calls.map((call) => (call.args?.command as { type: string }).type),
+		["UPDATE_TRANSITION", "REMOVE_TRANSITION"],
+	);
+});
+
+test("native batches execute as one queued transaction", async () => {
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(recordingInvoke(calls));
+	const track = createTrack("video", { name: "V1", order: 0 });
+	const clip = { id: "clip-1", trackId: track.id } as unknown as Clip;
+
+	if (!router.batchCommands) throw new Error("batchCommands is required");
+	const result = await router.batchCommands([
+		addTrack(track),
+		addClip(clip, track.id),
+	]);
+
+	assert.equal(result, true);
+	assert.deepEqual(
+		calls.map((call) => call.command),
+		["octavius_batch_begin", "octavius_dispatch", "octavius_dispatch", "octavius_batch_end"],
+	);
+	assert.deepEqual(
+		calls.slice(1, 3).map((call) => (call.args?.command as { type: string }).type),
+		["ADD_TRACK", "ADD_CLIP"],
+	);
+});
+
+test("native batches roll back when a command is declined", async () => {
+	const calls: Call[] = [];
+	const router = createNativeContentRouter(((command, args) => {
+		calls.push({ command, args });
+		if (command === "octavius_dispatch") return Promise.resolve(false);
+		return Promise.resolve(null);
+	}) as NativeInvoke);
+	const track = createTrack("video", { name: "V1", order: 0 });
+	const clip = { id: "clip-2", trackId: track.id } as unknown as Clip;
+
+	if (!router.batchCommands) throw new Error("batchCommands is required");
+	await assert.rejects(
+		router.batchCommands([addTrack(track), addClip(clip, track.id)]),
+		/native declined ADD_TRACK/,
+	);
+	assert.deepEqual(
+		calls.map((call) => call.command),
+		["octavius_batch_begin", "octavius_dispatch", "octavius_batch_cancel"],
 	);
 });
 
