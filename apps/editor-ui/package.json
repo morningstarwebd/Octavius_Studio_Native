@@ -7,15 +7,18 @@
 		"dev": "node scripts/dev-stable.js webpack",
 		"dev:turbo": "node scripts/dev-stable.js turbopack",
 		"build": "tsc -p ../../connector/tsconfig.json && next build",
+		"build:tauri": "node scripts/build-tauri.mjs",
 		"start": "next start",
-		"lint": "next lint",
+		"lint": "biome check src/features/browser-agent src/features/editor/ai/tools/browser-tools.ts src/features/editor/ai/tools/research-tools.ts tests/browser-agent-contract.test.ts tests/browser-editor-client-contract.test.ts tests/research-extraction-contract.test.ts",
+		"lint:full": "biome check .",
 		"migrate:up": "tsx scripts/migrate.ts up",
 		"migrate:down": "tsx scripts/migrate.ts down",
 		"cleanup-db": "tsx scripts/cleanup-db.ts",
 		"format": "biome format . --write",
 		"test": "node --import tsx --test tests/*.test.ts",
 		"test:watch": "node --import tsx --test --watch tests/*.test.ts",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"typecheck:browser": "tsc -p tsconfig.browser.json --noEmit"
 	},
 	"dependencies": {
 		"@ai-sdk/openai-compatible": "^3.0.39",
