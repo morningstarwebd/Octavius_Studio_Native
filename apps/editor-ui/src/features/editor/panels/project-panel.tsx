@@ -34,8 +34,8 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useUploadStoreWithActions, addFileToTimeline, addVideoWithAudioExtraction, UploadedFile, handleFileUpload, ProjectFolder } from "@/store/upload-store";
-import { setDragData } from "@/components/shared/drag-data";
-import { suppressDragGhost } from "@/components/shared/draggable";
+import { parseMediaDragPayload } from "@/components/shared/media-drop-contract";
+import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-media-drag";
 import EffectsTab from "./effects-tab";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { createNativeMediaOptIn } from "../bridge/native-media-opt-in";
@@ -320,11 +320,16 @@ function buildDragPayload(file: UploadedFile) {
 
   return JSON.stringify({
     id: file.id,
+    kind: "media",
+    mediaType: fileTypeForTimeline,
     type: fileTypeForTimeline,
     src: playableSrc,
     name: file.fileName || "Untitled",
     fileType: fileTypeForTimeline,
     duration: durationSec,
+    durationMs: durationSec * 1000,
+    sourceInMs: 0,
+    sourceOutMs: durationSec * 1000,
     width: file.width || 1920,
     height: file.height || 1080,
     color: file.color,
@@ -371,18 +376,13 @@ const AssetListItem: React.FC<{
     setShowMenu(true);
   }, []);
 
-  const handleDragStart = useCallback((e: React.DragEvent) => {
-    const jsonStr = buildDragPayload(file);
-    setDragData(JSON.parse(jsonStr));
-    e.dataTransfer.setData("text/plain", jsonStr);
-    e.dataTransfer.effectAllowed = "copy";
-    suppressDragGhost(e);
-    document.body.style.cursor = "grabbing";
+  const handlePointerDown = useCallback((e: React.PointerEvent) => {
+    const payload = parseMediaDragPayload(JSON.parse(buildDragPayload(file)));
+    beginPointerMediaDrag(e, payload, "project");
   }, [file]);
 
-  const handleDragEnd = useCallback(() => {
-    setDragData(null);
-    document.body.style.cursor = "";
+  const handlePointerCancel = useCallback(() => {
+    pointerMediaDragSession.cancel();
   }, []);
 
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
@@ -397,9 +397,9 @@ const AssetListItem: React.FC<{
         onClick={onSelect}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
-        draggable
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
+        onPointerDown={handlePointerDown}
+        onPointerCancel={handlePointerCancel}
+        style={{ touchAction: "none" }}
         className={cn(
           "flex items-center gap-2 px-3 py-1.5 cursor-grab text-xs group transition-colors active:cursor-grabbing",
           selected ? "bg-white/10" : "hover:bg-white/5"
@@ -468,18 +468,13 @@ const AssetGridItem: React.FC<{
     setShowMenu(true);
   }, []);
 
-  const handleDragStart = useCallback((e: React.DragEvent) => {
-    const jsonStr = buildDragPayload(file);
-    setDragData(JSON.parse(jsonStr));
-    e.dataTransfer.setData("text/plain", jsonStr);
-    e.dataTransfer.effectAllowed = "copy";
-    suppressDragGhost(e);
-    document.body.style.cursor = "grabbing";
+  const handlePointerDown = useCallback((e: React.PointerEvent) => {
+    const payload = parseMediaDragPayload(JSON.parse(buildDragPayload(file)));
+    beginPointerMediaDrag(e, payload, "project");
   }, [file]);
 
-  const handleDragEnd = useCallback(() => {
-    setDragData(null);
-    document.body.style.cursor = "";
+  const handlePointerCancel = useCallback(() => {
+    pointerMediaDragSession.cancel();
   }, []);
 
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
@@ -494,9 +489,9 @@ const AssetGridItem: React.FC<{
         onClick={onSelect}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
-        draggable
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
+        onPointerDown={handlePointerDown}
+        onPointerCancel={handlePointerCancel}
+        style={{ touchAction: "none" }}
         className={cn(
           "rounded-md overflow-hidden cursor-grab group relative border transition-[border-color,box-shadow] active:cursor-grabbing",
           selected ? "border-primary ring-1 ring-primary" : "border-border/40 hover:border-border"
