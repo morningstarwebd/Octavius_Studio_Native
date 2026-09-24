@@ -355,6 +355,15 @@ test("agent task envelope: one run of tool calls = one undoable task + task undo
   assert.equal(agentTaskHistory().length, 0);
 });
 
+test("agent task envelope: read-only tools do not open editor history", async () => {
+  const { beginAgentTask, endAgentTask, agentTaskHistory, withAgentTaskEnvelope } = await import("../src/features/editor/ai/runtime/agent-tasks");
+  const wrapped = withAgentTaskEnvelope(tools);
+  beginAgentTask("read only task");
+  await (wrapped.get_context as any).execute({}, {});
+  endAgentTask("completed");
+  assert.equal(agentTaskHistory().length, 0);
+});
+
 // ── Slash command fixes ───────────────────────────────────────────────────────
 
 test("slash fixes: /transition /merge /organize /loop-clear + new aliases", () => {
