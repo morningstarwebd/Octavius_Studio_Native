@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
 
+pub mod browser;
+pub mod makra;
 pub mod media_providers;
 pub mod preview_pipeline;
 mod startup_probe;
@@ -36,12 +38,13 @@ use octavius_app::changed_slices;
 use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{
-    file_size_bytes, import_media_file, kind_for_extension, media_rows, mime_for_extension,
+    file_size_bytes, import_media_file, import_media_file_with_provenance, kind_for_extension, media_rows, mime_for_extension,
 };
 use octavius_app::persistence_ops;
 use octavius_app::timeline_ops::DropIntent;
 use octavius_core::commands::EditorCommand;
 use octavius_core::selectors::{select_canvas, select_duration, select_fps};
+use octavius_core::model::AssetProvenance;
 use octavius_playback::audio_sink::{AudioSink, PreviewAudioSink};
 use octavius_playback::frame_cache::{FrameCache, FrameKey, RgbaFrame};
 use octavius_playback::{clamp_playback_rate, PlaybackEngine, TransportState};
@@ -129,6 +132,7 @@ pub struct AppState {
     /// NOT signaled by `FrameScheduler::publish` — the 8 ms clock cadence
     /// must not become an 8 ms render cadence.
     pub preview_waker: PreviewWaker,
+    pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
 }
 
 impl AppState {
@@ -147,7 +151,8 @@ impl AppState {
             preview_scheduler: FrameScheduler::new(),
             preview_delivery: DeliverySlot::new(),
             preview_snapshot: SnapshotCache::new(),
-            preview_waker: PreviewWaker::new(),
+             preview_waker: PreviewWaker::new(),
+            browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
         }
     }
 }
@@ -850,6 +855,162 @@ fn octavius_drop_media(
         created_track: outcome.created_track,
         project,
     })
+}
+
+#[tauri::command]
+fn octavius_browser_status(state: State<AppState>) -> browser::runtime::BrowserStatus {
+    state.browser.lock().status()
+}
+
+#[tauri::command]
+fn octavius_browser_open(app: tauri::AppHandle, state: State<AppState>) -> Result<browser::runtime::BrowserStatus, String> {
+    let status = state.browser.lock().start()?;
+    if let Some(observation) = &status.observation { app.emit("octavius://browser-event", observation).map_err(|error| error.to_string())?; }
+    Ok(status)
+}
+
+#[tauri::command]
+fn octavius_browser_close(state: State<AppState>) -> Result<bool, String> {
+    state.browser.lock().clear().map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_command(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    command: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let result = state.browser.lock().request(command)?;
+    if let Some(observation) = result.get("observation") { app.emit("octavius://browser-event", observation).map_err(|error| error.to_string())?; }
+    Ok(result)
+}
+
+#[tauri::command]
+fn octavius_browser_stop(state: State<AppState>) -> Result<bool, String> {
+    let mut manager = state.browser.lock();
+    manager.request(serde_json::json!({ "type": "session.pause" })).map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_authorize(
+    state: State<AppState>,
+    action_type: String,
+    target_id: String,
+) -> Result<String, String> {
+    state.browser.lock().authorize(&action_type, &target_id)
+}
+
+#[tauri::command]
+fn octavius_browser_list_sessions(state: State<AppState>) -> Vec<browser::runtime::BrowserStatus> {
+    vec![state.browser.lock().status()]
+}
+
+#[tauri::command]
+fn octavius_browser_clear_session(state: State<AppState>) -> Result<bool, String> {
+    state.browser.lock().clear().map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_window_set_bounds(
+    state: State<AppState>,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<bool, String> {
+    state.browser.lock().set_bounds(x, y, width, height).map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_window_minimize(state: State<AppState>) -> Result<bool, String> {
+    state.browser.lock().minimize().map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_window_maximize(state: State<AppState>) -> Result<bool, String> {
+    state.browser.lock().maximize().map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_window_close(state: State<AppState>) -> Result<bool, String> {
+    state.browser.lock().close_window().map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_window_front(state: State<AppState>) -> Result<bool, String> {
+    state.browser.lock().bring_to_front().map(|_| true)
+}
+
+#[tauri::command]
+fn octavius_browser_import_download(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    download_id: String,
+    expected_revision: Option<u64>,
+) -> Result<ImportResult, String> {
+    let path = {
+        let manager = state.browser.lock();
+        browser::downloads::newest_download(manager.download_root(), &manager.download_filename(&download_id))?
+    };
+    let mut store = state.store.lock();
+    if let Some(expected) = expected_revision {
+        if store.revision() != expected { return Err("PROJECT_REVISION_STALE".into()); }
+    }
+    let hash = octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
+    let provenance = AssetProvenance { source_url: None, source_domain: None, original_url: None, creator: None, license_name: None, license_url: None, attribution_required: None, commercial_use: None, retrieved_at_ms: browser::downloads::now_ms() as i64, sha256: hash };
+    let imported = import_media_file_with_provenance(&mut store, &path, Some(provenance)).map_err(|error| format!("{error:#}"))?;
+    let revision = store.revision();
+    let changed = vec!["mediaAssets".to_string()];
+    state.frame_cache.lock().clear();
+    emit_project_changed(&app, revision, changed);
+    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    Ok(ImportResult { id: imported.id, name: imported.name, kind: imported.kind, duration_ms: imported.duration_ms, width: imported.width, height: imported.height, path: imported.path, size_bytes: imported.size_bytes, mime: mime_for_extension(&ext).into() })
+}
+
+#[tauri::command]
+fn octavius_browser_add_to_timeline(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    download_id: String,
+    target_track_id: Option<String>,
+    drop_time_ms: Option<f64>,
+    expected_revision: Option<u64>,
+) -> Result<DropMediaResult, String> {
+    let path = {
+        let manager = state.browser.lock();
+        browser::downloads::newest_download(manager.download_root(), &manager.download_filename(&download_id))?
+    };
+    let (outcome, before, after, changed) = {
+        let mut store = state.store.lock();
+        if let Some(expected) = expected_revision {
+            if store.revision() != expected { return Err("PROJECT_REVISION_STALE".into()); }
+        }
+        let before = store.revision();
+        store.begin_batch();
+        let hash = octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
+        let provenance = AssetProvenance { source_url: None, source_domain: None, original_url: None, creator: None, license_name: None, license_url: None, attribution_required: None, commercial_use: None, retrieved_at_ms: browser::downloads::now_ms() as i64, sha256: hash };
+        let imported = match import_media_file_with_provenance(&mut store, &path, Some(provenance)) {
+            Ok(value) => value,
+            Err(error) => { store.end_batch(); return Err(format!("{error:#}")); }
+        };
+        let intent = DropIntent { asset_id: imported.id, name: imported.name, file_type: imported.kind, src: imported.path, duration_ms: imported.duration_ms.unwrap_or(0.0), width: imported.width.unwrap_or_default() as f64, height: imported.height.unwrap_or_default() as f64, fps: 0.0, drop_time_ms, target_track_id, color: None };
+        let outcome = octavius_app::timeline_ops::commit_external_drop(&mut store, &intent);
+        store.end_batch();
+        let (after, changed) = revision_and_changed(&store);
+        (outcome, before, after, changed)
+    };
+    if outcome.success { state.frame_cache.lock().clear(); }
+    if after != before { emit_project_changed(&app, after, changed); }
+    let project = { let store = state.store.lock(); serde_json::to_value(&store.project).map_err(|error| error.to_string())? };
+    Ok(DropMediaResult { success: outcome.success, error: outcome.error, clip_id: outcome.clip_id, track_id: outcome.track_id, created_track: outcome.created_track, project })
+}
+
+#[tauri::command]
+fn octavius_research_extract(
+    url: String,
+    schema: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    makra::extract(&url, schema)
 }
 
 /// Undo the last undoable gesture on the managed store.
@@ -3559,8 +3720,24 @@ pub fn run() {
         octavius_mask_add,
         octavius_mask_update,
         octavius_mask_remove,
-        octavius_shape_add,
-    ]);
+         octavius_shape_add,
+         octavius_browser_status,
+         octavius_browser_open,
+         octavius_browser_close,
+         octavius_browser_command,
+         octavius_browser_stop,
+         octavius_browser_authorize,
+         octavius_browser_list_sessions,
+         octavius_browser_clear_session,
+         octavius_browser_import_download,
+         octavius_browser_add_to_timeline,
+         octavius_browser_window_set_bounds,
+         octavius_browser_window_minimize,
+         octavius_browser_window_maximize,
+         octavius_browser_window_close,
+         octavius_browser_window_front,
+         octavius_research_extract,
+     ]);
     probe.stage(Stage::HandlerRegistered);
     let probe_window = probe.clone();
     let builder = builder.on_window_event(move |_, event| {
