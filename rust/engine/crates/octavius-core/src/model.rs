@@ -788,6 +788,21 @@ pub struct ProjectFolder {
 /// TS `MediaAsset` (engine-core.ts:111).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct AssetProvenance {
+    pub source_url: Option<String>,
+    pub source_domain: Option<String>,
+    pub original_url: Option<String>,
+    pub creator: Option<String>,
+    pub license_name: Option<String>,
+    pub license_url: Option<String>,
+    pub attribution_required: Option<bool>,
+    pub commercial_use: Option<bool>,
+    pub retrieved_at_ms: i64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct MediaAsset {
     pub id: String,
     pub name: String,
@@ -812,6 +827,8 @@ pub struct MediaAsset {
     pub native_path: Option<String>,
     #[serde(default)]
     pub source_url: Option<String>,
+    #[serde(default)]
+    pub provenance: Option<AssetProvenance>,
 }
 
 /// TS `FontData` (engine-core.ts:131). Canonical family in `name`; snapshot
