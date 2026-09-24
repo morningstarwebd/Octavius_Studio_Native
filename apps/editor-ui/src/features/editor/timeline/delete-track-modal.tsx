@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import type { Track } from "../engine/engine-core";
+import { getTrackGroup, type Track } from "../engine/engine-core";
 
 interface DeleteTrackModalProps {
   onClose: () => void;
@@ -19,7 +19,7 @@ interface DeleteConfig {
 }
 
 function getTracksByType(tracks: Track[], group: string): Track[] {
-  return tracks.filter(t => t.group === group).sort((a, b) => a.order - b.order);
+  return tracks.filter(t => getTrackGroup(t) === group).sort((a, b) => a.order - b.order);
 }
 
 export default function DeleteTrackModal({ onClose, onDeleteTracks, tracks }: DeleteTrackModalProps) {
