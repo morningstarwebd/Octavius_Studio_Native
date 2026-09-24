@@ -687,8 +687,11 @@ export function validateClipMoveToTrack(clipType: string, targetTrackGroup: Trac
   return requiredGroup === targetTrackGroup;
 }
 
-export function getTrackGroup(track: Track): Track["group"] {
-  return track.group || (track.type === "audio" ? "audio" : track.type === "caption" ? "subtitle" : track.type === "text" ? "text" : "video");
+export function getTrackGroup(track: { type: string; group?: string }): Track["group"] {
+  if (track.group === "subtitle" || track.group === "text" || track.group === "video" || track.group === "audio") {
+    return track.group;
+  }
+  return track.type === "audio" ? "audio" : track.type === "caption" ? "subtitle" : track.type === "text" ? "text" : "video";
 }
 
 /**
