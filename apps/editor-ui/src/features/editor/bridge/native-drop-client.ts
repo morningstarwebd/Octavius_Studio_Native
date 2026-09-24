@@ -51,6 +51,8 @@ export interface NativeDropIntent {
 	src: string;
 	/** Source duration in milliseconds. */
 	durationMs: number;
+	sourceInMs?: number;
+	sourceOutMs?: number;
 	width?: number;
 	height?: number;
 	fps?: number;
