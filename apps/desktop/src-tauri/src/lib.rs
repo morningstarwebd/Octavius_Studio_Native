@@ -993,7 +993,7 @@ fn octavius_browser_add_to_timeline(
             Ok(value) => value,
             Err(error) => { store.end_batch(); return Err(format!("{error:#}")); }
         };
-        let intent = DropIntent { asset_id: imported.id, name: imported.name, file_type: imported.kind, src: imported.path, duration_ms: imported.duration_ms.unwrap_or(0.0), width: imported.width.unwrap_or_default() as f64, height: imported.height.unwrap_or_default() as f64, fps: 0.0, drop_time_ms, target_track_id, color: None };
+        let intent = DropIntent { asset_id: imported.id, name: imported.name, file_type: imported.kind, src: imported.path, duration_ms: imported.duration_ms.unwrap_or(0.0), source_in_ms: None, source_out_ms: None, width: imported.width.unwrap_or_default() as f64, height: imported.height.unwrap_or_default() as f64, fps: 0.0, drop_time_ms, target_track_id, color: None };
         let outcome = octavius_app::timeline_ops::commit_external_drop(&mut store, &intent);
         store.end_batch();
         let (after, changed) = revision_and_changed(&store);
