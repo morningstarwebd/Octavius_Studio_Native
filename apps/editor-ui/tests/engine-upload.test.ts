@@ -6,7 +6,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { engineStore, type UploadedFile, type MediaAsset } from "../src/features/editor/engine/engine-core";
+import { engineStore, getTrackGroup, type UploadedFile, type MediaAsset } from "../src/features/editor/engine/engine-core";
+import { resolveMediaInsertionRange } from "../src/store/upload-store";
 import { addUpload, updateUpload, removeUpload, addMediaAsset } from "../src/features/editor/engine/commands";
 
 function makeUpload(overrides?: Partial<UploadedFile>): UploadedFile {
@@ -170,6 +171,27 @@ test("ADD_MEDIA_ASSET: preserves new additive fields", () => {
 });
 
 // ── updateUpload command ────────────────────────────────────────────────────
+
+test("zero source range falls back to the full source", () => {
+  assert.deepEqual(
+    resolveMediaInsertionRange(5000, { sourceInMs: 0, sourceOutMs: 0 }),
+    { sourceInMs: 0, sourceOutMs: 5000, durationMs: 5000 },
+  );
+});
+
+test("positive source range is preserved", () => {
+  assert.deepEqual(
+    resolveMediaInsertionRange(5000, { sourceInMs: 500, sourceOutMs: 1500 }),
+    { sourceInMs: 500, sourceOutMs: 1500, durationMs: 1000 },
+  );
+});
+
+test("track group normalization handles empty and unknown groups", () => {
+  assert.equal(getTrackGroup({ type: "video", group: "" }), "video");
+  assert.equal(getTrackGroup({ type: "audio", group: "unknown" }), "audio");
+  assert.equal(getTrackGroup({ type: "caption" }), "subtitle");
+  assert.equal(getTrackGroup({ type: "text" }), "text");
+});
 
 test("updateUpload command: returns correct action shape", () => {
   const action = updateUpload("test_id", { persistStatus: "failed" });
