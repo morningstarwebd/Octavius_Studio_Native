@@ -1790,6 +1790,7 @@ dependencies = [
  "image",
  "ner-protocol",
  "symphonia",
+ "thiserror 1.0.69",
  "tokio",
  "tracing",
 ]
@@ -1910,6 +1911,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "thiserror 1.0.69",
  "tracing",
 ]
 
