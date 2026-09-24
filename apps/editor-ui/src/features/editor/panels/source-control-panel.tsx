@@ -12,9 +12,14 @@
  *  - Keyboard: I = set In, O = set Out, Space = play/pause
  */
 
-import { setDragData } from "@/components/shared/drag-data";
+import { getDragData } from "@/components/shared/drag-data";
+import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-media-drag";
+import { applyMediaDropEffect, hasFileDrag, readMediaDragPayload, type MediaDragPayload } from "@/components/shared/media-drop-contract";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { type UploadedFile, placeMediaDrop } from "@/store/upload-store";
+import { extractAudioOnly, extractVideoOnly } from "../utils/media-extraction";
+import { toast } from "sonner";
 import {
 	AudioLines,
 	Film,
@@ -29,19 +34,24 @@ import {
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePanelSelection } from "../editor";
-import {
-	type Clip,
-	type Track,
-	addClip,
-	addTrack,
-	createTrack,
-	engineStore,
-	selectOrderedTracks,
-	setCanvas,
-} from "../engine";
-import { extractAudioOnly, extractVideoOnly } from "../utils/media-extraction";
 
 const DEFAULT_FPS = 30;
+type SourceMediaType = UploadedFile["type"];
+
+function normalizeSourceMediaType(value: unknown): SourceMediaType | null {
+  if (value === "video" || value === "audio" || value === "image" || value === "adjustment" || value === "colormatte") {
+    return value;
+  }
+  return null;
+}
+
+function sourceTextField(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function sourceNumberField(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
 
 export default function SourceControlPanel() {
 	const { selectedPanel } = usePanelSelection();
@@ -54,6 +64,9 @@ export default function SourceControlPanel() {
 	const [outFrame, setOutFrame] = useState<number | null>(null);
 	const [sourceSrc, setSourceSrc] = useState<string | null>(null);
 	const [sourceName, setSourceName] = useState("");
+	const [sourceAssetId, setSourceAssetId] = useState<string | null>(null);
+	const [sourceNativePath, setSourceNativePath] = useState<string | undefined>(undefined);
+	const [sourceMediaType, setSourceMediaType] = useState<SourceMediaType | null>(null);
 	const [sourceType, setSourceType] = useState<"video" | "audio" | null>(null);
 	const [dragOver, setDragOver] = useState(false);
 	const [isScrubbing, setIsScrubbing] = useState(false);
@@ -248,98 +261,73 @@ export default function SourceControlPanel() {
 	);
 
 	const insertToTimeline = useCallback(
-		async (fileType?: string) => {
-			if (!sourceSrc || !sourceType) return;
-
-			const ft = fileType || sourceType;
-			// Use original source without extraction - add directly to timeline
+		async (fileType?: "audio" | "video") => {
+			if (!sourceSrc || !sourceMediaType) return;
+			const sourceTypeForInsertion = sourceMediaType;
 			const inSec = inFrameClamped !== null ? inFrameClamped / DEFAULT_FPS : 0;
 			const outSec =
 				outFrameClamped !== null ? outFrameClamped / DEFAULT_FPS : duration;
-			const clipDur = (outSec - inSec) * 1000;
-			const actualDuration = clipDur > 0 ? clipDur : duration * 1000;
-
-			// Use original source directly - no extraction needed
-			const finalSrc = sourceSrc;
-			const finalDuration = actualDuration / 1000;
-
-			const state = engineStore.getState();
-			const orderedTracks = selectOrderedTracks(state);
-			const trackType =
-				ft === "audio"
-					? "audio"
-					: ft === "video" || ft === "image"
-						? "video"
-						: "video";
-			let targetTrack = orderedTracks.find((t) => t.type === trackType);
-
-			if (!targetTrack) {
-				targetTrack = createTrack(trackType, {
-					name: trackType === "audio" ? "A1" : "V1",
-					order: orderedTracks.length,
-				});
-				engineStore.dispatch(addTrack(targetTrack));
-			}
-
-			const trackClips = Object.values(state.clips).filter(
-				(c) => c?.trackId === targetTrack!.id,
-			);
-			const startMs =
-				trackClips.length > 0
-					? Math.max(...trackClips.map((c) => c!.display.to))
-					: 0;
-			const durationMs = finalDuration * 1000;
-
-			const clipId = nanoid();
-			const videoW = videoDimensions?.width || 1920;
-			const videoH = videoDimensions?.height || 1080;
-			const clip: Clip = {
-				id: clipId,
-				trackId: targetTrack.id,
-				type: ft as "video" | "audio" | "image",
-				name: sourceName || "Clip",
-				display: { from: startMs, to: startMs + durationMs },
-				trim: { from: inSec * 1000, to: inSec * 1000 + durationMs },
-				transform: {
-					x: 0,
-					y: 0,
-					scaleX: 1,
-					scaleY: 1,
-					rotate: 0,
-					opacity: 1,
-					flipX: false,
-					flipY: false,
-					anchorX: 0.5,
-					anchorY: 0.5,
-				},
-				details: {
-					src: finalSrc,
-					width: videoW,
-					height: videoH,
-					originalWidth: videoW,
-					originalHeight: videoH,
-					name: sourceName || "Clip",
-					duration: finalDuration,
-				},
-				appliedEffects: [],
-				effectIds: [],
-				keyframeIds: [],
-				sourceFps: DEFAULT_FPS,
-				sourceDuration: duration,
-				// Soft recovery bounds = the Source-panel In/Out selection actually placed.
-				// Advanced (Shift) recovery can still reach [0, duration*1000] master source.
-				insertionIn: inSec * 1000,
-				insertionOut: inSec * 1000 + durationMs,
+			let mediaType: SourceMediaType = fileType ?? sourceTypeForInsertion;
+			let insertionSrc = sourceSrc;
+			let insertionDuration = duration;
+			let insertionRange = {
+				sourceInMs: inSec * 1000,
+				sourceOutMs: outSec * 1000,
 			};
-
-			// Note: We do NOT set canvas here to preserve existing project settings
-			// The clip details include width/height for proper rendering
-			engineStore.dispatch(addClip(clip, targetTrack.id));
+			setExtracting(mediaType === "audio" || mediaType === "video" ? mediaType : null);
+			try {
+				if ((inFrameClamped !== null || outFrameClamped !== null) && outSec <= inSec) {
+					throw new Error("Source Out must be after Source In.");
+				}
+				const shouldExtract = sourceTypeForInsertion === "video" && (mediaType === "audio" || mediaType === "video");
+				if (shouldExtract) {
+					const extracted = mediaType === "audio"
+						? await extractAudioOnly(sourceSrc, inSec, outSec)
+						: await extractVideoOnly(sourceSrc, inSec, outSec, videoDimensions?.width, videoDimensions?.height);
+					mediaType = extracted.type;
+					insertionSrc = extracted.url;
+					insertionDuration = extracted.duration;
+					insertionRange = {
+						sourceInMs: 0,
+						sourceOutMs: extracted.duration * 1000,
+					};
+				} else if (mediaType !== sourceTypeForInsertion) {
+					throw new Error("Only video sources can be extracted as another media type.");
+				}
+				const upload: UploadedFile = {
+					id: sourceAssetId ?? nanoid(),
+					fileName: sourceName || "Clip",
+					filePath: insertionSrc,
+					fileSize: 0,
+					contentType: mediaType,
+					type: mediaType,
+					objectUrl: insertionSrc,
+					nativePath: insertionSrc === sourceSrc ? sourceNativePath : undefined,
+					status: "completed",
+					progress: 100,
+					createdAt: Date.now(),
+					duration: insertionDuration,
+					width: videoDimensions?.width ?? 1920,
+					height: videoDimensions?.height ?? 1080,
+					fps: DEFAULT_FPS,
+				};
+				const result = await placeMediaDrop({ upload, range: insertionRange });
+				if (!result.success) {
+					throw new Error(result.error ?? "Could not add source to timeline");
+				}
+			} catch (error) {
+				const message = error instanceof Error ? error.message : "Could not add source to timeline";
+				toast.error(message);
+			} finally {
+				setExtracting(null);
+			}
 		},
 		[
 			sourceSrc,
-			sourceType,
+			sourceMediaType,
 			sourceName,
+			sourceAssetId,
+			sourceNativePath,
 			duration,
 			inFrameClamped,
 			outFrameClamped,
@@ -349,49 +337,70 @@ export default function SourceControlPanel() {
 
 	const buildDragPayload = useCallback(
 		(fileType?: string) => {
-			if (!sourceSrc || !sourceType) return null;
-			const ft = fileType || sourceType;
+			if (!sourceSrc || !sourceMediaType) return null;
+			const ft = fileType || sourceMediaType;
 			const inSec = inFrameClamped !== null ? inFrameClamped / DEFAULT_FPS : 0;
 			const outSec =
 				outFrameClamped !== null ? outFrameClamped / DEFAULT_FPS : duration;
 
 			return {
-				type: "track-item",
+				kind: "media",
+				type: ft,
+				mediaType: ft,
+				id: sourceAssetId ?? undefined,
 				src: sourceSrc,
+				nativePath: sourceNativePath,
 				name: sourceName,
 				fileType: ft,
 				duration,
+				durationMs: duration * 1000,
+				sourceInMs: inSec * 1000,
+				sourceOutMs: outSec * 1000,
 				trimFrom: inSec,
 				trimTo: outSec,
 				hasInOut: inFrameClamped !== null && outFrameClamped !== null,
+				width: videoDimensions?.width ?? 1920,
+				height: videoDimensions?.height ?? 1080,
+				fps: DEFAULT_FPS,
 			};
 		},
 		[
 			sourceSrc,
-			sourceType,
+			sourceMediaType,
 			sourceName,
+			sourceAssetId,
+			sourceNativePath,
 			duration,
 			inFrameClamped,
 			outFrameClamped,
+			videoDimensions,
 		],
 	);
 
-	const handleDragStart = useCallback(
-		(e: React.DragEvent) => {
+	const handlePointerDown = useCallback(
+		(e: React.PointerEvent) => {
 			const payload = buildDragPayload();
 			if (!payload) {
 				return;
 			}
-			setDragData(payload);
-			e.dataTransfer.setData("text/plain", JSON.stringify(payload));
-			e.dataTransfer.effectAllowed = "copy";
+			beginPointerMediaDrag(e, payload as unknown as MediaDragPayload, "source");
 		},
 		[buildDragPayload],
 	);
 
+	const handlePointerCancel = useCallback(() => {
+		pointerMediaDragSession.cancel();
+	}, []);
+
 	const handleDragOver = useCallback((e: React.DragEvent) => {
-		e.preventDefault();
 		e.stopPropagation();
+		const payload = readMediaDragPayload(e.dataTransfer, getDragData());
+		const playableSrc = typeof payload?.src === "string" && payload.src.length > 0
+			? payload.src
+			: typeof payload?.details?.src === "string" && payload.details.src.length > 0
+				? payload.details.src
+				: null;
+		applyMediaDropEffect(e, playableSrc !== null || hasFileDrag(e.dataTransfer));
 		setDragOver(true);
 	}, []);
 
@@ -407,42 +416,40 @@ export default function SourceControlPanel() {
 			e.stopPropagation();
 			setDragOver(false);
 
-			// First, try to parse drag data from project panel
-			const data = e.dataTransfer.getData("text/plain");
-			if (data) {
-				try {
-					const item = JSON.parse(data);
-					if (item && typeof item === "object" && item.src) {
-						// Handle track-item from project panel or internal drag
-						const fileType = item.fileType || item.type || "video";
-						const isVideo = fileType === "video" || fileType === "image";
-						const isAudio = fileType === "audio";
+			const item = readMediaDragPayload(e.dataTransfer, getDragData());
+			const itemSrc = sourceTextField(item?.src) ?? sourceTextField(item?.details?.src);
+			if (item && itemSrc) {
+				const mediaType = normalizeSourceMediaType(item.mediaType ?? item.fileType ?? item.type);
+				const mediaId = sourceTextField(item.id);
+				if (!mediaType) return;
+				const isVideo = mediaType === "video";
+				const isAudio = mediaType === "audio";
+				const durationMs = sourceNumberField(item.durationMs);
+				const durationSec = sourceNumberField(item.duration) ?? sourceNumberField(item.metadata?.duration);
+				const dur = durationMs && durationMs > 0
+					? durationMs / 1000
+					: durationSec && durationSec > 0
+						? durationSec
+						: 5;
 
-						setSourceSrc(item.src);
-						setSourceName(item.name || "Dropped clip");
-						setSourceType(isAudio ? "audio" : "video");
-
-						// Set duration from metadata (in seconds)
-						const dur = item.duration || item.metadata?.duration || 5;
-						setDuration(dur);
-
-						// Clear video dimensions - will be set when metadata loads
-						setVideoDimensions(null);
-
-						setInFrame(null);
-						setOutFrame(null);
-						setCurrentFrame(0);
-						setPlaying(false);
-						stopPlaybackLoop();
-						if (videoRef.current) {
-							videoRef.current.currentTime = 0;
-							videoRef.current.load();
-						}
-						return;
-					}
-				} catch {
-					// Not JSON, continue to file drop
+				setSourceSrc(itemSrc);
+				setSourceName(sourceTextField(item.name) ?? "Dropped clip");
+				setSourceAssetId(mediaId);
+				setSourceNativePath(sourceTextField(item.nativePath) ?? sourceTextField(item.details?.nativePath) ?? undefined);
+				setSourceMediaType(mediaType);
+				setSourceType(isAudio ? "audio" : isVideo ? "video" : null);
+				setDuration(dur);
+				setVideoDimensions(null);
+				setInFrame(null);
+				setOutFrame(null);
+				setCurrentFrame(0);
+				setPlaying(false);
+				stopPlaybackLoop();
+				if (videoRef.current) {
+					videoRef.current.currentTime = 0;
+					videoRef.current.load();
 				}
+				return;
 			}
 
 			// Fall back to file drop from file system
@@ -451,9 +458,13 @@ export default function SourceControlPanel() {
 				const file = files[0];
 				if (file.type.startsWith("video/") || file.type.startsWith("audio/")) {
 					const url = URL.createObjectURL(file);
+					const mediaType: SourceMediaType = file.type.startsWith("video/") ? "video" : "audio";
 					setSourceSrc(url);
 					setSourceName(file.name);
-					setSourceType(file.type.startsWith("video/") ? "video" : "audio");
+					setSourceAssetId(null);
+					setSourceNativePath(undefined);
+					setSourceMediaType(mediaType);
+					setSourceType(mediaType);
 					setInFrame(null);
 					setOutFrame(null);
 					setVideoDimensions(null);
@@ -466,6 +477,31 @@ export default function SourceControlPanel() {
 		},
 		[stopPlaybackLoop],
 	);
+
+	useEffect(() => pointerMediaDragSession.registerTarget({
+		id: "source-control-pointer-media",
+		kind: "source",
+		canAccept: () => true,
+		onHover: () => {
+			setDragOver(true);
+		},
+		onLeave: () => {
+			setDragOver(false);
+		},
+		onDrop: (_hit, payload) => {
+			const serialized = JSON.stringify(payload);
+			const synthetic = {
+				preventDefault: () => undefined,
+				stopPropagation: () => undefined,
+				dataTransfer: {
+					getData: (format: string) =>
+						format === "application/x-octavius-media" || format === "text/plain" ? serialized : "",
+					files: [] as unknown as FileList,
+				},
+			} as unknown as React.DragEvent;
+			handleDrop(synthetic);
+		},
+	}), [handleDrop]);
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
@@ -537,6 +573,7 @@ export default function SourceControlPanel() {
 			</div>
 
 			<div
+				data-media-drop-zone="source"
 				className={cn(
 					"relative flex-1 bg-black/55 flex items-center justify-center min-h-[120px] transition-colors px-3 py-3",
 					dragOver && "bg-blue-500/10 ring-2 ring-blue-400/50 ring-inset",
@@ -548,8 +585,9 @@ export default function SourceControlPanel() {
 				{sourceSrc && sourceType === "video" ? (
 					<div
 						className="w-full h-full relative overflow-hidden rounded-lg"
-						draggable
-						onDragStart={handleDragStart}
+						onPointerDown={handlePointerDown}
+						onPointerCancel={handlePointerCancel}
+						style={{ touchAction: "none" }}
 					>
 						<video
 							ref={videoRef}
@@ -561,11 +599,21 @@ export default function SourceControlPanel() {
 							onClick={togglePlay}
 						/>
 					</div>
+				) : sourceSrc && sourceMediaType === "image" ? (
+					<div
+						className="flex w-full h-full items-center justify-center cursor-grab"
+						onPointerDown={handlePointerDown}
+						onPointerCancel={handlePointerCancel}
+						style={{ touchAction: "none" }}
+					>
+						<img src={sourceSrc} alt={sourceName || "Source image"} className="max-h-full max-w-full object-contain" />
+					</div>
 				) : sourceSrc && sourceType === "audio" ? (
 					<div
 						className="flex flex-col items-center gap-3 text-muted-foreground cursor-grab"
-						draggable
-						onDragStart={handleDragStart}
+						onPointerDown={handlePointerDown}
+						onPointerCancel={handlePointerCancel}
+						style={{ touchAction: "none" }}
 					>
 						<AudioLines className="w-12 h-12 opacity-30" />
 						<span className="text-xs">{sourceName}</span>
@@ -742,7 +790,7 @@ export default function SourceControlPanel() {
 					variant="ghost"
 					size="icon"
 					className="h-6 w-6 shrink-0"
-					disabled={!sourceSrc || extracting !== null}
+					disabled={!sourceSrc || (sourceMediaType !== "video" && sourceMediaType !== "audio") || duration <= 0 || extracting !== null}
 					onClick={() => insertToTimeline("audio")}
 					title="Extract audio only"
 				>
@@ -756,7 +804,7 @@ export default function SourceControlPanel() {
 					variant="ghost"
 					size="icon"
 					className="h-6 w-6 shrink-0"
-					disabled={!sourceSrc || extracting !== null}
+					disabled={!sourceSrc || sourceMediaType !== "video" || duration <= 0 || extracting !== null}
 					onClick={() => insertToTimeline("video")}
 					title="Extract video only"
 				>
