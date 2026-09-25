@@ -121,7 +121,6 @@ function project(
     showUploadModal: false,
     fonts: [],
     keyframesByClip,
-    playerRef: null,
     sceneMoveableRef: null,
     background: { type: "color", value: "#000000" },
     viewTimeline: false,
