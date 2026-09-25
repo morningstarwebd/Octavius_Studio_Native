@@ -1,4 +1,4 @@
-import type { PlayerRef } from "@remotion/player";
+import { getTimelineTimeMs } from "../engine/clip-time";
 
 export const frameToTimeString = (
   { frame }: { frame: number },
@@ -45,56 +45,15 @@ export const timeToString = ({ time }: { time: number }): string => {
     .padStart(2, "0")}`;
 };
 
-export const getCurrentTime = () => {
-  const currentTimeElement = document.getElementById("video-current-time");
-  const currentTimeSeconds = currentTimeElement
-    ? Number.parseFloat(
-        currentTimeElement.getAttribute("data-current-time") ?? "0"
-      )
-    : 0;
-  const currentTimeMiliseconds = currentTimeSeconds * 1000;
-  return currentTimeMiliseconds;
-};
-
 /**
- * Safely gets the current frame from a player reference
- * @param playerRef - The player reference (either direct PlayerRef or React.RefObject)
- * @returns The current frame as a finite number, or 0 if invalid
+ * Current playhead position in milliseconds.
+ *
+ * Phase 4: this used to scrape a `data-current-time` attribute off the
+ * `#video-current-time` node — an attribute nothing ever wrote, so every
+ * caller silently read 0. The engine playhead (mirrored from the native
+ * clock) is the real authority; read it directly.
  */
-export const getSafeCurrentFrame = (playerRef: PlayerRef | React.RefObject<PlayerRef> | null | undefined): number => {
-  try {
-    // Get the actual PlayerRef from either format
-    let player: PlayerRef | null = null;
-    
-    if (!playerRef) {
-      return 0;
-    }
-    
-    // Direct PlayerRef
-    if ('addEventListener' in playerRef) {
-      player = playerRef;
-    }
-    // React.RefObject format
-    else if (playerRef.current) {
-      player = playerRef.current;
-    }
-    
-    if (!player) {
-      return 0;
-    }
-
-    const frame = player.getCurrentFrame();
-
-    // Check if frame is a valid finite number
-    if (typeof frame !== "number" || !Number.isFinite(frame)) {
-      console.warn("getCurrentFrame returned non-finite value:", frame);
-      return 0;
-    }
-
-    // Ensure frame is non-negative
-    return Math.max(0, frame);
-  } catch (error) {
-    // Silently return 0 for errors (happens when player isn't ready)
-    return 0;
-  }
+export const getCurrentTime = (): number => {
+  return getTimelineTimeMs();
 };
+
