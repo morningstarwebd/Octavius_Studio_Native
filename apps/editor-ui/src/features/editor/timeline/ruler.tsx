@@ -3,6 +3,14 @@ import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider"
 import { selectDuration, selectNaturalEndMs } from "../engine/selectors";
 import { zoomToPixelsPerMs, pxToMs, msToFrame } from "../engine/time-scale";
 import { setPlayhead, seekPlayer } from "../engine/commands";
+import {
+	beginNativeSeek,
+	driveNativeTransport,
+	finishNativeSeek,
+	isNativeTransportDriving,
+	noteNativeSeek,
+} from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
 
 interface RulerProps {
@@ -258,54 +266,71 @@ const Ruler = ({
     };
   }, [draw, scrollContainerRef]);
 
-  // Scrub seek: RAF-throttled so a pointermove storm dispatches at most one
-  // setPlayhead + seek per frame — matching playhead.tsx drag physics. Raw
-  // per-event dispatches here made ruler scrubbing measurably heavier than
-  // playhead dragging even though it's the same gesture.
-  const throttledSeekFromClientX = useRafThrottle((clientX: number) => {
-    // For rAF mode, read actual scrollLeft at seek time to avoid prop lag
-    const actualScrollLeft = scrollContainerRef?.current?.scrollLeft ?? scrollLeft;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
+	// The synchronous scrub body: one local + native seek at `clientX`.
+	// Shared by the RAF throttle (pointer storms) and the release commit
+	// (which must land the exact drop position, not a throttled sample).
+	const performRulerSeek = (clientX: number): number | null => {
+		// For rAF mode, read actual scrollLeft at seek time to avoid prop lag
+		const actualScrollLeft = scrollContainerRef?.current?.scrollLeft ?? scrollLeft;
+		const rect = canvasRef.current?.getBoundingClientRect();
+		if (!rect) return null;
 
-    const x = clientX - rect.left;
-    const clickPosition = x + actualScrollLeft;
+		const x = clientX - rect.left;
+		const clickPosition = x + actualScrollLeft;
 
-    if (clickPosition < 0) return;
+		if (clickPosition < 0) return null;
 
-    const timeMs = pxToMs(clickPosition, pixelsPerMs);
-    const frame = msToFrame(timeMs, fpsState);
+		const timeMs = pxToMs(clickPosition, pixelsPerMs);
+		const frame = msToFrame(timeMs, fpsState);
 
-    engineDispatch(setPlayhead(timeMs));
-    seekPlayer(frame);
-  });
+		engineDispatch(setPlayhead(timeMs));
+		seekPlayer(frame);
+		void driveNativeTransport({ type: "seek", timeMs });
+		void driveNativeAudio({ type: "seek", timeMs });
+		noteNativeSeek();
+		return timeMs;
+	};
 
-  const seekFromClientX = (clientX: number) => {
-    throttledSeekFromClientX(clientX);
-  };
+	// Scrub seek: RAF-throttled so a pointermove storm dispatches at most one
+	// setPlayhead + seek per frame — matching playhead.tsx drag physics. Raw
+	// per-event dispatches here made ruler scrubbing measurably heavier than
+	// playhead dragging even though it's the same gesture.
+	const throttledSeekFromClientX = useRafThrottle((clientX: number) => {
+		performRulerSeek(clientX);
+	});
+
+	const seekFromClientX = (clientX: number) => {
+		throttledSeekFromClientX(clientX);
+	};
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     seekFromClientX(e.clientX);
   };
 
-  // Drag-to-scrub: press and move anywhere on the ruler to scrub the playhead.
-  const dragScrubbingRef = useRef(false);
+	// Drag-to-scrub: press and move anywhere on the ruler to scrub the playhead.
+	const dragScrubbingRef = useRef(false);
+	const lastClientXRef = useRef(0);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    dragScrubbingRef.current = true;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* noop */
-    }
-    seekFromClientX(e.clientX);
-  };
+	const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+		e.preventDefault();
+		dragScrubbingRef.current = true;
+		lastClientXRef.current = e.clientX;
+		// Capture whether playback was active so the release can resume it:
+		// every native seek pauses by design.
+		beginNativeSeek();
+		try {
+			e.currentTarget.setPointerCapture(e.pointerId);
+		} catch {
+			/* noop */
+		}
+		seekFromClientX(e.clientX);
+	};
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragScrubbingRef.current) return;
-    seekFromClientX(e.clientX);
-  };
+	const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+		if (!dragScrubbingRef.current) return;
+		lastClientXRef.current = e.clientX;
+		seekFromClientX(e.clientX);
+	};
 
   const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!dragScrubbingRef.current) return;
@@ -314,6 +339,15 @@ const Ruler = ({
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* noop */
+    }
+    // Commit the exact drop position synchronously — the throttle may still
+    // hold an older sample — then resume playback when the gesture began
+    // while playing.
+    performRulerSeek(lastClientXRef.current);
+    const { resume } = finishNativeSeek();
+    if (resume && isNativeTransportDriving()) {
+      void driveNativeTransport({ type: "play" });
+      void driveNativeAudio({ type: "play" });
     }
   };
 
