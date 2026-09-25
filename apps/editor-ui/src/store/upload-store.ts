@@ -31,7 +31,6 @@ import {
   moveFileToFolder as moveFileToFolderCmd,
   addMediaAsset as addMediaAssetCmd,
   setUploadModal,
-  seekPlayer,
   linkClips,
 } from "@/features/editor/engine/commands";
 import { selectSequenceTracks, selectTracksByGroup, selectPairedAudioTrack } from "@/features/editor/engine/selectors";
@@ -43,7 +42,8 @@ import { useUploads, useFolders, useMediaAssets, useShowUploadModal } from "@/fe
 import { importPipeline } from "@/features/editor/media/pipeline/import-pipeline";
 import { importEventBus, type ImportPersistFinishedEvent } from "@/features/editor/media/events";
 import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
-import { preferredMediaSrc } from "@/features/editor/bridge/native-asset-url";
+import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
+import { nativeFileUrl, preferredMediaSrc } from "@/features/editor/bridge/native-asset-url";
 import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
 import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
 import { refreshNativePreviewNow } from "@/features/editor/player/native-preview-scrub";
@@ -200,6 +200,44 @@ function finiteDisplayToValues(clips: Record<string, Clip | undefined>): number[
   return Object.values(clips)
     .map((c) => c?.display?.to)
     .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+}
+
+// ── Extracted-audio companion: the blob the native resolver cannot open ──
+
+/**
+ * Point an extracted-audio clip at project-owned NATIVE storage.
+ *
+ * `extractAudioOnly` re-encodes the audio into a brand-new `blob:`. The native
+ * resolver cannot open a `blob:` URL, and the companion clip is the only audio
+ * in the timeline (the video clip is muted on purpose), so leaving it as a blob
+ * makes the whole project silent while every other symptom looks healthy.
+ *
+ * Streams the extracted bytes through the same ingest path as the original
+ * upload and returns the asset-protocol URL. Falls back to the blob URL when
+ * there is no shell or the ingest fails — the browser build genuinely needs the
+ * blob, and a failed native ingest must not lose the extracted audio.
+ */
+async function adoptExtractedAudioUrl(extracted: {
+  url: string;
+  file: File;
+}): Promise<string> {
+  if (!isNativeShell()) return extracted.url;
+  try {
+    const { streamFileToNativeStorage } = await import(
+      "@/features/editor/bridge/native-ingest"
+    );
+    const fileName = extracted.file.name || "extracted-audio.m4a";
+    const imported = await streamFileToNativeStorage(extracted.file, fileName);
+    if (!imported.path) return extracted.url;
+    return nativeFileUrl(imported.path);
+  } catch (error) {
+    console.error(
+      "[audio-split] native ingest of extracted audio failed; the companion clip " +
+        "stays a blob and native playback will be silent",
+      error,
+    );
+    return extracted.url;
+  }
 }
 
 // ── Dead blob detection — blob URLs die on reload; ?? cannot detect a dead string ──
@@ -587,12 +625,8 @@ export async function addFileToTimeline(
   // was the core UX gap where "nothing happens" — the clip was at the track
   // end, the playhead stayed at the old position, and the preview showed
   // stale content.
-  const rootSeq = freshState.sequences[freshState.rootSequenceId];
-  const fps = rootSeq?.fps ?? 30;
   const seekTargetMs = finalFrom;
-  const seekFrame = Math.floor((seekTargetMs / 1000) * fps);
   void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
-  seekPlayer(seekFrame);
   // Native parity: the reveal above only moves the web playhead. Drive the
   // native clock to the same position so the engine, audio, and paused
   // native preview follow the new clip instead of keeping stale truth.
@@ -652,7 +686,16 @@ export async function addVideoWithAudioExtraction(
       extraction,
       new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Audio extraction timed out")), timeoutMs)),
     ]);
-    extractedAudioUrl = extracted.url;
+    // Phase 0 follow-up (the "imported video plays silent" defect): the
+    // extraction re-encodes the audio into a FRESH blob, so this companion
+    // clip's `src` is a `blob:` URL that the Rust resolver cannot open. The
+    // video clip is deliberately muted (volume 0) with the audio living here,
+    // so an unresolvable companion means the whole timeline is SILENT even
+    // though the original upload was migrated correctly.
+    //
+    // Stream the extracted bytes into the same project-owned native storage the
+    // original file went into, and point the clip at that.
+    extractedAudioUrl = await adoptExtractedAudioUrl(extracted);
     console.log("[audio-split] Audio extracted successfully:", extractedAudioUrl);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -851,7 +894,10 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
 
   // Subscribe to persist-finished events to update upload status async
   const unsubscribe = importEventBus.on("import:persist-finished", (event: ImportPersistFinishedEvent) => {
-    engineStore.dispatch(updateUploadCmd(event.fileId, {
+    // `persistStatus` is project state, so it goes through the facade. It is
+    // low frequency (a status transition, not a 0-100 progress tick), so the
+    // native leg is not a per-frame cost.
+    void dispatchEditorCommand(updateUploadCmd(event.fileId, {
       persistStatus: event.status,
     }));
   });
@@ -861,14 +907,49 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
       try {
         const result = await importPipeline.importFile({ file });
 
+        // Phase 0 default ingest (shell): the pipeline's blob row is only the
+        // fallback identity. Stream the bytes into project-owned native
+        // storage and let the native URL win — it is the only `src` the Rust
+        // resolver can decode. A native failure keeps the blob row (the web
+        // player still shows it) but is reported loudly, never swallowed.
+        let nativeStoredPath: string | undefined;
+        let nativeSizeBytes: number | undefined;
+        // The native import is what registers the media row in the authoritative
+        // store, so its id is the one identity both stores must agree on.
+        // Adopting it here (instead of keeping the pipeline's local id) is what
+        // stops the file existing twice in the media library — once as the
+        // pipeline blob row and once as the native row — which used to show up
+        // as a duplicate entry until the next reload re-hydrated from native.
+        let nativeAssetId: string | undefined;
+        if (isNativeShell()) {
+          try {
+            const { streamFileToNativeStorage } = await import(
+              "@/features/editor/bridge/native-ingest"
+            );
+            const imported = await streamFileToNativeStorage(file, file.name);
+            nativeStoredPath = imported.path;
+            nativeSizeBytes = imported.size_bytes ?? undefined;
+            nativeAssetId = imported.id;
+          } catch (nativeError) {
+            console.error("[upload] native ingest failed, keeping blob row", nativeError);
+          }
+        }
+        // One id for the media asset and its upload row, always.
+        const assetId = nativeAssetId ?? result.assetId;
+        const runtimeObjectUrl =
+          nativeStoredPath !== undefined ? nativeFileUrl(nativeStoredPath) : result.runtimeUrl;
+
         // Extract metadata from the normalized probe result
         const videoStream = result.probe.streams.find((s) => s.kind === "video");
         const durationMs = result.probe.durationMs?.value ?? 0;
         const fps = result.probe.frameRate?.value ?? (videoStream as { frameRate?: { value?: number } } | undefined)?.frameRate?.value;
 
-        // Dispatch MediaAsset
-        engineStore.dispatch(addMediaAssetCmd({
-          id: result.assetId,
+        // Dispatch MediaAsset. Through the facade: this row is project state,
+        // so it has to land in the authoritative store, not only the local
+        // mirror (a local-only dispatch here left the media library empty after
+        // a reload).
+        void dispatchEditorCommand(addMediaAssetCmd({
+          id: assetId,
           name: result.fileName,
           kind: result.kind as "video" | "image" | "audio",
           duration: durationMs > 0 ? durationMs / 1000 : undefined,
@@ -883,13 +964,14 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
 
         // Dispatch UploadedFile
         const upload: UploadedFile = {
-          id: result.assetId,
+          id: assetId,
           fileName: result.fileName,
           filePath: `local/${Date.now()}_${result.fileName}`,
-          fileSize: result.fileSize,
+          fileSize: nativeSizeBytes ?? result.fileSize,
           contentType: file.type,
           type: result.kind as "video" | "image" | "audio",
-          objectUrl: result.runtimeUrl,
+          objectUrl: runtimeObjectUrl,
+          nativePath: nativeStoredPath ?? undefined,
           file,
           status: "completed",
           progress: 100,
@@ -904,7 +986,7 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
           decodeStrategy: result.plan.strategy,
         };
 
-        engineStore.dispatch(addUploadCmd(upload));
+        void dispatchEditorCommand(addUploadCmd(upload));
         uploaded.push(upload);
       } catch (error) {
         // Isolate per-file failures: one bad file must not abort the batch.
