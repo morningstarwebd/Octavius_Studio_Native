@@ -21,6 +21,11 @@ pub mod word_resolve;
 
 pub use types::*;
 
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+
 use ner_snapshot::ProjectState;
 use tracing::info;
 
@@ -34,14 +39,46 @@ fn should_log_frame(frame_idx: u64) -> bool {
     frame_idx == 0 || frame_idx % 15 == 0
 }
 
-pub struct EvaluationEngine;
+pub struct EvaluationEngine {
+    cancel: Option<Arc<AtomicBool>>,
+}
 
 impl EvaluationEngine {
     pub fn new() -> Self {
-        Self
+        Self { cancel: None }
+    }
+
+    /// Attach cooperative cancellation. The flag is checked between clips and
+    /// before the transition pass, so a superseded preview request can abandon
+    /// evaluation without waiting for every remaining clip.
+    pub fn with_cancel_flag(mut self, cancel: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|cancel| cancel.load(Ordering::Acquire))
     }
 
     pub fn evaluate(&self, project: &ProjectState, ctx: &FrameContext) -> EvaluatedFrame {
+        self.evaluate_inner(project, ctx)
+            .expect("uncancelled evaluation cannot observe cancellation")
+    }
+
+    /// Evaluate a frame unless cancellation was requested. `None` is a normal
+    /// supersession signal, not a rendering failure: the caller should drop the
+    /// partial result and serve the newer request.
+    pub fn evaluate_cancellable(
+        &self,
+        project: &ProjectState,
+        ctx: &FrameContext,
+    ) -> Option<EvaluatedFrame> {
+        self.evaluate_inner(project, ctx)
+    }
+
+    fn evaluate_inner(&self, project: &ProjectState, ctx: &FrameContext) -> Option<EvaluatedFrame> {
         let frame_idx = ctx.frame_index;
 
         // SUBSYSTEM PROBE: Evaluation ENTER (frame 0 only)
@@ -60,14 +97,24 @@ impl EvaluationEngine {
             );
         }
 
-        let mut clips: Vec<EvaluatedClip> = project
-            .clips
-            .iter()
-            .filter_map(|clip| {
+        if self.is_cancelled() {
+            return None;
+        }
+        let mut clips: Vec<EvaluatedClip> = Vec::with_capacity(project.clips.len());
+        for clip in &project.clips {
+            if self.is_cancelled() {
+                return None;
+            }
+            if let Some(evaluated) =
                 clip_eval::evaluate_clip(project, clip, ctx, frame_idx, is_representative)
-            })
-            .collect();
+            {
+                clips.push(evaluated);
+            }
+        }
 
+        if self.is_cancelled() {
+            return None;
+        }
         transition_eval::evaluate_transitions(
             project,
             ctx,
@@ -176,7 +223,10 @@ impl EvaluationEngine {
             tracing::info!("[DIAG] frame=0 EVALUATION EXIT clips={}", clips.len());
         }
 
-        EvaluatedFrame {
+        if self.is_cancelled() {
+            return None;
+        }
+        Some(EvaluatedFrame {
             time_ms: ctx.time_ms,
             frame_index: ctx.frame_index,
             clips,
@@ -190,7 +240,7 @@ impl EvaluationEngine {
             //   const bgColor = useMemo(() => sequence?.background?.value || "#000000", ...)
             // and that value is what fills the program monitor.
             background_color: parse_hex_color(&project.background.value),
-        }
+        })
     }
 }
 
