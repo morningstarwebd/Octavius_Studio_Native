@@ -28,7 +28,7 @@
  * NO POLLING, NO SERIALIZATION
  * ----------------------------
  * Delivery is push-only via `native-event-bridge`, so there is no interval and
- * no re-request loop. The tick carries six scalars — the shell never serializes
+  * no re-request loop. The tick carries seven scalars — the shell never serializes
  * the project per tick (I.2), and this module never asks it to.
  */
 
@@ -59,6 +59,8 @@ export const NATIVE_PLAYBACK_ANCHOR_EVENT = "octavius://playback-anchor";
  * Rust; JSON has one number type, so they arrive as plain `number`.
  */
 export interface NativePlaybackTransport {
+	/** Monotonic transition sequence from the Rust transport. */
+	sequence: number;
 	/** True while the native transport is advancing. */
 	playing: boolean;
 	/** Authoritative playhead position in milliseconds. */
@@ -81,6 +83,8 @@ export interface NativePlaybackTransport {
  * `native-playhead-anchor.ts`.
  */
 export interface NativePlaybackAnchor {
+	/** Monotonic transition sequence from the Rust transport. */
+	sequence: number;
 	/** Playhead position at the moment the anchor was captured (ms). */
 	anchor_playhead_ms: number;
 	/** Wall-clock millisecond at the Rust side when the anchor was captured.
@@ -95,8 +99,9 @@ export interface NativePlaybackAnchor {
 	playing: boolean;
 }
 
-/** The four wire fields, used by the contract test to detect drift. */
+/** The five wire fields, used by the contract test to detect drift. */
 export const NATIVE_ANCHOR_FIELDS = [
+	"sequence",
 	"anchor_playhead_ms",
 	"anchor_epoch_ms",
 	"playback_rate",
@@ -105,8 +110,9 @@ export const NATIVE_ANCHOR_FIELDS = [
 
 export type NativeAnchorListener = (anchor: NativePlaybackAnchor) => void;
 
-/** The six wire fields, used by the contract test to detect drift. */
+/** The seven wire fields, used by the contract test to detect drift. */
 export const NATIVE_TRANSPORT_FIELDS = [
+	"sequence",
 	"playing",
 	"playhead_ms",
 	"playback_rate",
