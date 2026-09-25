@@ -277,44 +277,8 @@ export function useClipKeyframes(clipId: string) {
 }
 
 // ─── Runtime Refs ─────────────────────────────────────────────────────────
-import type { PlayerRef } from "@remotion/player";
-
-// Type guard to check if something is a valid PlayerRef
-function isValidPlayerRef(obj: unknown): obj is PlayerRef {
-  return (
-    typeof obj === "object" &&
-    obj !== null &&
-    "play" in obj &&
-    "pause" in obj &&
-    "seekTo" in obj &&
-    "addEventListener" in obj
-  );
-}
-
-function getPlayerRefFromState(state: any): PlayerRef | null {
-  const stored = state.playerRef;
-  if (!stored) return null;
-  
-  // If it's already a valid PlayerRef, return it directly
-  if (isValidPlayerRef(stored)) {
-    return stored;
-  }
-  
-  // Handle { current: PlayerRef } format
-  if (typeof stored === 'object' && stored !== null && 'current' in stored) {
-    const current = (stored as { current: unknown }).current;
-    if (isValidPlayerRef(current)) {
-      return current;
-    }
-  }
-  
-  return null;
-}
-
-export function usePlayerRef(): PlayerRef | null {
-  const state = useEngineState();
-  return useMemo(() => getPlayerRefFromState(state), [state.playerRef]);
-}
+// Phase 4: usePlayerRef is gone with the Remotion player — every reader now
+// takes the playhead from the engine store (the native clock's mirror).
 
 export function useSceneMoveableRef() {
   const state = useEngineState();
