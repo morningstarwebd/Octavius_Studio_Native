@@ -57,7 +57,9 @@ export interface Project {
   // ── Keyframe State ────────────────────────────────────────────────────────
   keyframesByClip: Record<string, Record<string, KeyframeTrack>>;
   // ── Runtime Refs (non-serializable) ───────────────────────────────────────
-  playerRef: unknown;
+  // Phase 4: `playerRef` is gone with the Remotion player — the native clock
+  // owns time, mirrored into ui.playheadTime. `sceneMoveableRef` is UI
+  // geometry and stays.
   sceneMoveableRef: unknown;
   background: { type: "color" | "image"; value: string };
   viewTimeline: boolean;
@@ -602,7 +604,6 @@ export function createEmptyProject(overrides?: Partial<Project>): Project {
     showUploadModal: false,
     fonts: [],
     keyframesByClip: {},
-    playerRef: null,
     sceneMoveableRef: null,
     background: { type: "color", value: "transparent" },
     viewTimeline: true,
@@ -893,7 +894,7 @@ export type EditorCommand =
   | { type: "CLEAR_KEYFRAMES_FOR_CLIP"; payload: { clipId: string } }
 
   // ── Runtime Refs Commands ────────────────────────────────────────────────
-  | { type: "SET_PLAYER_REF"; payload: { ref: unknown } }
+  // Phase 3: SET_PLAYER_REF removed with the Remotion player.
   | { type: "SET_SCENE_MOVEABLE_REF"; payload: { ref: unknown } }
   | { type: "SET_BACKGROUND"; payload: { background: { type: "color" | "image"; value: string } } }
   | { type: "SET_VIEW_TIMELINE"; payload: { visible: boolean } }
@@ -2604,8 +2605,8 @@ function reducer(state: Project, command: EditorCommand): Project {
     }
 
     // ── Runtime Refs ──────────────────────────────────────────────────────────
-    case "SET_PLAYER_REF":
-      return { ...state, playerRef: command.payload.ref };
+    // Phase 3: SET_PLAYER_REF removed with the Remotion player. `playerRef`
+    // stays on state (always null) until Phase 4 migrates its readers.
 
     case "SET_SCENE_MOVEABLE_REF":
       return { ...state, sceneMoveableRef: command.payload.ref };
