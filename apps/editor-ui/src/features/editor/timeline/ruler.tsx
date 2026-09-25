@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode, useCallback } from "react";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import { selectDuration, selectNaturalEndMs } from "../engine/selectors";
-import { zoomToPixelsPerMs, pxToMs, msToFrame } from "../engine/time-scale";
-import { setPlayhead, seekPlayer } from "../engine/commands";
+import { zoomToPixelsPerMs, pxToMs } from "../engine/time-scale";
+import { setPlayhead } from "../engine/commands";
 import {
 	beginNativeSeek,
 	driveNativeTransport,
@@ -54,11 +54,6 @@ const Ruler = ({
   const sequenceDuration = useEngineSelector(selectDuration);
   const naturalEndMs = useEngineSelector(selectNaturalEndMs);
   const zoomState = useEngineSelector((state) => state.ui?.zoom ?? 0.1);
-  const fpsState = useEngineSelector((state) => {
-    const rootSeqId = state.rootSequenceId;
-    const seq = rootSeqId ? state.sequences[rootSeqId] : null;
-    return seq?.fps ?? 30;
-  });
   const markIn = useEngineSelector((s) => s.ui?.markIn ?? null);
   const markOut = useEngineSelector((s) => s.ui?.markOut ?? null);
 
@@ -281,10 +276,8 @@ const Ruler = ({
 		if (clickPosition < 0) return null;
 
 		const timeMs = pxToMs(clickPosition, pixelsPerMs);
-		const frame = msToFrame(timeMs, fpsState);
 
 		engineDispatch(setPlayhead(timeMs));
-		seekPlayer(frame);
 		void driveNativeTransport({ type: "seek", timeMs });
 		void driveNativeAudio({ type: "seek", timeMs });
 		noteNativeSeek();
