@@ -62,12 +62,11 @@ A missing Edge makes `capture-scene.mjs` print `SKIP` and exit 0.
 | Clip label | PASS | PASS | None |
 | **Semantic verdict** | — | **PASS** | **0 value differences** |
 
-## GATE 2 — native preview & transport: protocol ready, NOT RUN (added 2026-09-18)
+## GATE 2 — native preview & transport: protocol ready, NOT RUN (added 2026-09-18; scope amended 2026-09-26)
 
 GATE 1 wired two native surfaces into the shell. **Nothing in this report covers them**, and
 none of it can be scored from here — they need a WebView, a GPU, a real audio device and real
 pointer input. The protocol is `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E. Status:
-
 | Surface | Automated evidence | Manual status |
 |---|---|---|
 | Native transport — Rust clock owns the playhead | 41 contract tests (transport + driver): wiring, single-writer latch, no polling, camelCase args | **NOT RUN** |
@@ -76,12 +75,40 @@ pointer input. The protocol is `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E. Stat
 | Native preview — the toggle | 17 contract tests | **NOT RUN** |
 | Native preview — on-demand scrub (`octavius_render_frame`) | 16 contract tests | **NOT RUN** |
 
+### Scope amendment (2026-09-26, Phase 5/6) — the comparison target is gone
+
+Two things changed that alter what this gate means, and both make the run **more** important,
+not less:
+
+1. **The browser preview was deleted.** Phase 5 removed the Remotion `Player`, its composition,
+   the WebM segment-cache bake pipeline (`segment-bake-host`, `segment-render`, `bake-engine`,
+   `clip-render`, `preview-cache-bar`) and `@remotion/player` from the build. The native
+   renderer is now the *only* renderer — see `NativePreviewSurface` in
+   `scene/native-preview-surface.tsx`, which is the Program Monitor's sole pixel surface.
+
+   Consequence: the "does the native frame match the web render" question (E10) can no longer
+   be answered by diffing against a live web render, because there is no web render to diff
+   against. The comparison target is now the **golden RGBA fixtures** already in this directory
+   (`preview_scene*.rgba` vs `native_scene*.rgba`, driven by `scene-diff.mjs` /
+   `probe-diff.mjs`), which were captured from the web reducer before removal. Those fixtures
+   are the surviving parity baseline, and the manual run must confirm the native pipeline still
+   reproduces them on real hardware.
+
+2. **The default is now ON** (`PreviewDefault::NativeOnly`, `PROOF_RECORDED = false`). The
+   browser fallback is gone, so a default-OFF policy would show a dead monitor on every launch.
+   The removal is recorded as a fact about the codebase; the **parity proof is still owed** and
+   is exactly what this gate records. See `docs/NATIVE_PARITY_MEMORY.md` §"Lock 6 preview
+   default policy".
+
 What the automated tests **cannot** say, and therefore what the manual run is for:
 
-- that the native frame's **content** matches the web render at the same timecode (E10) — the
-  only real parity question, and the one this report exists to answer;
+- that the native frame's **content** matches the recorded golden fixtures at the same
+  timecode (E10) — now the central parity question, and the one this gate exists to answer;
 - that the control is genuinely **absent in a browser** (E2). The contract tests prove it
   renders nothing with no `window` at all, which is stricter than a browser but is not one;
+  with the fallback deleted the browser build is now UI-only by design
+  (`Preview is available in the desktop app`), so E2 becomes a confirmation rather than a
+  comparison;
 - that pausing and scrubbing **feel** right (E5–E8). Coalescing deliberately drops intermediate
   positions, and only a human can say whether that reads as responsive or as lag;
 - that playback is smooth on real hardware (E12). Jitter is a two-clocks symptom that no
