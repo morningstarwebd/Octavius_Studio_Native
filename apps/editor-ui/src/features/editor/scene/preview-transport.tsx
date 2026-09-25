@@ -53,7 +53,13 @@ import GuidesPopover from "./guides/GuidesPopover";
 import NativePreviewToggle from "./native-preview-toggle";
 import NativeExecutionReadout from "./native-execution-readout";
 import { notePreviewTransport } from "../player/preview-transport-proof";
-import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
+import {
+	beginNativeSeek,
+	driveNativeTransport,
+	finishNativeSeek,
+	isNativeTransportDriving,
+	noteNativeSeek,
+} from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 
 const ACCENT = "#9B73FF";
@@ -103,6 +109,7 @@ const PreviewTransport: React.FC<{
 		const nativeDriving = isNativeTransportDriving();
 		const nativeSeek = driveNativeTransport({ type: "seek", timeMs: t });
 		driveNativeAudio({ type: "seek", timeMs: t });
+		noteNativeSeek();
 		notePreviewTransport("seek", nativeDriving, nativeSeek);
 	},
 		[dispatch, totalMs, safeFps],
@@ -123,6 +130,9 @@ const PreviewTransport: React.FC<{
 		e.preventDefault();
 		e.currentTarget.setPointerCapture(e.pointerId);
 		draggingRef.current = true;
+		// Capture whether playback was active: every native seek pauses by
+		// design, and the release below resumes exactly that state.
+		beginNativeSeek();
 		seekToMs(msFromPointer(e.clientX));
 	};
 	const handleSeekMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -137,6 +147,12 @@ const PreviewTransport: React.FC<{
 			/* already released */
 		}
 		draggingRef.current = false;
+		const { resume } = finishNativeSeek();
+		if (resume && isNativeTransportDriving()) {
+			const nativePlay = driveNativeTransport({ type: "play" });
+			driveNativeAudio({ type: "play" });
+			notePreviewTransport("resume", true, nativePlay);
+		}
 	};
 
 	const stepFrame = useCallback(
