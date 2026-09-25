@@ -14,7 +14,13 @@ import { msToPx, msToFrame } from "../engine/time-scale";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
 import { getToolCursor } from "../utils/cursors";
 import { engineStore } from "../engine/engine-core";
-import { driveNativeTransport } from "../player/native-transport-driver";
+import {
+	beginNativeSeek,
+	driveNativeTransport,
+	finishNativeSeek,
+	isNativeTransportDriving,
+	noteNativeSeek,
+} from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 
@@ -45,11 +51,12 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   const [isDragging, setIsDragging] = useState(false);
   const [dragPosition, setDragPosition] = useState<number>(0);
 
-  // Refs for the mousedown → mouseup lifecycle
-  const dragStartRef = useRef({ x: 0, y: 0, startTimeMs: 0, startClientX: 0 });
-  const hasMovedRef = useRef(false); // true once threshold is crossed
-  const isMouseDownRef = useRef(false); // true only between playhead mousedown and mouseup
-  const activeToolRef = useRef(activeTool); // stable ref for global listeners
+	// Refs for the mousedown → mouseup lifecycle
+	const dragStartRef = useRef({ x: 0, y: 0, startTimeMs: 0, startClientX: 0 });
+	const hasMovedRef = useRef(false); // true once threshold is crossed
+	const isMouseDownRef = useRef(false); // true only between playhead mousedown and mouseup
+	const lastSeekMsRef = useRef(0); // latest drag target, for the release commit
+	const activeToolRef = useRef(activeTool); // stable ref for global listeners
 
   // Keep ref in sync with latest render value
   useEffect(() => {
@@ -84,13 +91,17 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   // because no native frame was ever requested for the new position.
   // Fire-and-forget: the drivers report failures themselves (Lock 7) and the
   // RAF callback must stay void. Off-shell both resolve null (no-ops).
-  const throttledSeek = useRafThrottle((newTimeMs: number) => {
-    const newFrame = msToFrame(newTimeMs, fps);
-    playerRef?.seekTo(newFrame);
-    engineDispatch(setPlayhead(newTimeMs));
-    void driveNativeTransport({ type: "seek", timeMs: newTimeMs });
-    void driveNativeAudio({ type: "seek", timeMs: newTimeMs });
-  });
+	const throttledSeek = useRafThrottle((newTimeMs: number) => {
+		const newFrame = msToFrame(newTimeMs, fps);
+		playerRef?.seekTo(newFrame);
+		engineDispatch(setPlayhead(newTimeMs));
+		void driveNativeTransport({ type: "seek", timeMs: newTimeMs });
+		void driveNativeAudio({ type: "seek", timeMs: newTimeMs });
+		// The pointer is the temporary authority while seeking: record the
+		// target so the release commits exactly here, not wherever a stale
+		// tick last reported.
+		noteNativeSeek();
+	});
 
   // ── Tool-aware click action ──
   // Called on mouseup when the user clicked (didn't drag) on the playhead.
@@ -141,61 +152,82 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
       const dx = e.clientX - dragStartRef.current.x;
       const dy = e.clientY - dragStartRef.current.y;
 
-      // Check threshold (only before drag starts)
-      if (!hasMovedRef.current) {
-        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-        // Threshold crossed — start drag
-        hasMovedRef.current = true;
-        setIsDragging(true);
-        // Change body cursor to grabbing
-        document.body.style.cursor = "grabbing";
-      }
+		// Check threshold (only before drag starts)
+		if (!hasMovedRef.current) {
+			if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+			// Threshold crossed — start drag and capture whether playback
+			// was active, so the release can resume exactly that state.
+			hasMovedRef.current = true;
+			setIsDragging(true);
+			beginNativeSeek();
+			// Change body cursor to grabbing
+			document.body.style.cursor = "grabbing";
+		}
 
-      // During drag: update position
-      const deltaX = e.clientX - dragStartRef.current.startClientX;
-      const newTimeMs = Math.max(0, dragStartRef.current.startTimeMs + (deltaX / pixelsPerMs));
-      setDragPosition(msToPx(newTimeMs, pixelsPerMs));
-      throttledSeek(newTimeMs);
-    };
+		// During drag: update position
+		const deltaX = e.clientX - dragStartRef.current.startClientX;
+		const newTimeMs = Math.max(0, dragStartRef.current.startTimeMs + (deltaX / pixelsPerMs));
+		lastSeekMsRef.current = newTimeMs;
+		setDragPosition(msToPx(newTimeMs, pixelsPerMs));
+		throttledSeek(newTimeMs);
+	};
 
     const handleTouchMove = (e: TouchEvent) => {
       if (!isMouseDownRef.current) return;
       const dx = e.touches[0].clientX - dragStartRef.current.x;
       const dy = e.touches[0].clientY - dragStartRef.current.y;
 
-      if (!hasMovedRef.current) {
-        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-        hasMovedRef.current = true;
-        setIsDragging(true);
-        document.body.style.cursor = "grabbing";
-      }
+		if (!hasMovedRef.current) {
+			if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+			hasMovedRef.current = true;
+			setIsDragging(true);
+			beginNativeSeek();
+			document.body.style.cursor = "grabbing";
+		}
 
-      const deltaX = e.touches[0].clientX - dragStartRef.current.startClientX;
-      const newTimeMs = Math.max(0, dragStartRef.current.startTimeMs + (deltaX / pixelsPerMs));
-      setDragPosition(msToPx(newTimeMs, pixelsPerMs));
-      throttledSeek(newTimeMs);
-    };
+		const deltaX = e.touches[0].clientX - dragStartRef.current.startClientX;
+		const newTimeMs = Math.max(0, dragStartRef.current.startTimeMs + (deltaX / pixelsPerMs));
+		lastSeekMsRef.current = newTimeMs;
+		setDragPosition(msToPx(newTimeMs, pixelsPerMs));
+		throttledSeek(newTimeMs);
+	};
 
-    const handleUp = () => {
-      const wasInteracting = isMouseDownRef.current;
-      isMouseDownRef.current = false;
-      if (hasMovedRef.current) {
-        // Drag ended — restore body cursor based on active tool
-        const tool = activeToolRef.current;
-        document.body.style.cursor = getToolCursor(tool);
-        // Land the exact final frame natively: the RAF throttle may have
-        // dropped the last move position, and the per-move seeks above only
-        // *request* frames while paused via the scrubber — an explicit
-        // refresh guarantees the monitor settles on the drop position.
-        // No-op unless Native Preview is on and installed.
-        refreshNativePreviewNow();
-      } else if (wasInteracting) {
-        // Click (no drag) on the playhead — route to tool-aware action
-        handlePlayheadClick();
-      }
-      setIsDragging(false);
-      hasMovedRef.current = false;
-    };
+		const handleUp = () => {
+			const wasInteracting = isMouseDownRef.current;
+			isMouseDownRef.current = false;
+			if (hasMovedRef.current) {
+				// Drag ended — restore body cursor based on active tool
+				const tool = activeToolRef.current;
+				document.body.style.cursor = getToolCursor(tool);
+				// Land the exact final position: the RAF throttle may have
+				// dropped the last move, so commit synchronously on every leg
+				// (web player, store, native transport, native audio).
+				const finalMs = lastSeekMsRef.current;
+				const finalFrame = msToFrame(finalMs, fps);
+				playerRef?.seekTo(finalFrame);
+				engineDispatch(setPlayhead(finalMs));
+				void driveNativeTransport({ type: "seek", timeMs: finalMs });
+				void driveNativeAudio({ type: "seek", timeMs: finalMs });
+				const { resume } = finishNativeSeek();
+				if (resume && isNativeTransportDriving()) {
+					// The drag began during playback: the seeks above paused
+					// the native transport by design, so resume it (and the
+					// sink) from the drop position. The web player never
+					// stopped, so only the native legs need the resume.
+					void driveNativeTransport({ type: "play" });
+					void driveNativeAudio({ type: "play" });
+				} else {
+					// Paused drag: request the exact drop frame. No-op unless
+					// Native Preview is on and installed.
+					refreshNativePreviewNow();
+				}
+			} else if (wasInteracting) {
+				// Click (no drag) on the playhead — route to tool-aware action
+				handlePlayheadClick();
+			}
+			setIsDragging(false);
+			hasMovedRef.current = false;
+		};
 
     // Always attach listeners so we can detect threshold crossing and handle mouseup
     document.addEventListener("mousemove", handleMouseMove as any);
