@@ -587,10 +587,6 @@ export function selectClipKeyframes(clipId: string) {
 
 // ─── Runtime State ─────────────────────────────────────────────────────────
 
-export function selectPlayerRef(p: Project): unknown {
-  return p.playerRef ?? null;
-}
-
 export function selectSceneMoveableRef(p: Project): unknown {
   return p.sceneMoveableRef ?? null;
 }
