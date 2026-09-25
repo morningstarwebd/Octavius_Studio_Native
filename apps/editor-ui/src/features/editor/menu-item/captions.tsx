@@ -12,17 +12,15 @@ import { DEFAULT_CAPTION_SCALE } from "../constants/constants";
 import { loadFonts } from "../utils/fonts";
 import { ITrackItem, ITrackItemsMap } from "../types";
 import { millisecondsToHHMMSS } from "../utils/format";
-import useStore from "../store/use-store";
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectAllClips } from "../engine/selectors";
 import { engineStore, createTrack, nanoid, type Clip } from "../engine/engine-core";
-import { addTrack, addClip, setSelection } from "../engine/commands";
+import { addTrack, addClip, setSelection, setPlayhead } from "../engine/commands";
 import { selectTracksByGroup } from "../engine/selectors";
-import { seekPlayer } from "../engine/commands";
-import { msToFrame } from "../engine/time-scale";
+import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
 import { groupBy } from "lodash";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useCurrentPlayerFrame } from "../hooks/use-current-frame";
 import { Loader2 } from "lucide-react";
 
 const generateId = () => {
@@ -255,17 +253,17 @@ const MediaWithCaptions = ({
 }: {
   captionTrackItems: ITrackItem[];
 }) => {
-  const { playerRef } = useStore();
-  const currentFrame = useCurrentPlayerFrame(playerRef || null);
+  // Phase 4: caption highlight follows the engine playhead (the native clock's
+  // mirror) — the Remotion PlayerRef is gone.
+  const playheadMs = useEngineSelector((state) => state.ui?.playheadTime ?? 0, {
+    skipPlayhead: false,
+  });
 
   return (
     <div className="flex flex-col gap-2">
       {captionTrackItems.map((item) => (
         <CaptionItem
-          isActive={
-            currentFrame * (1000 / 30) >= item.display.from &&
-            currentFrame * (1000 / 30) <= item.display.to
-          }
+          isActive={playheadMs >= item.display.from && playheadMs <= item.display.to}
           key={item.id}
           item={item}
         />
@@ -281,24 +279,11 @@ const CaptionItem = ({
   isActive?: boolean;
 }) => {
   const { display, details } = item;
-  // const [timeline, setTimeline] = useState(0);
-  // const { fps, playerRef } = useStore();
-  // const currentFrame = useCurrentPlayerFrame(playerRef!);
-  // const [inRange, setInRange] = useState(false);
-  // useEffect(() => {
-  //   setTimeline(currentFrame / fps);
-  // }, [currentFrame, fps]);
-
-  // const isInRange = useCallback(() => {
-  //   return timeline >= display.from / 1000 && timeline <= display.to / 1000;
-  // }, [timeline, display.from, display.to]);
-
-  // useEffect(() => {
-  //   setInRange(isInRange());
-  // }, [timeline, isInRange]);
 
   const handleSeek = (timeMs: number) => {
-    seekPlayer(msToFrame(timeMs));
+    engineStore.dispatch(setPlayhead(timeMs));
+    void driveNativeTransport({ type: "seek", timeMs });
+    driveNativeAudio({ type: "seek", timeMs });
   };
   return (
     <div
