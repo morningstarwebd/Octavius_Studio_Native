@@ -110,6 +110,7 @@ const TINY_PNG_B64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const SAMPLE_TRANSPORT: NativePlaybackTransport = {
+	sequence: 11,
 	playing: true,
 	playhead_ms: 1234.5,
 	playback_rate: 1,
@@ -226,6 +227,18 @@ test("paints a streamed frame as an <img>", () => {
 
 	host.teardown();
 	reset();
+});
+
+test("reports the image lifecycle instead of assuming delivery painted", () => {
+	const source = code(OVERLAY_SRC);
+	assert.ok(
+		source.includes("onLoad={() => reportNativePreviewDecoded()}"),
+		"successful image loads must be reported separately from delivery",
+	);
+	assert.ok(
+		source.includes("onError={() => reportNativePreviewDecodeError()}"),
+		"image decode failures must be recorded, not read as successful paints",
+	);
 });
 
 test("adds the data-url prefix exactly once", () => {
