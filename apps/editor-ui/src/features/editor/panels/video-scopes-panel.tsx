@@ -20,7 +20,7 @@ import { engineStore } from "../engine/engine-core";
 import { setShowVideoScopes } from "../engine/commands";
 import { usePanelSelection } from "../editor";
 import { usePanelVisibility } from "../panel-visibility-context";
-import { captureFrameFromPlayer, computeScopes } from "./video-scopes/compute-scopes";
+import { captureFrameForScopes, computeScopes } from "./video-scopes/compute-scopes";
 import {
   drawWaveform,
   drawRGBParade,
@@ -168,33 +168,51 @@ export default function VideoScopesPanel() {
     if (!shouldShow) return;
 
     let running = true;
+    let inflight = false;
+    // Skip the recompute when the delivered frame has not advanced, so a
+    // panel-resize drag does not recompute all four scopes on every frame.
+    let lastSequence: number | null = null;
+
+    const paint = (scopeData: ReturnType<typeof computeScopes>) => {
+      for (const scope of enabledScopes) {
+        const canvas = canvasRefs.current.get(scope.id);
+        if (!canvas) continue;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+
+        const w = canvas.width;
+        const h = canvas.height;
+
+        if (scope.id === "vectorscope") {
+          drawVectorscope(ctx, scopeData, w);
+        } else if (scope.id === "waveform") {
+          drawWaveform(ctx, scopeData.waveform, w, h);
+        } else if (scope.id === "rgbParade") {
+          drawRGBParade(ctx, scopeData.rgbParade, w, h);
+        } else if (scope.id === "histogram") {
+          drawHistogram(ctx, scopeData.histogram, w, h);
+        }
+      }
+    };
 
     const renderLoop = () => {
       if (!running) return;
 
-      const imageData = captureFrameFromPlayer();
-      if (imageData) {
-        const scopeData = computeScopes(imageData);
-
-        for (const scope of enabledScopes) {
-          const canvas = canvasRefs.current.get(scope.id);
-          if (!canvas) continue;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) continue;
-
-          const w = canvas.width;
-          const h = canvas.height;
-
-          if (scope.id === "vectorscope") {
-            drawVectorscope(ctx, scopeData, w);
-          } else if (scope.id === "waveform") {
-            drawWaveform(ctx, scopeData.waveform, w, h);
-          } else if (scope.id === "rgbParade") {
-            drawRGBParade(ctx, scopeData.rgbParade, w, h);
-          } else if (scope.id === "histogram") {
-            drawHistogram(ctx, scopeData.histogram, w, h);
-          }
-        }
+      // Phase 1: the native delivered frame is the source. The capture is
+      // rate-limited and shared with the other scope consumers, and it is
+      // async — so the in-flight guard keeps one read outstanding at a time.
+      // (The old synchronous `captureFrameFromPlayer` queried
+      // `.player-container`, which Phase 3 removed, so this panel silently
+      // drew nothing.)
+      if (!inflight) {
+        inflight = true;
+        void captureFrameForScopes().then(({ image, sequence }) => {
+          inflight = false;
+          if (!running || !image) return;
+          if (sequence !== null && sequence === lastSequence) return;
+          lastSequence = sequence;
+          paint(computeScopes(image));
+        });
       }
 
       // Throttle to ~15fps during playback to reduce main-thread pressure
