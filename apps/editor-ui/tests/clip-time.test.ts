@@ -40,7 +40,7 @@ import { fileURLToPath } from "node:url";
 
 import { engineStore } from "../src/features/editor/engine/engine-core";
 import type { Clip } from "../src/features/editor/engine/engine-core";
-import { addClip, setPlayerRef } from "../src/features/editor/engine/commands";
+import { addClip, setPlayhead } from "../src/features/editor/engine/commands";
 import { getClipLocalTimeMs, getTimelineTimeMs } from "../src/features/editor/engine/clip-time";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -79,9 +79,13 @@ function seedClip(from: number, durationMs = 10_000): string {
   return id;
 }
 
-/** Point the player at a frame. The default sequence fps is 30. */
+/**
+ * Point the timeline at a frame. Phase 3: the player element is unmounted,
+ * so the store playhead (the native clock's mirror) is the time source.
+ * The default sequence fps is 30.
+ */
 function setFrame(frame: number): void {
-  engineStore.dispatch(setPlayerRef({ getCurrentFrame: () => frame }));
+  engineStore.dispatch(setPlayhead((frame / 30) * 1000));
 }
 
 // ─── The conversion itself ───────────────────────────────────────────────────
@@ -151,11 +155,10 @@ test("an unknown clip id degrades to the timeline value (and the doc comment is 
   );
 });
 
-test("a missing playerRef yields 0 rather than throwing", () => {
-  // The native shell mounts the live Remotion tree, so `playerRef` is set there
-  // too — but the helper must not explode when it is not (SSR, teardown, or a
-  // cache-path unmount, which dispatches setPlayerRef(null)).
-  engineStore.dispatch(setPlayerRef(null));
+test("a zero playhead yields 0 rather than throwing", () => {
+  // Phase 3: there is no player element to be missing — the helper reads the
+  // store playhead, which is always defined. Zero in, zero out.
+  engineStore.dispatch(setPlayhead(0));
   assert.equal(getTimelineTimeMs(), 0);
   const clipId = seedClip(1000);
   assert.equal(getClipLocalTimeMs(clipId), 0);
