@@ -157,7 +157,10 @@ test("no gated site reads the proof back to make a decision", () => {
 	const sites = [
 		"src/features/editor/player/native-transport-driver.ts",
 		"src/features/editor/player/live-playhead.ts",
-		"src/features/editor/player/player.tsx",
+		// Phase 5: the Remotion player is deleted. The preview-raster record
+		// moved to the native surface in Phase 4, so that is the gated site
+		// that must not branch on the proof.
+		"src/features/editor/scene/native-preview-surface.tsx",
 		"src/features/editor/scene/preview-transport.tsx",
 	];
 
@@ -227,7 +230,7 @@ test("all four surfaces are wired at their real decision points", () => {
 		],
 		[
 			"player.preview-raster",
-			"src/features/editor/player/player.tsx",
+			"src/features/editor/scene/native-preview-surface.tsx",
 			'"player.preview-raster"',
 		],
 		[
@@ -268,7 +271,9 @@ test("all four surfaces are wired at their real decision points", () => {
 });
 
 test("the preview-raster record observes the same fact the painter paints on", () => {
-	const src = read("src/features/editor/player/player.tsx");
+	// Phase 4: the record moved from the Remotion player to the native surface,
+	// which is now the composition site that decides the monitor's pixels.
+	const src = read("src/features/editor/scene/native-preview-surface.tsx");
 
 	// The record must be driven by the preview mirror, because that is exactly
 	// the condition `NativePreviewOverlay` renders on — anything else would be
@@ -291,7 +296,7 @@ test("the preview-raster record observes the same fact the painter paints on", (
 
 	// The overlay itself must stay a pure painter: its single runtime edge is
 	// the mirror, which `native-preview-overlay-contract` enforces. Re-asserting
-	// it here documents WHY the record lives in player.tsx and not the painter.
+	// it here documents WHY the record lives in the surface and not the painter.
 	const overlay = read("src/features/editor/player/native-preview-overlay.tsx");
 	assert.ok(
 		!overlay.includes("recordExecution"),
