@@ -14,11 +14,11 @@
  * both renderers.
  */
 
-import {
-	nativeMediaClient,
-	type NativeProbeResult,
-} from "./native-media-client";
 import { nativeFileUrl } from "./native-asset-url";
+import {
+	type NativeProbeResult,
+	nativeMediaClient,
+} from "./native-media-client";
 
 /** Storage seam (localStorage outside tests). */
 export interface OptInStorage {
@@ -57,6 +57,8 @@ export interface MediaOptInDeps {
 		kind: string;
 		size_bytes?: number;
 		mime?: string;
+		/** Phase 0: the stored copy's absolute path (project-owned storage). */
+		path?: string;
 	} | null>;
 	addBinRow: (row: BinRow) => void;
 }
@@ -68,7 +70,8 @@ export type NativeImportOutcome =
 const OPT_IN_KEY = "octavius.nativeMediaOptIn";
 
 function defaultStorage(): OptInStorage {
-	if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+	if (typeof window !== "undefined" && window.localStorage)
+		return window.localStorage;
 	return { getItem: () => null, setItem: () => {} };
 }
 
@@ -111,24 +114,41 @@ export function createNativeMediaOptIn(deps: MediaOptInDeps = defaultDeps) {
 
 		const probe = await deps.probeMedia(path);
 		if (!probe) {
-			return { ok: false, error: "Native probe is unavailable outside the desktop app." };
+			return {
+				ok: false,
+				error: "Native probe is unavailable outside the desktop app.",
+			};
 		}
 		if (probe.error) {
-			return { ok: false, error: `Native probe rejected the file: ${probe.error}` };
+			return {
+				ok: false,
+				error: `Native probe rejected the file: ${probe.error}`,
+			};
 		}
 
 		const imported = await deps.importMedia(path);
 		if (!imported) {
-			return { ok: false, error: "Native import is unavailable outside the desktop app." };
+			return {
+				ok: false,
+				error: "Native import is unavailable outside the desktop app.",
+			};
 		}
 
+		// Phase 0: `octavius_import_media` stores a project-owned COPY, so the
+		// row must reference `imported.path` — the picked path is only the
+		// source the copy was made from. Pointing the row at the picked file
+		// would keep working on the author's machine and break everywhere the
+		// file is moved, renamed, or never existed (remote/url rows).
+		const storedPath = imported.path ?? path;
 		deps.addBinRow({
 			id: imported.id,
 			fileName: imported.name,
-			nativePath: path,
+			nativePath: storedPath,
 			kind: imported.kind,
 			duration:
-				typeof probe.duration_ms === "number" ? probe.duration_ms / 1000 : undefined,
+				typeof probe.duration_ms === "number"
+					? probe.duration_ms / 1000
+					: undefined,
 			width: probe.width ?? undefined,
 			height: probe.height ?? undefined,
 			// Prefer the import payload (authoritative, measured at write time),
@@ -136,7 +156,7 @@ export function createNativeMediaOptIn(deps: MediaOptInDeps = defaultDeps) {
 			// which is what rendered as `0B` and hid a perfectly good file.
 			sizeBytes: imported.size_bytes ?? probe.size_bytes ?? undefined,
 			mime: imported.mime ?? probe.mime ?? undefined,
-			objectUrl: nativeFileUrl(path),
+			objectUrl: nativeFileUrl(storedPath),
 		});
 		return { ok: true, id: imported.id, name: imported.name };
 	}
