@@ -190,6 +190,12 @@ const BOTH_LEGS: EntryPoint[] = [
 		kind: "block",
 		label: "timeline playhead drag",
 	},
+	{
+		file: "src/features/editor/timeline/ruler.tsx",
+		marker: "const throttledSeekFromClientX = useRafThrottle((clientX: number) =>",
+		kind: "block",
+		label: "timeline ruler scrub",
+	},
 	// ── Keyboard transport ───────────────────────────────────────────────────
 	{
 		file: "src/features/editor/hooks/use-timeline-events.ts",
