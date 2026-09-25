@@ -31,10 +31,10 @@ import {
 	type FacadeDeps,
 } from "../src/features/editor/bridge/dispatch-facade";
 import {
-	addClip,
-	addTrack,
-	setPlayerRef,
-	updateTransition,
+  addClip,
+  addTrack,
+  setSceneMoveableRef,
+  updateTransition,
 } from "../src/features/editor/engine/commands";
 import {
 	createTrack,
@@ -424,8 +424,8 @@ test("batch: UI-only commands stay out of the native leg but still apply locally
 	const { deps, events } = makeBatchDeps();
 	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
 
-	// A live JS reference has no Rust representation (see native-command-scope).
-	await dispatchBatch([setPlayerRef({ play: () => {} })]);
+  // A live JS reference has no Rust representation (see native-command-scope).
+  await dispatchBatch([setSceneMoveableRef({ move: () => {} })]);
 
 	assert.equal(localCalls.length, 1, "the ref is stored locally — that is the whole effect");
 	assert.deepEqual(events, [], "nothing crossed into Rust");
@@ -436,7 +436,7 @@ test("batch: a list of only UI-only commands never opens a native batch", async 
 	const { deps, events } = makeBatchDeps();
 	const dispatchBatch = createEditorBatchDispatcher(makeLocal(localCalls), deps);
 
-	const outcome = await dispatchBatch([setPlayerRef(null), setPlayerRef(null)]);
+  const outcome = await dispatchBatch([setSceneMoveableRef(null), setSceneMoveableRef(null)]);
 
 	assert.equal(outcome, null);
 	assert.equal(localCalls.length, 2);
