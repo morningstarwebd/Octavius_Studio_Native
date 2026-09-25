@@ -153,9 +153,11 @@ export default function NativePreviewToggle() {
 	const [failed, setFailed] = useState(false);
 
 	// Adopt the shell's default on mount. Lock 6: the default is a Rust policy
-	// (`preview_default.rs`) — off during migration, ON after the recorded proof
-	// gate. Reading it here means the control paints the shell's real state
-	// instead of assuming "off", so a future flip needs no change in this file.
+	// (`preview_default.rs`). It was off during the migration, and is ON now that
+	// Phase 5 removed the Remotion fallback — but the GATE 2 parity proof is
+	// still outstanding, which is why the toggle still exists as a recovery
+	// control. Reading the policy here means the control paints the shell's real
+	// state instead of assuming a value, so a future change needs no edit here.
 	useEffect(() => {
 		if (!isNativeShell()) return;
 		let cancelled = false;
@@ -169,7 +171,22 @@ export default function NativePreviewToggle() {
 				// probe failure that keeps a previous OFF) must also mean no
 				// stale pixels on screen.
 				setNativePreviewGate(shellEnabled);
-				if (!shellEnabled) clearNativePreviewImage();
+				if (!shellEnabled) {
+					clearNativePreviewImage();
+					return;
+				}
+				// The native render worker only streams while the transport is
+				// PLAYING (lib.rs `render_worker_main`), so on a fresh launch —
+				// enabled, paused, nothing ever played — no frame is produced
+				// and the surface sits on "Waiting for native preview…" forever.
+				// The user-toggle path already settles this; adopting an
+				// already-enabled default has to settle it too, or the default
+				// flip looks like a hang. One on-demand frame is enough: from
+				// then on the playhead drag, the ruler, the project-revision
+				// path and playback all keep it fresh.
+				if ((getNativeTransport()?.playing ?? false) === false) {
+					refreshNativePreviewNow();
+				}
 			})
 			.catch(() => {
 				/* adopting a default never fails loudly: the shell's answer is
