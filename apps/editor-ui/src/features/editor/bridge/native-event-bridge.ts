@@ -135,6 +135,14 @@ export function reportBootReady(): void {
 	);
 }
 
+/** Lifecycle callbacks for a native event subscription. */
+export interface NativeEventSubscription {
+	/** Called after Rust acknowledges the listener. */
+	onReady?: (eventId: number) => void;
+	/** Called if Rust rejects the listener. A failed listener receives no events. */
+	onError?: (error: unknown) => void;
+}
+
 /**
  * Subscribe to a native event emitted by the Rust shell.
  *
@@ -149,6 +157,7 @@ export function reportBootReady(): void {
 export function listenNativeEvent<T>(
 	event: string,
 	handler: (payload: T, envelope: NativeEventEnvelope<T>) => void,
+	subscription: NativeEventSubscription = {},
 ): UnlistenFn | null {
 	const internals = getInternals();
 	if (!internals) return null;
@@ -184,12 +193,17 @@ export function listenNativeEvent<T>(
 			// double-mounts effects, and a fast unmount is normal). If so, finish the
 			// teardown here rather than leaking a Rust-side listener.
 			if (disposed) release(id);
-			else eventId = id;
+			else {
+				eventId = id;
+				subscription.onReady?.(id);
+			}
 		})
-		.catch(() => {
+		.catch((error: unknown) => {
 			// The listen call itself failed — drop the callback so the id is not
-			// retained for an event that will never be delivered.
+			// retained for an event that will never be delivered. Report the
+			// failure rather than leaving the caller believing it is subscribed.
 			internals.unregisterCallback(callbackId);
+			subscription.onError?.(error);
 		});
 
 	return () => {
