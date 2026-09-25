@@ -44,6 +44,10 @@ import { importPipeline } from "@/features/editor/media/pipeline/import-pipeline
 import { importEventBus, type ImportPersistFinishedEvent } from "@/features/editor/media/events";
 import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
 import { preferredMediaSrc } from "@/features/editor/bridge/native-asset-url";
+import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
+import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
+import { refreshNativePreviewNow } from "@/features/editor/player/native-preview-scrub";
+import { getNativeTransport } from "@/features/editor/player/native-transport";
 
 export function useUploadStore() {
   const uploads = useUploads();
@@ -589,6 +593,16 @@ export async function addFileToTimeline(
   const seekFrame = Math.floor((seekTargetMs / 1000) * fps);
   void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: seekTargetMs } } as any);
   seekPlayer(seekFrame);
+  // Native parity: the reveal above only moves the web playhead. Drive the
+  // native clock to the same position so the engine, audio, and paused
+  // native preview follow the new clip instead of keeping stale truth.
+  // While playing the live stream self-heals from the invalidated snapshot,
+  // so only paused inserts need an explicit seek + refresh.
+  if (getNativeTransport()?.playing !== true) {
+    void driveNativeTransport({ type: "seek", timeMs: seekTargetMs });
+    void driveNativeAudio({ type: "seek", timeMs: seekTargetMs });
+    refreshNativePreviewNow();
+  }
 
   return { success: true, error: null, clipId };
 }
