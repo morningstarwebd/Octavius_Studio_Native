@@ -325,6 +325,26 @@ export function getVisibleSharedPreviewActive(): boolean {
 }
 
 /**
+ * The program monitor's surface state, for `scene/native-preview-surface`.
+ *
+ * - `live`: the gate is open and native pixels (shared canvas or PNG) are
+ *   on screen — the sole raster, no browser player underneath.
+ * - `waiting`: the gate is open but no frame has delivered yet (stream
+ *   pending, or the render worker is still on its first frame).
+ * - `off`: the gate is closed — the user asked for no native pixels.
+ * - `no-shell`: outside the Tauri shell the native pipeline cannot run, so
+ *   the Next app is a UI development environment with no functional preview.
+ */
+export type PreviewSurfaceState = "live" | "waiting" | "off" | "no-shell";
+
+export function getPreviewSurfaceState(): PreviewSurfaceState {
+	if (!isNativeShell()) return "no-shell";
+	if (!gateOpen) return "off";
+	if (getSharedPreviewActive() || latest !== null) return "live";
+	return "waiting";
+}
+
+/**
  * Drop the stored pixels and notify. The disable path calls this (via the
  * gate) so toggling Native OFF instantly unpaints the overlay; the overlay
  * re-reads its snapshot (`null`) and renders nothing.
