@@ -109,7 +109,11 @@ pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset
     import_media_file_with_provenance(store, path, None)
 }
 
-pub fn import_media_file_with_provenance(store: &mut Store, path: &Path, provenance: Option<AssetProvenance>) -> Result<ImportedAsset> {
+pub fn import_media_file_with_provenance(
+    store: &mut Store,
+    path: &Path,
+    provenance: Option<AssetProvenance>,
+) -> Result<ImportedAsset> {
     if !path.is_file() {
         anyhow::bail!("import failed: '{}' is not a file", path.display());
     }
@@ -144,7 +148,9 @@ pub fn import_media_file_with_provenance(store: &mut Store, path: &Path, provena
         // The native editor addresses media by filesystem path (plan §N12:
         // "N12 replaces object URLs with FS paths + rfd").
         native_path: Some(path.to_string_lossy().into_owned()),
-        source_url: provenance.as_ref().and_then(|value| value.source_url.clone()),
+        source_url: provenance
+            .as_ref()
+            .and_then(|value| value.source_url.clone()),
         provenance,
     };
 
