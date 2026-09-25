@@ -168,6 +168,22 @@ async function samplePixelAt(
   nx: number,
   ny: number,
 ): Promise<{ r: number; g: number; b: number } | null> {
+  // Phase 1: sample the native delivered frame first. The old scan below
+  // cannot see the native monitor at all — `getContext("2d")` on the
+  // WebGL2 shared canvas returns null, and `preserveDrawingBuffer: false`
+  // means even a same-canvas readback is impossible.
+  try {
+    const { readLatestNativeFrame, sampleNativePixel } = await import(
+      "@/features/editor/preview-readback/preview-readback"
+    );
+    const frame = await readLatestNativeFrame();
+    if (frame) {
+      const pixel = sampleNativePixel(frame, nx, ny);
+      if (pixel) return pixel;
+    }
+  } catch {
+    // Fall through to the DOM scan — readback is best-effort here.
+  }
   const videos = Array.from(document.querySelectorAll("video")) as HTMLVideoElement[];
   for (const v of videos) {
     if (v.readyState < 2) continue;
