@@ -15,15 +15,18 @@
  * zero React renders. The loop also idles when playback is paused — the old
  * version ran 3 setStates/frame even with transport stopped. The previous
  * useCurrentPlayerFrame subscription is gone too: the loop reads the frame
- * from playerRef directly, which also removes the per-frame teardown/restart
- * of the rAF chain that the old [currentFrame] dependency caused.
+ * from the engine playhead inside the rAF tick, which also removes the
+ * per-frame teardown/restart of the rAF chain the old [currentFrame]
+ * dependency caused.
  */
 
 import { useEffect, useRef } from "react";
 import { audioDataManager } from "../player/lib/audio-data";
 import { useAudioMeterFeed } from "../player/lib/use-audio-meter-feed";
 import { getRMS, toDecibel, range, clamp } from "../player/items/audio-bars/audio-utils";
-import { usePlayerRef, useEngineSelector } from "../engine/engine-hooks";
+import { useEngineSelector } from "../engine/engine-hooks";
+import { engineStore } from "../engine/engine-core";
+import { readNativePlayheadMs } from "../player/native-playhead-anchor";
 import { selectFps } from "../engine/selectors";
 
 const MIN_DB = -60;
@@ -34,7 +37,6 @@ export default function DecibelMeter() {
   // Register the timeline's audible clips with audioDataManager — without this
   // feed the manager has no items and the meter reads silence forever.
   useAudioMeterFeed();
-  const playerRef = usePlayerRef();
   const fps = useEngineSelector(selectFps);
   const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
 
@@ -59,12 +61,13 @@ export default function DecibelMeter() {
       // Paused → keep the last painted value on screen, do zero work.
       if (!isPlayingRef.current) return;
 
-      let currentFrame = 0;
-      try {
-        currentFrame = (playerRef as any)?.getCurrentFrame?.() ?? 0;
-      } catch {
-        currentFrame = 0;
-      }
+      // Phase 4: the frame index comes from the native playhead anchor (the
+      // clock itself, sampled per animation frame), falling back to the store
+      // mirror before the first anchor lands.
+      const fpsNow = fpsRef.current || 30;
+      const playheadMs =
+        readNativePlayheadMs() ?? engineStore.getState().ui?.playheadTime ?? 0;
+      const currentFrame = Math.floor((playheadMs / 1000) * fpsNow);
 
       const fft = audioDataManager.getAudioDataForFrame(currentFrame);
       const rms = getRMS(fft);
@@ -88,7 +91,7 @@ export default function DecibelMeter() {
         }
       } else {
         peakTimerRef.current++;
-        if (peakTimerRef.current > PEAK_HOLD_FRAMES * (fpsRef.current / 30)) {
+        if (peakTimerRef.current > PEAK_HOLD_FRAMES * (fpsNow / 30)) {
           peakRef.current = normalized;
           peakTimerRef.current = 0;
           if (peakLineRef.current) {
@@ -102,7 +105,7 @@ export default function DecibelMeter() {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [playerRef]);
+  }, []);
 
   return (
     <div
