@@ -92,7 +92,7 @@ use octavius_playback::scene::{render_preview_cancellable, SceneStageTimings};
 use ner_decoder::FrameProvider;
 use ner_renderer::fonts::build_font_store_with_deadline;
 use ner_renderer::FontStore;
-use octavius_core::model::Project;
+use octavius_core::model::{ClipType, Project};
 
 /// Whole-snapshot wall-clock budget for the interactive preview path.
 ///
@@ -943,6 +943,89 @@ impl Default for PreviewRing {
 }
 
 // ---------------------------------------------------------------------------
+// Delivered-frame tap (Phase 1: pixel readback for analysis consumers)
+// ---------------------------------------------------------------------------
+
+/// One delivered preview frame, copied out for analysis.
+///
+/// Always tightly packed (`stride == width * 4`): the copy that builds this
+/// compacts padded rows, so every consumer (scopes, AI vision, eyedropper)
+/// reads the identical layout without reimplementing stride math. The frame
+/// identity (`sequence`, `timestamp_us`, `generation`, `revision`) is the
+/// same identity the monitor presents, which is what makes "the scopes show
+/// what the monitor shows" provable instead of plausible.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TappedFrame {
+    pub sequence: u64,
+    pub timestamp_us: i64,
+    pub generation: u64,
+    pub revision: u64,
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Non-destructive tap on the newest DELIVERED preview frame.
+///
+/// The ring is single-consumer by contract (`publish → READY → take_latest* →
+/// CONSUMED → release → FREE`): analysis consumers must never contend for a
+/// slot. Instead the delivery worker records a copy here after `take_latest*`
+/// and before `release`, and `octavius_preview_readback` serves clones of
+/// that copy. Never renders, never blocks on the worker — a lock-only read.
+///
+/// A tap that was never written (preview never delivered) reads as `None`,
+/// never as a fabricated frame.
+#[derive(Debug, Default)]
+pub struct LastFrameTap {
+    inner: Mutex<Option<TappedFrame>>,
+}
+
+impl LastFrameTap {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(None),
+        }
+    }
+
+    /// Record a copy of a frame the delivery worker just took. The copy is
+    /// compacted to tight packing in the same pass, so this costs one memcpy
+    /// per delivered frame — the same price the legacy raster cache already
+    /// pays one step earlier in the worker.
+    pub fn tap(&self, frame: &RenderedFrame, descriptor: &FrameDescriptor) {
+        let width = descriptor.width();
+        let height = descriptor.height();
+        let stride = descriptor.stride();
+        let tight_stride = width.saturating_mul(4);
+        let rgba = if stride == tight_stride {
+            frame.rgba.clone()
+        } else {
+            frame
+                .rgba
+                .chunks(stride.max(1) as usize)
+                .take(height as usize)
+                .flat_map(|row| row.iter().take(tight_stride as usize).copied())
+                .collect()
+        };
+        *self.inner.lock() = Some(TappedFrame {
+            sequence: descriptor.sequence(),
+            timestamp_us: descriptor.timestamp_us(),
+            generation: descriptor.generation(),
+            revision: descriptor.revision(),
+            width,
+            height,
+            stride: tight_stride,
+            rgba,
+        });
+    }
+
+    /// Cheapest consistent snapshot: one clone under one lock hold.
+    pub fn snapshot(&self) -> Option<TappedFrame> {
+        self.inner.lock().clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Idle waker
 // ---------------------------------------------------------------------------
 
@@ -1440,14 +1523,49 @@ pub fn render_frame_cancellable(
 /// compute it from the snapshot's required sources minus what providers it
 /// actually got — anything missing is by definition a clip the renderer
 /// silently dropped.
-fn collect_skipped(snapshot: &RenderSnapshot, _time_ms: f64) -> Vec<String> {
+fn collect_skipped(snapshot: &RenderSnapshot, time_ms: f64) -> Vec<String> {
     let present: HashSet<&str> = snapshot.providers.keys().map(String::as_str).collect();
-    snapshot
+    let missing: Vec<String> = snapshot
         .required_sources
         .iter()
         .filter(|src| !present.contains(src.as_str()))
         .cloned()
-        .collect()
+        .collect();
+    // Clips the native renderer cannot paint are valid project content —
+    // they load, undo and save — but their frames are transparent. Name them
+    // (`unrenderable:<type>:<clip-id>`) instead of letting the monitor go
+    // unexplained-black. Mirrors `ner_evaluation::clip_eval`'s refusal set
+    // plus transition clips, which have no preview rendering either.
+    let unrenderable: Vec<String> = snapshot
+        .project
+        .clips
+        .values()
+        .filter(|clip| {
+            time_ms >= clip.display.from
+                && time_ms < clip.display.to
+                && unrenderable_clip_type(&clip.clip_type).is_some()
+        })
+        .map(|clip| {
+            format!(
+                "unrenderable:{}:{}",
+                unrenderable_clip_type(&clip.clip_type).unwrap_or("unknown"),
+                clip.id
+            )
+        })
+        .collect();
+    missing.into_iter().chain(unrenderable).collect()
+}
+
+/// The wire name of a clip type with no native preview rendering, or `None`
+/// when the renderer paints it. Single interpretation shared by the skip
+/// list; the refusal itself lives in `ner_evaluation::clip_eval`.
+fn unrenderable_clip_type(clip_type: &ClipType) -> Option<&'static str> {
+    match clip_type {
+        ClipType::MotionGraphic => Some("motion-graphic"),
+        ClipType::Overlay => Some("overlay"),
+        ClipType::Transition => Some("transition"),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1550,6 +1668,116 @@ mod tests {
         assert_eq!(ring.dropped_count(), 1);
         assert_eq!(ring.ready_len(), 0);
         assert!(ring.take_latest().is_none());
+    }
+
+    /// The tap starts empty: no delivered frame means no readback, never a
+    /// fabricated one.
+    #[test]
+    fn last_frame_tap_reads_empty_before_first_delivery() {
+        assert!(LastFrameTap::new().snapshot().is_none());
+    }
+
+    /// The tap records the delivered frame's pixels AND its identity, so a
+    /// consumer can prove it analysed the frame the monitor presented.
+    #[test]
+    fn last_frame_tap_copies_pixels_with_delivery_identity() {
+        let ring = PreviewRing::new();
+        let tap = LastFrameTap::new();
+        let control = FrameControl::new(11, 1_000_000, 4, 9);
+        let frame = RenderedFrame {
+            key: PreviewFrameKey {
+                frame_index: 3,
+                width: 2,
+                height: 1,
+            },
+            time_ms: 100.0,
+            width: 2,
+            height: 1,
+            rgba: vec![10, 20, 30, 255, 40, 50, 60, 255],
+            encoded_png: None,
+            skipped_sources: vec![],
+        };
+        let descriptor = ring.publish(frame, control).expect("valid RGBA publishes");
+        let (taken, taken_descriptor, _) = ring.take_latest().expect("frame");
+        tap.tap(&taken, &taken_descriptor);
+        assert!(ring.release(taken_descriptor.slot()));
+        assert_eq!(taken_descriptor.slot(), descriptor.slot());
+
+        let tapped = tap.snapshot().expect("tap must hold the delivery");
+        assert_eq!(tapped.sequence, 11);
+        assert_eq!(tapped.timestamp_us, 1_000_000);
+        assert_eq!(tapped.generation, 4);
+        assert_eq!(tapped.revision, 9);
+        assert_eq!((tapped.width, tapped.height, tapped.stride), (2, 1, 8));
+        assert_eq!(tapped.rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+    }
+
+    /// Newer deliveries overwrite the tap: readback always serves the latest
+    /// delivered frame, never a stale one.
+    #[test]
+    fn last_frame_tap_only_keeps_the_newest_delivery() {
+        let ring = PreviewRing::new();
+        let tap = LastFrameTap::new();
+        for (index, byte) in [7u8, 9u8].iter().enumerate() {
+            let control = FrameControl::new(index as u64, 0, 0, 0);
+            let frame = RenderedFrame {
+                key: PreviewFrameKey {
+                    frame_index: index as u64,
+                    width: 1,
+                    height: 1,
+                },
+                time_ms: 0.0,
+                width: 1,
+                height: 1,
+                rgba: vec![*byte, 0, 0, 255],
+                encoded_png: None,
+                skipped_sources: vec![],
+            };
+            ring.publish(frame, control).expect("publishes");
+            let (taken, descriptor, _) = ring.take_latest().expect("frame");
+            tap.tap(&taken, &descriptor);
+            ring.release(descriptor.slot());
+        }
+        assert_eq!(tap.snapshot().expect("tap").rgba, vec![9, 0, 0, 255]);
+    }
+
+    /// Padded rows are compacted at copy time: the tap always serves tight
+    /// packing, so consumers never reimplement stride math. (The ring only
+    /// accepts tight RGBA today; this guards the tap's contract if a padded
+    /// producer ever arrives.)
+    #[test]
+    fn last_frame_tap_compacts_padded_rows() {
+        let tap = LastFrameTap::new();
+        let frame = RenderedFrame {
+            key: PreviewFrameKey {
+                frame_index: 0,
+                width: 1,
+                height: 2,
+            },
+            time_ms: 0.0,
+            width: 1,
+            height: 2,
+            rgba: vec![1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0],
+            encoded_png: None,
+            skipped_sources: vec![],
+        };
+        let descriptor = FrameDescriptor {
+            sequence: 1,
+            ring_sequence: 0,
+            frame_index: 0,
+            timestamp_us: 0,
+            width: 1,
+            height: 2,
+            stride: 8,
+            generation: 0,
+            revision: 0,
+            pixel_source: PreviewPixelSource::Rgba,
+            slot: 0,
+        };
+        tap.tap(&frame, &descriptor);
+        let tapped = tap.snapshot().expect("tap");
+        assert_eq!(tapped.stride, 4);
+        assert_eq!(tapped.rgba, vec![1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     /// Preview quality scales the sequence before the transport budget, while
@@ -2268,6 +2496,43 @@ mod tests {
         assert!(
             skipped.is_empty(),
             "every source present → no skips; got {skipped:?}"
+        );
+    }
+
+    /// Unrenderable clip types are named, not silently dropped: a
+    /// motion-graphic clip in range appears as
+    /// `unrenderable:motion-graphic:<id>` so the monitor readout attributes
+    /// the transparent frames; outside its range it is invisible to the skip
+    /// list, like any other clip.
+    #[test]
+    fn collect_skipped_names_unrenderable_clips_in_range() {
+        let mut project = octavius_core::model::create_empty_project("unrenderable");
+        let clip: octavius_core::model::Clip = serde_json::from_value(serde_json::json!({
+            "id": "mg1",
+            "type": "motion-graphic",
+            "trackId": "v1",
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+            "details": { "presetSlug": "progress-bar" },
+        }))
+        .expect("motion-graphic clip fixture");
+        project.clips.insert("mg1".to_string(), clip);
+        let snap = RenderSnapshot {
+            revision: 0,
+            complete: true,
+            project: Arc::new(project),
+            required_sources: vec![],
+            providers: Arc::new(Default::default()),
+            font_store: Arc::new(FontStore::new()),
+            font_key: vec![],
+        };
+        assert_eq!(
+            collect_skipped(&snap, 500.0),
+            vec!["unrenderable:motion-graphic:mg1".to_string()]
+        );
+        assert!(
+            collect_skipped(&snap, 5000.0).is_empty(),
+            "an out-of-range clip must not pollute the skip list"
         );
     }
 
