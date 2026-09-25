@@ -10,23 +10,23 @@ import {
   setMarkIn,
   setMarkOut,
   clearMarks,
-  seekPlayer,
   updateTrack,
   linkClips,
   unlinkClips,
 } from "@/features/editor/engine/commands";
 import { resolveClipStrict, resolveTrackStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
-import { syncStoreTruthToNativeClock } from "@/features/editor/player/native-transport-driver";
+import {
+  syncStoreTruthToNativeClock,
+  driveNativeTransport,
+} from "@/features/editor/player/native-transport-driver";
+import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
 
-/** Read the project fps so frame-stepping/seeking convert ms -> player frames. */
+/** Read the project fps so frame-stepping converts ms -> frame durations. */
 function projectFps(): number {
   const s = engineStore.getState() as any;
   const seq = s.sequences?.[s.rootSequenceId];
   return seq?.fps ?? 30;
-}
-function msToFrame(ms: number): number {
-  return Math.round((ms * projectFps()) / 1000);
 }
 
 export function buildControlTools() {
@@ -54,16 +54,13 @@ export function buildControlTools() {
     }),
 
     set_playhead: tool({
-      description: "Move the playhead (current time indicator) to a timeline position in milliseconds. Also seeks the actual video player so the preview matches.",
+      description: "Move the playhead (current time indicator) to a timeline position in milliseconds. Also seeks the native preview transport so the monitor matches.",
       inputSchema: zodSchema(z.object({ timeMs: z.number() })),
       needsApproval: requiresApproval("set_playhead"),
       execute: async ({ timeMs }) => {
         engineStore.dispatch(setPlayhead(timeMs));
-        try {
-          seekPlayer(msToFrame(timeMs));
-        } catch {
-          /* player may not be mounted in headless context */
-        }
+        await driveNativeTransport({ type: "seek", timeMs });
+        driveNativeAudio({ type: "seek", timeMs });
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === timeMs, playheadMs: timeMs };
       },
     }),
@@ -117,11 +114,10 @@ export function buildControlTools() {
       execute: async () => {
         engineStore.dispatch(setPlaying(false));
         engineStore.dispatch(setPlayhead(0));
-        try {
-          seekPlayer(0);
-        } catch {
-          /* player may not be mounted */
-        }
+        await driveNativeTransport({ type: "pause" });
+        await driveNativeTransport({ type: "seek", timeMs: 0 });
+        driveNativeAudio({ type: "pause" });
+        driveNativeAudio({ type: "seek", timeMs: 0 });
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === 0 && engineStore.getState().ui?.isPlaying === false, playing: false, playheadMs: 0 };
       },
     }),
@@ -164,11 +160,8 @@ export function buildControlTools() {
         const cur = engineStore.getState().ui?.playheadTime ?? 0;
         const next = Math.max(0, cur + direction * frames * frameMs);
         engineStore.dispatch(setPlayhead(next));
-        try {
-          seekPlayer(msToFrame(next));
-        } catch {
-          /* player may not be mounted */
-        }
+        await driveNativeTransport({ type: "seek", timeMs: next });
+        driveNativeAudio({ type: "seek", timeMs: next });
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === next, playheadMs: next };
       },
     }),
