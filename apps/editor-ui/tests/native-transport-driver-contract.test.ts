@@ -34,18 +34,24 @@ import {
 	type NativeInvoke,
 } from "../src/features/editor/player/native-transport-driver";
 import {
+	__resetNativePlayheadClockForTests,
 	hasNativePlayheadAuthority,
 	livePlayheadRef,
 	pushLivePlayhead,
 	pushNativePlayhead,
+	pushPlayheadStore,
 	setNativePlayheadAuthority,
+	stepNativePlayheadClock,
 } from "../src/features/editor/player/live-playhead";
+import { adoptTransportAnchor } from "../src/features/editor/player/native-playhead-anchor";
+import { engineStore } from "../src/features/editor/engine/engine-core";
 import type { NativePlaybackTransport } from "../src/features/editor/player/native-transport";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVER_SRC = join(HERE, "../src/features/editor/player/native-transport-driver.ts");
 
 const SAMPLE: NativePlaybackTransport = {
+	sequence: 11,
 	playing: true,
 	playhead_ms: 1234.5,
 	playback_rate: 1,
@@ -299,6 +305,25 @@ test("the native writer always lands, latch or not", () => {
 	setNativePlayheadAuthority(false);
 });
 
+test("the Remotion store clock cannot write while native owns the playhead", () => {
+	const originalDispatch = engineStore.dispatch;
+	let dispatches = 0;
+	engineStore.dispatch = ((command, opts) => {
+		dispatches += 1;
+		return originalDispatch.call(engineStore, command, opts);
+	}) as typeof engineStore.dispatch;
+	setNativePlayheadAuthority(true);
+	try {
+		pushPlayheadStore(1234.5);
+		assert.equal(dispatches, 0, "an automatic Remotion write must not reach the store");
+		pushPlayheadStore(1250.5, { force: true });
+		assert.equal(dispatches, 1, "an explicit forced write still lands");
+	} finally {
+		setNativePlayheadAuthority(false);
+		engineStore.dispatch = originalDispatch;
+	}
+});
+
 test("releasing the latch restores the web drivers", () => {
 	setNativePlayheadAuthority(true);
 	pushLivePlayhead(1000);
@@ -358,9 +383,28 @@ test("a tick reporting playing=false hands the playhead back", async () => {
 		host.deliver({ ...SAMPLE, playing: true });
 		assert.equal(hasNativePlayheadAuthority(), true);
 
-		host.deliver({ ...SAMPLE, playing: false, playhead_ms: 800 });
+		host.deliver({ ...SAMPLE, sequence: 12, playing: false, playhead_ms: 800 });
 		assert.equal(hasNativePlayheadAuthority(), false, "pause releases the latch");
 		assert.equal(livePlayheadRef.current, 800, "the final native playhead still lands");
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("a stale tick cannot rewind a newer transition", async () => {
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+
+		host.deliver({ ...SAMPLE, sequence: 12, playing: false, playhead_ms: 800 });
+		host.deliver({ ...SAMPLE, sequence: 11, playing: true, playhead_ms: 1_200 });
+		assert.equal(hasNativePlayheadAuthority(), false);
+		assert.equal(livePlayheadRef.current, 800);
 	} finally {
 		host.teardown();
 		uninstallNativeTransportDriver();
@@ -504,7 +548,7 @@ test("the driver does not poll", () => {
 });
 
 test("the driver never serializes the project (I.2)", () => {
-	// The per-tick path carries six scalars. Any project round-trip here would
+	// The per-tick path carries seven scalars. Any project round-trip here would
 	// reintroduce exactly the cost I.2 forbids.
 	const src = readFileSync(DRIVER_SRC, "utf8");
 	for (const forbidden of ["octavius_get_project", "octavius_dispatch", "JSON.stringify"]) {
@@ -513,4 +557,114 @@ test("the driver never serializes the project (I.2)", () => {
 			`native-transport-driver.ts must not reference ${forbidden}`,
 		);
 	}
+});
+
+// ---------------------------------------------------------------------------
+// Same-sequence ordering — a late tick must not rewind the playhead
+// ---------------------------------------------------------------------------
+
+test("a same-sequence tick behind the applied playhead is rejected", async () => {
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+
+		host.deliver({ ...SAMPLE, sequence: 21, playing: true, playhead_ms: 1200 });
+		const landed = livePlayheadRef.current;
+		assert.ok(landed >= 1199, `precondition: first tick lands (got ${landed})`);
+
+		// A duplicate/late tick from the same transition, behind the truth.
+		host.deliver({ ...SAMPLE, sequence: 21, playing: true, playhead_ms: 900 });
+		assert.equal(
+			livePlayheadRef.current,
+			landed,
+			"the stale same-sequence sample must not move the playhead backward",
+		);
+		assert.equal(hasNativePlayheadAuthority(), true);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("a same-sequence loop wrap is accepted, not mistaken for a rewind", async () => {
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+
+		host.deliver({
+			...SAMPLE,
+			sequence: 31,
+			playing: true,
+			playhead_ms: 4990,
+			loop_enabled: true,
+			loop_in_ms: 1000,
+			loop_out_ms: 5000,
+		});
+		host.deliver({
+			...SAMPLE,
+			sequence: 31,
+			playing: true,
+			playhead_ms: 1010,
+			loop_enabled: true,
+			loop_in_ms: 1000,
+			loop_out_ms: 5000,
+		});
+		assert.ok(
+			livePlayheadRef.current < 2000,
+			`the loop wrap must land near the loop-in point (got ${livePlayheadRef.current})`,
+		);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+// ---------------------------------------------------------------------------
+// rAF anchor clock — motion without waiting for ticks
+// ---------------------------------------------------------------------------
+
+test("the rAF clock derives motion from the anchor with no further ticks", () => {
+	__resetNativePlayheadClockForTests();
+	setNativePlayheadAuthority(true);
+	try {
+		adoptTransportAnchor({
+			sequence: 900,
+			anchor_playhead_ms: 1000,
+			anchor_epoch_ms: 0,
+			playback_rate: 1,
+			playing: true,
+		});
+		const t0 = performance.now();
+		const first = stepNativePlayheadClock(t0);
+		assert.ok(
+			first !== null && first >= 1000 && first < 1100,
+			`clock starts at the anchor (got ${first})`,
+		);
+		assert.equal(livePlayheadRef.current, first);
+
+		// Half a second later, with no tick arriving in between.
+		const later = stepNativePlayheadClock(t0 + 500);
+		assert.ok(
+			later !== null && later >= (first ?? 0) + 400,
+			`the playhead advances on rAF alone (got ${later})`,
+		);
+	} finally {
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("the rAF clock is inert without authority or without an anchor", () => {
+	__resetNativePlayheadClockForTests();
+	setNativePlayheadAuthority(false);
+	livePlayheadRef.current = 777;
+	assert.equal(stepNativePlayheadClock(performance.now()), null);
+	assert.equal(livePlayheadRef.current, 777, "no authority means no write");
 });
