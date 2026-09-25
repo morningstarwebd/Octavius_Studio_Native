@@ -42,6 +42,9 @@ pub fn clamp_playback_rate(rate: f64) -> f64 {
 
 /// TS play/pause/loop transport state.
 ///
+/// `sequence` is a monotonic transition counter. Every command that changes
+/// transport truth bumps it, so an older asynchronous response can never
+/// overwrite a newer transition on the UI side.
 /// `anchor_playhead_ms` + `anchor_instant` form a (playhead, wall-clock) pair:
 /// `current_playhead = anchor + (now - anchor_instant) * rate`. The pair is
 /// refreshed by [`PlaybackEngine::play`], [`PlaybackEngine::tick`],
@@ -50,6 +53,7 @@ pub fn clamp_playback_rate(rate: f64) -> f64 {
 /// [`PlaybackEngine::pause`] and [`PlaybackEngine::stop`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TransportState {
+    pub sequence: u64,
     pub playing: bool,
     pub playhead_ms: f64,
     pub playback_rate: f64,
@@ -68,6 +72,7 @@ pub struct TransportState {
 impl Default for TransportState {
     fn default() -> Self {
         Self {
+            sequence: 0,
             playing: false,
             playhead_ms: 0.0,
             playback_rate: 1.0,
@@ -101,6 +106,10 @@ impl PlaybackEngine {
         self.transport.anchor_instant = Some(std::time::Instant::now());
     }
 
+    fn bump_transition(&mut self) {
+        self.transport.sequence = self.transport.sequence.wrapping_add(1);
+    }
+
     /// Advance clock by dt; applies mark-in/out loop clamp (TS loop behavior).
     pub fn advance(&mut self, dt_ms: f64) {
         if !self.transport.playing {
@@ -127,13 +136,18 @@ impl PlaybackEngine {
         // says it is". The clock thread reads this to derive the continuous
         // playback position via `current_playhead_ms`.
         self.reanchor();
+        self.bump_transition();
     }
 
-    /// SET_PLAYING(false). Clears the anchor so [`Self::current_playhead_ms`]
-    /// falls back to the frozen `playhead_ms`.
+    /// SET_PLAYING(false). Freezes the continuous position into `playhead_ms`
+    /// before clearing the anchor, so pause cannot fall back to a stale
+    /// pre-play position. Every pause is also a new transport transition.
     pub fn pause(&mut self) {
+        self.transport.playhead_ms = self.current_raw_playhead_ms();
         self.transport.playing = false;
+        self.transport.anchor_playhead_ms = self.transport.playhead_ms;
         self.transport.anchor_instant = None;
+        self.bump_transition();
     }
 
     /// STOP: pause + return to 0 (capability-map transport row).
@@ -142,6 +156,7 @@ impl PlaybackEngine {
         self.transport.playhead_ms = 0.0;
         self.transport.anchor_instant = None;
         self.transport.anchor_playhead_ms = 0.0;
+        self.bump_transition();
     }
 
     /// Scrub/seek: clamp into content and pause (TS SEEK pauses playback).
@@ -152,6 +167,7 @@ impl PlaybackEngine {
         // clamped `playhead_ms` directly. The next `play()` re-anchors.
         self.transport.anchor_playhead_ms = self.transport.playhead_ms;
         self.transport.anchor_instant = None;
+        self.bump_transition();
     }
 
     /// Frame step (`preview-transport.tsx` step back/forward). A step is a
@@ -162,6 +178,34 @@ impl PlaybackEngine {
             self.transport.playhead_ms + direction as f64 * step,
             upper_ms,
         );
+    }
+
+    /// Pause exactly at the content end. Used by both manual ticks and the
+    /// desktop clock thread so automatic end-of-content transitions carry the
+    /// same sequence and frozen playhead as command-driven pauses.
+    pub fn pause_at_end(&mut self, upper_ms: f64) {
+        self.transport.playhead_ms = upper_ms.max(0.0);
+        self.transport.playing = false;
+        self.transport.anchor_instant = None;
+        self.transport.anchor_playhead_ms = self.transport.playhead_ms;
+        self.bump_transition();
+    }
+
+    /// Set playback rate. The clamped value is the transport truth, and the
+    /// change is a sequenced transition so command responses cannot arrive
+    /// out of order relative to anchor events.
+    pub fn set_rate(&mut self, rate: f64) {
+        self.transport.playback_rate = clamp_playback_rate(rate);
+        self.bump_transition();
+    }
+
+    /// Set mark-in/out loop bounds. Transport-local state, but still a
+    /// sequenced transition for the UI ordering contract.
+    pub fn set_loop(&mut self, enabled: bool, in_ms: f64, out_ms: f64) {
+        self.transport.loop_enabled = enabled;
+        self.transport.loop_in_ms = in_ms.max(0.0);
+        self.transport.loop_out_ms = out_ms.max(0.0);
+        self.bump_transition();
     }
 
     /// One clock tick: advance, then pause exactly at the content end when
@@ -179,10 +223,7 @@ impl PlaybackEngine {
         if !(self.transport.loop_enabled && self.transport.loop_out_ms > self.transport.loop_in_ms)
             && self.transport.playhead_ms >= upper_ms
         {
-            self.transport.playhead_ms = upper_ms.max(0.0);
-            self.transport.playing = false;
-            self.transport.anchor_instant = None;
-            self.transport.anchor_playhead_ms = self.transport.playhead_ms;
+            self.pause_at_end(upper_ms);
             return false;
         }
         self.reanchor();
@@ -204,6 +245,7 @@ impl PlaybackEngine {
             self.transport.anchor_instant = None;
             self.transport.anchor_playhead_ms = self.transport.playhead_ms;
         }
+        self.bump_transition();
     }
 
     /// The monotonic-time playback position.
@@ -218,14 +260,19 @@ impl PlaybackEngine {
     /// inside content. Returning `current_playhead_ms().max(0.0).min(upper_ms)`
     /// is what the preview render loop wants.
     pub fn current_playhead_ms(&self, upper_ms: f64) -> f64 {
-        let raw = match (self.transport.playing, self.transport.anchor_instant) {
+        self.current_raw_playhead_ms()
+            .max(0.0)
+            .min(upper_ms.max(0.0))
+    }
+
+    fn current_raw_playhead_ms(&self) -> f64 {
+        match (self.transport.playing, self.transport.anchor_instant) {
             (true, Some(instant)) => {
                 let elapsed_ms = instant.elapsed().as_secs_f64() * 1000.0;
                 self.transport.anchor_playhead_ms + elapsed_ms * self.transport.playback_rate
             }
             _ => self.transport.playhead_ms,
-        };
-        raw.max(0.0).min(upper_ms.max(0.0))
+        }
     }
 }
 
@@ -235,14 +282,22 @@ mod tests {
     #[test]
     fn transport_stop_seek_step_and_pause_at_end() {
         let mut e = PlaybackEngine::new();
+        assert_eq!(e.transport.sequence, 0);
         // play → tick advances
         e.play(3000.0);
+        assert_eq!(e.transport.sequence, 1);
         assert!(e.tick(500.0, 3000.0));
+        assert_eq!(e.transport.sequence, 1);
         assert_eq!(e.transport.playhead_ms, 500.0);
         // pause freezes the clock
         e.pause();
+        assert_eq!(e.transport.sequence, 2);
         assert!(!e.tick(500.0, 3000.0));
-        assert_eq!(e.transport.playhead_ms, 500.0);
+        assert!(
+            (e.transport.playhead_ms - 500.0).abs() < 5.0,
+            "pause must freeze near the ticked position, got {}",
+            e.transport.playhead_ms
+        );
         // seek clamps + pauses
         e.play(3000.0);
         e.seek(9999.0, 3000.0);
@@ -275,6 +330,45 @@ mod tests {
         e.sync_from_store(100.0, true, 99.0);
         assert_eq!(e.transport.playback_rate, 4.0);
         assert_eq!(e.transport.playhead_ms, 100.0);
+    }
+
+    #[test]
+    fn pause_commits_wall_clock_position_before_freezing() {
+        let mut e = PlaybackEngine::new();
+        e.play(10_000.0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let expected = e.current_playhead_ms(10_000.0);
+        e.pause();
+        assert!(!e.transport.playing);
+        assert!(
+            (e.transport.playhead_ms - expected).abs() < 5.0,
+            "pause must freeze {expected}, got {}",
+            e.transport.playhead_ms
+        );
+        assert_eq!(e.current_playhead_ms(10_000.0), e.transport.playhead_ms);
+    }
+
+    #[test]
+    fn transport_transitions_carry_monotonic_sequences() {
+        let mut e = PlaybackEngine::new();
+        e.play(10_000.0);
+        let play_sequence = e.transport.sequence;
+        e.tick(100.0, 10_000.0);
+        assert_eq!(e.transport.sequence, play_sequence);
+        e.set_rate(2.0);
+        e.set_loop(true, 0.0, 1000.0);
+        e.seek(500.0, 10_000.0);
+        e.stop();
+        assert!(
+            e.transport.sequence >= play_sequence + 4,
+            "rate, loop, seek, and stop must each advance the sequence"
+        );
+        e.set_loop(false, 0.0, 1000.0);
+        e.play(10_000.0);
+        let before_end = e.transport.sequence;
+        e.transport.playhead_ms = 9900.0;
+        assert!(!e.tick(200.0, 10_000.0));
+        assert_eq!(e.transport.sequence, before_end + 1);
     }
 
     #[test]
