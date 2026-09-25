@@ -11,7 +11,8 @@
  *
  * ADDITIVE: the Player itself is canvas-only (no transport of its own), so
  * nothing is duplicated. Playback drives the SAME engine commands the rest
- * of the app uses (setPlaying / setPlayhead / seekPlayer / setVolume).
+ * of the app uses (setPlaying / setPlayhead / setVolume) plus the native
+ * transport + audio drivers.
  *
  * LIVE PLAYHEAD: the playhead/timecode subscribe with
  * { skipPlayhead: false } — the default selector skips playhead
@@ -32,7 +33,6 @@ import {
 } from "lucide-react";
 import React, { useCallback, useRef, useState } from "react";
 import {
-	seekPlayer,
 	setPlayhead,
 	setPlaying,
 	setVolume,
@@ -101,7 +101,6 @@ const PreviewTransport: React.FC<{
 		(ms: number) => {
 		const t = Math.max(0, Math.min(totalMs, ms));
 		dispatch(setPlayhead(t));
-		seekPlayer(Math.floor((t / 1000) * safeFps));
 		// Actually drive the native preview transport so the readout reflects a
 		// real native seek (not merely an observation of the web latch).
 		// Phase 9: the native audio sink seeks alongside (disjoint coverage —
@@ -160,7 +159,6 @@ const PreviewTransport: React.FC<{
 			const frame = Math.round((playheadMs / 1000) * safeFps);
 		const next = Math.max(0, frame + dir);
 		dispatch(setPlayhead((next / safeFps) * 1000));
-		seekPlayer(next);
 		const nativeDriving = isNativeTransportDriving();
 		const nativeStep = driveNativeTransport({ type: "stepFrames", frames: dir });
 		// The sink must follow the stepped playhead, exactly as it does for a
