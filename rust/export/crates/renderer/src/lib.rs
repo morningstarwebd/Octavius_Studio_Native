@@ -4,7 +4,10 @@ use ner_effects::color_matrix;
 use ner_evaluation::types::*;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use tracing::{debug, info, warn};
 
 pub mod fonts;
@@ -23,6 +26,17 @@ pub struct RenderedFrame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+/// Cooperative cancellation for interactive preview rendering.
+///
+/// Returned when a preview request is superseded while rasterization is still
+/// running. This is distinct from `anyhow` rendering failures: callers must
+/// drop the partial frame and serve the newer request, not report an error.
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewRenderCancelled {
+    #[error("preview render cancelled")]
+    Cancelled,
 }
 
 /// Per-stage wall times (microseconds) for one `render_frame_timed` call.
@@ -147,6 +161,7 @@ pub struct TimelineRenderer {
     width: u32,
     height: u32,
     font_store: std::sync::Arc<FontStore>,
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 // â”€â”€â”€ Diagnostic capture (gated by NATIVE_DIAG env var) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -220,12 +235,31 @@ impl TimelineRenderer {
             width,
             height,
             font_store: std::sync::Arc::new(FontStore::new()),
+            cancel: None,
         }
     }
 
     pub fn with_font_store(mut self, font_store: std::sync::Arc<FontStore>) -> Self {
         self.font_store = font_store;
         self
+    }
+
+    /// Attach cooperative cancellation. The flag is checked between clips and
+    /// between decode/effects/composite stages, so superseded work stops at the
+    /// next stage boundary instead of running to completion.
+    pub fn with_cancel_flag(mut self, cancel: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|cancel| cancel.load(Ordering::Acquire))
+    }
+
+    fn cancelled<T>(&self) -> Result<T> {
+        Err(PreviewRenderCancelled::Cancelled.into())
     }
 
     pub fn render_frame(
@@ -287,7 +321,13 @@ impl TimelineRenderer {
         let mut consumed_by_transition: std::collections::HashSet<&str> =
             std::collections::HashSet::new();
 
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         for clip in &evaluated.clips {
+            if self.is_cancelled() {
+                return self.cancelled();
+            }
             if !clip.visible {
                 continue;
             }
@@ -497,6 +537,9 @@ impl TimelineRenderer {
         }
 
         // Diagnostic only: full-canvas checksum pass.
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         let ck_t0 = std::time::Instant::now();
         let checksum_after = pixel_checksum(&canvas);
         timings.other_us += ck_t0.elapsed().as_micros() as u64;
@@ -562,6 +605,9 @@ impl TimelineRenderer {
 
         // Diagnostic only: wall time of the provider fetch (cache hit or ffmpeg
         // decode inside `VideoProvider::get_frame`).
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         let fetch_t0 = std::time::Instant::now();
         let frame = match provider.get_frame(media.local_time_ms) {
             Ok(f) => f,
@@ -609,6 +655,9 @@ impl TimelineRenderer {
         }
 
         let mut working = frame.data[..expected_bytes].to_vec();
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         diag_capture_rgba(
             &working,
             frame.width,
@@ -636,6 +685,9 @@ impl TimelineRenderer {
             &format!("{}_f{}", clip.clip_id, frame_idx),
         );
         // Diagnostic only: composite leg of this media clip.
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         let comp_t0 = std::time::Instant::now();
         self.composite_clip(
             canvas,
@@ -1478,6 +1530,9 @@ impl TimelineRenderer {
     ) -> Result<()> {
         if let Some(entries) = &clip.merged_clip_data {
             for entry in entries {
+                if self.is_cancelled() {
+                    return self.cancelled();
+                }
                 let local_time_ms = clip.media.as_ref().map(|m| m.local_time_ms).unwrap_or(0.0);
                 if local_time_ms >= entry.display.from && local_time_ms < entry.display.to {
                     let media = entry
@@ -2209,6 +2264,9 @@ impl TimelineRenderer {
         let params = &outgoing.transition_params;
 
         // Render outgoing clip into a temp buffer (full canvas size)
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         let mut buf_a = vec![0u8; (self.width * self.height * 4) as usize];
         self.render_clip_to_buffer(
             &mut buf_a,
@@ -2250,6 +2308,9 @@ impl TimelineRenderer {
         // Apply the transition effect to produce the composited result.
         // Kinds needing buffer-wide sampling (whip/cross-zoom/
         // band-slide) render via the frame-level port; the rest per-pixel.
+        if self.is_cancelled() {
+            return self.cancelled();
+        }
         let w = self.width as usize;
         let h = self.height as usize;
         if is_frame_level_transition(kind) {
