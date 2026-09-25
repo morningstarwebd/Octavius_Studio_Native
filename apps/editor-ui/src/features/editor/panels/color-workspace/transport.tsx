@@ -2,18 +2,22 @@
  * transport.tsx
  *
  * Playback control bar under the preview in the Color Workspace.
- * Wires to the engine'"'"'s playerRef + setPlayhead / seekPlayer.
+ * Phase 4: playback state and seeking come from the engine store (the native
+ * clock's mirror) plus the native transport/audio drivers — the old Remotion
+ * PlayerRef polling loop is gone, so the button state follows the same
+ * authority the Program Monitor does.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import {
   useEnginePlayhead,
   useEngineDuration,
   useEngineDispatch,
-  usePlayerRef,
   useEngineSelector,
 } from "../../engine";
-import { setPlayhead, seekPlayer } from "../../engine/commands";
+import { setPlayhead, setPlaying } from "../../engine/commands";
 import { selectFps } from "../../engine/selectors";
+import { driveNativeTransport } from "../../player/native-transport-driver";
+import { driveNativeAudio } from "../../player/native-audio-driver";
 import { formatTimelineUnit } from "../../utils/format";
 import {
   SkipBack,
@@ -37,41 +41,30 @@ export function Transport({ onFullscreenChange, fullscreen }: TransportProps) {
   const playhead = useEnginePlayhead();
   const duration = useEngineDuration();
   const dispatch = useEngineDispatch();
-  const playerRef = usePlayerRef();
   const fpsSelector = useEngineSelector(selectFps);
   const fps = typeof fpsSelector === "number" && fpsSelector > 0 ? fpsSelector : 30;
-  const [playing, setPlaying] = useState(false);
-
-  // Subscribe to player playing state
-  useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const p = playerRef as unknown as { isPlaying?: () => boolean } | null;
-      if (p && typeof p.isPlaying === "function") {
-        setPlaying(p.isPlaying());
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playerRef]);
+  const playing = useEngineSelector((state) => state.ui?.isPlaying ?? false);
 
   const togglePlay = useCallback(() => {
-    const p = playerRef as unknown as
-      | { play?: () => void; pause?: () => void }
-      | null;
-    if (!p) return;
-    if (playing) p.pause?.();
-    else p.play?.();
-  }, [playerRef, playing]);
+    const next = !playing;
+    dispatch(setPlaying(next), { skipHistory: true });
+    if (next) {
+      void driveNativeTransport({ type: "play" });
+      void driveNativeAudio({ type: "play" });
+    } else {
+      void driveNativeTransport({ type: "pause" });
+      void driveNativeAudio({ type: "pause" });
+    }
+  }, [dispatch, playing]);
 
   const step = useCallback(
     (deltaMs: number) => {
       const next = Math.max(0, Math.min(duration || 0, playhead + deltaMs));
       dispatch(setPlayhead(next));
-      if (playerRef) seekPlayer(Math.round((next / 1000) * fps));
+      void driveNativeTransport({ type: "seek", timeMs: next });
+      void driveNativeAudio({ type: "seek", timeMs: next });
     },
-    [dispatch, duration, fps, playhead, playerRef]
+    [dispatch, duration, playhead]
   );
 
   return (
