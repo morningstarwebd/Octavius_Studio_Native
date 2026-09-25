@@ -181,6 +181,22 @@ test("turning it on immediately asks for a frame", async () => {
 	);
 });
 
+test("turning it on while playing does not compete with the stream", async () => {
+	let refreshed = 0;
+	const outcome = await applyNativePreviewToggle(
+		false,
+		async () => ({ enabled: true }),
+		() => {
+			refreshed += 1;
+		},
+		() => {},
+		() => {},
+		() => true,
+	);
+	assert.equal(outcome.enabled, true);
+	assert.equal(refreshed, 0);
+});
+
 test("turning it off does not ask for a frame", async () => {
 	let refreshed = 0;
 	await applyNativePreviewToggle(
