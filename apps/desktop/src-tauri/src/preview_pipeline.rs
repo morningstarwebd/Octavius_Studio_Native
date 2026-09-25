@@ -38,15 +38,17 @@
 //!   playhead derived from the engine's anchor so the visible motion does not
 //!   depend on the thread's wake cadence.
 //! * `FrameScheduler` tracks the newest frame the user wants. The render
-//!   worker samples the latest key before each pass and pushes every completed
-//!   render; the newest-wins delivery slot discards superseded frames.
+//!   worker samples the latest key before each pass and publishes every
+//!   completed render; the newest-wins preview ring coalesces superseded
+//!   frames.
 //! * The render worker runs in its own thread. It holds the cached
 //!   `RenderSnapshot` (an `Arc<Project>` plus cached providers and font
-//!   store) and produces `RenderedFrame` (RGBA fresh, or PNG bytes on cache
-//!   hit) for the newest desired frame on every pass.
-//! * The delivery worker reads the slot, encodes PNG, base64, and emits via
-//!   Tauri. It is decoupled from rendering so a slow IPC / busy main thread
-//!   cannot backpressure the renderer.
+//!   store) and produces `RenderedFrame` (RGBA, fresh or cache-served) for
+//!   the newest desired frame on every pass.
+//! * The delivery worker takes the newest ready frame and hands it to the
+//!   configured `PreviewSink` (WebView2 shared buffers on Windows, PNG/base64
+//!   only as the compatibility fallback). It is decoupled from rendering so
+//!   a slow presentation path cannot backpressure the renderer.
 //!
 //! BACKWARD COMPATIBILITY
 //! ======================
@@ -68,20 +70,24 @@
 //!   `render-loop.snapshot-error` — failure legs (rare)
 //! * `render.snapshot.build`     — duration of the snapshot rebuild path
 //! * `render.snapshot.hit` / `render.snapshot.miss` — snapshot cache outcome
+//! * `render.snapshot.retry-wait` — a partial snapshot was served while its
+//!   next retry was still paced
+//! * `render.snapshot.published` / `render.snapshot.discarded-stale-build` —
+//!   whether a completed build matched the generation it started from
 //! * `render-loop.cache-serve` / `render-loop.cache-insert` /
 //!   `render-loop.render` / `render-loop.base64` / `render-loop.emit` /
 //!   `render-loop.encoded` — per-phase durations
 //! * `clock.sample` — clock sampling duration
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
 use octavius_playback::frame_cache::FrameKey;
-use octavius_playback::scene::render_monitor_with_cached_resources_timed;
+use octavius_playback::scene::{render_preview_cancellable, SceneStageTimings};
 
 use ner_decoder::FrameProvider;
 use ner_renderer::fonts::build_font_store_with_deadline;
@@ -145,6 +151,281 @@ pub enum SnapshotBuildError {
 }
 
 // ---------------------------------------------------------------------------
+// Preview geometry, quality, timing, and run state
+// ---------------------------------------------------------------------------
+
+/// Interactive preview quality, independent of the sequence resolution.
+///
+/// Quality scales the sequence canvas before the transport budget is applied:
+/// `Full` performs no quality reduction, `Half` renders at 1/2 resolution and
+/// `Quarter` at 1/4. The transport budget can still downsample further, so
+/// `Full` means “no additional quality reduction”, not “full sequence pixels
+/// over IPC”.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PreviewQuality {
+    #[default]
+    Full,
+    Half,
+    Quarter,
+}
+
+impl PreviewQuality {
+    pub(crate) fn scale(self) -> f64 {
+        match self {
+            Self::Full => 1.0,
+            Self::Half => 0.5,
+            Self::Quarter => 0.25,
+        }
+    }
+}
+
+/// Sequence geometry: the timeline’s resolution and frame rate.
+///
+/// This is intentionally separate from preview settings. Changing preview
+/// quality must never mutate the sequence itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SequenceGeometry {
+    sequence_id: String,
+    width: u32,
+    height: u32,
+    fps: f64,
+}
+
+impl SequenceGeometry {
+    pub(crate) fn new(sequence_id: String, width: u32, height: u32, fps: f64) -> Self {
+        Self {
+            sequence_id,
+            width,
+            height,
+            fps,
+        }
+    }
+
+    pub(crate) fn sequence_id(&self) -> &str {
+        &self.sequence_id
+    }
+
+    pub(crate) fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub(crate) fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub(crate) fn fps(&self) -> f64 {
+        self.fps
+    }
+}
+
+/// Interactive preview settings: quality reduction plus the longest transport
+/// edge. The sequence stays authoritative; these settings only choose the
+/// renderer target.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreviewSettings {
+    quality: PreviewQuality,
+    max_edge: u32,
+}
+
+impl PreviewSettings {
+    pub(crate) fn new(quality: PreviewQuality, max_edge: u32) -> Self {
+        Self {
+            quality,
+            max_edge: max_edge.clamp(
+                super::PreviewConfig::MIN_DIMENSION,
+                super::PreviewConfig::MAX_DIMENSION,
+            ),
+        }
+    }
+
+    pub(crate) fn quality(&self) -> PreviewQuality {
+        self.quality
+    }
+
+    pub(crate) fn max_edge(&self) -> u32 {
+        self.max_edge
+    }
+}
+
+/// Choose a renderer target from sequence geometry and preview settings.
+///
+/// The sequence aspect is preserved. Quality reduction happens first; the
+/// transport budget is then applied to the longest edge. `(0, 0)` means
+/// “canvas unknown” and falls back to 16:9, matching the legacy helper.
+pub(crate) fn preview_size(geometry: &SequenceGeometry, settings: &PreviewSettings) -> (u32, u32) {
+    let (sequence_width, sequence_height) = if geometry.width() == 0 || geometry.height() == 0 {
+        (16, 9)
+    } else {
+        (geometry.width(), geometry.height())
+    };
+    let scale = settings.quality().scale();
+    let mut width = ((sequence_width as f64 * scale).round() as u32).max(1);
+    let mut height = ((sequence_height as f64 * scale).round() as u32).max(1);
+    let longest = width.max(height);
+    if longest > settings.max_edge() {
+        let budget_scale = settings.max_edge() as f64 / longest as f64;
+        width = ((width as f64 * budget_scale).round() as u32).max(1);
+        height = ((height as f64 * budget_scale).round() as u32).max(1);
+    }
+    (width, height)
+}
+
+/// Viewport rectangle for presentation-layer fitting.
+///
+/// The renderer owns sequence/crop/scale/transform decisions. The monitor only
+/// needs this final fit: scale the preview source uniformly and center it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContainedRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl ContainedRect {
+    pub fn x(&self) -> f64 {
+        self.x
+    }
+
+    pub fn y(&self) -> f64 {
+        self.y
+    }
+
+    pub fn width(&self) -> f64 {
+        self.width
+    }
+
+    pub fn height(&self) -> f64 {
+        self.height
+    }
+}
+
+/// Fit a preview source inside a monitor viewport while preserving aspect
+/// ratio. Returns `None` for a degenerate source or viewport.
+pub fn contain_size(
+    source_width: u32,
+    source_height: u32,
+    viewport_width: u32,
+    viewport_height: u32,
+) -> Option<ContainedRect> {
+    if source_width == 0 || source_height == 0 || viewport_width == 0 || viewport_height == 0 {
+        return None;
+    }
+    let scale = (viewport_width as f64 / source_width as f64)
+        .min(viewport_height as f64 / source_height as f64);
+    let width = source_width as f64 * scale;
+    let height = source_height as f64 * scale;
+    Some(ContainedRect {
+        x: (viewport_width as f64 - width) / 2.0,
+        y: (viewport_height as f64 - height) / 2.0,
+        width,
+        height,
+    })
+}
+
+/// Frame budget for a nominal playback rate: 33.3 ms at 30 fps, 16.7 ms at 60
+/// fps. The renderer may finish slower, but this is the deadline playback uses
+/// to decide whether it missed its presentation window.
+pub(crate) fn frame_deadline(fps: f64) -> Duration {
+    Duration::from_secs_f64(1.0 / fps.clamp(1.0, 120.0))
+}
+
+/// True when rendering started at `start` has already missed `fps`’s frame
+/// budget.
+pub(crate) fn deadline_exceeded(start: Instant, fps: f64) -> bool {
+    start.elapsed() >= frame_deadline(fps)
+}
+
+/// One preview frame’s staged costs, independent of transport encoding.
+///
+/// Snapshot acquisition is measured by the worker; scene stages come from the
+/// renderer. Keeping these separate identifies whether a miss is input
+/// preparation, decoding, effects, compositing, scaling, or presentation.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PreviewTiming {
+    frame_index: u64,
+    snapshot_us: u64,
+    project_to_state_us: u64,
+    eval_us: u64,
+    decode_us: u64,
+    effects_us: u64,
+    composite_us: u64,
+    grading_us: u64,
+    scale_us: u64,
+    dropped: bool,
+}
+
+impl PreviewTiming {
+    pub(crate) fn for_render(
+        frame_index: u64,
+        snapshot_us: u64,
+        stages: SceneStageTimings,
+        dropped: bool,
+    ) -> Self {
+        Self {
+            frame_index,
+            snapshot_us,
+            project_to_state_us: stages.project_to_state_us,
+            eval_us: stages.eval_us,
+            decode_us: stages.raster.media_fetch_us,
+            effects_us: stages.raster.effects_us,
+            composite_us: stages.raster.composite_us,
+            grading_us: stages.raster.grading_us,
+            scale_us: stages.scale_us,
+            dropped,
+        }
+    }
+
+    pub(crate) fn frame_index(&self) -> u64 {
+        self.frame_index
+    }
+
+    pub(crate) fn dropped(&self) -> bool {
+        self.dropped
+    }
+
+    pub(crate) fn with_snapshot_us(mut self, snapshot_us: u64) -> Self {
+        self.snapshot_us = snapshot_us;
+        self
+    }
+
+    /// Perf-counter samples for this frame. The caller owns aggregation and
+    /// presentation; this only names each render stage once.
+    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 8] {
+        [
+            ("render.scene.snapshot", self.snapshot_us),
+            ("render.scene.project-to-state", self.project_to_state_us),
+            ("render.scene.eval", self.eval_us),
+            ("render.scene.decode", self.decode_us),
+            ("render.scene.effects", self.effects_us),
+            ("render.scene.composite", self.composite_us),
+            ("render.scene.grading", self.grading_us),
+            ("render.scene.scale", self.scale_us),
+        ]
+    }
+}
+
+/// Whether the preview worker should render or park.
+///
+/// This makes the run condition explicit instead of spreading
+/// `enabled && playing` checks through worker code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreviewRunState {
+    Playing,
+    Parked,
+}
+
+impl PreviewRunState {
+    pub(crate) fn from_parts(enabled: bool, playing: bool) -> Self {
+        if enabled && playing {
+            Self::Playing
+        } else {
+            Self::Parked
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Frame key
 // ---------------------------------------------------------------------------
 
@@ -188,8 +469,8 @@ impl PreviewFrameKey {
 ///
 /// Both the playback clock and the render loop touch this. The render worker
 /// samples the latest index before each render pass and delivers the newest
-/// completed frame; superseded frames are discarded by the newest-wins
-/// delivery slot (which only drops a frame a newer one replaces), never by
+/// completed frame; superseded frames are coalesced by the newest-wins
+/// preview ring (which only drops a frame a newer one replaces), never by
 /// dropping a just-rendered frame into a vacuum — that starved delivery
 /// whenever a render outlived its frame window.
 #[derive(Default)]
@@ -233,84 +514,429 @@ impl FrameScheduler {
 }
 
 // ---------------------------------------------------------------------------
-// Delivery slot
+// Bounded preview ring
 // ---------------------------------------------------------------------------
 
-/// Latest-only delivery slot between the render worker and the delivery worker.
+/// Default number of completed-frame slots.
 ///
-/// Newest-wins buffer with capacity 1: the renderer overwrites; the delivery
-/// worker reads+clears. When the delivery worker is busy, the next push
-/// overwrites the slot, so the delivery worker is always serving the newest
-/// completed frame — never a backlog.
+/// Four slots cover the blueprint’s READY/RENDERING/FREE lifecycle with one
+/// spare: the renderer can publish while presentation consumes the newest
+/// frame and obsolete frames wait to be coalesced. The ring never grows.
+const DEFAULT_PREVIEW_RING_CAPACITY: usize = 4;
+/// Hard upper bound for the ring. Preview RGBA is `width × height × 4` bytes,
+/// so even this small bound needs an explicit ceiling.
+const MAX_PREVIEW_RING_CAPACITY: usize = 8;
+
+/// Which pixel representation a ring slot carries.
 ///
-/// `push` wakes one blocked `take_blocking` caller, so the delivery worker
-/// sleeps with zero wakeups while the slot is empty instead of polling.
-pub struct DeliverySlot {
-    inner: Mutex<Option<RenderedFrame>>,
-    cvar: Condvar,
-    /// Diagnostic: how often the renderer found the slot still occupied (the
-    /// delivery worker hadn't drained the previous frame yet).
-    overwritten: AtomicU64,
+/// Fresh renders carry RGBA for a future zero-copy/shared presentation plane.
+/// Cache-hit frames may carry already-encoded PNG bytes for the compatibility
+/// PNG fallback; those frames must never be mistaken for raw pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewPixelSource {
+    Rgba,
+    EncodedPng,
 }
 
-impl DeliverySlot {
-    pub fn new() -> Self {
+/// Control-plane identity for one completed frame.
+///
+/// The scheduler/transport owns these values; the ring only preserves them
+/// alongside the pixels so presentation can synchronize without asking React
+/// or re-reading the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameControl {
+    sequence: u64,
+    timestamp_us: i64,
+    generation: u64,
+    revision: u64,
+}
+
+impl FrameControl {
+    pub fn new(sequence: u64, timestamp_us: i64, generation: u64, revision: u64) -> Self {
         Self {
-            inner: Mutex::new(None),
-            cvar: Condvar::new(),
-            overwritten: AtomicU64::new(0),
+            sequence,
+            timestamp_us,
+            generation,
+            revision,
         }
     }
 
-    /// Push a frame. If the slot already held a frame, increment the
-    /// overwritten counter — the delivery worker will see only the newest.
-    /// Wakes one blocked `take_blocking` caller, if any.
-    pub fn push(&self, frame: RenderedFrame) {
-        // Phase 0 frame-identity trace (diagnostic only): every frame
-        // entering the newest-wins slot. The overwrite count distinguishes
-        // backpressure (delivery busy) from a stall (no pushes at all).
-        let pushed_frame = frame.key.frame_index;
-        let pushed_time_ms = frame.time_ms;
-        {
-            let mut slot = self.inner.lock();
-            if slot.is_some() {
-                self.overwritten.fetch_add(1, Ordering::Relaxed);
-            }
-            *slot = Some(frame);
-        }
-        self.cvar.notify_one();
-        tracing::debug!(
-            target: "native_preview",
-            pushed_frame = pushed_frame,
-            pushed_time_ms = pushed_time_ms,
-            overwritten = self.overwritten_count(),
-            "delivery.push",
-        );
+    pub fn sequence(&self) -> u64 {
+        self.sequence
     }
 
-    /// Take the frame, leaving the slot empty.
-    pub fn take(&self) -> Option<RenderedFrame> {
-        self.inner.lock().take()
+    pub fn timestamp_us(&self) -> i64 {
+        self.timestamp_us
     }
 
-    /// Block until a frame is available, then take it. Never spins: the
-    /// thread parks inside the condvar until `push` wakes it. Spurious
-    /// wakeups re-check the slot under the same lock.
-    pub fn take_blocking(&self) -> RenderedFrame {
-        let mut slot = self.inner.lock();
-        while slot.is_none() {
-            self.cvar.wait(&mut slot);
-        }
-        slot.take().expect("slot filled while holding the lock")
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
-    /// Diagnostic.
-    pub fn overwritten_count(&self) -> u64 {
-        self.overwritten.load(Ordering::Relaxed)
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 }
 
-impl Default for DeliverySlot {
+/// Pixel-plane descriptor for a published frame.
+///
+/// A future presentation bridge can transfer this small metadata record while
+/// pixels stay in the ring/shared surface. `slot` identifies the ring slot the
+/// frame occupies until the consumer releases it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameDescriptor {
+    sequence: u64,
+    ring_sequence: u64,
+    frame_index: u64,
+    timestamp_us: i64,
+    width: u32,
+    height: u32,
+    stride: u32,
+    generation: u64,
+    revision: u64,
+    pixel_source: PreviewPixelSource,
+    slot: u32,
+}
+
+impl FrameDescriptor {
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn ring_sequence(&self) -> u64 {
+        self.ring_sequence
+    }
+
+    pub fn frame_index(&self) -> u64 {
+        self.frame_index
+    }
+
+    pub fn timestamp_us(&self) -> i64 {
+        self.timestamp_us
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn stride(&self) -> u32 {
+        self.stride
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn pixel_source(&self) -> PreviewPixelSource {
+        self.pixel_source
+    }
+
+    pub fn slot(&self) -> u32 {
+        self.slot
+    }
+}
+
+/// Typed failure for a frame that cannot enter the ring.
+///
+/// The ring has fixed capacity and fixed pixel contracts; invalid input is
+/// rejected instead of growing memory or poisoning presentation.
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewRingError {
+    #[error("preview frame has invalid dimensions {width}x{height}")]
+    InvalidDimensions { width: u32, height: u32 },
+    #[error("preview RGBA length {actual} does not match {width}x{height}")]
+    InvalidPixels {
+        width: u32,
+        height: u32,
+        actual: usize,
+    },
+    #[error("no preview ring slot is available")]
+    NoFreeSlot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreviewSlotState {
+    Free,
+    Ready,
+    Consumed,
+}
+
+struct PreviewSlot {
+    state: PreviewSlotState,
+    frame: Option<RenderedFrame>,
+    descriptor: Option<FrameDescriptor>,
+}
+
+struct RingInner {
+    slots: Vec<PreviewSlot>,
+    ready: VecDeque<usize>,
+}
+
+/// Bounded newest-wins ring between the render worker and presentation.
+///
+/// The renderer publishes completed frames; the consumer always takes the
+/// newest ready frame. Older ready frames are coalesced rather than queued,
+/// so a slow presentation path lowers the delivered frame rate instead of
+/// accumulating latency. Capacity is fixed at construction.
+///
+/// Explicit slot lifecycle:
+///
+/// `publish` → `READY` → `take_latest*` → `CONSUMED` → `release` → `FREE`
+pub struct PreviewRing {
+    inner: Mutex<RingInner>,
+    cvar: Condvar,
+    capacity: usize,
+    published: AtomicU64,
+    dropped: AtomicU64,
+}
+
+impl PreviewRing {
+    pub fn new() -> Self {
+        Self::with_capacity(DEFAULT_PREVIEW_RING_CAPACITY)
+    }
+
+    pub fn with_capacity(capacity: usize) -> Self {
+        let capacity = capacity.clamp(1, MAX_PREVIEW_RING_CAPACITY);
+        Self {
+            inner: Mutex::new(RingInner {
+                slots: (0..capacity)
+                    .map(|_| PreviewSlot {
+                        state: PreviewSlotState::Free,
+                        frame: None,
+                        descriptor: None,
+                    })
+                    .collect(),
+                ready: VecDeque::with_capacity(capacity),
+            }),
+            cvar: Condvar::new(),
+            capacity,
+            published: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Frames currently waiting for consumption. Newest-wins consumption
+    /// normally keeps this at zero or one; a larger value means presentation
+    /// is behind rendering.
+    pub fn ready_len(&self) -> usize {
+        self.inner.lock().ready.len()
+    }
+
+    /// Completed frames ever published, including coalesced ones.
+    pub fn published_count(&self) -> u64 {
+        self.published.load(Ordering::Relaxed)
+    }
+
+    /// Published frames discarded before consumption, either by ring
+    /// backpressure or by newest-wins consumption.
+    pub fn dropped_count(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+
+    /// Publish a completed frame and return its pixel-plane descriptor.
+    ///
+    /// RGBA frames are validated against their dimensions. Cache-hit frames
+    /// carrying `encoded_png` keep the PNG-fallback contract and carry no RGBA
+    /// stride. When every slot is occupied, the oldest ready frame is evicted;
+    /// the consumer therefore always sees the newest completed frame.
+    pub fn publish(
+        &self,
+        frame: RenderedFrame,
+        control: FrameControl,
+    ) -> Result<FrameDescriptor, PreviewRingError> {
+        let pixel_source = if frame.encoded_png.is_some() {
+            PreviewPixelSource::EncodedPng
+        } else {
+            PreviewPixelSource::Rgba
+        };
+        let stride = match pixel_source {
+            PreviewPixelSource::EncodedPng => 0,
+            PreviewPixelSource::Rgba => {
+                if frame.width == 0 || frame.height == 0 {
+                    return Err(PreviewRingError::InvalidDimensions {
+                        width: frame.width,
+                        height: frame.height,
+                    });
+                }
+                let expected = (frame.width as usize)
+                    .checked_mul(frame.height as usize)
+                    .and_then(|pixels| pixels.checked_mul(4))
+                    .ok_or(PreviewRingError::InvalidDimensions {
+                        width: frame.width,
+                        height: frame.height,
+                    })?;
+                if frame.rgba.len() != expected {
+                    return Err(PreviewRingError::InvalidPixels {
+                        width: frame.width,
+                        height: frame.height,
+                        actual: frame.rgba.len(),
+                    });
+                }
+                frame
+                    .width
+                    .checked_mul(4)
+                    .ok_or(PreviewRingError::InvalidDimensions {
+                        width: frame.width,
+                        height: frame.height,
+                    })?
+            }
+        };
+
+        let descriptor = {
+            let mut inner = self.inner.lock();
+            let ring_sequence = self.published.fetch_add(1, Ordering::Relaxed);
+            let slot = self.acquire_slot(&mut inner)?;
+            let slot_id = u32::try_from(slot).map_err(|_| PreviewRingError::NoFreeSlot)?;
+            let descriptor = FrameDescriptor {
+                sequence: control.sequence(),
+                ring_sequence,
+                frame_index: frame.key.frame_index,
+                timestamp_us: control.timestamp_us(),
+                width: frame.width,
+                height: frame.height,
+                stride,
+                generation: control.generation(),
+                revision: control.revision(),
+                pixel_source,
+                slot: slot_id,
+            };
+            inner.slots[slot].state = PreviewSlotState::Ready;
+            inner.slots[slot].frame = Some(frame);
+            inner.slots[slot].descriptor = Some(descriptor);
+            inner.ready.push_back(slot);
+            tracing::debug!(
+                target: "native_preview",
+                published_frame = descriptor.frame_index,
+                timestamp_us = descriptor.timestamp_us,
+                slot = descriptor.slot,
+                pixel_source = ?descriptor.pixel_source,
+                ready = inner.ready.len(),
+                dropped = self.dropped_count(),
+                "preview_ring.publish",
+            );
+            descriptor
+        };
+        self.cvar.notify_one();
+        Ok(descriptor)
+    }
+
+    /// Take the newest ready frame, coalescing older ones. Returns the frame,
+    /// its descriptor, and the number of older ready frames discarded.
+    pub fn take_latest(&self) -> Option<(RenderedFrame, FrameDescriptor, u64)> {
+        let mut inner = self.inner.lock();
+        let newest = inner.ready.pop_back()?;
+        let skipped = inner.ready.len() as u64;
+        while let Some(obsolete) = inner.ready.pop_front() {
+            inner.slots[obsolete].state = PreviewSlotState::Free;
+            inner.slots[obsolete].frame = None;
+            inner.slots[obsolete].descriptor = None;
+        }
+        if skipped > 0 {
+            self.dropped.fetch_add(skipped, Ordering::Relaxed);
+        }
+        let slot = &mut inner.slots[newest];
+        slot.state = PreviewSlotState::Consumed;
+        let frame = slot.frame.take().expect("ready slot holds a frame");
+        let descriptor = slot
+            .descriptor
+            .take()
+            .expect("ready slot holds a descriptor");
+        Some((frame, descriptor, skipped))
+    }
+
+    /// Block until a frame is available, then take the newest ready frame.
+    /// Never spins: the thread parks inside the condvar until `publish` wakes
+    /// it. Spurious wakeups re-check the queue under the same lock.
+    pub fn take_latest_blocking(&self) -> (RenderedFrame, FrameDescriptor, u64) {
+        let mut inner = self.inner.lock();
+        while inner.ready.is_empty() {
+            self.cvar.wait(&mut inner);
+        }
+        let newest = inner.ready.pop_back().expect("ready queue is nonempty");
+        let skipped = inner.ready.len() as u64;
+        while let Some(obsolete) = inner.ready.pop_front() {
+            inner.slots[obsolete].state = PreviewSlotState::Free;
+            inner.slots[obsolete].frame = None;
+            inner.slots[obsolete].descriptor = None;
+        }
+        if skipped > 0 {
+            self.dropped.fetch_add(skipped, Ordering::Relaxed);
+        }
+        let slot = &mut inner.slots[newest];
+        slot.state = PreviewSlotState::Consumed;
+        let frame = slot.frame.take().expect("ready slot holds a frame");
+        let descriptor = slot
+            .descriptor
+            .take()
+            .expect("ready slot holds a descriptor");
+        (frame, descriptor, skipped)
+    }
+
+    /// Take the newest ready frame and immediately release its slot. This is
+    /// the compatibility path for consumers that copy pixels out synchronously.
+    pub fn take_frame(&self) -> Option<RenderedFrame> {
+        let (frame, descriptor, _) = self.take_latest()?;
+        self.release(descriptor.slot());
+        Some(frame)
+    }
+
+    /// Block until a frame is available, take the newest, and release its slot.
+    pub fn take_frame_blocking(&self) -> RenderedFrame {
+        let (frame, descriptor, _) = self.take_latest_blocking();
+        self.release(descriptor.slot());
+        frame
+    }
+
+    /// Release a consumed slot. Returns `false` for an unknown slot or a slot
+    /// that was not consumed, so a double release cannot silently corrupt the
+    /// ring.
+    pub fn release(&self, slot: u32) -> bool {
+        let Ok(index) = usize::try_from(slot) else {
+            return false;
+        };
+        let mut inner = self.inner.lock();
+        let Some(entry) = inner.slots.get_mut(index) else {
+            return false;
+        };
+        if entry.state != PreviewSlotState::Consumed {
+            return false;
+        }
+        entry.state = PreviewSlotState::Free;
+        true
+    }
+
+    fn acquire_slot(&self, inner: &mut RingInner) -> Result<usize, PreviewRingError> {
+        if let Some(slot) = inner
+            .slots
+            .iter()
+            .position(|entry| entry.state == PreviewSlotState::Free)
+        {
+            return Ok(slot);
+        }
+        let Some(oldest) = inner.ready.pop_front() else {
+            return Err(PreviewRingError::NoFreeSlot);
+        };
+        inner.slots[oldest].state = PreviewSlotState::Free;
+        inner.slots[oldest].frame = None;
+        inner.slots[oldest].descriptor = None;
+        self.dropped.fetch_add(1, Ordering::Relaxed);
+        Ok(oldest)
+    }
+}
+
+impl Default for PreviewRing {
     fn default() -> Self {
         Self::new()
     }
@@ -385,12 +1011,13 @@ impl Default for PreviewWaker {
 // ---------------------------------------------------------------------------
 
 /// One rendered frame's identity + pixels. Internal — never crosses the IPC
-/// boundary (the delivery worker re-encodes to the wire shape).
+/// boundary (the presentation sink decides the wire shape).
 ///
-/// A frame carries exactly one pixel representation: freshly rendered RGBA,
-/// or already-encoded PNG bytes served from the raster cache. The two are
-/// never mixed — stuffing PNG bytes into `rgba` would poison the frame cache
-/// if the delivery worker ever re-encoded them.
+/// A frame carries exactly one pixel representation: RGBA, freshly rendered
+/// or served from the raster cache. `encoded_png` may carry already-encoded
+/// PNG bytes for the compatibility fallback; those frames must never be
+/// mistaken for raw pixels. The two are never mixed — stuffing PNG bytes
+/// into `rgba` would poison the frame cache if a sink ever re-encoded them.
 #[derive(Debug, Clone)]
 pub struct RenderedFrame {
     pub key: PreviewFrameKey,
@@ -398,12 +1025,12 @@ pub struct RenderedFrame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
-    /// PNG bytes already produced for this key (cache-hit path). When `Some`,
-    /// the delivery worker must use these bytes directly and must NOT run
+    /// PNG bytes already produced for this key (fallback path only). When
+    /// `Some`, the PNG sink must use these bytes directly and must NOT run
     /// `rgba` through the PNG encoder.
     pub encoded_png: Option<Vec<u8>>,
     /// Sorted list of sources the renderer had to skip (mirrors the existing
-    /// `PreviewFrame.skipped_sources` for the delivery worker to copy).
+    /// `PreviewFrame.skipped_sources` for the presentation sink to copy).
     pub skipped_sources: Vec<String>,
 }
 
@@ -418,6 +1045,10 @@ pub struct RenderSnapshot {
     /// mediaAssets). Not a counter on the project itself, because transport
     /// mirrors (SetPlayhead) must NOT invalidate the renderer.
     pub revision: u64,
+    /// Whether every required media source was available when this snapshot
+    /// was built. A partial snapshot remains servable, but it must not be
+    /// mistaken for a complete picture of the current revision.
+    pub complete: bool,
     pub project: Arc<Project>,
     /// Sorted list of media sources the renderer needs. Equal to the
     /// `MediaProviderCache`'s last-snapshotted set.
@@ -443,12 +1074,18 @@ pub struct RenderSnapshot {
 /// The snapshot is rebuilt only when the project changes (revision bump)
 /// OR when the font/used-families pair changes. During steady-state playback
 /// the renderer holds the same `Arc<RenderSnapshot>` across many frames.
+/// Minimum interval between rebuild attempts for a snapshot whose media set
+/// is incomplete. A partial result must be retried without turning every
+/// render-loop pass into another full-budget rebuild.
+pub const SNAPSHOT_RETRY_INTERVAL: Duration = Duration::from_secs(8);
+
 pub struct SnapshotCache {
     inner: Mutex<Option<Arc<RenderSnapshot>>>,
     /// Monotonic counter incremented by the dispatch listener whenever the
     /// project's render-relevant slices change. The render loop compares
     /// against this to decide whether to rebuild.
     pub revision: AtomicU64,
+    last_attempt: Mutex<Option<Instant>>,
 }
 
 impl SnapshotCache {
@@ -456,6 +1093,7 @@ impl SnapshotCache {
         Self {
             inner: Mutex::new(None),
             revision: AtomicU64::new(0),
+            last_attempt: Mutex::new(None),
         }
     }
 
@@ -467,6 +1105,9 @@ impl SnapshotCache {
     /// by comparing [`RenderSnapshot::revision`] against this counter — see
     /// [`SnapshotCache::is_fresh`].
     pub fn invalidate(&self) {
+        // Hold the snapshot slot while bumping the revision so a concurrent
+        // publish cannot stamp an in-flight build with the new generation.
+        let _slot = self.inner.lock();
         self.revision.fetch_add(1, Ordering::Release);
     }
 
@@ -477,21 +1118,59 @@ impl SnapshotCache {
         self.inner.lock().clone()
     }
 
-    /// True when a cached snapshot exists AND matches the current revision
-    /// (no rebuild needed).
+    /// True when a cached snapshot exists, matches the current revision, and
+    /// contains the complete media set (no rebuild needed).
     pub fn is_fresh(&self) -> bool {
+        let slot = self.inner.lock();
         let revision = self.revision.load(Ordering::Acquire);
-        self.inner
-            .lock()
-            .as_ref()
-            .is_some_and(|snap| snap.revision == revision)
+        slot.as_ref()
+            .is_some_and(|snap| snap.revision == revision && snap.complete)
+    }
+
+    /// Whether a rebuild should be attempted now. A missing or stale snapshot
+    /// always qualifies. An incomplete snapshot at the current revision
+    /// qualifies only after the retry interval, so a persistently slow source
+    /// does not consume a full rebuild budget on every render pass.
+    pub fn rebuild_due(&self) -> bool {
+        let current = self.current();
+        let Some(snapshot) = current else {
+            return true;
+        };
+        if snapshot.revision != self.revision.load(Ordering::Acquire) {
+            return true;
+        }
+        if snapshot.complete {
+            return false;
+        }
+        match *self.last_attempt.lock() {
+            None => true,
+            Some(attempt) => attempt.elapsed() >= SNAPSHOT_RETRY_INTERVAL,
+        }
+    }
+
+    /// Record that a rebuild attempt has started. Partial snapshots use this
+    /// timestamp to pace their next retry.
+    pub fn mark_rebuild_attempt(&self) {
+        *self.last_attempt.lock() = Some(Instant::now());
     }
 
     /// Publish a freshly-built snapshot, stamping it with the current
     /// revision so [`SnapshotCache::is_fresh`] recognizes it.
-    pub fn publish(&self, mut snap: RenderSnapshot) {
-        snap.revision = self.revision.load(Ordering::Acquire);
-        *self.inner.lock() = Some(Arc::new(snap));
+    pub fn publish(&self, snap: RenderSnapshot) {
+        self.publish_if_current(snap, self.revision.load(Ordering::Acquire));
+    }
+
+    /// Publish only when `expected_revision` is still current. Returns whether
+    /// the snapshot was stored. A build that overlapped an invalidation is
+    /// discarded instead of being stamped as the newer generation.
+    pub fn publish_if_current(&self, mut snap: RenderSnapshot, expected_revision: u64) -> bool {
+        let mut slot = self.inner.lock();
+        if self.revision.load(Ordering::Acquire) != expected_revision {
+            return false;
+        }
+        snap.revision = expected_revision;
+        *slot = Some(Arc::new(snap));
+        true
     }
 
     /// The current revision. Caller compares against the project state to
@@ -569,7 +1248,8 @@ pub fn build_snapshot(
     }
     let required_sources = super::media_providers::required_sources_pub(&project);
     let media_outcome = media.snapshot_with_deadline(&project, deadline);
-    if !media_outcome.timed_out_sources().is_empty() {
+    let complete = media_outcome.timed_out_sources().is_empty();
+    if !complete {
         tracing::warn!(
             target: "native_preview",
             timed_out = ?media_outcome.timed_out_sources(),
@@ -633,7 +1313,8 @@ pub fn build_snapshot(
         "snapshot.end",
     );
     Ok(RenderSnapshot {
-        revision: 0, // stamped by SnapshotCache::publish
+        revision: 0, // stamped by SnapshotCache::publish_if_current
+        complete,
         project,
         required_sources,
         providers,
@@ -656,6 +1337,27 @@ pub fn render_frame(
     height: u32,
     fps: f64,
 ) -> Result<RenderedFrame, anyhow::Error> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    render_frame_cancellable(snapshot, time_ms, width, height, fps, &cancel)?
+        .map(|(rendered, _)| rendered)
+        .ok_or_else(|| anyhow::anyhow!("preview render unexpectedly observed cancellation"))
+}
+
+/// Render one cancellable frame from a `RenderSnapshot`.
+///
+/// The stage order, pixels, and diagnostics match [`render_frame`]. `Ok(None)`
+/// means cancellation was requested while rendering; the caller must drop the
+/// partial work and serve the newer request. The returned timing lets the
+/// worker attribute a miss to snapshot, decode, effects, compositing, scaling,
+/// or presentation instead of reporting only a total.
+pub fn render_frame_cancellable(
+    snapshot: &RenderSnapshot,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    fps: f64,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Option<(RenderedFrame, PreviewTiming)>, anyhow::Error> {
     let key = PreviewFrameKey::at_time(time_ms, fps, width, height);
     // Diagnostic only: wall time of the scene pass below.
     let render_t0 = Instant::now();
@@ -670,14 +1372,18 @@ pub fn render_frame(
         height = height,
         "render_frame.build",
     );
-    let (rendered, stages) = render_monitor_with_cached_resources_timed(
+    let Some((rendered, stages)) = render_preview_cancellable(
         &snapshot.project,
         time_ms,
         width,
         height,
         &snapshot.providers,
         &snapshot.font_store,
-    )?;
+        cancel,
+    )?
+    else {
+        return Ok(None);
+    };
     // Diagnostic only: wall time of the scene pass (evaluate + rasterize +
     // the provider fetch inside). Pairs with `render_frame.build` above.
     // P0 split events below attribute the same span to its four stages; their
@@ -686,6 +1392,8 @@ pub fn render_frame(
         target: "native_preview",
         time_ms = time_ms,
         desired_frame = key.frame_index,
+        internal_w = stages.internal_width,
+        internal_h = stages.internal_height,
         project_to_state_us = stages.project_to_state_us,
         eval_us = stages.eval_us,
         raster_us = stages.raster_us,
@@ -713,15 +1421,19 @@ pub fn render_frame(
         "render_frame.done",
     );
     let skipped_sources = collect_skipped(snapshot, time_ms);
-    Ok(RenderedFrame {
-        key,
-        time_ms,
-        width: rendered.width,
-        height: rendered.height,
-        rgba: rendered.rgba,
-        encoded_png: None,
-        skipped_sources,
-    })
+    let timing = PreviewTiming::for_render(key.frame_index, 0, stages, false);
+    Ok(Some((
+        RenderedFrame {
+            key,
+            time_ms,
+            width: rendered.width,
+            height: rendered.height,
+            rgba: rendered.rgba,
+            encoded_png: None,
+            skipped_sources,
+        },
+        timing,
+    )))
 }
 
 /// The "skipped" list is what the delivery worker emits on the wire. We
@@ -740,7 +1452,7 @@ fn collect_skipped(snapshot: &RenderSnapshot, _time_ms: f64) -> Vec<String> {
 
 // ---------------------------------------------------------------------------
 // Tests — the rendering pipeline is the only safe place to unit-test the
-// scheduler + delivery slot without spinning up Tauri.
+// scheduler + preview ring without spinning up Tauri.
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -784,11 +1496,13 @@ mod tests {
         assert_eq!(k4.frame_index, 60);
     }
 
-    /// The delivery slot keeps only the newest frame: a second push while
-    /// the slot is occupied increments the overwritten counter.
+    /// The preview ring keeps the newest frame and tracks coalescing: two
+    /// publications followed by one take deliver the latest frame, free its
+    /// slot on release, and count the obsolete frame as dropped.
     #[test]
-    fn delivery_slot_overwrites_and_counts() {
-        let slot = DeliverySlot::new();
+    fn preview_ring_publishes_newest_and_tracks_lifecycle() {
+        let ring = PreviewRing::new();
+        let control = FrameControl::new(7, 66_600, 3, 5);
         let f1 = RenderedFrame {
             key: PreviewFrameKey {
                 frame_index: 1,
@@ -815,15 +1529,222 @@ mod tests {
             encoded_png: None,
             skipped_sources: vec![],
         };
-        slot.push(f1);
-        assert_eq!(slot.overwritten_count(), 0);
-        slot.push(f2);
-        assert_eq!(slot.overwritten_count(), 1);
-        // The drain returns the LATEST frame.
-        let taken = slot.take().expect("frame must be present");
+        let first = ring.publish(f1, control).expect("valid RGBA publishes");
+        let second = ring.publish(f2, control).expect("valid RGBA publishes");
+        assert_ne!(first.slot(), second.slot());
+        assert_eq!(ring.published_count(), 2);
+        assert_eq!(ring.ready_len(), 2);
+
+        let (taken, descriptor, skipped) = ring.take_latest().expect("frame must be present");
         assert_eq!(taken.key.frame_index, 2);
-        // Slot is now empty; an overwrite counter is preserved for tests.
-        assert!(slot.take().is_none());
+        assert_eq!(descriptor.slot(), second.slot());
+        assert_eq!(descriptor.sequence(), 7);
+        assert_eq!(descriptor.timestamp_us(), 66_600);
+        assert_eq!(descriptor.generation(), 3);
+        assert_eq!(descriptor.revision(), 5);
+        assert_eq!(descriptor.pixel_source(), PreviewPixelSource::Rgba);
+        assert_eq!(descriptor.stride(), 16);
+        assert_eq!(skipped, 1);
+        assert!(ring.release(descriptor.slot()));
+        assert!(!ring.release(descriptor.slot()));
+        assert_eq!(ring.dropped_count(), 1);
+        assert_eq!(ring.ready_len(), 0);
+        assert!(ring.take_latest().is_none());
+    }
+
+    /// Preview quality scales the sequence before the transport budget, while
+    /// sequence identity never changes the renderer target.
+    #[test]
+    fn preview_size_separates_sequence_from_preview_quality() {
+        let geometry = SequenceGeometry::new("sequence-1".to_string(), 1920, 1080, 30.0);
+        assert_eq!(geometry.sequence_id(), "sequence-1");
+        assert_eq!(geometry.width(), 1920);
+        assert_eq!(geometry.height(), 1080);
+        assert_eq!(geometry.fps(), 30.0);
+
+        let full = PreviewSettings::new(PreviewQuality::Full, 640);
+        assert_eq!(full.quality(), PreviewQuality::Full);
+        assert_eq!(full.max_edge(), 640);
+        assert_eq!(preview_size(&geometry, &full), (640, 360));
+
+        let half = PreviewSettings::new(PreviewQuality::Half, 960);
+        assert_eq!(preview_size(&geometry, &half), (960, 540));
+
+        let quarter_geometry = SequenceGeometry::new("sequence-1".to_string(), 3840, 2160, 60.0);
+        let quarter = PreviewSettings::new(PreviewQuality::Quarter, 640);
+        assert_eq!(preview_size(&quarter_geometry, &quarter), (640, 360));
+
+        // Same pixels, different timeline identity: preview size is a pure
+        // function of geometry dimensions and preview settings.
+        let renamed = SequenceGeometry::new("sequence-2".to_string(), 1920, 1080, 60.0);
+        assert_eq!(
+            preview_size(&renamed, &full),
+            preview_size(&geometry, &full)
+        );
+    }
+
+    /// Viewport fitting preserves aspect ratio and centers the source. It
+    /// never decides sequence crop/scale/transform; it only fits pixels.
+    #[test]
+    fn contain_size_fits_and_centers_without_distortion() {
+        let fitted = contain_size(640, 360, 1920, 1080).expect("valid sizes fit");
+        assert_eq!(fitted.x(), 0.0);
+        assert_eq!(fitted.y(), 0.0);
+        assert_eq!(fitted.width(), 1920.0);
+        assert_eq!(fitted.height(), 1080.0);
+
+        let letterboxed = contain_size(1080, 1920, 1920, 1080).expect("portrait fits");
+        assert_eq!(letterboxed.width(), 607.5);
+        assert_eq!(letterboxed.height(), 1080.0);
+        assert_eq!(letterboxed.x(), (1920.0 - 607.5) / 2.0);
+        assert_eq!(letterboxed.y(), 0.0);
+
+        assert!(contain_size(0, 360, 1920, 1080).is_none());
+        assert!(contain_size(640, 360, 0, 1080).is_none());
+    }
+
+    /// Frame budgets are explicit: 30 fps allows ~33.3 ms and 60 fps allows
+    /// ~16.7 ms. Playback misses must be measured against these deadlines.
+    #[test]
+    fn frame_deadlines_match_nominal_playback_rates() {
+        assert_eq!(
+            frame_deadline(30.0).as_micros(),
+            Duration::from_secs_f64(1.0 / 30.0).as_micros()
+        );
+        assert_eq!(
+            frame_deadline(60.0).as_micros(),
+            Duration::from_secs_f64(1.0 / 60.0).as_micros()
+        );
+        assert!(!deadline_exceeded(Instant::now(), 30.0));
+        let past = Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .expect("one second ago is representable");
+        assert!(deadline_exceeded(past, 30.0));
+    }
+
+    /// Staged timing separates input preparation from decode, effects,
+    /// compositing, and scaling instead of reporting only a render total.
+    #[test]
+    fn preview_timing_names_each_render_stage_once() {
+        let stages = SceneStageTimings {
+            project_to_state_us: 11,
+            eval_us: 22,
+            raster_us: 33,
+            raster: ner_renderer::RasterStageTimings {
+                media_fetch_us: 44,
+                effects_us: 55,
+                composite_us: 66,
+                grading_us: 77,
+                ..Default::default()
+            },
+            scale_us: 88,
+            ..Default::default()
+        };
+        let timing = PreviewTiming::for_render(9, 7, stages, true).with_snapshot_us(5);
+        assert_eq!(timing.frame_index(), 9);
+        assert!(timing.dropped());
+        let samples = timing.counter_samples();
+        assert!(samples.contains(&("render.scene.snapshot", 5)));
+        assert!(samples.contains(&("render.scene.project-to-state", 11)));
+        assert!(samples.contains(&("render.scene.eval", 22)));
+        assert!(samples.contains(&("render.scene.decode", 44)));
+        assert!(samples.contains(&("render.scene.effects", 55)));
+        assert!(samples.contains(&("render.scene.composite", 66)));
+        assert!(samples.contains(&("render.scene.grading", 77)));
+        assert!(samples.contains(&("render.scene.scale", 88)));
+    }
+
+    /// The worker renders only while preview is enabled and transport is
+    /// playing; every other combination parks.
+    #[test]
+    fn preview_run_state_distinguishes_playing_from_parked() {
+        assert_eq!(
+            PreviewRunState::from_parts(true, true),
+            PreviewRunState::Playing
+        );
+        assert_eq!(
+            PreviewRunState::from_parts(true, false),
+            PreviewRunState::Parked
+        );
+        assert_eq!(
+            PreviewRunState::from_parts(false, true),
+            PreviewRunState::Parked
+        );
+    }
+
+    /// Backpressure never grows the ring: the oldest ready frame is evicted
+    /// and newest-wins consumption reports the coalesced frame.
+    #[test]
+    fn preview_ring_bounds_backpressure_and_coalesces() {
+        let ring = PreviewRing::with_capacity(2);
+        assert_eq!(ring.capacity(), 2);
+        for index in 1..=3 {
+            ring.publish(test_frame(index), FrameControl::new(index, 0, 0, 0))
+                .expect("bounded frame publishes");
+        }
+        assert_eq!(ring.published_count(), 3);
+        assert_eq!(ring.ready_len(), 2);
+
+        let (taken, descriptor, skipped) = ring.take_latest().expect("newest frame");
+        assert_eq!(taken.key.frame_index, 3);
+        assert_eq!(descriptor.ring_sequence(), 2);
+        assert_eq!(skipped, 1);
+        assert!(ring.release(descriptor.slot()));
+        assert_eq!(ring.dropped_count(), 2);
+        assert_eq!(ring.ready_len(), 0);
+    }
+
+    /// Invalid pixels are rejected before they can enter the ring, while the
+    /// PNG-fallback representation remains explicitly marked as encoded bytes.
+    #[test]
+    fn preview_ring_validates_pixels_and_marks_encoded_fallback() {
+        let ring = PreviewRing::new();
+        let control = FrameControl::new(1, 0, 0, 0);
+        let mut short = test_frame(1);
+        short.rgba.pop();
+        assert!(matches!(
+            ring.publish(short, control),
+            Err(PreviewRingError::InvalidPixels { .. })
+        ));
+
+        let mut degenerate = test_frame(1);
+        degenerate.width = 0;
+        degenerate.height = 0;
+        degenerate.rgba.clear();
+        assert!(matches!(
+            ring.publish(degenerate, control),
+            Err(PreviewRingError::InvalidDimensions { .. })
+        ));
+
+        let mut encoded = test_frame(2);
+        encoded.rgba.clear();
+        encoded.encoded_png = Some(vec![9]);
+        let descriptor = ring.publish(encoded, control).expect("fallback publishes");
+        assert_eq!(descriptor.pixel_source(), PreviewPixelSource::EncodedPng);
+        assert_eq!(descriptor.stride(), 0);
+        assert!(!ring.release(descriptor.slot()));
+        let (_, taken_descriptor, _) = ring.take_latest().expect("fallback frame");
+        assert!(ring.release(taken_descriptor.slot()));
+        assert!(!ring.release(u32::MAX));
+    }
+
+    /// A cancelled request returns no frame and performs no render work that
+    /// the caller could mistake for a failure.
+    #[test]
+    fn cancelled_preview_render_returns_no_frame() {
+        let snapshot = RenderSnapshot {
+            revision: 0,
+            complete: true,
+            project: Arc::new(octavius_core::model::create_empty_project("")),
+            required_sources: vec![],
+            providers: Arc::new(Default::default()),
+            font_store: Arc::new(FontStore::new()),
+            font_key: vec![],
+        };
+        let cancel = Arc::new(AtomicBool::new(true));
+        let outcome = render_frame_cancellable(&snapshot, 0.0, 16, 16, 30.0, &cancel)
+            .expect("cancellation is not an error");
+        assert!(outcome.is_none(), "a cancelled request must yield no frame");
     }
 
     /// Snapshot invalidation: bumping the revision marks the cached snapshot
@@ -840,6 +1761,7 @@ mod tests {
         let project = Arc::new(octavius_core::model::create_empty_project(""));
         let snap = RenderSnapshot {
             revision: 0,
+            complete: true,
             project,
             required_sources: vec![],
             providers: Arc::new(Default::default()),
@@ -863,6 +1785,7 @@ mod tests {
         let project2 = Arc::new(octavius_core::model::create_empty_project(""));
         cache.publish(RenderSnapshot {
             revision: 0,
+            complete: true,
             project: project2,
             required_sources: vec![],
             providers: Arc::new(Default::default()),
@@ -870,6 +1793,62 @@ mod tests {
             font_key: vec![],
         });
         assert!(cache.is_fresh());
+    }
+
+    /// A build that overlaps an invalidation must not be stamped as the newer
+    /// generation. The stale result is discarded while the previous snapshot
+    /// remains servable.
+    #[test]
+    fn snapshot_publish_rejects_a_build_completed_after_invalidation() {
+        let cache = SnapshotCache::new();
+        let project = Arc::new(octavius_core::model::create_empty_project(""));
+        cache.publish(RenderSnapshot {
+            revision: 0,
+            complete: true,
+            project: Arc::clone(&project),
+            required_sources: vec![],
+            providers: Arc::new(Default::default()),
+            font_store: Arc::new(FontStore::new()),
+            font_key: vec![],
+        });
+        let expected_revision = cache.revision();
+        cache.invalidate();
+        assert!(!cache.publish_if_current(
+            RenderSnapshot {
+                revision: 0,
+                complete: true,
+                project,
+                required_sources: vec![],
+                providers: Arc::new(Default::default()),
+                font_store: Arc::new(FontStore::new()),
+                font_key: vec![],
+            },
+            expected_revision
+        ));
+        let current = cache.current().expect("previous snapshot must survive");
+        assert_eq!(current.revision, expected_revision);
+        assert!(!cache.is_fresh());
+    }
+
+    /// A partial snapshot is servable but never fresh, and retries are paced
+    /// so an unavailable source does not trigger a full rebuild every pass.
+    #[test]
+    fn incomplete_snapshot_is_served_but_never_fresh() {
+        let cache = SnapshotCache::new();
+        cache.publish(RenderSnapshot {
+            revision: 0,
+            complete: false,
+            project: Arc::new(octavius_core::model::create_empty_project("")),
+            required_sources: vec![],
+            providers: Arc::new(Default::default()),
+            font_store: Arc::new(FontStore::new()),
+            font_key: vec![],
+        });
+        assert!(cache.current().is_some());
+        assert!(!cache.is_fresh());
+        assert!(cache.rebuild_due());
+        cache.mark_rebuild_attempt();
+        assert!(!cache.rebuild_due());
     }
 
     /// A failed rebuild must not discard the last valid snapshot: the timed
@@ -1031,7 +2010,7 @@ mod tests {
     /// Headless mirror of the production streaming path (`spawn_playback_clock`
     /// publishing every 8 ms + `render_worker_main` steps 1/2/4/5/6/7 —
     /// scheduler sample → cache probe → `render_frame` → staleness check →
-    /// cache insert → `DeliverySlot::push`). It uses the REAL moving-pattern
+    /// cache insert → `PreviewRing::publish`). It uses the REAL moving-pattern
     /// fixture (`verify/parity/media/clip.mp4`: 2 s, 320x240, 30 fps, ~11% of
     /// pixels change between 100 ms and 1500 ms), so every render pays the
     /// real ffmpeg-spawn cost and the test observes what production observes.
@@ -1083,6 +2062,7 @@ mod tests {
         // clock → scheduler → render → delivery advancement invariant.
         let snapshot = std::sync::Arc::new(RenderSnapshot {
             revision: 0,
+            complete: true,
             project: Arc::new(project),
             required_sources: vec!["clip.mp4".to_string()],
             providers: Arc::new(providers),
@@ -1091,7 +2071,7 @@ mod tests {
         });
 
         let scheduler = FrameScheduler::new();
-        let slot = DeliverySlot::new();
+        let ring = PreviewRing::new();
         let pushed: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
         let (renders, drops) = std::thread::scope(|s| {
@@ -1128,17 +2108,27 @@ mod tests {
                             continue;
                         }
                         pushed.lock().push(idx);
-                        slot.push(RenderedFrame {
-                            key: desired,
-                            // == `compute_time_for_frame` in lib.rs (kept
-                            // inline so this test has no Tauri dependency).
-                            time_ms: idx as f64 * 1000.0 / FPS,
-                            width: W,
-                            height: H,
-                            rgba: Vec::new(),
-                            encoded_png: Some(vec![idx as u8]),
-                            skipped_sources: vec![],
-                        });
+                        let control = FrameControl::new(
+                            idx,
+                            (idx as f64 * 1_000_000.0 / FPS).round() as i64,
+                            0,
+                            0,
+                        );
+                        ring.publish(
+                            RenderedFrame {
+                                key: desired,
+                                // == `compute_time_for_frame` in lib.rs (kept
+                                // inline so this test has no Tauri dependency).
+                                time_ms: idx as f64 * 1000.0 / FPS,
+                                width: W,
+                                height: H,
+                                rgba: Vec::new(),
+                                encoded_png: Some(vec![idx as u8]),
+                                skipped_sources: vec![],
+                            },
+                            control,
+                        )
+                        .expect("test frame publishes");
                         continue;
                     }
                     let time_ms = idx as f64 * 1000.0 / FPS;
@@ -1157,7 +2147,14 @@ mod tests {
                         FPS,
                     );
                     pushed.lock().push(rendered.key.frame_index);
-                    slot.push(rendered);
+                    let control = FrameControl::new(
+                        rendered.key.frame_index,
+                        (time_ms * 1000.0).round() as i64,
+                        0,
+                        0,
+                    );
+                    ring.publish(rendered, control)
+                        .expect("test frame publishes");
                 }
                 (renders, drops)
             });
@@ -1166,7 +2163,7 @@ mod tests {
         });
 
         let pushed = pushed.lock().clone();
-        let mut distinct: Vec<u64> = pushed.iter().copied().collect();
+        let mut distinct: Vec<u64> = pushed.to_vec();
         distinct.sort_unstable();
         distinct.dedup();
         let span = pushed
@@ -1235,6 +2232,7 @@ mod tests {
         // No providers for any source — every required source is "skipped".
         let snap = RenderSnapshot {
             revision: 0,
+            complete: true,
             project: Arc::new(octavius_core::model::create_empty_project("")),
             required_sources: vec!["a.mp4".to_string(), "b.png".to_string()],
             providers: Arc::new(Default::default()),
@@ -1248,6 +2246,7 @@ mod tests {
         // Every source present → no skips.
         let snap_all_present = RenderSnapshot {
             revision: 0,
+            complete: true,
             project: Arc::new(octavius_core::model::create_empty_project("")),
             required_sources: vec!["a.mp4".to_string(), "b.png".to_string()],
             providers: Arc::new({
@@ -1300,21 +2299,26 @@ mod tests {
         }
     }
 
-    /// `take_blocking` parks instead of spinning: a taker started on an
-    /// empty slot must receive the frame a later `push` delivers.
+    /// `take_latest_blocking` parks instead of spinning: a taker started on an
+    /// empty ring must receive the frame a later `publish` delivers.
     #[test]
-    fn take_blocking_wakes_on_push() {
-        let slot = Arc::new(DeliverySlot::new());
-        let taker_slot = Arc::clone(&slot);
-        let taken = std::thread::spawn(move || taker_slot.take_blocking());
+    fn take_latest_blocking_wakes_on_publish() {
+        let ring = Arc::new(PreviewRing::new());
+        let taker_ring = Arc::clone(&ring);
+        let taken = std::thread::spawn(move || taker_ring.take_latest_blocking());
         // Give the taker a moment to park inside the condvar so the test
         // exercises the wake path rather than winning a race on an
-        // already-filled slot.
+        // already-filled ring.
         std::thread::sleep(std::time::Duration::from_millis(50));
-        slot.push(test_frame(9));
-        let frame = taken.join().expect("taker thread must not panic");
+        let descriptor = ring
+            .publish(test_frame(9), FrameControl::new(9, 300_000, 0, 0))
+            .expect("test frame publishes");
+        let (frame, taken_descriptor, skipped) = taken.join().expect("taker thread must not panic");
         assert_eq!(frame.key.frame_index, 9);
-        assert!(slot.take().is_none());
+        assert_eq!(taken_descriptor.slot(), descriptor.slot());
+        assert_eq!(skipped, 0);
+        assert!(ring.release(taken_descriptor.slot()));
+        assert!(ring.take_latest().is_none());
     }
 
     /// The waker never loses a notify that lands between the condition
