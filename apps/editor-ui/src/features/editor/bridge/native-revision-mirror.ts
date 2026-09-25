@@ -63,6 +63,26 @@ const defaultDeps: RevisionMirrorDeps = {
 let lastSeenRevision = 0;
 let lastSeenSlices: string[] = [];
 
+export type NativeProjectChangedListener = (
+	payload: NativeProjectChanged,
+) => void;
+
+const projectChangedListeners = new Set<NativeProjectChangedListener>();
+
+/**
+ * Observe native `project-changed` revisions (content mutations only —
+ * transport mirrors never publish). Used by the paused-preview refresher so
+ * an edit cannot leave the previous revision's pixels on screen.
+ */
+export function subscribeNativeProjectChanged(
+	listener: NativeProjectChangedListener,
+): () => void {
+	projectChangedListeners.add(listener);
+	return () => {
+		projectChangedListeners.delete(listener);
+	};
+}
+
 /** The newest native revision observed (0 = nothing observed yet). */
 export function getLastSeenNativeRevision(): number {
 	return lastSeenRevision;
@@ -123,6 +143,13 @@ export function installNativeRevisionMirror(
 		if (payload.revision <= lastSeenRevision) return;
 		lastSeenRevision = payload.revision;
 		lastSeenSlices = normaliseSlices(payload.changed);
+		for (const listener of [...projectChangedListeners]) {
+			try {
+				listener({ revision: payload.revision, changed: lastSeenSlices });
+			} catch {
+				// A preview-refresh listener must never break history sync.
+			}
+		}
 		void deps.refreshHistory().catch((error: unknown) => {
 			console.error("[native-revision-mirror] history refresh failed", error);
 		});
