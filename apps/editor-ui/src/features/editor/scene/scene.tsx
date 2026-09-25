@@ -2,7 +2,11 @@
  * scene/scene.tsx — ENGINE-FIRST
  *
  * Canvas size comes from engine. Clip presence check uses engine selector.
- * playerRef (runtime-only) still in Zustand — that's correct.
+ *
+ * Phase 3: the Program Monitor's only pixel surface is
+ * `NativePreviewSurface` (Rust playback + renderer + playhead). No Remotion
+ * player is mounted — the preview UI chrome (zoom, grid, guides, drawing
+ * overlay, interactions, transport) is unchanged around the surface.
  */
 
 import {
@@ -15,7 +19,7 @@ import {
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectCanvasSize, selectClipCount } from "../engine/selectors";
 import useZoom from "../hooks/use-zoom";
-import { Player } from "../player";
+import NativePreviewSurface from "./native-preview-surface";
 import { PreviewDrawingOverlay } from "../player/preview-drawing-overlay";
 import Board from "./board";
 import SceneEmpty from "./empty";
@@ -109,7 +113,7 @@ const Scene = forwardRef<SceneRef>((props, ref) => {
 						}}
 					/>
 					<Board size={canvasSize}>
-						<Player />
+						<NativePreviewSurface />
 						<PreviewDrawingOverlay
 							containerRef={
 								playerContainerRef as React.RefObject<HTMLDivElement>
