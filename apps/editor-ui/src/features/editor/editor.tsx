@@ -26,8 +26,6 @@ import { createPortal } from "react-dom";
 import { audioDataManager } from "./player/lib/audio-data";
 import { useAudioMeterFeed } from "./player/lib/use-audio-meter-feed";
 import { getRMS, toDecibel, range, clamp } from "./player/items/audio-bars/audio-utils";
-import { useCurrentPlayerFrame } from "./hooks/use-current-frame";
-import { usePlayerRef } from "./engine/engine-hooks";
 import { selectFps } from "./engine/selectors";
 import type { ReactNode, RefObject } from "react";
 import { BrowserAgentMount } from "@/features/browser-agent";
@@ -124,7 +122,6 @@ function validateProjectLumetri(project: Project): Project {
 import useDataState from "./store/use-data-state";
 import useLayoutStore from "./store/use-layout-store";
 import useTimelineEvents from "./hooks/use-timeline-events";
-import usePlayerEngineSync from "./hooks/use-player-engine-sync";
 import { useShortcut } from "./hooks/use-shortcuts";
 import { useMarkerShortcuts } from "./panels/timeline-markers";
 
@@ -140,6 +137,7 @@ import {
 	installNativeTransportDriver,
 	uninstallNativeTransportDriver,
 } from "./player/native-transport-driver";
+import { readNativePlayheadMs } from "./player/native-playhead-anchor";
 // Native program-monitor surface (GATE 1.3). Read-only observer of the Rust
 // render loop's `octavius://preview-frame`; a no-op outside the Tauri shell.
 import {
@@ -1359,7 +1357,6 @@ const RotoscopePanelWrapper = () => {
 // via a [currentFrame] dependency.
 function VerticalTimelineMeter() {
   useAudioMeterFeed();
-  const playerRef = usePlayerRef();
   const fps = useEngineSelector(selectFps);
   const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
   const fillRef = useRef<HTMLDivElement>(null);
@@ -1378,25 +1375,27 @@ function VerticalTimelineMeter() {
     const tick = () => {
       rafRef.current = requestAnimationFrame(tick);
       if (!isPlayingRef.current) return;
-      let currentFrame = 0;
-      try {
-        currentFrame = (playerRef as any)?.getCurrentFrame?.() ?? 0;
-      } catch {
-        currentFrame = 0;
-      }
+      // Phase 4: frames come from the native playhead anchor (the clock
+      // itself, sampled per animation frame), falling back to the store mirror
+      // before the first anchor lands — read inside the rAF so the meter keeps
+      // its render-once contract.
+      const fpsNow = fpsRef.current || 30;
+      const playheadMs =
+        readNativePlayheadMs() ?? engineStore.getState().ui?.playheadTime ?? 0;
+      const currentFrame = Math.floor((playheadMs / 1000) * fpsNow);
       const fft = audioDataManager.getAudioDataForFrame(currentFrame);
       const rms = getRMS(fft);
       const db = rms > 0 ? toDecibel(rms) : -Infinity;
       const normalized = clamp(range(db, -60, 0), 0, 1);
       if (fillRef.current) fillRef.current.style.height = `${normalized * 100}%`;
-      if (dbTextRef.current) dbTextRef.current.textContent = rms > 0 ? db.toFixed(1) : "-âˆž";
+      if (dbTextRef.current) dbTextRef.current.textContent = rms > 0 ? db.toFixed(1) : "-∞";
       if (normalized >= levelPeakRef.current) {
         levelPeakRef.current = normalized;
         peakTimerRef.current = 0;
         if (peakLineRef.current) peakLineRef.current.style.bottom = `${normalized * 100}%`;
       } else {
         peakTimerRef.current++;
-        if (peakTimerRef.current > 30 * (fpsRef.current / 30)) {
+        if (peakTimerRef.current > 30 * (fpsNow / 30)) {
           levelPeakRef.current = normalized;
           peakTimerRef.current = 0;
           if (peakLineRef.current) peakLineRef.current.style.bottom = `${normalized * 100}%`;
@@ -1405,7 +1404,7 @@ function VerticalTimelineMeter() {
     };
     rafRef.current = requestAnimationFrame(tick);
     return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
-  }, [playerRef]);
+  }, []);
 
   return (
     <div className="flex flex-col items-center bg-[#0B0B0E] border-l border-[rgba(255,255,255,0.06)] w-8 shrink-0 select-none py-1" style={{ minHeight: 0 }}>
@@ -1445,7 +1444,6 @@ function EditorShell() {
 
 	// Engine-only hooks
 	useTimelineEvents();
-	usePlayerEngineSync(false);
 	// NOTE: useKeyframePlayback is mounted INSIDE the composition providers
 	// (composition.tsx <KeyframePlaybackDriver/>) â€” context refs read null
 	// from this shell, which silently disabled all keyframe animation.
@@ -1486,18 +1484,53 @@ function EditorShell() {
 			// Fire-and-forget and self-guarding (no-op off-shell, logged
 			// rejection) so boot can never break on it.
 			reportBootReady();
-			nativePersistenceClient
-				.hydrateProject(project as unknown as Record<string, unknown>)
-				.then((stored) => {
+			// Phase 0: point the shell at project-owned asset storage BEFORE
+			// hydrate (hydrate swaps the project, which repoints the provider
+			// base) and BEFORE any import can land. Then hydrate, then migrate
+			// legacy blob/OPFS rows into that storage. Each step logs loudly;
+			// a failed step never blocks the editor from booting.
+			void (async () => {
+				try {
+					const { nativeMediaClient } = await import("./bridge/native-media-client");
+					const assetsDir = await nativeMediaClient.assetsInit();
+					if (assetsDir) {
+						console.log("[editor] native asset storage ok:", assetsDir);
+					} else {
+						console.error("[editor] native asset storage returned empty");
+					}
+				} catch (error: unknown) {
+					console.error("[editor] native asset storage init failed", error);
+				}
+				try {
+					const stored = await nativePersistenceClient.hydrateProject(
+						project as unknown as Record<string, unknown>,
+					);
 					if (stored) {
 						console.log("[editor] native boot hydrate ok");
 					} else {
 						console.error("[editor] native boot hydrate returned empty");
 					}
-				})
-				.catch((error: unknown) => {
+				} catch (error: unknown) {
 					console.error("[editor] native boot hydrate failed", error);
-				});
+				}
+				try {
+					const { migrateLegacyMediaToNativeStorage } = await import(
+						"./bridge/native-migration"
+					);
+					const outcome = await migrateLegacyMediaToNativeStorage();
+					const left = outcome.skipped.length;
+					console.log(
+						`[editor] native media migration: ${outcome.migratedUploads} uploads, ` +
+							`${outcome.migratedClips} clips moved` +
+							(left > 0 ? `, ${left} left behind` : ""),
+					);
+					for (const skip of outcome.skipped) {
+						console.warn("[editor] media left on blob storage:", skip.id, skip.reason);
+					}
+				} catch (error: unknown) {
+					console.error("[editor] native media migration failed", error);
+				}
+			})();
 		}
 
 		// Resolve assetRef uploads asynchronously â€” these were persisted to OPFS
