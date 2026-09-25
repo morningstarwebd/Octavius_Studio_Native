@@ -33,8 +33,9 @@ import { Input } from "@/components/ui/input";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import type { Clip } from "../engine/engine-core";
 import { selectActiveClip, selectFps, selectPlayheadTime, selectSelection } from "../engine/selectors";
-import { setPlayhead, seekPlayer, updateTransform } from "../engine/commands";
-import { msToFrame } from "../engine/time-scale";
+import { setPlayhead, updateTransform } from "../engine/commands";
+import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
 import {
   useKeyframeStore,
   beginKeyframeEdit,
@@ -253,7 +254,8 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
       if (target) {
         const absTime = clipFromMs + target.time;
         dispatch(setPlayhead(absTime));
-        seekPlayer(msToFrame(absTime));
+        void driveNativeTransport({ type: "seek", timeMs: absTime });
+        driveNativeAudio({ type: "seek", timeMs: absTime });
       }
     },
     [track, clipTimeMs, clipFromMs, dispatch]
@@ -469,9 +471,10 @@ const KeyframePanel: React.FC = () => {
   const handleSeek = useCallback(
     (timeMs: number) => {
       dispatch(setPlayhead(timeMs));
-      seekPlayer(msToFrame(timeMs, fps));
+      void driveNativeTransport({ type: "seek", timeMs });
+      driveNativeAudio({ type: "seek", timeMs });
     },
-    [dispatch, fps]
+    [dispatch]
   );
 
   // Data-driven discovery over the ACTUAL keyframe tracks (spec Â§2).
