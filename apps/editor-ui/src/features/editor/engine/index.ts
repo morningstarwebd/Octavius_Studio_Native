@@ -75,7 +75,6 @@ export {
   useCompactFonts,
   useKeyframesByClip,
   useClipKeyframes,
-  usePlayerRef,
   useSceneMoveableRef,
   useBackground,
   useViewTimeline,
