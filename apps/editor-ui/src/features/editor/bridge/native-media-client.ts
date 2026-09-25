@@ -12,11 +12,12 @@
  * ffmpeg thumbnails — all stateless except import (which owns one undo entry
  * natively).
  *
- * SCOPE NOTE (M1, still OPEN): the blob→native upload-pipeline cutover is a
- * pending product decision, so this module wires NO pipeline rerouting. These
- * legs are API-complete, contract-tested, and allowlisted; the pipeline
- * switch waits for M1. Probe failures arrive as DATA (ProbeResult.error), so
- * callers treat corrupt files as product outcomes, never IPC faults.
+ * PHASE 0 (native ingest): the blob→native cutover has landed. `assetsInit`
+ * points the shell at project-owned storage once per boot, and the
+ * `ingestBlob*` session moves webview-side bytes (fresh `File`s and legacy
+ * OPFS rows) into that storage in base64 chunks. Probe failures arrive as
+ * DATA (ProbeResult.error), so callers treat corrupt files as product
+ * outcomes, never IPC faults.
  *
  * CONVENTIONS (same as every surface in this directory):
  * - command strings are literals directly inside invoke calls (gate-visible);
@@ -86,7 +87,24 @@ export interface NativeMediaClient {
 	/** List native library rows. */
 	getMedia(): Promise<NativeMediaRow[] | null>;
 	/** Thumbnail PNG path for an imported asset. */
-	extractThumbnail(assetId: string, timeMs: number, outDir: string): Promise<string | null>;
+	extractThumbnail(
+		assetId: string,
+		timeMs: number,
+		outDir: string,
+	): Promise<string | null>;
+	/** Point the shell at project-owned asset storage (once per boot). */
+	assetsInit(): Promise<string | null>;
+	/** Begin a blob-migration upload; returns the session id. */
+	ingestBlobStart(fileName: string): Promise<string | null>;
+	/** Append one base64 chunk; returns total bytes staged. */
+	ingestBlobChunk(
+		uploadId: string,
+		chunkBase64: string,
+	): Promise<number | null>;
+	/** Abort a session, deleting staged bytes. */
+	ingestBlobAbort(uploadId: string): Promise<boolean | null>;
+	/** Finish a session: store + probe + register. Returns the import row. */
+	ingestBlobFinish(uploadId: string): Promise<NativeImportResult | null>;
 }
 
 /**
@@ -95,7 +113,9 @@ export interface NativeMediaClient {
  * Literals stay directly inside the invoke calls: the bridge-wiring gate
  * scans source text for `invoke("<command>")`.
  */
-export function createNativeMediaClient(invoke: NativeInvoke): NativeMediaClient {
+export function createNativeMediaClient(
+	invoke: NativeInvoke,
+): NativeMediaClient {
 	const settle = <T>(pending: Promise<T> | null): Promise<T | null> =>
 		pending ?? Promise.resolve(null);
 
@@ -114,7 +134,30 @@ export function createNativeMediaClient(invoke: NativeInvoke): NativeMediaClient
 		// `asset_id`/`time_ms`/`out_dir` on Rust; camelCase from JS.
 		extractThumbnail: (assetId: string, timeMs: number, outDir: string) =>
 			settle(
-				invoke<string>("octavius_extract_thumbnail", { assetId, timeMs, outDir }),
+				invoke<string>("octavius_extract_thumbnail", {
+					assetId,
+					timeMs,
+					outDir,
+				}),
+			),
+
+		assetsInit: () => settle(invoke<string>("octavius_assets_init")),
+
+		ingestBlobStart: (fileName: string) =>
+			settle(invoke<string>("octavius_ingest_blob_start", { fileName })),
+
+		// `upload_id`/`chunk_base64` on Rust; camelCase from JS.
+		ingestBlobChunk: (uploadId: string, chunkBase64: string) =>
+			settle(
+				invoke<number>("octavius_ingest_blob_chunk", { uploadId, chunkBase64 }),
+			),
+
+		ingestBlobAbort: (uploadId: string) =>
+			settle(invoke<boolean>("octavius_ingest_blob_abort", { uploadId })),
+
+		ingestBlobFinish: (uploadId: string) =>
+			settle(
+				invoke<NativeImportResult>("octavius_ingest_blob_finish", { uploadId }),
 			),
 	};
 }
