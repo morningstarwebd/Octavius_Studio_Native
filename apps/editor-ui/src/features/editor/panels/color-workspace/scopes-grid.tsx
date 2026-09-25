@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  captureFrameFromPlayer,
+  captureFrameForScopes,
   computeScopes,
 } from "../video-scopes/compute-scopes";
 import {
@@ -113,10 +113,27 @@ export function ScopesGrid() {
   useEffect(() => {
     let rafId = 0;
     let running = true;
+    let inflight = false;
+    // Skip the recompute when the delivered frame has not advanced. Without
+    // this the loop ran `computeScopes` on every animation frame — including
+    // every frame of a panel-resize drag — even though the pixels were
+    // identical, which is what made resizing unresponsive.
+    let lastSequence: number | null = null;
     const tick = () => {
       if (!running) return;
-      const frame = captureFrameFromPlayer();
-      if (frame) cachedScopeData = computeScopes(frame);
+      // Phase 1: native delivered frame (readback). The capture itself is
+      // rate-limited and shared; async with an in-flight guard so reads never
+      // stack.
+      if (!inflight) {
+        inflight = true;
+        void captureFrameForScopes().then(({ image, sequence }) => {
+          inflight = false;
+          if (!running || !image) return;
+          if (sequence !== null && sequence === lastSequence) return;
+          lastSequence = sequence;
+          cachedScopeData = computeScopes(image);
+        });
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
