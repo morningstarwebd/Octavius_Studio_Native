@@ -148,7 +148,11 @@ import {
 } from "./player/native-preview";
 // Lock 3 revision mirror (plan V2 Phase 1 REMAIN). Read-only subscriber to
 // the shell's `octavius://project-changed`; a no-op outside the shell.
-import { installNativeRevisionMirror } from "./bridge/native-revision-mirror";
+import {
+	installNativeRevisionMirror,
+	subscribeNativeProjectChanged,
+} from "./bridge/native-revision-mirror";
+import { noteNativeProjectRevision } from "./player/native-preview-revision";
 import { refreshNativeHistoryState } from "./bridge/native-history-state";
 import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
@@ -1537,6 +1541,12 @@ function EditorShell() {
 		// Lock 3: observe the shell's revision events (read-only; refreshes the
 		// cheap history snapshot, never the whole project per event).
 		const unmirror = installNativeRevisionMirror();
+		// Paused-preview freshness: a content edit made while paused refreshes
+		// the native still, so the monitor cannot keep showing the previous
+		// revision's pixels. While playing the live stream self-heals.
+		const unRevision = subscribeNativeProjectChanged((payload) =>
+			noteNativeProjectRevision(payload.changed),
+		);
 		// Seed the undo/redo buttons from native truth once at boot (the
 		// mirror only refreshes on later mutations).
 		void refreshNativeHistoryState().catch((error: unknown) => {
@@ -1548,6 +1558,7 @@ function EditorShell() {
 		installNativeAudioDriver();
 		return () => {
 			uninstallNativeAudioDriver();
+			unRevision();
 			unmirror?.();
 			uninstallNativeTransportDriver();
 			uninstallNativeTransport();
