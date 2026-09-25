@@ -495,6 +495,48 @@
       "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
       "contractTest": "apps/editor-ui/tests/research-extraction-contract.test.ts",
       "wiredOn": "2026-09-24"
+    },
+    "octavius_assets_init": {
+      "reason": "Phase 0 native ingest: point the shell at project-owned asset storage once per boot (app-data/projects) and repoint the provider cache at the active project. Called from the editor boot block; every later import/migration resolves against project storage instead of the process working directory.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
+      "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
+      "wiredOn": "2026-09-25"
+    },
+    "octavius_ingest_blob_start": {
+      "reason": "Phase 0 blob/OPFS migration: open a staged upload session for webview-side bytes (fresh File drops and legacy OPFS rows). Called from bridge/native-ingest.ts streamFileToNativeStorage; arg fileName supplies the extension hint.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
+      "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
+      "wiredOn": "2026-09-25"
+    },
+    "octavius_ingest_blob_chunk": {
+      "reason": "Phase 0 blob/OPFS migration: append one base64 chunk (camelCase uploadId/chunkBase64) to the staged session. Chunked so a whole video never crosses IPC as one payload.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
+      "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
+      "wiredOn": "2026-09-25"
+    },
+    "octavius_ingest_blob_abort": {
+      "reason": "Phase 0 blob/OPFS migration: abort a session and delete staged bytes. Called on any streaming failure so a half-written upload is never finishable.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
+      "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
+      "wiredOn": "2026-09-25"
+    },
+    "octavius_preview_readback": {
+      "reason": "Phase 1 pixel readback: clone the newest DELIVERED preview frame (sequence/timestamp/generation/revision + base64 RGBA8) for analysis consumers (scopes, AI vision, eyedropper). A lock-only read, never a render; NO_DELIVERED_FRAME arrives as a rejection the caller falls back from loudly.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-readback-contract.test.ts",
+      "wiredOn": "2026-09-25"
+    },
+    "octavius_preview_diagnostics": {
+      "reason": "Read-only explanation of why the program monitor has no pixels: native clip count and duration (the exact value transport_play refuses on when zero), plus the ids of clips whose src is still a blob: URL the native resolver cannot open. Added because the 'imported video plays silent, monitor stuck on waiting' chain was invisible from the UI. Cheap: counts schemes, never resolves a source, so it cannot block the IPC thread.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-readback-contract.test.ts",
+      "wiredOn": "2026-09-26"
+    },
+    "octavius_ingest_blob_finish": {
+      "reason": "Phase 0 blob/OPFS migration: move staged bytes into project-owned storage, probe and register through the normal import path. Returns the import row whose path the caller writes into details.src.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
+      "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
+      "wiredOn": "2026-09-25"
     }
   }
 }
