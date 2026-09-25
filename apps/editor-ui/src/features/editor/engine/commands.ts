@@ -421,29 +421,10 @@ export function setPlayhead(timeMs: number): EditorCommand {
 }
 
 // Player frame sync
-let playerSeekFn: ((frame: number) => void) | null = null;
-
-export function registerPlayerSeek(fn: (frame: number) => void) {
-  playerSeekFn = fn;
-}
-
-// Coalesce seeks: rapid-fire callers (scrub drags, arrow-key holds) produce
-// one seek per animation frame carrying the LATEST frame. Without this, an
-// async player can receive a queue of out-of-order seeks and visually bounce
-// backwards/forwards while dragging the playhead.
-let pendingSeekFrame: number | null = null;
-let pendingSeekRaf: number | null = null;
-
-export function seekPlayer(frame: number) {
-  pendingSeekFrame = frame;
-  if (pendingSeekRaf != null) return;
-  pendingSeekRaf = requestAnimationFrame(() => {
-    pendingSeekRaf = null;
-    const f = pendingSeekFrame;
-    pendingSeekFrame = null;
-    if (f != null && playerSeekFn) playerSeekFn(f);
-  });
-}
+// Phase 4: `seekPlayer` / `registerPlayerSeek` are gone. The Remotion player
+// was the only registrant, and it never registered — every remaining call site
+// was dispatching a seek into a null function. Playback seeking now goes
+// through the native transport driver (see player/native-transport-driver).
 
 // ─── Zoom / scroll ────────────────────────────────────────────────────────────
 
@@ -845,10 +826,10 @@ export function clearKeyframesForClip(clipId: string): EditorCommand {
 }
 
 // ─── Runtime Refs Commands ─────────────────────────────────────────────────
-
-export function setPlayerRef(ref: unknown): EditorCommand {
-  return { type: "SET_PLAYER_REF", payload: { ref } };
-}
+// Phase 3: SET_PLAYER_REF is gone with the Remotion player — the native
+// playback clock owns the playhead, so there is no player instance to store.
+// SET_SCENE_MOVEABLE_REF stays: the drag/gesture controller is UI chrome,
+// not preview rendering.
 
 export function setSceneMoveableRef(ref: unknown): EditorCommand {
   return { type: "SET_SCENE_MOVEABLE_REF", payload: { ref } };
