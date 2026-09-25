@@ -125,6 +125,36 @@ export function blockAfter(src: string, marker: string): string | null {
 }
 
 /**
+ * Extract the body of an arrow function whose marker ENDS at `=>`.
+ *
+ * `blockAfter` searches for the first `{` after the marker, so on a function
+ * whose first statement passes an object literal (`driveNativeTransport({
+ * type: "seek" })`) it latches onto that literal and reports a false failure
+ * for a handler that actually drives the leg. Anchoring the search at the
+ * arrow's own `=>` and skipping whitespace fixes that without weakening the
+ * brace matching.
+ */
+export function arrowBody(src: string, marker: string): string | null {
+	const start = src.indexOf(marker);
+	if (start === -1) return null;
+	const after = start + marker.length;
+	const rest = src.slice(after);
+	const trimmed = rest.replace(/^\s*/, "");
+	if (!trimmed.startsWith("{")) return null;
+	const open = after + (rest.length - trimmed.length);
+	let depth = 0;
+	for (let i = open; i < src.length; i++) {
+		const ch = src[i];
+		if (ch === "{") depth++;
+		else if (ch === "}") {
+			depth--;
+			if (depth === 0) return src.slice(open, i + 1);
+		}
+	}
+	return null;
+}
+
+/**
  * Extract a `case "X":` arm. A case label has NO braces, so `blockAfter` would
  * latch onto the first object-literal argument and stop there, reporting a
  * false failure for a handler that is actually complete. A case arm ends at the
@@ -143,7 +173,7 @@ export function caseBody(src: string, marker: string): string | null {
 interface EntryPoint {
 	file: string;
 	marker: string;
-	kind: "block" | "case";
+	kind: "block" | "case" | "arrow";
 	label: string;
 }
 
@@ -192,8 +222,13 @@ const BOTH_LEGS: EntryPoint[] = [
 	},
 	{
 		file: "src/features/editor/timeline/ruler.tsx",
-		marker: "const throttledSeekFromClientX = useRafThrottle((clientX: number) =>",
-		kind: "block",
+		// Anchor on the function that actually performs the seek. The
+		// rAF-throttled wrapper only forwards into it, so anchoring there
+		// would assert nothing about the native legs. `arrow` kind: the body
+		// opens with an object-literal argument, which plain brace matching
+		// would mistake for the function's own brace.
+		marker: "const performRulerSeek = (clientX: number): number | null =>",
+		kind: "arrow",
 		label: "timeline ruler scrub",
 	},
 	// ── Keyboard transport ───────────────────────────────────────────────────
@@ -281,7 +316,12 @@ test("the one-legged exemption list stays justified", () => {
 test("every named transport entry point drives the clock AND the sink", () => {
 	for (const { file, marker, kind, label } of BOTH_LEGS) {
 		const src = read(file);
-		const body = kind === "case" ? caseBody(src, marker) : blockAfter(src, marker);
+		const body =
+			kind === "case"
+				? caseBody(src, marker)
+				: kind === "arrow"
+					? arrowBody(src, marker)
+					: blockAfter(src, marker);
 		assert.ok(body, `${label} (${file}) — marker "${marker}" not found; renamed?`);
 
 		assert.ok(
