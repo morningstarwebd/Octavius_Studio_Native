@@ -200,9 +200,6 @@ importers:
       '@remotion/paths':
         specifier: 4.0.448
         version: 4.0.448
-      '@remotion/player':
-        specifier: 4.0.448
-        version: 4.0.448(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@remotion/renderer':
         specifier: 4.0.448
         version: 4.0.448(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
