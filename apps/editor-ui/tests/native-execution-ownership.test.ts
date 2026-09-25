@@ -92,8 +92,10 @@ interface FakeShell {
 }
 
 /** A complete, well-formed native transport, as Rust serializes it. */
+let nextTransportSequence = 1;
 function transport(over: Partial<Record<string, unknown>> = {}) {
 	return {
+		sequence: nextTransportSequence++,
 		playing: false,
 		playhead_ms: 0,
 		playback_rate: 1,
