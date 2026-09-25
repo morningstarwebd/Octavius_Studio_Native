@@ -28,7 +28,8 @@
 import { engineStore } from "../engine/engine-core";
 import { setPlayhead } from "../engine/commands";
 import { recordExecution } from "./native-execution-proof";
-import { readNativePlayheadMs } from "./native-playhead-anchor";
+import { readNativePlayheadAt, readNativePlayheadMs } from "./native-playhead-anchor";
+import { isNativeSeekSuppressing } from "./native-seek-session";
 
 export const livePlayheadRef: { current: number } = { current: 0 };
 
@@ -60,7 +61,9 @@ export function pushLivePlayhead(ms: number, opts?: { force?: boolean }): void {
 	// A *forced* write still wins: `{ force: true }` is used for user intent
 	// (scrub, seek, segment handoff) and for landing a final value, which is
 	// never a clock tick.
-	if (nativeDriving && !force) {
+	// While a native seek session is active the pointer is the temporary
+	// authority: automatic web ticks must not overwrite the dragged position.
+	if ((nativeDriving || isNativeSeekSuppressing()) && !force) {
 		// Fix 7 — the native clock owns the playhead and this web tick was
 		// correctly suppressed. Recording it distinguishes "the native path is
 		// driving" from "the native path is absent and the web clock is driving",
@@ -118,8 +121,73 @@ export function pushNativePlayhead(ms: number): void {
 // clock into the store for UI subscribers but MUST NOT touch livePlayheadRef
 // (that is media-authoritative) — writing the frame clock there would re-introduce
 // the playhead-races-ahead-of-decode bug.
+//
+// While native transport owns the playhead, automatic clock writes are also
+// suppressed here. Otherwise the native continuous anchor and Remotion's frame
+// clock race through the timing-only throttle and the timeline dances.
 export function pushPlayheadStore(ms: number, opts?: { force?: boolean }): void {
-  dispatchStoreThrottled(ms, opts?.force ?? false);
+  const force = opts?.force ?? false;
+  if (nativeDriving && !force) {
+    recordExecution("live.playhead", "native", "web-store-tick-suppressed");
+    return;
+  }
+  dispatchStoreThrottled(ms, force);
+}
+
+// ── Native continuous playhead clock (rAF, no IPC) ──────────────────────────
+//
+// `pushNativePlayhead` only runs when a `playback-tick` event arrives, so the
+// visible playhead used to depend on IPC delivery cadence. This loop instead
+// samples the transition anchor directly on every animation frame and derives
+// the continuous position locally — the advertised anchor design, actually
+// wired. The store is updated at ~30 Hz (enough for a smooth timeline;
+// cheaper than per-frame React cascades).
+const NATIVE_CLOCK_STORE_INTERVAL_MS = 33;
+
+let clockRaf: number | null = null;
+let clockLastStoreWrite = 0;
+
+/**
+ * One step of the native playhead clock. Pure with respect to scheduling —
+ * the rAF loop below is the only production caller — so tests can drive it
+ * with synthetic timestamps. Returns the derived playhead, or `null` when
+ * the native clock is not driving or no anchor has arrived yet.
+ */
+export function stepNativePlayheadClock(nowMs: number): number | null {
+	if (!nativeDriving || isNativeSeekSuppressing()) return null;
+  // Evaluated at the rAF timestamp (not the instant of the call) so motion
+  // stays locked to the display's vsync and tests can drive synthetic time.
+  const continuous = readNativePlayheadAt(nowMs);
+  if (continuous === null || !Number.isFinite(continuous)) return null;
+  livePlayheadRef.current = continuous;
+  if (nowMs - clockLastStoreWrite >= NATIVE_CLOCK_STORE_INTERVAL_MS) {
+    clockLastStoreWrite = nowMs;
+    engineStore.dispatch(setPlayhead(continuous), { skipHistory: true });
+  }
+  return continuous;
+}
+
+/** Start the rAF anchor clock. No-op without `requestAnimationFrame`. */
+export function installNativePlayheadClock(): void {
+  if (clockRaf !== null) return;
+  if (typeof requestAnimationFrame !== "function") return;
+  const loop = (): void => {
+    stepNativePlayheadClock(performance.now());
+    clockRaf = requestAnimationFrame(loop);
+  };
+  clockRaf = requestAnimationFrame(loop);
+}
+
+/** Stop the rAF anchor clock. */
+export function uninstallNativePlayheadClock(): void {
+  if (clockRaf === null) return;
+  cancelAnimationFrame(clockRaf);
+  clockRaf = null;
+}
+
+/** Test-only reset for the clock's store-write throttle. */
+export function __resetNativePlayheadClockForTests(): void {
+  clockLastStoreWrite = 0;
 }
 
 export function flushLivePlayhead(): void {
