@@ -175,10 +175,11 @@ export function isNativePreviewEnabled(): boolean {
  * Adopt the shell's preview state WITHOUT changing it.
  *
  * Lock 6: the shell's `PreviewConfig.enabled` default is owned by Rust
- * (`rust/engine/crates/octavius-app/src/preview_default.rs`) — during migration
- * it is off, after the recorded proof gate it is ON. The UI must therefore
- * learn the default from the shell rather than assume "off", or the toggle
- * would paint a state the shell is not in.
+ * (`rust/engine/crates/octavius-app/src/preview_default.rs`) — it was off during
+ * the migration and is ON now that the browser preview is removed, with the
+ * GATE 2 parity proof still outstanding. The UI must therefore learn the default
+ * from the shell rather than assume a value, or the toggle would paint a state
+ * the shell is not in.
  *
  * Called once on mount when the shell is present. Never issues a mutation: the
  * probe re-sends the state we already believe, so the shell answers with what it
