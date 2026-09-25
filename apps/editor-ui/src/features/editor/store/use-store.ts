@@ -4,7 +4,6 @@
  */
 
 import { useState, useCallback } from "react";
-import type { PlayerRef } from "@remotion/player";
 import type { Moveable } from "@interactify/toolkit";
 import { useBackground, useViewTimeline, engineStore } from "../engine";
 import { setBackground as setBackgroundCmd, setViewTimeline as setViewTimelineCmd } from "../engine/commands";
@@ -46,16 +45,13 @@ const defaultScale: ScaleState = { index: 7, unit: 300, zoom: 1 / 300, segments:
 const defaultScroll: IScrollState = { left: 0, top: 0 };
 
 export function useStore() {
-  const [playerRef, setPlayerRef] = useState<React.RefObject<PlayerRef> | null>(null);
+  // Phase 4: `playerRef` / `setPlayerRef` are gone with the Remotion player.
+  // The scene Moveable ref survives — it is UI geometry, not a time source.
   const [sceneMoveableRef, setSceneMoveableRef] = useState<React.RefObject<Moveable> | null>(null);
   const [scroll, setScroll] = useState<IScrollState>(defaultScroll);
   
   const background = useBackground();
   const viewTimeline = useViewTimeline();
-  
-  const setPlayerRefWrapper = useCallback((ref: React.RefObject<PlayerRef> | null) => {
-    setPlayerRef(ref);
-  }, []);
   
   const setSceneMoveableRefWrapper = useCallback((ref: React.RefObject<Moveable>) => {
     setSceneMoveableRef(ref);
@@ -76,12 +72,10 @@ export function useStore() {
   const engineZoom = useEngineZoom();
   
   return {
-    playerRef,
     sceneMoveableRef,
     scroll,
     scale: { index: 7, unit: 300, zoom: engineZoom, segments: 5 },
     zoom: engineZoom,
-    setPlayerRef: setPlayerRefWrapper,
     setSceneMoveableRef: setSceneMoveableRefWrapper,
     setScroll: setScrollWrapper,
     background,
