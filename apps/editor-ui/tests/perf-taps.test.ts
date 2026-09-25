@@ -200,7 +200,16 @@ test("the native shell exposes a perf snapshot command backing the same matrix",
 
   // Measurement only: the tap must not sit between the clone and its use in a
   // way that could change what is cloned or when.
-  const clone = src.indexOf("s.project.clone(), s.project.ui.playhead_time");
-  const tap = src.indexOf("trace_perf(state.inner(), \"render-loop.project-clone\"");
-  assert.ok(clone >= 0 && tap > clone, "the tap runs after the clone it measures");
+  //
+  // The render loop's freshness probe deliberately does NOT clone the project
+  // (see `current_preview_key`); the only per-snapshot clone is in
+  // `ensure_snapshot`, so that is the site this phase must measure.
+  const clone = src.indexOf("Arc::new(s.project.clone())");
+  const tap = src.indexOf('trace_perf(state, "render-loop.project-clone"');
+  assert.ok(clone >= 0, "the snapshot build still clones the project");
+  assert.ok(tap > clone, "the tap runs after the clone it measures");
+  assert.ok(
+    src.indexOf("build_snapshot(", tap) > tap,
+    "the tap runs before the clone is handed to the snapshot build",
+  );
 });
