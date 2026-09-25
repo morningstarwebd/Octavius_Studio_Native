@@ -42,34 +42,6 @@ export interface IShape extends ITrackItem {
   type: "shape";
 }
 
-export interface IProgressBar extends ITrackItem {
-  type: "progressBar";
-}
-
-export interface IProgressFrame extends ITrackItem {
-  type: "progressFrame";
-}
-
-export interface ILinealAudioBars extends ITrackItem {
-  type: "linealAudioBars";
-}
-
-export interface IRadialAudioBars extends ITrackItem {
-  type: "radialAudioBars";
-}
-
-export interface IWaveAudioBars extends ITrackItem {
-  type: "waveAudioBars";
-}
-
-export interface IHillAudioBars extends ITrackItem {
-  type: "hillAudioBars";
-}
-
-export interface IIllustration extends ITrackItem {
-  type: "illustration";
-}
-
 export interface IMotionGraphic extends ITrackItem {
   type: "motion-graphic";
 }
