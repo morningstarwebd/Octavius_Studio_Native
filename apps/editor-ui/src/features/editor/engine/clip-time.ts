@@ -2,34 +2,29 @@
  * Canonical clip-local time helpers (spec Phase 1).
  *
  * ALL keyframe creation must go through these — never Date.now().
- * Flow: player frame → timeline ms → clip-local ms.
+ * Flow: engine playhead (mirrored from the native clock) → clip-local ms.
  */
 
 import { engineStore } from "./engine-core";
 
-interface PlayerRefLike {
-  getCurrentFrame?: () => number;
-}
-
 interface EngineTimeState {
-  playerRef?: PlayerRefLike | null;
   rootSequenceId?: string | null;
   sequences?: Record<string, { fps?: number }> | null;
   clips?: Record<string, { display?: { from?: number; to?: number } }>;
+  ui?: { playheadTime?: number } | null;
 }
 
-/** Current timeline position in milliseconds, derived from the player frame. */
+/**
+ * Current timeline position in milliseconds.
+ *
+ * Phase 4: the Remotion player is unmounted, so the store playhead — mirrored
+ * from the native clock, which is the sole time authority — is the only source.
+ * The old `playerRef == null → 0` fallback froze keyframe timing at zero during
+ * native playback; reading the playhead directly fixes that instead.
+ */
 export function getTimelineTimeMs(): number {
   const state = engineStore.getState() as EngineTimeState;
-  let frame = 0;
-  try {
-    frame = state.playerRef?.getCurrentFrame?.() ?? 0;
-  } catch {
-    frame = 0;
-  }
-  const rootSeq = state.sequences?.[state.rootSequenceId ?? ""] ?? undefined;
-  const fps = rootSeq?.fps ?? 30;
-  return (frame / fps) * 1000;
+  return state.ui?.playheadTime ?? 0;
 }
 
 /**
