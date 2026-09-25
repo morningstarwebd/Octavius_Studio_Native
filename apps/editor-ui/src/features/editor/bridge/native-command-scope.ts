@@ -11,10 +11,12 @@
  * belongs there.
  *
  * But the TypeScript `EditorCommand` union and the Rust `EditorCommand` enum
- * are not the same set. Two TS variants are **runtime-reference carriers**:
+ * are not the same set. One TS variant is a **runtime-reference carrier**:
  *
- *     SET_PLAYER_REF        -> stores the live Remotion/player instance
  *     SET_SCENE_MOVEABLE_REF -> stores the live scene-moveable instance
+ *
+ * (SET_PLAYER_REF was the second; Phase 3 removed it with the Remotion
+ * player — the native playback clock owns the playhead instead.)
  *
  * Their payload is a JavaScript object reference (`ref: unknown`) — an
  * identity that exists only inside this process. There is no meaningful Rust
@@ -64,18 +66,12 @@ export interface UiOnlyCommand {
  * the Rust enum instead (see the plan's Phase 1 command-protocol track).
  */
 export const NATIVE_UI_ONLY_COMMANDS: readonly UiOnlyCommand[] = [
-	{
-		type: "SET_PLAYER_REF",
-		reason:
-			"Payload is the live player instance (a Remotion/player ref). A JS object " +
-			"identity has no Rust representation, and `Project` must stay serializable " +
-			"for parity — Rust owns the playback clock and renderer instead.",
-	},
-	{
-		type: "SET_SCENE_MOVEABLE_REF",
+  {
+    type: "SET_SCENE_MOVEABLE_REF",
 		reason:
 			"Payload is the live scene-moveable instance (a drag/gesture controller ref). " +
-			"Same as SET_PLAYER_REF: runtime identity, not project state.",
+      "Payload is a live drag/gesture controller identity: runtime state, " +
+      "not project state.",
 	},
 ] as const;
 
