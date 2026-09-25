@@ -55,7 +55,7 @@ export function SceneInteractions({
 	useLayoutEffect(() => {
 		isMaskDraggingRef.current = isMaskDragging;
 	}, [isMaskDragging]);
-	const { playerRef, setSceneMoveableRef } = useStore();
+	const { setSceneMoveableRef } = useStore();
 	const moveableRef = useRef<Moveable>(null);
 	const [selectionInfo, setSelectionInfo] =
 		useState<SelectionInfo>(emptySelection);
@@ -74,7 +74,6 @@ export function SceneInteractions({
 	const engineDispatch = useEngineDispatch();
 	const engineSelection = useEngineSelector((p) => p.ui?.selection ?? []);
 	const engineClips = useEngineSelector(selectAllClips);
-	const engineFps = useEngineSelector(selectFps);
 	const activeTool = useEngineSelector((s) => s.ui?.activeTool ?? "select");
 
 	// Build clips map for lookups (replaces legacy trackItemsMap)
@@ -122,19 +121,31 @@ export function SceneInteractions({
 
 		const timer = setTimeout(updateTargets);
 
-		const onSeeked = (v: any) => {
-			setTimeout(() => {
-				const seekedTime = (v.detail.frame / engineFps) * 1000;
-				updateTargets(seekedTime);
+		// Phase 4: the Remotion player's "seeked" event is gone. Re-target
+		// whenever the engine playhead moves instead — that is the same signal
+		// (which clips are live at the current position), sourced from the
+		// native clock's mirror.
+		let lastPlayheadMs = engineStore.getState().ui?.playheadTime ?? 0;
+		let rafId = 0;
+		const unsubscribe = engineStore.subscribe(() => {
+			const nextMs = engineStore.getState().ui?.playheadTime ?? 0;
+			if (nextMs === lastPlayheadMs) return;
+			lastPlayheadMs = nextMs;
+			// Coalesce: the mirror writes at ~10Hz, and getTargetById hits the
+			// DOM. One retarget per animation frame is plenty.
+			if (rafId) return;
+			rafId = requestAnimationFrame(() => {
+				rafId = 0;
+				updateTargets(nextMs);
 			});
-		};
-		playerRef?.current?.addEventListener("seeked", onSeeked);
+		});
 
 		return () => {
-			playerRef?.current?.removeEventListener("seeked", onSeeked);
+			unsubscribe();
+			if (rafId) cancelAnimationFrame(rafId);
 			clearTimeout(timer);
 		};
-	}, [engineSelection, playerRef, clipsMap, engineFps]);
+	}, [engineSelection, selection, clipsMap]);
 
 	useEffect(() => {
 		const sel = new Selection({
