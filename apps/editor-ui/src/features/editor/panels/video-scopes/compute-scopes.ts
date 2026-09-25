@@ -54,63 +54,91 @@ export function getScopeData(): ScopeData {
   return scopeData;
 }
 
-export function captureFrameFromPlayer(): ImageData | null {
-  const playerContainer = document.querySelector(".player-container");
-  if (!playerContainer) return null;
-
-  // Prefer GPU canvas (processed output with all effects applied)
-  const gpuCanvas = playerContainer.querySelector(
-    'canvas[data-scope-source="gpu"]'
-  ) as HTMLCanvasElement | null;
-
-  if (gpuCanvas && gpuCanvas.width > 0 && gpuCanvas.height > 0) {
-    return captureFromCanvas(gpuCanvas);
-  }
-
-  // Fallback: raw video element (no effects active)
-  const video = playerContainer.querySelector("video") as HTMLVideoElement | null;
-  if (!video || video.readyState < 2) return null;
-
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
-  if (vw === 0 || vh === 0) return null;
-
-  const scale = CAPTURE_WIDTH / vw;
-  const h = Math.round(vh * scale);
-
-  if (!offscreen) {
-    offscreen = document.createElement("canvas");
-    offscreenCtx = offscreen.getContext("2d", { willReadFrequently: true });
-  }
-  if (!offscreenCtx) return null;
-
-  offscreen.width = CAPTURE_WIDTH;
-  offscreen.height = h;
-  offscreenCtx.drawImage(video, 0, 0, CAPTURE_WIDTH, h);
-
-  return offscreenCtx.getImageData(0, 0, CAPTURE_WIDTH, h);
+/**
+ * Phase 1 readback-first capture for scopes loops.
+ *
+ * Tries the native delivered frame (the exact pixels the monitor presents,
+ * with its `sequence` for identity). Null image means no frame has delivered
+ * yet — the caller keeps its previous scope data instead of clearing the
+ * scopes.
+ *
+ * TWO COSTS THAT MATTER, both learned the hard way
+ * ------------------------------------------------
+ * 1. **Transfer.** `readLatestNativeFrame` issues an IPC and allocates the
+ *    base64 payload on every call (~1.2 MB at 640x360). This is called from
+ *    `requestAnimationFrame` loops — and more than one loop can be mounted
+ *    (the scopes grid and the embedded scopes). Polling it per frame per
+ *    consumer churned enough garbage to make the editor unresponsive and then
+ *    crash the WebView. Hence `sampleNativeFrameThrottled`, which shares one
+ *    transfer and bounds the rate.
+ *
+ * 2. **Compute.** `computeScopes` iterates every pixel of the image it is
+ *    given. Handing it the full native frame (640x360) made it do ~4x the work
+ *    the scopes need, because the scope grids are built for 320x180. So the
+ *    frame is downscaled to the scope resolution here, through the offscreen
+ *    canvas that already exists, before `computeScopes` ever sees it.
+ */
+export interface ScopesCapture {
+	image: ImageData | null;
+	/** Delivering monitor frame, or null when no frame has arrived. */
+	sequence: number | null;
 }
 
-function captureFromCanvas(source: HTMLCanvasElement): ImageData | null {
-  const sw = source.width;
-  const sh = source.height;
-  if (sw === 0 || sh === 0) return null;
-
-  const scale = CAPTURE_WIDTH / sw;
-  const h = Math.round(sh * scale);
-
-  if (!offscreen) {
-    offscreen = document.createElement("canvas");
-    offscreenCtx = offscreen.getContext("2d", { willReadFrequently: true });
-  }
-  if (!offscreenCtx) return null;
-
-  offscreen.width = CAPTURE_WIDTH;
-  offscreen.height = h;
-  offscreenCtx.drawImage(source, 0, 0, CAPTURE_WIDTH, h);
-
-  return offscreenCtx.getImageData(0, 0, CAPTURE_WIDTH, h);
+export async function captureFrameForScopes(): Promise<ScopesCapture> {
+	try {
+		const { sampleNativeFrameThrottled, frameToImageData } = await import(
+			"../../preview-readback/preview-readback"
+		);
+		const native = await sampleNativeFrameThrottled();
+		if (native) {
+			return {
+				image: downscaleToScopeResolution(frameToImageData(native)),
+				sequence: native.sequence,
+			};
+		}
+	} catch {
+		// No frame yet — the caller keeps its previous scope data.
+	}
+	return { image: null, sequence: null };
 }
+
+/**
+ * Scale a delivered frame down to the scope resolution.
+ *
+ * `computeScopes` costs O(pixels) with ~10 writes per pixel, so handing it a
+ * 640x360 frame instead of 320x180 quadruples the per-tick work for detail
+ * the 320-wide scope grids cannot show. Returns the input unchanged when it is
+ * already at (or below) scope size, so there is no pointless resample.
+ */
+function downscaleToScopeResolution(source: ImageData): ImageData {
+	if (source.width <= CAPTURE_WIDTH) return source;
+	const h = Math.max(1, Math.round((source.height * CAPTURE_WIDTH) / source.width));
+	if (!offscreen) {
+		offscreen = document.createElement("canvas");
+		offscreenCtx = offscreen.getContext("2d", { willReadFrequently: true });
+	}
+	if (!offscreenCtx) return source;
+	// A scratch canvas holds the full frame; getImageData reads the scaled one.
+	const src = scratchCtx();
+	if (!src) return source;
+	src.canvas.width = source.width;
+	src.canvas.height = source.height;
+	src.putImageData(source, 0, 0);
+	offscreen.width = CAPTURE_WIDTH;
+	offscreen.height = h;
+	offscreenCtx.drawImage(src.canvas, 0, 0, CAPTURE_WIDTH, h);
+	return offscreenCtx.getImageData(0, 0, CAPTURE_WIDTH, h);
+}
+
+let scratch: CanvasRenderingContext2D | null = null;
+function scratchCtx(): CanvasRenderingContext2D | null {
+	if (!scratch) {
+		const c = document.createElement("canvas");
+		scratch = c.getContext("2d", { willReadFrequently: true });
+	}
+	return scratch;
+}
+
 
 /**
  * Compute all scope data from a captured frame.
