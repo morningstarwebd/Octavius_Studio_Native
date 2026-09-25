@@ -38,45 +38,72 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(process.env.OCTAVIUS_ROOT ?? join(HERE, '..'));
-const TARGET =
-  process.env.OCTAVIUS_UPLOAD_STORE ??
-  join(ROOT, 'apps/editor-ui/src/store/upload-store.ts');
 
-// Bare dispatches that mean "the lane/clip bypassed the facade". The facade's
-// local leg already performs the store dispatch, so a bare call here is a
-// double-apply AND a native no-op.
-const FORBIDDEN = [/\bengineStore\.dispatch\(\s*addTrack\s*\(/, /\bengineStore\.dispatch\(\s*addClip\s*\(/];
+// Every file that creates timeline content must route through the facade.
+// `store/upload-store.ts` is the original Target A surface; the AI motion
+// tools are the same bypass class (Phase 2): a TS-local motion-graphic clip
+// is invisible to the native store, so Rust has nothing to render, undo,
+// save or reopen.
+const TARGETS = [
+  {
+    path:
+      process.env.OCTAVIUS_UPLOAD_STORE ??
+      join(ROOT, 'apps/editor-ui/src/store/upload-store.ts'),
+    // Bare dispatches that mean "the lane/clip bypassed the facade". The
+    // facade's local leg already performs the store dispatch, so a bare call
+    // here is a double-apply AND a native no-op.
+    forbidden: [
+      /\bengineStore\.dispatch\(\s*addTrack\s*\(/,
+      /\bengineStore\.dispatch\(\s*addClip\s*\(/,
+    ],
+    blame:
+      'disperses a lane/clip command straight to engineStore ' +
+      '(bare `engineStore.dispatch(addTrack/addClip(...))`) — this bypasses the ' +
+      'ONE dispatch facade (Lock 1) and is the black-native-preview regression. ' +
+      'Route it through dispatchEditorCommands instead.',
+  },
+  {
+    path: join(ROOT, 'apps/editor-ui/src/features/editor/ai/tools/motion-graphics-tools.ts'),
+    // Reads (`engineStore.getState()`) stay; any bare dispatch reintroduces
+    // the Target A divergence for motion-graphic clips.
+    forbidden: [/\bengineStore\.dispatch\s*\(/],
+    blame:
+      'dispatches straight to engineStore, bypassing the ONE dispatch ' +
+      'facade (Lock 1) — the clip never reaches the native store, so the ' +
+      'native preview, undo, save and reopen all miss it. ' +
+      'Route it through dispatchEditorCommand instead.',
+  },
+];
 
 // The facade must be present and used for the timeline commands.
 const FACADE_IMPORT_RE =
   /dispatchEditorCommand(?:s)?\b/;
 
 function run() {
-  if (!existsSync(TARGET)) {
-    return { ok: false, failures: [`${TARGET} not found`] };
-  }
-  const text = readFileSync(TARGET, 'utf8');
-  const rel = relativeSafe(ROOT, TARGET);
   const failures = [];
 
-  for (const re of FORBIDDEN) {
-    const m = text.match(re);
-    if (m) {
-      const line = lineOf(text, m.index);
+  for (const target of TARGETS) {
+    if (!existsSync(target.path)) {
+      failures.push(`${target.path} not found`);
+      continue;
+    }
+    const text = readFileSync(target.path, 'utf8');
+    const rel = relativeSafe(ROOT, target.path);
+
+    for (const re of target.forbidden) {
+      const m = text.match(re);
+      if (m) {
+        const line = lineOf(text, m.index);
+        failures.push(`${rel}:${line} ${target.blame}`);
+      }
+    }
+
+    if (!FACADE_IMPORT_RE.test(text)) {
       failures.push(
-        `${rel}:${line} disperses a lane/clip command straight to engineStore ` +
-          `(bare \`engineStore.dispatch(addTrack/addClip(...))\`) — this bypasses the ` +
-          `ONE dispatch facade (Lock 1) and is the black-native-preview regression. ` +
-          `Route it through dispatchEditorCommands instead.`,
+        `${rel} does not reference the dispatch facade (dispatchEditorCommand(s)) — ` +
+          `the timeline path must mirror lane/clip creation to Rust.`,
       );
     }
-  }
-
-  if (!FACADE_IMPORT_RE.test(text)) {
-    failures.push(
-      `${rel} does not reference the dispatch facade (dispatchEditorCommand(s)) — ` +
-        `the timeline path must mirror lane/clip creation to Rust.`,
-    );
   }
 
   return {
