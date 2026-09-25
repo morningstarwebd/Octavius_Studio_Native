@@ -30,6 +30,7 @@ serde_json = "1"
 anyhow = "1"
 thiserror = "1"
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 rfd = "0.14"
@@ -63,3 +64,11 @@ tokio-util = "0.7"
 # PNG/base64 for shipping rendered preview frames over the IPC boundary.
 png = "0.17"
 base64 = "0.21"
+
+# Windows-only live presentation bridge. WebView2 exposes no safe SharedBuffer
+# API through Tauri/wry, so the sink uses `webview2-com` + `windows-core`
+# behind one explicitly-audited `unsafe` boundary (see `preview_sink.rs`).
+# Pinned to the exact versions Tauri 2.11.5 documents for `with_webview`.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "=0.38.2"
+windows = { version = "=0.61.3", features = [] }
