@@ -41,6 +41,8 @@ import { setClipboard, getClipboard } from "./timeline/clip-clipboard";
 import { nanoid } from "./engine/engine-core";
 import type { Clip, EditorCommand } from "./engine/engine-core";
 import { nativeContentRouter } from "./bridge/native-content-driver";
+import { driveNativeTransport } from "./player/native-transport-driver";
+import { driveNativeAudio } from "./player/native-audio-driver";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
 import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
 import { isNativeShell } from "./bridge/native-event-bridge";
@@ -233,7 +235,7 @@ export function getMenuItems(
     onLink: () => void;
     onSpeedDuration: () => void;
     onNest: () => void;
-    onRestoreUnrendered: () => void;
+    // Phase 5: `onRestoreUnrendered` is gone with the WebM segment cache.
     onToggleEnable: () => void;
     onLabel: (color: string) => void;
     onRotoscope: () => void;
@@ -697,9 +699,9 @@ export default function MenuBar({
     setFindIndex(idx);
     const target = matches[idx];
     engineStore.dispatch(setSelection([target.id]));
-    const frame = Math.floor((target.display.from / 1000) * (s.sequences?.[s.rootSequenceId]?.fps ?? 30));
-    try { const { seekPlayer } = require("./engine/commands"); seekPlayer(frame); } catch {}
     engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: target.display.from } });
+    void driveNativeTransport({ type: "seek", timeMs: target.display.from });
+    driveNativeAudio({ type: "seek", timeMs: target.display.from });
   }, [findIndex]);
   // Subscribe directly to the engine store so the Clip menu re-renders the
   // moment the user clicks a clip. This bypasses any stale-closure or
@@ -762,23 +764,6 @@ export default function MenuBar({
         },
         onNest: () => {
           showEditorNotice("Nest: nesting is not yet supported in this build.");
-        },
-        onRestoreUnrendered: () => {
-          const details = (activeClip.details ?? {}) as Record<string, unknown>;
-          const originalSrc = details.originalSrc as string | undefined;
-          dispatch({
-            type: "UPDATE_CLIP",
-            payload: {
-              clipId: activeClipId,
-              details: {
-                ...(originalSrc ? { src: originalSrc } : {}),
-                rendered: false,
-                originalSrc: null,
-                previewCacheId: null,
-                segmentHash: null,
-              },
-            },
-          });
         },
         onToggleEnable: () => {
           const newEnabled = !activeClip.details?.enabled;
