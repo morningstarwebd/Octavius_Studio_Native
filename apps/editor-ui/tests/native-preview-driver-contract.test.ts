@@ -10,8 +10,8 @@
  *     `octavius_render_frame`, with the right argument NAMES (Tauri renames
  *     command args to camelCase, so Rust's `time_ms` must be sent as `timeMs` —
  *     an easy and silent failure);
- *   - a default size of `0` is sent explicitly, so the shell derives the frame
- *     size from the sequence canvas rather than the UI guessing one;
+  *   - a default size of `0` is sent explicitly, so the shell uses the active
+  *     preview size rather than the UI guessing one;
  *   - outside the Tauri shell nothing is issued and every call resolves to
  *     `null`, which is the caller's signal to leave the web path in charge;
  *   - the two payload shapes match the Rust structs field-for-field;
@@ -96,7 +96,7 @@ test("configure issues octavius_preview_config with enabled and an explicit 0 si
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].command, "octavius_preview_config");
 	// `0` must be sent explicitly rather than omitted: it is the shell's
-	// "follow the sequence canvas" signal, and the shell clamps/derives from it.
+	// "use the active preview size" signal, and the shell clamps/derives from it.
 	assert.deepEqual(calls[0].args, { enabled: true, width: 0, height: 0 });
 	assert.deepEqual(result, SAMPLE_CONFIG);
 });
