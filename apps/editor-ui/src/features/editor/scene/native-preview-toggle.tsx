@@ -48,6 +48,7 @@ import {
 	setNativePreviewEnabled,
 } from "../player/native-preview-driver";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
+import { getNativeTransport } from "../player/native-transport";
 import {
 	clearNativePreviewImage,
 	NATIVE_BUILD_REV,
@@ -106,6 +107,7 @@ export async function applyNativePreviewToggle(
 	refresh: NativePreviewRefresh = refreshNativePreviewNow,
 	gate: NativePreviewGate = setNativePreviewGate,
 	clear: NativePreviewClear = clearNativePreviewImage,
+	isPlaying: () => boolean = () => false,
 ): Promise<NativePreviewToggleOutcome> {
 	try {
 		const applied = await apply(!current);
@@ -119,7 +121,7 @@ export async function applyNativePreviewToggle(
 		}
 		if (enabled) {
 			gate(true);
-			refresh();
+			if (!isPlaying()) refresh();
 		} else {
 			// Gate-close already drops the pixels atomically; the explicit
 			// clear documents the invariant at the call site (OFF = no
@@ -181,7 +183,14 @@ export default function NativePreviewToggle() {
 	const toggle = useCallback(async () => {
 		setBusy(true);
 		try {
-			const outcome = await applyNativePreviewToggle(enabled);
+			const outcome = await applyNativePreviewToggle(
+				enabled,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				() => getNativeTransport()?.playing ?? false,
+			);
 			setEnabled(outcome.enabled);
 			setFailed(outcome.failed);
 		} finally {
