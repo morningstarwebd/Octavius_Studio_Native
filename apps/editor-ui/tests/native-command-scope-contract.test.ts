@@ -1,7 +1,9 @@
 /**
  * tests/native-command-scope-contract.test.ts
  *
- * The permanent guard for the `SET_PLAYER_REF` class of bug.
+ * The permanent guard for the runtime-reference-command class of bug
+ * (formerly the `SET_PLAYER_REF` bug; Phase 3 removed that command with the
+ * Remotion player, and `SET_SCENE_MOVEABLE_REF` is the surviving member).
  *
  * ── The failure this locks out ──
  *
@@ -9,11 +11,11 @@
  * `EditorCommand` enum is a *different set* from the TypeScript union, so any
  * TS variant Rust cannot express produces:
  *
- *     invalid command: unknown variant `SET_PLAYER_REF`
+ *     invalid command: unknown variant `SET_SCENE_MOVEABLE_REF`
  *
- * at runtime — a loud console error on every play/pause, and a wasted IPC
- * round trip per command. It is a *declaration* defect: the TS side never
- * stated which of its commands are its own.
+ * at runtime — a loud console error on every gesture that carries it, and a
+ * wasted IPC round trip per command. It is a *declaration* defect: the TS
+ * side never stated which of its commands are its own.
  *
  * ── What is asserted ──
  *
@@ -48,9 +50,8 @@ import {
 import { createEditorDispatcher } from "../src/features/editor/bridge/dispatch-facade";
 import { createNativeContentRouter } from "../src/features/editor/bridge/native-content-driver";
 import {
-	setPlayerRef,
-	setSceneMoveableRef,
-	updateTransition,
+  setSceneMoveableRef,
+  updateTransition,
 } from "../src/features/editor/engine/commands";
 import type { EditorCommand } from "../src/features/editor/engine/engine-core";
 
@@ -123,12 +124,11 @@ test("the UI-only set is exactly the TS variants Rust cannot express", () => {
 });
 
 test("the known runtime-ref commands are classified as UI-only", () => {
-	assert.ok(isNativeUiOnly(setPlayerRef(null)), "SET_PLAYER_REF must be UI-only");
-	assert.ok(
-		isNativeUiOnly(setSceneMoveableRef(null)),
-		"SET_SCENE_MOVEABLE_REF must be UI-only",
-	);
-	assert.ok(!isNativelyRoutable(setPlayerRef(null)));
+  assert.ok(
+    isNativeUiOnly(setSceneMoveableRef(null)),
+    "SET_SCENE_MOVEABLE_REF must be UI-only",
+  );
+  assert.ok(!isNativelyRoutable(setSceneMoveableRef(null)));
 });
 
 test("every UI-only entry carries a real justification", () => {
@@ -168,10 +168,10 @@ test("the facade applies a UI-only command locally and never calls the router", 
 		},
 	);
 
-	const command = setPlayerRef({ id: "player" });
-	const outcome = await dispatch(command);
+  const command = setSceneMoveableRef({ id: "moveable" });
+  const outcome = await dispatch(command);
 
-	assert.equal(localCalls.length, 1, "the ref must still be stored locally");
+  assert.equal(localCalls.length, 1, "the ref must still be stored locally");
 	assert.equal(localCalls[0], command, "same object identity locally");
 	assert.equal(
 		nativeCalls.length,
@@ -188,7 +188,7 @@ test("the router itself drops a UI-only command even when called directly", asyn
 		return Promise.resolve(true) as never;
 	});
 
-	const outcome = await router.dispatch(setPlayerRef({ id: "player" }));
+  const outcome = await router.dispatch(setSceneMoveableRef({ id: "moveable" }));
 
 	assert.deepEqual(invoked, [], "router must not issue IPC for a UI-only command");
 	assert.equal(outcome, null, "router reports 'no native leg applies'");
