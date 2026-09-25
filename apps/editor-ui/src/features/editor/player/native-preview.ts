@@ -46,18 +46,43 @@
  * ----------------------------
  * Delivery is push-only via `native-event-bridge`: the shell emits only while
  * `preview.enabled` AND the transport is playing, so there is no interval here
- * and no re-request loop. The payload is a PNG plus six scalars — the shell
+ * and no re-request loop. The payload is a PNG plus seven scalars — the shell
  * never serializes the project per frame (I.2), and this module never asks it
  * to. (I.4's "low-copy path" is still outstanding: the transport is base64 over
  * IPC. That is a known, recorded gap, not something this module hides.)
  */
 
 import {
+	type UnlistenFn,
 	isNativeShell,
 	listenNativeEvent,
-	type UnlistenFn,
 } from "../bridge/native-event-bridge";
+import {
+	type SharedPreviewStats,
+	deactivateSharedPreview,
+	getSharedPreviewActive,
+	getSharedPreviewEvidence,
+	getSharedPreviewStats,
+	installSharedPreviewBridge,
+	noteSharedPreviewFallback,
+	registerSharedPreviewCanvas,
+	subscribeSharedPreviewChange,
+	uninstallSharedPreviewBridge,
+} from "./native-preview-shared";
 import type { NativePlaybackTransport } from "./native-transport";
+
+// Shared-surface reads, re-exported so the overlay keeps its single
+// mirror edge (the overlay contract test pins that shape).
+export {
+	deactivateSharedPreview,
+	getSharedPreviewActive,
+	getSharedPreviewEvidence,
+	getSharedPreviewStats,
+	noteSharedPreviewFallback,
+	registerSharedPreviewCanvas,
+	subscribeSharedPreviewChange,
+	type SharedPreviewStats,
+};
 
 /**
  * Build identity for the native-preview fixation line (P1 + playhead-drag +
@@ -71,7 +96,8 @@ import type { NativePlaybackTransport } from "./native-transport";
  * plain string needs no imports, so every native module can reference this
  * one definition without widening any ban.
  */
-export const NATIVE_BUILD_REV = "P1+drag+diag+hydrate/2026-09-21" as const;
+export const NATIVE_BUILD_REV =
+	"shared-sink+seek-session/2026-09-25" as const;
 
 /**
  * The native event name. Kept as a named constant so the surface is declared
@@ -207,6 +233,18 @@ export function setNativePreviewGate(open: boolean): void {
 	notifyChanged();
 }
 
+/** Whether the live preview event subscription is usable. */
+export type NativePreviewStreamState = "idle" | "pending" | "ready" | "failed";
+
+/** Live subscription state. One-shot commands do not depend on it. */
+let streamState: NativePreviewStreamState = "idle";
+let streamGeneration = 0;
+
+/** The live stream's subscription state. `failed` means live events cannot arrive. */
+export function nativePreviewStreamState(): NativePreviewStreamState {
+	return streamState;
+}
+
 /** In-process subscribers. A `Set` so subscribe/unsubscribe is O(1) and safe. */
 const listeners = new Set<NativePreviewListener>();
 
@@ -278,6 +316,15 @@ export function getVisibleNativePreviewImage(): NativePreviewImage | null {
 }
 
 /**
+ * Whether the shared canvas owns the program monitor: the gate AND a live
+ * shared frame. The overlay reads this (not per-frame arrivals), so video
+ * frames never cause component re-renders.
+ */
+export function getVisibleSharedPreviewActive(): boolean {
+	return gateOpen && getSharedPreviewActive();
+}
+
+/**
  * Drop the stored pixels and notify. The disable path calls this (via the
  * gate) so toggling Native OFF instantly unpaints the overlay; the overlay
  * re-reads its snapshot (`null`) and renders nothing.
@@ -307,8 +354,14 @@ let flushScheduled = false;
 /** Frames stored since boot (every arrival, including coalesced ones). */
 let arrivalCount = 0;
 
-/** Flushes delivered to subscribers (≤ arrivals; one per painted frame). */
-let paintCount = 0;
+/** Flushes delivered to subscribers (≤ arrivals; one per delivered frame). */
+let deliveredCount = 0;
+
+/** Frames actually decoded by the overlay `<img>` (≤ deliveries). */
+let decodedCount = 0;
+
+/** Overlay image decode failures since boot. */
+let decodeErrorCount = 0;
 
 /** Throttle state for the D1 heartbeat below (shell only). */
 let lastDiagMs = 0;
@@ -318,7 +371,7 @@ let arrivalsSinceDiag = 0;
 function flushCoalesced(): void {
 	flushScheduled = false;
 	const image = latest;
-	paintCount += 1;
+	deliveredCount += 1;
 	if (image) {
 		// Copy before iterating: a listener may unsubscribe itself.
 		for (const listener of [...listeners]) listener(image);
@@ -339,25 +392,49 @@ function scheduleFlush(): void {
 }
 
 /**
- * Arrival/paint telemetry for the lag fix verification: how many frames the
- * shell delivered, how many the UI actually painted, and how many were
- * coalesced away (`arrived - painted`). Read by the 1-sec delivery summary.
+ * Arrival/delivery/decode telemetry: how many frames the shell delivered,
+ * how many the UI passed to subscribers, how many the overlay image actually
+ * decoded, and how many arrivals were coalesced away (`arrived - delivered`).
+ * Delivery is not paint proof: only the overlay's image lifecycle can report
+ * whether the browser decoded the bytes.
  */
 export interface NativePreviewDeliveryStats {
-	/** Every frame stored in the mirror, including ones never painted. */
+	/** Every frame stored in the mirror, including ones never delivered. */
 	arrived: number;
-	/** Flushes delivered to subscribers (one per painted frame, at most). */
-	painted: number;
-	/** Arrivals subsumed by a newer frame before any paint. */
+	/** Flushes delivered to subscribers (one per delivered frame, at most). */
+	delivered: number;
+	/** Overlay image loads that completed successfully. */
+	decoded: number;
+	/** Overlay image decode failures. */
+	decodeErrors: number;
+	/** Arrivals subsumed by a newer frame before delivery. */
 	coalesced: number;
 }
 
 export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
 	return {
 		arrived: arrivalCount,
-		painted: paintCount,
-		coalesced: arrivalCount - paintCount,
+		delivered: deliveredCount,
+		decoded: decodedCount,
+		decodeErrors: decodeErrorCount,
+		coalesced: arrivalCount - deliveredCount,
 	};
+}
+
+/**
+ * Report that the overlay image finished decoding. Called from the image's
+ * load lifecycle, not from arrival or subscriber delivery.
+ */
+export function reportNativePreviewDecoded(): void {
+	decodedCount += 1;
+}
+
+/**
+ * Report that the overlay image failed to decode. Recorded for diagnosis;
+ * a failed decode must not silently read as a successful paint.
+ */
+export function reportNativePreviewDecodeError(): void {
+	decodeErrorCount += 1;
 }
 
 /**
@@ -408,7 +485,9 @@ export function publishNativePreviewImage(image: NativePreviewImage): void {
  * already exists, so a subscriber that mounts mid-playback is not left blank
  * until the next frame arrives.
  */
-export function subscribeNativePreview(listener: NativePreviewListener): () => void {
+export function subscribeNativePreview(
+	listener: NativePreviewListener,
+): () => void {
 	listeners.add(listener);
 	if (latest) listener(latest);
 	return () => {
@@ -427,7 +506,23 @@ export function installNativePreview(): UnlistenFn {
 	if (installed) return uninstallNativePreview;
 	installed = true;
 	const myGeneration = ++generation;
+	streamGeneration = myGeneration;
+	subscribePreviewStream(myGeneration);
+	// The live path: inert without a WebView2 host, so the web build and
+	// non-Windows shells install a no-op here. When the shared surface
+	// activates, any stored fallback PNG predates it — drop it so a stale
+	// fallback can neither cover the canvas nor kill the fresh activation
+	// via the overlay's fallback effect.
+	installSharedPreviewBridge(() => {
+		if (getSharedPreviewActive()) latest = null;
+		notifyChanged();
+	});
+	return uninstallNativePreview;
+}
 
+function subscribePreviewStream(myGeneration: number): void {
+	streamState = "pending";
+	notifyChanged();
 	const stop = listenNativeEvent<NativePreviewFrame>(
 		NATIVE_PREVIEW_FRAME_EVENT,
 		(frame) => {
@@ -445,10 +540,45 @@ export function installNativePreview(): UnlistenFn {
 				skipped_sources: frame.skipped_sources,
 			});
 		},
+		{
+			onReady: () => {
+				if (generation !== myGeneration) return;
+				streamState = "ready";
+				notifyChanged();
+			},
+			onError: (error) => {
+				if (generation !== myGeneration) return;
+				streamState = "failed";
+				if (isNativeShell()) {
+					console.error(
+						"[octavius] native preview stream subscription failed",
+						error,
+					);
+				}
+				notifyChanged();
+			},
+		},
 	);
 
-	unlisten = stop ?? (() => {});
-	return uninstallNativePreview;
+	if (!stop) {
+		streamState = isNativeShell() ? "failed" : "idle";
+		notifyChanged();
+		return;
+	}
+	unlisten = stop;
+}
+
+/**
+ * Retry a failed live subscription in the same lifetime. The retry is
+ * event-driven: transport transitions call it when playback starts. One-shot
+ * frames remain available while the stream is down.
+ */
+export function retryNativePreviewStream(): boolean {
+	if (!installed || streamState !== "failed" || generation !== streamGeneration)
+		return false;
+	if (!isNativeShell()) return false;
+	subscribePreviewStream(streamGeneration);
+	return true;
 }
 
 /**
@@ -465,8 +595,11 @@ export function installNativePreview(): UnlistenFn {
  */
 export function uninstallNativePreview(): void {
 	if (!installed && unlisten === null) return;
+	uninstallSharedPreviewBridge();
 	installed = false;
 	generation += 1;
+	streamState = "idle";
+	streamGeneration = 0;
 	unlisten?.();
 	unlisten = null;
 	latest = null;
