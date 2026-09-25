@@ -33,8 +33,8 @@ pub mod preview_sink;
 mod startup_probe;
 use media_providers::MediaProviderCache;
 use preview_pipeline::{
-    preview_size, FrameControl, FrameScheduler, PreviewQuality, PreviewRing, PreviewRunState,
-    PreviewSettings, PreviewTiming, PreviewWaker, SequenceGeometry, SnapshotCache,
+    preview_size, FrameControl, FrameScheduler, LastFrameTap, PreviewQuality, PreviewRing,
+    PreviewRunState, PreviewSettings, PreviewTiming, PreviewWaker, SequenceGeometry, SnapshotCache,
 };
 use preview_sink::{PreviewSink, PreviewSinkSelector};
 
@@ -113,6 +113,14 @@ pub struct AppState {
     /// cache owns the live providers and opens them OUTSIDE the store lock
     /// (opening one spawns ffmpeg). See `media_providers`.
     pub media: MediaProviderCache,
+    /// Base directory for project-owned native asset storage. The shell sets
+    /// this at boot from the app-data directory (`octavius_assets_init`); it
+    /// defaults to the process working directory so headless tests keep
+    /// working without a Tauri app handle.
+    pub assets_base: Mutex<PathBuf>,
+    /// In-flight blob/OPFS migration uploads (upload id → temp file +
+    /// byte count). Drained by `octavius_ingest_blob_finish/abort`.
+    pub blob_uploads: Mutex<HashMap<String, BlobUpload>>,
     /// Newest-frame-wins preview scheduler (Phase 3 of the preview pipeline
     /// refactor). The playback clock publishes the desired `PreviewFrameKey`
     /// here atomically; the render worker compares its in-flight render against
@@ -122,6 +130,12 @@ pub struct AppState {
     /// takes the newest ready frame. Never accumulates a backlog — a slow
     /// presentation path coalesces intermediate frames.
     pub preview_delivery: PreviewRing,
+    /// Non-destructive tap on the newest DELIVERED frame (Phase 1). The
+    /// delivery worker records a copy of every consumed frame here; analysis
+    /// consumers (scopes, AI vision, eyedropper) read clones of it through
+    /// `octavius_preview_readback` instead of re-rendering. Internally
+    /// locked, so no outer lock is needed.
+    pub preview_tap: LastFrameTap,
     /// Presentation backend. The delivery worker takes the newest ring frame
     /// and hands it to this selector: WebView2 shared buffers on Windows,
     /// PNG/base64 only as the compatibility fallback.
@@ -169,8 +183,11 @@ impl AppState {
             media: MediaProviderCache::new(
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             ),
+            assets_base: Mutex::new(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            blob_uploads: Mutex::new(HashMap::new()),
             preview_scheduler: FrameScheduler::new(),
             preview_delivery: PreviewRing::new(),
+            preview_tap: LastFrameTap::new(),
             preview_sink: Mutex::new(PreviewSinkSelector::default()),
             preview_snapshot: SnapshotCache::new(),
             preview_generation: AtomicU64::new(0),
@@ -219,6 +236,32 @@ impl AppState {
     /// before the most recent explicit transition observes cancellation.
     pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
         self.preview_cancel.lock().clone()
+    }
+
+    /// Repoint the media provider cache at the active project's asset
+    /// directory and return it.
+    ///
+    /// Every command that swaps the project (new / load / hydrate) or grows
+    /// the library (import / blob finish) calls this so relative `src`
+    /// values and fresh `native_path`s resolve against the project that owns
+    /// them — never against the process working directory. Loud on failure
+    /// (Lock 7): resolving media against the wrong base is exactly how a
+    /// clip renders black while the file sits untouched on disk.
+    pub fn sync_project_assets(&self) -> Result<PathBuf, String> {
+        let (id, name, base) = {
+            let store = self.store.lock();
+            (
+                store.project.id.clone(),
+                store.project.name.clone(),
+                self.assets_base.lock().clone(),
+            )
+        };
+        let dir = octavius_app::asset_store::project_assets_dir(&base, &id, &name)
+            .map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|error| format!("create project assets {}: {error}", dir.display()))?;
+        self.media.set_assets_dir(dir.clone());
+        Ok(dir)
     }
 
     /// True when a render started under `generation`/`revision` is still the
@@ -304,6 +347,20 @@ pub struct ImportResult {
     /// MIME type derived from the extension.
     pub mime: String,
 }
+
+/// One in-flight blob/OPFS migration upload: bytes staged in a temp file
+/// until `octavius_ingest_blob_finish` moves them into project-owned storage.
+/// Chunked because a whole video as one IPC payload would balloon the JSON
+/// bridge; each chunk arrives base64-encoded (`chunk_base64`).
+pub struct BlobUpload {
+    pub file_name: String,
+    pub tmp_path: PathBuf,
+    pub bytes_written: u64,
+}
+
+/// Hard cap for a single migration upload. A video larger than this is
+/// rejected loudly at the chunk boundary instead of filling the temp disk.
+pub const MAX_BLOB_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Result of `octavius_drop_media`: the committed clip/lane plus the project
 /// snapshot, so the UI hydrates in the same round trip. A rejected drop still
@@ -460,12 +517,14 @@ pub struct PlaybackEnded {
 /// loop streams frames only while this is enabled AND the transport is playing.
 ///
 /// `enabled` defaults to the Lock 6 policy, NOT to a literal — see
-/// [`octavius_app::preview_default`]. During migration that policy is
-/// `Migration`, so the default is `false` and the verified transport behaviour
-/// is unchanged until a real user action (`octavius_preview_config`) opts in.
-/// Flipping the default to native-authoritative is the Lock 6 exit condition and
-/// requires a recorded proof run; it is a one-line, reviewed change in
-/// `preview_default.rs`, never a silent default change here.
+/// [`octavius_app::preview_default`]. That policy is currently `NativeOnly`:
+/// Phase 5 removed the Remotion player, its composition and the WebM segment
+/// cache, so the native renderer is the only one that can paint the Program
+/// Monitor and the default is `true`. That records the *removal*, not a parity
+/// claim — the GATE 2 proof is still outstanding (`PROOF_RECORDED = false`).
+/// Claiming authority (`NativeAuthoritative`) remains the Lock 6 exit
+/// condition and requires a recorded proof run; it is a one-line, reviewed
+/// change in `preview_default.rs`, never a silent default change here.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct PreviewConfig {
     pub enabled: bool,
@@ -618,6 +677,8 @@ fn octavius_new_project(
     };
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
+    // Phase 0: the fresh project owns a fresh asset directory.
+    state.sync_project_assets()?;
     emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
@@ -735,6 +796,9 @@ fn octavius_project_load(
     };
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
+    // Phase 0: the loaded project owns its own asset directory — repoint
+    // before the UI paints, or the first frames resolve against the old one.
+    state.sync_project_assets()?;
     emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
@@ -771,26 +835,67 @@ fn octavius_project_hydrate(
     };
     // Same as File Open: a different project invalidates every cached frame.
     state.invalidate_render_caches();
+    // A different project owns a different asset directory — repoint before
+    // the UI paints, or the first frames resolve against the old project.
+    state.sync_project_assets()?;
     emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
 
-/// Import a media file into the project's media library through the EXISTING
-/// `media_ops::import_media_file` — real ffprobe, SHA-256, transactional
-/// `ADD_MEDIA_ASSET` so it participates in undo/redo. The asset is addressed by
-/// stable id + filesystem path (plan §N12: native replaces object URLs).
+/// Set the project-asset storage base from the platform app-data directory
+/// and repoint the provider cache at the active project. The UI calls this
+/// once at boot; every later import, migration chunk and project swap then
+/// resolves against project-owned storage instead of the process working
+/// directory. Fails loudly when the platform reports no app-data directory —
+/// falling back to the CWD silently is how media becomes unresolvable.
 #[tauri::command]
-fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportResult, String> {
-    let ext = Path::new(&path)
+fn octavius_assets_init(app: tauri::AppHandle, state: State<AppState>) -> Result<String, String> {
+    use tauri::Manager;
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("resolve app-data directory: {error}"))?
+        .join("projects");
+    std::fs::create_dir_all(&base)
+        .map_err(|error| format!("create asset base {}: {error}", base.display()))?;
+    *state.assets_base.lock() = base;
+    let dir = state.sync_project_assets()?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// Copy an on-disk source into the active project's asset storage and
+/// return the stored copy's path. Pure state logic (no Tauri wrapper) so the
+/// import and migration commands share it — and so unit tests can drive it
+/// without a Tauri `State` (§10.1 convention).
+fn project_ingest_source(state: &AppState, source: &Path) -> Result<PathBuf, String> {
+    let (id, name, base) = {
+        let store = state.store.lock();
+        (
+            store.project.id.clone(),
+            store.project.name.clone(),
+            state.assets_base.lock().clone(),
+        )
+    };
+    octavius_app::asset_store::ingest_media_file(&base, &id, &name, source)
+        .map(|stored| stored.path)
+        .map_err(|error| error.to_string())
+}
+
+/// Probe + register an already-stored file through the normal import path
+/// and project the IPC result. Shared by file import and blob finish: both
+/// end with the identical transactional `ADD_MEDIA_ASSET`.
+fn import_stored_media(state: &AppState, stored: &Path) -> Result<ImportResult, String> {
+    let ext = stored
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     let mut store = state.store.lock();
-    let imported = import_media_file(&mut store, Path::new(&path)).map_err(|e| format!("{e:#}"))?;
+    let imported = import_media_file(&mut store, stored).map_err(|e| format!("{e:#}"))?;
     drop(store);
     state.invalidate_render_caches();
+    state.sync_project_assets()?;
     Ok(ImportResult {
         id: imported.id,
         name: imported.name,
@@ -802,6 +907,163 @@ fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportR
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).to_string(),
     })
+}
+
+/// Import a media file into the project's media library.
+///
+/// Phase 0: the picked file is FIRST copied into project-owned storage
+/// (`project_ingest_source` — content-addressed, deduped) and only then
+/// probed + registered through the existing `media_ops` path. The returned
+/// `path` names the stored copy, which is what the timeline clip's
+/// `details.src` must carry so the native resolver can decode it.
+#[tauri::command]
+fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportResult, String> {
+    let stored = project_ingest_source(&state, Path::new(&path))?;
+    import_stored_media(&state, &stored)
+}
+
+/// Begin a blob/OPFS migration upload: stage `file_name`'s bytes in a temp
+/// file and return the upload id the chunk/finish calls address. The temp
+/// file is deleted by finish or abort — a crashed upload leaves at most one
+/// orphaned `.part` file in the OS temp dir, never project state.
+/// Start a migration upload (testable half of `octavius_ingest_blob_start`).
+fn blob_upload_start(state: &AppState, file_name: String) -> Result<String, String> {
+    if file_name.trim().is_empty() {
+        return Err("blob upload needs a file name (the extension is the type hint)".into());
+    }
+    let upload_id = uuid::Uuid::new_v4().to_string();
+    let tmp_dir = std::env::temp_dir().join("octavius-uploads");
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|error| format!("create upload staging {}: {error}", tmp_dir.display()))?;
+    let tmp_path = tmp_dir.join(format!("{upload_id}.part"));
+    std::fs::write(&tmp_path, [])
+        .map_err(|error| format!("stage upload {}: {error}", tmp_path.display()))?;
+    state.blob_uploads.lock().insert(
+        upload_id.clone(),
+        BlobUpload {
+            file_name,
+            tmp_path,
+            bytes_written: 0,
+        },
+    );
+    Ok(upload_id)
+}
+
+#[tauri::command]
+fn octavius_ingest_blob_start(state: State<AppState>, file_name: String) -> Result<String, String> {
+    blob_upload_start(&state, file_name)
+}
+
+/// Append decoded bytes to a migration upload (testable half of the chunk
+/// command — the base64 decode stays at the IPC boundary). Returns the total
+/// bytes staged so far. Rejects past `MAX_BLOB_UPLOAD_BYTES` and unknown ids
+/// loudly — a half-written upload must never be finishable into a truncated
+/// asset.
+fn blob_upload_chunk(state: &AppState, upload_id: &str, bytes: &[u8]) -> Result<u64, String> {
+    use std::io::Write;
+    let mut uploads = state.blob_uploads.lock();
+    let upload = uploads
+        .get_mut(upload_id)
+        .ok_or_else(|| format!("unknown blob upload: {upload_id}"))?;
+    let total = upload.bytes_written + bytes.len() as u64;
+    if total > MAX_BLOB_UPLOAD_BYTES {
+        return Err(format!(
+            "blob upload {upload_id} would exceed the {MAX_BLOB_UPLOAD_BYTES} byte cap"
+        ));
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&upload.tmp_path)
+        .map_err(|error| {
+            format!(
+                "append to staged upload {}: {error}",
+                upload.tmp_path.display()
+            )
+        })?;
+    file.write_all(&bytes).map_err(|error| {
+        format!(
+            "append to staged upload {}: {error}",
+            upload.tmp_path.display()
+        )
+    })?;
+    upload.bytes_written = total;
+    Ok(total)
+}
+
+/// Append one base64-encoded chunk to an in-flight migration upload.
+#[tauri::command]
+fn octavius_ingest_blob_chunk(
+    state: State<AppState>,
+    upload_id: String,
+    chunk_base64: String,
+) -> Result<u64, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(chunk_base64.as_bytes())
+        .map_err(|error| format!("decode blob chunk for {upload_id}: {error}"))?;
+    blob_upload_chunk(&state, &upload_id, &bytes)
+}
+
+/// Abort an in-flight migration upload, deleting its staged bytes.
+fn blob_upload_abort(state: &AppState, upload_id: &str) -> bool {
+    match state.blob_uploads.lock().remove(upload_id) {
+        Some(upload) => {
+            let _ = std::fs::remove_file(&upload.tmp_path);
+            true
+        }
+        None => false,
+    }
+}
+
+#[tauri::command]
+fn octavius_ingest_blob_abort(state: State<AppState>, upload_id: String) -> Result<bool, String> {
+    Ok(blob_upload_abort(&state, &upload_id))
+}
+
+/// Finish a migration upload: move the staged bytes into project-owned
+/// storage and register them through the normal import path (testable half
+/// of `octavius_ingest_blob_finish`).
+fn blob_upload_finish(state: &AppState, upload_id: &str) -> Result<PathBuf, String> {
+    let upload = state
+        .blob_uploads
+        .lock()
+        .remove(upload_id)
+        .ok_or_else(|| format!("unknown blob upload: {upload_id}"))?;
+    if upload.bytes_written == 0 {
+        let _ = std::fs::remove_file(&upload.tmp_path);
+        return Err(format!("blob upload {upload_id} staged no bytes"));
+    }
+    let (id, name, base) = {
+        let store = state.store.lock();
+        (
+            store.project.id.clone(),
+            store.project.name.clone(),
+            state.assets_base.lock().clone(),
+        )
+    };
+    let bytes = std::fs::read(&upload.tmp_path)
+        .map_err(|error| format!("read staged upload {}: {error}", upload.tmp_path.display()))?;
+    let stored =
+        octavius_app::asset_store::ingest_media_bytes(&base, &id, &name, &upload.file_name, &bytes)
+            .map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_file(&upload.tmp_path);
+    Ok(stored.path)
+}
+
+/// Finish a blob/OPFS migration upload: move the staged bytes into
+/// project-owned storage, probe + register them through the normal import
+/// path, and delete the staging file. The returned `ImportResult.path` is
+/// the stored copy — the caller rewrites the clip's `details.src` to it, so
+/// a `blob:` reference becomes a Rust-resolvable file in one transaction.
+#[tauri::command]
+fn octavius_ingest_blob_finish(
+    state: State<AppState>,
+    upload_id: String,
+) -> Result<ImportResult, String> {
+    // `import_stored_media` registers the stored copy, so `result.path`
+    // already names the project-owned file the caller must write into
+    // `details.src`.
+    let stored = blob_upload_finish(&state, &upload_id)?;
+    import_stored_media(&state, &stored)
 }
 
 /// Extract a single-frame thumbnail PNG for an already-imported asset.
@@ -1699,12 +1961,18 @@ impl AppState {
     /// yet) there is nothing to play: claiming `playing = true` would park
     /// the clock at the boundary 8 ms later while the UI runs away on a dead
     /// anchor. Refuse loudly instead so the divergence is diagnosable.
+    ///
+    /// The refusal is now also REPORTED to the UI (see
+    /// `octavius_preview_diagnostics`) rather than only reaching a log the user
+    /// never sees, because the symptom is a monitor stuck on "waiting" with no
+    /// frames and no sound — indistinguishable from a hang.
     fn transport_play(&self) -> TransportState {
         let upper = content_upper_ms(self);
         if upper <= 0.0 {
             tracing::warn!(
                 target: "native_preview",
                 upper_ms = upper,
+                native_clip_count = self.store.lock().project.clips.len(),
                 "[NATIVE-PREVIEW][TRANSPORT] play-rejected-empty-timeline",
             );
             return self.playback.lock().transport;
@@ -2109,6 +2377,79 @@ fn octavius_playback_get_transport(state: State<AppState>) -> PlaybackTransport 
     PlaybackTransport::from(state.playback.lock().transport)
 }
 
+/// Why the program monitor is not showing pixels — read by the UI to replace a
+/// generic "waiting" banner with the actual reason.
+///
+/// Added because the failure chain was invisible from the UI: `transport_play`
+/// refuses on an empty native timeline, the render worker stays parked, no
+/// frame is ever delivered, and the surface reported "Waiting for native
+/// preview…" forever. From the outside that is indistinguishable from a hang.
+/// The user could not tell that play had been rejected, or that a clip's `src`
+/// is a `blob:` the resolver cannot open.
+///
+/// Read-only and cheap: it counts schemes and reads managed state. It never
+/// resolves a media source, so it cannot block the IPC thread.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewDiagnosticsView {
+    /// Clips in the NATIVE store. The UI's own count is the comparison: if
+    /// these diverge, the timeline is not reaching the authoritative store.
+    native_clip_count: usize,
+    /// `select_duration` over the native store — the exact value
+    /// `transport_play` refuses on when it is zero.
+    native_duration_ms: f64,
+    /// Clips whose `src` is a `blob:` URL. Always unresolvable natively, so
+    /// each one is a silent-skip source (black video, missing audio).
+    blob_src_clips: Vec<String>,
+    /// Clips whose `src` uses the asset protocol — the shape native can read.
+    native_src_clips: usize,
+    /// Clips with no `src` at all.
+    missing_src_clips: usize,
+    /// Whether the native clock believes it is playing.
+    playing: bool,
+    /// Playhead the native clock is at, which is what the renderer asks for.
+    playhead_ms: f64,
+    /// Whether the render worker is allowed to run at all.
+    preview_enabled: bool,
+}
+
+#[tauri::command]
+fn octavius_preview_diagnostics(state: State<AppState>) -> PreviewDiagnosticsView {
+    preview_diagnostics_view(state.inner())
+}
+
+/// Body split out from the `#[tauri::command]` wrapper so tests can exercise
+/// the real logic. A `State<AppState>` cannot be constructed outside a running
+/// Tauri app, so a test that restates this body would keep passing while the
+/// command drifts — the same trap `cached_frame_rgba` was extracted to avoid.
+fn preview_diagnostics_view(state: &AppState) -> PreviewDiagnosticsView {
+    let (native_clip_count, blob_src_clips, native_src_clips, missing_src_clips) = {
+        let s = state.store.lock();
+        let mut blob = Vec::new();
+        let mut native = 0usize;
+        let mut missing = 0usize;
+        for (id, clip) in s.project.clips.iter() {
+            match clip.details.get("src").and_then(|v| v.as_str()) {
+                Some(src) if src.starts_with("blob:") => blob.push(id.clone()),
+                Some(_) => native += 1,
+                None => missing += 1,
+            }
+        }
+        (s.project.clips.len(), blob, native, missing)
+    };
+    let transport = state.playback.lock().transport;
+    PreviewDiagnosticsView {
+        native_clip_count,
+        native_duration_ms: content_upper_ms(state),
+        blob_src_clips,
+        native_src_clips,
+        missing_src_clips,
+        playing: transport.playing,
+        playhead_ms: transport.playhead_ms,
+        preview_enabled: state.preview.lock().enabled,
+    }
+}
+
 /// Manual clock tick the UI can drive from its own rAF (alternative to the
 /// native clock thread). Advances and pauses at content end, mirrors to store.
 #[tauri::command]
@@ -2343,6 +2684,28 @@ pub struct RenderedFrameView {
     pub skipped_sources: Vec<String>,
 }
 
+/// One delivered preview frame, cloned out of the tap for analysis.
+///
+/// This is a *read*, not a render: the pixels are the newest frame the
+/// delivery worker handed to the sink, with the same identity the monitor
+/// presents. Consumers record `sequence` alongside their analysis so
+/// "scopes frame N == monitor frame N" is checkable. `None` (as `Err` with
+/// a `NO_DELIVERED_FRAME` message) means preview never delivered — never a
+/// fabricated frame. Pixels are base64 RGBA8, always tightly packed
+/// (`stride == width * 4`); the tap compacts padded rows at copy time.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreviewReadbackView {
+    pub sequence: u64,
+    pub timestamp_us: i64,
+    pub generation: u64,
+    pub revision: u64,
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub pixel_format: String,
+    pub rgba_base64: String,
+}
+
 /// Encode raw RGBA8 pixels as a PNG (used for IPC transport).
 ///
 /// Uses [`png::Compression::Fast`] (Level 1) on purpose: the preview is a
@@ -2531,6 +2894,41 @@ async fn octavius_render_frame(
     .map_err(|e| format!("preview render task failed: {e}"))?
 }
 
+/// Clone the newest DELIVERED preview frame out of the tap for analysis.
+///
+/// Lock-only and synchronous by construction: no render, no worker wait, no
+/// IPC-thread blocking beyond one mutex hold + one memcpy. Scopes, AI
+/// vision, genie, rotoscope and the eyedropper read this instead of
+/// re-rendering or scraping the DOM, so every consumer analyses the exact
+/// frame the monitor presents. `NO_DELIVERED_FRAME` when preview never
+/// delivered — the caller falls back to its legacy path loudly, never to
+/// invented pixels.
+/// Clone the tap into its wire view (testable half of
+/// `octavius_preview_readback` — §10.1: Tauri `State` is untestable, so the
+/// command is a one-line delegate).
+fn preview_readback_view(state: &AppState) -> Result<PreviewReadbackView, String> {
+    let tapped = state
+        .preview_tap
+        .snapshot()
+        .ok_or_else(|| "NO_DELIVERED_FRAME: preview has not delivered a frame yet".to_string())?;
+    Ok(PreviewReadbackView {
+        sequence: tapped.sequence,
+        timestamp_us: tapped.timestamp_us,
+        generation: tapped.generation,
+        revision: tapped.revision,
+        width: tapped.width,
+        height: tapped.height,
+        stride: tapped.stride,
+        pixel_format: "rgba8".to_string(),
+        rgba_base64: base64::engine::general_purpose::STANDARD.encode(&tapped.rgba),
+    })
+}
+
+#[tauri::command]
+fn octavius_preview_readback(state: State<AppState>) -> Result<PreviewReadbackView, String> {
+    preview_readback_view(&state)
+}
+
 /// Configure the native render-preview loop (Phase 9). When `enabled`, the
 /// render loop streams frames at `width`×`height` while the transport is
 /// playing. Scrub/seek frames are requested on demand via `octavius_render_frame`.
@@ -2588,8 +2986,12 @@ fn octavius_preview_get_config(state: State<AppState>) -> PreviewConfig {
 /// without audio.
 #[tauri::command]
 fn octavius_audio_load(state: State<AppState>, assets_dir: String) -> Result<(), String> {
+    // Phase 0: an explicit dir still wins (export/tests), but the live caller
+    // passes "" — and "" now means the active project's asset directory, not
+    // the process working directory. Audio and preview resolve against the
+    // same base, which is the only way "renders but is silent" stays closed.
     let dir = if assets_dir.is_empty() {
-        std::env::current_dir().unwrap_or_default()
+        state.sync_project_assets()?
     } else {
         PathBuf::from(&assets_dir)
     };
@@ -3770,10 +4172,16 @@ fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::RenderSnaps
     // clone the `Project` into the snapshot — the expensive part
     // (provider open, font download) happens on this thread WITHOUT the
     // store lock.
+    let _clone_t0 = std::time::Instant::now();
     let project_arc = {
         let s = state.store.lock();
         Arc::new(s.project.clone())
     };
+    // Diagnostic only: the clone is the one part of a snapshot build that
+    // holds the store lock, so it is the phase that can stall the UI thread.
+    // Measured after the clone it times, and before the lock is released for
+    // the rest of the build.
+    trace_perf(state, "render-loop.project-clone", _clone_t0);
     // The last valid snapshot stays servable while the rebuild runs, and its
     // font store lets the rebuild skip network work it cannot afford.
     let fallback = state.preview_snapshot.current();
@@ -3883,6 +4291,11 @@ fn delivery_worker_main(app: tauri::AppHandle) {
             "delivery.take",
         );
 
+        // Phase 1: tap a copy for analysis consumers BEFORE the sink
+        // consumes the frame. The tap is non-destructive (one memcpy) and
+        // carries the same identity the monitor presents, so scopes/AI/vision
+        // provably analyse the delivered frame — never a re-render.
+        state.preview_tap.tap(&frame, &descriptor);
         // The sink consumes the frame; the slot is released only after it
         // accepts or copies the pixels, so the renderer can never overwrite
         // a frame presentation is still reading.
@@ -4161,7 +4574,12 @@ pub fn run() {
         octavius_project_save,
         octavius_project_load,
         octavius_project_hydrate,
+        octavius_assets_init,
         octavius_import_media,
+        octavius_ingest_blob_start,
+        octavius_ingest_blob_chunk,
+        octavius_ingest_blob_abort,
+        octavius_ingest_blob_finish,
         octavius_extract_thumbnail,
         octavius_pick_project_file,
         octavius_dispatch,
@@ -4184,11 +4602,13 @@ pub fn run() {
         octavius_playback_set_rate,
         octavius_playback_set_loop,
         octavius_playback_get_transport,
+        octavius_preview_diagnostics,
         octavius_playback_tick,
         octavius_playback_sync_from_store,
         octavius_evaluate_scene,
         octavius_evaluate_scene_at_playhead,
         octavius_render_frame,
+        octavius_preview_readback,
         octavius_preview_config,
         octavius_preview_get_config,
         octavius_audio_load,
@@ -4643,6 +5063,66 @@ mod tests {
             !t.playing,
             "play with no timeline must stay paused, got {t:?}"
         );
+    }
+
+    /// The empty-timeline refusal is only actionable if the UI can SEE why.
+    ///
+    /// This is the diagnostic that turns "the monitor is stuck on waiting and
+    /// there is no sound" into a stated reason. Without it the user cannot
+    /// distinguish a rejected play from a hang, which is exactly how the
+    /// imported-video-played-silent defect stayed undiagnosable.
+    #[test]
+    fn preview_diagnostics_explain_an_empty_native_timeline() {
+        let app = AppState::new();
+        let view = preview_diagnostics_view(&app);
+        assert_eq!(0, view.native_clip_count);
+        assert_eq!(0.0, view.native_duration_ms);
+        // The value `transport_play` refuses on, so the UI can name the cause.
+        assert!(
+            view.native_duration_ms <= 0.0,
+            "duration is the refusal threshold; the UI reports it verbatim"
+        );
+        assert!(!view.playing, "a fresh app is not playing");
+        assert!(view.blob_src_clips.is_empty());
+    }
+
+    /// A clip whose `src` is a `blob:` is unresolvable natively, so the
+    /// renderer silently skips it — black video, and (for the muted-video /
+    /// extracted-audio split) no sound at all. The diagnostic must NAME those
+    /// clips rather than reporting a generic failure.
+    #[test]
+    fn preview_diagnostics_name_blob_sourced_clips() {
+        use octavius_core::model::Clip;
+
+        let mut app = AppState::new();
+        // Built through serde rather than a struct literal: this is the shape
+        // the clip actually arrives in from the TS dispatch, and it avoids
+        // needing a `Default` impl on `Clip`.
+        let clip: Clip = serde_json::from_value(serde_json::json!({
+            "id": "c1",
+            "type": "video",
+            "trackId": "t1",
+            "name": "probe",
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+            "details": { "src": "blob:http://localhost/abc" },
+        }))
+        .expect("probe clip must deserialize from the wire shape");
+        {
+            let mut s = app.store.lock();
+            s.project.clips.insert("c1".into(), clip);
+        }
+        let view = preview_diagnostics_view(&app);
+        assert_eq!(1, view.native_clip_count);
+        assert_eq!(
+            vec!["c1".to_string()],
+            view.blob_src_clips,
+            "the unresolvable clip must be named so the cause is attributable"
+        );
+        assert_eq!(0, view.native_src_clips);
+        // And the timeline is NOT empty, so play is not refused here — which is
+        // the case that looks healthy on the surface while staying silent.
+        assert!(view.native_duration_ms > 0.0);
     }
 
     #[test]
@@ -5673,12 +6153,19 @@ mod tests {
 
     #[test]
     fn preview_config_defaults_and_updates() {
-        // GATE 1.4: the render loop is gated by `preview.enabled`, which is off
-        // until a real user toggle arrives via `octavius_preview_config` — there
-        // is no compiled-in "on".
+        // GATE 1.4, superseded by Phase 5: the render loop is gated by
+        // `preview.enabled`. It USED to start disabled, waiting for a real user
+        // toggle via `octavius_preview_config`, because a Remotion fallback
+        // covered the monitor meanwhile. That fallback is gone, so the Lock 6
+        // policy now starts the native renderer ON — see `preview_default`.
+        // There is still no compiled-in bypass: the gate, the toggle and the
+        // renderer all read this one value.
         let app = AppState::new();
         let cfg = *app.preview.lock();
-        assert!(!cfg.enabled, "preview must start disabled");
+        assert!(
+            cfg.enabled,
+            "preview must start enabled: no fallback renderer ships"
+        );
         // 640x360 is the 16:9 case of `preview_size_for_canvas`, not a separate
         // constant, so the default and the derived value agree by construction.
         assert_eq!((640, 360), (cfg.width, cfg.height));
@@ -6096,6 +6583,188 @@ mod tests {
             clip_count,
             "rejected hydrates must not touch the store"
         );
+    }
+
+    #[test]
+    fn project_asset_sync_repoints_the_provider_base() {
+        // Phase 0: the provider cache must resolve against the active
+        // project's asset directory, never the process working directory.
+        let app = AppState::new();
+        let base = std::env::temp_dir().join(format!("octavius-asset-sync-{}", std::process::id()));
+        *app.assets_base.lock() = base.clone();
+        let dir = app.sync_project_assets().expect("sync must succeed");
+        let id = app.store.lock().project.id.clone();
+        assert!(
+            dir.starts_with(&base),
+            "asset dir {dir:?} must live under the configured base"
+        );
+        assert!(
+            dir.to_string_lossy().contains(&id[..8.min(id.len())]) || dir.ends_with("assets"),
+            "asset dir {dir:?} must be project-scoped"
+        );
+        assert!(dir.is_dir(), "sync must create the directory");
+        assert_eq!(
+            app.media.assets_dir(),
+            dir,
+            "the provider cache must follow the sync"
+        );
+    }
+
+    #[test]
+    fn import_copies_into_project_storage_and_stays_resolvable() {
+        // Phase 0 gate, engine level (§10.1: Tauri `State` is untestable, so
+        // the command's bodies are driven directly): a picked file lands as a
+        // project-owned copy whose path the native resolver opens.
+        let app = AppState::new();
+        let base =
+            std::env::temp_dir().join(format!("octavius-import-store-{}", std::process::id()));
+        *app.assets_base.lock() = base.clone();
+        app.sync_project_assets().expect("sync must succeed");
+
+        // Source lives OUTSIDE project storage, like a file-picker result.
+        let outside = base.join("picked");
+        std::fs::create_dir_all(&outside).unwrap();
+        let source = outside.join("clip.png");
+        {
+            let file = std::fs::File::create(&source).unwrap();
+            let mut encoder = png::Encoder::new(file, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[
+                    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                ])
+                .unwrap();
+            writer.finish().unwrap();
+        }
+
+        let stored = project_ingest_source(&app, &source).expect("ingest must copy");
+        assert_ne!(
+            stored, source,
+            "the stored copy must not be the picked file"
+        );
+        assert!(
+            stored.starts_with(app.media.assets_dir()),
+            "the stored copy must live under the project assets dir"
+        );
+        let result = import_stored_media(&app, &stored).expect("import must register");
+        assert_eq!(result.path, stored.to_string_lossy());
+        assert!(result.size_bytes > 0, "a real file is never 0 bytes");
+
+        let resolved = octavius_media::resolve_media_source(&result.path, &app.media.assets_dir());
+        assert_eq!(
+            resolved.map(|p| p.to_string_lossy().into_owned()),
+            Some(result.path.clone()),
+            "the imported path must resolve through the same base the providers use"
+        );
+        let rows = octavius_app::media_ops::media_rows(&app.store.lock());
+        assert!(
+            rows.iter().any(|row| row.path == result.path),
+            "the library must list the stored copy"
+        );
+    }
+
+    #[test]
+    fn blob_upload_session_stages_chunks_and_finishes_into_storage() {
+        // Phase 0C migration path, engine level: start → chunk → finish moves
+        // staged bytes into project storage and registers them; abort deletes
+        // the staging file instead.
+        let app = AppState::new();
+        let base = std::env::temp_dir().join(format!("octavius-blob-store-{}", std::process::id()));
+        *app.assets_base.lock() = base;
+        app.sync_project_assets().expect("sync must succeed");
+
+        let png_bytes = {
+            let mut buf = Vec::new();
+            let mut encoder = png::Encoder::new(&mut buf, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[
+                    0, 0, 255, 255, 255, 255, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255,
+                ])
+                .unwrap();
+            writer.finish().unwrap();
+            buf
+        };
+        let id = blob_upload_start(&app, "migrated.png".to_string()).expect("start");
+        let total = blob_upload_chunk(&app, &id, &png_bytes).expect("chunk");
+        assert_eq!(total, png_bytes.len() as u64);
+        let stored = blob_upload_finish(&app, &id).expect("finish");
+        assert!(
+            stored.starts_with(app.media.assets_dir()),
+            "finished bytes must land in project storage"
+        );
+        assert!(
+            !app.blob_uploads.lock().contains_key(&id),
+            "finish must drain the session"
+        );
+        let result = import_stored_media(&app, &stored).expect("register");
+        assert_eq!(result.path, stored.to_string_lossy());
+
+        let doomed = blob_upload_start(&app, "doomed.png".to_string()).expect("start");
+        let staged = app.blob_uploads.lock()[&doomed].tmp_path.clone();
+        assert!(
+            blob_upload_abort(&app, &doomed),
+            "abort must report the drop"
+        );
+        assert!(!staged.exists(), "abort must delete staged bytes");
+        assert!(!blob_upload_abort(&app, &doomed), "second abort is a no-op");
+
+        assert!(
+            blob_upload_finish(&app, "no-such-upload").is_err(),
+            "finishing an unknown id must fail loudly"
+        );
+    }
+
+    #[test]
+    fn preview_readback_serves_the_tapped_frame_or_fails_loudly() {
+        // Phase 1: the readback is a tap on deliveries, never a render.
+        use crate::preview_pipeline::{PreviewFrameKey, RenderedFrame};
+
+        let app = AppState::new();
+        let empty = preview_readback_view(&app).unwrap_err();
+        assert!(
+            empty.starts_with("NO_DELIVERED_FRAME"),
+            "an undelivered preview must fail loudly, got: {empty}"
+        );
+
+        // Deliver one frame through the real ring → tap path, exactly like
+        // the delivery worker does (take, tap, release).
+        let control = FrameControl::new(5, 500_000, 2, 3);
+        let frame = RenderedFrame {
+            key: PreviewFrameKey {
+                frame_index: 1,
+                width: 2,
+                height: 2,
+            },
+            time_ms: 33.3,
+            width: 2,
+            height: 2,
+            rgba: vec![9u8; 2 * 2 * 4],
+            encoded_png: None,
+            skipped_sources: vec![],
+        };
+        app.preview_delivery
+            .publish(frame, control)
+            .expect("publishes");
+        let (taken, descriptor, _) = app.preview_delivery.take_latest().expect("frame");
+        app.preview_tap.tap(&taken, &descriptor);
+        assert!(app.preview_delivery.release(descriptor.slot()));
+
+        let view = preview_readback_view(&app).expect("tap must serve the delivery");
+        assert_eq!(view.sequence, 5);
+        assert_eq!(view.timestamp_us, 500_000);
+        assert_eq!(view.generation, 2);
+        assert_eq!(view.revision, 3);
+        assert_eq!((view.width, view.height, view.stride), (2, 2, 8));
+        assert_eq!(view.pixel_format, "rgba8");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&view.rgba_base64)
+            .expect("rgba_base64 must decode");
+        assert_eq!(decoded, vec![9u8; 2 * 2 * 4]);
     }
 
     #[test]
