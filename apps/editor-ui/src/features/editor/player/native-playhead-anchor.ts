@@ -16,7 +16,7 @@
  *
  * The fix: Rust now ALSO emits `octavius://playback-anchor` on every transport
  * transition (play / pause / seek / play-after-end). The anchor carries
- * `(anchor_playhead_ms, playback_rate, playing)`. The browser stamps the
+ * `(sequence, anchor_playhead_ms, playback_rate, playing)`. The browser stamps the
  * receive moment with `performance.now()` and uses the elapsed on every rAF
  * to derive a continuous playhead:
  *
@@ -64,14 +64,41 @@ let unlisten: UnlistenFn | null = null;
 let installed = false;
 let generation = 0;
 
+function anchorSequence(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 /**
  * Stamp the browser receive-time and stash the anchor. Idempotent — late
  * arrivals from a previous lifetime are discarded by the generation check in
  * {@link installNativeAnchor}.
+ *
+ * Sequenced transitions are also ordered here: an anchor carrying an older
+ * transport sequence than the stored anchor is stale and must not move the
+ * authoritative playhead backward. The newest generation may arrive through
+ * either the anchor event or a newer command/tick snapshot, so equal
+ * sequences refresh the baseline. Anchors without a sequence are accepted
+ * for compatibility with older payloads.
  */
-function setAnchor(anchor: NativePlaybackAnchor): void {
+function setAnchor(anchor: NativePlaybackAnchor): boolean {
+	const sequence = anchorSequence(anchor.sequence);
+	const current = stored ? anchorSequence(stored.anchor.sequence) : null;
+	if (sequence !== null && current !== null && sequence < current) {
+		return false;
+	}
 	stored = { anchor, anchorReceivedAt: performance.now() };
 	for (const listener of [...listeners]) listener(anchor);
+	return true;
+}
+
+/**
+ * Adopt a sequenced transport snapshot as the authoritative anchor when it is
+ * newer than the stored anchor. Responses, ticks, and transition events
+ * travel on separate asynchronous paths; sequencing is what prevents a late
+ * snapshot from overwriting a newer transition.
+ */
+export function adoptTransportAnchor(anchor: NativePlaybackAnchor): boolean {
+	return setAnchor(anchor);
 }
 
 /**
@@ -83,14 +110,35 @@ function setAnchor(anchor: NativePlaybackAnchor): void {
  *   current = anchor_playhead_ms + (now - anchorReceivedAt) * rate
  *
  * When `playing` is `false` the returned value stays constant — the rate is
- * effectively zero, so the elapsed multiplied by it is zero, so the result is
- * exactly the anchor value.
+ * treated as zero regardless of the stored playback rate.
  */
-export function readNativePlayheadMs(): number | null {
+/**
+ * Pure anchor derivation, extracted so the rAF clock and tests can evaluate
+ * any timestamp — not just the instant of the call.
+ */
+export function deriveAnchorPlayheadMs(
+	anchor: NativePlaybackAnchor,
+	receivedAtMs: number,
+	nowMs: number,
+): number {
+	const elapsedMs = nowMs - receivedAtMs;
+	const rate = anchor.playing ? anchor.playback_rate : 0;
+	return anchor.anchor_playhead_ms + elapsedMs * rate;
+}
+
+/**
+ * Read the continuous playhead at an explicit timestamp. `null` until the
+ * first anchor arrives, so callers can distinguish "not installed" from
+ * "anchor at 0".
+ */
+export function readNativePlayheadAt(nowMs: number): number | null {
 	if (stored === null) return null;
 	const { anchor, anchorReceivedAt } = stored;
-	const elapsedMs = performance.now() - anchorReceivedAt;
-	return anchor.anchor_playhead_ms + elapsedMs * anchor.playback_rate;
+	return deriveAnchorPlayheadMs(anchor, anchorReceivedAt, nowMs);
+}
+
+export function readNativePlayheadMs(): number | null {
+	return readNativePlayheadAt(performance.now());
 }
 
 /** The most recent raw anchor, or `null` before the first arrival. */
@@ -135,6 +183,7 @@ export function installNativeAnchor(): UnlistenFn {
 		if (generation !== myGeneration) return;
 		if (stored === null) {
 			setAnchor({
+				sequence: t.sequence,
 				anchor_playhead_ms: t.playhead_ms,
 				anchor_epoch_ms: 0,
 				playback_rate: t.playback_rate,
