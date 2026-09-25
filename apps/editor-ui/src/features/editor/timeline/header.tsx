@@ -472,8 +472,13 @@ const handlePlay = () => {
     // Otherwise play from current position.
     if (inMs != null && ph < inMs) {
       engineStore.dispatch(setPlayhead(inMs), { skipHistory: true });
+      void driveNativeTransport({ type: "seek", timeMs: inMs });
+      void driveNativeAudio({ type: "seek", timeMs: inMs });
     } else if (outMs != null && ph >= outMs) {
-      engineStore.dispatch(setPlayhead(inMs ?? 0), { skipHistory: true });
+      const restartMs = inMs ?? 0;
+      engineStore.dispatch(setPlayhead(restartMs), { skipHistory: true });
+      void driveNativeTransport({ type: "seek", timeMs: restartMs });
+      void driveNativeAudio({ type: "seek", timeMs: restartMs });
     }
     engineStore.dispatch(setEnginePlaying(true), { skipHistory: true });
     // W7.1 — make the Rust engine the transport authority when in the native
