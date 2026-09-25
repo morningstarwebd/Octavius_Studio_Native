@@ -25,8 +25,10 @@ import { fileURLToPath } from "node:url";
 
 import {
 	createNativePreviewScrubber,
+	isRenderRelevantChange,
 	noteNativePreviewTransport,
 	refreshNativePreviewNow,
+	SUPERSEDED_RENDER_MESSAGE,
 	type NativePreviewScrubDeps,
 } from "../src/features/editor/player/native-preview-scrub";
 import type { NativePreviewImage } from "../src/features/editor/player/native-preview";
@@ -49,6 +51,7 @@ const IMAGE: NativePreviewImage = {
 
 function transport(playing: boolean, playhead_ms: number): NativePlaybackTransport {
 	return {
+		sequence: 11,
 		playing,
 		playhead_ms,
 		playback_rate: 1,
@@ -169,6 +172,12 @@ test("refreshNow uses the authoritative playhead", () => {
 	assert.deepEqual(h.requests, [4321]);
 });
 
+test("refreshNow does not compete with an active stream", () => {
+	const h = harness({ isPlaying: () => true, playheadMs: () => 4321 });
+	createNativePreviewScrubber(h.deps).refreshNow();
+	assert.deepEqual(h.requests, []);
+});
+
 test("a frame that resolves after disable is not published (P1)", async () => {
 	// The `await` between request and publish lets a Native-OFF slip in.
 	// Publishing then would repaint a stale frame over a monitor the user
@@ -236,6 +245,44 @@ test("a new request starts once the queue is empty again", async () => {
 
 	scrubber.refreshAt(20);
 	assert.deepEqual(h.requests, [10, 20]);
+});
+
+test("a paused response resolving after play is not published", async () => {
+	let playing = false;
+	const h = harness({ isPlaying: () => playing });
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshNow();
+	assert.deepEqual(h.requests, [0], "precondition: paused request is in flight");
+	playing = true;
+	scrubber.noteTransport(transport(true, 1000));
+	h.settle(0, IMAGE);
+	await flush();
+
+	assert.deepEqual(
+		h.published,
+		[],
+		"a paused response that outlives Play must not overwrite the live stream",
+	);
+	assert.equal(scrubber.isBusy(), false, "the invalidated drain must finish");
+});
+
+test("a stale paused response is discarded when a newer target arrives", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+	const stale = { ...IMAGE, png_base64: "stale" };
+	const current = { ...IMAGE, png_base64: "current" };
+
+	scrubber.refreshAt(0);
+	scrubber.refreshAt(100);
+	h.settle(0, stale);
+	await flush();
+	assert.deepEqual(h.requests, [0, 100], "the newer target must still be requested");
+	assert.deepEqual(h.published, [], "the superseded first response must not flash");
+
+	h.settle(1, current);
+	await flush();
+	assert.deepEqual(h.published, [current], "only the newest paused frame publishes");
 });
 
 // ---------------------------------------------------------------------------
@@ -348,4 +395,83 @@ test("the production exports are wired to the real dependencies", () => {
 		refreshNativePreviewNow();
 		noteNativePreviewTransport(transport(false, 123));
 	});
+});
+
+// ---------------------------------------------------------------------------
+// Supersession — a newer request wins, the older one vanishes silently
+// ---------------------------------------------------------------------------
+
+test("a superseded render is dropped silently and the queued target proceeds", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	scrubber.refreshAt(200); // queued behind the request about to be superseded
+	h.reject(0, new Error(SUPERSEDED_RENDER_MESSAGE));
+	await flush();
+
+	assert.deepEqual(h.errors, [], "supersession is by design, not a failure");
+	assert.deepEqual(
+		h.requests,
+		[100, 200],
+		"the drain must continue with the newer target",
+	);
+	assert.equal(scrubber.isBusy(), true, "the newer request is still in flight");
+
+	h.settle(1);
+	await flush();
+	assert.deepEqual(h.published, [IMAGE], "the newer frame still publishes");
+});
+
+test("a superseded render arriving as a raw string is equally benign", async () => {
+	const h = harness();
+	createNativePreviewScrubber(h.deps).refreshAt(100);
+	// Tauri rejections surface as raw strings, not always `Error` instances.
+	h.reject(0, SUPERSEDED_RENDER_MESSAGE);
+	await flush();
+	assert.deepEqual(h.errors, []);
+	assert.deepEqual(h.published, []);
+});
+
+test("the scrubber's superseded message matches the Rust coordinator", () => {
+	// The two sides agree on one string: Rust's `RENDER_SUPERSEDED_MESSAGE`
+	// and the scrubber's benign-rejection match. A rename on either side must
+	// break this test rather than silently resurface supersession as errors.
+	const lib = readFileSync(
+		join(HERE, "../../desktop/src-tauri/src/lib.rs"),
+		"utf8",
+	);
+	const match = lib.match(/pub const RENDER_SUPERSEDED_MESSAGE: &str = "([^"]+)"/);
+	assert.ok(match, "Rust must define RENDER_SUPERSEDED_MESSAGE");
+	assert.equal(SUPERSEDED_RENDER_MESSAGE, match[1]);
+});
+
+// ---------------------------------------------------------------------------
+// Revision relevance — what a paused preview must refresh for
+// ---------------------------------------------------------------------------
+
+test("content slices are render-relevant; transport mirrors are not", () => {
+	for (const slice of [
+		"clips",
+		"tracks",
+		"sequences",
+		"transitions",
+		"effects",
+		"keyframesByClip",
+		"fonts",
+		"mediaAssets",
+		"background",
+		"globalGrading",
+		"project",
+	]) {
+		assert.equal(isRenderRelevantChange([slice]), true, `${slice} must refresh paused preview`);
+	}
+	assert.equal(isRenderRelevantChange([]), false);
+	assert.equal(isRenderRelevantChange(["ui"]), false);
+	assert.equal(isRenderRelevantChange(["selection", "zoom"]), false);
+	assert.equal(
+		isRenderRelevantChange(["ui", "clips"]),
+		true,
+		"one relevant slice is enough",
+	);
 });
