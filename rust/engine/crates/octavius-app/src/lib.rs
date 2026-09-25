@@ -10,6 +10,7 @@
 //! - `components/ui/*` + `color-picker/utils/*` contracts → [`ui_tokens`], [`colorpicker`]
 
 pub mod app_state;
+pub mod asset_store;
 pub mod audio_ops;
 pub mod changed_slices;
 pub mod color_ops;
