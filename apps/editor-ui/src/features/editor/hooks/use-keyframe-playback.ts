@@ -102,27 +102,12 @@ export function useKeyframePlayback() {
       const kfVersion = getKeyframesVersion();
 
       // ── Time source (fixes preview lag + scrub jitter) ─────────────────
-      // PAUSED: use the LOGICAL playhead (ui.playheadTime). It updates
-      // synchronously on every scrub/edit, so keyframe edits show their
-      // effect in the very next frame and dragging never lags behind an
-      // async video seek (no more back-and-forth).
-      // PLAYING: use the player's actual frame — ui.playheadTime is
-      // throttled to ~7Hz during playback and would stutter.
-      let timelineMs: number;
-      if (playing) {
-        const player = state.playerRef as { getCurrentFrame?: () => number } | null;
-        let currentFrame: number;
-        try {
-          currentFrame = player?.getCurrentFrame?.() ?? 0;
-        } catch {
-          return;
-        }
-        const rootSeq = state.sequences?.[state.rootSequenceId];
-        const fps = rootSeq?.fps ?? 30;
-        timelineMs = (currentFrame / fps) * 1000;
-      } else {
-        timelineMs = typeof ui?.playheadTime === "number" ? ui.playheadTime : 0;
-      }
+      // The engine playhead is the single time authority now: it updates
+      // synchronously on every scrub/edit, and during playback it is mirrored
+      // from the native clock. The old player-frame branch read 0 forever once
+      // the player unmounted, so playing resampling stalled.
+      const timelineMs =
+        typeof ui?.playheadTime === "number" ? ui.playheadTime : 0;
 
       // Resample when time moved OR keyframe data changed — this is what
       // makes paused edits appear immediately in the preview.
