@@ -2,35 +2,21 @@ import React from "react";
 import type {
   IAudio,
   ICaption,
-  IHillAudioBars,
-  IIllustration,
   IImage,
   ITrackItem,
-  ILinealAudioBars,
-  IProgressBar,
-  IProgressFrame,
-  IRadialAudioBars,
   IShape,
   IText,
-  IVideo,
-  IWaveAudioBars
+  IVideo
 } from "@/features/editor/types";
 import {
   AdjustmentLayer,
   Audio,
   Caption,
-  HillAudioBars,
-  Illustration,
   Image,
-  LinealAudioBars,
   MotionGraphic,
-  ProgressBar,
-  ProgressFrame,
-  RadialAudioBars,
   Shape,
   Text,
-  Video,
-  WaveAudioBars
+  Video
 } from "./items";
 import { ColorMatte } from "./items/color-matte";
 import { SequenceItemOptions } from "./base-sequence";
@@ -44,13 +30,6 @@ export const SequenceItem: Record<string, React.ComponentType<any>> = {
   audio: Audio,
   image: Image,
   colormatte: ColorMatte,
-  illustration: Illustration,
-  progressBar: ProgressBar,
-  linealAudioBars: LinealAudioBars,
-  waveAudioBars: WaveAudioBars,
-  hillAudioBars: HillAudioBars,
-  progressFrame: ProgressFrame,
-  radialAudioBars: RadialAudioBars,
   "motion-graphic": MotionGraphic,
 };
 
