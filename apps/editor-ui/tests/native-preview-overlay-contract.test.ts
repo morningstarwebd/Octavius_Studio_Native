@@ -47,7 +47,10 @@ import type { NativePlaybackTransport } from "../src/features/editor/player/nati
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../src/features/editor");
 const OVERLAY_SRC = join(SRC, "player/native-preview-overlay.tsx");
-const PLAYER_SRC = join(SRC, "player/player.tsx");
+const SCENE_SRC = join(SRC, "scene/scene.tsx");
+const SURFACE_SRC = join(SRC, "scene/native-preview-surface.tsx");
+// NOTE (Phase 3): player/player.tsx is unmounted and no longer part of this
+// contract. It is deleted outright in Phase 5.
 
 // ---------------------------------------------------------------------------
 // Fake Tauri host (same shape as native-preview-contract.test.ts)
@@ -439,53 +442,71 @@ test("the overlay never builds the data-url prefix itself", () => {
 // The call site — the consumer must be mounted, and on top
 // ---------------------------------------------------------------------------
 
-test("the program monitor mounts the overlay", () => {
-	const source = readFileSync(PLAYER_SRC, "utf8");
-	assert.ok(
-		source.includes("<NativePreviewOverlay />"),
-		"player.tsx must render the consumer",
-	);
-	assert.ok(
-		source.includes('from "./native-preview-overlay"'),
-		"and import it",
-	);
+test("the program monitor mounts the surface, and the surface paints the overlay", () => {
+  // Phase 3: scene.tsx renders NativePreviewSurface (the sole pixel surface),
+  // which renders NativePreviewOverlay. No Remotion player is mounted.
+  const scene = readFileSync(SCENE_SRC, "utf8");
+  assert.ok(
+    scene.includes("<NativePreviewSurface />"),
+    "scene.tsx must render the native surface",
+  );
+  assert.ok(
+    scene.includes('from "./native-preview-surface"'),
+    "and import it",
+  );
+  assert.ok(
+    !scene.includes("<Player"),
+    "scene.tsx must not mount the browser player anymore",
+  );
+  const surface = readFileSync(SURFACE_SRC, "utf8");
+  assert.ok(
+    surface.includes("<NativePreviewOverlay />"),
+    "the surface must render the consumer",
+  );
+  assert.ok(
+    surface.includes('from "../player/native-preview-overlay"'),
+    "and import it",
+  );
 });
 
-test("the overlay paints above both existing layers", () => {
-	const source = readFileSync(PLAYER_SRC, "utf8");
-	const overlayAt = source.indexOf("<NativePreviewOverlay />");
-	const cachedAt = source.lastIndexOf("<SwapCachedVideoSrc");
-	const liveAt = source.lastIndexOf("<RemotionPlayer");
-
-	assert.ok(overlayAt > -1, "precondition: overlay mounted");
-	assert.ok(cachedAt > -1, "precondition: cached overlay present");
-	assert.ok(liveAt > -1, "precondition: live tree present");
-	// DOM order is the paint order here — no z-index is used, matching the
-	// existing cached-overlay approach.
-	assert.ok(overlayAt > cachedAt, "native raster must paint above the cached video");
-	assert.ok(overlayAt > liveAt, "native raster must paint above the live tree");
+test("no browser pixel layer survives beside the native surface", () => {
+  // The overlay used to paint ABOVE the live tree and the cached video; now
+  // there is nothing underneath it — that is the whole point of Phase 3.
+  const scene = readFileSync(SCENE_SRC, "utf8");
+  assert.ok(
+    !scene.includes("<RemotionPlayer") && !scene.includes("SwapCachedVideoSrc"),
+    "scene.tsx must mount neither the live tree nor the cached video",
+  );
+  const surface = readFileSync(SURFACE_SRC, "utf8");
+  assert.ok(
+    !surface.includes("<video") && !surface.includes("RemotionPlayer"),
+    "the surface must paint native pixels only",
+  );
 });
 
 test("the program monitor is the only consumer", () => {
-	const importers: string[] = [];
-	const walk = (dir: string) => {
-		for (const entry of readdirSync(dir)) {
-			const full = join(dir, entry);
-			if (statSync(full).isDirectory()) {
-				walk(full);
-				continue;
-			}
-			if (!/\.(ts|tsx)$/.test(entry)) continue;
-			if (full === OVERLAY_SRC) continue;
-			if (readFileSync(full, "utf8").includes("native-preview-overlay")) {
-				importers.push(full.slice(SRC.length + 1).replace(/\\/g, "/"));
-			}
-		}
-	};
-	walk(SRC);
-	assert.deepEqual(
-		importers,
-		["player/player.tsx"],
-		"one mount point keeps the blast radius to a single call site (I.6)",
-	);
+  const importers: string[] = [];
+  // Import edges only: prose may name the overlay (or this contract) without
+  // mounting anything, and that must not count as a consumer.
+  const IMPORT_RE = /from\s*["'][^"']*native-preview-overlay["']/;
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!/\.(ts|tsx)$/.test(entry)) continue;
+      if (full === OVERLAY_SRC) continue;
+      if (IMPORT_RE.test(readFileSync(full, "utf8"))) {
+        importers.push(full.slice(SRC.length + 1).replace(/\\/g, "/"));
+      }
+    }
+  };
+  walk(SRC);
+  assert.deepEqual(
+    importers,
+    ["scene/native-preview-surface.tsx"],
+    "one mount point keeps the blast radius to a single call site (I.6)",
+  );
 });
