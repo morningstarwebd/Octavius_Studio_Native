@@ -138,6 +138,7 @@ function listenCall(host: FakeHost): InvokeCall {
 }
 
 const SAMPLE_TICK: NativePlaybackTransport = {
+	sequence: 11,
 	playing: true,
 	playhead_ms: 1234.5,
 	playback_rate: 1,
@@ -299,6 +300,7 @@ test("the payload contract mirrors the shell's PlaybackTransport field for field
 	assert.deepEqual(
 		[...NATIVE_TRANSPORT_FIELDS],
 		[
+			"sequence",
 			"playing",
 			"playhead_ms",
 			"playback_rate",
