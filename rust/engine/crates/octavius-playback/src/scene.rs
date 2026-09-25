@@ -46,6 +46,7 @@
 //!   transparent (ner `NO_PROVIDER` skip), never as fake pixels.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -53,8 +54,8 @@ use ner_evaluation::types::{CancellationToken, EvaluatedFrame, FrameContext};
 use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
 use ner_renderer::{
-    fonts::build_font_store, fonts::used_families_for, FontStore, RasterStageTimings,
-    RenderedFrame, TimelineRenderer,
+    fonts::build_font_store, fonts::used_families_for, FontStore, PreviewRenderCancelled,
+    RasterStageTimings, RenderedFrame, TimelineRenderer,
 };
 use ner_snapshot::{
     Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState,
@@ -720,6 +721,12 @@ pub fn render_monitor_with_providers(
 /// evaluation vs rasterization vs scaling without changing any of them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SceneStageTimings {
+    /// Raster width actually allocated by the renderer. This can differ from
+    /// the requested output width: the current renderer rasterizes the full
+    /// sequence canvas and then downsamples to the preview size.
+    pub internal_width: u32,
+    /// Raster height actually allocated by the renderer.
+    pub internal_height: u32,
     /// `project_to_state` (tracks/clips/effects/keyframes/fonts/background).
     pub project_to_state_us: u64,
     /// `EvaluationEngine::evaluate` (per-clip eval + transitions + z-sort).
@@ -757,6 +764,93 @@ pub fn render_monitor_with_cached_resources(
     .map(|(rendered, _)| rendered)
 }
 
+/// Monitor render that reuses a caller-owned font store and honors cooperative
+/// cancellation.
+///
+/// The stage order and pixels match
+/// [`render_monitor_with_cached_resources_timed`]. Cancellation is checked
+/// after project-state construction, after evaluation, between raster stages,
+/// and while downsampling. `Ok(None)` means the request was superseded; the
+/// caller must drop the partial work and serve the newer request.
+pub fn render_preview_cancellable(
+    project: &Project,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+    font_store: &Arc<FontStore>,
+    cancel: &Arc<AtomicBool>,
+) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
+    use std::sync::atomic::Ordering;
+
+    if cancel.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    let mut stages = SceneStageTimings::default();
+    let t0 = Instant::now();
+    let state = project_to_state(project);
+    stages.project_to_state_us = t0.elapsed().as_micros() as u64;
+    if cancel.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    let full_w = state.width.max(1);
+    let full_h = state.height.max(1);
+    stages.internal_width = full_w;
+    stages.internal_height = full_h;
+    let fps = scene_fps(project);
+    let ctx = FrameContext {
+        frame_index: frame_index_at(time_ms, fps),
+        time_ms,
+        fps,
+        width: full_w,
+        height: full_h,
+        cancel_token: CancellationToken::new(),
+        measurer: None,
+    };
+    let t0 = Instant::now();
+    let Some(frame) = EvaluationEngine::default()
+        .with_cancel_flag(Arc::clone(cancel))
+        .evaluate_cancellable(&state, &ctx)
+    else {
+        return Ok(None);
+    };
+    stages.eval_us = t0.elapsed().as_micros() as u64;
+    if cancel.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    let t0 = Instant::now();
+    let (rendered, raster) = match TimelineRenderer::new(full_w, full_h)
+        .with_font_store(Arc::clone(font_store))
+        .with_cancel_flag(Arc::clone(cancel))
+        .render_frame_timed(&frame, providers)
+    {
+        Ok(output) => output,
+        Err(error) => {
+            return if error.is::<PreviewRenderCancelled>() {
+                Ok(None)
+            } else {
+                Err(error)
+            };
+        }
+    };
+    stages.raster_us = t0.elapsed().as_micros() as u64;
+    stages.raster = raster;
+    if cancel.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    if (width, height) == (full_w, full_h) || width == 0 || height == 0 {
+        return Ok(Some((rendered, stages)));
+    }
+    let t0 = Instant::now();
+    let Some(scaled) =
+        scale_rgba_cancellable(&rendered.rgba, full_w, full_h, width, height, cancel)?
+    else {
+        return Ok(None);
+    };
+    stages.scale_us = t0.elapsed().as_micros() as u64;
+    Ok(Some((scaled, stages)))
+}
+
 /// Monitor render that reuses a caller-owned font store, additionally
 /// reporting per-stage wall times.
 ///
@@ -777,38 +871,11 @@ pub fn render_monitor_with_cached_resources_timed(
     providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
     font_store: &Arc<FontStore>,
 ) -> anyhow::Result<(RenderedFrame, SceneStageTimings)> {
-    let mut stages = SceneStageTimings::default();
-    let t0 = Instant::now();
-    let state = project_to_state(project);
-    stages.project_to_state_us = t0.elapsed().as_micros() as u64;
-    let full_w = state.width.max(1);
-    let full_h = state.height.max(1);
-    let fps = scene_fps(project);
-    let ctx = FrameContext {
-        frame_index: frame_index_at(time_ms, fps),
-        time_ms,
-        fps,
-        width: full_w,
-        height: full_h,
-        cancel_token: CancellationToken::new(),
-        measurer: None,
-    };
-    let t0 = Instant::now();
-    let frame = EvaluationEngine::new().evaluate(&state, &ctx);
-    stages.eval_us = t0.elapsed().as_micros() as u64;
-    let t0 = Instant::now();
-    let (rendered, raster) = TimelineRenderer::new(full_w, full_h)
-        .with_font_store(Arc::clone(font_store))
-        .render_frame_timed(&frame, providers)?;
-    stages.raster_us = t0.elapsed().as_micros() as u64;
-    stages.raster = raster;
-    if (width, height) == (full_w, full_h) || width == 0 || height == 0 {
-        return Ok((rendered, stages));
-    }
-    let t0 = Instant::now();
-    let scaled = scale_rgba(&rendered.rgba, full_w, full_h, width, height);
-    stages.scale_us = t0.elapsed().as_micros() as u64;
-    Ok((scaled, stages))
+    let cancel = Arc::new(AtomicBool::new(false));
+    render_preview_cancellable(
+        project, time_ms, width, height, providers, font_store, &cancel,
+    )?
+    .ok_or_else(|| anyhow::anyhow!("preview render unexpectedly observed cancellation"))
 }
 
 fn scale_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> RenderedFrame {
@@ -827,6 +894,43 @@ fn scale_rgba(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> RenderedFrame {
         height: dh,
         rgba: out,
     }
+}
+
+/// Downsample a rendered frame while honoring cooperative cancellation.
+///
+/// Rows are processed in bounded chunks and the flag is checked between
+/// chunks, so a superseded request can abandon an expensive 4K downsample
+/// instead of finishing pixels nobody will display. `Ok(None)` is normal
+/// supersession, not a rendering failure.
+fn scale_rgba_cancellable(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    dw: u32,
+    dh: u32,
+    cancel: &Arc<AtomicBool>,
+) -> anyhow::Result<Option<RenderedFrame>> {
+    use std::sync::atomic::Ordering;
+
+    const ROWS_PER_CHECK: u32 = 16;
+    let mut out = vec![0u8; (dw * dh * 4) as usize];
+    for y in 0..dh {
+        if y % ROWS_PER_CHECK == 0 && cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let sy = ((y as u64 * sh as u64) / dh as u64).min(sh as u64 - 1) as usize;
+        for x in 0..dw {
+            let sx = ((x as u64 * sw as u64) / dw as u64).min(sw as u64 - 1) as usize;
+            let si = (sy * sw as usize + sx) * 4;
+            let di = ((y as usize * dw as usize) + x as usize) * 4;
+            out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+        }
+    }
+    Ok(Some(RenderedFrame {
+        width: dw,
+        height: dh,
+        rgba: out,
+    }))
 }
 
 #[cfg(test)]
@@ -1027,6 +1131,36 @@ mod tests {
         }
         assert!((r / n as u64) > 200, "red matte must dominate");
         assert!((b / n as u64) < 50, "blue must stay near background");
+    }
+
+    #[test]
+    fn preview_output_reports_full_canvas_raster_workload() {
+        // Formal Phase 2B checkpoint: a 640×360 request is only the output
+        // contract. The stages must separately report the internally
+        // rasterized canvas so a 4K preview request cannot be mistaken for a
+        // 640×360 workload.
+        let mut p = project_with_clip();
+        for seq in p.sequences.values_mut() {
+            seq.canvas.width = 3840;
+            seq.canvas.height = 2160;
+        }
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let (rendered, stages) = render_monitor_with_cached_resources_timed(
+            &p,
+            2000.0,
+            640,
+            360,
+            &providers,
+            &font_store,
+        )
+        .unwrap();
+        assert_eq!((rendered.width, rendered.height), (640, 360));
+        assert_eq!(
+            (stages.internal_width, stages.internal_height),
+            (3840, 2160),
+            "the preview output is downsampled after full-canvas rasterization"
+        );
     }
 
     #[test]
