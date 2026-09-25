@@ -1,4 +1,3 @@
-import { usePlayerRef } from "../engine/engine-hooks";
 import {
   MouseEvent,
   TouchEvent,
@@ -36,7 +35,6 @@ const CACHE_BAR_H = 4;
 
 const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   const playheadRef = useRef<HTMLDivElement>(null);
-  const playerRef = usePlayerRef();
   const fps = useEngineFps();
   const engineDispatch = useEngineDispatch();
   const enginePlayheadTime = useEnginePlayhead();
@@ -92,8 +90,6 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   // Fire-and-forget: the drivers report failures themselves (Lock 7) and the
   // RAF callback must stay void. Off-shell both resolve null (no-ops).
 	const throttledSeek = useRafThrottle((newTimeMs: number) => {
-		const newFrame = msToFrame(newTimeMs, fps);
-		playerRef?.seekTo(newFrame);
 		engineDispatch(setPlayhead(newTimeMs));
 		void driveNativeTransport({ type: "seek", timeMs: newTimeMs });
 		void driveNativeAudio({ type: "seek", timeMs: newTimeMs });
@@ -203,8 +199,6 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 				// dropped the last move, so commit synchronously on every leg
 				// (web player, store, native transport, native audio).
 				const finalMs = lastSeekMsRef.current;
-				const finalFrame = msToFrame(finalMs, fps);
-				playerRef?.seekTo(finalFrame);
 				engineDispatch(setPlayhead(finalMs));
 				void driveNativeTransport({ type: "seek", timeMs: finalMs });
 				void driveNativeAudio({ type: "seek", timeMs: finalMs });
@@ -247,7 +241,7 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
         document.body.style.cursor = getToolCursor(tool);
       }
     };
-  }, [pixelsPerMs, playerRef, fps, engineDispatch, throttledSeek]);
+  }, [pixelsPerMs, engineDispatch, throttledSeek]);
 
   // overlayMode: single continuous playhead — head sits on the time scale,
   // line runs through the entire track canvas (ruler boundary → bottom).
