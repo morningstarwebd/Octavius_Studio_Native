@@ -25,16 +25,22 @@
  * RUN: node --import tsx --test tests/native-preview-contract.test.ts
  */
 
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import {
+	isNativeShell,
+	listenNativeEvent,
+} from "../src/features/editor/bridge/native-event-bridge";
 import {
 	NATIVE_PREVIEW_FRAME_EVENT,
 	NATIVE_PREVIEW_FRAME_FIELDS,
 	NATIVE_PREVIEW_IMAGE_FIELDS,
+	type NativePreviewFrame,
+	type NativePreviewImage,
 	clearNativePreviewImage,
 	getNativePreviewDeliveryStats,
 	getNativePreviewImage,
@@ -44,27 +50,39 @@ import {
 	isNativePreviewGateOpen,
 	isNativePreviewInstalled,
 	nativePreviewDataUrl,
+	nativePreviewStreamState,
 	publishNativePreviewImage,
+	reportNativePreviewDecodeError,
+	reportNativePreviewDecoded,
+	retryNativePreviewStream,
 	setNativePreviewGate,
 	subscribeNativePreview,
 	subscribeNativePreviewChange,
 	uninstallNativePreview,
-	type NativePreviewFrame,
-	type NativePreviewImage,
 } from "../src/features/editor/player/native-preview";
+import {
+	type NativeRenderedFrame,
+	setNativePreviewEnabled,
+} from "../src/features/editor/player/native-preview-driver";
+import { noteNativePreviewTransport } from "../src/features/editor/player/native-preview-scrub";
 import {
 	NATIVE_PLAYBACK_TICK_EVENT,
 	NATIVE_TRANSPORT_FIELDS,
 	type NativePlaybackTransport,
+	getNativeTransport,
+	installNativeTransport,
+	uninstallNativeTransport,
 } from "../src/features/editor/player/native-transport";
-import {
-	isNativeShell,
-	listenNativeEvent,
-} from "../src/features/editor/bridge/native-event-bridge";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BRIDGE_SRC = join(HERE, "../src/features/editor/bridge/native-event-bridge.ts");
-const PREVIEW_SRC = join(HERE, "../src/features/editor/player/native-preview.ts");
+const BRIDGE_SRC = join(
+	HERE,
+	"../src/features/editor/bridge/native-event-bridge.ts",
+);
+const PREVIEW_SRC = join(
+	HERE,
+	"../src/features/editor/player/native-preview.ts",
+);
 
 // ---------------------------------------------------------------------------
 // Fake Tauri host (same shape as native-transport-contract.test.ts)
@@ -78,27 +96,54 @@ interface InvokeCall {
 interface FakeHost {
 	invokes: InvokeCall[];
 	completeListen(eventId?: number): void;
+	completeAllListens(eventId?: number): void;
 	deliver(event: string, payload: unknown, eventId?: number): void;
 	callbackIds(): number[];
 	isRegistered(id: number): boolean;
 	teardown(): void;
 }
 
-function installFakeHost(): FakeHost {
+interface FakeHostOptions {
+	onInvoke?: (cmd: string, payload: unknown) => Promise<unknown> | unknown;
+}
+
+function installFakeHost(options: FakeHostOptions = {}): FakeHost {
 	const invokes: InvokeCall[] = [];
 	const callbacks = new Map<number, (data: unknown) => void>();
+	const registrations = new Map<number, string>();
+	const pendingListens: Array<{
+		event: string;
+		resolve: (id: number) => void;
+	}> = [];
 	let nextCallbackId = 1;
-	let pendingListen: ((id: number) => void) | null = null;
 	let nextEventId = 7;
 
 	const internals = {
 		invoke(cmd: string, payload?: unknown): Promise<unknown> {
 			invokes.push({ cmd, payload });
 			if (cmd === "plugin:event|listen") {
+				const override = options.onInvoke?.(cmd, payload);
+				if (override !== undefined) return override;
 				return new Promise<number>((resolve) => {
-					pendingListen = resolve;
+					const event =
+						typeof payload === "object" &&
+						payload !== null &&
+						"event" in payload
+							? String((payload as { event: unknown }).event ?? "")
+							: "";
+					const handler =
+						typeof payload === "object" &&
+						payload !== null &&
+						"handler" in payload
+							? Number((payload as { handler: unknown }).handler)
+							: -1;
+					if (Number.isInteger(handler) && handler >= 0)
+						registrations.set(handler, event);
+					pendingListens.push({ event, resolve });
 				});
 			}
+			const override = options.onInvoke?.(cmd, payload);
+			if (override !== undefined) return Promise.resolve(override);
 			return Promise.resolve(undefined);
 		},
 		transformCallback(callback: (data: unknown) => void): number {
@@ -108,6 +153,7 @@ function installFakeHost(): FakeHost {
 		},
 		unregisterCallback(id: number): void {
 			callbacks.delete(id);
+			registrations.delete(id);
 		},
 	};
 
@@ -119,13 +165,21 @@ function installFakeHost(): FakeHost {
 		invokes,
 		completeListen(eventId?: number) {
 			const id = eventId ?? nextEventId++;
-			const resolve = pendingListen;
-			pendingListen = null;
-			resolve?.(id);
+			pendingListens.shift()?.resolve(id);
+		},
+		completeAllListens(eventId?: number) {
+			let id = eventId ?? nextEventId;
+			while (pendingListens.length > 0) {
+				pendingListens.shift()?.resolve(id);
+				id += 1;
+			}
+			nextEventId = id;
 		},
 		deliver(event: string, payload: unknown, eventId = 7) {
-			for (const callback of callbacks.values()) {
-				callback({ event, payload, id: eventId });
+			for (const [id, callback] of callbacks.entries()) {
+				if (registrations.get(id) === event) {
+					callback({ event, payload, id: eventId });
+				}
 			}
 		},
 		callbackIds: () => [...callbacks.keys()],
@@ -138,7 +192,10 @@ function installFakeHost(): FakeHost {
 
 function listenCall(host: FakeHost): InvokeCall {
 	const call = host.invokes.find((c) => c.cmd === "plugin:event|listen");
-	assert.ok(call, `no plugin:event|listen call; saw ${JSON.stringify(host.invokes)}`);
+	assert.ok(
+		call,
+		`no plugin:event|listen call; saw ${JSON.stringify(host.invokes)}`,
+	);
 	return call;
 }
 
@@ -147,6 +204,7 @@ const TINY_PNG_B64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const SAMPLE_TRANSPORT: NativePlaybackTransport = {
+	sequence: 11,
 	playing: true,
 	playhead_ms: 1234.5,
 	playback_rate: 1,
@@ -194,6 +252,7 @@ const SAMPLE_IMAGE: NativePreviewImage = {
 
 function reset(): void {
 	uninstallNativePreview();
+	uninstallNativeTransport();
 	// P1: uninstall early-returns when never installed, which would leak an
 	// open gate across tests — close it explicitly so every test starts OFF.
 	setNativePreviewGate(false);
@@ -216,7 +275,11 @@ test("installNativePreview is a no-op outside the native shell", () => {
 	reset();
 	assert.equal(typeof (globalThis as { window?: unknown }).window, "undefined");
 	const stop = installNativePreview();
-	assert.equal(typeof stop, "function", "must still hand back a callable uninstall");
+	assert.equal(
+		typeof stop,
+		"function",
+		"must still hand back a callable uninstall",
+	);
 	assert.equal(getNativePreviewImage(), null, "mirror stays empty on web");
 	assert.equal(isNativePreviewAvailable(), false);
 	stop();
@@ -281,7 +344,11 @@ test("the listen payload uses EventTarget::Any and a bare callback id", () => {
 		// `EventTarget` is `#[serde(tag = "kind")]`; `app.emit` only reaches
 		// listeners whose target satisfies `match_any_or_filter` with no filter.
 		assert.deepEqual(payload.target, { kind: "Any" });
-		assert.equal(typeof payload.handler, "number", "CallbackFn(pub u32) is a bare integer");
+		assert.equal(
+			typeof payload.handler,
+			"number",
+			"CallbackFn(pub u32) is a bare integer",
+		);
 		assert.ok(host.callbackIds().includes(payload.handler));
 		stop();
 	} finally {
@@ -294,7 +361,11 @@ test("the handler receives the {event, payload, id} envelope and unwraps the pay
 	reset();
 	const host = installFakeHost();
 	try {
-		const seen: Array<{ frame: NativePreviewFrame; event: string; id: number }> = [];
+		const seen: Array<{
+			frame: NativePreviewFrame;
+			event: string;
+			id: number;
+		}> = [];
 		const stop = listenNativeEvent<NativePreviewFrame>(
 			NATIVE_PREVIEW_FRAME_EVENT,
 			(frame, envelope) => {
@@ -306,7 +377,11 @@ test("the handler receives the {event, payload, id} envelope and unwraps the pay
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 11);
 
 		assert.equal(seen.length, 1, "exactly one delivery");
-		assert.deepEqual(seen[0].frame, SAMPLE_FRAME, "payload is unwrapped for the caller");
+		assert.deepEqual(
+			seen[0].frame,
+			SAMPLE_FRAME,
+			"payload is unwrapped for the caller",
+		);
 		assert.equal(seen[0].event, "octavius://preview-frame");
 		assert.equal(seen[0].id, 11);
 		stop();
@@ -358,7 +433,9 @@ test("the mirror's field contract matches the mirror, not just the wire", () => 
 		"the mirror must not carry the transport — the narrowing is the contract",
 	);
 	assert.ok(
-		(NATIVE_PREVIEW_IMAGE_FIELDS as readonly string[]).includes("skipped_sources"),
+		(NATIVE_PREVIEW_IMAGE_FIELDS as readonly string[]).includes(
+			"skipped_sources",
+		),
 		"the mirror MUST carry skipped_sources: the readout reads the mirror, so " +
 			"dropping it here would make a black frame report as fully native",
 	);
@@ -408,7 +485,10 @@ test("nativePreviewDataUrl adds the data-url prefix exactly once", () => {
 });
 
 test("nativePreviewDataUrl is stable for the same frame", () => {
-	assert.equal(nativePreviewDataUrl(SAMPLE_FRAME), nativePreviewDataUrl({ ...SAMPLE_FRAME }));
+	assert.equal(
+		nativePreviewDataUrl(SAMPLE_FRAME),
+		nativePreviewDataUrl({ ...SAMPLE_FRAME }),
+	);
 });
 
 // ---------------------------------------------------------------------------
@@ -429,7 +509,11 @@ test("a streamed frame reaches subscribers synchronously, with no polling", () =
 		assert.deepEqual(getNativePreviewImage(), SAMPLE_IMAGE);
 
 		// A second frame replaces the mirror rather than accumulating.
-		const second: NativePreviewFrame = { ...SAMPLE_FRAME, width: 360, height: 640 };
+		const second: NativePreviewFrame = {
+			...SAMPLE_FRAME,
+			width: 360,
+			height: 640,
+		};
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, second, 3);
 		assert.equal(seen.length, 2);
 		assert.equal(getNativePreviewImage()?.width, 360);
@@ -453,7 +537,11 @@ test("subscribing after a frame has arrived still fires immediately", () => {
 
 		const seen: NativePreviewImage[] = [];
 		subscribeNativePreview((f) => seen.push(f));
-		assert.equal(seen.length, 1, "a mid-playback subscriber must not be left blank");
+		assert.equal(
+			seen.length,
+			1,
+			"a mid-playback subscriber must not be left blank",
+		);
 		assert.deepEqual(seen[0], SAMPLE_IMAGE);
 	} finally {
 		host.teardown();
@@ -475,7 +563,11 @@ test("a listener may unsubscribe itself during delivery", () => {
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 5);
 		assert.equal(calls, 1);
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 5);
-		assert.equal(calls, 1, "self-unsubscribe during iteration must not throw or re-fire");
+		assert.equal(
+			calls,
+			1,
+			"self-unsubscribe during iteration must not throw or re-fire",
+		);
 	} finally {
 		host.teardown();
 		reset();
@@ -514,13 +606,19 @@ test("uninstallNativePreview unlistens and clears the mirror", async () => {
 		stop();
 		await flush();
 
-		const unlisten = host.invokes.find((c) => c.cmd === "plugin:event|unlisten");
+		const unlisten = host.invokes.find(
+			(c) => c.cmd === "plugin:event|unlisten",
+		);
 		assert.ok(unlisten, "must tell Rust to stop emitting to us");
 		assert.deepEqual(unlisten.payload, {
 			event: "octavius://preview-frame",
 			eventId: 42,
 		});
-		assert.equal(host.isRegistered(handlerId), false, "callback id must not be retained");
+		assert.equal(
+			host.isRegistered(handlerId),
+			false,
+			"callback id must not be retained",
+		);
 		assert.equal(getNativePreviewImage(), null, "mirror is cleared");
 	} finally {
 		host.teardown();
@@ -539,7 +637,9 @@ test("disposing before listen resolves still releases the Rust-side listener", a
 		host.completeListen(99);
 		await flush();
 
-		const unlisten = host.invokes.find((c) => c.cmd === "plugin:event|unlisten");
+		const unlisten = host.invokes.find(
+			(c) => c.cmd === "plugin:event|unlisten",
+		);
 		assert.ok(unlisten, "the late-resolving listen must still be released");
 		assert.deepEqual(unlisten.payload, {
 			event: "octavius://preview-frame",
@@ -564,7 +664,11 @@ test("teardown leaves no subscribers behind", () => {
 		// Re-install with a fresh host: a stale subscriber from the previous
 		// lifetime must not receive the new stream.
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 6);
-		assert.equal(seen.length, 0, "teardown must not leak subscribers into the next install");
+		assert.equal(
+			seen.length,
+			0,
+			"teardown must not leak subscribers into the next install",
+		);
 	} finally {
 		host.teardown();
 		reset();
@@ -583,17 +687,29 @@ test("the install handle performs the FULL teardown, not just the Rust unlisten"
 		const handle = installNativePreview();
 		host.completeListen(21);
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 21);
-		assert.deepEqual(getNativePreviewImage(), SAMPLE_IMAGE, "precondition: a frame is mirrored");
+		assert.deepEqual(
+			getNativePreviewImage(),
+			SAMPLE_IMAGE,
+			"precondition: a frame is mirrored",
+		);
 
 		handle();
 		await flush();
 
-		assert.equal(getNativePreviewImage(), null, "the handle must clear the mirror");
+		assert.equal(
+			getNativePreviewImage(),
+			null,
+			"the handle must clear the mirror",
+		);
 		assert.equal(isNativePreviewAvailable(), true, "still inside the shell");
 
 		installNativePreview();
 		const listens = host.invokes.filter((c) => c.cmd === "plugin:event|listen");
-		assert.equal(listens.length, 2, "re-install after the handle must actually re-subscribe");
+		assert.equal(
+			listens.length,
+			2,
+			"re-install after the handle must actually re-subscribe",
+		);
 	} finally {
 		host.teardown();
 		reset();
@@ -652,7 +768,11 @@ test("a frame arriving after teardown is ignored", () => {
 
 test("the writer is dropped when the surface is not installed", () => {
 	reset();
-	assert.equal(isNativePreviewInstalled(), false, "precondition: not installed");
+	assert.equal(
+		isNativePreviewInstalled(),
+		false,
+		"precondition: not installed",
+	);
 	publishNativePreviewImage(SAMPLE_IMAGE);
 	assert.equal(
 		getNativePreviewImage(),
@@ -687,14 +807,26 @@ test("a scrub frame and a stream frame share one slot — newest write wins", ()
 		installNativePreview();
 		host.completeListen();
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 7);
-		assert.equal(getNativePreviewImage()?.width, 640, "precondition: the stream frame landed");
+		assert.equal(
+			getNativePreviewImage()?.width,
+			640,
+			"precondition: the stream frame landed",
+		);
 
-		// The scrub path renders at a different size (it follows the canvas the
-		// same way), so the size identifies which source is stored.
-		publishNativePreviewImage({ width: 320, height: 180, png_base64: TINY_PNG_B64 });
+		// The two pixel sources need not share dimensions, so the size identifies
+		// which source is stored in this regression.
+		publishNativePreviewImage({
+			width: 320,
+			height: 180,
+			png_base64: TINY_PNG_B64,
+		});
 
 		const held = getNativePreviewImage();
-		assert.equal(held?.width, 320, "one slot: the newest write replaces the older");
+		assert.equal(
+			held?.width,
+			320,
+			"one slot: the newest write replaces the older",
+		);
 		assert.equal(held?.height, 180);
 	} finally {
 		host.teardown();
@@ -740,10 +872,158 @@ test("a burst of arrivals before paint delivers only the newest frame", () => {
 
 		const after = getNativePreviewDeliveryStats();
 		assert.equal(after.arrived - before.arrived, 3);
-		assert.equal(after.painted - before.painted, 1);
+		assert.equal(after.delivered - before.delivered, 1);
 		assert.equal(after.coalesced - before.coalesced, 2);
+		assert.equal(after.decoded - before.decoded, 0);
+
+		reportNativePreviewDecoded();
+		reportNativePreviewDecodeError();
+		const decoded = getNativePreviewDeliveryStats();
+		assert.equal(decoded.decoded - before.decoded, 1);
+		assert.equal(decoded.decodeErrors - before.decodeErrors, 1);
 	} finally {
 		delete (globalThis as any).requestAnimationFrame;
+		host.teardown();
+		reset();
+	}
+});
+
+test("production handoff: a late paused response cannot overwrite a newer live frame", async () => {
+	reset();
+	const renders: Array<(frame: NativeRenderedFrame) => void> = [];
+	const host = installFakeHost({
+		onInvoke: (cmd) => {
+			if (cmd === "octavius_preview_config") {
+				return Promise.resolve({ enabled: true, width: 640, height: 360 });
+			}
+			if (cmd === "octavius_render_frame") {
+				return new Promise<NativeRenderedFrame>((resolve) => {
+					renders.push(resolve);
+				});
+			}
+			return undefined;
+		},
+	});
+
+	try {
+		installNativePreview();
+		installNativeTransport();
+		host.completeAllListens(20);
+		setNativePreviewGate(true);
+		const config = await setNativePreviewEnabled(true);
+		await flush();
+		assert.deepEqual(config, { enabled: true, width: 640, height: 360 });
+		assert.equal(nativePreviewStreamState(), "ready");
+
+		const paused: NativePlaybackTransport = {
+			sequence: 11,
+			playing: false,
+			playhead_ms: 0,
+			playback_rate: 1,
+			loop_enabled: false,
+			loop_in_ms: 0,
+			loop_out_ms: 5000,
+		};
+		noteNativePreviewTransport(paused);
+		assert.equal(
+			renders.length,
+			1,
+			"the paused preview request must be in flight",
+		);
+
+		const playing: NativePlaybackTransport = {
+			...paused,
+			sequence: 12,
+			playing: true,
+			playhead_ms: 1000,
+		};
+		host.deliver(NATIVE_PLAYBACK_TICK_EVENT, playing, 22);
+		assert.equal(
+			getNativeTransport()?.playing,
+			true,
+			"the production scrubber must see Play",
+		);
+
+		const liveFrame: NativePreviewFrame = {
+			transport: playing,
+			width: 640,
+			height: 360,
+			png_base64: "live-frame",
+			skipped_sources: [],
+		};
+		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, liveFrame, 23);
+		assert.equal(
+			getNativePreviewImage()?.png_base64,
+			"live-frame",
+			"precondition: the live frame arrived before the old response resolved",
+		);
+
+		renders[0]({
+			width: 320,
+			height: 180,
+			png_base64: "old-frame",
+			skipped_sources: [],
+		});
+		await flush();
+		assert.equal(
+			getNativePreviewImage()?.png_base64,
+			"live-frame",
+			"the late paused response must not overwrite the live stream",
+		);
+		assert.equal(
+			getVisibleNativePreviewImage()?.png_base64,
+			"live-frame",
+			"the overlay must keep showing the live frame",
+		);
+
+		await setNativePreviewEnabled(false);
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("a failed live subscription is reported and can be retried without reinstalling", async () => {
+	reset();
+	let listenAttempts = 0;
+	const host = installFakeHost({
+		onInvoke: (cmd) => {
+			if (cmd === "plugin:event|listen") {
+				listenAttempts += 1;
+				if (listenAttempts === 1)
+					return Promise.reject(new Error("listen down"));
+			}
+			return undefined;
+		},
+	});
+
+	try {
+		installNativePreview();
+		await flush();
+		assert.equal(listenAttempts, 1);
+		assert.equal(
+			nativePreviewStreamState(),
+			"failed",
+			"a rejected subscription must not masquerade as a live surface",
+		);
+
+		assert.equal(
+			retryNativePreviewStream(),
+			true,
+			"the same lifetime must be able to retry",
+		);
+		assert.equal(listenAttempts, 2, "retry must issue a second listen");
+		host.completeListen(77);
+		await flush();
+		assert.equal(nativePreviewStreamState(), "ready");
+
+		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 77);
+		assert.deepEqual(
+			getNativePreviewImage(),
+			SAMPLE_IMAGE,
+			"the retried stream must deliver",
+		);
+	} finally {
 		host.teardown();
 		reset();
 	}
@@ -810,18 +1090,28 @@ test("the surface never serializes the project", () => {
 		);
 	}
 
-	// The strongest form of the same claim: the module has exactly two import
-	// edges, and the transport one is type-only (erased at runtime), so there is
-	// no reachable path to the store, the persistence layer or the dispatcher.
+	// The strongest form of the same claim: the module has exactly three import
+	// edges — the bridge, the type-only transport contract (erased at runtime),
+	// and the shared-surface consumer (itself pixels-only: no store, playhead,
+	// or clock imports) — so there is no reachable path to the store, the
+	// persistence layer or the dispatcher.
 	// Anchored to `import` so prose like `from "never installed"` cannot match.
-	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
+	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map(
+		(m) => m[1],
+	);
 	assert.deepEqual(
 		froms.sort(),
-		["../bridge/native-event-bridge", "./native-transport"],
-		"only the bridge and the transport field contract may be imported",
+		[
+			"../bridge/native-event-bridge",
+			"./native-preview-shared",
+			"./native-transport",
+		],
+		"only the bridge, the shared consumer, and the transport field contract may be imported",
 	);
 	assert.ok(
-		src.includes('import type { NativePlaybackTransport } from "./native-transport"'),
+		src.includes(
+			'import type { NativePlaybackTransport } from "./native-transport"',
+		),
 		"the transport import must stay type-only so it adds no runtime edge",
 	);
 });
@@ -849,13 +1139,25 @@ test("closing the gate drops the stored pixels atomically", () => {
 		installNativePreview();
 		host.completeListen();
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 7);
-		assert.notEqual(getNativePreviewImage(), null, "precondition: pixels stored");
+		assert.notEqual(
+			getNativePreviewImage(),
+			null,
+			"precondition: pixels stored",
+		);
 
 		setNativePreviewGate(true);
-		assert.notEqual(getVisibleNativePreviewImage(), null, "precondition: visible while open");
+		assert.notEqual(
+			getVisibleNativePreviewImage(),
+			null,
+			"precondition: visible while open",
+		);
 
 		setNativePreviewGate(false);
-		assert.equal(getNativePreviewImage(), null, "close must drop the pixels, not just hide them");
+		assert.equal(
+			getNativePreviewImage(),
+			null,
+			"close must drop the pixels, not just hide them",
+		);
 		assert.equal(getVisibleNativePreviewImage(), null);
 		assert.equal(isNativePreviewGateOpen(), false);
 	} finally {
@@ -875,7 +1177,11 @@ test("a closed gate hides a stored frame from the paintable read", () => {
 		// paintable read must stay null so it can never cover the web view.
 		setNativePreviewGate(false);
 		publishNativePreviewImage(SAMPLE_IMAGE);
-		assert.notEqual(getNativePreviewImage(), null, "raw read keeps stored pixels");
+		assert.notEqual(
+			getNativePreviewImage(),
+			null,
+			"raw read keeps stored pixels",
+		);
 		assert.equal(
 			getVisibleNativePreviewImage(),
 			null,
@@ -895,7 +1201,11 @@ test("clear drops pixels and notifies change subscribers", () => {
 		installNativePreview();
 		host.completeListen();
 		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 7);
-		assert.notEqual(getNativePreviewImage(), null, "precondition: pixels stored");
+		assert.notEqual(
+			getNativePreviewImage(),
+			null,
+			"precondition: pixels stored",
+		);
 
 		let changes = 0;
 		const off = subscribeNativePreviewChange(() => {
@@ -939,7 +1249,11 @@ test("uninstall resets the gate", () => {
 		installNativePreview();
 		host.completeListen();
 		uninstallNativePreview();
-		assert.equal(isNativePreviewGateOpen(), false, "teardown must not leave the gate open");
+		assert.equal(
+			isNativePreviewGateOpen(),
+			false,
+			"teardown must not leave the gate open",
+		);
 	} finally {
 		host.teardown();
 		reset();
@@ -952,7 +1266,9 @@ test("the gate's own pattern can see the event literal this module allow-lists",
 	// If the literal were assembled (e.g. from a constants map), the tripwire
 	// would go blind exactly as it did for `invokeNative`. Assert it is visible.
 	const src = readFileSync(PREVIEW_SRC, "utf8");
-	const urls = [...src.matchAll(/octavius:\/\/[A-Za-z0-9_-]+/g)].map((m) => m[0]);
+	const urls = [...src.matchAll(/octavius:\/\/[A-Za-z0-9_-]+/g)].map(
+		(m) => m[0],
+	);
 	assert.ok(
 		urls.includes("octavius://preview-frame"),
 		`the gate must see the literal; saw ${JSON.stringify(urls)}`,
