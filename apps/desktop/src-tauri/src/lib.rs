@@ -20,8 +20,8 @@
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::State;
 
@@ -29,22 +29,28 @@ pub mod browser;
 pub mod makra;
 pub mod media_providers;
 pub mod preview_pipeline;
+pub mod preview_sink;
 mod startup_probe;
 use media_providers::MediaProviderCache;
-use preview_pipeline::{DeliverySlot, FrameScheduler, PreviewWaker, SnapshotCache};
+use preview_pipeline::{
+    preview_size, FrameControl, FrameScheduler, PreviewQuality, PreviewRing, PreviewRunState,
+    PreviewSettings, PreviewTiming, PreviewWaker, SequenceGeometry, SnapshotCache,
+};
+use preview_sink::{PreviewSink, PreviewSinkSelector};
 
 // Engine crates — reused as-is, never forked.
 use octavius_app::changed_slices;
 use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{
-    file_size_bytes, import_media_file, import_media_file_with_provenance, kind_for_extension, media_rows, mime_for_extension,
+    file_size_bytes, import_media_file, import_media_file_with_provenance, kind_for_extension,
+    media_rows, mime_for_extension,
 };
 use octavius_app::persistence_ops;
 use octavius_app::timeline_ops::DropIntent;
 use octavius_core::commands::EditorCommand;
-use octavius_core::selectors::{select_canvas, select_duration, select_fps};
 use octavius_core::model::AssetProvenance;
+use octavius_core::selectors::{select_canvas, select_duration, select_fps};
 use octavius_playback::audio_sink::{AudioSink, PreviewAudioSink};
 use octavius_playback::frame_cache::{FrameCache, FrameKey, RgbaFrame};
 use octavius_playback::{clamp_playback_rate, PlaybackEngine, TransportState};
@@ -58,9 +64,6 @@ use tauri::Manager;
 use base64::Engine as _;
 use ner_evaluation::types::EvaluatedFrame;
 use octavius_playback::scene::evaluate_scene;
-use octavius_playback::scene::{
-    render_monitor_with_cached_resources, render_monitor_with_providers,
-};
 
 // ---------------------------------------------------------------------------
 // Managed application state — the native editing host.
@@ -115,15 +118,33 @@ pub struct AppState {
     /// here atomically; the render worker compares its in-flight render against
     /// this value and discards any result whose key has moved on.
     pub preview_scheduler: FrameScheduler,
-    /// Newest-frame delivery slot (Phase 4). The render worker overwrites; the
-    /// delivery worker reads and re-encodes for IPC. Never accumulates a
-    /// backlog — a slow delivery path drops intermediate frames.
-    pub preview_delivery: DeliverySlot,
+    /// Newest-frame delivery ring. The render worker publishes; presentation
+    /// takes the newest ready frame. Never accumulates a backlog — a slow
+    /// presentation path coalesces intermediate frames.
+    pub preview_delivery: PreviewRing,
+    /// Presentation backend. The delivery worker takes the newest ring frame
+    /// and hands it to this selector: WebView2 shared buffers on Windows,
+    /// PNG/base64 only as the compatibility fallback.
+    pub preview_sink: Mutex<PreviewSinkSelector>,
     /// Cached immutable render state (Phase 2). Holds `Arc<Project>` plus the
     /// cached media provider map and font store. Rebuilt only when the
     /// render-relevant slices of the project change; served to the renderer
     /// by `Arc::clone` for every frame during steady-state playback.
     pub preview_snapshot: SnapshotCache,
+    /// Render-request generation (stale-frame fix). Bumped on every explicit
+    /// preview/transport/content transition (`preview_configure`, play, pause,
+    /// stop, seek, step, `sync_from_store`, render-cache invalidation) — never
+    /// by the 8 ms clock ticks. Both the live render worker and the on-demand
+    /// `octavius_render_frame` path capture it before rendering and drop any
+    /// result whose generation (or snapshot revision) moved on, so a slow
+    /// paused one-shot can never overwrite newer live frames and an edit can
+    /// never be painted over by an in-flight pre-edit render.
+    pub preview_generation: AtomicU64,
+    /// Cooperative cancellation for the current preview generation. Every
+    /// explicit transition replaces this flag after cancelling the previous
+    /// one, so evaluation, rasterization, scaling, and PNG encoding can stop at
+    /// the next stage boundary instead of finishing superseded pixels.
+    pub(crate) preview_cancel: Mutex<Arc<AtomicBool>>,
     /// Idle waker for the preview workers (freeze fix). The playback clock
     /// and the render worker park on this instead of waking every 8/33 ms
     /// while there is nothing to do (preview disabled or transport paused).
@@ -149,11 +170,62 @@ impl AppState {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             ),
             preview_scheduler: FrameScheduler::new(),
-            preview_delivery: DeliverySlot::new(),
+            preview_delivery: PreviewRing::new(),
+            preview_sink: Mutex::new(PreviewSinkSelector::default()),
             preview_snapshot: SnapshotCache::new(),
-             preview_waker: PreviewWaker::new(),
+            preview_generation: AtomicU64::new(0),
+            preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            preview_waker: PreviewWaker::new(),
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
         }
+    }
+
+    /// Drop raster coverage and mark the immutable render snapshot stale after
+    /// a project mutation. Both caches must move together; otherwise a fresh
+    /// frame cache can serve pixels from a project the snapshot no longer
+    /// describes, or vice versa.
+    pub fn invalidate_render_caches(&self) {
+        self.frame_cache.lock().clear();
+        self.preview_snapshot.invalidate();
+        self.bump_preview_generation();
+    }
+
+    /// Advance the render-request generation and wake parked preview workers.
+    /// Every explicit preview/transport/content transition calls this so an
+    /// in-flight render from an older state is cancelled at its next stage
+    /// boundary and dropped rather than delivered.
+    pub fn bump_preview_generation(&self) {
+        let next = Arc::new(AtomicBool::new(false));
+        let previous = std::mem::replace(&mut *self.preview_cancel.lock(), next);
+        previous.store(true, Ordering::Release);
+        self.preview_generation.fetch_add(1, Ordering::Release);
+        self.preview_waker.notify();
+    }
+
+    /// Render-relevant edit boundary shared by the dispatch hooks.
+    ///
+    /// `octavius_dispatch` and `dispatch_content` clear frame coverage
+    /// separately, then call this: stale snapshot plus superseded generation,
+    /// so an in-flight render is cancelled at its next stage boundary and
+    /// parked workers wake to target the edited project. A bare snapshot
+    /// invalidate here would leave the old generation live — the "edit does
+    /// not appear in native preview" failure.
+    pub fn supersede_preview_for_edit(&self) {
+        self.preview_snapshot.invalidate();
+        self.bump_preview_generation();
+    }
+
+    /// Cancellation flag for the current preview generation. A render started
+    /// before the most recent explicit transition observes cancellation.
+    pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
+        self.preview_cancel.lock().clone()
+    }
+
+    /// True when a render started under `generation`/`revision` is still the
+    /// newest request: no transition or content edit has superseded it.
+    pub fn render_output_is_current(&self, generation: u64, revision: u64) -> bool {
+        self.preview_generation.load(Ordering::Acquire) == generation
+            && self.preview_snapshot.revision() == revision
     }
 }
 
@@ -318,6 +390,7 @@ fn emit_project_changed(app: &tauri::AppHandle, revision: u64, changed: Vec<Stri
 /// clock itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaybackTransport {
+    pub sequence: u64,
     pub playing: bool,
     pub playhead_ms: f64,
     pub playback_rate: f64,
@@ -339,6 +412,10 @@ pub struct PlaybackTransport {
 /// One event per transition, NOT per tick — that is the point.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaybackAnchor {
+    /// Monotonic transition sequence shared with `PlaybackTransport`. The UI
+    /// accepts a transition only when its sequence is newer than the last
+    /// applied transition.
+    pub sequence: u64,
     /// Playhead position at the moment the anchor was captured (ms).
     pub anchor_playhead_ms: f64,
     /// Wall-clock millisecond at the Rust side when the anchor was captured.
@@ -354,6 +431,7 @@ pub struct PlaybackAnchor {
 impl From<TransportState> for PlaybackTransport {
     fn from(t: TransportState) -> Self {
         Self {
+            sequence: t.sequence,
             playing: t.playing,
             playhead_ms: t.playhead_ms,
             playback_rate: t.playback_rate,
@@ -362,6 +440,20 @@ impl From<TransportState> for PlaybackTransport {
             loop_out_ms: t.loop_out_ms,
         }
     }
+}
+
+/// Deterministic end-of-media signal.
+///
+/// The clock already publishes a final `playback-tick` with `playing=false`,
+/// but a coalesced or missed tick must never leave the UI believing playback
+/// continues past content end. This event fires exactly on the automatic
+/// `playing -> paused-at-end` transition so any surface (Remotion park logic,
+/// playhead latch, transport mirror) can reconcile without guessing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaybackEnded {
+    pub sequence: u64,
+    pub playhead_ms: f64,
+    pub playback_rate: f64,
 }
 
 /// Preview-render configuration surfaced to the UI (Phase 9). The native render
@@ -381,13 +473,14 @@ pub struct PreviewConfig {
     pub height: u32,
 }
 
-/// Longest edge of a *streamed* preview frame.
+/// Longest edge of a preview frame.
 ///
-/// This is the streaming budget, deliberately independent of
-/// [`PreviewConfig::MAX_DIMENSION`] (which bounds a one-shot
-/// `octavius_render_frame` request). The render loop allocates
-/// `w * h * 4` bytes per frame and then encodes a PNG, so the streaming size has
-/// to stay cheap enough to sustain ~30fps.
+/// This is the interactive preview budget for both the streamed loop and a
+/// zero-size one-shot `octavius_render_frame` request. It is deliberately
+/// independent of [`PreviewConfig::MAX_DIMENSION`] (which bounds an explicit
+/// non-zero request). The preview path allocates `w * h * 4` bytes per output
+/// frame plus a PNG, so the budgeted size has to stay cheap enough for
+/// interactive use.
 pub const PREVIEW_LONGEST_EDGE: u32 = 640;
 
 impl PreviewConfig {
@@ -446,6 +539,7 @@ impl Default for PreviewConfig {
 /// | 640x360 | 640x360 (1:1, no upscale) |
 ///
 /// `(0, 0)` means "canvas unknown" and falls back to 16:9.
+#[cfg(test)]
 fn preview_size_for_canvas(canvas_w: u32, canvas_h: u32) -> (u32, u32) {
     let (cw, ch) = if canvas_w == 0 || canvas_h == 0 {
         (16, 9)
@@ -523,7 +617,7 @@ fn octavius_new_project(
         revision_and_changed(&store)
     };
     // Phase 11: a different project invalidates every cached frame.
-    state.frame_cache.lock().clear();
+    state.invalidate_render_caches();
     emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
@@ -640,7 +734,7 @@ fn octavius_project_load(
         revision_and_changed(&store)
     };
     // Phase 11: a different project invalidates every cached frame.
-    state.frame_cache.lock().clear();
+    state.invalidate_render_caches();
     emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
@@ -676,7 +770,7 @@ fn octavius_project_hydrate(
         revision_and_changed(&store)
     };
     // Same as File Open: a different project invalidates every cached frame.
-    state.frame_cache.lock().clear();
+    state.invalidate_render_caches();
     emit_project_changed(&app, revision, changed);
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
@@ -695,6 +789,8 @@ fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportR
         .to_ascii_lowercase();
     let mut store = state.store.lock();
     let imported = import_media_file(&mut store, Path::new(&path)).map_err(|e| format!("{e:#}"))?;
+    drop(store);
+    state.invalidate_render_caches();
     Ok(ImportResult {
         id: imported.id,
         name: imported.name,
@@ -783,6 +879,12 @@ fn octavius_dispatch(
     // Lock 3: the same fact is owned by `changed_slices::is_transport_mirror`
     // so the classifier and this filter can never disagree.
     let is_transport_mirror = changed_slices::is_transport_mirror(&cmd);
+    let mirror_transport = matches!(
+        cmd,
+        EditorCommand::SetPlayhead { .. }
+            | EditorCommand::SetPlaying { .. }
+            | EditorCommand::SetPlaybackRate { .. }
+    );
     let (applied, before, after, changed) = {
         let mut store = state.store.lock();
         let before = store.revision();
@@ -790,6 +892,22 @@ fn octavius_dispatch(
         let (after, changed) = revision_and_changed(&store);
         (applied, before, after, changed)
     };
+    if applied && mirror_transport {
+        // The content store just moved transport truth outside the transport
+        // commands (scrub, media-insert reveal, undo/redo). Mirror it into
+        // the playback engine so the clock can never keep stale truth — the
+        // engine is a clock, the store stays the single project writer, and
+        // exactly one of them advances the playhead.
+        let (playhead_ms, playing, rate) = {
+            let s = state.store.lock();
+            (
+                s.project.ui.playhead_time,
+                s.project.ui.is_playing,
+                s.project.ui.playback_rate,
+            )
+        };
+        state.transport_mirror_engine(playhead_ms, playing, rate);
+    }
     if applied && !is_transport_mirror {
         // A content edit can change any frame, so drop all coverage.
         state.frame_cache.lock().clear();
@@ -799,8 +917,13 @@ fn octavius_dispatch(
     // commands (playhead, selection, tool, zoom) leave the cached
     // `Arc<Project>` / provider map / font store alone so the render worker
     // keeps its `Arc::clone`-cheap snapshot across the whole playback session.
+    //
+    // A render-relevant edit is also an explicit preview generation boundary:
+    // full invalidation cancels in-flight renders at their next stage
+    // boundary and wakes parked workers, so the next delivered frame always
+    // reflects the edited project instead of racing it.
     if applied && is_render_relevant(&changed) {
-        state.preview_snapshot.invalidate();
+        state.supersede_preview_for_edit();
     }
     if after != before {
         emit_project_changed(&app, after, changed);
@@ -838,7 +961,7 @@ fn octavius_drop_media(
     // `octavius_dispatch`. A rejected drop changed nothing, so it must NOT
     // flush the cache.
     if outcome.success {
-        state.frame_cache.lock().clear();
+        state.invalidate_render_caches();
     }
     if after != before {
         emit_project_changed(&app, after, changed);
@@ -863,9 +986,15 @@ fn octavius_browser_status(state: State<AppState>) -> browser::runtime::BrowserS
 }
 
 #[tauri::command]
-fn octavius_browser_open(app: tauri::AppHandle, state: State<AppState>) -> Result<browser::runtime::BrowserStatus, String> {
+fn octavius_browser_open(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+) -> Result<browser::runtime::BrowserStatus, String> {
     let status = state.browser.lock().start()?;
-    if let Some(observation) = &status.observation { app.emit("octavius://browser-event", observation).map_err(|error| error.to_string())?; }
+    if let Some(observation) = &status.observation {
+        app.emit("octavius://browser-event", observation)
+            .map_err(|error| error.to_string())?;
+    }
     Ok(status)
 }
 
@@ -881,14 +1010,19 @@ fn octavius_browser_command(
     command: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let result = state.browser.lock().request(command)?;
-    if let Some(observation) = result.get("observation") { app.emit("octavius://browser-event", observation).map_err(|error| error.to_string())?; }
+    if let Some(observation) = result.get("observation") {
+        app.emit("octavius://browser-event", observation)
+            .map_err(|error| error.to_string())?;
+    }
     Ok(result)
 }
 
 #[tauri::command]
 fn octavius_browser_stop(state: State<AppState>) -> Result<bool, String> {
     let mut manager = state.browser.lock();
-    manager.request(serde_json::json!({ "type": "session.pause" })).map(|_| true)
+    manager
+        .request(serde_json::json!({ "type": "session.pause" }))
+        .map(|_| true)
 }
 
 #[tauri::command]
@@ -918,7 +1052,11 @@ fn octavius_browser_window_set_bounds(
     width: u32,
     height: u32,
 ) -> Result<bool, String> {
-    state.browser.lock().set_bounds(x, y, width, height).map(|_| true)
+    state
+        .browser
+        .lock()
+        .set_bounds(x, y, width, height)
+        .map(|_| true)
 }
 
 #[tauri::command]
@@ -950,21 +1088,53 @@ fn octavius_browser_import_download(
 ) -> Result<ImportResult, String> {
     let path = {
         let manager = state.browser.lock();
-        browser::downloads::newest_download(manager.download_root(), &manager.download_filename(&download_id))?
+        browser::downloads::newest_download(
+            manager.download_root(),
+            &manager.download_filename(&download_id),
+        )?
     };
     let mut store = state.store.lock();
     if let Some(expected) = expected_revision {
-        if store.revision() != expected { return Err("PROJECT_REVISION_STALE".into()); }
+        if store.revision() != expected {
+            return Err("PROJECT_REVISION_STALE".into());
+        }
     }
-    let hash = octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
-    let provenance = AssetProvenance { source_url: None, source_domain: None, original_url: None, creator: None, license_name: None, license_url: None, attribution_required: None, commercial_use: None, retrieved_at_ms: browser::downloads::now_ms() as i64, sha256: hash };
-    let imported = import_media_file_with_provenance(&mut store, &path, Some(provenance)).map_err(|error| format!("{error:#}"))?;
+    let hash =
+        octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
+    let provenance = AssetProvenance {
+        source_url: None,
+        source_domain: None,
+        original_url: None,
+        creator: None,
+        license_name: None,
+        license_url: None,
+        attribution_required: None,
+        commercial_use: None,
+        retrieved_at_ms: browser::downloads::now_ms() as i64,
+        sha256: hash,
+    };
+    let imported = import_media_file_with_provenance(&mut store, &path, Some(provenance))
+        .map_err(|error| format!("{error:#}"))?;
     let revision = store.revision();
     let changed = vec!["mediaAssets".to_string()];
-    state.frame_cache.lock().clear();
+    state.invalidate_render_caches();
     emit_project_changed(&app, revision, changed);
-    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-    Ok(ImportResult { id: imported.id, name: imported.name, kind: imported.kind, duration_ms: imported.duration_ms, width: imported.width, height: imported.height, path: imported.path, size_bytes: imported.size_bytes, mime: mime_for_extension(&ext).into() })
+    let ext = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Ok(ImportResult {
+        id: imported.id,
+        name: imported.name,
+        kind: imported.kind,
+        duration_ms: imported.duration_ms,
+        width: imported.width,
+        height: imported.height,
+        path: imported.path,
+        size_bytes: imported.size_bytes,
+        mime: mime_for_extension(&ext).into(),
+    })
 }
 
 #[tauri::command]
@@ -978,31 +1148,80 @@ fn octavius_browser_add_to_timeline(
 ) -> Result<DropMediaResult, String> {
     let path = {
         let manager = state.browser.lock();
-        browser::downloads::newest_download(manager.download_root(), &manager.download_filename(&download_id))?
+        browser::downloads::newest_download(
+            manager.download_root(),
+            &manager.download_filename(&download_id),
+        )?
     };
     let (outcome, before, after, changed) = {
         let mut store = state.store.lock();
         if let Some(expected) = expected_revision {
-            if store.revision() != expected { return Err("PROJECT_REVISION_STALE".into()); }
+            if store.revision() != expected {
+                return Err("PROJECT_REVISION_STALE".into());
+            }
         }
         let before = store.revision();
         store.begin_batch();
-        let hash = octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
-        let provenance = AssetProvenance { source_url: None, source_domain: None, original_url: None, creator: None, license_name: None, license_url: None, attribution_required: None, commercial_use: None, retrieved_at_ms: browser::downloads::now_ms() as i64, sha256: hash };
-        let imported = match import_media_file_with_provenance(&mut store, &path, Some(provenance)) {
-            Ok(value) => value,
-            Err(error) => { store.end_batch(); return Err(format!("{error:#}")); }
+        let hash = octavius_media::media_hash::sha256_of_file(&path)
+            .map_err(|error| format!("{error:#}"))?;
+        let provenance = AssetProvenance {
+            source_url: None,
+            source_domain: None,
+            original_url: None,
+            creator: None,
+            license_name: None,
+            license_url: None,
+            attribution_required: None,
+            commercial_use: None,
+            retrieved_at_ms: browser::downloads::now_ms() as i64,
+            sha256: hash,
         };
-        let intent = DropIntent { asset_id: imported.id, name: imported.name, file_type: imported.kind, src: imported.path, duration_ms: imported.duration_ms.unwrap_or(0.0), source_in_ms: None, source_out_ms: None, width: imported.width.unwrap_or_default() as f64, height: imported.height.unwrap_or_default() as f64, fps: 0.0, drop_time_ms, target_track_id, color: None };
+        let imported = match import_media_file_with_provenance(&mut store, &path, Some(provenance))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                store.end_batch();
+                return Err(format!("{error:#}"));
+            }
+        };
+        let intent = DropIntent {
+            asset_id: imported.id,
+            name: imported.name,
+            file_type: imported.kind,
+            src: imported.path,
+            duration_ms: imported.duration_ms.unwrap_or(0.0),
+            source_in_ms: None,
+            source_out_ms: None,
+            width: imported.width.unwrap_or_default() as f64,
+            height: imported.height.unwrap_or_default() as f64,
+            fps: 0.0,
+            drop_time_ms,
+            target_track_id,
+            color: None,
+        };
         let outcome = octavius_app::timeline_ops::commit_external_drop(&mut store, &intent);
         store.end_batch();
         let (after, changed) = revision_and_changed(&store);
         (outcome, before, after, changed)
     };
-    if outcome.success { state.frame_cache.lock().clear(); }
-    if after != before { emit_project_changed(&app, after, changed); }
-    let project = { let store = state.store.lock(); serde_json::to_value(&store.project).map_err(|error| error.to_string())? };
-    Ok(DropMediaResult { success: outcome.success, error: outcome.error, clip_id: outcome.clip_id, track_id: outcome.track_id, created_track: outcome.created_track, project })
+    if outcome.success {
+        state.invalidate_render_caches();
+    }
+    if after != before {
+        emit_project_changed(&app, after, changed);
+    }
+    let project = {
+        let store = state.store.lock();
+        serde_json::to_value(&store.project).map_err(|error| error.to_string())?
+    };
+    Ok(DropMediaResult {
+        success: outcome.success,
+        error: outcome.error,
+        clip_id: outcome.clip_id,
+        track_id: outcome.track_id,
+        created_track: outcome.created_track,
+        project,
+    })
 }
 
 #[tauri::command]
@@ -1024,7 +1243,7 @@ fn octavius_undo(app: tauri::AppHandle, state: State<AppState>) -> bool {
     };
     if ok {
         // Phase 11: restored content invalidates every cached frame.
-        state.frame_cache.lock().clear();
+        state.invalidate_render_caches();
         emit_project_changed(&app, revision, changed);
     }
     ok
@@ -1041,7 +1260,7 @@ fn octavius_redo(app: tauri::AppHandle, state: State<AppState>) -> bool {
     };
     if ok {
         // Phase 11: restored content invalidates every cached frame.
-        state.frame_cache.lock().clear();
+        state.invalidate_render_caches();
         emit_project_changed(&app, revision, changed);
     }
     ok
@@ -1071,6 +1290,9 @@ fn octavius_batch_end(app: tauri::AppHandle, state: State<AppState>) {
         (before, after, changed)
     };
     if after != before {
+        if is_render_relevant(&changed) {
+            state.invalidate_render_caches();
+        }
         emit_project_changed(&app, after, changed);
     }
 }
@@ -1088,6 +1310,9 @@ fn octavius_batch_cancel(app: tauri::AppHandle, state: State<AppState>, restore:
         (before, after, changed)
     };
     if after != before {
+        if is_render_relevant(&changed) {
+            state.invalidate_render_caches();
+        }
         emit_project_changed(&app, after, changed);
     }
 }
@@ -1115,6 +1340,10 @@ fn dispatch_content(app: &tauri::AppHandle, state: &State<AppState>, cmd: Editor
     };
     if applied {
         state.frame_cache.lock().clear();
+    }
+    // Same generation boundary as `octavius_dispatch` (see above).
+    if applied && is_render_relevant(&changed) {
+        state.supersede_preview_for_edit();
     }
     if after != before {
         emit_project_changed(app, after, changed);
@@ -1452,7 +1681,7 @@ fn content_fps(state: &AppState) -> f64 {
 // `State<'_, AppState>`, which cannot be constructed without a running Tauri
 // app — so an inline body can only be tested by **restating** it, and a
 // restated test keeps passing while the command drifts underneath it. That is
-// the same trap `cached_frame_png` was extracted to avoid (see GATE 1.5).
+// the same trap `cached_frame_rgba` was extracted to avoid (see GATE 1.5).
 //
 // Each method does three things, in this order:
 //   1. drives the engine (the per-frame clock),
@@ -1465,8 +1694,21 @@ fn content_fps(state: &AppState) -> f64 {
 
 impl AppState {
     /// Play. Restarts from 0 when parked at/past the end (TS play-after-end).
+    ///
+    /// With no content (`upper <= 0`, i.e. the native store holds no timeline
+    /// yet) there is nothing to play: claiming `playing = true` would park
+    /// the clock at the boundary 8 ms later while the UI runs away on a dead
+    /// anchor. Refuse loudly instead so the divergence is diagnosable.
     fn transport_play(&self) -> TransportState {
         let upper = content_upper_ms(self);
+        if upper <= 0.0 {
+            tracing::warn!(
+                target: "native_preview",
+                upper_ms = upper,
+                "[NATIVE-PREVIEW][TRANSPORT] play-rejected-empty-timeline",
+            );
+            return self.playback.lock().transport;
+        }
         let t = {
             let mut pb = self.playback.lock();
             pb.play(upper);
@@ -1487,7 +1729,9 @@ impl AppState {
         }
         // Wake parked preview workers: the clock resumes its 8 ms cadence
         // and the render worker resumes its sequence-FPS deadline loop.
-        self.preview_waker.notify();
+        // Bumps the render generation so an in-flight paused one-shot render
+        // is superseded instead of racing the new live frames.
+        self.bump_preview_generation();
         t
     }
 
@@ -1501,11 +1745,14 @@ impl AppState {
         {
             let mut s = self.store.lock();
             s.dispatch(EditorCommand::SetPlaying { playing: false });
+            s.dispatch(EditorCommand::SetPlayhead {
+                timeMs: t.playhead_ms,
+            });
         }
         // Phase 10: pause native audio alongside the transport.
         self.audio.lock().pause();
         // Park the preview workers until the next transition.
-        self.preview_waker.notify();
+        self.bump_preview_generation();
         t
     }
 
@@ -1528,7 +1775,7 @@ impl AppState {
             a.seek(0.0);
         }
         // Park the preview workers until the next transition.
-        self.preview_waker.notify();
+        self.bump_preview_generation();
         t
     }
 
@@ -1549,7 +1796,7 @@ impl AppState {
         // Phase 10: scrub native audio to the same absolute playhead.
         self.audio.lock().seek(t.playhead_ms);
         // A seek is a transition for parked workers (fresh anchor/keys).
-        self.preview_waker.notify();
+        self.bump_preview_generation();
         t
     }
 
@@ -1569,7 +1816,7 @@ impl AppState {
             });
         }
         // A step is a transition for parked workers (fresh anchor/keys).
-        self.preview_waker.notify();
+        self.bump_preview_generation();
         t
     }
 
@@ -1589,7 +1836,7 @@ impl AppState {
         let clamped = clamp_playback_rate(rate);
         let t = {
             let mut pb = self.playback.lock();
-            pb.transport.playback_rate = clamped;
+            pb.set_rate(clamped);
             pb.transport
         };
         {
@@ -1603,9 +1850,7 @@ impl AppState {
     /// for loop, so it is intentionally not mirrored into the project.
     fn transport_set_loop(&self, enabled: bool, in_ms: f64, out_ms: f64) -> TransportState {
         let mut pb = self.playback.lock();
-        pb.transport.loop_enabled = enabled;
-        pb.transport.loop_in_ms = in_ms.max(0.0);
-        pb.transport.loop_out_ms = out_ms.max(0.0);
+        pb.set_loop(enabled, in_ms, out_ms);
         pb.transport
     }
 
@@ -1653,25 +1898,69 @@ impl AppState {
         }
         // External truth may flip playing (undo/redo/load): wake parked
         // workers so the new state takes effect without polling delay.
-        self.preview_waker.notify();
+        // Bumps the render generation so stale in-flight renders cannot
+        // overwrite the newly asserted state.
+        self.bump_preview_generation();
         t
+    }
+
+    /// Mirror transport-relevant store truth into the playback engine WITHOUT
+    /// touching the store (the caller just wrote it). Used by
+    /// `octavius_dispatch` for `SetPlayhead` / `SetPlaying` /
+    /// `SetPlaybackRate` mirrors so the engine can never keep stale truth
+    /// while the content store has moved on.
+    ///
+    /// Bumps the render generation and wakes parked workers only when the
+    /// mirror actually changes transport truth. Scrub drags dispatch mirrors
+    /// per pointer move; an unconditional bump would cancel every in-flight
+    /// render even when the values are identical.
+    fn transport_mirror_engine(&self, playhead_ms: f64, playing: bool, rate: f64) {
+        let changed = {
+            let mut pb = self.playback.lock();
+            let before = pb.transport;
+            pb.sync_from_store(playhead_ms, playing, rate);
+            let after = pb.transport;
+            before.playing != after.playing
+                || before.playhead_ms != after.playhead_ms
+                || before.playback_rate != after.playback_rate
+        };
+        if changed {
+            self.bump_preview_generation();
+        }
     }
 
     /// Configure the render-preview loop (Phase 9 / GATE 1.4).
     ///
-    /// `width`/`height` of `0` mean "follow the sequence canvas" — the **same
-    /// convention** [`AppState::render_frame_png`] uses, so the two surfaces
-    /// cannot disagree about what `0` means. Any other size is clamped into
+    /// `width`/`height` of `0` mean "follow the sequence canvas at the
+    /// preview budget" — the **same convention**
+    /// [`AppState::render_frame_png`] uses, so the two surfaces cannot
+    /// disagree about what `0` means. Any other size is clamped into
     /// `[MIN_DIMENSION, MAX_DIMENSION]` here, at the boundary, never deeper: the
     /// render loop allocates `w*h*4` bytes per frame *plus* a PNG, so an
     /// unbounded size is a memory hazard in a hot loop, not a cosmetic issue.
     fn preview_configure(&self, enabled: bool, width: u32, height: u32) -> PreviewConfig {
         let (w, h) = if width == 0 || height == 0 {
-            let (cw, ch) = {
+            let geometry = {
                 let s = self.store.lock();
-                select_canvas(&s.project)
+                let (canvas_width, canvas_height) = select_canvas(&s.project);
+                SequenceGeometry::new(
+                    s.project.root_sequence_id.clone(),
+                    canvas_width,
+                    canvas_height,
+                    select_fps(&s.project),
+                )
             };
-            preview_size_for_canvas(cw, ch)
+            let settings = PreviewSettings::new(PreviewQuality::Full, PREVIEW_LONGEST_EDGE);
+            let (w, h) = preview_size(&geometry, &settings);
+            tracing::debug!(
+                target: "native_preview",
+                sequence_id = geometry.sequence_id(),
+                fps = geometry.fps(),
+                width = w,
+                height = h,
+                "preview.configure",
+            );
+            (w, h)
         } else {
             PreviewConfig::clamp_dimensions(width, height)
         };
@@ -1683,32 +1972,26 @@ impl AppState {
         *self.preview.lock() = cfg;
         // Enabling/disabling changes the render worker's run condition:
         // wake it so the transition applies without polling delay.
-        self.preview_waker.notify();
+        self.bump_preview_generation();
         cfg
     }
 
     /// Render one program-monitor frame at `time_ms` to a base64 PNG.
     ///
-    /// Reads the project from the store — the store stays the single writer
-    /// (I.1) — and runs the full native pipeline (evaluate → rasterize, CPU +
-    /// native GPU). `width`/`height` of `0` mean "follow the canvas".
+    /// Shares the live render worker's [`RenderSnapshot`] (same providers, same
+    /// font store, same revision) instead of opening a second provider set, so
+    /// a paused one-shot request and live playback can never contend on two
+    /// decoder states for the same source.
     ///
-    /// MEDIA PROVIDERS: `render_monitor` (the no-provider variant) skips every
-    /// media clip, so this path uses `render_monitor_with_providers` with the
-    /// live decoder cache. The project is cloned and the store lock RELEASED
-    /// before providers are opened, because the first open for a new source
-    /// spawns ffmpeg (Lock 4: never hold the store lock over expensive work).
-    /// Every ffmpeg invocation underneath is bounded (`FFMPEG_PROBE_TIMEOUT` /
-    /// `FFMPEG_DECODE_TIMEOUT`): a hung child is killed and the source is
-    /// recorded as failed instead of blocking the caller forever.
+    /// SUPERSESSION: the current render generation and snapshot revision are
+    /// captured up front; a Play / pause / seek / edit that lands mid-render
+    /// makes this request obsolete and it returns `Err` instead of pixels, so
+    /// the caller publishes nothing stale. The `Err` string is matched by the
+    /// UI scrubber (`SUPERSEDED_RENDER_MESSAGE`), which treats it as benign.
     ///
-    /// FONT STORE: when the render worker has already published a
-    /// [`preview_pipeline::RenderSnapshot`], its cached `FontStore` is reused
-    /// instead of rebuilding (and potentially downloading) fonts for this one
-    /// frame. The snapshot may lag the project by one edit; a font added since
-    /// the snapshot falls back for this frame and arrives on the next rebuild.
-    /// Cold start (no snapshot yet) takes the uncached path, whose HTTP client
-    /// already carries its own per-request timeout.
+    /// `width`/`height` of `0` mean "use the active preview configuration",
+    /// matching the streamed render loop rather than emitting a full-canvas
+    /// on-demand image.
     ///
     /// BLOCKING CONTRACT: this body blocks (ffmpeg, font I/O, rasterize). It
     /// must only run inside `spawn_blocking` — see `octavius_render_frame`.
@@ -1722,35 +2005,51 @@ impl AppState {
         width: u32,
         height: u32,
     ) -> Result<RenderedFrameView, String> {
-        let project = {
-            let s = self.store.lock();
-            s.project.clone()
+        let (width, height) = if width == 0 || height == 0 {
+            let config = self.preview.lock();
+            (config.width, config.height)
+        } else {
+            PreviewConfig::clamp_dimensions(width, height)
         };
-        let providers = self.media.snapshot(&project);
-        let cached_font_store = self
-            .preview_snapshot
-            .current()
-            .map(|snapshot| Arc::clone(&snapshot.font_store));
-        let rendered = match cached_font_store {
-            Some(font_store) => render_monitor_with_cached_resources(
-                &project,
-                time_ms,
-                width,
-                height,
-                &providers,
-                &font_store,
-            ),
-            None => render_monitor_with_providers(&project, time_ms, width, height, &providers),
+        let generation = self.preview_generation.load(Ordering::Acquire);
+        let revision = self.preview_snapshot.revision();
+        let cancel = self.preview_cancel_flag();
+        let snapshot_t0 = std::time::Instant::now();
+        let snapshot = ensure_snapshot(self).ok_or_else(|| {
+            "preview snapshot unavailable: no render state has been built yet".to_string()
+        })?;
+        let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
+        if !self.render_output_is_current(generation, revision) {
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         }
-        .map_err(|e| format!("{e:#}"))?;
+        let Some((rendered, timing)) = preview_pipeline::render_frame_cancellable(
+            &snapshot,
+            time_ms,
+            width,
+            height,
+            select_fps(&snapshot.project).clamp(1.0, 120.0),
+            &cancel,
+        )
+        .map_err(|e| format!("{e:#}"))?
+        else {
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        };
+        self.perf
+            .record_timing(&timing.with_snapshot_us(snapshot_us));
+        if !self.render_output_is_current(generation, revision) {
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        }
         let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
             .map_err(|e| format!("{e:#}"))?;
+        if !self.render_output_is_current(generation, revision) {
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        }
         Ok(RenderedFrameView {
             width: rendered.width,
             height: rendered.height,
             png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
-            // Read AFTER `snapshot` above, so the failure map is pruned to this
-            // project and this frame's skip list describes THIS frame.
+            // Read AFTER the render above, so the failure map is pruned to
+            // this project and this frame's skip list describes THIS frame.
             skipped_sources: self.media.unresolved_sources(),
         })
     }
@@ -2026,6 +2325,12 @@ fn octavius_evaluate_scene_at_playhead(state: State<AppState>) -> EvaluatedScene
 // executing existing semantics underneath the editor.
 // ---------------------------------------------------------------------------
 
+/// Rejection message for an on-demand render that a newer preview request
+/// (play / pause / seek / edit / snapshot rebuild) superseded mid-flight.
+/// The UI scrubber matches this string and treats it as benign: no pixels are
+/// published and no error is surfaced, because a newer frame is on its way.
+pub const RENDER_SUPERSEDED_MESSAGE: &str = "preview render superseded by newer request";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenderedFrameView {
     pub width: u32,
@@ -2046,7 +2351,7 @@ pub struct RenderedFrameView {
 /// Level 1 is roughly 3-5× faster than Level 6 on 640×360 RGBA — measurable
 /// in the report's "preview lagging" measurement window — at the cost of a
 /// modestly larger payload (~10-20 %).
-fn encode_rgba_to_png(rgba: &[u8], w: u32, h: u32) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn encode_rgba_to_png(rgba: &[u8], w: u32, h: u32) -> anyhow::Result<Vec<u8>> {
     encode_rgba_to_png_with_options(rgba, w, h, PREVIEW_PNG_OPTIONS).map(|(buf, _)| buf)
 }
 
@@ -2139,6 +2444,7 @@ impl std::io::Write for CountingWriter<'_> {
     }
 }
 
+#[cfg(test)]
 fn encode_rgba_to_png_timed(
     rgba: &[u8],
     w: u32,
@@ -2816,6 +3122,12 @@ fn spawn_playback_clock(app: tauri::AppHandle) {
         let tick_interval = std::time::Duration::from_millis(8);
         let mut next_tick = std::time::Instant::now() + tick_interval;
         let mut last_emitted_playing: Option<bool> = None;
+        // The 8 ms cadence above stays internal (scheduler publish + audio
+        // drift correction). The `playback-tick` IPC event is only the
+        // browser's reconciliation channel now that it derives motion from
+        // transition anchors on rAF — ~30 Hz is plenty and keeps 120 evals/s
+        // off the WebView thread.
+        let mut tick_count: u64 = 0;
         // ~10 Hz store write — matches the TS throttle the React timeline
         // ruler already expects. The 8 ms clock samples 12× per write.
         const STORE_WRITE_INTERVAL_MS: u64 = 100;
@@ -2953,6 +3265,7 @@ fn spawn_playback_clock(app: tauri::AppHandle) {
             if playing_flipped {
                 let anchor_t = state.playback.lock().transport;
                 let anchor = PlaybackAnchor {
+                    sequence: anchor_t.sequence,
                     anchor_playhead_ms: anchor_t.anchor_playhead_ms,
                     // Field kept for future cross-process wall-clock use;
                     // ignored by the browser today (which uses its own rAF
@@ -2970,12 +3283,33 @@ fn spawn_playback_clock(app: tauri::AppHandle) {
             // anchor, set `playing = false`. Done AFTER the store dispatch so
             // the React subscribers see playing=false before the engine
             // observes the new state — same order as `transport_tick`.
-            if hit_end && playing {
-                let mut pb = state.playback.lock();
-                pb.transport.playing = false;
-                pb.transport.playhead_ms = upper;
-                pb.transport.anchor_instant = None;
-                pb.transport.anchor_playhead_ms = upper;
+            //
+            // The automatic end transition is also an explicit preview
+            // generation boundary (supersede in-flight live renders), parks
+            // native audio at the final frame, and emits a dedicated
+            // `playback-ended` signal: a coalesced or missed tick must never
+            // leave the UI believing playback continues past content end.
+            let ended_transition = hit_end && playing;
+            if ended_transition {
+                state.playback.lock().pause_at_end(upper);
+                state.audio.lock().pause();
+                state.bump_preview_generation();
+                let ended = state.playback.lock().transport;
+                let _ = app.emit(
+                    "octavius://playback-ended",
+                    PlaybackEnded {
+                        sequence: ended.sequence,
+                        playhead_ms: upper.max(0.0),
+                        playback_rate: ended.playback_rate,
+                    },
+                );
+                tracing::info!(
+                    target: "native_preview",
+                    playhead_ms = upper.max(0.0),
+                    duration_ms = upper.max(0.0),
+                    sequence = ended.sequence,
+                    "[NATIVE-PREVIEW][TRANSPORT] pause-at-end",
+                );
             }
             last_emitted_playing = Some(next_playing);
 
@@ -3001,60 +3335,36 @@ fn spawn_playback_clock(app: tauri::AppHandle) {
             // We synthesize a PlaybackTransport with the post-tick playing
             // flag and the continuous playhead (NOT the legacy `playhead_ms`
             // field — the renderer would have already advanced past it).
+            // Emitted on transitions and every 4th tick (~30 Hz): the browser
+            // derives per-frame motion from the anchor, so this event only
+            // reconciles drift and delivers the final paused position.
+            tick_count = tick_count.wrapping_add(1);
+            let emit_tick = playing_flipped || ended_transition || tick_count.is_multiple_of(4);
+            let transport = state.playback.lock().transport;
             let t = TransportState {
+                sequence: transport.sequence,
                 playing: next_playing,
                 playhead_ms: effective_playhead,
-                playback_rate: state.playback.lock().transport.playback_rate,
-                loop_enabled: state.playback.lock().transport.loop_enabled,
-                loop_in_ms: state.playback.lock().transport.loop_in_ms,
-                loop_out_ms: state.playback.lock().transport.loop_out_ms,
-                anchor_playhead_ms: state.playback.lock().transport.anchor_playhead_ms,
-                anchor_instant: state.playback.lock().transport.anchor_instant,
+                playback_rate: transport.playback_rate,
+                loop_enabled: transport.loop_enabled,
+                loop_in_ms: transport.loop_in_ms,
+                loop_out_ms: transport.loop_out_ms,
+                anchor_playhead_ms: transport.anchor_playhead_ms,
+                anchor_instant: transport.anchor_instant,
             };
-            let _ = app.emit("octavius://playback-tick", PlaybackTransport::from(t));
+            if emit_tick {
+                let _ = app.emit("octavius://playback-tick", PlaybackTransport::from(t));
+            }
         }
     });
 }
 
-/// Resolve the PNG bytes for a **cached** frame, encoding at most once.
+/// Clone the RGBA pixels for a **cached** frame.
 ///
-/// This is the I.4 removal condition ("encode once, cache bytes") expressed as a
-/// single function. The render loop's hot path used to re-encode the RGBA buffer
-/// to PNG and re-base64 it on *every* cache hit; here the encoding is stored next
-/// to the frame, so the steady state costs one lookup and one copy.
-///
-/// Returns `None` if the key is not cached, or if encoding fails — the caller
-/// then simply emits nothing, matching the loop's existing best-effort contract
-/// (a dropped preview frame is recoverable; the next tick retries).
-///
-/// Extracted from the render loop so the contract is unit-testable without a
-/// running Tauri app, a GPU, or a real render pass.
-fn cached_frame_png(
-    cache: &parking_lot::Mutex<FrameCache>,
-    key: FrameKey,
-) -> Option<(u32, u32, Vec<u8>)> {
-    // Fast path — bytes already produced. Bound explicitly so the guard is not
-    // held across the slow path's second lock.
-    let fast = {
-        let guard = cache.lock();
-        guard
-            .get_encoded_frame(key)
-            .map(|(w, h, png)| (w, h, png.to_vec()))
-    };
-    if let Some(hit) = fast {
-        return Some(hit);
-    }
-
-    // Slow path — runs at most once per frame.
-    let source = {
-        let guard = cache.lock();
-        guard.get(key).map(|f| (f.width, f.height, f.rgba.clone()))
-    };
-    let (width, height, rgba) = source?;
-    let bytes = encode_rgba_to_png(&rgba, width, height).ok()?;
-    // Store before returning so every later hit takes the fast path.
-    cache.lock().set_encoded(key, bytes.clone());
-    Some((width, height, bytes))
+/// Cache hits publish raw pixels so the live sink never needs a PNG. The PNG
+/// fallback encodes once per key downstream (`encode_png_for_cache`).
+fn cached_frame_rgba(cache: &parking_lot::Mutex<FrameCache>, key: FrameKey) -> Option<RgbaFrame> {
+    cache.lock().get(key).cloned()
 }
 
 /// Native render-preview loop (Phase 9) — the boundary where the desktop stops
@@ -3090,15 +3400,16 @@ fn preview_frame_is_fresh(state: &AppState, cfg: PreviewConfig, key: FrameKey) -
 ///  PlaybackClock ────► FrameScheduler (atomic desired_frame_index)
 ///                          │
 ///                          ▼
-///                     RenderWorker ────► DeliverySlot (newest-only) ────► DeliveryWorker
+///                     RenderWorker ────► PreviewRing (bounded newest-wins) ────► DeliveryWorker
 /// ```
 ///
 /// * The render worker reads the project's cached snapshot (no per-frame
-///   clone), renders the newest frame the scheduler asks for, and pushes every
-///   completed render to the delivery slot — the slot's newest-wins policy
-///   discards superseded frames, so a slow render degrades to a lower frame
-///   rate instead of starving delivery (see the H1 note at the push site).
-/// * The delivery worker reads from the delivery slot, encodes PNG + base64,
+///   clone), renders the newest frame the scheduler asks for, and publishes
+///   every completed render to the preview ring — the ring's newest-wins
+///   policy coalesces superseded frames, so a slow render degrades to a lower
+///   frame rate instead of starving delivery (see the H1 note at the publish
+///   site).
+/// * The delivery worker takes the newest ready frame, encodes PNG + base64,
 ///   builds the wire `PreviewFrame`, and emits `octavius://preview-frame`.
 ///   It runs on its own thread so IPC latency cannot backpressure the
 ///   renderer.
@@ -3107,7 +3418,7 @@ fn spawn_render_loop(app: tauri::AppHandle) {
     spawn_delivery_worker(app);
 }
 
-/// Render worker — owns the actual `render_monitor_with_cached_resources` call.
+/// Render worker — owns the actual cancellable preview render call.
 ///
 /// Responsibilities:
 ///   1. Build / refresh the `RenderSnapshot` when the project changes
@@ -3116,11 +3427,12 @@ fn spawn_render_loop(app: tauri::AppHandle) {
 ///      render exactly that (newest-completed-wins).
 ///   3. Cache-hit path serves from the rasterized `FrameCache` (guarded by a
 ///      cheap `is_current` check that cannot starve delivery).
-///   4. Cache-miss path renders, inserts into the cache, and pushes EVERY
-///      completed render to the delivery slot — pushes are monotonic because
-///      each iteration targets the latest desired index.
-///   5. Per-frame timings feed the existing `PerfCounters` so the
-///      diagnostic surface is unchanged.
+///   4. Cache-miss path renders with the current generation’s cancellation
+///      flag, inserts into the cache, and publishes EVERY completed render to
+///      the preview ring — publishes are monotonic because each iteration
+///      targets the latest desired index.
+///   5. Per-stage timings feed `PerfCounters` so a miss can be attributed to
+///      snapshot, decode, effects, compositing, scaling, or presentation.
 fn spawn_render_worker(app: tauri::AppHandle) {
     std::thread::Builder::new()
         .name("preview-render-worker".into())
@@ -3152,14 +3464,19 @@ fn render_worker_main(app: tauri::AppHandle) {
         // playing it keeps its own sequence-FPS deadline below.
         let generation = state.preview_waker.generation();
         let cfg = *state.preview.lock();
-        let playing = state.playback.lock().transport.playing;
-        if !cfg.enabled || !playing {
+        let transport = state.playback.lock().transport;
+        if PreviewRunState::from_parts(cfg.enabled, transport.playing) != PreviewRunState::Playing {
             state.preview_waker.wait_for_change(generation);
             // Re-anchor pacing so a wake doesn't create tick debt.
             next_tick = std::time::Instant::now();
             continue;
         }
         let loop_t0 = std::time::Instant::now();
+        // The render generation + snapshot revision this iteration belongs
+        // to. A transition or edit that lands mid-render must supersede the
+        // result (checked after the render below).
+        let tick_generation = state.preview_generation.load(Ordering::Acquire);
+        let tick_revision = state.preview_snapshot.revision();
 
         // ── 1. Resolve the desired frame key (cheap, atomic) ────────────
         let desired = match state.preview_scheduler.desired_index() {
@@ -3177,7 +3494,8 @@ fn render_worker_main(app: tauri::AppHandle) {
             let s = state.store.lock();
             select_fps(&s.project).clamp(1.0, 120.0)
         };
-        let budget = std::time::Duration::from_secs_f64(1.0 / fps);
+        let budget = preview_pipeline::frame_deadline(fps);
+        let cancel = state.preview_cancel_flag();
         next_tick = loop_t0 + budget;
         // Phase 0 frame-identity trace (diagnostic only): what the worker
         // sampled from the scheduler on this tick.
@@ -3226,26 +3544,51 @@ fn render_worker_main(app: tauri::AppHandle) {
                 continue;
             }
             let _serve_t0 = std::time::Instant::now();
-            if let Some((width, height, bytes)) = cached_frame_png(&state.frame_cache, cache_key) {
+            if let Some(cached) = cached_frame_rgba(&state.frame_cache, cache_key) {
+                let time_ms = compute_time_for_frame(desired.frame_index, fps);
                 let rendered = preview_pipeline::RenderedFrame {
                     key: desired,
-                    time_ms: compute_time_for_frame(desired.frame_index, fps),
-                    width,
-                    height,
-                    // Cache-hit frames carry no RGBA: the PNG bytes travel in
-                    // `encoded_png` so the delivery worker can never mistake
-                    // them for raw pixels and re-encode them.
-                    rgba: Vec::new(),
-                    encoded_png: Some(bytes),
+                    time_ms,
+                    width: cached.width,
+                    height: cached.height,
+                    // Cache hits serve RGBA so the live sink never needs a
+                    // PNG. The PNG fallback encodes (once per key) downstream.
+                    rgba: cached.rgba,
+                    encoded_png: None,
                     skipped_sources: state.media.unresolved_sources(),
                 };
-                state.preview_delivery.push(rendered);
+                let control = FrameControl::new(
+                    transport.sequence,
+                    (time_ms.max(0.0) * 1000.0).round() as i64,
+                    tick_generation,
+                    tick_revision,
+                );
+                match state.preview_delivery.publish(rendered, control) {
+                    Ok(descriptor) => {
+                        trace_counter(state.inner(), "render-loop.published");
+                        tracing::info!(
+                            target: "native_preview",
+                            frame = descriptor.frame_index(),
+                            timestamp_us = descriptor.timestamp_us(),
+                            slot = descriptor.slot(),
+                            sequence = descriptor.sequence(),
+                            ring_sequence = descriptor.ring_sequence(),
+                            generation = descriptor.generation(),
+                            revision = descriptor.revision(),
+                            "[NATIVE-PREVIEW][PRODUCER] cache-hit published",
+                        );
+                    }
+                    Err(_) => {
+                        trace_counter(state.inner(), "render-loop.render-error");
+                    }
+                }
             }
             trace_perf(state.inner(), "render-loop.cache-serve", _serve_t0);
             continue;
         }
 
         // ── 3. Build / refresh the snapshot ─────────────────────────────
+        let snapshot_t0 = std::time::Instant::now();
         let snapshot_arc = match ensure_snapshot(&state) {
             Some(s) => s,
             None => {
@@ -3253,6 +3596,7 @@ fn render_worker_main(app: tauri::AppHandle) {
                 continue;
             }
         };
+        let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
 
         // ── 4. Render the desired frame ─────────────────────────────────
         let _render_t0 = std::time::Instant::now();
@@ -3269,34 +3613,70 @@ fn render_worker_main(app: tauri::AppHandle) {
             height = desired.height,
             "render.request",
         );
-        let rendered = preview_pipeline::render_frame(
+        let outcome = preview_pipeline::render_frame_cancellable(
             &snapshot_arc,
             time_ms,
             desired.width,
             desired.height,
             fps,
+            &cancel,
         );
         trace_perf(state.inner(), "render-loop.render", _render_t0);
 
-        let rendered = match rendered {
-            Ok(r) => r,
+        let (rendered, timing) = match outcome {
+            Ok(Some((rendered, timing))) => (rendered, timing.with_snapshot_us(snapshot_us)),
+            Ok(None) => {
+                trace_counter(state.inner(), "render-loop.dropped-superseded");
+                tracing::debug!(
+                    target: "native_preview",
+                    desired_frame = desired.frame_index,
+                    stage = "render",
+                    "render.cancelled-superseded",
+                );
+                continue;
+            }
             Err(_) => {
                 trace_counter(state.inner(), "render-loop.render-error");
                 continue;
             }
         };
+        state.perf.record_timing(&timing);
+        tracing::debug!(
+            target: "native_preview",
+            frame_index = timing.frame_index(),
+            dropped = timing.dropped(),
+            "render.timing",
+        );
 
-        // ── 5. Deliver the newest COMPLETED frame — no post-render drop ─
+        // ── 4b. Drop renders superseded by an explicit transition or edit ─
+        // A render that outlived a play / pause / seek / edit targeted an
+        // older state and must not overwrite newer pixels. This drops ONLY
+        // on explicit generation/revision changes — never because the
+        // playhead merely advanced — so a slow renderer still delivers every
+        // completed frame instead of starving into a vacuum.
+        if !state.render_output_is_current(tick_generation, tick_revision) {
+            trace_counter(state.inner(), "render-loop.dropped-superseded");
+            tracing::debug!(
+                target: "native_preview",
+                desired_frame = desired.frame_index,
+                "render.dropped-superseded",
+            );
+            continue;
+        }
+
+        // ── 5. Deliver the newest COMPLETED frame ───────────────────────
         // A render that outlived its frame window (an ffmpeg spawn alone costs
         // more than 33 ms) must still be delivered: the worker always targets
         // the latest desired index, so each completed render is newer than the
-        // previous push and delivery moves monotonically forward (at render
-        // rate, not 30 fps — smoothness is a later optimization). Dropping a
-        // stale render into a vacuum starved delivery entirely (measured H1:
-        // 22 renders, 21 drops, zero pushes while the clock advanced — audio
-        // over a frozen frame). Superseded frames are STILL discarded, but at
-        // the newest-wins `DeliverySlot`, which only drops a frame a newer one
-        // replaces — never into a vacuum.
+        // previous publication and delivery moves monotonically forward (at
+        // render rate, not 30 fps — smoothness is a later optimization).
+        // Dropping a stale render into a vacuum starved delivery entirely
+        // (measured H1: 22 renders, 21 drops, zero publications while the clock
+        // advanced — audio over a frozen frame). Renders superseded by an
+        // explicit transition or edit were already discarded in 4b above;
+        // everything reaching here is published, and the ring’s newest-wins
+        // policy only drops a frame a newer one replaces — never into a
+        // vacuum.
         //
         // The cheap cache-hit path above keeps its `is_current` guard: that
         // lookup is sub-millisecond, so the guard cannot starve delivery.
@@ -3313,21 +3693,45 @@ fn render_worker_main(app: tauri::AppHandle) {
         }
         trace_perf(state.inner(), "render-loop.cache-insert", _insert_t0);
 
-        // ── 7. Push to delivery slot ────────────────────────────────────
-        // Push completes in O(1); the delivery worker runs on its own thread.
-        // (The push itself is traced inside `DeliverySlot::push` so every
-        // pusher is covered; no duplicate log here.) Every completed render is
-        // pushed: targets are sampled fresh each iteration, so pushes are
-        // monotonic and the slot's newest-wins policy handles supersession.
-        state.preview_delivery.push(rendered);
+        // ── 7. Publish to the preview ring ───────────────────────────────
+        // Publishing completes in O(1); the delivery worker runs on its own
+        // thread. (Publication is traced inside `PreviewRing::publish`, so no
+        // duplicate log here.) Every completed render is published: targets are
+        // sampled fresh each iteration, so publications are monotonic and the
+        // ring’s newest-wins policy handles supersession.
+        let control = FrameControl::new(
+            transport.sequence,
+            (time_ms.max(0.0) * 1000.0).round() as i64,
+            tick_generation,
+            tick_revision,
+        );
+        match state.preview_delivery.publish(rendered, control) {
+            Ok(descriptor) => {
+                trace_counter(state.inner(), "render-loop.published");
+                tracing::info!(
+                    target: "native_preview",
+                    frame = descriptor.frame_index(),
+                    timestamp_us = descriptor.timestamp_us(),
+                    slot = descriptor.slot(),
+                    sequence = descriptor.sequence(),
+                    ring_sequence = descriptor.ring_sequence(),
+                    generation = descriptor.generation(),
+                    revision = descriptor.revision(),
+                    "[NATIVE-PREVIEW][PRODUCER] render published",
+                );
+            }
+            Err(_) => {
+                trace_counter(state.inner(), "render-loop.render-error");
+                continue;
+            }
+        }
         {
-            let elapsed = loop_t0.elapsed();
-            if elapsed > budget {
+            if preview_pipeline::deadline_exceeded(loop_t0, fps) {
                 trace_counter(state.inner(), "render-loop.overrun");
                 tracing::debug!(
                     target: "native_preview",
                     budget_ms = budget.as_millis() as u64,
-                    elapsed_ms = elapsed.as_millis() as u64,
+                    elapsed_ms = loop_t0.elapsed().as_millis() as u64,
                     "render.overrun",
                 );
             }
@@ -3346,11 +3750,22 @@ fn render_worker_main(app: tauri::AppHandle) {
 /// blacking the preview — a bad source degrades one rebuild, never the
 /// pipeline. Nothing is published on failure.
 fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::RenderSnapshot>> {
-    if state.preview_snapshot.is_fresh() {
-        trace_counter(state, "render.snapshot.hit");
-        return state.preview_snapshot.current();
+    let expected_revision = state.preview_snapshot.revision();
+    if let Some(current) = state.preview_snapshot.current() {
+        if current.revision == expected_revision && current.complete {
+            trace_counter(state, "render.snapshot.hit");
+            return Some(current);
+        }
+        if current.revision == expected_revision
+            && !current.complete
+            && !state.preview_snapshot.rebuild_due()
+        {
+            trace_counter(state, "render.snapshot.retry-wait");
+            return Some(current);
+        }
     }
     trace_counter(state, "render.snapshot.miss");
+    state.preview_snapshot.mark_rebuild_attempt();
     // Build a fresh snapshot. The store lock is held only long enough to
     // clone the `Project` into the snapshot — the expensive part
     // (provider open, font download) happens on this thread WITHOUT the
@@ -3372,7 +3787,14 @@ fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::RenderSnaps
     ) {
         Ok(snap) => {
             trace_perf(state, "render.snapshot.build", t0);
-            state.preview_snapshot.publish(snap);
+            if state
+                .preview_snapshot
+                .publish_if_current(snap, expected_revision)
+            {
+                trace_counter(state, "render.snapshot.published");
+            } else {
+                trace_counter(state, "render.snapshot.discarded-stale-build");
+            }
             state.preview_snapshot.current()
         }
         Err(e) => {
@@ -3402,18 +3824,18 @@ fn compute_time_for_frame(frame_index: u64, fps: f64) -> f64 {
 ///
 /// Diagnostic only: lets the `native_preview` trace distinguish successive
 /// deliveries without logging image bytes. Never crosses the IPC boundary.
-fn png_identity_hash(bytes: &[u8]) -> u64 {
+pub(crate) fn png_identity_hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325u64, |hash, b| {
         (hash ^ u64::from(*b)).wrapping_mul(0x100000001b3)
     })
 }
 
-/// Delivery worker — owns the encode + IPC path.
+/// Delivery worker — owns presentation selection.
 ///
-/// Reads from the newest-only `DeliverySlot`, encodes to PNG, base64, builds
-/// the wire `PreviewFrame`, and emits `octavius://preview-frame`. Decoupling
-/// this from the renderer is what stops a busy React main thread from
-/// backpressuring the render worker.
+/// Takes the newest ready frame from the preview ring and hands it to the
+/// configured sink: WebView2 shared buffers on Windows, PNG/base64 only as
+/// the compatibility fallback. Decoupling this from the renderer is what
+/// stops a busy React main thread from backpressuring the render worker.
 fn spawn_delivery_worker(app: tauri::AppHandle) {
     std::thread::Builder::new()
         .name("preview-delivery-worker".into())
@@ -3426,97 +3848,107 @@ fn spawn_delivery_worker(app: tauri::AppHandle) {
 fn delivery_worker_main(app: tauri::AppHandle) {
     loop {
         let state = app.state::<AppState>();
-        // Block until the render worker pushes. Zero wakeups while idle:
-        // `DeliverySlot::push` wakes exactly one parked taker, and the
-        // newest-wins slot means a burst of pushes still delivers one frame.
-        let frame = state.preview_delivery.take_blocking();
-        // Phase 0 frame-identity trace (diagnostic only): what left the slot.
-        // Captured into copies now because `encoded_png` / `skipped_sources`
-        // are moved out of `frame` below.
+        // Block until the render worker publishes. Zero wakeups while idle:
+        // `PreviewRing::publish` wakes exactly one parked taker, and the
+        // newest-wins ring means a burst of publications still delivers one
+        // frame.
+        let (frame, descriptor, coalesced) = state.preview_delivery.take_latest_blocking();
+        state.perf.increment_by("render-loop.coalesced", coalesced);
+        trace_counter(state.inner(), "render-loop.consumed");
         let delivered_frame_index = frame.key.frame_index;
         let delivered_time_ms = frame.time_ms;
+        tracing::info!(
+            target: "native_preview",
+            frame = delivered_frame_index,
+            slot = descriptor.slot(),
+            ring_sequence = descriptor.ring_sequence(),
+            coalesced = coalesced,
+            "[NATIVE-PREVIEW][CONSUMER] ring slot taken",
+        );
         tracing::debug!(
             target: "native_preview",
             delivered_frame = delivered_frame_index,
             delivered_time_ms = delivered_time_ms,
+            control_sequence = descriptor.sequence(),
+            ring_sequence = descriptor.ring_sequence(),
+            descriptor_timestamp_us = descriptor.timestamp_us(),
+            descriptor_width = descriptor.width(),
+            descriptor_height = descriptor.height(),
+            descriptor_stride = descriptor.stride(),
+            descriptor_generation = descriptor.generation(),
+            descriptor_revision = descriptor.revision(),
+            descriptor_pixel_source = ?descriptor.pixel_source(),
+            descriptor_slot = descriptor.slot(),
             has_encoded_png = frame.encoded_png.is_some(),
             "delivery.take",
         );
 
-        let _t0 = std::time::Instant::now();
-
-        // PNG bytes travel in one of two ways, never mixed: cache-hit frames
-        // carry `encoded_png` (use directly); freshly rendered frames carry
-        // RGBA (encode once, then persist for the next hit).
-        let png = if let Some(bytes) = frame.encoded_png {
-            bytes
-        } else {
-            // Diagnostic only: per-frame PNG encode cost (live-visible via
-            // `octavius_perf_snapshot` as `render-loop.png-encode`).
-            let _enc_t0 = std::time::Instant::now();
-            match encode_rgba_to_png(&frame.rgba, frame.width, frame.height) {
-                Ok(bytes) => {
-                    trace_perf(state.inner(), "render-loop.png-encode", _enc_t0);
-                    // Persist the encoding for next time.
-                    let fps = select_fps_for_frame(state.inner(), frame.key.frame_index);
-                    state
-                        .frame_cache
-                        .lock()
-                        .set_encoded(frame.key.to_cache_key(fps), bytes.clone());
-                    bytes
-                }
-                Err(_) => {
-                    trace_counter(state.inner(), "render-loop.encode-error");
-                    continue;
-                }
+        // The sink consumes the frame; the slot is released only after it
+        // accepts or copies the pixels, so the renderer can never overwrite
+        // a frame presentation is still reading.
+        let outcome = state
+            .preview_sink
+            .lock()
+            .present(&app, &state, frame, descriptor);
+        // Release even on sink failure: a dropped frame is recoverable and
+        // must never wedge its slot in CONSUMED.
+        state.preview_delivery.release(descriptor.slot());
+        match outcome {
+            Ok(preview_sink::PreviewSinkOutcome::SharedBuffer(receipt)) => {
+                state.perf.increment("render-loop.shared-posted");
+                tracing::info!(
+                    target: "native_preview",
+                    frame = receipt.frame_index(),
+                    slot = descriptor.slot(),
+                    ring_sequence = receipt.ring_sequence(),
+                    bytes = receipt.bytes(),
+                    "[NATIVE-PREVIEW][SINK] sharedbuffer-post",
+                );
+                tracing::debug!(
+                    target: "native_preview",
+                    delivered_frame = receipt.frame_index(),
+                    control_sequence = receipt.sequence(),
+                    ring_sequence = receipt.ring_sequence(),
+                    width = receipt.width(),
+                    height = receipt.height(),
+                    bytes = receipt.bytes(),
+                    "delivery.shared",
+                );
             }
-        };
-        // Phase 0 frame identity (diagnostic only): byte length + FNV-1a hash
-        // of the PNG so successive deliveries are distinguishable in the
-        // trace without logging image bytes. The wire payload is unchanged.
-        let png_len = png.len();
-        let png_hash = png_identity_hash(&png);
-        tracing::debug!(
-            target: "native_preview",
-            delivered_frame = delivered_frame_index,
-            png_len = png_len,
-            png_hash = png_hash,
-            "delivery.encoded",
-        );
-
-        let _b64_t0 = std::time::Instant::now();
-        let png_base64 = base64::engine::general_purpose::STANDARD.encode(&png);
-        trace_perf(state.inner(), "render-loop.base64", _b64_t0);
-
-        let transport = PlaybackTransport::from(state.playback.lock().transport);
-        let payload = PreviewFrame {
-            transport,
-            width: frame.width,
-            height: frame.height,
-            png_base64,
-            skipped_sources: frame.skipped_sources,
-        };
-
-        // Phase 0 frame-identity trace (diagnostic only): the last link —
-        // what actually crosses the IPC boundary. `png_hash` distinguishes
-        // successive deliveries without logging image bytes; the wire payload
-        // itself is unchanged.
-        tracing::debug!(
-            target: "native_preview",
-            delivered_frame = delivered_frame_index,
-            delivered_time_ms = delivered_time_ms,
-            transport_playhead_ms = payload.transport.playhead_ms,
-            transport_playing = payload.transport.playing,
-            png_len = png_len,
-            png_hash = png_hash,
-            skipped = payload.skipped_sources.len(),
-            "delivery.emit",
-        );
-        let _emit_t0 = std::time::Instant::now();
-        let _ = app.emit("octavius://preview-frame", payload);
-        trace_perf(state.inner(), "render-loop.emit", _emit_t0);
-        trace_counter(state.inner(), "render-loop.emitted");
-        trace_perf(state.inner(), "render-loop.encoded", _t0);
+            Ok(preview_sink::PreviewSinkOutcome::Png(receipt)) => {
+                state.perf.increment("render-loop.fallback");
+                tracing::info!(
+                    target: "native_preview",
+                    frame = receipt.frame_index(),
+                    slot = descriptor.slot(),
+                    png_len = receipt.png_len(),
+                    "[NATIVE-PREVIEW][SINK] png-fallback",
+                );
+                tracing::debug!(
+                    target: "native_preview",
+                    delivered_frame = receipt.frame_index(),
+                    png_len = receipt.png_len(),
+                    png_hash = receipt.png_hash(),
+                    "delivery.fallback",
+                );
+            }
+            Err(failed) => {
+                state.perf.increment("render-loop.sink-error");
+                tracing::warn!(
+                    target: "native_preview",
+                    delivered_frame = delivered_frame_index,
+                    slot = descriptor.slot(),
+                    error = %failed.error(),
+                    "[NATIVE-PREVIEW][SINK] sink_failed",
+                );
+                tracing::debug!(
+                    target: "native_preview",
+                    delivered_frame = delivered_frame_index,
+                    error = %failed.error(),
+                    "delivery.sink_failed",
+                );
+            }
+        }
     }
 }
 
@@ -3525,7 +3957,7 @@ fn delivery_worker_main(app: tauri::AppHandle) {
 /// `FrameKey` for the cache lookup; an approximate value (the project's
 /// root fps) is fine because the cache key is derived from the same
 /// quantized `PreviewFrameKey`.
-fn select_fps_for_frame(state: &AppState, _frame_index: u64) -> f64 {
+pub(crate) fn select_fps_for_frame(state: &AppState, _frame_index: u64) -> f64 {
     let s = state.store.lock();
     select_fps(&s.project).clamp(1.0, 120.0)
 }
@@ -3551,35 +3983,85 @@ pub struct PerfCounters {
 }
 
 impl PerfCounters {
-    fn record(&self, phase: &'static str, micros: u64) {
+    pub(crate) fn record(&self, phase: &'static str, micros: u64) {
         self.last_us.lock().insert(phase, micros);
     }
 
-    fn increment(&self, counter: &'static str) {
-        *self.counts.lock().entry(counter).or_insert(0) += 1;
+    pub(crate) fn increment(&self, counter: &'static str) {
+        self.increment_by(counter, 1);
+    }
+
+    pub(crate) fn increment_by(&self, counter: &'static str, count: u64) {
+        *self.counts.lock().entry(counter).or_insert(0) += count;
+    }
+
+    /// Record one frame’s staged render costs. Measurement only: the worker
+    /// already has the frame, so recording cannot change pixels or scheduling.
+    pub(crate) fn record_timing(&self, timing: &PreviewTiming) {
+        let mut last_us = self.last_us.lock();
+        for (phase, micros) in timing.counter_samples() {
+            last_us.insert(phase, micros);
+        }
     }
 }
 
 /// Record a per-frame phase duration. Takes the start `Instant` so the tap site
 /// stays a single call; the `Instant::now()` cost is the same as any timer.
-fn trace_perf(state: &AppState, phase: &'static str, start: std::time::Instant) {
+pub(crate) fn trace_perf(state: &AppState, phase: &'static str, start: std::time::Instant) {
     state.perf.record(phase, start.elapsed().as_micros() as u64);
 }
 
 /// Bump a monotonic render-loop event counter (emitted / dropped-stale /
 /// overrun). Single call at the site, like `trace_perf`.
-fn trace_counter(state: &AppState, counter: &'static str) {
+pub(crate) fn trace_counter(state: &AppState, counter: &'static str) {
     state.perf.increment(counter);
 }
 
 /// Drain the render-loop phase timings (Fix 6) plus the newest-frame-wins event
-/// counters. Returns phase → microseconds for the most recent frame in which
-/// each phase ran, merged with counter → count for lifecycle events. Used by
-/// the manual playback test to attribute lag to a phase; the read is
-/// destructive-safe (values stay until overwritten), so calling it twice is
-/// harmless.
+/// counters, merged with live transport/preview truth gauges. Returns
+/// phase → microseconds for the most recent frame in which each phase ran,
+/// merged with counter → count for lifecycle events and gauge → value for
+/// point-in-time state. Used by the manual playback test to attribute lag to
+/// a phase; the read is destructive-safe (values stay until overwritten), so
+/// calling it twice is harmless.
+///
+/// The gauges are what separate "renderer is slow" from "renderer is parked":
+/// `transport.playing = 0` with `content.duration_ms = 0` means the native
+/// store holds no timeline (pressing Play then insta-pauses at the boundary),
+/// while `playing = 1` with a stalled `scheduler.desired_frame` means the
+/// clock stopped publishing.
 #[tauri::command]
 fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<String, u64> {
+    /// Saturating float-millis → u64 for the gauge map (negative clamps to 0,
+    /// huge values saturate instead of wrapping).
+    fn millis_rounded(ms: f64) -> u64 {
+        ms.max(0.0).round() as u64
+    }
+    let transport = state.playback.lock().transport;
+    let preview = *state.preview.lock();
+    let gauges: [(&str, u64); 9] = [
+        ("transport.playing", u64::from(transport.playing)),
+        ("transport.sequence", transport.sequence),
+        (
+            "transport.playhead_ms",
+            millis_rounded(transport.playhead_ms),
+        ),
+        (
+            "transport.anchor_playhead_ms",
+            millis_rounded(transport.anchor_playhead_ms),
+        ),
+        (
+            "content.duration_ms",
+            millis_rounded(content_upper_ms(state.inner())),
+        ),
+        ("preview.enabled", u64::from(preview.enabled)),
+        ("preview.width", u64::from(preview.width)),
+        ("preview.height", u64::from(preview.height)),
+        (
+            "scheduler.desired_frame",
+            state.preview_scheduler.desired_index().unwrap_or(u64::MAX),
+        ),
+    ];
     state
         .perf
         .last_us
@@ -3593,6 +4075,16 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
                 .lock()
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), *v)),
+        )
+        .chain(gauges.iter().map(|(k, v)| ((*k).to_string(), *v)))
+        .chain(
+            [
+                ("ring.published", state.preview_delivery.published_count()),
+                ("ring.dropped", state.preview_delivery.dropped_count()),
+                ("ring.ready", state.preview_delivery.ready_len() as u64),
+            ]
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), *v)),
         )
         .collect()
 }
@@ -3617,6 +4109,16 @@ fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> FrameKey {
 pub fn run() {
     use startup_probe::Stage;
 
+    // obs-library-facade / obs-levels-filter: this binary owns the subscriber;
+    // library crates only emit events. `try_from_default_env` honors
+    // `RUST_LOG` (e.g. `RUST_LOG=native_preview=debug`) with a fallback that
+    // keeps the `[NATIVE-PREVIEW]` proof chain visible by default.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,native_preview=info".into()),
+        )
+        .try_init();
     let probe = startup_probe::StartupProbe::install();
     startup_probe::set_global(probe.clone());
     probe.stage(Stage::RunEnter);
@@ -3720,24 +4222,24 @@ pub fn run() {
         octavius_mask_add,
         octavius_mask_update,
         octavius_mask_remove,
-         octavius_shape_add,
-         octavius_browser_status,
-         octavius_browser_open,
-         octavius_browser_close,
-         octavius_browser_command,
-         octavius_browser_stop,
-         octavius_browser_authorize,
-         octavius_browser_list_sessions,
-         octavius_browser_clear_session,
-         octavius_browser_import_download,
-         octavius_browser_add_to_timeline,
-         octavius_browser_window_set_bounds,
-         octavius_browser_window_minimize,
-         octavius_browser_window_maximize,
-         octavius_browser_window_close,
-         octavius_browser_window_front,
-         octavius_research_extract,
-     ]);
+        octavius_shape_add,
+        octavius_browser_status,
+        octavius_browser_open,
+        octavius_browser_close,
+        octavius_browser_command,
+        octavius_browser_stop,
+        octavius_browser_authorize,
+        octavius_browser_list_sessions,
+        octavius_browser_clear_session,
+        octavius_browser_import_download,
+        octavius_browser_add_to_timeline,
+        octavius_browser_window_set_bounds,
+        octavius_browser_window_minimize,
+        octavius_browser_window_maximize,
+        octavius_browser_window_close,
+        octavius_browser_window_front,
+        octavius_research_extract,
+    ]);
     probe.stage(Stage::HandlerRegistered);
     let probe_window = probe.clone();
     let builder = builder.on_window_event(move |_, event| {
@@ -3873,31 +4375,40 @@ mod tests {
     }
 
     #[test]
-    fn cached_frame_png_encodes_once_then_serves_stored_bytes() {
-        // I.4 removal condition: a cache hit must not re-encode. `cached_frame_png`
-        // is the render loop's hot path, so the contract is asserted directly
-        // rather than through the thread closure.
+    fn cached_frame_rgba_serves_pixels_and_fallback_encodes_once() {
+        // Live cache hits publish RGBA; the PNG fallback encodes once per key
+        // downstream instead of on every hit.
         let app = AppState::new();
         let key = FrameKey::new(0, 8, 8);
         app.frame_cache
             .lock()
             .insert(key, RgbaFrame::new(8, 8, vec![0u8; 8 * 8 * 4]), 30.0);
 
-        // An uncached key yields nothing (the loop then renders normally).
-        assert!(cached_frame_png(&app.frame_cache, FrameKey::new(99, 8, 8)).is_none());
-        // Cached but never encoded: still nothing *stored* yet.
+        assert!(cached_frame_rgba(&app.frame_cache, FrameKey::new(99, 8, 8)).is_none());
+        let cached = cached_frame_rgba(&app.frame_cache, key).expect("cached RGBA");
+        assert_eq!((8, 8), (cached.width, cached.height));
+        assert_eq!(8 * 8 * 4, cached.rgba.len());
         assert!(app.frame_cache.lock().get_encoded(key).is_none());
 
-        // First call does the one-time encode and stores the result.
-        let (w, h, first) = cached_frame_png(&app.frame_cache, key).expect("encoded");
-        assert_eq!((8, 8), (w, h));
+        let first = preview_sink::encode_png_for_cache(
+            &app.frame_cache,
+            key,
+            &cached.rgba,
+            cached.width,
+            cached.height,
+        )
+        .expect("fallback encode");
         assert!(!first.is_empty());
         assert_eq!(Some(&first[..]), app.frame_cache.lock().get_encoded(key));
-
-        // Every later call is the fast path and returns identical bytes.
         for _ in 0..3 {
-            let (w2, h2, again) = cached_frame_png(&app.frame_cache, key).expect("cached");
-            assert_eq!((w, h), (w2, h2));
+            let again = preview_sink::encode_png_for_cache(
+                &app.frame_cache,
+                key,
+                &cached.rgba,
+                cached.width,
+                cached.height,
+            )
+            .expect("stored encode");
             assert_eq!(first, again);
         }
     }
@@ -3959,18 +4470,18 @@ mod tests {
     }
 
     #[test]
-    fn cached_frame_png_stops_serving_after_invalidation() {
-        // An edit invalidates the frame; its encoding must go with it, otherwise
-        // the preview would stream a frame the cache no longer holds.
+    fn cached_frame_rgba_stops_serving_after_invalidation() {
+        // An edit invalidates the frame and its encoding together, otherwise
+        // the fallback would stream a frame the cache no longer holds.
         let app = AppState::new();
         let key = FrameKey::new(0, 8, 8);
         app.frame_cache
             .lock()
             .insert(key, RgbaFrame::new(8, 8, vec![0u8; 8 * 8 * 4]), 30.0);
-        assert!(cached_frame_png(&app.frame_cache, key).is_some());
+        assert!(cached_frame_rgba(&app.frame_cache, key).is_some());
 
         app.frame_cache.lock().invalidate_from_ms(0.0, 30.0);
-        assert!(cached_frame_png(&app.frame_cache, key).is_none());
+        assert!(cached_frame_rgba(&app.frame_cache, key).is_none());
         assert!(app.frame_cache.lock().get_encoded(key).is_none());
 
         // A revision bump (project-level change) must also drop it.
@@ -3978,9 +4489,9 @@ mod tests {
         app.frame_cache
             .lock()
             .insert(key2, RgbaFrame::new(8, 8, vec![0u8; 8 * 8 * 4]), 30.0);
-        assert!(cached_frame_png(&app.frame_cache, key2).is_some());
+        assert!(cached_frame_rgba(&app.frame_cache, key2).is_some());
         app.frame_cache.lock().set_revision(1);
-        assert!(cached_frame_png(&app.frame_cache, key2).is_none());
+        assert!(cached_frame_rgba(&app.frame_cache, key2).is_none());
     }
 
     #[test]
@@ -4018,6 +4529,139 @@ mod tests {
         assert_eq!(
             (uncached.width, uncached.height),
             (cached.width, cached.height)
+        );
+    }
+
+    #[test]
+    fn render_generation_supersedes_older_requests() {
+        // The one-shot scrub path and the live render worker share one
+        // generation: any explicit transition or edit must obsolete renders
+        // started before it, or a slow paused request overwrites newer live
+        // frames (the reported "stuck first frame").
+        let app = seeded_app();
+        let revision = app.preview_snapshot.revision();
+        assert!(
+            app.render_output_is_current(0, revision),
+            "a fresh render belongs to the current generation"
+        );
+        app.bump_preview_generation();
+        assert!(
+            !app.render_output_is_current(0, revision),
+            "a transition must supersede the in-flight render"
+        );
+        let generation = app.preview_generation.load(Ordering::Acquire);
+        assert!(app.render_output_is_current(generation, revision));
+        app.invalidate_render_caches();
+        assert!(
+            !app.render_output_is_current(generation, revision),
+            "a content edit must supersede the in-flight render"
+        );
+    }
+
+    #[test]
+    fn edit_boundary_supersedes_renders_and_wakes_parked_workers() {
+        // The dispatch hooks share `supersede_preview_for_edit`: a content
+        // edit must obsolete in-flight renders on BOTH axes (generation and
+        // snapshot revision) and notify parked workers. A bare snapshot
+        // invalidate would leave the old generation live.
+        let app = seeded_app();
+        let generation = app.preview_generation.load(Ordering::Acquire);
+        let revision = app.preview_snapshot.revision();
+        assert!(app.render_output_is_current(generation, revision));
+        let waker_generation = app.preview_waker.generation();
+        app.supersede_preview_for_edit();
+        assert!(
+            !app.render_output_is_current(generation, revision),
+            "a content edit must supersede the in-flight render"
+        );
+        assert!(
+            app.preview_waker.generation() != waker_generation,
+            "a content edit must notify parked preview workers"
+        );
+    }
+
+    #[test]
+    fn preview_generation_bump_replaces_cancellation_flag() {
+        // Cooperative cancellation shares the generation lifecycle: an explicit
+        // transition cancels the previous flag and installs a fresh one, so a
+        // render holding the old flag observes supersession at its next stage
+        // boundary.
+        let app = seeded_app();
+        let previous = app.preview_cancel_flag();
+        assert!(!previous.load(Ordering::Acquire));
+        app.bump_preview_generation();
+        assert!(previous.load(Ordering::Acquire));
+        let current = app.preview_cancel_flag();
+        assert!(!Arc::ptr_eq(&previous, &current));
+        assert!(!current.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn cancelled_preview_render_reports_supersession() {
+        // A pre-cancelled generation must surface the existing benign
+        // supersession message through the one-shot path, not an encoding or
+        // renderer failure.
+        let app = seeded_app();
+        app.preview_cancel_flag().store(true, Ordering::Release);
+        let error = app
+            .render_frame_png(0.0, 64, 36)
+            .expect_err("cancelled render must not yield pixels");
+        assert_eq!(error, RENDER_SUPERSEDED_MESSAGE);
+    }
+
+    #[test]
+    fn transport_mirror_engine_syncs_clock_from_store_truth() {
+        // `octavius_dispatch` mirrors `SetPlayhead` / `SetPlaying` /
+        // `SetPlaybackRate` into the engine so the clock can never keep stale
+        // truth while the content store has moved on (the reported "playhead
+        // frozen, then jumps on pause").
+        let app = seeded_app();
+        app.transport_mirror_engine(500.0, true, 1.0);
+        let playing = app.playback.lock().transport;
+        assert!(playing.playing);
+        assert_eq!(playing.playhead_ms, 500.0);
+        assert!(
+            playing.anchor_instant.is_some(),
+            "playing truth must anchor so the clock reads continuously"
+        );
+        app.transport_mirror_engine(700.0, false, 1.0);
+        let paused = app.playback.lock().transport;
+        assert!(!paused.playing);
+        assert_eq!(paused.playhead_ms, 700.0);
+    }
+
+    #[test]
+    fn transport_play_refuses_an_empty_timeline() {
+        // With no content the native store has no duration: claiming
+        // `playing = true` would park the clock at the boundary on the next
+        // tick while the UI runs away on a dead anchor (frozen preview plus
+        // runaway playhead). Refuse loudly instead.
+        let app = AppState::new();
+        assert_eq!(0.0, content_upper_ms(&app));
+        let t = app.transport_play();
+        assert!(
+            !t.playing,
+            "play with no timeline must stay paused, got {t:?}"
+        );
+    }
+
+    #[test]
+    fn transport_mirror_engine_bumps_only_on_change() {
+        // Scrub drags mirror per pointer move; an unconditional bump would
+        // cancel every in-flight render even when the values are identical.
+        let app = seeded_app();
+        app.transport_mirror_engine(500.0, true, 1.0);
+        let generation = app.preview_generation.load(Ordering::Acquire);
+        app.transport_mirror_engine(500.0, true, 1.0);
+        assert_eq!(
+            generation,
+            app.preview_generation.load(Ordering::Acquire),
+            "an identical mirror must not supersede in-flight renders"
+        );
+        app.transport_mirror_engine(700.0, true, 1.0);
+        assert!(
+            generation != app.preview_generation.load(Ordering::Acquire),
+            "a changed mirror must supersede in-flight renders"
         );
     }
 
@@ -4119,7 +4763,7 @@ mod tests {
     // which cannot be built without a Tauri runtime. The previous version of
     // this test re-implemented the command body inline, so it kept passing while
     // the command could drift underneath it. Extracting the bodies made the real
-    // path reachable — the same move `cached_frame_png` made for the render loop.
+    // path reachable — the same move `cached_frame_rgba` made for the render loop.
     // -----------------------------------------------------------------------
 
     /// `AppState` backed by a Store with real content (0..1000 ms), so
@@ -4237,9 +4881,11 @@ mod tests {
         let frozen = t.playhead_ms;
 
         assert!(!t.playing);
-        assert!(
-            !app.store.lock().project.ui.is_playing,
-            "store must mirror playing=false"
+        let ui = app.store.lock().project.ui.clone();
+        assert!(!ui.is_playing, "store must mirror playing=false");
+        assert_eq!(
+            ui.playhead_time, t.playhead_ms,
+            "store must mirror the frozen pause position"
         );
 
         // A tick while paused must not advance, and must report not-playing.
@@ -4714,12 +5360,12 @@ mod tests {
         ));
     }
 
-    /// The delivery slot is the only path between renderer and IPC. A
-    /// pipeline regression that breaks the SPSC contract is what causes the
-    /// "frame arrives but it's the wrong one" failure mode.
+    /// The preview ring is the only path between renderer and IPC. A
+    /// pipeline regression that breaks the newest-wins contract is what causes
+    /// the "frame arrives but it's the wrong one" failure mode.
     #[test]
-    fn delivery_slot_handoff_round_trips_a_frame() {
-        let slot = DeliverySlot::new();
+    fn preview_ring_handoff_round_trips_a_frame() {
+        let ring = PreviewRing::new();
         let frame = preview_pipeline::RenderedFrame {
             key: preview_pipeline::PreviewFrameKey {
                 frame_index: 7,
@@ -4733,12 +5379,19 @@ mod tests {
             encoded_png: None,
             skipped_sources: vec!["missing.mp4".to_string()],
         };
-        slot.push(frame.clone());
-        let taken = slot.take().expect("delivery slot must hand the frame off");
+        let control = FrameControl::new(7, 233_300, 1, 2);
+        let descriptor = ring
+            .publish(frame.clone(), control)
+            .expect("valid RGBA publishes");
+        let (taken, taken_descriptor, skipped) =
+            ring.take_latest().expect("ring must hand the frame off");
         assert_eq!(taken.key.frame_index, 7);
         assert_eq!(taken.skipped_sources, vec!["missing.mp4".to_string()]);
-        // After take the slot is empty.
-        assert!(slot.take().is_none());
+        assert_eq!(taken_descriptor.slot(), descriptor.slot());
+        assert_eq!(skipped, 0);
+        assert!(ring.release(taken_descriptor.slot()));
+        // After take the ring is empty.
+        assert!(ring.take_latest().is_none());
     }
 
     /// The FrameScheduler is the lock-free target the renderer reads.
@@ -5123,6 +5776,7 @@ mod tests {
         // shape here so it fails loudly instead.
         let payload = PreviewFrame {
             transport: PlaybackTransport {
+                sequence: 7,
                 playing: true,
                 playhead_ms: 1234.5,
                 playback_rate: 1.0,
@@ -5166,7 +5820,7 @@ mod tests {
             "skipped_sources must round-trip as a JSON array of strings"
         );
 
-        // Nested transport: exactly the six snake_case fields the UI mirrors.
+        // Nested transport: exactly the seven snake_case fields the UI mirrors.
         let mut tkeys: Vec<&str> = v["transport"]
             .as_object()
             .unwrap()
@@ -5182,18 +5836,21 @@ mod tests {
                 "playback_rate",
                 "playhead_ms",
                 "playing",
+                "sequence",
             ],
             tkeys,
             "the nested transport shape must match the playback-tick surface"
         );
         assert!(v["transport"]["playing"].as_bool().unwrap());
         assert_eq!(1234.5, v["transport"]["playhead_ms"].as_f64().unwrap());
+        assert_eq!(7, v["transport"]["sequence"].as_u64().unwrap());
 
         // The UI decodes what we emit, so the round-trip must hold.
         let back: PreviewFrame = serde_json::from_value(v).unwrap();
         assert_eq!(640, back.width);
         assert_eq!(1234.5, back.transport.playhead_ms);
         assert!(back.transport.playing);
+        assert_eq!(7, back.transport.sequence);
     }
 
     /// The `octavius://playback-anchor` event is the contract the browser
@@ -5202,6 +5859,7 @@ mod tests {
     #[test]
     fn playback_anchor_payload_matches_the_ui_contract() {
         let payload = PlaybackAnchor {
+            sequence: 7,
             anchor_playhead_ms: 12_500.0,
             anchor_epoch_ms: 0.0,
             playback_rate: 1.0,
@@ -5216,6 +5874,7 @@ mod tests {
                 "anchor_playhead_ms",
                 "playback_rate",
                 "playing",
+                "sequence",
             ],
             keys,
             "PlaybackAnchor field names ARE the UI contract"
@@ -5223,6 +5882,7 @@ mod tests {
         // Round-trip through serde to catch any field whose wire type would
         // not survive the JS bridge (e.g. NaN → null, f64 → number).
         let back: PlaybackAnchor = serde_json::from_value(v).unwrap();
+        assert_eq!(7, back.sequence);
         assert_eq!(12_500.0, back.anchor_playhead_ms);
         assert!(back.playing);
     }
@@ -5461,25 +6121,230 @@ mod tests {
     }
 
     #[test]
-    fn render_frame_png_follows_the_canvas_when_given_zero() {
-        // `0` means "follow the sequence canvas" here AND in
-        // `preview_configure`. Derive the expectation from `select_canvas` so a
-        // canvas change cannot make this pass for the wrong reason.
+    fn render_frame_png_follows_the_active_preview_size_when_given_zero() {
+        // `0` means "use the active preview configuration" for both the
+        // streamed loop and the on-demand frame. A full-canvas on-demand PNG
+        // is exactly the activation overload this guards.
         let app = seeded_app();
-        let (cw, ch) = {
-            let s = app.store.lock();
-            select_canvas(&s.project)
-        };
-        assert!(
-            cw > 0 && ch > 0,
-            "precondition: the seeded project has a canvas"
-        );
+        let configured = app.preview_configure(true, 0, 0);
         let view = app.render_frame_png(0.0, 0, 0).expect("renders");
         assert_eq!(
-            (cw, ch),
+            (configured.width, configured.height),
             (view.width, view.height),
-            "0x0 must resolve to the sequence canvas, not to a 0-sized frame"
+            "0x0 must resolve to the active preview size, not the sequence canvas"
         );
+        assert!(
+            view.width.max(view.height) <= PREVIEW_LONGEST_EDGE,
+            "an on-demand preview frame must stay within the streaming budget"
+        );
+    }
+
+    fn native_preview_acceptance_image() -> Result<PathBuf, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "octavius-native-preview-acceptance-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{e:#}"))?;
+        let path = dir.join("frame.png");
+        let file = std::fs::File::create(&path).map_err(|e| format!("{e:#}"))?;
+        let mut encoder = png::Encoder::new(file, 2, 2);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| format!("{e:#}"))?;
+        writer
+            .write_image_data(&[
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ])
+            .map_err(|e| format!("{e:#}"))?;
+        writer.finish().map_err(|e| format!("{e:#}"))?;
+        Ok(path)
+    }
+
+    fn native_preview_acceptance_project(png_src: &str) -> octavius_core::model::Project {
+        use octavius_core::model::{create_empty_project, Clip};
+
+        let mut project = create_empty_project("native-preview-acceptance");
+        for seq in project.sequences.values_mut() {
+            seq.canvas.width = 64;
+            seq.canvas.height = 36;
+        }
+        let track_id = project
+            .sequences
+            .values()
+            .next()
+            .and_then(|seq| {
+                seq.track_ids.iter().find(|id| {
+                    project.tracks.get(*id).is_some_and(|track| {
+                        track.track_type == octavius_core::model::TrackType::Video
+                    })
+                })
+            })
+            .cloned()
+            .expect("cold-open V1 track");
+        let clip: Clip = serde_json::from_value(serde_json::json!({
+            "id": "c1",
+            "type": "image",
+            "trackId": track_id,
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+            "details": { "src": png_src, "width": 2, "height": 2 },
+        }))
+        .expect("acceptance image clip");
+        project
+            .tracks
+            .get_mut(&track_id)
+            .expect("V1 track")
+            .clip_ids
+            .push("c1".to_string());
+        project.clips.insert("c1".to_string(), clip);
+        project
+    }
+
+    fn add_native_preview_acceptance_overlay(app: &AppState) -> bool {
+        use octavius_core::commands::add_clip;
+
+        let track_id = app
+            .store
+            .lock()
+            .project
+            .sequences
+            .values()
+            .next()
+            .and_then(|seq| seq.track_ids.first().cloned())
+            .expect("V1 track");
+        let clip: octavius_core::model::Clip = serde_json::from_value(serde_json::json!({
+            "id": "c2",
+            "type": "colormatte",
+            "trackId": track_id,
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+            "details": { "color": "#00ff00" },
+        }))
+        .expect("acceptance overlay clip");
+        let applied = app.store.lock().dispatch(add_clip(clip, Some(track_id)));
+        if applied {
+            app.invalidate_render_caches();
+        }
+        applied
+    }
+
+    #[test]
+    fn native_preview_toggle_play_pause_seek_edit_undo_cycle() {
+        let image = native_preview_acceptance_image().expect("acceptance image");
+        let src = image.to_string_lossy().into_owned();
+        let app = AppState::new();
+        app.store
+            .lock()
+            .replace_project(native_preview_acceptance_project(&src));
+
+        let configured = app.preview_configure(true, 0, 0);
+        assert!(configured.enabled);
+        let first_view = app.render_frame_png(0.0, 0, 0).expect("first frame");
+        assert_eq!(
+            (configured.width, configured.height),
+            (first_view.width, first_view.height)
+        );
+        assert!(!first_view.png_base64.is_empty());
+        assert!(first_view.skipped_sources.is_empty());
+
+        app.transport_seek(0.0);
+        let play = app.transport_play();
+        assert!(play.playing);
+        let playing_sequence = play.sequence;
+        let snapshot = ensure_snapshot(&app).expect("streaming snapshot");
+        assert!(snapshot.complete);
+        assert!(snapshot.providers.contains_key(&src));
+        let fps = select_fps(&app.store.lock().project).clamp(1.0, 120.0);
+        let first_stream = preview_pipeline::render_frame(
+            &snapshot,
+            0.0,
+            configured.width,
+            configured.height,
+            fps,
+        )
+        .expect("first streamed frame");
+        app.preview_delivery
+            .publish(
+                first_stream,
+                FrameControl::new(
+                    play.sequence,
+                    0,
+                    app.preview_generation.load(Ordering::Acquire),
+                    snapshot.revision,
+                ),
+            )
+            .expect("first stream publishes");
+        let delivered = app.preview_delivery.take_frame().expect("first delivery");
+        assert_eq!(delivered.key.frame_index, 0);
+
+        let (_, advanced) = app.transport_tick(500.0);
+        assert!(advanced.playing);
+        assert!(advanced.sequence >= playing_sequence);
+        let snapshot = ensure_snapshot(&app).expect("advancing snapshot");
+        let second_stream = preview_pipeline::render_frame(
+            &snapshot,
+            advanced.playhead_ms,
+            configured.width,
+            configured.height,
+            fps,
+        )
+        .expect("second streamed frame");
+        assert!(second_stream.key.frame_index > delivered.key.frame_index);
+        app.preview_delivery
+            .publish(
+                second_stream,
+                FrameControl::new(
+                    advanced.sequence,
+                    (advanced.playhead_ms.max(0.0) * 1000.0).round() as i64,
+                    app.preview_generation.load(Ordering::Acquire),
+                    snapshot.revision,
+                ),
+            )
+            .expect("second stream publishes");
+
+        let paused = app.transport_pause();
+        assert!(!paused.playing);
+        assert!(paused.sequence > advanced.sequence);
+        assert_eq!(
+            app.store.lock().project.ui.playhead_time,
+            paused.playhead_ms
+        );
+        let seeked = app.transport_seek(250.0);
+        let seek_view = app
+            .render_frame_png(seeked.playhead_ms, 0, 0)
+            .expect("seek frame");
+        assert_eq!(
+            (configured.width, configured.height),
+            (seek_view.width, seek_view.height)
+        );
+
+        assert!(add_native_preview_acceptance_overlay(&app));
+        let edited = ensure_snapshot(&app).expect("edited snapshot");
+        assert!(app.preview_snapshot.is_fresh());
+        assert!(edited.complete);
+
+        {
+            let applied = {
+                let mut store = app.store.lock();
+                store.undo()
+            };
+            assert!(applied);
+            app.invalidate_render_caches();
+            let undone = ensure_snapshot(&app).expect("undone snapshot");
+            assert!(app.preview_snapshot.is_fresh());
+            assert!(undone.complete);
+        }
+        {
+            let applied = {
+                let mut store = app.store.lock();
+                store.redo()
+            };
+            assert!(applied);
+            app.invalidate_render_caches();
+            let redone = ensure_snapshot(&app).expect("redone snapshot");
+            assert!(app.preview_snapshot.is_fresh());
+            assert!(redone.complete);
+        }
     }
 
     #[test]
@@ -5746,7 +6611,7 @@ mod tests {
     /// cycle) → scene render, split P0 into project_to_state / eval / raster /
     /// scale (the render's internal fetch hits the just-warmed entry, so the
     /// splits ≈ evaluate + rasterize) → PNG encode (Fast, exactly as the
-    /// delivery worker calls it) → base64 + delivery-slot handoff.
+    /// delivery worker calls it) → base64 + preview-ring handoff.
     ///
     /// `app.emit` IPC is NOT exercised headlessly (it needs a Tauri app hands
     /// on a window); live it is covered by the `render-loop.emit` perf phase.
@@ -5754,7 +6619,7 @@ mod tests {
     #[test]
     fn measure_native_preview_stage_timings_over_10s() {
         use crate::media_providers::MediaProviderCache;
-        use crate::preview_pipeline::{self, DeliverySlot};
+        use crate::preview_pipeline::{self, FrameControl, PreviewRing};
         use ner_decoder::FrameProvider;
         use std::time::{Duration, Instant};
 
@@ -5804,7 +6669,7 @@ mod tests {
             .expect("keyed by src verbatim");
         let snapshot = Arc::new(snapshot);
 
-        let slot = DeliverySlot::new();
+        let ring = PreviewRing::new();
         let mut fetch_us: Vec<u64> = Vec::new();
         let mut render_us: Vec<u64> = Vec::new();
         let mut project_to_state_us: Vec<u64> = Vec::new();
@@ -5922,29 +6787,33 @@ mod tests {
                 "every byte through the writer must land in the buffer"
             );
 
-            // Stage 4 — base64 + delivery-slot handoff (IPC emit excluded).
+            // Stage 4 — base64 + preview-ring handoff (IPC emit excluded).
             // Timed separately to prove base64 lives outside `encode(png)`.
             let t0 = Instant::now();
             let b64_t0 = Instant::now();
             let _png_base64 = base64::engine::general_purpose::STANDARD.encode(&png);
             b64_us.push(b64_t0.elapsed().as_micros() as u64);
             let slot_t0 = Instant::now();
-            slot.push(preview_pipeline::RenderedFrame {
-                key: preview_pipeline::PreviewFrameKey::at_time(time_ms, FPS, W, H),
-                time_ms,
-                width: rendered.width,
-                height: rendered.height,
-                rgba: Vec::new(),
-                encoded_png: Some(png),
-                skipped_sources: Vec::new(),
-            });
-            let taken = slot.take().expect("just pushed");
+            ring.publish(
+                preview_pipeline::RenderedFrame {
+                    key: preview_pipeline::PreviewFrameKey::at_time(time_ms, FPS, W, H),
+                    time_ms,
+                    width: rendered.width,
+                    height: rendered.height,
+                    rgba: Vec::new(),
+                    encoded_png: Some(png),
+                    skipped_sources: Vec::new(),
+                },
+                FrameControl::new(idx, (time_ms * 1000.0).round() as i64, 0, 0),
+            )
+            .expect("test frame publishes");
+            let taken = ring.take_frame().expect("just published");
             slot_us.push(slot_t0.elapsed().as_micros() as u64);
             // Key round-trips through float time and back; allow the known
             // ±1 quantization bound (same class as the pinned floor/round test).
             assert!(
                 (taken.key.frame_index as i64 - idx as i64).abs() <= 1,
-                "slot must return the pushed frame: got {} want {idx}",
+                "ring must return the published frame: got {} want {idx}",
                 taken.key.frame_index,
             );
             deliver_us.push(t0.elapsed().as_micros() as u64);
@@ -6329,7 +7198,7 @@ mod tests {
     /// 640×360 streaming size (`PREVIEW_LONGEST_EDGE`), ~10 s wall clock.
     ///
     /// Replicates the bodies of `render_worker_main` + `delivery_worker_main`
-    /// with the real types (`FrameScheduler`, `DeliverySlot`, `FrameCache`,
+    /// with the real types (`FrameScheduler`, `PreviewRing`, `FrameCache`,
     /// streaming `MediaProviderCache`, `encode_rgba_to_png`, base64) at the
     /// real 33.33 ms render cadence over the looping 2 s fixture: cold-pass
     /// misses render + encode, warm passes serve stored bytes — exactly like
@@ -6342,7 +7211,7 @@ mod tests {
     /// No behavior or architecture changes; all production code untouched.
     #[test]
     fn measure_production_preview_pipeline_at_640x360() {
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
         use std::time::{Duration, Instant};
 
@@ -6373,7 +7242,7 @@ mod tests {
         );
 
         let scheduler = Arc::new(preview_pipeline::FrameScheduler::new());
-        let slot = Arc::new(preview_pipeline::DeliverySlot::new());
+        let ring = Arc::new(preview_pipeline::PreviewRing::new());
         let cache = Arc::new(parking_lot::Mutex::new(FrameCache::default()));
         let stop = Arc::new(AtomicBool::new(false));
 
@@ -6402,9 +7271,9 @@ mod tests {
             Arc::new(std::sync::Mutex::new(Vec::new()));
 
         // ── Render thread (mirrors `render_worker_main`) ────────────────
-        let (r_sched, r_slot, r_cache, r_snap, r_media, r_stop, r_rec) = (
+        let (r_sched, r_ring, r_cache, r_snap, r_media, r_stop, r_rec) = (
             scheduler.clone(),
-            slot.clone(),
+            ring.clone(),
             cache.clone(),
             snapshot.clone(),
             media.clone(),
@@ -6447,18 +7316,27 @@ mod tests {
                             continue;
                         }
                         let serve_t0 = Instant::now();
-                        if let Some((width, height, bytes)) = cached_frame_png(&r_cache, cache_key)
-                        {
+                        if let Some(cached) = cached_frame_rgba(&r_cache, cache_key) {
                             let time_ms = compute_time_for_frame(desired.frame_index, FPS);
-                            r_slot.push(preview_pipeline::RenderedFrame {
-                                key: desired,
-                                time_ms,
-                                width,
-                                height,
-                                rgba: Vec::new(),
-                                encoded_png: Some(bytes),
-                                skipped_sources: r_media.unresolved_sources(),
-                            });
+                            r_ring
+                                .publish(
+                                    preview_pipeline::RenderedFrame {
+                                        key: desired,
+                                        time_ms,
+                                        width: cached.width,
+                                        height: cached.height,
+                                        rgba: cached.rgba,
+                                        encoded_png: None,
+                                        skipped_sources: r_media.unresolved_sources(),
+                                    },
+                                    preview_pipeline::FrameControl::new(
+                                        desired.frame_index,
+                                        (time_ms * 1000.0).round() as i64,
+                                        0,
+                                        0,
+                                    ),
+                                )
+                                .expect("test frame publishes");
                             rec.9 += 1;
                         }
                         rec.5.push(serve_t0.elapsed().as_micros() as u64);
@@ -6490,15 +7368,25 @@ mod tests {
                         RgbaFrame::new(body.width, body.height, body.rgba.clone()),
                         FPS,
                     );
-                    r_slot.push(preview_pipeline::RenderedFrame {
-                        key: desired,
-                        time_ms,
-                        width: body.width,
-                        height: body.height,
-                        rgba: body.rgba,
-                        encoded_png: None,
-                        skipped_sources: r_media.unresolved_sources(),
-                    });
+                    r_ring
+                        .publish(
+                            preview_pipeline::RenderedFrame {
+                                key: desired,
+                                time_ms,
+                                width: body.width,
+                                height: body.height,
+                                rgba: body.rgba,
+                                encoded_png: None,
+                                skipped_sources: r_media.unresolved_sources(),
+                            },
+                            preview_pipeline::FrameControl::new(
+                                desired.frame_index,
+                                (time_ms * 1000.0).round() as i64,
+                                0,
+                                0,
+                            ),
+                        )
+                        .expect("test frame publishes");
                     rec.9 += 1;
                 }
             })
@@ -6507,13 +7395,13 @@ mod tests {
         // ── Delivery thread (mirrors `delivery_worker_main`) ────────────
         // `take()` + 1 ms poll instead of `take_blocking` so the thread can
         // observe shutdown; the ≤1 ms take latency is reported, not hidden.
-        let (d_slot, d_cache, d_stop, d_emit) =
-            (slot.clone(), cache.clone(), stop.clone(), emissions.clone());
+        let (d_ring, d_cache, d_stop, d_emit) =
+            (ring.clone(), cache.clone(), stop.clone(), emissions.clone());
         let delivery_thread = std::thread::Builder::new()
             .name("prod-measure-delivery".into())
             .spawn(move || {
                 loop {
-                    match d_slot.take() {
+                    match d_ring.take_frame() {
                         Some(frame) => {
                             // (body unchanged — frame processing below)
                             let png_t0 = Instant::now();
@@ -6536,6 +7424,7 @@ mod tests {
                             // serialized to JSON. Transport + WebView paint excluded.
                             let payload = PreviewFrame {
                                 transport: PlaybackTransport {
+                                    sequence: 0,
                                     playing: true,
                                     playhead_ms: frame.time_ms,
                                     playback_rate: 1.0,
@@ -6562,9 +7451,9 @@ mod tests {
                                 fresh_encode,
                             });
                         }
-                        // Idle poll instead of `take_blocking` so shutdown is
+                        // Idle poll instead of `take_frame_blocking` so shutdown is
                         // observable; the ≤1 ms take latency is disclosed, not
-                        // hidden. After `stop`, drain the slot, then exit.
+                        // hidden. After `stop`, drain the ring, then exit.
                         None => {
                             if d_stop.load(Ordering::Relaxed) {
                                 break;
@@ -6590,16 +7479,19 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         render_thread.join().expect("render thread join");
         delivery_thread.join().expect("delivery thread join");
-        // Drain note: takes above already flushed the slot; overwrites counted.
-
+        // Drain note: takes above already flushed the ring; coalesced frames counted.
         // ── Report ─────────────────────────────────────────────────────
         let rec = render_records.lock().expect("render records");
         let (ticks, hits, stale, pushes) = (rec.6, rec.7, rec.8, rec.9);
         println!("production preview @640x360 (10 s wall, 30 fps playback, looping 2 s clip):");
-        println!("  render ticks={ticks} cache_hits={hits} dropped_stale={stale} pushes={pushes}");
         println!(
-            "  slot overwrites={} (frames delivery never saw)",
-            slot.overwritten_count()
+            "  render ticks={ticks} cache_hits={hits} dropped_stale={stale} publishes={pushes}"
+        );
+        println!(
+            "  ring published={} dropped={} ready={} (frames delivery never saw)",
+            ring.published_count(),
+            ring.dropped_count(),
+            ring.ready_len(),
         );
         let mut v = rec.4.clone();
         summarize_stage("A.miss render", &mut v);
