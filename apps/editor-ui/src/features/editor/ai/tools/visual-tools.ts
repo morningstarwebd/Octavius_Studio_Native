@@ -50,7 +50,7 @@ export function buildVisualTools() {
 						timeMs: captured.timeMs,
 						source: captured.source,
 						visionPending: true,
-						note: `Frame ${captured.frameId} captured at ${Math.round(captured.timeMs)}ms from the ${captured.source === "composition" ? "full composition" : "video layer"}. It will be delivered to you as an image in the next turn — analyze it against the question: "${question}"`,
+						note: `Frame ${captured.frameId} captured at ${Math.round(captured.timeMs)}ms from the native delivered preview frame. It will be delivered to you as an image in the next turn — analyze it against the question: "${question}"`,
 					};
 				} catch (err) {
 					return {
