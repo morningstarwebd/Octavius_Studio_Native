@@ -43,16 +43,53 @@
  * or from the authoritative playhead ref.
  */
 
-import { livePlayheadRef } from "./live-playhead";
 import { isNativeShell } from "../bridge/native-event-bridge";
+import { livePlayheadRef } from "./live-playhead";
 import {
-	isNativePreviewInstalled,
 	NATIVE_BUILD_REV,
-	publishNativePreviewImage,
 	type NativePreviewImage,
+	isNativePreviewInstalled,
+	publishNativePreviewImage,
+	retryNativePreviewStream,
 } from "./native-preview";
-import { isNativePreviewEnabled, requestNativeFrame } from "./native-preview-driver";
-import type { NativePlaybackTransport } from "./native-transport";
+import {
+	isNativePreviewEnabled,
+	requestNativeFrame,
+} from "./native-preview-driver";
+import {
+	getNativeTransport,
+	type NativePlaybackTransport,
+} from "./native-transport";
+
+/**
+ * Matches the Rust `RENDER_SUPERSEDED_MESSAGE`: a newer preview request made
+ * this one obsolete mid-flight. Benign by design — a newer frame is on its
+ * way, so nothing is published and nothing is reported.
+ */
+export const SUPERSEDED_RENDER_MESSAGE = "preview render superseded by newer request" as const;
+
+/** Slices whose mutation can change program-monitor pixels. */
+const RENDER_RELEVANT_SLICES = new Set([
+	"clips",
+	"tracks",
+	"sequences",
+	"transitions",
+	"effects",
+	"keyframesByClip",
+	"fonts",
+	"mediaAssets",
+	"background",
+	"globalGrading",
+	"project",
+]);
+
+/**
+ * True when a `project-changed` payload can alter rendered pixels. Transport
+ * mirrors (`ui`, selection, zoom) never do.
+ */
+export function isRenderRelevantChange(changed: readonly string[]): boolean {
+	return changed.some((slice) => RENDER_RELEVANT_SLICES.has(slice));
+}
 
 /** Everything the scrubber touches, injectable so the coalescing is testable. */
 export interface NativePreviewScrubDeps {
@@ -66,6 +103,10 @@ export interface NativePreviewScrubDeps {
 	isInstalled: () => boolean;
 	/** The authoritative playhead, for the explicit "refresh now" path. */
 	playheadMs: () => number;
+	/** Whether the native transport is playing. While playing, the stream owns pixels. */
+	isPlaying?: () => boolean;
+	/** Retry a failed live subscription. Called at most once per transport transition. */
+	retryStream?: () => void;
 	/** Called when a request rejects. */
 	onError?: (err: unknown) => void;
 }
@@ -90,12 +131,20 @@ export function createNativePreviewScrubber(
 	/** The target waiting behind the in-flight request. `null` = nothing queued. */
 	let queuedMs: number | null = null;
 	let inFlight = false;
+	let requestEpoch = 0;
+	let lastStreamRetrySequence: number | null = null;
+
+	function invalidateRequests(): void {
+		requestEpoch += 1;
+		queuedMs = null;
+	}
 
 	async function drain(firstMs: number): Promise<void> {
 		inFlight = true;
 		let target: number | null = firstMs;
 		try {
 			while (target !== null) {
+				const startedEpoch = requestEpoch;
 				// D1: shell-only console trace (proof or not) — what was asked.
 				if (isNativeShell()) {
 					console.log(`[octavius-diag ${NATIVE_BUILD_REV}] scrub requesting frame at ${target}`);
@@ -104,17 +153,31 @@ export function createNativePreviewScrubber(
 				try {
 					image = await deps.requestFrame(target);
 				} catch (err) {
+					// A superseded render is the coordinator working as designed
+					// (a newer request won) — drop it silently and let the
+					// queued/newer target proceed. Tauri rejections arrive as
+					// either an `Error` or a raw string, so check both.
+					const message =
+						err instanceof Error ? err.message : typeof err === "string" ? err : "";
+					if (message.includes(SUPERSEDED_RENDER_MESSAGE)) {
+						target = queuedMs;
+						queuedMs = null;
+						continue;
+					}
 					// I.3 — surface it rather than swallowing it, and stop instead of
 					// spinning on a pipe that is rejecting every call.
 					deps.onError?.(err);
 					break;
 				}
-				// A request can outlive the user switching preview off or tearing the
-				// surface down. P1: re-check the gate AT PUBLISH TIME, not just at
-				// request time — `refreshAt` already gated the request, but the
-				// `await` above lets a disable slip in between, and publishing
-				// then would repaint a stale frame over a monitor the user has
-				// released (Native OFF must mean zero native pixels).
+				if (startedEpoch !== requestEpoch) {
+					target = queuedMs;
+					queuedMs = null;
+					continue;
+				}
+				// A request can outlive Play, a newer scrub, preview off, or teardown.
+				// Check all of those AT PUBLISH TIME: the `await` above lets any of
+				// them slip in between, and publishing then would repaint a stale
+				// frame over live playback or a released monitor.
 				if (isNativeShell()) {
 					console.log(
 						`[octavius-diag ${NATIVE_BUILD_REV}] scrub frame back`,
@@ -124,7 +187,7 @@ export function createNativePreviewScrubber(
 						image && !deps.isEnabled() ? "(suppressed: disabled mid-flight)" : "",
 					);
 				}
-				if (image && deps.isEnabled()) deps.publish(image);
+				if (image && deps.isEnabled() && !(deps.isPlaying?.() ?? false)) deps.publish(image);
 				target = queuedMs;
 				queuedMs = null;
 			}
@@ -147,6 +210,15 @@ export function createNativePreviewScrubber(
 		// the user switched off; without the installed check it would render into
 		// a mirror that is gone.
 		if (!deps.isEnabled() || !deps.isInstalled()) return;
+		// Play owns pixels through the live stream. Invalidate a paused request
+		// before leaving, so its late response cannot overwrite live playback.
+		if (deps.isPlaying?.() ?? false) {
+			invalidateRequests();
+			return;
+		}
+		// Every accepted target is its own epoch. A later Play, scrub, refresh,
+		// or disable invalidates earlier responses before they can publish.
+		invalidateRequests();
 
 		if (inFlight) {
 			// Latest wins: drop the intermediate position this call replaced.
@@ -161,12 +233,23 @@ export function createNativePreviewScrubber(
 
 		noteTransport(transport: NativePlaybackTransport): void {
 			// While playing the stream is authoritative and already delivering; an
-			// on-demand request would render the same pixels twice.
-			if (transport.playing) return;
+			// on-demand request would render the same pixels twice. Invalidate
+			// any paused request so a late response cannot overwrite the stream.
+			// A failed subscription is also retried here, once per transition, so
+			// playback itself restores live delivery instead of leaving it silent.
+			if (transport.playing) {
+				invalidateRequests();
+				if (lastStreamRetrySequence !== transport.sequence) {
+					lastStreamRetrySequence = transport.sequence;
+					deps.retryStream?.();
+				}
+				return;
+			}
 			refreshAt(transport.playhead_ms);
 		},
 
 		refreshNow(): void {
+			if (deps.isPlaying?.() ?? false) return;
 			refreshAt(deps.playheadMs());
 		},
 
@@ -185,6 +268,8 @@ export const nativePreviewScrubber: NativePreviewScrubber =
 		isEnabled: isNativePreviewEnabled,
 		isInstalled: isNativePreviewInstalled,
 		playheadMs: () => livePlayheadRef.current,
+		isPlaying: () => getNativeTransport()?.playing ?? false,
+		retryStream: retryNativePreviewStream,
 		onError: (err) => {
 			console.error("[octavius] native preview scrub failed; the monitor keeps its last frame", err);
 		},
