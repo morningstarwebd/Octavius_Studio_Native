@@ -94,7 +94,9 @@ fn needs_frame_provider(clip_type: &ClipType) -> bool {
 /// Cache of live frame providers, keyed by the clip's `details.src`.
 pub struct MediaProviderCache {
     /// Base for relative `src` references. Absolute sources ignore it.
-    assets_dir: PathBuf,
+    /// Interior-mutable so the shell can repoint it at the active project's
+    /// asset directory without rebuilding the provider cache.
+    assets_dir: Mutex<PathBuf>,
     inner: Mutex<Inner>,
 }
 
@@ -110,9 +112,21 @@ struct Inner {
 impl MediaProviderCache {
     pub fn new(assets_dir: PathBuf) -> Self {
         Self {
-            assets_dir,
+            assets_dir: Mutex::new(assets_dir),
             inner: Mutex::new(Inner::default()),
         }
+    }
+
+    /// Repoint the relative-`src` base at the active project's asset
+    /// directory. Live providers are keyed by `src` verbatim and are
+    /// unaffected; only future opens resolve against the new base.
+    pub fn set_assets_dir(&self, assets_dir: PathBuf) {
+        *self.assets_dir.lock() = assets_dir;
+    }
+
+    /// The current relative-`src` base (diagnostics/tests).
+    pub fn assets_dir(&self) -> PathBuf {
+        self.assets_dir.lock().clone()
     }
 
     /// Resolve every source the project needs and return the provider map to
@@ -181,7 +195,7 @@ impl MediaProviderCache {
                 continue;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            match open_provider_with_timeout(&src, &self.assets_dir, remaining) {
+            match open_provider_with_timeout(&src, &self.assets_dir(), remaining) {
                 Ok(provider) => {
                     self.inner.lock().providers.insert(src, provider);
                 }
