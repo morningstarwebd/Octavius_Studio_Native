@@ -47,13 +47,27 @@ import {
 	uninstallNativeTransport,
 	type NativePlaybackTransport,
 } from "./native-transport";
-import { NATIVE_BUILD_REV } from "./native-preview";
-import { pushNativePlayhead, setNativePlayheadAuthority } from "./live-playhead";
+import { NATIVE_BUILD_REV, clearNativePreviewImage } from "./native-preview";
+import {
+	installNativePlayheadClock,
+	pushNativePlayhead,
+	setNativePlayheadAuthority,
+	uninstallNativePlayheadClock,
+} from "./live-playhead";
 import { noteNativePreviewTransport } from "./native-preview-scrub";
 import {
+	adoptTransportAnchor,
 	installNativeAnchor,
 	uninstallNativeAnchor,
 } from "./native-playhead-anchor";
+import {
+	beginNativeSeekSession,
+	finishNativeSeekSession,
+	isNativeSeekSessionActive,
+	isNativeSeekSuppressing,
+	noteNativeSeekTarget,
+	__resetNativeSeekSessionForTests,
+} from "./native-seek-session";
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
 export type NativeInvoke = <T>(
@@ -178,6 +192,20 @@ export const nativeTransportRouter: NativeTransportRouter =
 let installed = false;
 let unlistenTick: UnlistenFn | null = null;
 let unsubscribeAuthority: (() => void) | null = null;
+/** Highest transport sequence applied to authority/playhead/store. */
+let appliedTransportSequence: number | null = null;
+/** Last applied playhead sample, for same-sequence monotonic ordering. */
+let lastAppliedPlayheadMs = 0;
+let lastAppliedPlaying = false;
+let lastAppliedLoop: { enabled: boolean; inMs: number; outMs: number } | null =
+	null;
+
+function transportSequence(t: NativePlaybackTransport): number | null {
+	return typeof t.sequence === "number" && Number.isFinite(t.sequence) ? t.sequence : null;
+}
+
+/** Where an applied transport snapshot came from. */
+export type NativeTransportSource = "command" | "event";
 
 /**
  * Apply a native transport snapshot as the authoritative state.
@@ -186,17 +214,85 @@ let unsubscribeAuthority: (() => void) | null = null;
  * playing, so "Rust is playing" and "Rust owns the playhead" are the same fact.
  * When Rust pauses, the final snapshot carries `playing: false` and the latch
  * releases, handing the playhead back to the web drivers.
+ *
+ * Sequenced snapshots are ordered across the response and event paths. A tick
+ * or response older than the newest applied transition is stale and must not
+ * move authority, the playhead, the store, or the scrub trigger backward.
+ *
+ * While a native seek session is active, event ticks are suppressed outright:
+ * they describe the pre-drag clock and would snap the playhead back under the
+ * pointer. Command responses still apply — they carry the seek's own newer
+ * sequence, which is exactly the authoritative answer the drag is waiting for.
  */
-function applyNativeTransport(t: NativePlaybackTransport): void {
+export function applyNativeTransport(
+	t: NativePlaybackTransport,
+	source: NativeTransportSource = "command",
+): boolean {
+	if (source === "event" && isNativeSeekSuppressing()) {
+		recordExecution("timeline.transport", "native", "stale-tick-suppressed-while-seeking");
+		return false;
+	}
+	const sequence = transportSequence(t);
+	if (sequence !== null) {
+		if (appliedTransportSequence !== null && sequence < appliedTransportSequence) {
+			return false;
+		}
+		// Same-sequence samples share one transition, so the playhead must be
+		// monotonic while playing: a late/duplicate tick must not move the
+		// authoritative playhead backward. Loop wraps (loop_out → loop_in)
+		// are the one legitimate decrease.
+		const isNewTransition =
+			appliedTransportSequence === null || sequence > appliedTransportSequence;
+		if (!isNewTransition && t.playing && lastAppliedPlaying) {
+			const loop = lastAppliedLoop;
+			const loopWrap =
+				loop?.enabled === true &&
+				Math.abs(lastAppliedPlayheadMs - loop.outMs) < 50 &&
+				Math.abs(t.playhead_ms - loop.inMs) < 50;
+			if (!loopWrap && t.playhead_ms < lastAppliedPlayheadMs - 1.0) {
+				return false;
+			}
+		}
+		appliedTransportSequence = sequence;
+	}
+	// A paused native frame sitting in the mirror would cover the live web
+	// video for the whole of playback when the Rust stream delivers nothing.
+	// Drop it on the transition into playing: the live stream repaints within
+	// a frame when it is healthy, and the web tree shows through when it is
+	// not. Ticks while already playing must NOT clear — that would erase live
+	// stream frames as they arrive.
+	const wasPlaying = lastAppliedPlaying;
+	const resumedPlaying = t.playing && !wasPlaying;
+	lastAppliedPlayheadMs = t.playhead_ms;
+	lastAppliedPlaying = t.playing;
+	lastAppliedLoop = {
+		enabled: t.loop_enabled,
+		inMs: t.loop_in_ms,
+		outMs: t.loop_out_ms,
+	};
+	adoptTransportAnchor({
+		sequence: sequence ?? 0,
+		anchor_playhead_ms: t.playhead_ms,
+		anchor_epoch_ms: 0,
+		playback_rate: t.playback_rate,
+		playing: t.playing,
+	});
 	setNativePlayheadAuthority(t.playing);
 	pushNativePlayhead(t.playhead_ms);
-	engineStore.dispatch(setPlaying(t.playing), { skipHistory: true });
+	if (resumedPlaying) clearNativePreviewImage();
+	// A tick only carries motion; re-dispatching an unchanged `playing` flag
+	// ~30x/sec wakes every store subscriber for no state change. Transitions
+	// (and the first application) still dispatch.
+	if (t.playing !== wasPlaying) {
+		engineStore.dispatch(setPlaying(t.playing), { skipHistory: true });
+	}
 	// The frame stream is silent while paused, so the monitor would otherwise sit
 	// on the last frame of the last playing moment. `noteNativePreviewTransport`
 	// refreshes it on demand, and its trigger is exactly "not playing" — so pause,
 	// seek-while-paused and step-while-paused are all covered by this one call,
 	// whether the snapshot came from a command response or the clock's final tick.
 	noteNativePreviewTransport(t);
+	return true;
 }
 
 /**
@@ -326,6 +422,51 @@ function reportTransportError(err: unknown): void {
 	console.error("[octavius] native transport command failed; staying on the web path", err);
 }
 
+// ---------------------------------------------------------------------------
+// Seek sessions — PLAYING / PAUSED / SEEKING (Phase 3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Begin a drag-seek gesture. Captures whether playback was active so the
+ * release can resume exactly that state — `transport_seek` pauses by design,
+ * and without this the drag would strand a playing timeline in pause.
+ *
+ * Idempotent: the first begin wins until `finishNativeSeek`.
+ */
+export function beginNativeSeek(): void {
+	if (isNativeSeekSessionActive()) return;
+	beginNativeSeekSession({
+		resumeAfterSeek: engineStore.getState().ui?.isPlaying ?? false,
+		native: installed,
+	});
+}
+
+/** Record the latest drag target for the release commit. */
+export function noteNativeSeek(): void {
+	const playheadMs = engineStore.getState().ui?.playheadTime ?? 0;
+	noteNativeSeekTarget(playheadMs);
+}
+
+/**
+ * End the gesture. Returns the last noted target and whether to resume
+ * playback. The caller performs the final seek + conditional play so the
+ * web player, store, and audio legs stay with the gesture owner.
+ */
+export function finishNativeSeek(): { targetMs: number | null; resume: boolean } {
+	const session = finishNativeSeekSession();
+	return { targetMs: session?.targetMs ?? null, resume: session?.resumeAfterSeek ?? false };
+}
+
+/** True while a drag-seek gesture is in flight. */
+export function isNativeSeeking(): boolean {
+	return isNativeSeekSessionActive();
+}
+
+/** Test-only reset for gesture state. */
+export function __resetNativeSeekForTests(): void {
+	__resetNativeSeekSessionForTests();
+}
+
 /**
  * Subscribe the shell's playback clock and take ownership of the playhead.
  *
@@ -338,10 +479,15 @@ export function installNativeTransportDriver(): () => void {
 
 	installed = true;
 	unlistenTick = installNativeTransport();
-	unsubscribeAuthority = subscribeNativeTransport(applyNativeTransport);
+	unsubscribeAuthority = subscribeNativeTransport((t) => {
+		applyNativeTransport(t, "event");
+	});
 	// Phase 6: also install the anchor surface so `livePlayheadRef` reads a
 	// continuous value (anchor + rAF delta) instead of discrete tick samples.
 	installNativeAnchor();
+	// The rAF anchor clock derives visible motion locally, independent of how
+	// often Rust emits `playback-tick`.
+	installNativePlayheadClock();
 
 	return uninstallNativeTransportDriver;
 }
@@ -349,7 +495,13 @@ export function installNativeTransportDriver(): () => void {
 /** Release the clock, the latch, and the mirror. */
 export function uninstallNativeTransportDriver(): void {
 	if (!installed) return;
+	__resetNativeSeekSessionForTests();
 	installed = false;
+	appliedTransportSequence = null;
+	lastAppliedPlayheadMs = 0;
+	lastAppliedPlaying = false;
+	lastAppliedLoop = null;
+	uninstallNativePlayheadClock();
 	unsubscribeAuthority?.();
 	unsubscribeAuthority = null;
 	unlistenTick?.();
