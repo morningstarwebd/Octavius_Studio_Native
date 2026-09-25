@@ -43,7 +43,7 @@
 import { recordExecution, reviseExecution } from "./native-execution-proof";
 
 /** Which preview gesture is being reported. */
-export type PreviewTransportKind = "seek" | "step";
+export type PreviewTransportKind = "seek" | "step" | "resume";
 
 /**
  * Report one preview-transport gesture: the decision now, corrected to the
