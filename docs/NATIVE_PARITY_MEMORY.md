@@ -59,8 +59,19 @@ Surface statuses as of Phase 10 hardening:
   guard — `preview_default.rs`. The default stays `Migration` until the proof run
   is recorded; the toggle already adopts the shell's answer on mount, so the flip
   itself is one reviewable line. See §"Lock 6 preview default policy" below.
-- **Still needed before the flip**: run GATE 2 (`verify/capture-preview.mjs`,
-  real WebView + GPU) and record PASS, then set `PROOF_RECORDED = true`.
+- **Still needed before `NativeAuthoritative`**: run GATE 2 — the manual
+  `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E run against the real Tauri shell
+  (WebView + GPU + audio device + pointer input) — and record PASS, then set
+  `PROOF_RECORDED = true`.
+  - **Correction (2026-09-26):** this entry previously named
+    `verify/capture-preview.mjs` as the gate protocol. That is wrong. That script
+    is a *transition*-parity tool: it bundles `verify/engine-harness.ts` and
+    renders frames in headless Edge on SwiftShader to diff against Rust WGSL
+    dumps. It is not a WebView/GPU run of the app, and it is currently
+    unrunnable — its harness imports `../video-editor/src/...`, a path that does
+    not exist in this layout (the app lives at `apps/editor-ui`). It was already
+    stale before Phase 5; Phase 5 did not break it. The real GATE 2 protocol is
+    the manual checklist.
 
 ### Product decision (2026-09-20): the flip stays GATED
 
@@ -139,23 +150,41 @@ the command variant alone:
   records the slices (`getLastSeenChangedSlices`, `lastChangeTouchedSlice`); a
   malformed/empty `changed` widens to `["project"]`, never to "nothing changed".
 
-## Lock 6 preview default policy (closed 2026-09-20)
+## Lock 6 preview default policy (amended 2026-09-26, Phase 6)
 
 - Owner: `rust/engine/crates/octavius-app/src/preview_default.rs` — the SINGLE
   place that answers "does the native preview default ON in this build?".
-- Current state: `PreviewDefault::Migration` (preview off by default, toggle is
-  the opt-in). The proof gate (`verify/capture-preview.mjs` over a real WebView +
-  GPU) is protocol-ready but **NOT RUN** — see `verify/parity/PARITY_REPORT.md`
-  §GATE 2 — so the flip is correctly withheld.
-- The flip is one line + a recorded proof: change `PREVIEW_DEFAULT` and set
-  `PROOF_RECORDED = true` together. A Rust test
-  (`the_default_never_outruns_the_recorded_proof`) FAILS if the default becomes
-  authoritative while the proof is unrecorded — the silent-default mistake Lock 6
-  forbids.
+- Current state: `PreviewDefault::NativeOnly` (preview **ON** by default), with
+  `PROOF_RECORDED = false`. The proof gate — the manual
+  `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E run over a real WebView + GPU — is
+  protocol-ready but **NOT RUN**; see `verify/parity/PARITY_REPORT.md` §GATE 2.
+- **Why the state changed from `Migration`.** `Migration` was *defined* as
+  "Remotion is the normal preview, native is opt-in". Phase 5 deleted the
+  Remotion `Player`, its composition and the WebM segment cache, so there was no
+  longer anything to migrate *from* — and with the default still off, the
+  Program Monitor rendered its "Native preview is off" banner on every launch.
+  The product was broken by default.
+- **Why that was not simply a flip to `NativeAuthoritative`.** That state
+  requires `PROOF_RECORDED = true`, which asserts the GATE 2 run happened. It
+  did not, so setting it would be a false proof claim — the one thing Lock 6
+  exists to prevent. `NativeOnly` records the *removal* (a fact about the
+  codebase) while leaving the *proof* visibly outstanding (a fact about
+  verification). The two cannot be confused: `removal_is_not_mistaken_for_proof`
+  fails if `PROOF_RECORDED` is ever set while the policy is `NativeOnly`.
+- The load-bearing guard is now `the_desktop_default_must_match_the_renderers_that_exist`:
+  a default-OFF policy is only legal while some non-native renderer still ships.
+  It exists because the original constant-level guard had a blind spot — deleting
+  the fallback reached "native preview off by default" without editing the Rust
+  constant, so nothing fired. `the_void_legacy_policy_is_not_current` stops
+  `Legacy` from being re-adopted.
+- To reach `NativeAuthoritative`: run GATE 2, record PASS in
+  `verify/parity/PARITY_REPORT.md`, then set `PROOF_RECORDED = true` **and**
+  `PREVIEW_DEFAULT = NativeAuthoritative` in the same change, and update this
+  section with the run date.
 - UI adopts, never assumes: `adoptNativePreviewDefault()` in
-  `native-preview-driver.ts` reads the shell's answer on mount, so a future flip
-  needs no UI change. `PreviewConfig::default()` in `lib.rs` now delegates to the
-  policy instead of a literal `false`.
+  `native-preview-driver.ts` reads the shell's answer on mount, so the default
+  change needed no UI edit. `PreviewConfig::default()` in `lib.rs` delegates to
+  the policy instead of a literal.
 
 ## Defects found and fixed (2026-09-20, post-manual-test)
 
