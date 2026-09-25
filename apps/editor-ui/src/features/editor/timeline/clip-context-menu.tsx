@@ -71,8 +71,8 @@ interface ClipContextMenuProps {
   onSpeedDuration: () => void;
   onNest: () => void;
   onLabel: (color: string) => void;
-  onRender: () => void;
-  onRestoreUnrendered: () => void;
+  // Phase 5: `onRender` / `onRestoreUnrendered` are gone with the WebM segment
+  // cache — see the note at the menu item list below.
   onAutoCutSilence: () => void;
   onScaleToFrame: () => void;
   onFitToFrame: () => void;
@@ -119,8 +119,6 @@ export default function ClipContextMenu({
   onSpeedDuration,
   onNest,
   onLabel,
-  onRender,
-  onRestoreUnrendered,
   onAutoCutSilence,
   onScaleToFrame,
   onFitToFrame,
@@ -183,9 +181,10 @@ export default function ClipContextMenu({
     { label: "Clear", icon: Trash2, onClick: onClear },
     { label: "Ripple Delete", icon: Move, onClick: onRippleDelete },
     { separator: true },
-    { label: 'Render (Local Pre-render)...', icon: Film, onClick: onRender },
-    { label: "Restore Unrendered", onClick: onRestoreUnrendered },
-    { separator: true },
+    // Phase 5: "Render (Local Pre-render)" and "Restore Unrendered" drove the
+    // WebM segment cache, which existed only to feed the Remotion player. The
+    // native monitor renders every frame from the engine, so there is nothing
+    // to pre-render and nothing to restore.
     { label: "Auto Cut Silence", icon: Scissors, onClick: onAutoCutSilence, disabled: clipType === "text" || clipType === "image" || clipType === "caption" },
     { label: "Rotoscope Subject...", icon: Scissors, onClick: onRotoscope, disabled: clipType !== "video" },
     { separator: true },
