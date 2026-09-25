@@ -12,11 +12,12 @@ import {
   useEngineClips,
   useEnginePlayhead,
   useEngineDispatch,
-  usePlayerRef,
   useEngineSelector,
   useEngineDuration,
 } from "../../engine";
-import { setPlayhead, seekPlayer, setSelection } from "../../engine/commands";
+import { setPlayhead, setSelection } from "../../engine/commands";
+import { driveNativeTransport } from "../../player/native-transport-driver";
+import { driveNativeAudio } from "../../player/native-audio-driver";
 import { selectActiveClip } from "../../engine/selectors";
 import { pxToMs } from "../../engine/time-scale";
 import { cn } from "@/lib/utils";
@@ -64,7 +65,6 @@ export function MiniTimeline() {
   const clips = useEngineClips();
   const playhead = useEnginePlayhead();
   const dispatch = useEngineDispatch();
-  const playerRef = usePlayerRef();
   const duration = useEngineDuration();
   const activeClip = useEngineSelector(selectActiveClip);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -113,12 +113,12 @@ export function MiniTimeline() {
       const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
       const ms = pxToMs(x, pxPerMs);
       dispatch(setPlayhead(ms));
-      if (playerRef && Number.isFinite(ms)) {
-        const fps = 30;
-        seekPlayer(Math.round((ms / 1000) * fps));
+      if (Number.isFinite(ms)) {
+        void driveNativeTransport({ type: "seek", timeMs: ms });
+        void driveNativeAudio({ type: "seek", timeMs: ms });
       }
     },
-    [dispatch, playerRef, pxPerMs]
+    [dispatch, pxPerMs]
   );
 
   return (
@@ -214,7 +214,8 @@ export function MiniTimeline() {
                 e.stopPropagation();
                 dispatch(setSelection([c.id]));
                 dispatch(setPlayhead(c.startMs));
-                seekPlayer(Math.round((c.startMs / 1000) * 30));
+                void driveNativeTransport({ type: "seek", timeMs: c.startMs });
+                void driveNativeAudio({ type: "seek", timeMs: c.startMs });
               }}
               className={cn(
                 "absolute top-1 bottom-1 rounded-sm overflow-hidden border flex flex-col cursor-pointer transition-[border-color,box-shadow] hover:ring-1 hover:ring-primary/30",
