@@ -88,13 +88,13 @@ export type NativePreviewInvoke = <T>(
 ) => Promise<T> | null;
 
 export interface NativePreviewRouter {
-	/** Enable/disable the native render loop. `0` size means "follow the canvas". */
+	/** Enable/disable the native render loop. `0` size means "use the preview budget". */
 	configure(
 		enabled: boolean,
 		width?: number,
 		height?: number,
 	): Promise<NativePreviewConfig | null>;
-	/** Render one frame at `timeMs`. `0` size means "follow the canvas". */
+	/** Render one frame at `timeMs`. `0` size means "use the active preview size". */
 	renderFrame(
 		timeMs: number,
 		width?: number,
