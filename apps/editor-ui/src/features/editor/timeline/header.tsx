@@ -1,5 +1,4 @@
 ﻿import { Button } from "@/components/ui/button";
-import { usePlayerRef } from "../engine/engine-hooks";
 import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } from "../constants/events";
 import { frameToTimeString, getCurrentTime, timeToString } from "../utils/time";
 import { SquareSplitHorizontal, Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle } from "lucide-react";
@@ -9,14 +8,12 @@ import {
   getPreviousZoomLevel,
   getZoomByIndex
 } from "../utils/timeline";
-import { useCurrentPlayerFrame } from "../hooks/use-current-frame";
 import { useEffect, useState, useCallback, useRef } from "react";
-import useUpdateAnsestors from "../hooks/use-update-ansestors";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useTimelineOffsetX } from "../hooks/use-timeline-offset";
 import { useEngineSelection, useEngineSelector, useEngineDispatch, useEngineZoom, useEnginePlayhead } from "../engine/engine-provider";
 import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from "../engine/selectors";
-import { deleteClips, splitClip, cloneClip, setZoom, clearAll, setPlayhead, seekPlayer, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
+import { deleteClips, splitClip, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { engineStore } from "../engine/engine-core";
 import { driveNativeTransport } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
@@ -46,11 +43,12 @@ const IconPlayerPlayFilled = ({ size }: { size: number }) => (
 /**
  * Live timecode + frame counter as ISOLATED leaves.
  *
- * Header itself must NOT subscribe to the frame clock: useCurrentPlayerFrame
- * re-renders on every player frameupdate (30-60Hz) and useEnginePlayhead at
- * the ~10Hz store rate. These used to live in the Header root, re-rendering
- * the whole 900-line toolbar (buttons, zoom, modals) per frame just to move
- * two text nodes. As leaves, only the two tiny text nodes reconcile.
+ * Header itself must NOT subscribe to the frame clock: useEnginePlayhead at
+ * the ~10Hz store rate is the only subscription here (Phase 4 — the old
+ * per-frame player subscription is gone with the Remotion player). These
+ * used to live in the Header root, re-rendering the whole 900-line toolbar
+ * per frame just to move two text nodes. As leaves, only the two tiny text
+ * nodes reconcile.
  */
 const LiveTimecode = () => {
   const playheadTime = useEnginePlayhead();
@@ -70,8 +68,11 @@ const LiveTimecode = () => {
 };
 
 const LiveFrameCounter = () => {
-  const playerRef = usePlayerRef();
-  const currentFrame = useCurrentPlayerFrame(playerRef);
+  // Phase 4: frames derive from the engine playhead (the native clock's
+  // mirror), not the unmounted player element.
+  const playheadMs = useEnginePlayhead();
+  const fps = useEngineSelector(selectFps) || 30;
+  const currentFrame = Math.floor((playheadMs / 1000) * fps);
   return (
     <span className="px-1 text-muted-foreground text-[10px] ml-1 tabular-nums">
       F:{currentFrame}
@@ -93,7 +94,6 @@ const IconPlayerPauseFilled = ({ size }: { size: number }) => (
 );
 
 const Header = () => {
-  const playerRef = usePlayerRef(); // Returns PlayerRef | null
   const engineSelection = useEngineSelection();
   const engineDispatch = useEngineDispatch();
   const engineZoom = useEngineZoom();
@@ -501,22 +501,6 @@ const handlePlay = () => {
     driveNativeAudio({ type: "pause" });
   };
 
-  useEffect(() => {
-    const player = playerRef;
-    if (!player) return;
-    // Keep playerRef event listeners for any legacy consumers that
-    // still read from it, but the primary isPlaying state now comes
-    // from the engine store (see useEngineSelector above).
-    const playHandler = () => {};
-    const pauseHandler = () => {};
-    player.addEventListener("play", playHandler);
-    player.addEventListener("pause", pauseHandler);
-    return () => {
-      player.removeEventListener("play", playHandler);
-      player.removeEventListener("pause", pauseHandler);
-    };
-  }, [playerRef]);
-
 const handleFrameBack = () => {
     const engineState = engineStore.getState();
     const currentMs = engineState.ui?.playheadTime ?? 0;
@@ -525,9 +509,7 @@ const handleFrameBack = () => {
     // Clamp so playhead doesn't go below markIn
     const minMs = markInMs != null ? markInMs : 0;
     const newMs = Math.max(minMs, currentMs - frameMs);
-    const newFrame = Math.floor((newMs / 1000) * safeFps);
     engineDispatch(setPlayhead(newMs));
-    seekPlayer(newFrame);
     // Symmetry with `handleFrameForward` below: a frame step moves the playhead,
     // so BOTH the native clock and the native sink must follow. Stepping back
     // drove neither, so in the shell it moved only the web player — the native
@@ -544,9 +526,7 @@ const handleFrameBack = () => {
     // Clamp so playhead doesn't go above markOut
     const maxMs = markOutMs != null ? markOutMs : Infinity;
     const newMs = Math.min(maxMs, currentMs + frameMs);
-    const newFrame = Math.floor((newMs / 1000) * safeFps);
     engineDispatch(setPlayhead(newMs));
-    seekPlayer(newFrame);
     driveNativeTransport({ type: "stepFrames", frames: 1 });
     driveNativeAudio({ type: "seek", timeMs: newMs });
   };
@@ -630,10 +610,6 @@ const handleFrameBack = () => {
       const updatedIn = ui.markIn ?? null;
       if (updatedOut != null && ph >= updatedOut && updatedIn != null) {
         engineStore.dispatch(setPlayhead(updatedIn), { skipHistory: true });
-        // Seek the Remotion player to markIn's frame position
-        const fps = engineStore.getState()?.sequences?.[engineStore.getState().rootSequenceId]?.fps ?? 30;
-        const frame = Math.round((updatedIn / 1000) * fps);
-        seekPlayer(frame);
       }
     });
     return unsub;
