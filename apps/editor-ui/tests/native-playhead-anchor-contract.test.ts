@@ -30,6 +30,7 @@ import {
 	type NativePlaybackAnchor,
 } from "../src/features/editor/player/native-transport";
 import {
+	adoptTransportAnchor,
 	installNativeAnchor,
 	uninstallNativeAnchor,
 	getLatestAnchor,
@@ -119,6 +120,7 @@ function reset(): void {
 }
 
 const SAMPLE_ANCHOR: NativePlaybackAnchor = {
+	sequence: 11,
 	anchor_playhead_ms: 12_500,
 	anchor_epoch_ms: 0,
 	playback_rate: 1,
@@ -136,6 +138,7 @@ test("NATIVE_ANCHOR_FIELDS matches the Rust PlaybackAnchor payload shape", () =>
 	assert.deepEqual(
 		[...NATIVE_ANCHOR_FIELDS],
 		[
+			"sequence",
 			"anchor_playhead_ms",
 			"anchor_epoch_ms",
 			"playback_rate",
@@ -248,7 +251,7 @@ test("readNativePlayheadMs advances with rate when playing", async () => {
 	}
 });
 
-test("readNativePlayheadMs freezes when playing is false (anchor-only)", () => {
+test("readNativePlayheadMs freezes when playing is false (anchor-only)", async () => {
 	reset();
 	const host = installFakeHost();
 	try {
@@ -262,16 +265,10 @@ test("readNativePlayheadMs freezes when playing is false (anchor-only)", () => {
 			playing: false,
 		});
 		const frozen = readNativePlayheadMs();
-		// The current formula uses `playback_rate` only (not `playing`) —
-		// a paused anchor at rate=0 would freeze; at rate=1 it would advance
-		// even though `playing` is false. The contract here is documented
-		// as "Rust sends rate=0 (or no anchor) on pause"; the anchor itself
-		// is what the rAF reader trusts.
-		// We do not assert drift in this test — only that the reader is
-		// not NaN. The pause-frozen path is exercised by Rust's
-		// `current_playhead_ms` test (engine.rs).
-		assert.ok(typeof frozen === "number");
-		assert.ok(!Number.isNaN(frozen as number));
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		const later = readNativePlayheadMs();
+		assert.equal(frozen, 1_000);
+		assert.equal(later, 1_000);
 	} finally {
 		host.teardown();
 		reset();
@@ -286,9 +283,10 @@ test("subscribeNativeAnchor fires once on delivery and is idempotent", () => {
 		host.completeListen();
 		const seen: NativePlaybackAnchor[] = [];
 		const off = subscribeNativeAnchor((a) => seen.push(a));
-		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, SAMPLE_ANCHOR);
+		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, { ...SAMPLE_ANCHOR, sequence: 12 });
 		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, {
 			...SAMPLE_ANCHOR,
+			sequence: 13,
 			anchor_playhead_ms: 13_000,
 		});
 		assert.equal(seen.length, 2, "exactly one delivery per anchor arrival");
@@ -297,9 +295,53 @@ test("subscribeNativeAnchor fires once on delivery and is idempotent", () => {
 		off();
 		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, {
 			...SAMPLE_ANCHOR,
+			sequence: 14,
 			anchor_playhead_ms: 14_000,
 		});
 		assert.equal(seen.length, 2, "unsubscribed listener is not called");
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("an older anchor cannot overwrite a newer anchor", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativeAnchor();
+		host.completeListen();
+		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, { ...SAMPLE_ANCHOR, sequence: 14 });
+		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, {
+			...SAMPLE_ANCHOR,
+			sequence: 13,
+			anchor_playhead_ms: 99_000,
+		});
+		assert.equal(getLatestAnchor()?.anchor_playhead_ms, 12_500);
+		assert.notEqual(readNativePlayheadMs(), 99_000);
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("a newer transport snapshot can replace an older anchor, but not vice versa", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativeAnchor();
+		host.completeListen();
+		host.deliver(NATIVE_PLAYBACK_ANCHOR_EVENT, { ...SAMPLE_ANCHOR, sequence: 14 });
+		assert.equal(
+			adoptTransportAnchor({ ...SAMPLE_ANCHOR, sequence: 13, anchor_playhead_ms: 99_000 }),
+			false,
+		);
+		assert.equal(getLatestAnchor()?.anchor_playhead_ms, 12_500);
+		assert.equal(
+			adoptTransportAnchor({ ...SAMPLE_ANCHOR, sequence: 15, anchor_playhead_ms: 13_000 }),
+			true,
+		);
+		assert.equal(getLatestAnchor()?.anchor_playhead_ms, 13_000);
 	} finally {
 		host.teardown();
 		reset();
