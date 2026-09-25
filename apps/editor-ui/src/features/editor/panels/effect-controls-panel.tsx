@@ -18,7 +18,6 @@ import {
   Copy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import useStore from "../store/use-store";
 import {
   useKeyframeStore,
   AnimatableProperty,
@@ -27,7 +26,7 @@ import {
   endKeyframeEdit,
 } from "../store/use-keyframe-store";
 import { getClipLocalTimeMs } from "../engine/clip-time";
-import { getCurrentTime } from "../utils/time";
+import { getTimelineTimeMs } from "../engine/clip-time";
 import {
   getEffectDef,
   AppliedEffect,
@@ -891,7 +890,6 @@ const AdvancedSection: React.FC<{
 };
 
 const EffectControlsPanel: React.FC = () => {
-  const { playerRef } = useStore();
   const { enterDrawingMode } = useMaskDrawing();
   const clip = useEngineSelector(selectActiveClip);
   const selection = useEngineSelector(selectSelection);
@@ -903,7 +901,6 @@ const EffectControlsPanel: React.FC = () => {
   const selectedClipIds = selection.length > 0 ? selection : (clipId ? [clipId] : []);
   
   const engineDispatch = useEngineDispatch();
-  const fps = useEngineSelector(selectFps);
   const canvasSize = useEngineSelector(selectCanvasSize);
   
   // Copy/Paste functionality
@@ -919,13 +916,12 @@ const EffectControlsPanel: React.FC = () => {
   } = useEffectClipboard();
 
   const currentTimeMs = useCallback(() => {
-    try {
-      const frame = playerRef?.current?.getCurrentFrame() ?? 0;
-      return (frame / (fps || 30)) * 1000;
-    } catch {
-      return getCurrentTime();
-    }
-  }, [playerRef, fps]);
+    // Phase 4: the player element is unmounted — sample the engine playhead
+    // (the native clock's mirror) instead of a player frame. The old path
+    // read frame 0 forever once the ref went null, so every effect sampled
+    // time 0 during native playback.
+    return getTimelineTimeMs();
+  }, []);
 
   const dispatchEdit = useCallback(
     (property: string, value: any) => {
