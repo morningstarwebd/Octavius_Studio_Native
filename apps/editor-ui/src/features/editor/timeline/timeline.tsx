@@ -1,4 +1,4 @@
-﻿/**
+/**
  * timeline/timeline.tsx â€” ENGINE-FIRST
  * Fixed version with proper clip rendering and tool behavior
  */
@@ -82,10 +82,12 @@ import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { showEditorNotice } from "../editor-notice";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
-import { setSelection, setPlayhead, seekPlayer, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
+import { setSelection, setPlayhead, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete, type RipplePlan } from "../engine/ripple-delete";
 import { toast } from "sonner";
-import { msToPx, pxToMs, pxToFrame, frameToMs, zoomToPixelsPerMs } from "../engine/time-scale";
+import { msToPx, pxToMs, zoomToPixelsPerMs } from "../engine/time-scale";
+import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeAudio } from "../player/native-audio-driver";
 import { getToolCursor } from "../utils/cursors";
 import { engineStore, nanoid, validateClipMoveToTrack, getTrackGroup, getLinkedClipIds, createTrack, type Clip, type Project, type EditorCommand } from "../engine/engine-core";
 import { snapEngine } from "../engine/subsystems/snap-engine";
@@ -94,13 +96,10 @@ import { computeTrackForwardSelection } from "../engine/track-select";
 import { getDragData, setDragData, clearDragData } from "@/components/shared/drag-data";
 import { applyMediaDropEffect, parseJsonRecord, readMediaDragPayload } from "@/components/shared/media-drop-contract";
 import { placeMediaDrop, resolveMediaInsertionRange, validateFileTypeForTrack, type UploadedFile } from "@/store/upload-store";
-import { usePlayerRef } from "../engine/engine-hooks";
 import ClipContextMenu from "./clip-context-menu";
 import AutoCutSilencePanel from "./auto-cut-silence-panel";
 import { setClipboard, getClipboard } from "./clip-clipboard";
 import { LABEL_COLORS } from "./clip-context-menu";
-import { PreviewCacheBar } from "./preview-cache-bar";
-import { runSerialSegmentBake } from "../render/preview-cache/segment-bake-host";
 import {
   PREVIEW_TRACK_ID,
   computeNewVideoTrackIdentity,
@@ -414,7 +413,6 @@ const Timeline = () => {
 
   const activeTool = useEngineSelector((state) => state.ui?.activeTool ?? "select");
   const scrollX = useEngineSelector((state) => state.ui?.scrollX ?? 0);
-  const playerRef = usePlayerRef();
 
   const timelineRef = useRef<HTMLDivElement>(null);
   const timelineContentRef = useRef<HTMLDivElement>(null);
@@ -459,121 +457,11 @@ const Timeline = () => {
   // Shared clipboard (module-level, also used by menu bar)
   const [, forceClipboardTick] = useState(0);
 
-  // V2 render progress state â€” drives the green sweep in PreviewCacheBar
-  const [renderProgress, setRenderProgress] = useState<{
-    fraction: number;
-    startMs: number;
-    endMs: number;
-  } | null>(null);
-  const renderAbortRef = useRef<AbortController | null>(null);
-
   // Mark In/Out range state for visual overlay
   const markIn = useEngineSelector((s) => s.ui?.markIn ?? null);
   const markOut = useEngineSelector((s) => s.ui?.markOut ?? null);
 
-  // V2 Render: bake the selected clip's time range through the full
-  // Remotion Composition (with ALL effects, transitions, grading) into
-  // a segment cache entry stored in IndexedDB. Non-destructive â€” the
-  // clip's src and appliedEffects are never touched. The player detects
-  // the cache entry and plays the flat baked video for smooth playback.
-  const handleRender = useCallback(async () => {
-    const targetId = clipContextMenu?.clipId;
-    setClipContextMenu(null);
-    if (!targetId) return;
-
-    const state = engineStore.getState();
-    const clip = state.clips[targetId];
-    if (!clip) return;
-
-    // Bake from the start of the timeline (0) to the playhead.  If
-    // the playhead is past the end of the timeline, bake to the
-    // natural end.  This is the "red line" the user sees on the
-    // ruler - clicking Render pre-bakes every segment up to that
-    // point so playback is smooth from 0 to wherever the user has
-    // scrubbed to.  Previously this only baked the *selected*
-    // clip, which meant a second clip (or a transition between
-    // two clips) was never baked and the player had to fall back
-    // to the slow live Remotion path for that region.
-    const ui = state.ui ?? {};
-    const playheadMs = Math.max(0, ui.playheadTime ?? 0);
-    const naturalEnd = (() => {
-      const clipsArr = Object.values(state.clips) as Array<{ display?: { to?: number } }>;
-      if (clipsArr.length === 0) return 0;
-      return clipsArr.reduce(
-        (m, c) => Math.max(m, c?.display?.to ?? 0),
-        0,
-      );
-    })();
-    const startMs = 0;
-    const endMs = Math.max(playheadMs, naturalEnd);
-    const dur = Math.max(0, endMs - startMs);
-    if (dur <= 0) return;
-
-    // Pause the live player before baking so it doesn't fight
-    // over <video> element currentTime with the baker.
-    const wasPlaying = engineStore.getState().ui?.isPlaying ?? false;
-    if (wasPlaying) {
-      // Lock 1: transient through the facade so the native store learns it.
-      dispatch(setPlaying(false), { skipHistory: true });
-    }
-
-    // Abort any in-progress render
-    if (renderAbortRef.current) {
-      renderAbortRef.current.abort();
-    }
-    const ctrl = new AbortController();
-    renderAbortRef.current = ctrl;
-
-    try {
-      setRenderProgress({ fraction: 0, startMs, endMs });
-      await runSerialSegmentBake({
-        startMs,
-        endMs,
-        signal: ctrl.signal,
-        onProgress: ({ overallFraction }) => {
-          setRenderProgress({ fraction: overallFraction, startMs, endMs });
-        },
-      });
-    } catch (err: any) {
-      if (err?.name !== "AbortError") {
-        console.error("Segment bake failed:", err);
-      }
-    } finally {
-      setRenderProgress(null);
-      renderAbortRef.current = null;
-    }
-  }, [clipContextMenu]);
-
-  // Restore Unrendered: invalidate the segment cache so the player
-  // falls back to live rendering with the full effect pipeline.
-  // For V1-destructively-rendered clips, also restores originalSrc.
   const naturalEndMs = useEngineSelector(selectNaturalEndMs);
-  const handleRestoreUnrendered = useCallback(() => {
-    const targetId = clipContextMenu?.clipId;
-    setClipContextMenu(null);
-    if (!targetId) return;
-    const state = engineStore.getState();
-    const clip = state.clips[targetId];
-    if (!clip) return;
-    const details = (clip.details ?? {}) as any;
-    const originalSrc = details.originalSrc as string | undefined;
-    // Lock 1: restore commit through the facade.
-    dispatch({
-      type: "UPDATE_CLIP",
-      payload: {
-        clipId: targetId,
-        details: {
-          // V1 compat: restore original source if it was destructively replaced
-          ...(originalSrc ? { src: originalSrc } : {}),
-          rendered: false,
-          originalSrc: null,
-          // V2: clear segment cache reference
-          previewCacheId: null,
-          segmentHash: null,
-        },
-      },
-    });
-  }, [clipContextMenu]);
 
   // â”€â”€ Real Copy / Paste (structured, not the old name-only hack) â”€â”€
   const handleCopy = useCallback(() => {
@@ -877,9 +765,9 @@ const Timeline = () => {
   const onRulerClick = useCallback((pixels: number) => {
     // Convert pixels to milliseconds using shared helper
     const timeMs = pxToMs(pixels, pixelsPerMs);
-    const frame = pxToFrame(pixels, pixelsPerMs);
     dispatch(setPlayhead(timeMs));
-    seekPlayer(frame);
+    void driveNativeTransport({ type: "seek", timeMs });
+    void driveNativeAudio({ type: "seek", timeMs });
   }, [dispatch, pixelsPerMs]);
 
   const toggleSnap = useCallback(() => {
@@ -1613,7 +1501,8 @@ const Timeline = () => {
     
     if (clickTime >= 0) {
       dispatch(setPlayhead(clickTime));
-      seekPlayer(Math.floor(clickTime / 1000 * fps));
+      void driveNativeTransport({ type: "seek", timeMs: clickTime });
+      void driveNativeAudio({ type: "seek", timeMs: clickTime });
     }
     
     if (activeTool === "select") {
@@ -2317,9 +2206,10 @@ const Timeline = () => {
         return;
       }
       dispatch(setPlayhead(clickTime));
-      seekPlayer(Math.floor(clickTime / 1000 * fps));
+      void driveNativeTransport({ type: "seek", timeMs: clickTime });
+      void driveNativeAudio({ type: "seek", timeMs: clickTime });
     }
-  }, [dispatch, pixelsPerMs, fps, activeTool]);
+  }, [dispatch, pixelsPerMs, activeTool]);
 
   return (
     <div 
@@ -2360,11 +2250,8 @@ const Timeline = () => {
           className="shrink-0 flex flex-col bg-[#101014] border-r border-[rgba(255,255,255,0.05)]"
           style={{ width: TRACK_LABEL_WIDTH }}
         >
-          {/* Timecode â€” isolated component, doesn't rerender Timeline on playhead ticks */}
+          {/* Timecode — isolated component, doesn't rerender Timeline on playhead ticks */}
           {showRulers && <TimecodeDisplay />}
-          {/* Spacer mirrors the PreviewCacheBar height so track rows align with timeline lanes */}
-          <div className="shrink-0" style={{ height: 4 }} />
-          {/* Spacer mirrors the PreviewCacheBar height so track rows align with timeline lanes */}
           <div
             ref={trackHeadersRef}
             className="flex-1 min-h-0 overflow-hidden"
@@ -2396,16 +2283,6 @@ const Timeline = () => {
             <Ruler scrollLeft={scrollLeft} trackLabelWidth={0} visible={showRulers} scrollContainerRef={timelineRef}>
               <TimelineMarkersLayer scrollLeft={scrollLeft} />
             </Ruler>
-          )} />
-
-          {/* Preview cache status bar â€” red/yellow/green render indicators */}
-          <ScrollAwareOverlay child={(scrollLeft) => (
-            <PreviewCacheBar
-              scrollLeft={scrollLeft}
-              pixelsPerMs={pixelsPerMs}
-              trackLabelWidth={0}
-              renderProgress={renderProgress}
-            />
           )} />
 
           {/* Scrollable content area */}
@@ -2896,8 +2773,6 @@ const Timeline = () => {
               }}
               onScaleToFrame={() => applyScale("cover")}
               onFitToFrame={() => applyScale("contain")}
-              onRender={handleRender}
-              onRestoreUnrendered={handleRestoreUnrendered}
               onAutoCutSilence={() => {
                 setAutoCutClipId(clipContextMenu.clipId);
                 setClipContextMenu(null);
