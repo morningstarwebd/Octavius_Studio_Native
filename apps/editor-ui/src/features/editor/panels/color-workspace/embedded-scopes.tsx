@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { captureFrameFromPlayer, computeScopes } from "../video-scopes/compute-scopes";
+import { captureFrameForScopes, computeScopes } from "../video-scopes/compute-scopes";
 import { drawWaveform, drawRGBParade, drawVectorscope, drawHistogram } from "../video-scopes/render-scopes";
 import { useEngineSelector } from "../../engine/engine-provider";
 
@@ -24,6 +24,8 @@ export function EmbeddedScopes() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const scopeDataRef = useRef<ReturnType<typeof computeScopes> | null>(null);
+  const inflightRef = useRef(false);
+const lastSequenceRef = useRef<number | null>(null);
 
   const renderLoop = useCallback(() => {
     const canvas = canvasRef.current;
@@ -35,10 +37,21 @@ export function EmbeddedScopes() {
     const w = canvas.width;
     const h = canvas.height;
 
-    // Capture and compute
-    const frame = captureFrameFromPlayer();
-    if (frame) {
-      scopeDataRef.current = computeScopes(frame);
+    // Capture and compute. Phase 1: the readback (native delivered frame) is
+    // the source; the capture is rate-limited and shared across consumers.
+    // Async with an in-flight guard so a slow read never stacks — the loop
+    // keeps painting the last computed data meanwhile. The sequence guard
+    // skips the recompute entirely when the monitor has not advanced, which is
+    // what kept a panel-resize drag from recomputing scopes on every frame.
+    if (!inflightRef.current) {
+      inflightRef.current = true;
+      void captureFrameForScopes().then(({ image, sequence }) => {
+        inflightRef.current = false;
+        if (!image) return;
+        if (sequence !== null && sequence === lastSequenceRef.current) return;
+        lastSequenceRef.current = sequence;
+        scopeDataRef.current = computeScopes(image);
+      });
     }
 
     // Skip if canvas has no dimensions yet
