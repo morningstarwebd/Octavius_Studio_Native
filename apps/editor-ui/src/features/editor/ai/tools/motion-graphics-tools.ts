@@ -1,6 +1,7 @@
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { engineStore, addClip, setSelection, nanoid } from "@/features/editor/engine";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 import { motionGraphicPresets, getPreset } from "@/features/editor/data/motion-graphic-presets/registry";
 import { resolveClipStrict, resolveTrackStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
@@ -83,8 +84,12 @@ export function buildMotionGraphicsTools() {
           effectIds: [],
           keyframeIds: [],
         };
-        engineStore.dispatch(addClip(clip, targetTrackId));
-        engineStore.dispatch(setSelection([clipId]));
+        // Phase 2: route through the dispatch facade (not bare
+        // `engineStore.dispatch`) so the clip reaches the native store in the
+        // shell — a TS-local motion-graphic clip is invisible to the native
+        // preview, undo, save and reopen. Same Target-A class defect.
+        void dispatchEditorCommand(addClip(clip, targetTrackId));
+        void dispatchEditorCommand(setSelection([clipId]));
         return {
           ok: true,
           verified: Boolean(engineStore.getState().clips[clipId]),
@@ -117,7 +122,7 @@ export function buildMotionGraphicsTools() {
         const details = clip.details as Record<string, any>;
         const customProps = { ...(details.customProps ?? {}), ...params };
         const { updateDetails } = await import("@/features/editor/engine/commands");
-        engineStore.dispatch(updateDetails(clip.id, { customProps }));
+        void dispatchEditorCommand(updateDetails(clip.id, { customProps }));
         return { ok: true, verified: true, clipId: clip.id, customProps };
       },
     }),
