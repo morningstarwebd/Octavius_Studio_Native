@@ -64,11 +64,23 @@ pub enum CacheTier {
 }
 
 /// Identity of one cached frame: the quantized frame index plus render size.
+///
+/// `width`/`height` are the DELIVERED (output) size; `raster_width`/
+/// `raster_height` are the size the scene was internally rasterized at. Both
+/// participate because a Half-raster live frame and a Full-raster still at
+/// the same output size are different pixels and must never collide — the
+/// whole point of the live/parked quality split.
+///
+/// Constructors default the raster size to the output size (the Full still:
+/// raster == output). Live Half renders MUST go through [`FrameKey::with_raster`]
+/// so their entries cannot shadow — or be shadowed by — Full stills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FrameKey {
     pub frame_index: i64,
     pub width: u32,
     pub height: u32,
+    pub raster_width: u32,
+    pub raster_height: u32,
 }
 
 impl FrameKey {
@@ -77,7 +89,18 @@ impl FrameKey {
             frame_index,
             width,
             height,
+            raster_width: width,
+            raster_height: height,
         }
+    }
+
+    /// Re-key this entry for the raster size it was actually rendered at.
+    /// A Half entry and a Full entry for the same frame and output size are
+    /// different pixels; this is what keeps them apart.
+    pub fn with_raster(mut self, raster_width: u32, raster_height: u32) -> Self {
+        self.raster_width = raster_width;
+        self.raster_height = raster_height;
+        self
     }
 
     /// Quantize an absolute time onto the project's frame grid.
@@ -334,6 +357,23 @@ mod tests {
         assert_eq!(2, k2.frame_index);
         // Size is part of the identity.
         assert_ne!(k1, FrameKey::at_time(33.0, 30.0, 320, 180));
+    }
+
+    #[test]
+    fn half_and_full_rasters_never_share_a_cache_entry() {
+        // Same frame, same output size, different internal raster: different
+        // pixels (live Half vs parked Full). A collision here would serve a
+        // soft live frame as a sharp still — or vice versa.
+        let full = FrameKey::new(7, 640, 360);
+        let half = FrameKey::new(7, 640, 360).with_raster(320, 180);
+        assert_ne!(full, half);
+
+        let mut cache = FrameCache::new(8);
+        cache.insert(full, frame(640, 360, 9), 30.0);
+        assert!(!cache.contains(half), "half key must miss a full entry");
+        cache.insert(half, frame(640, 360, 3), 30.0);
+        assert_eq!(9, cache.get(full).expect("full entry").rgba[0]);
+        assert_eq!(3, cache.get(half).expect("half entry").rgba[0]);
     }
 
     #[test]
