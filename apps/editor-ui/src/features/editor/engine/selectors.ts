@@ -51,12 +51,26 @@ function getRootSequence(p: Project): Sequence | null {
 
 // ─── Clips ────────────────────────────────────────────────────────────────────
 
+// One-entry memo for `selectAllClips`. The result is a pure function of the
+// `clips` map, and the reducer keeps that map's identity stable until a clip is
+// added/updated/removed — the same invariant `use-keyframe-playback.ts` already
+// relies on for its own clip cache. Without it, every store notification paid an
+// `Object.values` + `filter` + `sort` even for the ~100 subscribers that never
+// read the result. The sort is left exactly as it was (stable, no id tie-break),
+// so the ordering contract is unchanged by memoizing.
+let allClipsSource: Record<string, Clip> | null = null;
+let allClipsCache: Clip[] = [];
+
 /** All clips sorted by display.from — excludes standalone transition clips (legacy artifacts) */
 export function selectAllClips(p: Project): Clip[] {
   const clips = getClips(p);
-  return Object.values(clips)
+  if (clips === allClipsSource) return allClipsCache;
+  const sorted = Object.values(clips)
     .filter((c): c is Clip => !!c && c.display?.from != null && c.type !== "transition")
     .sort((a, b) => (a.display?.from ?? 0) - (b.display?.from ?? 0));
+  allClipsSource = clips;
+  allClipsCache = sorted;
+  return sorted;
 }
 
 /** The single active clip (when exactly one clip is selected) */
@@ -73,32 +87,88 @@ export function selectActiveClip(p: Project): Clip | null {
   return getClips(p)[clipId] ?? null;
 }
 
-  /**
-   * Clip that contains the current playhead time, if any.
-   * Used as a fallback when no clip is selected so the transition
-   * panel can still apply a transition at the playhead position.
-   */
-  export function selectClipAtPlayhead(p: Project): Clip | null {
-    // Parity contract (plan V2 Phase 1, Lock 2; mirror tests:
-    // tests/selector-parity.test.ts + octavius-core selectors.rs): on overlap
-    // the LATEST start wins deterministically (never insertion order), with an
-    // id tie-break; transition clips are never returned.
-    const t = p.ui?.playheadTime ?? 0;
-    const clips = getClips(p);
-    const hits = Object.values(clips).filter(
-      (c): c is Clip =>
-        !!c && c.display?.from != null && c.display?.to != null &&
-        c.type !== 'transition' &&
-        t >= c.display.from && t < c.display.to,
-    );
-    if (hits.length === 0) return null;
-    hits.sort(
-      (a, b) =>
-        (a.display.from as number) - (b.display.from as number) ||
-        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    );
-    return hits[hits.length - 1] as Clip;
+/**
+ * Clip that contains the current playhead time, if any.
+ * Used as a fallback when no clip is selected so the transition
+ * panel can still apply a transition at the playhead position.
+ *
+ * Parity contract (plan V2 Phase 1, Lock 2; mirror tests:
+ * tests/selector-parity.test.ts + octavius-core selectors.rs): on overlap
+ * the LATEST start wins deterministically (never insertion order), with an
+ * id tie-break; transition clips are never returned.
+ *
+ * COST. This runs once per playhead tick while `TransitionBrowser` is open, so
+ * the original body — `Object.values` + `filter` + `sort` on every call — was
+ * three allocations and an O(N log N) sort per tick. Both are now hoisted:
+ *
+ *   - a sorted candidate list is rebuilt only when the `clips` map identity
+ *     changes (the reducer keeps that reference stable until a clip is
+ *     added/updated/removed), and
+ *   - the answer itself is memoized on (clips identity, time), so the common
+ *     case — the store tick and the component render asking about the SAME
+ *     playhead — scans nothing at all.
+ *
+ * The winner is unchanged: sorted ascending by (from, id), the answer is the
+ * LAST entry satisfying `from <= t < to`, which is exactly "latest start, then
+ * greatest id". The scan walks backwards and returns the first hit, so no
+ * allocation happens on the query path either.
+ */
+export function selectClipAtPlayhead(p: Project): Clip | null {
+  const t = p.ui?.playheadTime ?? 0;
+  const clips = getClips(p);
+  if (clips === clipAtPlayheadIndexClips && clipAtPlayheadIndexTime === t) {
+    return clipAtPlayheadIndexResult;
   }
+  const index = clipAtPlayheadIndex(clips);
+  let found: Clip | null = null;
+  for (let i = index.length - 1; i >= 0; i--) {
+    const clip = index[i];
+    const display = clip?.display;
+    if (!display || display.from == null || display.to == null) continue;
+    if (display.from <= t && t < display.to) {
+      found = clip;
+      break;
+    }
+  }
+  clipAtPlayheadIndexClips = clips;
+  clipAtPlayheadIndexTime = t;
+  clipAtPlayheadIndexResult = found;
+  return found;
+}
+
+type PlayheadIndex = Clip[];
+
+let playheadIndexClips: Record<string, Clip> | null = null;
+let playheadIndexCache: PlayheadIndex = [];
+let clipAtPlayheadIndexClips: Record<string, Clip> | null = null;
+let clipAtPlayheadIndexTime = Number.NaN;
+let clipAtPlayheadIndexResult: Clip | null = null;
+
+/**
+ * Clips eligible to be "the clip at the playhead", sorted ascending by
+ * `(display.from, id)`. Transition clips and clips without a display range are
+ * excluded — they could never satisfy the containment test, so leaving them out
+ * only shortens the scan.
+ */
+function clipAtPlayheadIndex(clips: Record<string, Clip>): PlayheadIndex {
+  if (clips === playheadIndexClips) return playheadIndexCache;
+  const eligible: Clip[] = [];
+  for (const key in clips) {
+    const clip = clips[key];
+    if (!clip || clip.type === "transition") continue;
+    const display = clip.display;
+    if (display?.from == null || display?.to == null) continue;
+    eligible.push(clip);
+  }
+  eligible.sort((a, b) => {
+    const from = (a.display?.from ?? 0) - (b.display?.from ?? 0);
+    if (from !== 0) return from;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  playheadIndexClips = clips;
+  playheadIndexCache = eligible;
+  return eligible;
+}
 
 /** All currently selected clips */
 export function selectSelectedClips(p: Project): Clip[] {
