@@ -821,7 +821,7 @@ mod tests {
     fn inventory_path() -> std::path::PathBuf {
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         manifest_dir
-            .join("../../..")
+            .join("../../../..")
             .join("specs")
             .join("canonical-text-schema")
             .join("field-inventory.json")
