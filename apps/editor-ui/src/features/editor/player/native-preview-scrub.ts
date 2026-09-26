@@ -53,6 +53,7 @@ import {
 	retryNativePreviewStream,
 } from "./native-preview";
 import {
+	cancelInFlightNativePreviewRender,
 	isNativePreviewEnabled,
 	requestNativeFrame,
 } from "./native-preview-driver";
@@ -109,6 +110,14 @@ export interface NativePreviewScrubDeps {
 	retryStream?: () => void;
 	/** Called when a request rejects. */
 	onError?: (err: unknown) => void;
+	/**
+	 * Out-of-band cancel for the in-flight render (optional, so the pure
+	 * coalescing tests inject only the core deps). The shell supersedes an
+	 * in-flight render only when the preview generation moves; without this a
+	 * slow request (bad media decode) would block the queued newest target
+	 * until it settles on its own. Fired at most once per queued wait.
+	 */
+	cancelInFlight?: () => void;
 }
 
 export interface NativePreviewScrubber {
@@ -133,6 +142,8 @@ export function createNativePreviewScrubber(
 	let inFlight = false;
 	let requestEpoch = 0;
 	let lastStreamRetrySequence: number | null = null;
+	/** One cancel per queued wait: see the `inFlight` branch of `refreshAt`. */
+	let cancelSent = false;
 
 	function invalidateRequests(): void {
 		requestEpoch += 1;
@@ -145,6 +156,9 @@ export function createNativePreviewScrubber(
 		try {
 			while (target !== null) {
 				const startedEpoch = requestEpoch;
+				// Each issued request can be cancelled at most once (by a newer
+				// target queued while it runs); re-arm that per request here.
+				cancelSent = false;
 				// D1: shell-only console trace (proof or not) — what was asked.
 				if (isNativeShell()) {
 					console.log(`[octavius-diag ${NATIVE_BUILD_REV}] scrub requesting frame at ${target}`);
@@ -223,6 +237,14 @@ export function createNativePreviewScrubber(
 		if (inFlight) {
 			// Latest wins: drop the intermediate position this call replaced.
 			queuedMs = timeMs;
+			// Cancel the in-flight render ONCE per queued wait: the bump makes
+			// it reject benignly so the newest target starts now instead of
+			// after a slow decode settles. Further moves while it dies just
+			// replace the queued target — no second cancel.
+			if (!cancelSent) {
+				cancelSent = true;
+				deps.cancelInFlight?.();
+			}
 			return;
 		}
 		void drain(timeMs);
@@ -273,6 +295,7 @@ export const nativePreviewScrubber: NativePreviewScrubber =
 		onError: (err) => {
 			console.error("[octavius] native preview scrub failed; the monitor keeps its last frame", err);
 		},
+		cancelInFlight: cancelInFlightNativePreviewRender,
 	});
 
 /** Request a frame at the current authoritative playhead. */
