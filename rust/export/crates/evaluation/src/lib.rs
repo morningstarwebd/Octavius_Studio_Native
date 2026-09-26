@@ -9,6 +9,7 @@ pub mod effect_eval;
 pub mod feature_registry;
 pub mod grading;
 pub mod keyframe_eval;
+pub mod raster_scale;
 pub mod text_render_ir;
 pub mod text_renderer;
 pub mod transition_catalog;
