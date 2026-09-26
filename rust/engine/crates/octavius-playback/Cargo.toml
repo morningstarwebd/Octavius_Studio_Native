@@ -9,6 +9,7 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 octavius-core = { path = "../octavius-core" }
+octavius-media = { path = "../octavius-media" }
 thiserror.workspace = true
 parking_lot.workspace = true
 ner-protocol.workspace = true
