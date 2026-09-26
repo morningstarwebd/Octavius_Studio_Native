@@ -58,10 +58,12 @@ import {
 	listenNativeEvent,
 } from "../bridge/native-event-bridge";
 import {
+	type SharedPreviewRate,
 	type SharedPreviewStats,
 	deactivateSharedPreview,
 	getSharedPreviewActive,
 	getSharedPreviewEvidence,
+	getSharedPreviewRate,
 	getSharedPreviewStats,
 	installSharedPreviewBridge,
 	noteSharedPreviewFallback,
@@ -77,10 +79,12 @@ export {
 	deactivateSharedPreview,
 	getSharedPreviewActive,
 	getSharedPreviewEvidence,
+	getSharedPreviewRate,
 	getSharedPreviewStats,
 	noteSharedPreviewFallback,
 	registerSharedPreviewCanvas,
 	subscribeSharedPreviewChange,
+	type SharedPreviewRate,
 	type SharedPreviewStats,
 };
 
@@ -97,7 +101,7 @@ export {
  * one definition without widening any ban.
  */
 export const NATIVE_BUILD_REV =
-	"shared-sink+seek-session/2026-09-25" as const;
+	"governor+resize+adopt-retry/2026-09-27" as const;
 
 /**
  * The native event name. Kept as a named constant so the surface is declared
