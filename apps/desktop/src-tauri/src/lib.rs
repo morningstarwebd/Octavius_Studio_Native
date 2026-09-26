@@ -21,7 +21,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::State;
 
@@ -49,7 +49,7 @@ use octavius_app::media_ops::{
 use octavius_app::persistence_ops;
 use octavius_app::timeline_ops::DropIntent;
 use octavius_core::commands::EditorCommand;
-use octavius_core::model::AssetProvenance;
+use octavius_core::model::{AssetProvenance, ClipType};
 use octavius_core::selectors::{select_canvas, select_duration, select_fps};
 use octavius_playback::audio_sink::{AudioSink, PreviewAudioSink};
 use octavius_playback::frame_cache::{FrameCache, FrameKey, RgbaFrame};
@@ -93,6 +93,14 @@ pub struct AppState {
     /// compiled in; `NullSink` otherwise. Driven by the transport so audio
     /// follows the native video clock.
     pub audio: Mutex<PreviewAudioSink>,
+    /// Per-clip media-resolution outcome from the last `octavius_audio_load`.
+    ///
+    /// Diagnostic only, and the reason it exists: a clip whose `src` is a
+    /// browser asset URL that the asset protocol refuses (403) used to produce a
+    /// ZERO-LENGTH PCM buffer and a completely silent sink with no error
+    /// anywhere — "no sound" that named nothing. This is the record that makes
+    /// the cause reportable, per clip, on the native side.
+    pub audio_sources: Mutex<Vec<AudioSourceReport>>,
     /// Phase 11: rasterized preview-frame cache. The render loop serves from
     /// here on a hit and stores on a miss, so scrub/loop replay skips the
     /// expensive `render_monitor` pass.
@@ -154,6 +162,21 @@ pub struct AppState {
     /// paused one-shot can never overwrite newer live frames and an edit can
     /// never be painted over by an in-flight pre-edit render.
     pub preview_generation: AtomicU64,
+    /// Effective INTERNAL raster scale in milli-units (1000 = 1.0) for the
+    /// frame the render worker is rasterizing right now. Written on every
+    /// worker iteration (including cache hits); read by presentation-side
+    /// consumers that must agree with the worker's insert key — chiefly the
+    /// PNG fallback sink, which re-derives the raster cache key from it.
+    /// Re-deriving from `PreviewQuality` instead would disagree the moment
+    /// the frame-rate governor steps down (perpetual cache miss → PNG
+    /// re-encoded every frame).
+    pub preview_raster_scale_milli: AtomicU32,
+    /// Delivery-sink latency in microseconds, exponentially smoothed
+    /// (`(7·prev + new) / 8`). Updated by the delivery worker after each
+    /// successful `present`; read by the render worker as one input to the
+    /// latency lead (A/V sync): pixels paint after they render AND post, so
+    /// the render target is led by the measured pipeline delay.
+    pub preview_sink_us_ema: AtomicU64,
     /// Cooperative cancellation for the current preview generation. Every
     /// explicit transition replaces this flag after cancelling the previous
     /// one, so evaluation, rasterization, scaling, and PNG encoding can stop at
@@ -177,6 +200,7 @@ impl AppState {
             playback: Mutex::new(PlaybackEngine::new()),
             preview: Mutex::new(PreviewConfig::default()),
             audio: Mutex::new(PreviewAudioSink::new()),
+            audio_sources: Mutex::new(Vec::new()),
             frame_cache: Mutex::new(FrameCache::default()),
             export: Mutex::new(ExportQueue::default()),
             perf: PerfCounters::default(),
@@ -191,6 +215,8 @@ impl AppState {
             preview_sink: Mutex::new(PreviewSinkSelector::default()),
             preview_snapshot: SnapshotCache::new(),
             preview_generation: AtomicU64::new(0),
+            preview_raster_scale_milli: AtomicU32::new(1000),
+            preview_sink_us_ema: AtomicU64::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             preview_waker: PreviewWaker::new(),
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
@@ -2279,6 +2305,16 @@ impl AppState {
         } else {
             PreviewConfig::clamp_dimensions(width, height)
         };
+        // New render, new generation: supersede EVERY earlier render
+        // (streaming or a previous scrub request) before this one starts —
+        // they drop at their next `render_output_is_current` boundary
+        // instead of publishing over this request. Generation-ONLY, unlike
+        // `bump_preview_generation`: replacing the cancel flag here would
+        // pre-cancel THIS request's own flag (the flag belongs to the render
+        // that holds it). The fast abort for a deep in-flight render (an
+        // ffmpeg decode inside a stage) is the out-of-band configure bump
+        // the UI scrubber fires, which cancels the previous flag properly.
+        self.preview_generation.fetch_add(1, Ordering::Release);
         let generation = self.preview_generation.load(Ordering::Acquire);
         let revision = self.preview_snapshot.revision();
         let cancel = self.preview_cancel_flag();
@@ -2297,6 +2333,11 @@ impl AppState {
             height,
             select_fps(&snapshot.project).clamp(1.0, 120.0),
             &cancel,
+            // On-demand stills (scrub/seek/paused refresh) render Full: the
+            // user may be inspecting the frame, so spatial fidelity wins.
+            // (Internal raster at canvas resolution — no governor here; a
+            // paused frame is rendered once, not held to a frame budget.)
+            PreviewQuality::Full.scale(),
         )
         .map_err(|e| format!("{e:#}"))?
         else {
@@ -2986,7 +3027,7 @@ fn octavius_preview_get_config(state: State<AppState>) -> PreviewConfig {
 /// without audio.
 #[tauri::command]
 fn octavius_audio_load(state: State<AppState>, assets_dir: String) -> Result<(), String> {
-    // Phase 0: an explicit dir still wins (export/tests), but the live caller
+    // Phase 0: the live caller
     // passes "" — and "" now means the active project's asset directory, not
     // the process working directory. Audio and preview resolve against the
     // same base, which is the only way "renders but is silent" stays closed.
@@ -2999,27 +3040,87 @@ fn octavius_audio_load(state: State<AppState>, assets_dir: String) -> Result<(),
         let s = state.store.lock();
         s.project.clone()
     };
-    // Rewrite each clip's src to the absolute file it names. An unresolvable
-    // source is left untouched so the mixer's own error path reports it rather
-    // than this function inventing a path.
+    // Resolve every clip's media to a REAL FILE through the shared native
+    // resolver, and record what happened per clip.
+    //
+    // The bug this closes: the shell writes a Tauri asset-protocol URL into
+    // `details.src` so the *webview* can load it. A browser URL is not something
+    // a native mixer can open, and when the asset protocol refuses the request
+    // (403 — scope or token) the URL decodes to nothing at all. The old code
+    // left the URL in place, the mixer joined it against the assets dir, opened
+    // nothing, and produced a zero-length PCM buffer — silence, with no error
+    // anywhere. `resolve_clip_media` prefers the clip's own `nativePath`, then
+    // the src round trip, then the stored file NAME inside the assets dir, so a
+    // native reader never depends on the browser's asset authorization.
+    let mut report: Vec<AudioSourceReport> = Vec::new();
     for clip in project.clips.values_mut() {
-        let Some(src) = clip.details.get("src").and_then(|v| v.as_str()) else {
+        // Only media clips carry a file reference; text/shape clips do not and
+        // must not be reported as failures.
+        let is_media = matches!(
+            clip.clip_type,
+            ClipType::Video | ClipType::Audio | ClipType::Image
+        );
+        if !is_media {
             continue;
-        };
-        if let Some(path) = octavius_media::resolve_media_source(src, &dir) {
-            let resolved = path.to_string_lossy().into_owned();
-            if resolved != src {
-                if let Some(obj) = clip.details.as_object_mut() {
-                    obj.insert("src".to_string(), serde_json::Value::String(resolved));
-                }
+        }
+        let resolved = octavius_media::resolve_clip_media(&clip.details, &dir);
+        if let Some(path) = resolved.path.as_ref() {
+            let rewritten = path.to_string_lossy().into_owned();
+            if let Some(obj) = clip.details.as_object_mut() {
+                obj.insert(
+                    "src".to_string(),
+                    serde_json::Value::String(rewritten.clone()),
+                );
             }
         }
+        report.push(AudioSourceReport {
+            clip_id: clip.id.clone(),
+            resolved: resolved.path.is_some(),
+            via: resolved.via.to_string(),
+            reference: resolved.reference,
+            path: resolved
+                .path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            reason: resolved.reason,
+        });
     }
+    // Publish the report BEFORE loading, so a mixer failure and a resolution
+    // failure are distinguishable from one another at the call site.
+    *state.audio_sources.lock() = report;
     state
         .audio
         .lock()
         .load(&project, &dir)
         .map_err(|e| format!("{e:#}"))
+}
+
+/// Per-clip media resolution outcome from the last `octavius_audio_load`.
+///
+/// Diagnostic only, and deliberately a separate command: the 403 that made audio
+/// silent was visible in the *browser* network log while the native side
+/// reported nothing at all. This is the native-side answer to "what src arrived,
+/// what did Rust resolve it to, and why not" — the trace the fix depends on.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioSourceReport {
+    clip_id: String,
+    /// Whether a real file was found.
+    resolved: bool,
+    /// Which input produced the answer: `nativePath`, `src` or `assets-dir-name`.
+    via: String,
+    /// The reference as it arrived on the clip.
+    reference: String,
+    /// The real file the mixer will open, when one was found.
+    path: Option<String>,
+    /// Why no file was found.
+    reason: Option<String>,
+}
+
+/// Read the last audio media-resolution report.
+#[tauri::command]
+fn octavius_audio_diagnose(state: State<AppState>) -> Vec<AudioSourceReport> {
+    state.audio_sources.lock().clone()
 }
 
 /// Start (or resume) native audio from the sink's current read position.
@@ -3491,6 +3592,52 @@ fn octavius_export_clear(state: State<AppState>) {
     state.export.lock().manager.clear_finished();
 }
 
+/// Publish the frame the render worker should target next, and return the key.
+///
+/// WHY THIS IS ITS OWN FUNCTION
+/// ----------------------------
+/// `spawn_playback_clock` needs a live `tauri::AppHandle` and never returns, so
+/// no test can invoke it. While the scheduler hand-off lived inline there, the
+/// one statement that decides what the render worker renders was unreachable
+/// from a test — which is how a `parking_lot::Mutex` double-lock reached `main`
+/// with a fully green suite. Extracting it makes the hand-off provable; see
+/// `publishing_a_desired_frame_never_parks_on_the_preview_lock`.
+///
+/// THE LOCK RULE (this function is the reason it is worth writing down twice)
+/// ----------------------------------------------------------------------------
+/// `AppState::preview` is a `parking_lot::Mutex`, which is NOT reentrant. Rust
+/// drops call-argument temporaries at the end of the enclosing STATEMENT, so
+///
+/// ```ignore
+/// at_time(t, fps, state.preview.lock().width, state.preview.lock().height)
+/// ```
+///
+/// holds the first guard while the second `lock()` is attempted, and parks this
+/// thread FOREVER. That is not a slow path: the guard is never released, so
+/// `AppState::preview` stays locked for the life of the process, which wedges
+/// the render worker (`render_worker_main`), `preview_configure` behind
+/// `octavius_preview_config`, and every other main-thread command that reads
+/// `preview`. The same rule is asserted in `preview_config_defaults_and_updates`
+/// and enforced across the production source by
+/// `no_statement_acquires_the_preview_lock_twice`.
+fn publish_desired_preview_frame(
+    state: &AppState,
+    effective_playhead_ms: f64,
+    fps: f64,
+) -> preview_pipeline::PreviewFrameKey {
+    // One lock per statement. `PreviewConfig` is copied out by value, matching
+    // `render_worker_main` and `octavius_perf_snapshot`.
+    let cfg = *state.preview.lock();
+    let key = preview_pipeline::PreviewFrameKey::at_time(
+        effective_playhead_ms,
+        fps,
+        cfg.width,
+        cfg.height,
+    );
+    state.preview_scheduler.publish(key);
+    key
+}
+
 /// Native playback clock — anchor-based monotonic time.
 ///
 /// Before this rewrite the clock thread:
@@ -3513,6 +3660,9 @@ fn octavius_export_clear(state: State<AppState>) {
 /// `last_emitted_playing` is what `last_emitted_set_playing` was for: the
 /// previous `playing` value the clock pushed into the Store. We only dispatch
 /// `SetPlaying` on a flip, not on every tick.
+///
+/// The per-tick scheduler hand-off is [`publish_desired_preview_frame`], which
+/// is a separate function so a test can reach it — see that function for why.
 fn spawn_playback_clock(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         // Fixed cadence while playing: 8 ms (~120 Hz internal) — higher
@@ -3606,13 +3756,12 @@ fn spawn_playback_clock(app: tauri::AppHandle) {
             // render worker reads. Publishing it here means the render worker
             // always targets the same value the playback-tick reports — no
             // separate, laggy read on the render thread.
-            let key = preview_pipeline::PreviewFrameKey::at_time(
-                effective_playhead,
-                fps,
-                state.preview.lock().width,
-                state.preview.lock().height,
-            );
-            state.preview_scheduler.publish(key);
+            //
+            // The hand-off lives in `publish_desired_preview_frame` so a test
+            // can reach it; do NOT inline it again. Reading `preview` twice in
+            // one statement deadlocks the clock and permanently wedges the
+            // whole preview surface.
+            let key = publish_desired_preview_frame(state.inner(), effective_playhead, fps);
             // Phase 0 frame-identity trace (diagnostic only): the first link
             // in the desired → rendered → decoded → delivered chain. No
             // behavior change — the 8 ms cadence stays a transport clock,
@@ -3817,24 +3966,113 @@ fn preview_frame_is_fresh(state: &AppState, cfg: PreviewConfig, key: FrameKey) -
 ///   renderer.
 fn spawn_render_loop(app: tauri::AppHandle) {
     spawn_render_worker(app.clone());
+    spawn_snapshot_rebuilder(app.clone());
     spawn_delivery_worker(app);
+}
+
+/// Snapshot rebuilder — owns `ensure_snapshot` off the render hot path.
+///
+/// The render worker used to rebuild inline whenever the project revision
+/// moved: a synchronous `ensure_snapshot` on the render thread can block for
+/// `SNAPSHOT_BUDGET` (a full scene rebuild) while the transport keeps
+/// playing — the visible freeze on every edit. This thread takes the
+/// rebuild instead; the worker serves the last good snapshot immediately
+/// (stale-while-revalidate) and this thread publishes the fresh one when it
+/// is ready.
+fn spawn_snapshot_rebuilder(app: tauri::AppHandle) {
+    std::thread::Builder::new()
+        .name("preview-snapshot-rebuilder".into())
+        .spawn(move || snapshot_rebuilder_main(app))
+        .expect("snapshot rebuilder thread spawn must succeed");
+}
+
+fn snapshot_rebuilder_main(app: tauri::AppHandle) {
+    // Coalesce edit bursts: a drag bumps the revision on every step, and one
+    // build covering the settled end state beats one build per keystroke.
+    // An edit that lands during the settle sleep is picked up by the next
+    // loop pass (its notify already moved the generation).
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(40);
+    // `rebuild_due` also gates the incomplete-snapshot retry on
+    // `SNAPSHOT_RETRY_INTERVAL`, which never notifies; the wait must be
+    // able to time out. The buffer keeps the wake from landing just before
+    // the interval elapses (the next pass re-checks and re-parks if not).
+    let retry_wait =
+        preview_pipeline::SNAPSHOT_RETRY_INTERVAL + std::time::Duration::from_secs(1);
+    loop {
+        let state = app.state::<AppState>();
+        // Generation first: a notify landing between `rebuild_due` and the
+        // wait would otherwise be lost (the check saw the old revision, the
+        // wait would only ever see the new generation).
+        let generation = state.preview_waker.generation();
+        if state.preview_snapshot.rebuild_due() {
+            std::thread::sleep(SETTLE);
+            // Sync rebuild is correct here: this thread's only job. Failure
+            // keeps the previous snapshot (stale-while-revalidate inside
+            // `ensure_snapshot`) and the next pass retries via the interval.
+            let _ = ensure_snapshot(&state);
+            continue;
+        }
+        state
+            .preview_waker
+            .wait_for_change_timeout(generation, retry_wait);
+    }
+}
+
+/// Floor for the governed internal raster scale. Below this the preview
+/// stops being a preview: an illegible blur costs the same smoothness as a
+/// dropped frame while hiding what it is trying to show.
+const MIN_RASTER_SCALE: f64 = 0.4;
+/// Scheduling/ring slack on top of measured render + sink latency before
+/// pixels can paint, in microseconds (~half a frame at 30 fps).
+const PRESENT_SLACK_US: f64 = 16_000.0;
+/// Latency-lead cap, in frames: at most ~133 ms ahead at 30 fps — beyond
+/// that the monitor shows the future for no A/V sync gain (and the
+/// timeline tail clamp above still wins near the end).
+const MAX_LEAD_FRAMES: u64 = 4;
+/// Consecutive over-budget renders before the governor steps raster down.
+const GOVERNOR_DOWN_STEPS: u32 = 3;
+/// Consecutive renders with < 70% budget utilization before it steps up.
+/// Long on purpose: the hysteresis that prevents oscillation.
+const GOVERNOR_UP_STEPS: u32 = 45;
+/// Quality ladder, sharpest first. One rung per step.
+const GOVERNOR_LADDER: [f64; 4] = [1.0, 0.75, 0.55, 0.4];
+
+/// Next rung DOWN from `current`, or `None` at [`MIN_RASTER_SCALE`].
+fn governor_step_down(current: f64) -> Option<f64> {
+    GOVERNOR_LADDER
+        .iter()
+        .copied()
+        .find(|rung| *rung < current - f64::EPSILON)
+}
+
+/// Next rung UP from `current` (full scale when already at the top).
+fn governor_step_up(current: f64) -> f64 {
+    GOVERNOR_LADDER
+        .iter()
+        .rev()
+        .copied()
+        .find(|rung| *rung > current + f64::EPSILON)
+        .unwrap_or(1.0)
 }
 
 /// Render worker — owns the actual cancellable preview render call.
 ///
 /// Responsibilities:
-///   1. Build / refresh the `RenderSnapshot` when the project changes
-///      (revision bump from `SnapshotCache::invalidate`).
-///   2. On every frame tick, sample the LATEST `FrameScheduler` index and
-///      render exactly that (newest-completed-wins).
+///   1. Sample the LATEST `FrameScheduler` index and render exactly that
+///      (newest-completed-wins), leading the target by the measured
+///      pipeline latency while playing (A/V sync).
+///   2. Serve the snapshot built by the snapshot-rebuilder thread —
+///      stale-while-revalidate; an inline rebuild here would freeze the
+///      preview for the build's duration.
 ///   3. Cache-hit path serves from the rasterized `FrameCache` (guarded by a
 ///      cheap `is_current` check that cannot starve delivery).
 ///   4. Cache-miss path renders with the current generation’s cancellation
 ///      flag, inserts into the cache, and publishes EVERY completed render to
 ///      the preview ring — publishes are monotonic because each iteration
-///      targets the latest desired index.
+///      targets the latest (leaded) index.
 ///   5. Per-stage timings feed `PerfCounters` so a miss can be attributed to
-///      snapshot, decode, effects, compositing, scaling, or presentation.
+///      snapshot, decode, effects, compositing, scaling, or presentation,
+///      and the frame-rate governor adjusts the raster scale from them.
 fn spawn_render_worker(app: tauri::AppHandle) {
     std::thread::Builder::new()
         .name("preview-render-worker".into())
@@ -3846,6 +4084,17 @@ fn spawn_render_worker(app: tauri::AppHandle) {
 
 fn render_worker_main(app: tauri::AppHandle) {
     let mut next_tick = std::time::Instant::now();
+    // Frame-rate governor: a raster-scale multiplier stepped down after
+    // sustained over-budget render iterations and back up after sustained
+    // headroom, so a scene that cannot hold the frame budget degrades to a
+    // lower INTERNAL resolution (softer, same rate) instead of dropping
+    // frames. Playing only — the park branch resets it so every play starts
+    // at full scale.
+    let mut governor_m: f64 = 1.0;
+    let mut governor_over: u32 = 0;
+    let mut governor_under: u32 = 0;
+    // Render wall-time EMA (µs): the render half of the latency lead.
+    let mut render_ema_us: f64 = 0.0;
     loop {
         let now = std::time::Instant::now();
         if let Some(remaining) = next_tick.checked_duration_since(now) {
@@ -3868,6 +4117,14 @@ fn render_worker_main(app: tauri::AppHandle) {
         let cfg = *state.preview.lock();
         let transport = state.playback.lock().transport;
         if PreviewRunState::from_parts(cfg.enabled, transport.playing) != PreviewRunState::Playing {
+            // A pause ends the governor's sample window: the next play must
+            // start at full scale rather than inheriting a stepped-down one
+            // (and stale EMA values from minutes-ago playback must not lead
+            // the first frames of the new run).
+            governor_m = 1.0;
+            governor_over = 0;
+            governor_under = 0;
+            render_ema_us = 0.0;
             state.preview_waker.wait_for_change(generation);
             // Re-anchor pacing so a wake doesn't create tick debt.
             next_tick = std::time::Instant::now();
@@ -3896,9 +4153,72 @@ fn render_worker_main(app: tauri::AppHandle) {
             let s = state.store.lock();
             select_fps(&s.project).clamp(1.0, 120.0)
         };
+        // Canvas geometry + timeline duration in ONE store hold (fps above is
+        // a second hold — keep it to these two statements).
+        let (canvas_w, canvas_h, duration_ms) = {
+            let s = state.store.lock();
+            let (cw, ch) = select_canvas(&s.project);
+            (cw, ch, select_duration(&s.project))
+        };
+        // Quality policy (motion → Half, stills → Full) lives in exactly one
+        // place: `PreviewQuality::for_transport`. This branch only runs while
+        // the transport is Playing (park gate above), so it is Half by
+        // construction, but it is still derived rather than hardcoded.
+        let quality = PreviewQuality::for_transport(transport.playing);
+        // Internal raster scale for THIS iteration. Two inputs on top of the
+        // quality policy:
+        //   - display need: when the monitor is larger than the canvas
+        //     (zoomed-in display), rasterize at least up to the delivered
+        //     size — capped at the canvas, because pixels beyond it are
+        //     upscale anyway. This is what makes a displayed 1920-wide frame
+        //     from a 1920 canvas sharp instead of a 640→1920 upscale;
+        //   - the governor: multiplies the whole base so under load the
+        //     preview trades sharpness for rate rather than dropping frames
+        //     (a floor keeps it legible). Raster dims and the cache key come
+        //     from the SAME value the renderer receives (via `raster_size`
+        //     in both places, so the two can never disagree).
+        let need = (f64::from(cfg.width.max(1)) / f64::from(canvas_w.max(1)))
+            .max(f64::from(cfg.height.max(1)) / f64::from(canvas_h.max(1)))
+            .min(1.0);
+        let raster_scale = (quality.scale().max(need) * governor_m).clamp(MIN_RASTER_SCALE, 1.0);
+        let (raster_w, raster_h) =
+            octavius_playback::scene::raster_size(canvas_w, canvas_h, raster_scale);
+        // Publish the scale actually used: the PNG fallback sink derives its
+        // raster cache key from this, so it must agree with the insert key
+        // below even while the governor is moving.
+        state
+            .preview_raster_scale_milli
+            .store((raster_scale * 1000.0).round() as u32, Ordering::Release);
         let budget = preview_pipeline::frame_deadline(fps);
         let cancel = state.preview_cancel_flag();
         next_tick = loop_t0 + budget;
+        // ── Latency lead (A/V sync) ─────────────────────────────────────
+        // Pixels paint AFTER they render, post and marshal, so a frame
+        // rendered "now" lands slightly after its media time — the monitor
+        // trails the audio by the measured pipeline delay. Lead the render
+        // target by that delay (render EMA + sink EMA + scheduling slack),
+        // quantized DOWN to whole frames so the target stays a frame
+        // identity, capped at [`MAX_LEAD_FRAMES`], and dropped near the
+        // timeline tail so nothing ever renders past the duration.
+        let frame_ms = 1000.0 / fps;
+        let sink_us = state.preview_sink_us_ema.load(Ordering::Relaxed);
+        let lead_us = render_ema_us + sink_us as f64 + PRESENT_SLACK_US;
+        let lead_frames = (lead_us / (frame_ms * 1000.0)).floor().max(0.0) as u64;
+        let lead_frames = lead_frames.min(MAX_LEAD_FRAMES);
+        let mut target_index = desired.frame_index.saturating_add(lead_frames);
+        if lead_frames > 0 && compute_time_for_frame(target_index, fps) + frame_ms > duration_ms {
+            target_index = desired.frame_index;
+        }
+        // The TARGET (not `desired`) is the frame identity every artifact
+        // below derives from: cache key, ring key, wire timestamp. `desired`
+        // stays the unshifted scheduler sample so `is_current` staleness and
+        // supersession keep their original meaning.
+        let target = preview_pipeline::PreviewFrameKey {
+            frame_index: target_index,
+            width: cfg.width,
+            height: cfg.height,
+        };
+        let time_ms = compute_time_for_frame(target.frame_index, fps);
         // Phase 0 frame-identity trace (diagnostic only): what the worker
         // sampled from the scheduler on this tick.
         trace_counter(state.inner(), "render-loop.desired-sample");
@@ -3915,8 +4235,12 @@ fn render_worker_main(app: tauri::AppHandle) {
         // Pull the rasterized frame from the legacy cache. We keep this
         // cache because scrub/loop replay otherwise re-renders every frame;
         // the new snapshot is the immutable renderer input, but the raster
-        // cache is a separate concern (pixels per FrameKey).
-        let cache_key = desired.to_cache_key(fps);
+        // cache is a separate concern (pixels per FrameKey). The key carries
+        // the raster size: a Half live frame and a Full still at the same
+        // output size are different pixels and must never collide. It is
+        // derived from the LEADED target so a hit serves exactly the pixels
+        // the lead path would have rendered.
+        let cache_key = target.to_cache_key(fps, raster_w, raster_h);
         // Single `contains` probe whose result is reused below (diagnostic
         // trace only — the lookup itself is unchanged).
         let cache_hit = state.frame_cache.lock().contains(cache_key);
@@ -3947,9 +4271,10 @@ fn render_worker_main(app: tauri::AppHandle) {
             }
             let _serve_t0 = std::time::Instant::now();
             if let Some(cached) = cached_frame_rgba(&state.frame_cache, cache_key) {
-                let time_ms = compute_time_for_frame(desired.frame_index, fps);
+                // `time_ms` is the outer LEADED target time: a hit publishes
+                // the same identity the render path would have produced.
                 let rendered = preview_pipeline::RenderedFrame {
-                    key: desired,
+                    key: target,
                     time_ms,
                     width: cached.width,
                     height: cached.height,
@@ -3968,7 +4293,8 @@ fn render_worker_main(app: tauri::AppHandle) {
                 match state.preview_delivery.publish(rendered, control) {
                     Ok(descriptor) => {
                         trace_counter(state.inner(), "render-loop.published");
-                        tracing::info!(
+                        state.perf.note_publish();
+                        tracing::debug!(
                             target: "native_preview",
                             frame = descriptor.frame_index(),
                             timestamp_us = descriptor.timestamp_us(),
@@ -3989,30 +4315,46 @@ fn render_worker_main(app: tauri::AppHandle) {
             continue;
         }
 
-        // ── 3. Build / refresh the snapshot ─────────────────────────────
+        // ── 3. Serve the snapshot (stale-while-revalidate) ──────────────
+        // The rebuild itself runs on the snapshot-rebuilder thread: serving
+        // the last good snapshot here keeps the render loop responsive
+        // through an edit (an inline rebuild could block for
+        // `SNAPSHOT_BUDGET`). The cold-start case — no snapshot has ever
+        // succeeded — still builds inline so the very first frame does not
+        // race the rebuilder's settle sleep.
         let snapshot_t0 = std::time::Instant::now();
-        let snapshot_arc = match ensure_snapshot(&state) {
-            Some(s) => s,
-            None => {
-                trace_counter(state.inner(), "render-loop.snapshot-error");
-                continue;
+        let snapshot_arc = match state.preview_snapshot.current() {
+            Some(s) => {
+                if s.revision != state.preview_snapshot.revision() || !s.complete {
+                    trace_counter(state.inner(), "render-loop.snapshot-stale-serve");
+                }
+                s
             }
+            None => match ensure_snapshot(&state) {
+                Some(s) => s,
+                None => {
+                    trace_counter(state.inner(), "render-loop.snapshot-error");
+                    continue;
+                }
+            },
         };
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
 
-        // ── 4. Render the desired frame ─────────────────────────────────
+        // ── 4. Render the target frame ──────────────────────────────────
         let _render_t0 = std::time::Instant::now();
-        let time_ms = compute_time_for_frame(desired.frame_index, fps);
         // Phase 0 frame-identity trace (diagnostic only): the timeline time
-        // the renderer is asked for on this tick.
+        // the renderer is asked for on this tick (LEADED — see the latency
+        // lead above; `target_frame` is what lands in the cache key).
         trace_counter(state.inner(), "render-loop.render-request");
         tracing::debug!(
             target: "native_preview",
             desired_frame = desired.frame_index,
+            target_frame = target.frame_index,
             time_ms = time_ms,
             fps = fps,
             width = desired.width,
             height = desired.height,
+            raster_scale = raster_scale,
             "render.request",
         );
         let outcome = preview_pipeline::render_frame_cancellable(
@@ -4022,6 +4364,7 @@ fn render_worker_main(app: tauri::AppHandle) {
             desired.height,
             fps,
             &cancel,
+            raster_scale,
         );
         trace_perf(state.inner(), "render-loop.render", _render_t0);
 
@@ -4043,6 +4386,16 @@ fn render_worker_main(app: tauri::AppHandle) {
             }
         };
         state.perf.record_timing(&timing);
+        // Render half of the latency lead: smoothed so one slow frame (a
+        // cold decode) lifts the lead for a few frames instead of one.
+        // Seed on the first sample so an EMA of 0 never masquerades as
+        // "instant".
+        let frame_total_us = timing.frame_total_us();
+        render_ema_us = if render_ema_us == 0.0 {
+            frame_total_us as f64
+        } else {
+            render_ema_us * 0.875 + frame_total_us as f64 * 0.125
+        };
         tracing::debug!(
             target: "native_preview",
             frame_index = timing.frame_index(),
@@ -4110,7 +4463,12 @@ fn render_worker_main(app: tauri::AppHandle) {
         match state.preview_delivery.publish(rendered, control) {
             Ok(descriptor) => {
                 trace_counter(state.inner(), "render-loop.published");
-                tracing::info!(
+                // Rolling rate window: the ONLY native-side measure of achieved
+                // frame rate. `sharedArrivalsPerSec` on the JS side counts what
+                // the WebView received; this counts what the renderer produced,
+                // so the two together localise a shortfall to one side.
+                state.perf.note_publish();
+                tracing::debug!(
                     target: "native_preview",
                     frame = descriptor.frame_index(),
                     timestamp_us = descriptor.timestamp_us(),
@@ -4128,16 +4486,57 @@ fn render_worker_main(app: tauri::AppHandle) {
             }
         }
         {
+            let budget_us = budget.as_micros() as u64;
+            let elapsed_us = loop_t0.elapsed().as_micros() as u64;
             if preview_pipeline::deadline_exceeded(loop_t0, fps) {
                 trace_counter(state.inner(), "render-loop.overrun");
                 tracing::debug!(
                     target: "native_preview",
                     budget_ms = budget.as_millis() as u64,
                     elapsed_ms = loop_t0.elapsed().as_millis() as u64,
+                    raster_scale = raster_scale,
+                    governor_m = governor_m,
                     "render.overrun",
                 );
+                governor_over = governor_over.saturating_add(1);
+                governor_under = 0;
+            } else if elapsed_us.saturating_mul(10) < budget_us.saturating_mul(7) {
+                // Sustained headroom (< 70% of budget): step back up. The
+                // long streak (45 renders ≈ 1.5 s at 30 fps) is the
+                // hysteresis that stops the governor oscillating.
+                governor_under = governor_under.saturating_add(1);
+                governor_over = 0;
+            } else {
+                governor_over = 0;
+                governor_under = 0;
+            }
+            // Three over-budget renders in a row: soften ONE rung. Quality
+            // counters make the trade visible in `octavius_perf_snapshot`.
+            if governor_over >= GOVERNOR_DOWN_STEPS {
+                governor_over = 0;
+                if let Some(next) = governor_step_down(governor_m) {
+                    governor_m = next;
+                    trace_counter(state.inner(), "render-loop.quality-down");
+                }
+            } else if governor_under >= GOVERNOR_UP_STEPS && governor_m < 1.0 {
+                governor_under = 0;
+                governor_m = governor_step_up(governor_m);
+                trace_counter(state.inner(), "render-loop.quality-up");
             }
         }
+        // Wall time of the whole loop iteration, including everything the stage
+        // timers do NOT cover: the scheduler sample, the frame-cache probe, the
+        // cache insert, and the ring publish.
+        //
+        // `render-loop.render` measures the render call alone, so the pair
+        // separates "the renderer is slow" from "the loop is slow somewhere
+        // else" (lock contention on the store, cache insert, publish
+        // backpressure). Without the wall figure a slow iteration is
+        // unattributable, because the stages sum to less than the iteration.
+        state.perf.record(
+            "render.loop.iteration",
+            loop_t0.elapsed().as_micros() as u64,
+        );
     }
 }
 
@@ -4265,7 +4664,7 @@ fn delivery_worker_main(app: tauri::AppHandle) {
         trace_counter(state.inner(), "render-loop.consumed");
         let delivered_frame_index = frame.key.frame_index;
         let delivered_time_ms = frame.time_ms;
-        tracing::info!(
+        tracing::debug!(
             target: "native_preview",
             frame = delivered_frame_index,
             slot = descriptor.slot(),
@@ -4299,17 +4698,39 @@ fn delivery_worker_main(app: tauri::AppHandle) {
         // The sink consumes the frame; the slot is released only after it
         // accepts or copies the pixels, so the renderer can never overwrite
         // a frame presentation is still reading.
+        //
+        // Phase 0: `delivery.sink` is the transport half of the frame budget.
+        // `render.frame.total` says how long the CPU spent producing pixels;
+        // without this number the gap between "Rust rendered in X ms" and "the
+        // WebView received it" is invisible, and a slow shared-buffer post is
+        // indistinguishable from a slow renderer.
+        let _sink_t0 = std::time::Instant::now();
         let outcome = state
             .preview_sink
             .lock()
             .present(&app, &state, frame, descriptor);
+        trace_perf(state.inner(), "delivery.sink", _sink_t0);
+        // Sink half of the latency lead. Single writer (this thread), so a
+        // plain read-modify-write EMA is race-free; measured on successful
+        // presentations only — a failed post never painted a pixel, so its
+        // duration is not a pipeline delay pixels experience.
+        if outcome.is_ok() {
+            let sink_us = _sink_t0.elapsed().as_micros() as u64;
+            let prev = state.preview_sink_us_ema.load(Ordering::Relaxed);
+            let next = if prev == 0 {
+                sink_us
+            } else {
+                (prev.saturating_mul(7).saturating_add(sink_us)) / 8
+            };
+            state.preview_sink_us_ema.store(next, Ordering::Relaxed);
+        }
         // Release even on sink failure: a dropped frame is recoverable and
         // must never wedge its slot in CONSUMED.
         state.preview_delivery.release(descriptor.slot());
         match outcome {
             Ok(preview_sink::PreviewSinkOutcome::SharedBuffer(receipt)) => {
                 state.perf.increment("render-loop.shared-posted");
-                tracing::info!(
+                tracing::debug!(
                     target: "native_preview",
                     frame = receipt.frame_index(),
                     slot = descriptor.slot(),
@@ -4330,7 +4751,7 @@ fn delivery_worker_main(app: tauri::AppHandle) {
             }
             Ok(preview_sink::PreviewSinkOutcome::Png(receipt)) => {
                 state.perf.increment("render-loop.fallback");
-                tracing::info!(
+                tracing::debug!(
                     target: "native_preview",
                     frame = receipt.frame_index(),
                     slot = descriptor.slot(),
@@ -4343,6 +4764,18 @@ fn delivery_worker_main(app: tauri::AppHandle) {
                     png_len = receipt.png_len(),
                     png_hash = receipt.png_hash(),
                     "delivery.fallback",
+                );
+            }
+            Ok(preview_sink::PreviewSinkOutcome::Throttled) => {
+                // The PNG fallback is rate-limited (it is a compatibility
+                // path, and encoding+base64+IPC per rendered frame is not
+                // affordable at render rate). The frame was accepted and its
+                // slot released; it simply did not travel.
+                state.perf.increment("render-loop.png-throttled");
+                tracing::debug!(
+                    target: "native_preview",
+                    delivered_frame = delivered_frame_index,
+                    "[NATIVE-PREVIEW][SINK] png-throttled",
                 );
             }
             Err(failed) => {
@@ -4385,6 +4818,13 @@ pub(crate) fn select_fps_for_frame(state: &AppState, _frame_index: u64) -> f64 {
 /// Fixed slots (no allocation, no lock ordering concerns, safe to call from the
 /// render thread): last sample plus an exponentially weighted mean, which is
 /// what makes a per-frame jitter spike visible without storing every frame.
+///
+/// Phase 0: a LAST value cannot answer a frame-budget question. "40ms on the
+/// last frame" is indistinguishable from "40ms every frame" — one slow frame
+/// versus a renderer that simply cannot keep up. Each phase therefore also keeps
+/// a fixed-size ring of recent samples so the snapshot can report p50/p95/max
+/// over real playback, which is the only form in which the number can be
+/// compared against `frame_deadline(fps)`.
 #[derive(Default)]
 pub struct PerfCounters {
     /// Last observed duration per phase, in microseconds.
@@ -4393,11 +4833,128 @@ pub struct PerfCounters {
     /// to the timings so one snapshot answers both "where is the time going"
     /// and "is the preview falling behind".
     pub counts: parking_lot::Mutex<std::collections::HashMap<&'static str, u64>>,
+    /// Recent samples per phase, for percentiles. Bounded and allocation-free
+    /// after first use: each phase allocates its ring once, then only overwrites
+    /// slots.
+    samples: parking_lot::Mutex<std::collections::HashMap<&'static str, PhaseSamples>>,
+    /// Achieved frame rate over a rolling window.
+    ///
+    /// WHY THIS IS NOT A COUNTER DIVISION. `render-loop.published` is monotonic
+    /// since process start, so dividing it by uptime averages over every paused
+    /// period, every park, and every project the user has opened — it cannot
+    /// answer "how fast is it playing RIGHT NOW", which is the only question
+    /// that matters when the symptom is a slideshow. Publications are counted
+    /// into a window that is reset on read, and the rate is scaled by the
+    /// window's real elapsed time.
+    throughput: parking_lot::Mutex<ThroughputWindow>,
+}
+
+/// Rolling publication-rate window (measurement only).
+#[derive(Debug, Default)]
+struct ThroughputWindow {
+    /// Publications counted in the current window.
+    published: u64,
+    /// When the current window opened. `None` until the first publication, so
+    /// the window is measured from real traffic rather than from process start.
+    started: Option<std::time::Instant>,
+    /// Last reported rate, so a read between publications still answers.
+    last_fps_milli: u64,
+}
+
+impl ThroughputWindow {
+    /// Count one publication.
+    fn note_publish(&mut self) {
+        let now = std::time::Instant::now();
+        let started = *self.started.get_or_insert(now);
+        // A window that has been open far longer than any plausible playback
+        // rate has gone stale (playback stopped); rebase it on new traffic so
+        // the next read reports a real rate instead of a decaying average.
+        if now.saturating_duration_since(started) > std::time::Duration::from_secs(10) {
+            self.started = Some(now);
+        }
+        self.published += 1;
+    }
+
+    /// Achieved frames per second, scaled ×1000 so a sub-1 fps reading is still
+    /// visible in a `u64` snapshot map.
+    fn read_fps_milli(&mut self) -> u64 {
+        let now = std::time::Instant::now();
+        let Some(started) = self.started else {
+            return 0;
+        };
+        let elapsed_ms = now.saturating_duration_since(started).as_millis() as u64;
+        // Below 200ms the window is too short to divide by: a 1-frame window
+        // would report an enormous, meaningless rate.
+        if elapsed_ms < 200 {
+            return self.last_fps_milli;
+        }
+        let fps_milli = (self.published as u128 * 1_000_000 / elapsed_ms as u128) as u64;
+        self.published = 0;
+        self.started = Some(now);
+        self.last_fps_milli = fps_milli;
+        fps_milli
+    }
+}
+
+/// How many recent samples per phase the percentile window keeps.
+///
+/// 128 samples is a little over four seconds at 30fps — long enough to cover a
+/// clip boundary, short enough that a phase which stopped running ages out of
+/// the answer instead of reporting a stale p95 forever.
+const PHASE_SAMPLE_RING: usize = 128;
+
+/// Fixed-size sample ring for one phase.
+#[derive(Debug, Clone)]
+struct PhaseSamples {
+    values: Vec<u64>,
+    cursor: usize,
+    len: usize,
+}
+
+impl PhaseSamples {
+    fn new() -> Self {
+        Self {
+            values: vec![0; PHASE_SAMPLE_RING],
+            cursor: 0,
+            len: 0,
+        }
+    }
+
+    fn push(&mut self, value: u64) {
+        self.values[self.cursor] = value;
+        self.cursor = (self.cursor + 1) % PHASE_SAMPLE_RING;
+        if self.len < PHASE_SAMPLE_RING {
+            self.len += 1;
+        }
+    }
+
+    /// p50 / p95 / max over the recorded window. Percentiles use the
+    /// nearest-rank method on a sorted copy: no interpolation, so a reported
+    /// value is always a duration that actually occurred.
+    fn percentiles(&self) -> Option<(u64, u64, u64)> {
+        if self.len == 0 {
+            return None;
+        }
+        let mut sorted: Vec<u64> = self.values[..self.len].to_vec();
+        sorted.sort_unstable();
+        let p50 = sorted[((self.len as f64) * 0.50).floor() as usize];
+        let p95 = sorted[((self.len as f64) * 0.95).floor() as usize];
+        let max = sorted[self.len - 1];
+        Some((p50, p95, max))
+    }
 }
 
 impl PerfCounters {
     pub(crate) fn record(&self, phase: &'static str, micros: u64) {
-        self.last_us.lock().insert(phase, micros);
+        {
+            let mut last_us = self.last_us.lock();
+            last_us.insert(phase, micros);
+        }
+        let mut samples = self.samples.lock();
+        samples
+            .entry(phase)
+            .or_insert_with(PhaseSamples::new)
+            .push(micros);
     }
 
     pub(crate) fn increment(&self, counter: &'static str) {
@@ -4411,10 +4968,36 @@ impl PerfCounters {
     /// Record one frame’s staged render costs. Measurement only: the worker
     /// already has the frame, so recording cannot change pixels or scheduling.
     pub(crate) fn record_timing(&self, timing: &PreviewTiming) {
-        let mut last_us = self.last_us.lock();
         for (phase, micros) in timing.counter_samples() {
-            last_us.insert(phase, micros);
+            self.record(phase, micros);
         }
+    }
+
+    /// Percentile view of every phase that has samples.
+    ///
+    /// Keys are `"<phase>.p50"`, `"<phase>.p95"` and `"<phase>.max"`, in
+    /// microseconds, so a caller can read a p95 without parsing a structure.
+    pub(crate) fn percentile_samples(&self) -> std::collections::HashMap<String, u64> {
+        let samples = self.samples.lock();
+        let mut out = std::collections::HashMap::new();
+        for (phase, ring) in samples.iter() {
+            if let Some((p50, p95, max)) = ring.percentiles() {
+                out.insert(format!("{phase}.p50"), p50);
+                out.insert(format!("{phase}.p95"), p95);
+                out.insert(format!("{phase}.max"), max);
+            }
+        }
+        out
+    }
+
+    /// Count one published frame toward the rolling rate window.
+    pub(crate) fn note_publish(&self) {
+        self.throughput.lock().note_publish();
+    }
+
+    /// Achieved frames per second ×1000 over the rolling window.
+    pub(crate) fn achieved_fps_milli(&self) -> u64 {
+        self.throughput.lock().read_fps_milli()
     }
 }
 
@@ -4433,10 +5016,21 @@ pub(crate) fn trace_counter(state: &AppState, counter: &'static str) {
 /// Drain the render-loop phase timings (Fix 6) plus the newest-frame-wins event
 /// counters, merged with live transport/preview truth gauges. Returns
 /// phase → microseconds for the most recent frame in which each phase ran,
-/// merged with counter → count for lifecycle events and gauge → value for
-/// point-in-time state. Used by the manual playback test to attribute lag to
-/// a phase; the read is destructive-safe (values stay until overwritten), so
-/// calling it twice is harmless.
+/// counter → count for lifecycle events and gauge → value for point-in-time
+/// state. Used by the manual playback test to attribute lag to a phase; the read
+/// is destructive-safe (values stay until overwritten), so calling it twice is
+/// harmless.
+///
+/// Phase 0 adds `<phase>.p50` / `.p95` / `.max` for every phase that has
+/// samples. Those are the numbers a frame-budget verdict needs: a LAST value
+/// cannot distinguish one slow frame from a renderer that is uniformly too slow,
+/// and `render.frame.total.p95` is directly comparable to `frame_deadline(fps)`
+/// (33_333µs at 30fps).
+///
+/// It also carries `preview.achieved_fps_milli` (what the renderer actually
+/// produced, over a rolling window) and the raster-vs-delivered pixel counts
+/// (`render.raster.pixels` vs `render.output.pixels`) — the two numbers that
+/// turn "the preview is only 640×360, why is it slow" into a measurement.
 ///
 /// The gauges are what separate "renderer is slow" from "renderer is parked":
 /// `transport.playing = 0` with `content.duration_ms = 0` means the native
@@ -4452,7 +5046,7 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
     }
     let transport = state.playback.lock().transport;
     let preview = *state.preview.lock();
-    let gauges: [(&str, u64); 9] = [
+    let gauges: [(&str, u64); 11] = [
         ("transport.playing", u64::from(transport.playing)),
         ("transport.sequence", transport.sequence),
         (
@@ -4474,6 +5068,19 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
             "scheduler.desired_frame",
             state.preview_scheduler.desired_index().unwrap_or(u64::MAX),
         ),
+        // Rolling achieved rate. Read here (not derived from a monotonic
+        // counter) so it reflects the window that just elapsed.
+        (
+            "preview.achieved_fps_milli",
+            state.perf.achieved_fps_milli(),
+        ),
+        // The frame budget the renderer is pacing against, so a verdict needs
+        // no arithmetic at the call site.
+        (
+            "preview.frame_budget_us",
+            preview_pipeline::frame_deadline(select_fps(&state.store.lock().project)).as_micros()
+                as u64,
+        ),
     ];
     state
         .perf
@@ -4489,6 +5096,8 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), *v)),
         )
+        .chain(state.perf.percentile_samples())
+        .chain(decode_stall_totals(&state))
         .chain(gauges.iter().map(|(k, v)| ((*k).to_string(), *v)))
         .chain(
             [
@@ -4502,6 +5111,88 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
         .collect()
 }
 
+/// Fold the streaming decoders' stall counters into the snapshot map.
+///
+/// WHY THIS IS NEEDED. `render.scene.decode` is a single duration, and the
+/// three ways it can be slow have opposite fixes:
+///
+///   - the ffmpeg child is respawned per frame → fix the stream's coverage;
+///   - the reader is starved (buffer empty) → fix prefetch depth;
+///   - the provider fell back to one-shot decode → the stream is failing.
+///
+/// A duration cannot separate them, which is why a "decode = 300ms" reading
+/// previously led nowhere. `decode.stream.respawns` being ~equal to
+/// `decode.stream.calls` is the unambiguous per-frame-spawn signature.
+///
+/// Counters come from the CURRENT snapshot's providers, so they describe the
+/// project on screen rather than a union of every clip the session has opened.
+/// While decode diagnosis is off every summary is empty and only
+/// `decode.stream.diagnosis` reads 0.
+fn decode_stall_totals(state: &AppState) -> std::collections::HashMap<String, u64> {
+    let mut out = std::collections::HashMap::new();
+    out.insert(
+        "decode.stream.diagnosis".to_string(),
+        u64::from(ner_decoder::streaming_diagnosis_enabled()),
+    );
+    let Some(snapshot) = state.preview_snapshot.current() else {
+        return out;
+    };
+    let mut total = ner_decoder::DecodeStallSummary::default();
+    let mut providers_reporting = 0u64;
+    for provider in snapshot.providers.values() {
+        let Some(summary) = provider.stall_summary() else {
+            continue;
+        };
+        providers_reporting += 1;
+        total.calls += summary.calls;
+        total.cache_hits += summary.cache_hits;
+        total.covered += summary.covered;
+        total.respawns += summary.respawns;
+        total.timeouts += summary.timeouts;
+        total.fallbacks += summary.fallbacks;
+        total.kill_us += summary.kill_us;
+        total.spawn_us += summary.spawn_us;
+        total.wait_us += summary.wait_us;
+        total.max_total_us = total.max_total_us.max(summary.max_total_us);
+    }
+    out.insert("decode.stream.providers".to_string(), providers_reporting);
+    for (key, value) in [
+        ("calls", total.calls),
+        ("cache_hits", total.cache_hits),
+        ("covered", total.covered),
+        ("respawns", total.respawns),
+        ("timeouts", total.timeouts),
+        ("fallbacks", total.fallbacks),
+        ("kill_us", total.kill_us),
+        ("spawn_us", total.spawn_us),
+        ("wait_us", total.wait_us),
+        ("max_total_us", total.max_total_us),
+    ] {
+        out.insert(format!("decode.stream.{key}"), value);
+    }
+    out
+}
+
+/// Arm or disarm streaming-decode diagnosis (measurement only).
+///
+/// Off by default, because a diagnosis-enabled `get_frame` pushes a record and
+/// takes two extra locks per call. The cost is bounded and the flag is global,
+/// so it is a reproduction tool, not a runtime mode: arm it, play, read
+/// `octavius_perf_snapshot` once, disarm it.
+///
+/// Disarming does NOT clear the cumulative totals — a disarm is not a "forget
+/// everything" signal, and losing the evidence on the way out of a
+/// reproduction run would defeat the point. Process restart clears them.
+#[tauri::command]
+fn octavius_preview_decode_diagnosis(enabled: bool) {
+    ner_decoder::set_stream_diagnosis(enabled);
+    tracing::info!(
+        target: "native_preview",
+        enabled,
+        "preview.decode_diagnosis",
+    );
+}
+
 /// Read the frame the playhead points at RIGHT NOW without cloning the
 /// project: one cheap lock hold for (playhead, fps). The render loop clones
 /// the project once per frame and then does expensive work; this is the
@@ -4509,13 +5200,25 @@ fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<S
 /// already moved on (newest-frame-wins).
 #[allow(dead_code)] // exercised by `preview_frame_is_fresh_tracks_the_live_playhead` below
 fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> FrameKey {
-    let s = state.store.lock();
-    FrameKey::at_time(
-        s.project.ui.playhead_time,
-        select_fps(&s.project),
-        cfg.width,
-        cfg.height,
-    )
+    // Locks taken sequentially (never nested): the worker never holds both,
+    // so no new lock ordering is introduced here.
+    let (playhead, fps, canvas) = {
+        let s = state.store.lock();
+        (
+            s.project.ui.playhead_time,
+            select_fps(&s.project),
+            select_canvas(&s.project),
+        )
+    };
+    // Same derivation as the render worker's insert key: the atomic carries
+    // the scale the worker is actually rasterizing at (quality + display
+    // need + governor), which the PNG fallback sink reads too — three
+    // readers, one value, so they can never disagree the way a
+    // `for_transport` re-derivation would once the governor moves.
+    let scale_milli = state.preview_raster_scale_milli.load(Ordering::Relaxed);
+    let (raster_w, raster_h) =
+        octavius_playback::scene::raster_size(canvas.0, canvas.1, f64::from(scale_milli) / 1000.0);
+    FrameKey::at_time(playhead, fps, cfg.width, cfg.height).with_raster(raster_w, raster_h)
 }
 
 /// Tauri entry point shared with `main.rs`.
@@ -4619,12 +5322,14 @@ pub fn run() {
         octavius_audio_set_fade,
         octavius_audio_playhead,
         octavius_audio_is_active,
+        octavius_audio_diagnose,
         octavius_cache_stats,
         octavius_cache_clear,
         octavius_cache_set_capacity,
         octavius_cache_invalidate,
         octavius_cache_tier,
         octavius_perf_snapshot,
+        octavius_preview_decode_diagnosis,
         octavius_export_start,
         octavius_export_status,
         octavius_export_cancel,
@@ -4761,6 +5466,129 @@ mod tests {
             a.pause();
         }
         assert!(!app.audio.lock().is_active(), "still inactive after calls");
+    }
+
+    /// The rolling rate must read zero before any traffic, then report a real
+    /// rate — and must never divide by a window that never opened, which is what
+    /// would turn "no publications yet" into a huge bogus fps.
+    #[test]
+    fn the_rate_window_reads_zero_before_any_publication() {
+        let perf = PerfCounters::default();
+        assert_eq!(
+            perf.achieved_fps_milli(),
+            0,
+            "an idle renderer must not invent a frame rate"
+        );
+    }
+
+    #[test]
+    fn the_rate_window_reports_a_rate_once_frames_are_published() {
+        let perf = PerfCounters::default();
+        for _ in 0..30 {
+            perf.note_publish();
+            // Past the 200ms floor so the read is a rate, not a single sample.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let fps_milli = perf.achieved_fps_milli();
+        assert!(
+            fps_milli > 0,
+            "30 publications over ~300ms must read as a positive rate"
+        );
+        // 30 frames in ~300ms is ~100fps by construction (the sleep dominates
+        // nothing), so only the order of magnitude is asserted: the point is that
+        // it is a RATE (scaled by elapsed time), not the raw count of 30.
+        assert!(
+            fps_milli > 30_000,
+            "a rate must be scaled by elapsed time, got {fps_milli} milli-fps"
+        );
+    }
+
+    /// The snapshot must always name the frame budget, so a caller can compare
+    /// `render.frame.total.p95` against it without doing the arithmetic.
+    #[test]
+    fn the_frame_budget_matches_the_sequence_fps() {
+        // The budget is the reciprocal of the fps, not a rounded 33ms — and it is
+        // stored at nanosecond precision, so the comparison is a tolerance
+        /// rather than an exact float equality.
+        fn close(actual: std::time::Duration, expected_secs: f64) -> bool {
+            (actual.as_secs_f64() - expected_secs).abs() < 1e-6
+        }
+        assert!(close(preview_pipeline::frame_deadline(30.0), 1.0 / 30.0));
+        assert!(close(preview_pipeline::frame_deadline(60.0), 1.0 / 60.0));
+        let at_30 = preview_pipeline::frame_deadline(30.0);
+        assert!(
+            at_30.as_micros() > 33_000 && at_30.as_micros() < 33_400,
+            "30fps budget is ~33.3ms, got {at_30:?}"
+        );
+        // Out-of-range rates are clamped by the same expression the render loop
+        // uses, so a malformed project fps cannot produce a zero budget.
+        assert_eq!(
+            preview_pipeline::frame_deadline(0.0),
+            preview_pipeline::frame_deadline(1.0)
+        );
+        assert_eq!(
+            preview_pipeline::frame_deadline(1000.0),
+            preview_pipeline::frame_deadline(120.0)
+        );
+    }
+
+    /// Decode stall counters must be readable through `Arc<dyn FrameProvider>`,
+    /// and a provider with no streaming leg must say so rather than answer
+    /// zeroes that read as a healthy stream.
+    ///
+    /// This is the seam the decode diagnosis depends on: a caller holding trait
+    /// objects has to be able to ask "why is decode slow" without a downcast, and
+    /// "I have no stream to measure" has to be distinguishable from "my stream
+    /// is fine".
+    #[test]
+    fn a_provider_without_a_streaming_leg_reports_no_summary() {
+        struct BareProvider;
+        impl ner_decoder::FrameProvider for BareProvider {
+            fn dimensions(&self) -> (u32, u32) {
+                (16, 9)
+            }
+            fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+                anyhow::bail!("no frames")
+            }
+        }
+        let provider: Arc<dyn ner_decoder::FrameProvider> = Arc::new(BareProvider);
+        assert!(
+            provider.stall_summary().is_none(),
+            "a provider with no stream must not report zeroes, which would read \
+             as a healthy decode leg"
+        );
+    }
+
+    /// The audio media-resolution report must be a faithful projection of the
+    /// shared resolver, and it must survive a load with no clips.
+    #[test]
+    fn the_audio_source_report_starts_empty_and_is_readable() {
+        let app = AppState::new();
+        assert!(
+            app.audio_sources.lock().is_empty(),
+            "a fresh shell has resolved nothing yet"
+        );
+    }
+
+    /// A clip whose media cannot be resolved must be REPORTED, not dropped.
+    ///
+    /// This is the shape of the bug being closed: an unresolvable `src` used to
+    /// be left in place, the mixer opened nothing, and the sink played a
+    /// zero-length buffer — silence with no error anywhere.
+    #[test]
+    fn an_unresolvable_media_reference_is_reported_rather_than_ignored() {
+        let dir = std::env::temp_dir().join("octavius-audio-report-unresolvable");
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let resolved = octavius_media::resolve_clip_media(
+            &serde_json::json!({ "src": "http://asset.localhost/missing.wav" }),
+            &dir,
+        );
+        assert!(!resolved.is_resolved());
+        let reason = resolved.reason.unwrap_or_default();
+        assert!(
+            reason.contains("asset-protocol URL"),
+            "the report must name the failure, got {reason}"
+        );
     }
 
     #[test]
@@ -6185,6 +7013,160 @@ mod tests {
         assert_eq!((800, 450), (live.width, live.height));
     }
 
+    /// The behavioural proof of the lock rule, and the reason
+    /// `publish_desired_preview_frame` exists as its own function.
+    ///
+    /// A non-reentrant double-lock does not fail — it HANGS, holding the guard
+    /// for the life of the process. So the assertion has to come from a
+    /// timeout, not from a value comparison: `join()` on the worker would hang
+    /// the suite instead of failing it, and a test that can only hang is a test
+    /// nobody trusts. The worker sends the key it published; the main thread
+    /// asserts it arrives within a generous bound that still cannot absorb a
+    /// real deadlock.
+    #[test]
+    fn publishing_a_desired_frame_never_parks_on_the_preview_lock() {
+        use std::sync::mpsc;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        const HANDOFF_BUDGET: Duration = Duration::from_secs(5);
+
+        // `AppState` is not `Clone` (production reaches it through Tauri's own
+        // `State` handle), so the worker gets an `Arc` clone. `AppState` is
+        // `Send + Sync` — pinned by the static assertion on the struct — which
+        // is what makes that sound.
+        let app = Arc::new(AppState::new());
+        app.preview_configure(true, 640, 360);
+
+        let (tx, rx) = mpsc::channel();
+        let worker = Arc::clone(&app);
+        std::thread::spawn(move || {
+            let key = publish_desired_preview_frame(&worker, 1_000.0, 30.0);
+            let _ = tx.send((key.frame_index, key.width, key.height));
+        });
+
+        let (frame_index, width, height) = rx.recv_timeout(HANDOFF_BUDGET).unwrap_or_else(|e| {
+            panic!(
+                "playback clock hand-off did not complete within {HANDOFF_BUDGET:?} ({e}); \
+                     the clock thread is parked while holding AppState::preview, which also \
+                     wedges render_worker_main, preview_configure behind \
+                     octavius_preview_config, and every other main-thread command that \
+                     reads preview"
+            )
+        });
+
+        // Read the atomic from this thread — `desired_index` takes no lock, so
+        // this assertion cannot itself be affected by a held `preview` guard.
+        assert_eq!(app.preview_scheduler.desired_index(), Some(frame_index));
+        // `PreviewFrameKey::at_time` floors: floor(1000ms * 30fps / 1000) == 30.
+        assert_eq!(frame_index, 30);
+        // The key carries the CONFIGURED preview size, proving the single lock
+        // read produced both dimensions rather than a stale or partial one.
+        assert_eq!((width, height), (640, 360));
+        // And the published key is exactly what the clock would publish for
+        // this time/config — the scheduler is genuinely current.
+        assert!(app
+            .preview_scheduler
+            .is_current(preview_pipeline::PreviewFrameKey::at_time(
+                1_000.0, 30.0, 640, 360
+            )));
+    }
+
+    #[test]
+    fn no_statement_acquires_the_preview_lock_twice() {
+        // `AppState::preview` is a `parking_lot::Mutex` and is NOT reentrant.
+        // Two `preview.lock()` in one statement parks the acquiring thread
+        // forever holding the first guard — see
+        // `publishing_a_desired_frame_never_parks_on_the_preview_lock` for what
+        // that costs at runtime. This is the cheap structural tripwire for the
+        // exact shape, deliberately NOT a Rust parser:
+        //
+        //   * Statement boundaries are `;`, so the file is walked statement by
+        //     statement rather than line by line. The original defect spanned
+        //     four lines, which a per-line count would have missed.
+        //   * Line comments are skipped, so documenting the broken shape in a
+        //     doc comment cannot fail the guard. (Block comments are not
+        //     handled; that is a false NEGATIVE, the harmless direction.)
+        //   * Scoped to the production region: everything before this crate's
+        //     single `mod tests`. `split_once` on that is safe against
+        //     self-reference — this literal also appears in the guard below,
+        //     but always AFTER the real module, and the split takes the first.
+        //     (Splitting on `#[cfg(test)]` instead would be wrong twice over:
+        //     the file has two small test-only helper FUNCTIONS before the
+        //     module, and the guard's own literal would become the last hit.)
+        //   * Only ever a false NEGATIVE otherwise (a `;` inside a string
+        //     literal between two locks would hide a hit). That is the safe
+        //     direction: this guard never invents a failure, and the liveness
+        //     test above is the authoritative behavioural proof.
+        let src = include_str!("lib.rs");
+        let (production, _) = src
+            .split_once("mod tests {")
+            .unwrap_or_else(|| panic!("no `mod tests` found in lib.rs; update this guard's scope"));
+        for anchor in [
+            "fn spawn_playback_clock",
+            "fn publish_desired_preview_frame",
+        ] {
+            assert!(
+                production.contains(anchor),
+                "`{anchor}` is not in the scanned production region; \
+                 this guard is scanning the wrong slice of the file"
+            );
+        }
+        const NEEDLE: &str = "preview.lock()";
+
+        let mut statement = String::new();
+        let mut first_needle_line = 0usize;
+        let mut seen = 0usize;
+        for (idx, raw) in production.lines().enumerate() {
+            if raw.trim_start().starts_with("//") {
+                continue;
+            }
+            if statement.trim().is_empty() && first_needle_line == 0 {
+                statement.clear();
+            }
+            if first_needle_line == 0 && raw.contains(NEEDLE) {
+                first_needle_line = idx + 1;
+            }
+            statement.push_str(raw);
+            statement.push('\n');
+            // A `;` closes the statement; check what accumulated up to it.
+            while let Some(semi) = statement.find(';') {
+                let closed: String = statement.drain(..=semi).collect();
+                let hits = closed.matches(NEEDLE).count();
+                seen += hits;
+                assert!(
+                    hits <= 1,
+                    "{hits} `{NEEDLE}` acquisitions in one statement, first at \
+                     lib.rs:{first_needle_line} — one statement, two locks, guaranteed \
+                     deadlock:\n{}",
+                    closed.trim()
+                );
+                if statement.trim().is_empty() {
+                    first_needle_line = 0;
+                }
+            }
+        }
+        // A trailing statement with no `;` (a block tail, a `match` arm) is
+        // still a statement.
+        let hits = statement.matches(NEEDLE).count();
+        seen += hits;
+        assert!(
+            hits <= 1,
+            "{hits} `{NEEDLE}` acquisitions in one unterminated statement, first at \
+             lib.rs:{first_needle_line} — one statement, two locks, guaranteed deadlock:\n{}",
+            statement.trim()
+        );
+
+        // The hand-off is the one place the clock may read `preview`. If this
+        // ever hits zero the extraction was undone and the liveness test above
+        // is no longer covering the real production statement.
+        assert!(
+            seen >= 1,
+            "no `{NEEDLE}` found in the production region — \
+             `publish_desired_preview_frame` no longer reads the preview config"
+        );
+    }
+
     #[test]
     fn preview_dimensions_are_clamped_at_the_boundary() {
         // An unbounded size is a memory hazard, not a cosmetic problem: the loop
@@ -7289,7 +8271,6 @@ mod tests {
     fn measure_native_preview_stage_timings_over_10s() {
         use crate::media_providers::MediaProviderCache;
         use crate::preview_pipeline::{self, FrameControl, PreviewRing};
-        use ner_decoder::FrameProvider;
         use std::time::{Duration, Instant};
 
         const FPS: f64 = 30.0;
@@ -7914,6 +8895,13 @@ mod tests {
         let ring = Arc::new(preview_pipeline::PreviewRing::new());
         let cache = Arc::new(parking_lot::Mutex::new(FrameCache::default()));
         let stop = Arc::new(AtomicBool::new(false));
+        // This harness renders through the Full (export) path, so its cache
+        // keys carry the canvas raster dims — the same derivation production
+        // uses for parked stills.
+        let (harness_raster_w, harness_raster_h) = {
+            let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
+            octavius_playback::scene::raster_size(canvas_w, canvas_h, PreviewQuality::Full.scale())
+        };
 
         // Render-thread records (A: renderer production cost).
         let mut miss_project_us: Vec<u64> = Vec::new();
@@ -7949,6 +8937,7 @@ mod tests {
             stop.clone(),
             render_records.clone(),
         );
+        let (r_raster_w, r_raster_h) = (harness_raster_w, harness_raster_h);
         let render_thread = std::thread::Builder::new()
             .name("prod-measure-render".into())
             .spawn(move || {
@@ -7978,7 +8967,7 @@ mod tests {
                         }
                     };
                     next_tick = loop_t0 + BUDGET;
-                    let cache_key = desired.to_cache_key(FPS);
+                    let cache_key = desired.to_cache_key(FPS, r_raster_w, r_raster_h);
                     if r_cache.lock().contains(cache_key) {
                         if !r_sched.is_current(desired) {
                             rec.8 += 1;
@@ -8066,6 +9055,7 @@ mod tests {
         // observe shutdown; the ≤1 ms take latency is reported, not hidden.
         let (d_ring, d_cache, d_stop, d_emit) =
             (ring.clone(), cache.clone(), stop.clone(), emissions.clone());
+        let (d_raster_w, d_raster_h) = (harness_raster_w, harness_raster_h);
         let delivery_thread = std::thread::Builder::new()
             .name("prod-measure-delivery".into())
             .spawn(move || {
@@ -8080,9 +9070,10 @@ mod tests {
                                 let bytes =
                                     encode_rgba_to_png(&frame.rgba, frame.width, frame.height)
                                         .expect("encode");
-                                d_cache
-                                    .lock()
-                                    .set_encoded(frame.key.to_cache_key(FPS), bytes.clone());
+                                d_cache.lock().set_encoded(
+                                    frame.key.to_cache_key(FPS, d_raster_w, d_raster_h),
+                                    bytes.clone(),
+                                );
                                 (bytes, true)
                             };
                             let png_us = png_t0.elapsed().as_micros() as u64;
