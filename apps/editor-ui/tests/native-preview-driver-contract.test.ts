@@ -10,8 +10,8 @@
  *     `octavius_render_frame`, with the right argument NAMES (Tauri renames
  *     command args to camelCase, so Rust's `time_ms` must be sent as `timeMs` —
  *     an easy and silent failure);
-  *   - a default size of `0` is sent explicitly, so the shell uses the active
-  *     preview size rather than the UI guessing one;
+ *   - a default size of `0` is sent explicitly, so the shell uses the active
+ *     preview size rather than the UI guessing one;
  *   - outside the Tauri shell nothing is issued and every call resolves to
  *     `null`, which is the caller's signal to leave the web path in charge;
  *   - the two payload shapes match the Rust structs field-for-field;
@@ -21,29 +21,39 @@
  * RUN: node --import tsx --test tests/native-preview-driver-contract.test.ts
  */
 
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
 	NATIVE_PREVIEW_CONFIG_FIELDS,
 	NATIVE_RENDERED_FRAME_FIELDS,
-	adoptNativePreviewDefault,
-	createNativePreviewRouter,
-	isNativePreviewEnabled,
-	requestNativeFrame,
-	setNativePreviewEnabled,
 	type NativePreviewConfig,
 	type NativePreviewInvoke,
 	type NativeRenderedFrame,
+	__resetNativePreviewDisplayForTests,
+	adoptNativePreviewDefault,
+	adoptNativePreviewDefaultDetailed,
+	createNativePreviewRouter,
+	isNativePreviewEnabled,
+	requestNativeFrame,
+	resizeNativePreview,
+	setNativePreviewEnabled,
 } from "../src/features/editor/player/native-preview-driver";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DRIVER_SRC = join(HERE, "../src/features/editor/player/native-preview-driver.ts");
+const DRIVER_SRC = join(
+	HERE,
+	"../src/features/editor/player/native-preview-driver.ts",
+);
 
-const SAMPLE_CONFIG: NativePreviewConfig = { enabled: true, width: 640, height: 360 };
+const SAMPLE_CONFIG: NativePreviewConfig = {
+	enabled: true,
+	width: 640,
+	height: 360,
+};
 
 const TINY_PNG_B64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -154,10 +164,18 @@ test("the exported helpers drive the production router, not a private copy", asy
 	};
 	try {
 		const cfg = await setNativePreviewEnabled(true);
-		assert.deepEqual(cfg, SAMPLE_CONFIG, "the helper must return the shell's config");
+		assert.deepEqual(
+			cfg,
+			SAMPLE_CONFIG,
+			"the helper must return the shell's config",
+		);
 
 		const frame = await requestNativeFrame(1000);
-		assert.deepEqual(frame, SAMPLE_FRAME, "the helper must return the shell's frame");
+		assert.deepEqual(
+			frame,
+			SAMPLE_FRAME,
+			"the helper must return the shell's frame",
+		);
 
 		assert.deepEqual(
 			calls.map((c) => c.command),
@@ -191,8 +209,14 @@ test("outside the shell every route resolves to null and issues nothing", async 
 // ---------------------------------------------------------------------------
 
 test("the config payload is exactly the three Rust PreviewConfig fields", () => {
-	assert.deepEqual([...NATIVE_PREVIEW_CONFIG_FIELDS], ["enabled", "width", "height"]);
-	assert.deepEqual([...NATIVE_PREVIEW_CONFIG_FIELDS].sort(), Object.keys(SAMPLE_CONFIG).sort());
+	assert.deepEqual(
+		[...NATIVE_PREVIEW_CONFIG_FIELDS],
+		["enabled", "width", "height"],
+	);
+	assert.deepEqual(
+		[...NATIVE_PREVIEW_CONFIG_FIELDS].sort(),
+		Object.keys(SAMPLE_CONFIG).sort(),
+	);
 });
 
 test("the rendered-frame payload is exactly the four Rust RenderedFrameView fields", () => {
@@ -223,8 +247,16 @@ test("a rendered frame decodes to a real PNG", () => {
 
 test("the driver does not poll", () => {
 	const src = readFileSync(DRIVER_SRC, "utf8");
-	for (const token of ["setInterval", "setTimeout", "requestAnimationFrame", "setImmediate"]) {
-		assert.ok(!src.includes(token), `must not use ${token} — the shell pushes frames`);
+	for (const token of [
+		"setInterval",
+		"setTimeout",
+		"requestAnimationFrame",
+		"setImmediate",
+	]) {
+		assert.ok(
+			!src.includes(token),
+			`must not use ${token} — the shell pushes frames`,
+		);
 	}
 });
 
@@ -247,7 +279,9 @@ test("the driver cannot touch the store, the playhead or the project", () => {
 
 	// Only the bridge may be imported, so outside the shell this module has no
 	// reachable effect at all.
-	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
+	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map(
+		(m) => m[1],
+	);
 	assert.deepEqual(froms, ["../bridge/native-event-bridge"]);
 });
 
@@ -271,7 +305,11 @@ test("Lock 6: adopting the shell default mirrors the shell's answer, not the pro
 	// The shell is authoritative. If it answers `enabled: true` (post-proof-gate
 	// state) the UI must believe it, even though the probe passed `false`.
 	const adoptedOn = await adoptNativePreviewDefault((enabled) => {
-		assert.equal(enabled, isNativePreviewEnabled(), "probe sends current belief");
+		assert.equal(
+			enabled,
+			isNativePreviewEnabled(),
+			"probe sends current belief",
+		);
 		return Promise.resolve({ enabled: true, width: 640, height: 360 });
 	});
 	assert.equal(adoptedOn, true);
@@ -286,7 +324,11 @@ test("Lock 6: a probe failure keeps the previous belief (never lights up from an
 	const after = await adoptNativePreviewDefault(() =>
 		Promise.reject(new Error("ipc down")),
 	);
-	assert.equal(after, true, "a failed probe must not silently switch the preview off");
+	assert.equal(
+		after,
+		true,
+		"a failed probe must not silently switch the preview off",
+	);
 });
 
 test("Lock 6: off-shell (null answer) keeps the current belief", async () => {
@@ -303,4 +345,117 @@ test("Lock 6: the driver mentions the Rust policy owner so the flip has a home",
 		src.includes("preview_default.rs"),
 		"the driver must point at the single Rust policy file that owns the default",
 	);
+});
+
+// ---------------------------------------------------------------------------
+// Display size — the surface's geometry is replayed, never re-derived
+//
+// These run LAST on purpose: they install a shell and record what reaches the
+// wire, and the tests above pin the bare (`0,0`) derive signal while no
+// resize has happened yet.
+// ---------------------------------------------------------------------------
+
+/** Install a recording Tauri host; returns the calls and a restore. */
+function installRecordingShell(): {
+	calls: RecordedCall[];
+	restore: () => void;
+} {
+	const previous = (globalThis as { window?: unknown }).window;
+	const calls: RecordedCall[] = [];
+	(globalThis as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string, args?: Record<string, unknown>) {
+				calls.push({ command, args });
+				return Promise.resolve(SAMPLE_CONFIG);
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+	return {
+		calls,
+		restore: () => {
+			// Assignment (not `delete`): `isNativeShell` guards on
+			// `typeof window === "undefined"`, which an `undefined` value
+			// satisfies exactly as an absent property does.
+			(globalThis as { window?: unknown }).window = previous;
+		},
+	};
+}
+
+test("resize records the display size and forwards it through configure", async () => {
+	const { calls, restore } = installRecordingShell();
+	try {
+		resizeNativePreview(1920, 1080);
+		await Promise.resolve();
+		assert.equal(calls[0].command, "octavius_preview_config");
+		assert.deepEqual(calls[0].args, {
+			enabled: isNativePreviewEnabled(),
+			width: 1920,
+			height: 1080,
+		});
+	} finally {
+		restore();
+	}
+});
+
+test("a bare setNativePreviewEnabled replays the last display size", async () => {
+	const { calls, restore } = installRecordingShell();
+	try {
+		await setNativePreviewEnabled(true);
+		// NOT {0,0}: flipping the control must not throw away the geometry the
+		// surface asked for — that was issue 1's silent resolution reset.
+		assert.deepEqual(calls[0].args, {
+			enabled: true,
+			width: 1920,
+			height: 1080,
+		});
+	} finally {
+		restore();
+	}
+});
+
+test("a bare adoption probe replays the display size too", async () => {
+	const { calls, restore } = installRecordingShell();
+	try {
+		await adoptNativePreviewDefault();
+		assert.equal(calls[0].command, "octavius_preview_config");
+		assert.deepEqual(calls[0].args, {
+			enabled: isNativePreviewEnabled(),
+			width: 1920,
+			height: 1080,
+		});
+	} finally {
+		restore();
+	}
+});
+
+test("detailed adoption separates a real answer from a kept belief", async () => {
+	const failed = await adoptNativePreviewDefaultDetailed(() =>
+		Promise.reject(new Error("ipc down")),
+	);
+	assert.deepEqual(
+		failed,
+		{ enabled: isNativePreviewEnabled(), fromShell: false },
+		"a failed probe must be distinguishable, or a silent failure is mistaken for a state",
+	);
+	const answered = await adoptNativePreviewDefaultDetailed(() =>
+		Promise.resolve({ enabled: true, width: 640, height: 360 }),
+	);
+	assert.deepEqual(answered, { enabled: true, fromShell: true });
+});
+
+test("forgetting the display size restores the derive signal", async () => {
+	__resetNativePreviewDisplayForTests();
+	const { calls, restore } = installRecordingShell();
+	try {
+		await setNativePreviewEnabled(true);
+		assert.deepEqual(
+			calls[0].args,
+			{ enabled: true, width: 0, height: 0 },
+			'before any resize the bare 0x0 must still mean "use the preview budget"',
+		);
+	} finally {
+		restore();
+	}
 });
