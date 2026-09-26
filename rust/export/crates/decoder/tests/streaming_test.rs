@@ -154,6 +154,88 @@ fn streaming_beginning_and_end_match_oracle() {
     }
 }
 
+// ── Non-blocking peek (`try_get_frame`) ────────────────────────────────
+// The live fast path calls this every tick: it must return immediately
+// (never the 5 s wait, never the 15 s fallback decode) and either serve the
+// exact frame or report a miss the renderer holds through.
+
+/// A memoize-cache hit serves oracle-exact pixels with no stream contact.
+#[test]
+fn try_get_cache_hit_serves_oracle_pixels() {
+    let path = testsrc_video_path();
+    let (stream, oracle) = open_pair(&path);
+    stream.get_frame(500.0).expect("warm the memoize cache");
+    let expected = oracle.get_frame(500.0).expect("oracle frame");
+
+    let t0 = std::time::Instant::now();
+    let hit = FrameProvider::try_get_frame(&stream, 500.0).expect("cache hit must serve");
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(1),
+        "a cache hit must be immediate"
+    );
+    assert_eq!((hit.width, hit.height), (expected.width, expected.height));
+    assert!((hit.pts_ms - expected.pts_ms).abs() < 1.0);
+    assert_eq!(hit.data, expected.data);
+    assert_eq!(stream.try_peek_stats().0, 1, "one hit recorded");
+}
+
+/// A far-ahead request on a live stream misses immediately: every buffered
+/// front is stale (discarded under the buffer lock, so no reader race can
+/// conjure a match), no respawn fires inside the discard window, and the
+/// stream still serves the correct frame afterwards.
+#[test]
+fn try_get_far_ahead_miss_is_immediate_and_stream_survives() {
+    let path = testsrc_video_path();
+    let (stream, oracle) = open_pair(&path);
+    stream.get_frame(0.0).expect("open the child");
+    let restarts_before = stream.stream_restarts();
+
+    let t0 = std::time::Instant::now();
+    let miss = FrameProvider::try_get_frame(&stream, 1990.0);
+    let elapsed = t0.elapsed();
+    assert!(miss.is_none(), "nothing buffered can match near-end yet");
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "a miss must return immediately, took {elapsed:?}"
+    );
+    assert_eq!(
+        stream.stream_restarts(),
+        restarts_before,
+        "no respawn inside the window"
+    );
+    assert_eq!(stream.try_peek_stats().1, 1, "one miss recorded");
+
+    // The stale discards must not corrupt the stream: the next exact frame
+    // still serves (respawning if the discards moved the window).
+    assert_same_frame(33.333, &stream, &oracle);
+}
+
+/// Whatever a peek returns for a live position is either a miss or the exact
+/// frame — never a wrong frame.
+#[test]
+fn try_get_live_position_returns_miss_or_exact_frame() {
+    let path = testsrc_video_path();
+    let (stream, oracle) = open_pair(&path);
+    stream.get_frame(0.0).expect("open the child");
+
+    let t0 = std::time::Instant::now();
+    let outcome = FrameProvider::try_get_frame(&stream, 33.333);
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(2),
+        "a peek must return immediately"
+    );
+    if let Some(frame) = outcome {
+        let expected = oracle.get_frame(33.333).expect("oracle frame");
+        assert!(
+            (frame.pts_ms - expected.pts_ms).abs() < 1.0,
+            "peek PTS must match"
+        );
+        assert_eq!(frame.data, expected.data, "peek pixels must match");
+    }
+    let (hits, misses) = stream.try_peek_stats();
+    assert_eq!(hits + misses, 1, "exactly one peek outcome recorded");
+}
+
 /// Regression tests for the forward-discard reader deadlock: any jump ahead
 /// of the 8-frame prefetch horizon used to park the reader on stale frames
 /// while the consumer waited for an unreachable PTS, burning the full 5 s
