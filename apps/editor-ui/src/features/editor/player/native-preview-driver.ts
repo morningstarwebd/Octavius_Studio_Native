@@ -112,7 +112,9 @@ export interface NativePreviewRouter {
  * gate scans source text for `invoke("<command>")`, so routing them through a
  * constants map would make the tripwire blind to this surface.
  */
-export function createNativePreviewRouter(invoke: NativePreviewInvoke): NativePreviewRouter {
+export function createNativePreviewRouter(
+	invoke: NativePreviewInvoke,
+): NativePreviewRouter {
 	const settle = <T>(pending: Promise<T> | null): Promise<T | null> =>
 		pending ?? Promise.resolve(null);
 
@@ -139,7 +141,9 @@ export function createNativePreviewRouter(invoke: NativePreviewInvoke): NativePr
 		// `time_ms` on the Rust side; Tauri expects camelCase from JS.
 		renderFrame: (timeMs: number, width = 0, height = 0) => {
 			if (isNativeShell()) {
-				console.log(`[octavius-diag] render_frame timeMs=${timeMs} ${width}x${height}`);
+				console.log(
+					`[octavius-diag] render_frame timeMs=${timeMs} ${width}x${height}`,
+				);
 			}
 			return settle(
 				invoke<NativeRenderedFrame>("octavius_render_frame", {
@@ -186,20 +190,51 @@ export function isNativePreviewEnabled(): boolean {
  * holds and nothing changes on its side. `probe` is injectable so the adoption
  * rule is testable without Tauri.
  *
- * Resolves to the state now believed. A probe failure keeps the previous belief
- * (never light up from an error).
+ * The outcome of one probe: the belief, plus whether it came from the shell.
+ * `fromShell: false` means nobody answered (IPC failure / no host), so a
+ * caller that can retry must not mistake a kept belief for a state.
  */
-export async function adoptNativePreviewDefault(
-	probe: (
-		enabled: boolean,
-	) => Promise<NativePreviewConfig | null> = (enabled) =>
-		nativePreviewRouter.configure(enabled),
-): Promise<boolean> {
+export interface NativePreviewAdoption {
+	/** The state now believed — the shell's answer, or the kept belief. */
+	enabled: boolean;
+	/** Whether a shell actually answered. `false` means "ask again". */
+	fromShell: boolean;
+}
+
+/**
+ * Adopt the shell's preview state WITHOUT changing it — detailed form.
+ *
+ * A probe that never reached the shell is not an answer: the default probe
+ * also REPLAYS the surface's last display size (a retried probe must not
+ * re-derive a budget size over geometry the monitor already asked for).
+ * Resolves with `{ enabled, fromShell }` so the caller can retry on
+ * `fromShell: false` instead of parking on a silent failure.
+ */
+export async function adoptNativePreviewDefaultDetailed(
+	probe: (enabled: boolean) => Promise<NativePreviewConfig | null> = (
+		enabled,
+	) =>
+		nativePreviewRouter.configure(
+			enabled,
+			displaySize?.width ?? 0,
+			displaySize?.height ?? 0,
+		),
+): Promise<NativePreviewAdoption> {
 	const config = await probe(isNativePreviewEnabled()).catch(() => null);
 	// The shell answers with whatever it actually holds; mirror that, never the
 	// argument we probed with.
 	previewEnabled = config?.enabled ?? previewEnabled;
-	return previewEnabled;
+	return { enabled: previewEnabled, fromShell: config !== null };
+}
+
+/**
+ * The belief after one probe — the boolean form every existing caller wants.
+ * A probe failure keeps the previous belief (never light up from an error).
+ */
+export async function adoptNativePreviewDefault(
+	probe?: (enabled: boolean) => Promise<NativePreviewConfig | null>,
+): Promise<boolean> {
+	return (await adoptNativePreviewDefaultDetailed(probe)).enabled;
 }
 
 /**
@@ -214,7 +249,14 @@ export async function setNativePreviewEnabled(
 	width = 0,
 	height = 0,
 ): Promise<NativePreviewConfig | null> {
-	const config = await nativePreviewRouter.configure(enabled, width, height);
+	// A bare call (both sizes `0`) replays the geometry the surface asked for:
+	// re-deriving would silently swap the screen back to the preview-budget
+	// resolution every time the control is flipped. Before the first resize
+	// there is nothing to replay, and `0` keeps meaning "derive" as before.
+	const explicit = width !== 0 || height !== 0;
+	const w = explicit ? width : (displaySize?.width ?? 0);
+	const h = explicit ? height : (displaySize?.height ?? 0);
+	const config = await nativePreviewRouter.configure(enabled, w, h);
 	// Mirror the shell's answer, never the request: a command that resolved with
 	// `enabled: false` — or `null`, outside the shell — must leave this off.
 	previewEnabled = config?.enabled ?? false;
@@ -231,4 +273,62 @@ export function requestNativeFrame(
 	height = 0,
 ): Promise<NativeRenderedFrame | null> {
 	return nativePreviewRouter.renderFrame(timeMs, width, height);
+}
+
+/**
+ * Last display size requested by the surface, or `null` before the first one.
+ *
+ * `configure` derives a size when given `0`, so a cancel must replay the last
+ * explicit size — re-sending `0` would silently swap the screen back to the
+ * preview-budget derivation. Tracked here (not read from config responses,
+ * which carry the derived size, not what the display asked for).
+ */
+let displaySize: { width: number; height: number } | null = null;
+
+/**
+ * Reconfigure the streamed size for the current display geometry.
+ *
+ * The only out-of-band size write: the surface calls this when the canvas,
+ * zoom or device pixel ratio changes so the shell renders at the pixels the
+ * monitor will actually paint (independent clamping in Rust would distort the
+ * aspect ratio, so the caller preserves it before this point).
+ */
+export function resizeNativePreview(width: number, height: number): void {
+	displaySize = { width, height };
+	if (!isNativeShell()) return;
+	void nativePreviewRouter.configure(previewEnabled, width, height);
+}
+
+/**
+ * Cancel the in-flight scrub render without changing what is on screen.
+ *
+ * The shell supersedes an in-flight `octavius_render_frame` only when the
+ * preview generation moves, so a queued newer target would otherwise wait for
+ * the old request to settle on its own (a bad media source can take seconds).
+ * Re-sending the current config is an idempotent generation bump — the shell's
+ * `preview_configure` bumps unconditionally — so the in-flight request rejects
+ * benignly (`SUPERSEDED_RENDER_MESSAGE`) and the drain proceeds to the newest
+ * target. The last explicit size is replayed and `enabled` mirrors the shell's
+ * last answer, so a cancel can never alter the screen or stop the stream.
+ *
+ * Inert off-shell: outside the shell nothing is in flight to cancel.
+ */
+export function cancelInFlightNativePreviewRender(): void {
+	if (!isNativeShell()) return;
+	console.log(
+		`[octavius-diag] preview-cancel ${previewEnabled} ${displaySize?.width ?? 0}x${displaySize?.height ?? 0}`,
+	);
+	void nativePreviewRouter.configure(
+		previewEnabled,
+		displaySize?.width ?? 0,
+		displaySize?.height ?? 0,
+	);
+}
+
+/**
+ * Test seam: forget the display size so the next bare configure derives again.
+ * Without it the replay state would leak between assertions in one test run.
+ */
+export function __resetNativePreviewDisplayForTests(): void {
+	displaySize = null;
 }
