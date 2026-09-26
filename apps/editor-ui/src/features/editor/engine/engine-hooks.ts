@@ -64,12 +64,17 @@ export function useEngineSelection(): string[] {
 }
 
 /**
- * Get current playhead time from engine.
+ * Get the current playhead time from engine.
+ *
+ * REMOVED (Phase 0): a second `useEnginePlayhead` used to live here, built on
+ * `useEngineState()` — a subscription to the ENTIRE project. During playback
+ * that re-runs on every store notification even for consumers that only need
+ * the playhead, and the barrel (`engine/index.ts`) re-exports the
+ * `useEngineSelector`-based hook from `engine-provider.tsx` instead, so this
+ * one was reachable only by deep import — a silent performance trap. The single
+ * playhead hook now lives in `engine-provider.tsx` (`useEnginePlayhead`), which
+ * is what every consumer should import.
  */
-export function useEnginePlayhead(): number {
-  const state = useEngineState();
-  return useMemo(() => state.ui.playheadTime ?? 0, [state.ui.playheadTime]);
-}
 
 /**
  * Get current zoom from engine.
