@@ -3123,6 +3123,70 @@ fn octavius_audio_diagnose(state: State<AppState>) -> Vec<AudioSourceReport> {
     state.audio_sources.lock().clone()
 }
 
+/// Audio bytes for one native-stored clip, for the timeline waveform.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveformBytesView {
+    pub base64: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+}
+
+/// Upper bound for one waveform read: a timeline WAV is seconds long.
+/// Anything bigger is a caller bug, not audio — and a whole film must never
+/// cross IPC as one payload.
+const WAVEFORM_BYTES_MAX: u64 = 32 * 1024 * 1024;
+
+fn waveform_mime(path: &std::path::Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("wav") => "audio/wav",
+        Some("mp3") => "audio/mpeg",
+        Some("ogg" | "oga") => "audio/ogg",
+        Some("flac") => "audio/flac",
+        Some("m4a") => "audio/mp4",
+        Some("webm") => "audio/webm",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Base64 audio bytes for the timeline waveform of a native-stored clip.
+///
+/// The webview cannot fetch an `asset.localhost` URL the asset protocol
+/// refuses (403 — scope/token), which left extracted companions with an empty
+/// waveform even though the WAV on disk is valid. This command reads the same
+/// project storage the mixer resolves (`nativePath` contained to the active
+/// assets dir — never a browser URL, never an arbitrary path) and hands the
+/// bytes to the UI, which decodes them into `AudioData` exactly as before.
+/// A missing waveform therefore still means missing audio, not a 403.
+#[tauri::command]
+fn octavius_audio_waveform_bytes(
+    state: State<AppState>,
+    native_path: String,
+) -> Result<WaveformBytesView, String> {
+    // Same base the mixer resolves against: one interpretation of storage.
+    let dir = state.sync_project_assets()?;
+    let path = octavius_media::contain_native_asset(&native_path, &dir)?;
+    let size_bytes = std::fs::metadata(&path)
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?
+        .len();
+    if size_bytes > WAVEFORM_BYTES_MAX {
+        return Err(format!(
+            "refusing to ship {size_bytes} bytes over IPC (cap {WAVEFORM_BYTES_MAX}): {native_path}"
+        ));
+    }
+    let bytes =
+        std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    Ok(WaveformBytesView {
+        base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        mime_type: waveform_mime(&path).to_string(),
+        size_bytes: bytes.len() as u64,
+    })
+}
+
 /// Start (or resume) native audio from the sink's current read position.
 #[tauri::command]
 fn octavius_audio_play(state: State<AppState>) {
@@ -5323,6 +5387,7 @@ pub fn run() {
         octavius_audio_playhead,
         octavius_audio_is_active,
         octavius_audio_diagnose,
+        octavius_audio_waveform_bytes,
         octavius_cache_stats,
         octavius_cache_clear,
         octavius_cache_set_capacity,
