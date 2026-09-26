@@ -549,6 +549,12 @@
       "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
       "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
       "wiredOn": "2026-09-25"
+    },
+    "octavius_audio_waveform_bytes": {
+      "reason": "Waveform bytes for native-stored audio: AudioWaveform reads the stored file (the same one the mixer opens) over IPC as base64 and decodes it into AudioData, instead of fetching the asset-protocol details.src the asset protocol can refuse with 403. Arg is camelCase nativePath (Rust native_path); the path is contained to the active project assets dir and payloads over 32 MiB are rejected. Called from bridge/native-waveform-client.ts, preferred by AudioWaveform when details.nativePath exists in the shell with the src fetch as fallback.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
+      "contractTest": "apps/editor-ui/tests/native-waveform-contract.test.ts",
+      "wiredOn": "2026-09-26"
     }
   }
 }
