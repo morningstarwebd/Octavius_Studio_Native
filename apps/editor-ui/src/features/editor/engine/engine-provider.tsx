@@ -14,6 +14,7 @@ import { createEditorDispatcher } from "../bridge/dispatch-facade";
 
 import { engineStore, type EditorCommand, type Project } from "./engine-core";
 import { shallowEqual } from "./shallow-equal";
+import { perfProbeEnabled } from "../render/perf-probe";
 import {
   selectActiveClip,
   selectAllClips,
@@ -45,6 +46,38 @@ export function useEngineStore() {
   return useContext(EngineContext);
 }
 
+/**
+ * A stable, human-readable label for one `useEngineSelector` subscription.
+ *
+ * Cost attribution (Phase 0) needs to name the thing that burned the
+ * milliseconds, and a component has no other identity at the store boundary.
+ * Two sources, cheapest first:
+ *   1. the selector's own `.name` — `selectPlayheadTime` reads as itself, and a
+ *      named export is the convention this codebase already follows;
+ *   2. the nearest application frame from a one-time stack capture, for inline
+ *      arrow selectors, which is how `Timeline` / `KeyframePanel` / etc. get
+ *      named.
+ *
+ * Computed ONCE per component instance (a ref initializer), never per render:
+ * building a stack on every render of every subscriber would itself be the main
+ * thread cost this instrumentation exists to measure.
+ */
+function describeSubscription(selector: (state: Project) => unknown): string {
+  const named = selector.name;
+  if (named && named.length > 0 && named !== "selector") return named;
+  if (typeof Error === "undefined") return "inline-selector";
+  const stack = new Error().stack;
+  if (!stack) return "inline-selector";
+  const frame = stack
+    .split("\n")
+    .slice(2)
+    .find((line) => line.includes("/features/editor/"));
+  if (!frame) return "inline-selector";
+  const match = frame.match(/at\s+([^\s(]+)/);
+  const symbol = match?.[1] ?? "unknown";
+  return symbol.replace(/^.*\//, "");
+}
+
 export function useEngineSelector<T>(
   selector: (state: Project) => T,
   opts?: { skipPlayhead?: boolean },
@@ -60,12 +93,32 @@ export function useEngineSelector<T>(
     }
   });
 
-  // Cache selector in ref
+  // Cache selector in ref. Assigned in an effect (not during render) so the
+  // store callback can never observe a half-updated render.
   const selectorRef = useRef(selector);
-  selectorRef.current = selector;
+  useEffect(() => {
+    selectorRef.current = selector;
+  });
 
-  const skipPlayhead = useRef(opts?.skipPlayhead ?? true);
-  skipPlayhead.current = opts?.skipPlayhead ?? true;
+  // `skipPlayhead` decides store-side membership, so a change has to
+  // re-subscribe. It is a plain value (not a ref) precisely so it can be a
+  // dependency: reading it from a ref here — the previous shape — silently
+  // ignored a caller that flipped it after mount.
+  const skipPlayhead = opts?.skipPlayhead ?? true;
+
+  // One stack capture per instance, only while the probe is armed.
+  //
+  // KNOWN LIMITATION, deliberate: a subscriber that mounted while the probe was
+  // disarmed keeps an empty name, so arming the probe mid-session attributes
+  // newly-mounted subscribers but not the ones already on screen. Re-mounting
+  // (or a reload with the probe armed from boot) names everything. The
+  // alternative — capturing a stack on every render of every subscriber — is
+  // exactly the main-thread cost this instrumentation exists to measure.
+  const listenerNameRef = useRef<string | null>(null);
+  if (listenerNameRef.current === null) {
+    listenerNameRef.current = perfProbeEnabled() ? describeSubscription(selector) : "";
+  }
+  const listenerName = listenerNameRef.current;
 
   // Subscribe to store changes
   useEffect(() => {
@@ -81,14 +134,15 @@ export function useEngineSelector<T>(
         }
       },
       // Most selectors don't read ui.playheadTime, so they're not woken by the
-      // ~10Hz SET_PLAYHEAD cascade during playback. Selectors that DO depend on
-      // the playhead (selectPlayheadTime / selectClipAtPlayhead) must opt out of
-      // the skip (pass { skipPlayhead: false }).
-      { skipPlayhead: skipPlayhead.current },
+      // SET_PLAYHEAD cascade the native clock publishes on every tick. Selectors
+      // that DO depend on the playhead (selectPlayheadTime /
+      // selectClipAtPlayhead) must opt out of the skip (pass
+      // { skipPlayhead: false }).
+      { skipPlayhead, name: listenerName || undefined },
     );
 
     return unsubscribe;
-  }, [store]);
+  }, [store, skipPlayhead, listenerName]);
 
   return value;
 }
