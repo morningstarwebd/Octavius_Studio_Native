@@ -241,9 +241,42 @@ fn void<T>(_: T) {}
 
 /// Render a Project through `ner-audio`'s mixer using a temp assets dir; the
 /// asset WAV is written by the test. Real mixer runs; mixed PCM returned.
+///
+/// Every media clip is resolved to a real file FIRST, through the same
+/// `octavius_media::resolve_clip_media` the shell uses: the clip's own
+/// `nativePath` wins, then the `src` round trip, then the stored file name.
+/// The resolved path is written back into a CLONE of the project (the
+/// caller's project is never mutated), so by the time the mixer joins `src`
+/// against `assets_dir` there is no `asset.localhost` URL left anywhere in
+/// the native runtime path — only files that passed `is_file`.
+///
+/// This is what makes the extracted-audio companion audible: its `src` is a
+/// webview asset URL the mixer could never open, but its `nativePath` names
+/// the ingested WAV directly. Unresolved clips keep their original details so
+/// the mixer degrades exactly as before (warn + skip).
 pub fn render_project_audio(project: &Project, assets_dir: &Path) -> anyhow::Result<Vec<f32>> {
     use anyhow::Context;
-    let snapshot = project_to_audio_snapshot(project);
+    let mut resolved = project.clone();
+    for clip in resolved.clips.values_mut() {
+        if !matches!(
+            clip.clip_type,
+            ClipType::Video | ClipType::Audio | ClipType::Image
+        ) {
+            continue;
+        }
+        if let Some(path) = octavius_media::resolve_clip_media(&clip.details, assets_dir)
+            .path
+            .as_ref()
+        {
+            if let Some(obj) = clip.details.as_object_mut() {
+                obj.insert(
+                    "src".to_string(),
+                    serde_json::Value::String(path.to_string_lossy().into_owned()),
+                );
+            }
+        }
+    }
+    let snapshot = project_to_audio_snapshot(&resolved);
     let mixer = ner_audio::AudioMixer::new(AUDIO_TARGET_RATE, AUDIO_TARGET_CHANNELS);
     let mixed = mixer
         .render_audio(&snapshot, assets_dir)
@@ -412,5 +445,62 @@ mod tests {
             "expected 2× to be near clipping: {:?}",
             m_2
         );
+    }
+
+    /// The extracted-audio companion shape: `src` is a webview asset URL the
+    /// native side must never depend on (scope/authorization can 403 it), and
+    /// `nativePath` names the ingested WAV. The mixer must play the WAV —
+    /// resolved through `nativePath`, never the asset URL.
+    #[test]
+    fn extracted_companion_with_native_path_mixes_despite_dead_asset_src() {
+        let dir = temp_assets("companion-native-path");
+        let wav = dir.join("extracted-audio-abc123.wav");
+        let samples = synthesize_sine(250.0, 48_000, 440.0, 880.0, 0.5);
+        write_wav(&wav, &samples, 48_000, 2).unwrap();
+
+        let project = project_with_audio_clip(
+            &dir,
+            "extracted-audio-abc123.wav",
+            250.0,
+            serde_json::json!({
+                "src": "http://asset.localhost/C:/scope-denied/extracted-audio-abc123.wav",
+                "nativePath": wav.to_string_lossy(),
+                "volume": 100,
+            }),
+        );
+        let mixed = render_project_audio(&project, &dir).expect("mix");
+        let m = meter_window(&mixed[..]);
+        assert!(
+            m.peak_l > 0.3,
+            "companion must be audible via nativePath: {:?}",
+            m
+        );
+        assert!(
+            m.peak_r > 0.3,
+            "companion must be audible via nativePath: {:?}",
+            m
+        );
+    }
+
+    /// Control for the test above: the pre-fix shape (asset URL, no native
+    /// identity) cannot reach the mixer. This is the silence the `nativePath`
+    /// linkage closes — pinned here so a future resolver change that silently
+    /// drops `nativePath` support fails loudly instead of muting projects.
+    #[test]
+    fn companion_without_native_path_and_dead_src_stays_silent() {
+        let dir = temp_assets("companion-no-native-path");
+        let project = project_with_audio_clip(
+            &dir,
+            "extracted-audio-abc123.wav",
+            250.0,
+            serde_json::json!({
+                "src": "http://asset.localhost/C:/scope-denied/extracted-audio-abc123.wav",
+                "volume": 100,
+            }),
+        );
+        let mixed = render_project_audio(&project, &dir).expect("mix");
+        let m = meter_window(&mixed[..]);
+        assert_eq!(0.0, m.peak_l, "unresolvable companion must mix silence");
+        assert_eq!(0.0, m.peak_r, "unresolvable companion must mix silence");
     }
 }
