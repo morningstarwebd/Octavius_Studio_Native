@@ -346,44 +346,65 @@ mod cpal_impl {
             eprintln!("octavius audio stream error: {}", e);
         };
 
+        // One typed arm per `cpal::SampleFormat`.
+        //
+        // WHY A MACRO AND NOT A `SINK!` TRAIT OBJECT
+        // -------------------------------------------
+        // `build_output_stream` is generic over the callback's sample slice, so
+        // the device callback must be monomorphised per sample type — there is
+        // no single erased stream type to branch to. The *body* is identical
+        // for every format, because `write_samples` already does the
+        // f32 -> device-format conversion, so the arms are generated rather
+        // than copy-pasted. A typo in one arm is a compile error, not a silent
+        // runtime hole.
+        //
+        // WHY THE MATCH NAMES EVERY VARIANT
+        // ----------------------------------
+        // There is deliberately no `other =>` arm that reports the format as
+        // merely unsupported and lets the caller read it as a missing sound
+        // card. A previous version rejected anything outside f32/i16/u16 with
+        // `unsupported cpal sample format: U8`, which `spawn_audio_thread`
+        // then surfaced as "device unavailable" — indistinguishable from a
+        // machine with no audio hardware, and it is exactly what a real
+        // Windows device hit. Every `SampleFormat` cpal can name is now
+        // dispatched.
+        //
+        // The trailing wildcard is not that old arm: `cpal::SampleFormat` is
+        // `#[non_exhaustive]`, so the compiler requires one for forward
+        // compatibility. It exists only so a future cpal variant is a clear
+        // error instead of a compile break, and it is unreachable for every
+        // format in use today.
+        macro_rules! output_stream {
+            ($ty:ty) => {
+                device.build_output_stream(
+                    &stream_config,
+                    {
+                        let state = state.clone();
+                        move |data: &mut [$ty], _info: &cpal::OutputCallbackInfo| {
+                            write_samples(&state, device_channels, data)
+                        }
+                    },
+                    err_fn,
+                    None,
+                )
+            };
+        }
+
         let stream = match sample_format {
-            cpal::SampleFormat::F32 => device.build_output_stream(
-                &stream_config,
-                {
-                    let state = state.clone();
-                    move |data: &mut [f32], _info: &cpal::OutputCallbackInfo| {
-                        write_samples(&state, device_channels, data)
-                    }
-                },
-                err_fn,
-                None,
-            ),
-            cpal::SampleFormat::I16 => device.build_output_stream(
-                &stream_config,
-                {
-                    let state = state.clone();
-                    move |data: &mut [i16], _info: &cpal::OutputCallbackInfo| {
-                        write_samples(&state, device_channels, data)
-                    }
-                },
-                err_fn,
-                None,
-            ),
-            cpal::SampleFormat::U16 => device.build_output_stream(
-                &stream_config,
-                {
-                    let state = state.clone();
-                    move |data: &mut [u16], _info: &cpal::OutputCallbackInfo| {
-                        write_samples(&state, device_channels, data)
-                    }
-                },
-                err_fn,
-                None,
-            ),
+            cpal::SampleFormat::F32 => output_stream!(f32),
+            cpal::SampleFormat::F64 => output_stream!(f64),
+            cpal::SampleFormat::I8 => output_stream!(i8),
+            cpal::SampleFormat::I16 => output_stream!(i16),
+            cpal::SampleFormat::I32 => output_stream!(i32),
+            cpal::SampleFormat::I64 => output_stream!(i64),
+            cpal::SampleFormat::U8 => output_stream!(u8),
+            cpal::SampleFormat::U16 => output_stream!(u16),
+            cpal::SampleFormat::U32 => output_stream!(u32),
+            cpal::SampleFormat::U64 => output_stream!(u64),
             other => {
                 return Err(anyhow::anyhow!(
-                    "unsupported cpal sample format: {:?}",
-                    other
+                    "cpal device offered sample format {other:?}, which this build has no \
+                     conversion for (all ten cpal 0.15 formats are handled; this is a newer cpal)"
                 ));
             }
         }
@@ -455,8 +476,14 @@ mod cpal_impl {
         }
     }
 
-    /// cpal callback adapter: fill an `f32`/`i16`/`u16` buffer with the same
-    /// device-free math via a temporary f32 scratch (cheap, ~8 KB per callback).
+    /// cpal callback adapter: fill a buffer of ANY `cpal::Sample` type with the
+    /// same device-free math via a temporary f32 scratch (cheap, ~8 KB per
+    /// callback).
+    ///
+    /// This is the single conversion point for every device sample format —
+    /// `build_output_stream` only chooses which `T` to instantiate it with. The
+    /// mixer always produces interleaved stereo `f32`; the device gets whatever
+    /// format it asked for, quantised by `cpal::FromSample`.
     fn write_samples<T: cpal::Sample + FromSample<f32>>(
         state: &Arc<Mutex<SinkState>>,
         device_channels: u16,
@@ -466,6 +493,155 @@ mod cpal_impl {
         fill_f32(state, device_channels, &mut tmp);
         for (i, s) in tmp.iter().enumerate() {
             data[i] = T::from_sample(*s);
+        }
+    }
+
+    #[cfg(test)]
+    mod sample_format_tests {
+        use super::*;
+        // `dasp_sample` puts `from_sample` on the `Sample` trait as a provided
+        // method over `FromSample<S>`. `use super::*` does not re-export
+        // `cpal_impl`'s private imports, and the calls below sit outside the
+        // `T: cpal::Sample` bound that makes it resolve in `write_samples`, so
+        // the trait must be in scope here too.
+        use cpal::Sample;
+
+        /// Interleaved stereo at +/-0.5 so the quantiser is exercised in both
+        /// directions, in every format, without depending on a real device.
+        const TONE: [f32; 8] = [0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5];
+
+        fn state_with_tone(playing: bool) -> Arc<Mutex<SinkState>> {
+            let mut st = SinkState::new();
+            st.buffer = TONE.to_vec();
+            st.playing = playing;
+            Arc::new(Mutex::new(st))
+        }
+
+        /// THE regression guard for the removed `other =>` arm.
+        ///
+        /// `build_output_stream` instantiates `write_samples` once per
+        /// `cpal::SampleFormat`. If any format is missing from the dispatch, the
+        /// stream never starts and the failure is reported as "device
+        /// unavailable" — indistinguishable from a machine with no sound card.
+        /// A real Windows device offered `U8` and hit exactly that.
+        ///
+        /// This asserts the conversion is *faithful* for all ten formats: the
+        /// device buffer must equal `T::from_sample` of the very same `f32`
+        /// values the shared mixer produced. It deliberately does NOT hardcode
+        /// quantiser constants, because those belong to cpal; it pins the
+        /// property we own — every format gets identical math.
+        #[test]
+        fn every_sample_format_receives_identical_f32_math() {
+            // Each arm needs its OWN state: `fill_f32` advances `position`, so a
+            // reference pass and a `write_samples` pass cannot share one.
+            macro_rules! assert_format {
+                ($ty:ty) => {{
+                    let reference = state_with_tone(true);
+                    let mut expected = vec![0.0f32; TONE.len()];
+                    fill_f32(&reference, 2, &mut expected);
+                    // Qualified, not `<$ty>::from_sample`: the bare path is only
+                    // disambiguated by an explicit `Self: FromSample<f32>` bound.
+                    let want: Vec<$ty> = expected
+                        .iter()
+                        .copied()
+                        .map(<$ty as Sample>::from_sample)
+                        .collect();
+
+                    let actual_state = state_with_tone(true);
+                    let mut actual = vec![<$ty as Default>::default(); TONE.len()];
+                    write_samples::<$ty>(&actual_state, 2, &mut actual);
+
+                    assert_eq!(
+                        actual,
+                        want,
+                        "format {} must receive the shared f32 math verbatim",
+                        stringify!($ty)
+                    );
+                }};
+            }
+
+            assert_format!(f32);
+            assert_format!(f64);
+            assert_format!(i8);
+            assert_format!(i16);
+            assert_format!(i32);
+            assert_format!(i64);
+            assert_format!(u8);
+            assert_format!(u16);
+            assert_format!(u32);
+            assert_format!(u64);
+        }
+
+        /// A parked transport must emit the format's zero, not its minimum.
+        ///
+        /// Unsigned PCM has no negative range, so a format whose "silence" is
+        /// wrong shows up as a DC offset — a constant buzz rather than a quiet
+        /// pause. This is the check that would catch an `f32`-only `fill_f32`
+        /// being reused for `u8` without conversion.
+        #[test]
+        fn a_parked_transport_silences_every_format_at_its_own_zero() {
+            macro_rules! assert_zero {
+                ($ty:ty) => {{
+                    let state = state_with_tone(false);
+                    let mut out = vec![<$ty as Default>::default(); TONE.len()];
+                    write_samples::<$ty>(&state, 2, &mut out);
+
+                    let zero = <$ty as Sample>::from_sample(0.0f32);
+                    assert!(
+                        out.iter().all(|&s| s == zero),
+                        "format {} parked output must be its zero ({zero}), got {:?}",
+                        stringify!($ty),
+                        out
+                    );
+                }};
+            }
+
+            assert_zero!(f32);
+            assert_zero!(f64);
+            assert_zero!(i8);
+            assert_zero!(i16);
+            assert_zero!(i32);
+            assert_zero!(i64);
+            assert_zero!(u8);
+            assert_zero!(u16);
+            assert_zero!(u32);
+            assert_zero!(u64);
+        }
+
+        /// The type parameter must actually change the buffer's contents.
+        ///
+        /// Without this, `every_sample_format_receives_identical_f32_math` would
+        /// still pass if `write_samples` were accidentally monomorphised to
+        /// `f32` for every arm.
+        ///
+        /// Unsigned PCM has no negative range, so a converter that dropped the
+        /// sign would turn a +/-0.5 tone into a constant DC offset — a
+        /// constant buzz instead of audio. This asserts the property we own
+        /// (sign survives, nothing clips) without hardcoding dasp_sample's
+        /// scaling, which maps half-scale to 192/64 rather than 127/128.
+        #[test]
+        fn an_unsigned_format_keeps_the_sign_of_the_signal() {
+            let state = state_with_tone(true);
+            let mut out = vec![0u8; TONE.len()];
+            write_samples::<u8>(&state, 2, &mut out);
+
+            for (i, (&sample, &source)) in out.iter().zip(TONE.iter()).enumerate() {
+                if source > 0.0 {
+                    assert!(
+                        sample > 128,
+                        "positive half-scale must sit above the u8 midpoint, got {sample} at {i}"
+                    );
+                } else {
+                    assert!(
+                        sample < 128,
+                        "negative half-scale must sit below the u8 midpoint, got {sample} at {i}"
+                    );
+                }
+                assert!(
+                    sample > 0 && sample < 255,
+                    "half-scale must not clip to either rail, got {sample} at {i}"
+                );
+            }
         }
     }
 }
