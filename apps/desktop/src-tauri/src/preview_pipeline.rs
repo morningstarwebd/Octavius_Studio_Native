@@ -87,7 +87,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 
 use octavius_playback::frame_cache::FrameKey;
-use octavius_playback::scene::{render_preview_cancellable, SceneStageTimings};
+use octavius_playback::scene::{render_preview_cancellable_with_state, SceneStageTimings};
 
 use ner_decoder::FrameProvider;
 use ner_renderer::fonts::build_font_store_with_deadline;
@@ -175,6 +175,19 @@ impl PreviewQuality {
             Self::Full => 1.0,
             Self::Half => 0.5,
             Self::Quarter => 0.25,
+        }
+    }
+
+    /// The NLE quality policy in one place: motion gets a Half internal
+    /// raster (temporal fidelity over spatial — the only way a CPU renderer
+    /// holds a frame budget), stills get Full (a paused frame must be
+    /// inspectable). Derived from the transport state in Rust so no frontend
+    /// state, IPC argument, or synchronization path is involved.
+    pub(crate) fn for_transport(playing: bool) -> Self {
+        if playing {
+            Self::Half
+        } else {
+            Self::Full
         }
     }
 }
@@ -352,6 +365,28 @@ pub struct PreviewTiming {
     composite_us: u64,
     grading_us: u64,
     scale_us: u64,
+    /// End-to-end wall time of `render_frame_cancellable` (Phase 0).
+    ///
+    /// The stage counters above are the parts; this is the whole. Without it a
+    /// frame-budget verdict has to be reconstructed by summing stages, which
+    /// silently drops everything that is not a stage (frame construction,
+    /// `collect_skipped`, the `RenderedFrame` move). The number to compare
+    /// against `frame_deadline(fps)` is this one.
+    frame_total_us: u64,
+    /// Width the scene was actually RASTERIZED at.
+    ///
+    /// NOT the delivered size. The renderer lays the scene out on the project's
+    /// canvas (`state.width × state.height`) and only then downsamples to the
+    /// preview edge, so a 640×360 monitor can be costing a 1920×1080 raster —
+    /// nine times the pixels the delivered frame suggests. Reporting both is the
+    /// only way a "the preview is tiny, why is it slow" question has an answer.
+    internal_width: u32,
+    /// Height the scene was actually rasterized at (see `internal_width`).
+    internal_height: u32,
+    /// Width actually delivered to the monitor.
+    output_width: u32,
+    /// Height actually delivered to the monitor.
+    output_height: u32,
     dropped: bool,
 }
 
@@ -372,12 +407,23 @@ impl PreviewTiming {
             composite_us: stages.raster.composite_us,
             grading_us: stages.raster.grading_us,
             scale_us: stages.scale_us,
+            frame_total_us: 0,
+            internal_width: stages.internal_width,
+            internal_height: stages.internal_height,
+            output_width: 0,
+            output_height: 0,
             dropped,
         }
     }
 
     pub(crate) fn frame_index(&self) -> u64 {
         self.frame_index
+    }
+
+    /// End-to-end wall time of the render pass (µs). The render worker feeds
+    /// it into the latency lead, so it needs a getter, not just the report row.
+    pub(crate) fn frame_total_us(&self) -> u64 {
+        self.frame_total_us
     }
 
     pub(crate) fn dropped(&self) -> bool {
@@ -389,9 +435,28 @@ impl PreviewTiming {
         self
     }
 
+    /// Attach the measured end-to-end wall time of the render pass.
+    pub(crate) fn with_frame_total_us(mut self, frame_total_us: u64) -> Self {
+        self.frame_total_us = frame_total_us;
+        self
+    }
+
+    /// Attach the delivered frame's dimensions, so a snapshot can show the
+    /// rasterized size and the delivered size side by side.
+    pub(crate) fn with_output_size(mut self, width: u32, height: u32) -> Self {
+        self.output_width = width;
+        self.output_height = height;
+        self
+    }
+
     /// Perf-counter samples for this frame. The caller owns aggregation and
     /// presentation; this only names each render stage once.
-    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 8] {
+    ///
+    /// The geometry rows are gauges, not durations: they share the map because
+    /// one snapshot should carry the whole frame story, and a caller comparing
+    /// `render.frame.total.p95` against a budget needs the raster size that
+    /// budget was spent on.
+    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 14] {
         [
             ("render.scene.snapshot", self.snapshot_us),
             ("render.scene.project-to-state", self.project_to_state_us),
@@ -401,6 +466,18 @@ impl PreviewTiming {
             ("render.scene.composite", self.composite_us),
             ("render.scene.grading", self.grading_us),
             ("render.scene.scale", self.scale_us),
+            ("render.frame.total", self.frame_total_us),
+            ("render.raster.width", self.internal_width as u64),
+            ("render.raster.height", self.internal_height as u64),
+            (
+                "render.raster.pixels",
+                self.internal_width as u64 * self.internal_height as u64,
+            ),
+            ("render.output.width", self.output_width as u64),
+            (
+                "render.output.pixels",
+                self.output_width as u64 * self.output_height as u64,
+            ),
         ]
     }
 }
@@ -455,9 +532,12 @@ impl PreviewFrameKey {
     }
 
     /// Same quantization but with the cache's `FrameKey` — kept as a separate
-    /// helper so callers can pass both into the `FrameCache` API.
-    pub fn to_cache_key(self, _fps: f64) -> FrameKey {
+    /// helper so callers can pass both into the `FrameCache` API. The raster
+    /// size travels explicitly: a Half live frame and a Full still at the
+    /// same output size are different pixels and must key different entries.
+    pub fn to_cache_key(self, _fps: f64, raster_width: u32, raster_height: u32) -> FrameKey {
         FrameKey::new(self.frame_index as i64, self.width, self.height)
+            .with_raster(raster_width, raster_height)
     }
 }
 
@@ -1081,6 +1161,32 @@ impl PreviewWaker {
             self.cvar.wait(&mut generation);
         }
     }
+
+    /// Like [`PreviewWaker::wait_for_change`], but gives up after `timeout`
+    /// and returns `false`. A notify that lands first still returns `true`
+    /// immediately (the same no-lost-wakeup guarantee).
+    ///
+    /// The snapshot rebuilder needs a deadline, not just an edge: an
+    /// incomplete snapshot is retried only when [`SNAPSHOT_RETRY_INTERVAL`]
+    /// elapses, and no notify ever arrives for that deadline — a pure
+    /// `wait_for_change` would park straight through it and the retry would
+    /// never happen.
+    pub fn wait_for_change_timeout(&self, last: u64, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut generation = self.generation.lock();
+        while *generation == last {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            // `wait_for` re-acquires the same guard in place; it only
+            // reports whether the deadline elapsed, so the loop re-checks
+            // the generation itself (spurious/early wakes just recompute
+            // the remaining time).
+            self.cvar.wait_for(&mut generation, deadline - now);
+        }
+        true
+    }
 }
 
 impl Default for PreviewWaker {
@@ -1133,6 +1239,19 @@ pub struct RenderSnapshot {
     /// mistaken for a complete picture of the current revision.
     pub complete: bool,
     pub project: Arc<Project>,
+    /// The project→state conversion, built once here and reused for every frame
+    /// this snapshot serves.
+    ///
+    /// It is a pure function of `project`, so it cannot change while this
+    /// snapshot is current — recomputing it per frame redoes identical work
+    /// 30-60×/s. [`render_preview_cancellable_with_state`] consumes this
+    /// instead of re-deriving it; callers holding a `&Project` rather than a
+    /// snapshot use [`octavius_playback::scene::render_preview_cancellable`],
+    /// which converts and delegates here.
+    ///
+    /// Built in `build_snapshot` alongside the used-font-family set, which
+    /// already needed it.
+    pub state: Arc<octavius_playback::scene::ProjectState>,
     /// Sorted list of media sources the renderer needs. Equal to the
     /// `MediaProviderCache`'s last-snapshotted set.
     pub required_sources: Vec<String>,
@@ -1342,7 +1461,11 @@ pub fn build_snapshot(
     }
     let providers = Arc::new(media_outcome.providers());
 
-    let state = octavius_playback::scene::project_to_state(&project);
+    // The project→state conversion. Pure in `project`, so it belongs to the
+    // snapshot, not to the frame: this build already needed it for the used
+    // font families, and keeping it here is what lets the per-frame render
+    // path skip it entirely.
+    let state = Arc::new(octavius_playback::scene::project_to_state(&project));
     let used = ner_renderer::fonts::used_families_for(&state.clips);
     let mut font_key: Vec<String> = used.iter().cloned().collect();
     font_key.sort();
@@ -1399,6 +1522,7 @@ pub fn build_snapshot(
         revision: 0, // stamped by SnapshotCache::publish_if_current
         complete,
         project,
+        state,
         required_sources,
         providers,
         font_store,
@@ -1410,9 +1534,27 @@ pub fn build_snapshot(
 // Rendered-frame construction
 // ---------------------------------------------------------------------------
 
+/// The fps the scene pass is evaluated and rasterized at.
+///
+/// A named seam rather than an inline `snapshot.state.fps` so the rule is
+/// testable and cannot be quietly replaced by the caller's transport fps.
+/// `RenderSnapshot::state` is built by `project_to_state`, which assigns
+/// `state.fps = scene_fps(&project)` — the value the pre-hoist code path
+/// computed internally. The transport's fps is a *different* function
+/// (`select_fps(&project).clamp(1.0, 120.0)`, see `select_fps_for_frame`) and
+/// the two disagree for a root fps `<= 0` or `> 120`.
+///
+/// Pinned by `scene_fps_is_the_projects_scene_fps_not_the_transport_fps`.
+pub(crate) fn scene_fps_for(snapshot: &RenderSnapshot) -> f64 {
+    snapshot.state.fps
+}
+
 /// Render one frame from a `RenderSnapshot`. The expensive `render_monitor`
 /// pass; everything else in the pipeline tries to keep this the only work
 /// per frame that touches the renderer.
+///
+/// Always Full raster: this is the stills path (tests, one-off frames), never
+/// the live loop.
 pub fn render_frame(
     snapshot: &RenderSnapshot,
     time_ms: f64,
@@ -1421,9 +1563,17 @@ pub fn render_frame(
     fps: f64,
 ) -> Result<RenderedFrame, anyhow::Error> {
     let cancel = Arc::new(AtomicBool::new(false));
-    render_frame_cancellable(snapshot, time_ms, width, height, fps, &cancel)?
-        .map(|(rendered, _)| rendered)
-        .ok_or_else(|| anyhow::anyhow!("preview render unexpectedly observed cancellation"))
+    render_frame_cancellable(
+        snapshot,
+        time_ms,
+        width,
+        height,
+        fps,
+        &cancel,
+        PreviewQuality::Full.scale(),
+    )?
+    .map(|(rendered, _)| rendered)
+    .ok_or_else(|| anyhow::anyhow!("preview render unexpectedly observed cancellation"))
 }
 
 /// Render one cancellable frame from a `RenderSnapshot`.
@@ -1433,6 +1583,19 @@ pub fn render_frame(
 /// partial work and serve the newer request. The returned timing lets the
 /// worker attribute a miss to snapshot, decode, effects, compositing, scaling,
 /// or presentation instead of reporting only a total.
+///
+/// `fps` is the TRANSPORT fps (the playback clock's own rate). It is used only
+/// to quantize `time_ms` into [`PreviewFrameKey::at_time`], which must agree
+/// with the clock's frame numbering for the `FrameCache` lookup to hit. The
+/// fps the scene is *evaluated and rasterized* at comes from
+/// `snapshot.state.fps` — see the note at the call site below.
+///
+/// `raster_scale` selects the INTERNAL raster resolution (the transport
+/// output size `width`/`height` is unchanged): `1.0` rasterizes at full
+/// canvas resolution, `0.5` at half. The worker derives it from the NLE
+/// quality policy (`PreviewQuality::for_transport`) plus display need and
+/// the frame-rate governor, so callers pass a plain scale rather than a
+/// quality enum — export never reaches this function.
 pub fn render_frame_cancellable(
     snapshot: &RenderSnapshot,
     time_ms: f64,
@@ -1440,7 +1603,12 @@ pub fn render_frame_cancellable(
     height: u32,
     fps: f64,
     cancel: &Arc<AtomicBool>,
+    raster_scale: f64,
 ) -> Result<Option<(RenderedFrame, PreviewTiming)>, anyhow::Error> {
+    // Defensive floor: a zero/negative scale would rasterize 0×0 pixels and
+    // fail deep in the scene renderer; below ~0.1 the preview is illegible
+    // anyway. The governor already clamps to its own floor above this.
+    let raster_scale = raster_scale.clamp(0.1, 1.0);
     let key = PreviewFrameKey::at_time(time_ms, fps, width, height);
     // Diagnostic only: wall time of the scene pass below.
     let render_t0 = Instant::now();
@@ -1451,18 +1619,39 @@ pub fn render_frame_cancellable(
         time_ms = time_ms,
         desired_frame = key.frame_index,
         fps = fps,
+        scene_fps = snapshot.state.fps,
         width = width,
         height = height,
         "render_frame.build",
     );
-    let Some((rendered, stages)) = render_preview_cancellable(
-        &snapshot.project,
+    // SCENE FPS — the equivalence that must not drift.
+    //
+    // `project_to_state` assigns `state.fps = scene_fps(&project)`
+    // (`octavius_playback::scene::project_to_state`), i.e. the root sequence fps
+    // when it is `> 0` and `30.0` otherwise. Before the project→state hoist,
+    // this call path passed the PROJECT through to
+    // `render_preview_cancellable`, which computed `scene_fps(project)`
+    // internally, so the scene was always evaluated at the scene fps.
+    //
+    // Passing the caller's `fps` here instead would be a silent behaviour
+    // change, because the two are NOT the same function: the transport supplies
+    // `select_fps(&project).clamp(1.0, 120.0)` (see `select_fps_for_frame`),
+    // which clamps where `scene_fps` does not. Root fps `0` or negative would
+    // become `1.0` instead of `30.0`, and root fps above `120` would become
+    // `120`. Both change `frame_index_at(time_ms, fps)` and therefore animation
+    // sampling. Reading the scene fps from the snapshot keeps the hoist honest:
+    // the pixels are identical to the pre-hoist path by construction.
+    let scene_fps = scene_fps_for(snapshot);
+    let Some((rendered, stages)) = render_preview_cancellable_with_state(
+        &snapshot.state,
+        scene_fps,
         time_ms,
         width,
         height,
         &snapshot.providers,
         &snapshot.font_store,
         cancel,
+        raster_scale,
     )?
     else {
         return Ok(None);
@@ -1504,7 +1693,9 @@ pub fn render_frame_cancellable(
         "render_frame.done",
     );
     let skipped_sources = collect_skipped(snapshot, time_ms);
-    let timing = PreviewTiming::for_render(key.frame_index, 0, stages, false);
+    let timing = PreviewTiming::for_render(key.frame_index, 0, stages, false)
+        .with_frame_total_us(render_t0.elapsed().as_micros() as u64)
+        .with_output_size(rendered.width, rendered.height);
     Ok(Some((
         RenderedFrame {
             key,
@@ -1884,6 +2075,110 @@ mod tests {
 
     /// The worker renders only while preview is enabled and transport is
     /// playing; every other combination parks.
+    /// The scene fps is the PROJECT's fps, never the transport's clamped one.
+    ///
+    /// `render_frame_cancellable` used to hand the caller's `fps` to the scene
+    /// pass. The caller supplies `select_fps(&project).clamp(1.0, 120.0)` (see
+    /// `select_fps_for_frame`), which is not the same function as `scene_fps`:
+    /// they disagree for a root fps `<= 0` and for a root fps above `120`. This
+    /// test pins the resolution seam so the transport value cannot creep back
+    /// into the scene pass — the pixels would silently change (`frame_index_at`
+    /// feeds keyframe sampling) with no test failing anywhere else.
+    ///
+    /// Honest scope: this asserts the *value* the scene pass is handed. The
+    /// matching invariant on the producing side (`ProjectState::fps` really is
+    /// `scene_fps`) is pinned in `octavius_playback::scene` by
+    /// `project_state_fps_is_scene_fps_for_every_root_fps`.
+    #[test]
+    fn scene_fps_is_the_projects_scene_fps_not_the_transport_fps() {
+        use octavius_core::model::create_empty_project;
+        for root_fps in [0.0_f64, -1.0, 240.0, 30.0] {
+            let mut project = create_empty_project("scene-fps");
+            let root = project.root_sequence_id.clone();
+            project
+                .sequences
+                .get_mut(&root)
+                .expect("root sequence exists")
+                .fps = root_fps;
+            let snapshot = RenderSnapshot {
+                revision: 0,
+                complete: true,
+                project: Arc::new(project.clone()),
+                state: Arc::new(octavius_playback::scene::project_to_state(&project)),
+                required_sources: vec![],
+                providers: Arc::new(std::collections::HashMap::new()),
+                font_store: Arc::new(FontStore::new()),
+                font_key: vec![],
+            };
+            let transport_fps = octavius_core::selectors::select_fps(&project).clamp(1.0, 120.0);
+            let scene = scene_fps_for(&snapshot);
+            assert_eq!(
+                scene,
+                octavius_playback::scene::scene_fps(&project),
+                "the scene pass must use scene_fps for root fps {root_fps}"
+            );
+            // The two readers only coincide on the well-behaved values; stating
+            // the divergence keeps the reason for this seam from being "tidied"
+            // away by a future refactor that unifies them by accident.
+            if root_fps <= 0.0 || root_fps > 120.0 {
+                assert_ne!(
+                    scene, transport_fps,
+                    "root fps {root_fps} is exactly where the two readers diverge"
+                );
+            } else {
+                assert_eq!(scene, transport_fps);
+            }
+        }
+    }
+
+    /// `render.frame.total` is the number a frame-budget verdict is made on, so
+    /// it must be populated (not left at the `for_render` default of 0) by a
+    /// real render, and it must be at least the sum of the stages it contains.
+    #[test]
+    fn preview_timing_reports_end_to_end_frame_cost() {
+        let stages = SceneStageTimings {
+            project_to_state_us: 0,
+            eval_us: 22,
+            raster_us: 33,
+            raster: ner_renderer::RasterStageTimings {
+                media_fetch_us: 44,
+                effects_us: 55,
+                composite_us: 66,
+                grading_us: 77,
+                ..Default::default()
+            },
+            scale_us: 88,
+            ..Default::default()
+        };
+        let timing = PreviewTiming::for_render(3, 1, stages, false).with_frame_total_us(310);
+        let samples = timing.counter_samples();
+        let named = |needle: &str| {
+            samples
+                .iter()
+                .find(|(name, _)| *name == needle)
+                .map(|(_, value)| *value)
+        };
+        let total = named("render.frame.total").expect("the end-to-end phase is named");
+        assert_eq!(total, 310);
+        // The end-to-end figure must cover the parts it contains, or a p95 on it
+        // is not comparable to a frame budget. Summed from the samples rather
+        // than hardcoded, so editing a stage value keeps the check honest.
+        let stage_sum: u64 = [
+            "render.scene.decode",
+            "render.scene.effects",
+            "render.scene.composite",
+            "render.scene.grading",
+        ]
+        .iter()
+        .map(|phase| named(phase).unwrap_or(0))
+        .sum();
+        assert_eq!(stage_sum, 44 + 55 + 66 + 77);
+        assert!(
+            total > stage_sum,
+            "frame total {total} must exceed the sum of its stages {stage_sum}"
+        );
+    }
+
     #[test]
     fn preview_run_state_distinguishes_playing_from_parked() {
         assert_eq!(
@@ -1964,14 +2259,18 @@ mod tests {
             revision: 0,
             complete: true,
             project: Arc::new(octavius_core::model::create_empty_project("")),
+            state: Arc::new(octavius_playback::scene::project_to_state(&Arc::new(
+                octavius_core::model::create_empty_project(""),
+            ))),
             required_sources: vec![],
             providers: Arc::new(Default::default()),
             font_store: Arc::new(FontStore::new()),
             font_key: vec![],
         };
         let cancel = Arc::new(AtomicBool::new(true));
-        let outcome = render_frame_cancellable(&snapshot, 0.0, 16, 16, 30.0, &cancel)
-            .expect("cancellation is not an error");
+        let outcome =
+            render_frame_cancellable(&snapshot, 0.0, 16, 16, 30.0, &cancel, PreviewQuality::Full.scale())
+                .expect("cancellation is not an error");
         assert!(outcome.is_none(), "a cancelled request must yield no frame");
     }
 
@@ -1990,6 +2289,8 @@ mod tests {
         let snap = RenderSnapshot {
             revision: 0,
             complete: true,
+            // Derived before `project` is moved by the shorthand below.
+            state: Arc::new(octavius_playback::scene::project_to_state(&project)),
             project,
             required_sources: vec![],
             providers: Arc::new(Default::default()),
@@ -2014,6 +2315,7 @@ mod tests {
         cache.publish(RenderSnapshot {
             revision: 0,
             complete: true,
+            state: Arc::new(octavius_playback::scene::project_to_state(&project2)),
             project: project2,
             required_sources: vec![],
             providers: Arc::new(Default::default()),
@@ -2034,6 +2336,9 @@ mod tests {
             revision: 0,
             complete: true,
             project: Arc::clone(&project),
+            state: Arc::new(octavius_playback::scene::project_to_state(&Arc::clone(
+                &project,
+            ))),
             required_sources: vec![],
             providers: Arc::new(Default::default()),
             font_store: Arc::new(FontStore::new()),
@@ -2045,6 +2350,8 @@ mod tests {
             RenderSnapshot {
                 revision: 0,
                 complete: true,
+                // Derived before `project` is moved by the shorthand below.
+                state: Arc::new(octavius_playback::scene::project_to_state(&project)),
                 project,
                 required_sources: vec![],
                 providers: Arc::new(Default::default()),
@@ -2067,6 +2374,9 @@ mod tests {
             revision: 0,
             complete: false,
             project: Arc::new(octavius_core::model::create_empty_project("")),
+            state: Arc::new(octavius_playback::scene::project_to_state(&Arc::new(
+                octavius_core::model::create_empty_project(""),
+            ))),
             required_sources: vec![],
             providers: Arc::new(Default::default()),
             font_store: Arc::new(FontStore::new()),
@@ -2291,7 +2601,8 @@ mod tests {
         let snapshot = std::sync::Arc::new(RenderSnapshot {
             revision: 0,
             complete: true,
-            project: Arc::new(project),
+            project: Arc::new(project.clone()),
+            state: Arc::new(octavius_playback::scene::project_to_state(&project)),
             required_sources: vec!["clip.mp4".to_string()],
             providers: Arc::new(providers),
             font_store: Arc::new(FontStore::new()),
@@ -2329,7 +2640,12 @@ mod tests {
                         width: W,
                         height: H,
                     };
-                    let cache_key = desired.to_cache_key(FPS);
+                    // This mirror renders Full (via `render_frame` below), so
+                    // the key carries the canvas raster dims — same derivation
+                    // production uses for parked stills.
+                    let (raster_w, raster_h) =
+                        octavius_playback::scene::raster_size(W, H, PreviewQuality::Full.scale());
+                    let cache_key = desired.to_cache_key(FPS, raster_w, raster_h);
                     if frame_cache.contains(cache_key) {
                         if !scheduler.is_current(desired) {
                             drops += 1;
@@ -2462,6 +2778,9 @@ mod tests {
             revision: 0,
             complete: true,
             project: Arc::new(octavius_core::model::create_empty_project("")),
+            state: Arc::new(octavius_playback::scene::project_to_state(&Arc::new(
+                octavius_core::model::create_empty_project(""),
+            ))),
             required_sources: vec!["a.mp4".to_string(), "b.png".to_string()],
             providers: Arc::new(Default::default()),
             font_store: Arc::new(FontStore::new()),
@@ -2476,6 +2795,9 @@ mod tests {
             revision: 0,
             complete: true,
             project: Arc::new(octavius_core::model::create_empty_project("")),
+            state: Arc::new(octavius_playback::scene::project_to_state(&Arc::new(
+                octavius_core::model::create_empty_project(""),
+            ))),
             required_sources: vec!["a.mp4".to_string(), "b.png".to_string()],
             providers: Arc::new({
                 let mut m = std::collections::HashMap::new();
@@ -2520,7 +2842,8 @@ mod tests {
         let snap = RenderSnapshot {
             revision: 0,
             complete: true,
-            project: Arc::new(project),
+            project: Arc::new(project.clone()),
+            state: Arc::new(octavius_playback::scene::project_to_state(&project)),
             required_sources: vec![],
             providers: Arc::new(Default::default()),
             font_store: Arc::new(FontStore::new()),
@@ -2611,5 +2934,26 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         waker.notify();
         waiter.join().expect("waiter thread must not panic");
+    }
+
+    /// The timed wait gives up on its deadline (`false`) so a rebuilder can
+    /// re-check `rebuild_due` even though no notify ever lands for the
+    /// retry interval — but a notify still wins the race and returns `true`.
+    #[test]
+    fn waker_timed_wait_times_out_and_still_honors_notify() {
+        let waker = PreviewWaker::new();
+        let generation = waker.generation();
+        let t0 = std::time::Instant::now();
+        assert!(
+            !waker.wait_for_change_timeout(generation, std::time::Duration::from_millis(20)),
+            "no notify landed — the wait must return false at its deadline"
+        );
+        assert!(
+            t0.elapsed() >= std::time::Duration::from_millis(15),
+            "the wait must actually block until (near) the deadline"
+        );
+        // A notify after the timeout still returns true for a stale `last`.
+        waker.notify();
+        assert!(waker.wait_for_change_timeout(generation, std::time::Duration::from_millis(1)));
     }
 }
