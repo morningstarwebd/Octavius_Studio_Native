@@ -35,12 +35,6 @@ export function BrowserAgentMount() {
 		}
 	};
 
-	const open = () =>
-		run(async () => {
-			const next = await browserService.open();
-			setStatus(next);
-			if (next.observation) setAddress(next.observation.url);
-		});
 	const navigate = () =>
 		run(async () => {
 			const result = await browserService.navigate(address);
@@ -61,16 +55,7 @@ export function BrowserAgentMount() {
 		});
 
 	if (!status?.running) {
-		return (
-			<button
-				type="button"
-				className="fixed bottom-5 right-5 z-50 rounded-md border border-white/15 bg-[#1d1b24] px-3 py-2 text-xs text-[#d8d0ff] shadow-xl"
-				onClick={open}
-				disabled={busy}
-			>
-				Open Agent X Browser
-			</button>
-		);
+		return null;
 	}
 
 	const observation = status.observation;
