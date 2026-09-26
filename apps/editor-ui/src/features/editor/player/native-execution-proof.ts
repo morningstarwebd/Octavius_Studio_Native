@@ -294,3 +294,28 @@ export function describeSurface(
 	if (!r) return "unreached";
 	return `${r.path} (${r.reason}, n=${r.count})`;
 }
+
+/**
+ * Which tone a summary of one snapshot should use.
+ *
+ * Pure helper (formerly rendered by the deleted monitor-strip readout):
+ * `degraded` always reads as `mixed` so a deliberate stand-down is visible,
+ * never green.
+ */
+export function proofTone(snapshot: ExecutionProofSnapshot): "off" | "native" | "mixed" | "ts" {
+	if (!snapshot.enabled) return "off";
+	const paths = Object.values(snapshot.surfaces).map((r) => r.path);
+	if (paths.length === 0) return "off";
+	if (paths.some((p) => p === "degraded")) return "mixed";
+	if (paths.every((p) => p === "native")) return "native";
+	if (paths.every((p) => p === "typescript")) return "ts";
+	return "mixed";
+}
+
+/**
+ * One line per surface, suitable for a compact report. Never collapses
+ * `unreached` into `typescript`.
+ */
+export function proofLines(snapshot: ExecutionProofSnapshot): string[] {
+	return EXECUTION_SURFACES.map((s) => `${s}: ${describeSurface(snapshot, s)}`);
+}
