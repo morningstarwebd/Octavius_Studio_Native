@@ -87,7 +87,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 
 use octavius_playback::frame_cache::FrameKey;
-use octavius_playback::scene::{render_preview_cancellable_with_state, SceneStageTimings};
+use octavius_playback::scene::{PreviewRenderContext, SceneStageTimings};
 
 use ner_decoder::FrameProvider;
 use ner_renderer::fonts::build_font_store_with_deadline;
@@ -1563,7 +1563,11 @@ pub fn render_frame(
     fps: f64,
 ) -> Result<RenderedFrame, anyhow::Error> {
     let cancel = Arc::new(AtomicBool::new(false));
+    // Stills path: one-shot context, same as the per-call construction it
+    // replaces. Only the live worker holds a persistent context.
+    let mut render_ctx = PreviewRenderContext::new();
     render_frame_cancellable(
+        &mut render_ctx,
         snapshot,
         time_ms,
         width,
@@ -1596,7 +1600,14 @@ pub fn render_frame(
 /// quality policy (`PreviewQuality::for_transport`) plus display need and
 /// the frame-rate governor, so callers pass a plain scale rather than a
 /// quality enum — export never reaches this function.
+//
+// Eight explicit params, unchanged in spirit: the worker-owned render context
+// rides along so the engine and sized renderer survive across frames, and
+// bundling the rest into a struct would churn scrub, stills and tests for no
+// pixel or performance gain.
+#[allow(clippy::too_many_arguments)]
 pub fn render_frame_cancellable(
+    render_ctx: &mut PreviewRenderContext,
     snapshot: &RenderSnapshot,
     time_ms: f64,
     width: u32,
@@ -1642,7 +1653,7 @@ pub fn render_frame_cancellable(
     // sampling. Reading the scene fps from the snapshot keeps the hoist honest:
     // the pixels are identical to the pre-hoist path by construction.
     let scene_fps = scene_fps_for(snapshot);
-    let Some((rendered, stages)) = render_preview_cancellable_with_state(
+    let Some((rendered, stages)) = render_ctx.render_preview_cancellable_with_state(
         &snapshot.state,
         scene_fps,
         time_ms,
@@ -1708,6 +1719,170 @@ pub fn render_frame_cancellable(
         },
         timing,
     )))
+}
+
+/// Worker-owned fast-path cache: a compiled plan is valid for exactly one
+/// (snapshot revision, raster size). Anything else recompiles — compilation
+/// itself never evaluates, it only inspects the snapshot state, so even a
+/// recompile is microseconds.
+pub struct FastPathCache {
+    revision: u64,
+    raster_w: u32,
+    raster_h: u32,
+    plan: Option<octavius_playback::fast_path::FastPathPlan>,
+    consecutive_misses: u32,
+}
+
+impl FastPathCache {
+    /// Empty cache: the plan compiles on the first live tick.
+    pub fn new() -> Self {
+        Self {
+            revision: u64::MAX,
+            raster_w: 0,
+            raster_h: 0,
+            plan: None,
+            consecutive_misses: 0,
+        }
+    }
+}
+
+impl Default for FastPathCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One live tick through the fast path. The caller (playing render worker)
+/// maps the outcome: `Presented` publishes exactly like a generic render
+/// (ring only — never the exact-frame raster cache, the PTS is
+/// tolerance-matched), `HoldLast` publishes nothing (the monitor keeps its
+/// last texture), `Fallback` runs the generic path.
+pub struct FastPresented {
+    pub frame: RenderedFrame,
+    pub timing: PreviewTiming,
+}
+
+pub enum FastTickOutcome {
+    Presented(Box<FastPresented>),
+    HoldLast,
+    Fallback,
+}
+
+/// Try one live tick without evaluation or compositing.
+///
+/// `width`/`height`/`fps` are the transport values the frame key is quantized
+/// with (same as the generic path); `raster_w`/`raster_h` select and validate
+/// the cached plan. Only the playing worker calls this — scrub, stills and
+/// export demand exact frames and stay generic by construction.
+#[allow(clippy::too_many_arguments)]
+pub fn render_frame_fast(
+    cache: &mut FastPathCache,
+    snapshot: &RenderSnapshot,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    fps: f64,
+    raster_w: u32,
+    raster_h: u32,
+    cancel: &Arc<AtomicBool>,
+    snapshot_us: u64,
+) -> FastTickOutcome {
+    use octavius_playback::fast_path::{
+        compile_fast_plan, render_fast, FastOutcome, FAST_PATH_MAX_MISSES,
+    };
+
+    let tick_t0 = Instant::now();
+    if cache.revision != snapshot.revision
+        || cache.raster_w != raster_w
+        || cache.raster_h != raster_h
+    {
+        cache.revision = snapshot.revision;
+        cache.raster_w = raster_w;
+        cache.raster_h = raster_h;
+        cache.consecutive_misses = 0;
+        cache.plan = compile_fast_plan(&snapshot.state, raster_w, raster_h);
+        tracing::debug!(
+            target: "native_preview",
+            revision = snapshot.revision,
+            raster_w = raster_w,
+            raster_h = raster_h,
+            eligible = cache.plan.is_some(),
+            "fast_path.plan",
+        );
+    }
+    let Some(plan) = cache.plan.clone() else {
+        return FastTickOutcome::Fallback;
+    };
+    match render_fast(&plan, &snapshot.providers, time_ms, cancel) {
+        FastOutcome::Presented {
+            width: out_w,
+            height: out_h,
+            rgba,
+        } => {
+            cache.consecutive_misses = 0;
+            let key = PreviewFrameKey::at_time(time_ms, fps, width, height);
+            let stages = octavius_playback::scene::SceneStageTimings {
+                internal_width: raster_w,
+                internal_height: raster_h,
+                ..octavius_playback::scene::SceneStageTimings::default()
+            };
+            let timing = PreviewTiming::for_render(key.frame_index, 0, stages, false)
+                .with_frame_total_us(tick_t0.elapsed().as_micros() as u64)
+                .with_output_size(out_w, out_h)
+                .with_snapshot_us(snapshot_us);
+            tracing::debug!(
+                target: "native_preview",
+                desired_frame = key.frame_index,
+                out_w = out_w,
+                out_h = out_h,
+                elapsed_us = tick_t0.elapsed().as_micros() as u64,
+                "fast_path.presented",
+            );
+            FastTickOutcome::Presented(Box::new(FastPresented {
+                frame: RenderedFrame {
+                    key,
+                    time_ms,
+                    width: out_w,
+                    height: out_h,
+                    rgba,
+                    encoded_png: None,
+                    skipped_sources: collect_skipped(snapshot, time_ms),
+                },
+                timing,
+            }))
+        }
+        FastOutcome::HoldLast => {
+            cache.consecutive_misses += 1;
+            if cache.consecutive_misses > FAST_PATH_MAX_MISSES {
+                // The source is broken, not slow: stop holding forever and
+                // let the generic path do its loud failure accounting.
+                cache.plan = None;
+                tracing::debug!(
+                    target: "native_preview",
+                    misses = cache.consecutive_misses,
+                    "fast_path.dissolved_on_misses",
+                );
+                return FastTickOutcome::Fallback;
+            }
+            tracing::debug!(
+                target: "native_preview",
+                time_ms = time_ms,
+                misses = cache.consecutive_misses,
+                "fast_path.hold",
+            );
+            FastTickOutcome::HoldLast
+        }
+        FastOutcome::Fallback => FastTickOutcome::Fallback,
+        FastOutcome::Dissolve => {
+            cache.plan = None;
+            tracing::debug!(
+                target: "native_preview",
+                time_ms = time_ms,
+                "fast_path.dissolved",
+            );
+            FastTickOutcome::Fallback
+        }
+    }
 }
 
 /// The "skipped" list is what the delivery worker emits on the wire. We
@@ -2268,9 +2443,18 @@ mod tests {
             font_key: vec![],
         };
         let cancel = Arc::new(AtomicBool::new(true));
-        let outcome =
-            render_frame_cancellable(&snapshot, 0.0, 16, 16, 30.0, &cancel, PreviewQuality::Full.scale())
-                .expect("cancellation is not an error");
+        let mut render_ctx = PreviewRenderContext::new();
+        let outcome = render_frame_cancellable(
+            &mut render_ctx,
+            &snapshot,
+            0.0,
+            16,
+            16,
+            30.0,
+            &cancel,
+            PreviewQuality::Full.scale(),
+        )
+        .expect("cancellation is not an error");
         assert!(outcome.is_none(), "a cancelled request must yield no frame");
     }
 
