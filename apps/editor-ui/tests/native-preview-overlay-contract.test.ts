@@ -25,23 +25,23 @@
  * RUN: node --import tsx --test tests/native-preview-overlay-contract.test.ts
  */
 
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import NativePreviewOverlay, {
-	NATIVE_PREVIEW_OVERLAY_ATTR,
-} from "../src/features/editor/player/native-preview-overlay";
 import {
+	type NativePreviewFrame,
 	installNativePreview,
 	setNativePreviewGate,
 	uninstallNativePreview,
-	type NativePreviewFrame,
 } from "../src/features/editor/player/native-preview";
+import NativePreviewOverlay, {
+	NATIVE_PREVIEW_OVERLAY_ATTR,
+} from "../src/features/editor/player/native-preview-overlay";
 import type { NativePlaybackTransport } from "../src/features/editor/player/native-transport";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -222,7 +222,10 @@ test("paints a streamed frame as an <img>", () => {
 	host.deliver("octavius://preview-frame", SAMPLE_FRAME);
 
 	const markup = render();
-	assert.ok(markup.startsWith("<img"), `expected an img element, got: ${markup}`);
+	assert.ok(
+		markup.startsWith("<img"),
+		`expected an img element, got: ${markup}`,
+	);
 	assert.ok(
 		markup.includes(`src="data:image/png;base64,${TINY_PNG_B64}"`),
 		"the src must be the frame's bytes behind a data-url prefix",
@@ -284,7 +287,10 @@ test("is purely visual — never intercepts input, never crops", () => {
 		markup.includes("object-fit:contain"),
 		"a 1px aspect rounding difference must letterbox, not crop",
 	);
-	assert.ok(markup.includes('alt=""'), "decorative: the live tree is the real content");
+	assert.ok(
+		markup.includes('alt=""'),
+		"decorative: the live tree is the real content",
+	);
 
 	host.teardown();
 	reset();
@@ -318,7 +324,11 @@ test("stops painting after teardown", async () => {
 
 	uninstallNativePreview();
 	await flush();
-	assert.equal(render(), "", "teardown must drop the frame, not keep the last one");
+	assert.equal(
+		render(),
+		"",
+		"teardown must drop the frame, not keep the last one",
+	);
 
 	host.teardown();
 	reset();
@@ -413,9 +423,9 @@ test("the overlay writes nothing: no store, no commands, no playhead, no clock",
 
 test("the overlay imports only the preview mirror", () => {
 	const source = code(OVERLAY_SRC);
-	const imports = [...source.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map(
-		(m) => m[1],
-	);
+	const imports = [
+		...source.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm),
+	].map((m) => m[1]);
 	const relative = imports.filter((spec) => spec.startsWith("."));
 	assert.deepEqual(
 		relative,
@@ -443,70 +453,76 @@ test("the overlay never builds the data-url prefix itself", () => {
 // ---------------------------------------------------------------------------
 
 test("the program monitor mounts the surface, and the surface paints the overlay", () => {
-  // Phase 3: scene.tsx renders NativePreviewSurface (the sole pixel surface),
-  // which renders NativePreviewOverlay. No Remotion player is mounted.
-  const scene = readFileSync(SCENE_SRC, "utf8");
-  assert.ok(
-    scene.includes("<NativePreviewSurface />"),
-    "scene.tsx must render the native surface",
-  );
-  assert.ok(
-    scene.includes('from "./native-preview-surface"'),
-    "and import it",
-  );
-  assert.ok(
-    !scene.includes("<Player"),
-    "scene.tsx must not mount the browser player anymore",
-  );
-  const surface = readFileSync(SURFACE_SRC, "utf8");
-  assert.ok(
-    surface.includes("<NativePreviewOverlay />"),
-    "the surface must render the consumer",
-  );
-  assert.ok(
-    surface.includes('from "../player/native-preview-overlay"'),
-    "and import it",
-  );
+	// Phase 3: scene.tsx renders NativePreviewSurface (the sole pixel surface),
+	// which renders NativePreviewOverlay. No Remotion player is mounted.
+	const scene = readFileSync(SCENE_SRC, "utf8");
+	assert.ok(
+		scene.includes("<NativePreviewSurface"),
+		"scene.tsx must render the native surface",
+	);
+	// The surface reconfigures the shell to the pixels the monitor will paint
+	// (canvas × zoom, aspect-preserved) — without these props it could only
+	// ever send the preview-budget derivation (issues 1 + 8).
+	assert.ok(
+		scene.includes("canvasWidth={canvasSize.width}") &&
+			scene.includes("canvasHeight={canvasSize.height}") &&
+			scene.includes("zoom={zoom}"),
+		"the surface must receive the stage geometry it forwards to the shell",
+	);
+	assert.ok(scene.includes('from "./native-preview-surface"'), "and import it");
+	assert.ok(
+		!scene.includes("<Player"),
+		"scene.tsx must not mount the browser player anymore",
+	);
+	const surface = readFileSync(SURFACE_SRC, "utf8");
+	assert.ok(
+		surface.includes("<NativePreviewOverlay />"),
+		"the surface must render the consumer",
+	);
+	assert.ok(
+		surface.includes('from "../player/native-preview-overlay"'),
+		"and import it",
+	);
 });
 
 test("no browser pixel layer survives beside the native surface", () => {
-  // The overlay used to paint ABOVE the live tree and the cached video; now
-  // there is nothing underneath it — that is the whole point of Phase 3.
-  const scene = readFileSync(SCENE_SRC, "utf8");
-  assert.ok(
-    !scene.includes("<RemotionPlayer") && !scene.includes("SwapCachedVideoSrc"),
-    "scene.tsx must mount neither the live tree nor the cached video",
-  );
-  const surface = readFileSync(SURFACE_SRC, "utf8");
-  assert.ok(
-    !surface.includes("<video") && !surface.includes("RemotionPlayer"),
-    "the surface must paint native pixels only",
-  );
+	// The overlay used to paint ABOVE the live tree and the cached video; now
+	// there is nothing underneath it — that is the whole point of Phase 3.
+	const scene = readFileSync(SCENE_SRC, "utf8");
+	assert.ok(
+		!scene.includes("<RemotionPlayer") && !scene.includes("SwapCachedVideoSrc"),
+		"scene.tsx must mount neither the live tree nor the cached video",
+	);
+	const surface = readFileSync(SURFACE_SRC, "utf8");
+	assert.ok(
+		!surface.includes("<video") && !surface.includes("RemotionPlayer"),
+		"the surface must paint native pixels only",
+	);
 });
 
 test("the program monitor is the only consumer", () => {
-  const importers: string[] = [];
-  // Import edges only: prose may name the overlay (or this contract) without
-  // mounting anything, and that must not count as a consumer.
-  const IMPORT_RE = /from\s*["'][^"']*native-preview-overlay["']/;
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir)) {
-      const full = join(dir, entry);
-      if (statSync(full).isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (!/\.(ts|tsx)$/.test(entry)) continue;
-      if (full === OVERLAY_SRC) continue;
-      if (IMPORT_RE.test(readFileSync(full, "utf8"))) {
-        importers.push(full.slice(SRC.length + 1).replace(/\\/g, "/"));
-      }
-    }
-  };
-  walk(SRC);
-  assert.deepEqual(
-    importers,
-    ["scene/native-preview-surface.tsx"],
-    "one mount point keeps the blast radius to a single call site (I.6)",
-  );
+	const importers: string[] = [];
+	// Import edges only: prose may name the overlay (or this contract) without
+	// mounting anything, and that must not count as a consumer.
+	const IMPORT_RE = /from\s*["'][^"']*native-preview-overlay["']/;
+	const walk = (dir: string) => {
+		for (const entry of readdirSync(dir)) {
+			const full = join(dir, entry);
+			if (statSync(full).isDirectory()) {
+				walk(full);
+				continue;
+			}
+			if (!/\.(ts|tsx)$/.test(entry)) continue;
+			if (full === OVERLAY_SRC) continue;
+			if (IMPORT_RE.test(readFileSync(full, "utf8"))) {
+				importers.push(full.slice(SRC.length + 1).replace(/\\/g, "/"));
+			}
+		}
+	};
+	walk(SRC);
+	assert.deepEqual(
+		importers,
+		["scene/native-preview-surface.tsx"],
+		"one mount point keeps the blast radius to a single call site (I.6)",
+	);
 });
