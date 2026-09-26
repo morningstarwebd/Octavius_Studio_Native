@@ -8,7 +8,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 
 pub mod fonts;
 pub mod grading;
@@ -208,7 +208,7 @@ fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &str, suffix: 
         a_sum += a as u64;
     }
     let nf = n as f64;
-    info!(
+    debug!(
         "[DIAG] {} {} {}x{} R({}-{})/G({}-{})/B({}-{})/A({}-{}) mean=({:.0},{:.0},{:.0},{:.0})",
         label,
         suffix,
@@ -299,7 +299,7 @@ impl TimelineRenderer {
             frame_idx == 0 || frame_idx % 68 == 0 || frame_idx == evaluated.clips.len() as u64;
 
         if is_representative {
-            info!(
+            debug!(
                 "[RENDER_FRAME] frame={} time_ms={:.2} evaluated_clips={}",
                 frame_idx,
                 evaluated.time_ms,
@@ -311,10 +311,20 @@ impl TimelineRenderer {
         let mut effects_executed = 0u32;
         let mut text_layers = 0u32;
         let mut transitions_active = 0u32;
-        // Diagnostic only: full-canvas checksum pass.
-        let ck_t0 = std::time::Instant::now();
-        let checksum_before = pixel_checksum(&canvas);
-        timings.other_us += ck_t0.elapsed().as_micros() as u64;
+        // Diagnostic only: full-canvas checksum, computed ONLY when the
+        // `[FRAME_SUMMARY]` line that consumes it will actually be emitted.
+        //
+        // This used to run unconditionally on every frame. `pixel_checksum`
+        // walks the whole RGBA buffer, so at a 1920x1080 sequence that is 8.3 MB
+        // of memory traffic per pass, on every rendered frame, for a value read
+        // by nothing but the representative-frame log.
+        //
+        // It is deliberately NOT added to `timings.other_us` any more: it is
+        // diagnostic cost, not raster cost, and folding it into `other_us`
+        // would keep contaminating the steady-state percentile we measure
+        // against the 33.3 ms budget with the one frame in ~68 that still
+        // pays for it.
+        let checksum_before = is_representative.then(|| pixel_checksum(&canvas));
 
         // Track clip IDs already consumed by a non-dissolve transition pair
         // (mirrors the render-graph builder's consumed_by_transition set).
@@ -413,7 +423,7 @@ impl TimelineRenderer {
                     .as_ref()
                     .map(|t| format!("text_words={} font_size={:.0}", t.words.len(), t.font_size))
                     .unwrap_or_else(|| "none".to_string());
-                info!(
+                debug!(
                     "[RENDER_CLIP] frame={} clip={} type={:?} z={} opacity={:.2} transition_opacity={:.2} effects={} [{}] crop={} typography=[{}]",
                     frame_idx, clip.clip_id, clip.clip_type, clip.z_index,
                     clip.compositing.opacity, clip.transition_opacity,
@@ -430,7 +440,7 @@ impl TimelineRenderer {
                 rendered_count += 1;
                 if is_representative {
                     let color = clip.colormatte_color.unwrap_or([0, 0, 0, 255]);
-                    info!(
+                    debug!(
                         "[COLOR_MATTE] frame={} clip={} color=({},{},{},{}) opacity={:.2}",
                         frame_idx,
                         clip.clip_id,
@@ -456,7 +466,7 @@ impl TimelineRenderer {
                         .as_ref()
                         .map(|s| s.fill)
                         .unwrap_or([0, 0, 0, 255]);
-                    info!(
+                    debug!(
                         "[SHAPE] frame={} clip={} color=({},{},{},{}) opacity={:.2} radius={:.2}",
                         frame_idx,
                         clip.clip_id,
@@ -481,7 +491,7 @@ impl TimelineRenderer {
                 timings.other_us += arm_t0.elapsed().as_micros() as u64;
                 rendered_count += 1;
                 if is_representative {
-                    info!(
+                    debug!(
                         "[ADJUSTMENT] frame={} clip={} effects={} opacity={:.2}",
                         frame_idx,
                         clip.clip_id,
@@ -503,7 +513,7 @@ impl TimelineRenderer {
                 rendered_count += 1;
                 if is_representative {
                     let child_count = clip.merged_clip_data.as_ref().map(|e| e.len()).unwrap_or(0);
-                    info!(
+                    debug!(
                         "[COMPOUND] frame={} clip={} children={}",
                         frame_idx, clip.clip_id, child_count
                     );
@@ -536,13 +546,13 @@ impl TimelineRenderer {
             }
         }
 
-        // Diagnostic only: full-canvas checksum pass.
+        // Diagnostic only: full-canvas checksum, gated like the one above and
+        // deliberately taken BEFORE global grading, so `changed=` still reports
+        // "did compositing alter the canvas" rather than "did grading alter it".
         if self.is_cancelled() {
             return self.cancelled();
         }
-        let ck_t0 = std::time::Instant::now();
-        let checksum_after = pixel_checksum(&canvas);
-        timings.other_us += ck_t0.elapsed().as_micros() as u64;
+        let checksum_after = is_representative.then(|| pixel_checksum(&canvas));
 
         // Global color grading — full-frame post pass after compositing,
         // matching the preview's `globalGrading` shader output.
@@ -560,8 +570,12 @@ impl TimelineRenderer {
 
         if is_representative {
             let visible_clips = evaluated.clips.iter().filter(|c| c.visible).count();
-            info!(
-                "[FRAME_SUMMARY] frame={} visible_clips={} rendered_clips={} effects_executed={} text_layers={} transitions_active={} checksum_before={} checksum_after={} changed={}",
+            // Both checksums are `Some` here by construction — they are gated on
+            // this same flag. `{:?}` rather than a `unwrap_or_default` so that
+            // drift in that gating shows up in the log instead of being
+            // papered over with a plausible-looking zero.
+            debug!(
+                "[FRAME_SUMMARY] frame={} visible_clips={} rendered_clips={} effects_executed={} text_layers={} transitions_active={} checksum_before={:?} checksum_after={:?} changed={}",
                 frame_idx, visible_clips, rendered_count, effects_executed,
                 text_layers, transitions_active, checksum_before, checksum_after,
                 checksum_before != checksum_after
@@ -647,7 +661,7 @@ impl TimelineRenderer {
 
         if is_representative {
             let checksum = pixel_checksum(&frame.data[..expected_bytes]);
-            info!(
+            debug!(
                 "[DECODE] frame={} clip={} src={} local_time_ms={:.2} src_size={}x{} data_bytes={} checksum={}",
                 frame_idx, clip.clip_id, media.src, media.local_time_ms,
                 frame.width, frame.height, frame.data.len(), checksum
@@ -732,7 +746,7 @@ impl TimelineRenderer {
                 .filter(|(_, w)| w.is_active)
                 .map(|(i, _)| i)
                 .collect();
-            info!(
+            debug!(
                 "[TEXT_RENDER] frame={} clip={} total_words={} active_words={:?} font_size={:.0} weight={:.0} family={} fonts_loaded={}",
                 frame_idx, clip.clip_id, typography.words.len(), active_words,
                 typography.font_size, typography.font_weight, typography.font_family,
@@ -1957,12 +1971,12 @@ impl TimelineRenderer {
             if is_representative && applied {
                 let checksum_after = pixel_checksum(pixels);
                 if checksum_before != checksum_after {
-                    info!(
+                    debug!(
                         "[EFFECT] frame={} clip={} effect={} before=0x{:016x} after=0x{:016x} changed=true",
                         frame_idx, clip_id, effect.kind, checksum_before, checksum_after
                     );
                 } else {
-                    info!(
+                    debug!(
                         "[EFFECT_NO_CHANGE] frame={} clip={} effect={} amount={:?}",
                         frame_idx, clip_id, effect.kind, effect.params
                     );
@@ -2066,7 +2080,20 @@ impl TimelineRenderer {
         let crop_top_f = crop_top * src_h as f64;
         let crop_bottom_f = crop_bottom * src_h as f64;
 
-        let checksum_before = pixel_checksum(canvas);
+        // Diagnostic only: full-canvas checksum for the `[GEOMETRY]` line below.
+        //
+        // THIS WAS THE SINGLE MOST EXPENSIVE DIAGNOSTIC ON THE PLAYBACK PATH.
+        // It sat here — one full-canvas pass PER VISIBLE CLIP, per frame — and
+        // its only consumer is the `is_representative` log at the end of this
+        // function. At a 1920x1080 sequence with 5 visible clips that is 5
+        // x 8.3 MB of extra memory traffic every frame, and it executed between
+        // the composite loops, evicting the very buffers the next clip's pixel
+        // loop was about to read. `checksum_after` here was already gated; only
+        // the `before` side was not.
+        let checksum_before = is_representative.then(|| pixel_checksum(canvas));
+        // Side effect worth noting: `setup_us` below closes its span here, so
+        // it was previously reporting the checksum as "composite setup" work.
+        // With the checksum gone, `setup_us` is finally the real setup cost.
         detail.setup_us += setup_t0.elapsed().as_micros() as u64;
 
         // Diagnostic only: pixel-loop nest span.
@@ -2236,9 +2263,9 @@ impl TimelineRenderer {
         detail.loop_us += loop_t0.elapsed().as_micros() as u64;
 
         if is_representative {
-            let checksum_after = pixel_checksum(canvas);
-            info!(
-                "[GEOMETRY] frame={} clip={} src={}x{} out={}x{} org=({:.1},{:.1}) pos=({:.1},{:.1}) scale=({:.3},{:.3}) anchor=({:.3},{:.3}) rot={:.1} crop=({:.2},{:.2},{:.2},{:.2}) flip=({},{}) opacity={:.2} checksum_before={} checksum_after={} changed={}",
+            let checksum_after = Some(pixel_checksum(canvas));
+            debug!(
+                "[GEOMETRY] frame={} clip={} src={}x{} out={}x{} org=({:.1},{:.1}) pos=({:.1},{:.1}) scale=({:.3},{:.3}) anchor=({:.3},{:.3}) rot={:.1} crop=({:.2},{:.2},{:.2},{:.2}) flip=({},{}) opacity={:.2} checksum_before={:?} checksum_after={:?} changed={}",
                 frame_idx, clip.clip_id, src_w, src_h, out_w as u32, out_h as u32, org_x, org_y,
                 t.x, t.y, t.scale_x, t.scale_y, t.anchor_x, t.anchor_y,
                 t.rotate, crop_left, crop_top, crop_right, crop_bottom,
@@ -2377,7 +2404,7 @@ impl TimelineRenderer {
         }
 
         if is_representative {
-            info!(
+            debug!(
                 "[TRANSITION_CPU] frame={} kind={} progress={:.2} outgoing={} incoming={}",
                 frame_idx,
                 kind,
@@ -5455,6 +5482,151 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn representative_diagnostics_do_not_change_rasterized_pixels() {
+        // `is_representative` gates checksum passes and diagnostic logs. It must
+        // never gate pixels. Frame 0 is representative; frame 2 is not (it is
+        // neither zero, a multiple of 68, nor equal to the one-clip count).
+        let renderer = TimelineRenderer::new(8, 8);
+        let mut plain = shape_frame(8, 8, [17, 34, 51, 255], 0.0, vec![], 1.0);
+        plain.frame_index = 2;
+        let mut diagnosed = shape_frame(8, 8, [17, 34, 51, 255], 0.0, vec![], 1.0);
+        diagnosed.frame_index = 0;
+
+        let (without, _) = renderer
+            .render_frame_timed(&plain, &HashMap::new())
+            .unwrap();
+        let (with, _) = renderer
+            .render_frame_timed(&diagnosed, &HashMap::new())
+            .unwrap();
+
+        assert_eq!((without.width, without.height), (with.width, with.height));
+        assert_eq!(
+            without.rgba, with.rgba,
+            "representative diagnostics must be observational only"
+        );
+    }
+
+    /// Mean per-channel absolute difference between two same-size RGBA
+    /// buffers. The Half/FULL parity contract below: a correct Half raster
+    /// matches the downscaled Full raster up to glyph-hinting and rounding
+    /// noise (single digits); a mis-scaled scene (2× text, wrong placement)
+    /// scores in the tens.
+    fn mean_abs_diff(a: &[u8], b: &[u8]) -> f64 {
+        assert_eq!(a.len(), b.len(), "parity compares same-size buffers");
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| x.abs_diff(*y) as u64)
+            .sum::<u64>() as f64
+            / a.len() as f64
+    }
+
+    /// 2× box downsample (exact mean of each 2×2 quad).
+    fn box_downscale_2x(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+        assert!(w % 2 == 0 && h % 2 == 0, "test downscale needs even dims");
+        let (dw, dh) = (w / 2, h / 2);
+        let mut out = vec![0u8; (dw * dh * 4) as usize];
+        for y in 0..dh {
+            for x in 0..dw {
+                for c in 0..4u32 {
+                    let mut acc = 0u32;
+                    for dy in 0..2u32 {
+                        for dx in 0..2u32 {
+                            acc +=
+                                rgba[(((y * 2 + dy) * w + (x * 2 + dx)) * 4 + c) as usize] as u32;
+                        }
+                    }
+                    out[((y * dw + x) * 4 + c) as usize] = (acc / 4) as u8;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn half_raster_matches_full_raster_downscaled_for_shapes() {
+        // Full: solid 64×64 shape. Half: same scene through the raster scale,
+        // rendered natively at 32×32. A placement bug would shift the rect and
+        // blow the diff; rounding can only move an edge by a pixel.
+        let full_rgba = TimelineRenderer::new(64, 64)
+            .render_frame(
+                &shape_frame(64, 64, [200, 50, 50, 255], 0.0, vec![], 1.0),
+                &HashMap::new(),
+            )
+            .unwrap()
+            .rgba;
+        let mut half_frame = shape_frame(64, 64, [200, 50, 50, 255], 0.0, vec![], 1.0);
+        ner_evaluation::raster_scale::apply_raster_scale(&mut half_frame, 0.5);
+        let half_rgba = TimelineRenderer::new(32, 32)
+            .render_frame(&half_frame, &HashMap::new())
+            .unwrap()
+            .rgba;
+
+        // Non-vacuity: the scene must actually paint (black == black proves
+        // nothing about placement).
+        assert!(
+            half_rgba.chunks_exact(4).any(|px| px[0] > 100),
+            "half raster must paint the red shape"
+        );
+        let diff = mean_abs_diff(&box_downscale_2x(&full_rgba, 64, 64), &half_rgba);
+        assert!(
+            diff < 1.5,
+            "half shape raster must match downscaled full (mean diff {diff:.2})"
+        );
+    }
+
+    /// The d4 text scene shrunk to a 64×64 canvas (same helper, small word).
+    /// Returned alongside the canvas size so the test cannot drift from it.
+    fn small_text_frame() -> ner_evaluation::types::EvaluatedFrame {
+        let mut frame = d4_frame_for_geometry();
+        let typo = frame.clips[0]
+            .typography
+            .as_mut()
+            .expect("d4 frame carries typography");
+        typo.font_size = 12.0;
+        let word = &mut typo.words[0];
+        word.x = 32.0;
+        word.y = 32.0;
+        word.width = 20.0;
+        word.height = 12.0;
+        word.font_size = 12.0;
+        frame
+    }
+
+    #[test]
+    fn half_raster_matches_full_raster_downscaled_for_text() {
+        // Text is the highest-risk surface for a coordinate-scale bug (glyph
+        // positions, advances, boxes), so it gets its own parity test with a
+        // tolerance that admits hinting noise but not misplacement: an
+        // unscaled word on the half canvas would score in the tens.
+        let full_rgba = TimelineRenderer::new(64, 64)
+            .render_frame(&small_text_frame(), &HashMap::new())
+            .unwrap()
+            .rgba;
+        let mut half_frame = small_text_frame();
+        ner_evaluation::raster_scale::apply_raster_scale(&mut half_frame, 0.5);
+        let half_rgba = TimelineRenderer::new(32, 32)
+            .render_frame(&half_frame, &HashMap::new())
+            .unwrap()
+            .rgba;
+
+        // Non-vacuity: glyphs must actually land on the half canvas (a 6px
+        // word paints few pixels; the bound only has to rule out empty).
+        let painted = half_rgba
+            .chunks_exact(4)
+            .filter(|px| px[3] > 0 && (px[0] > 0 || px[1] > 0 || px[2] > 0))
+            .count();
+        assert!(
+            painted > 10,
+            "half raster must paint glyph pixels, painted={painted}"
+        );
+        let diff = mean_abs_diff(&box_downscale_2x(&full_rgba, 64, 64), &half_rgba);
+        assert!(
+            diff < 3.0,
+            "half text raster must match downscaled full (mean diff {diff:.2})"
+        );
     }
 
     #[test]
