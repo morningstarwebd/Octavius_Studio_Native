@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use ner_snapshot::{Clip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState};
-use tracing::info;
+use tracing::{debug, info};
 
 use super::keyframe_eval;
 use super::transition_eval;
@@ -170,7 +170,7 @@ pub fn evaluate_clip(
     // DIAG: log clip timing chain
     let is_diag = std::env::var("NATIVE_DIAG").is_ok();
     if is_diag {
-        info!(
+        debug!(
             "[DIAG_CLIP_TIME] clip={} in_transition={} display_from={:.2} display_to={:.2} trim_from={:.2} trim_to={:.2} timeline_ms={:.2} clip_local_ms={:.2} effective_df={:.2} effective_tf={:.2}",
             clip.id, in_transition_window, clip.display.from, clip.display.to,
             clip.trim.from, clip.trim.to, ctx.time_ms, clip_time_ms,
@@ -195,13 +195,7 @@ pub fn evaluate_clip(
             )
         })
         .collect();
-    info!(
-        "[EVAL_FX] clip={} effects_in={} effects_out={}",
-        clip.id,
-        clip.effects.len(),
-        effects.len()
-    );
-    info!(
+    debug!(
         "[EVAL_FX] clip={} effects_in={} effects_out={}",
         clip.id,
         clip.effects.len(),
@@ -411,7 +405,7 @@ fn get_keyframe_value(
             Some(track) => {
                 let resolved = keyframe_eval::sample_track(track, time_ms);
                 if is_representative {
-                    info!(
+                    debug!(
                         "[KEYFRAME] frame={} clip={} property={} time_ms={:.2} num_keyframes={} default={} resolved={}",
                         frame_idx, clip_id, property, time_ms, track.keyframes.len(), track.default_value, resolved
                     );
@@ -420,7 +414,7 @@ fn get_keyframe_value(
             }
             None => {
                 if is_representative {
-                    info!(
+                    debug!(
                         "[KEYFRAME] frame={} clip={} property={} time_ms={:.2} NO_TRACK default={}",
                         frame_idx, clip_id, property, time_ms, default
                     );
