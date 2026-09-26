@@ -63,6 +63,15 @@ pub fn set_stream_diagnosis(on: bool) {
     DIAGNOSE_STREAM.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether streaming stall diagnosis is currently armed.
+///
+/// Read by the shell so a snapshot can say "the decode counters are zero
+/// because diagnosis is off" instead of letting a zero be misread as "decode is
+/// healthy".
+pub fn streaming_diagnosis_enabled() -> bool {
+    DIAGNOSE_STREAM.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Per-`get_frame` stall record: which phase consumed the wall time.
 /// Diagnostic only — pushed solely while diagnosis is enabled, ring-capped so
 /// a long reproduction run cannot grow memory.
@@ -153,6 +162,13 @@ pub struct StreamingVideoProvider {
     /// Diagnostic: per-call stall records (populated only while
     /// `set_stream_diagnosis(true)`; ring-capped at `OP_RECORD_CAP`).
     ops: Mutex<std::collections::VecDeque<StreamOpRecord>>,
+    /// Cumulative fold of every stall record seen while diagnosis was enabled.
+    ///
+    /// Separate from `ops` because the ring is DRAINED by
+    /// `take_stream_op_records`, while this is the lifetime total a throughput
+    /// verdict needs: "the child respawned 1,240 times" is the answer, and it
+    /// must survive a drain.
+    stalls: Mutex<crate::DecodeStallSummary>,
 }
 
 enum StreamState {
@@ -199,6 +215,7 @@ impl StreamingVideoProvider {
             state: Mutex::new(StreamState::Idle),
             restarts: AtomicU64::new(0),
             ops: Mutex::new(std::collections::VecDeque::new()),
+            stalls: Mutex::new(crate::DecodeStallSummary::default()),
         })
     }
 
@@ -207,14 +224,44 @@ impl StreamingVideoProvider {
         self.ops.lock().unwrap().drain(..).collect()
     }
 
+    /// Lifetime stall totals, independent of the drainable record ring.
+    pub fn stall_summary(&self) -> crate::DecodeStallSummary {
+        *self.stalls.lock().unwrap()
+    }
+
     /// Store one stall record, evicting the oldest past the ring cap.
     /// Callers gate on the diagnosis flag; this never runs in production.
     fn push_op_record(&self, rec: StreamOpRecord) {
-        let mut ops = self.ops.lock().unwrap();
-        if ops.len() >= OP_RECORD_CAP {
-            ops.pop_front();
+        {
+            let mut ops = self.ops.lock().unwrap();
+            if ops.len() >= OP_RECORD_CAP {
+                ops.pop_front();
+            }
+            ops.push_back(rec.clone());
         }
-        ops.push_back(rec);
+        // Fold into the lifetime totals on the same path, so a drained ring
+        // never loses the only copy of the evidence.
+        let mut stalls = self.stalls.lock().unwrap();
+        stalls.calls += 1;
+        if rec.cache_hit {
+            stalls.cache_hits += 1;
+        } else if rec.covered {
+            stalls.covered += 1;
+        } else {
+            stalls.respawns += 1;
+        }
+        if rec.timed_out {
+            stalls.timeouts += 1;
+        }
+        if rec.fallback {
+            stalls.fallbacks += 1;
+        }
+        stalls.kill_us += rec.kill_us;
+        stalls.spawn_us += rec.spawn_us;
+        stalls.wait_us += rec.wait_us;
+        if rec.total_us > stalls.max_total_us {
+            stalls.max_total_us = rec.total_us;
+        }
     }
 
     /// How often the ffmpeg child was (re)spawned. Diagnostic/test counter:
@@ -433,6 +480,12 @@ impl FrameProvider for StreamingVideoProvider {
         self.fps
     }
 
+    /// The streaming leg's cumulative stall totals, so a caller holding
+    /// `Arc<dyn FrameProvider>` can attribute decode cost without a downcast.
+    fn stall_summary(&self) -> Option<crate::DecodeStallSummary> {
+        Some(self.stall_summary())
+    }
+
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
         // Diagnostic reads: a handful of `Instant::now` per call (sub-µs
         // total, no control-flow effect). The record is built and stored only
@@ -474,10 +527,10 @@ impl FrameProvider for StreamingVideoProvider {
         // Ensure a live child positioned at (or before) the request.
         let mut kill_us = 0u64;
         let mut spawn_us = 0u64;
-        let mut buf_len_at_entry = 0usize;
+        let buf_len_at_entry;
         let mut discarded = 0u64;
         let mut covered = true;
-        let mut wait_us = 0u64;
+        let wait_us;
         let mut wait_rounds = 0u32;
         let mut timed_out = false;
         let mut dead_seen = false;
