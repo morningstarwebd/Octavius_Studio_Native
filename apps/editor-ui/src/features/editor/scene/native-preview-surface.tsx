@@ -11,7 +11,8 @@
  *
  * The non-`live` states are honest empty states, never a second renderer:
  * - `waiting`: the gate is open but no frame has delivered yet;
- * - `off`: the user closed the native gate;
+ * - `off`: unreachable while always-on holds (kept as a diagnostic only,
+ *   never with an affordance — there is no switch anymore);
  * - `no-shell`: the Next app runs outside Tauri (browser dev), where the
  *   native pipeline cannot run — the banner says so instead of pretending.
  *
@@ -47,7 +48,6 @@ import {
 import { resizeNativePreview } from "../player/native-preview-driver";
 import NativePreviewOverlay from "../player/native-preview-overlay";
 import { diagnostics } from "../render/diagnostics";
-import { applyNativePreviewToggle } from "./native-preview-toggle";
 
 /**
  * Marks the program monitor surface in the DOM. Descriptive `data-*`
@@ -359,33 +359,6 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 					>
 						{blockingReason ?? bannerFor(state)}
 					</span>
-					{state === "off" && (
-						// Issue 5: "Native preview is off" with no affordance is a
-						// dead end when adoption left the gate closed — the fix has
-						// to live where the message is, not only in the strip.
-						// Routes through the single orchestrator so gate, pixels
-						// and an on-demand frame stay consistent with the toggle.
-						<button
-							type="button"
-							data-native-preview-enable=""
-							onClick={() => {
-								void applyNativePreviewToggle(false);
-							}}
-							style={{
-								pointerEvents: "auto",
-								fontSize: 12,
-								fontFamily: "sans-serif",
-								color: "#C9A9FF",
-								background: "rgba(155,115,255,0.16)",
-								border: "1px solid rgba(155,115,255,0.55)",
-								padding: "4px 10px",
-								borderRadius: 6,
-								cursor: "pointer",
-							}}
-						>
-							Enable preview
-						</button>
-					)}
 				</div>
 			)}
 		</div>
