@@ -417,10 +417,25 @@ fn build_clip_source(
                 // output texture is the rotated AABB of the scaled box about
                 // `anchor × source_size`. This matches the DOM preview
                 // and fixes the clipping/jumping for rotated/scaled clips.
+                //
+                // ── Raster-space contract (Half preview) ──
+                // Same rule as the CPU renderer (`composite_clip`): the clip
+                // placement (`transform.x/y`) arrives in raster space, but
+                // `media.width/height` (source dims for sampling) and the
+                // unitless factors do not. The Transform node therefore
+                // carries the raster factor the layout box already encodes, so
+                // its output texture AND the destination rect are raster-sized
+                // (the Half path does ~1/4 of the pixel work); sampling still
+                // addresses the full source via unchanged `source_width/height`
+                // and the source-space pivot. At Full the factor is exactly
+                // 1.0 and this block reduces to the historical math.
                 let src_w_f = media.width;
                 let src_h_f = media.height;
-                let box_w = (src_w_f * clip.transform.scale_x.abs()).max(0.001);
-                let box_h = (src_h_f * clip.transform.scale_y.abs()).max(0.001);
+                let raster_s = ner_evaluation::raster_scale::media_raster_factor(clip);
+                let node_sx = clip.transform.scale_x * raster_s;
+                let node_sy = clip.transform.scale_y * raster_s;
+                let box_w = (src_w_f * node_sx.abs()).max(0.001);
+                let box_h = (src_h_f * node_sy.abs()).max(0.001);
                 let needs_aabb = clip.transform.rotate.abs() > 0.001
                     || (clip.transform.scale_x - 1.0).abs() > 1e-6
                     || (clip.transform.scale_y - 1.0).abs() > 1e-6
@@ -429,8 +444,8 @@ fn build_clip_source(
                 let (transform_id, _tex_w, _tex_h, media_rect) = if needs_aabb {
                     let px_pivot = clip.transform.anchor_x * src_w_f;
                     let py_pivot = clip.transform.anchor_y * src_h_f;
-                    let abs_sx = clip.transform.scale_x.abs().max(0.0001);
-                    let abs_sy = clip.transform.scale_y.abs().max(0.0001);
+                    let abs_sx = node_sx.abs().max(0.0001);
+                    let abs_sy = node_sy.abs().max(0.0001);
                     let rad = clip.transform.rotate.to_radians();
                     let rc = rad.cos();
                     let rs = rad.sin();
@@ -465,8 +480,8 @@ fn build_clip_source(
                         input: Port::new(&media_or_crop_id),
                         x: out_pivot_x,
                         y: out_pivot_y,
-                        scale_x: clip.transform.scale_x,
-                        scale_y: clip.transform.scale_y,
+                        scale_x: node_sx,
+                        scale_y: node_sy,
                         rotate: clip.transform.rotate,
                         anchor_x: clip.transform.anchor_x,
                         anchor_y: clip.transform.anchor_y,
@@ -475,8 +490,8 @@ fn build_clip_source(
                         source_width: media.width as f32,
                         source_height: media.height as f32,
                     });
-                    let pivot_cx = clip.transform.x + px_pivot;
-                    let pivot_cy = clip.transform.y + py_pivot;
+                    let pivot_cx = clip.transform.x + px_pivot * raster_s;
+                    let pivot_cy = clip.transform.y + py_pivot * raster_s;
                     let org_x = pivot_cx + min_x;
                     let org_y = pivot_cy + min_y;
                     (
@@ -499,8 +514,8 @@ fn build_clip_source(
                         input: Port::new(&media_or_crop_id),
                         x: pivot_x,
                         y: pivot_y,
-                        scale_x: clip.transform.scale_x,
-                        scale_y: clip.transform.scale_y,
+                        scale_x: node_sx,
+                        scale_y: node_sy,
                         rotate: clip.transform.rotate,
                         anchor_x: clip.transform.anchor_x,
                         anchor_y: clip.transform.anchor_y,
