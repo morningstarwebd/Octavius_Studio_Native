@@ -22,6 +22,11 @@ import type { PreviewGuideState } from "../scene/guides/types";
 import { dbg, dbgOnce } from "../utils/debug-logger";
 import { setStoreListeners } from "../player/playback-resource-counters";
 import {
+	markSpan,
+	perfProbeEnabled,
+	publishPerfSection,
+} from "../render/perf-probe";
+import {
   computeAvailableOutgoingHandle,
   computeAvailableIncomingHandle,
   clampTransitionDuration,
@@ -947,6 +952,72 @@ const _storePerf = {
   playheadWake: 0,
   windowStart: performance.now(),
 };
+// Phase 0 attribution: per-LISTENER cost, so a 150ms block names the subscriber
+// that produced it instead of only being counted in the dispatch total. Gated
+// by the probe (off by default); keyed by listener NAME so two components using
+// the same selector aggregate into one honest row.
+interface ListenerCostRow {
+  calls: number;
+  totalMs: number;
+  maxMs: number;
+}
+const _listenerCost = new Map<string, ListenerCostRow>();
+function _recordListenerCost(name: string, ms: number): void {
+  let row = _listenerCost.get(name);
+  if (!row) {
+    row = { calls: 0, totalMs: 0, maxMs: 0 };
+    _listenerCost.set(name, row);
+  }
+  row.calls += 1;
+  row.totalMs += ms;
+  if (ms > row.maxMs) row.maxMs = ms;
+}
+const _TOP_LISTENERS = 8;
+function _publishListenerCost(): void {
+  if (_listenerCost.size === 0) return;
+  const rows = [..._listenerCost.entries()]
+    .map(([name, row]) => ({
+      name,
+      calls: row.calls,
+      totalMs: Math.round(row.totalMs * 100) / 100,
+      maxMs: Math.round(row.maxMs * 100) / 100,
+    }))
+    .sort((a, b) => b.totalMs - a.totalMs)
+    .slice(0, _TOP_LISTENERS);
+  _listenerCost.clear();
+  publishPerfSection("store-listeners", {
+    trackedNames: rows.length,
+    top: rows,
+  });
+}
+
+/**
+ * The 1-second window is flushed BY a dispatch, which means the final window
+ * of a burst is never published: playback stops, no further dispatch arrives,
+ * and the most interesting window — the one where the stutter happened — stays
+ * unpublished forever.
+ *
+ * While the probe is armed, a matching interval flushes the window so the last
+ * one is never lost. It is installed lazily on the first armed dispatch and
+ * tears ITSELF down on the first tick after the probe is disarmed, so nothing
+ * survives disarm and nothing exists at all in normal play.
+ */
+let _perfFlushTimer: ReturnType<typeof setInterval> | null = null;
+function _syncPerfFlushTimer(): void {
+  if (_perfFlushTimer !== null) return;
+  if (typeof setInterval !== "function") return;
+  _perfFlushTimer = setInterval(() => {
+    if (!perfProbeEnabled()) {
+      if (_perfFlushTimer !== null) {
+        clearInterval(_perfFlushTimer);
+        _perfFlushTimer = null;
+      }
+      return;
+    }
+    _tickStorePerf();
+  }, 1000);
+}
+
 function _tickStorePerf(): void {
   const now = performance.now();
   if (now - _storePerf.windowStart < 1000) return;
@@ -974,6 +1045,9 @@ function _tickStorePerf(): void {
   _storePerf.otherCount = 0;
   _storePerf.otherMax = 0;
   _storePerf.playheadWake = 0;
+  // Phase 0: flush the per-listener attribution on the same 1s boundary as the
+  // dispatch totals, so one snapshot has both "how long" and "who".
+  if (perfProbeEnabled()) _publishListenerCost();
 }
 function _bumpStorePerf(type: string, ms: number): void {
   if (type === "SET_PLAYHEAD") {
@@ -1027,11 +1101,34 @@ export const EDIT_MUTATION_COMMANDS: ReadonlySet<string> = new Set([
 
 type StoreListener = (state: Project, command: EditorCommand | null) => void;
 
+/** Per-subscription metadata. The name is what Phase 0 attribution reports. */
+export interface SubscribeOptions {
+	/**
+	 * Skip playhead-only notifications. Defaults to `true` for every listener
+	 * (see the `SET_PLAYHEAD` cascade note in `dispatch`).
+	 */
+	skipPlayhead?: boolean;
+	/**
+	 * Label for this subscription, used ONLY by the dev-gated perf probe to
+	 * attribute dispatch cost to a component. Defaults to `"anonymous"`.
+	 */
+	name?: string;
+}
+
+interface ListenerEntry {
+	name: string;
+}
+
 class EngineStore {
   private state: Project;
   private past: HistoryEntry[] = [];
   private future: EditorCommand[] = [];
-  private listeners = new Set<StoreListener>();
+  /**
+   * Listeners keyed by function identity (a Set's uniqueness) with the
+   * attribution metadata as the value. A `Map` rather than a `Set` purely so
+   * `dispatch` can name the listener it is timing.
+   */
+  private listeners = new Map<StoreListener, ListenerEntry>();
   private playheadSkip = new Set<StoreListener>();
   private batchDepth = 0;
   private batchBefore: Project | null = null;
@@ -1044,9 +1141,9 @@ class EngineStore {
 
   subscribe(
     listener: StoreListener,
-    opts?: { skipPlayhead?: boolean },
+    opts?: SubscribeOptions,
   ): () => void {
-    this.listeners.add(listener);
+    this.listeners.set(listener, { name: opts?.name ?? "anonymous" });
     if (opts?.skipPlayhead) this.playheadSkip.add(listener);
     _storePerf.listeners = this.listeners.size;
     return () => {
@@ -1057,6 +1154,20 @@ class EngineStore {
   }
 
   dispatch(command: EditorCommand, opts?: { skipHistory?: boolean }): void {
+    // Disarmed path is a single boolean read and nothing else: no marks, no
+    // per-listener timing, no timer bookkeeping.
+    if (perfProbeEnabled()) {
+      _syncPerfFlushTimer();
+      markSpan(`store.dispatch:${command.type}`, () => this.runDispatch(command, opts));
+      return;
+    }
+    this.runDispatch(command, opts);
+  }
+
+  private runDispatch(
+    command: EditorCommand,
+    opts?: { skipHistory?: boolean },
+  ): void {
     const t0 = performance.now();
     const before = this.state;
     const next = reducer(this.state, command);
@@ -1082,17 +1193,36 @@ class EngineStore {
     // Playhead-only notifications: SET_PLAYHEAD changes ONLY ui.playheadTime
     // (never clips/tracks/selection), so listeners that provably don't read it
     // opt out via subscribe(..., { skipPlayhead: true }). This keeps the 100+
-    // structural useEngineSelector subscribers from being woken ~10x/sec during
-    // playback — the store-cascade hot spot — without changing their behavior.
-    const playheadOnly = command.type === "SET_PLAYHEAD";
-    let playheadWake = 0;
-    for (const l of this.listeners) {
-      if (playheadOnly && this.playheadSkip.has(l)) continue;
-      try { l(this.state, command); } catch (e) { console.error("[EngineStore]", e); }
-      playheadWake++;
-    }
-    _storePerf.playheadWake = playheadOnly ? playheadWake : _storePerf.playheadWake;
+    // structural useEngineSelector subscribers from being woken on every
+    // playback tick (the store-cascade hot spot) without changing their
+    // behavior. The tick rate is set by the native clock in
+    // `player/live-playhead.ts` (NATIVE_CLOCK_STORE_INTERVAL_MS), not by this
+    // file.
+    const playheadWake = this.notify(command);
+    _storePerf.playheadWake = command.type === "SET_PLAYHEAD" ? playheadWake : _storePerf.playheadWake;
     _bumpStorePerf(command.type, performance.now() - t0);
+  }
+
+  /**
+   * Invoke every listener, honouring the playhead skip and (while the perf
+   * probe is armed) timing each listener by name.
+   *
+   * One loop for dispatch, undo, redo and batch-cancel: the attribution has to
+   * see every notification path, or a hot path with its own loop would be
+   * invisible to the probe. Returns how many listeners ran.
+   */
+  private notify(command: EditorCommand | null): number {
+    const playheadOnly = command?.type === "SET_PLAYHEAD";
+    const attribute = perfProbeEnabled();
+    let wake = 0;
+    for (const [l, entry] of this.listeners) {
+      if (playheadOnly && this.playheadSkip.has(l)) continue;
+      const l0 = attribute ? performance.now() : 0;
+      try { l(this.state, command); } catch (e) { console.error("[EngineStore]", e); }
+      if (attribute) _recordListenerCost(entry.name, performance.now() - l0);
+      wake++;
+    }
+    return wake;
   }
 
   beginBatch(): void {
@@ -1124,7 +1254,7 @@ class EngineStore {
     this.batchDepth = 0;
     this.batchBefore = null;
     if (restore) {
-      for (const l of this.listeners) { try { l(this.state, null); } catch {} }
+      this.notify(null);
     }
   }
 
@@ -1152,7 +1282,7 @@ class EngineStore {
     this.future.unshift(entry.command);
     this.past.pop();
     this.state = entry.before;
-    for (const l of this.listeners) { try { l(this.state, null); } catch {} }
+    this.notify(null);
   }
 
   redo(): void {
@@ -1164,7 +1294,7 @@ class EngineStore {
     this.past.push({ before, command });
     if (this.past.length > MAX_HISTORY) this.past.shift();
     this.state = next;
-    for (const l of this.listeners) { try { l(this.state, command); } catch {} }
+    this.notify(command);
   }
 }
 
