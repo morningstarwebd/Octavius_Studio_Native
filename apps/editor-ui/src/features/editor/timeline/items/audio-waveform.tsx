@@ -18,6 +18,8 @@ import {
   AudioData,
 } from "@remotion/media-utils";
 import { useEngineSelector } from "../../engine/engine-provider";
+import { isNativeShell } from "../../bridge/native-event-bridge";
+import { nativeWaveformClient } from "../../bridge/native-waveform-client";
 
 const SAMPLES_PER_PX = 2;
 const MIN_SAMPLES = 32;
@@ -50,6 +52,72 @@ function loadAudioData(src: string): Promise<AudioData | null> {
   return p;
 }
 
+const nativeAudioDataCache = new Map<string, AudioData>();
+const nativeLoadingPromises = new Map<string, Promise<AudioData | null>>();
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes.buffer], { type: mimeType });
+}
+
+/**
+ * Native waveform route: the stored file (the same one the mixer opens) is
+ * read over IPC and decoded exactly like a fetched URL. The asset-protocol
+ * `src` for the same file may 403 in the webview, so a valid WAV must never
+ * depend on it. Rejections degrade to null — the caller falls back to `src`.
+ */
+function loadNativeAudioData(nativePath: string): Promise<AudioData | null> {
+  const key = `native:${nativePath}`;
+  const cached = nativeAudioDataCache.get(key);
+  if (cached) return Promise.resolve(cached);
+
+  const existing = nativeLoadingPromises.get(key);
+  if (existing) return existing;
+
+  const p = nativeWaveformClient
+    .readAudioBytes(nativePath)
+    .then((view) => {
+      if (!view) return null;
+      const url = URL.createObjectURL(
+        base64ToBlob(view.base64, view.mimeType),
+      );
+      return getAudioData(url).then(
+        (data) => {
+          URL.revokeObjectURL(url);
+          nativeAudioDataCache.set(key, data);
+          return data;
+        },
+        (err) => {
+          URL.revokeObjectURL(url);
+          console.warn(
+            "[AudioWaveform] failed to decode native audio bytes:",
+            nativePath,
+            err,
+          );
+          return null;
+        },
+      );
+    })
+    .catch((err) => {
+      console.warn(
+        "[AudioWaveform] failed to read native audio bytes:",
+        nativePath,
+        err,
+      );
+      return null;
+    })
+    .finally(() => {
+      nativeLoadingPromises.delete(key);
+    });
+
+  nativeLoadingPromises.set(key, p);
+  return p;
+}
+
 interface AudioWaveformProps {
   clipId: string;
   width: number;
@@ -65,17 +133,44 @@ const AudioWaveform = memo(function AudioWaveform({
   const [audioData, setAudioData] = useState<AudioData | null>(null);
 
   const src = (clip?.details?.src as string) || "";
+  const nativePath = (clip?.details?.nativePath as string) || "";
 
   useEffect(() => {
-    if (!src) return;
     let cancelled = false;
+    // Native authority first: the stored file is what the mixer opens, and
+    // the asset-protocol `src` for it may 403. Fall back to `src` when there
+    // is no native path, off-shell, or the native read fails — an empty
+    // waveform must mean missing audio, never a 403.
+    if (nativePath && isNativeShell()) {
+      loadNativeAudioData(nativePath).then((data) => {
+        if (cancelled) return;
+        if (data) {
+          setAudioData(data);
+          return;
+        }
+        if (!src) {
+          setAudioData(null);
+          return;
+        }
+        loadAudioData(src).then((fallback) => {
+          if (!cancelled) setAudioData(fallback);
+        });
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!src) {
+      setAudioData(null);
+      return;
+    }
     loadAudioData(src).then((data) => {
       if (!cancelled) setAudioData(data);
     });
     return () => {
       cancelled = true;
     };
-  }, [src]);
+  }, [nativePath, src]);
 
   const samples = useMemo(() => {
     if (!audioData || !clip || width <= 0) return [];
