@@ -213,30 +213,44 @@ function finiteDisplayToValues(clips: Record<string, Clip | undefined>): number[
  * makes the whole project silent while every other symptom looks healthy.
  *
  * Streams the extracted bytes through the same ingest path as the original
- * upload and returns the asset-protocol URL. Falls back to the blob URL when
- * there is no shell or the ingest fails — the browser build genuinely needs the
- * blob, and a failed native ingest must not lose the extracted audio.
+ * upload and returns the asset-protocol URL PLUS the ingested file's native
+ * identity. The caller must write BOTH into the companion clip:
+ *
+ * - `details.src` = the asset URL (what the webview/waveform loads);
+ * - `details.nativePath` = the absolute stored path (what
+ *   `octavius_media::resolve_clip_media` prefers — no URL decoding, no asset
+ *   scope, no dependence on the webview's authorization).
+ *
+ * Falls back to the blob URL with no native identity when there is no shell
+ * or the ingest fails — the browser build genuinely needs the blob, and a
+ * failed native ingest must not lose the extracted audio.
  */
 async function adoptExtractedAudioUrl(extracted: {
   url: string;
   file: File;
-}): Promise<string> {
-  if (!isNativeShell()) return extracted.url;
+}): Promise<{ url: string; nativePath: string | null; assetId: string | null }> {
+  if (!isNativeShell())
+    return { url: extracted.url, nativePath: null, assetId: null };
   try {
     const { streamFileToNativeStorage } = await import(
       "@/features/editor/bridge/native-ingest"
     );
     const fileName = extracted.file.name || "extracted-audio.m4a";
     const imported = await streamFileToNativeStorage(extracted.file, fileName);
-    if (!imported.path) return extracted.url;
-    return nativeFileUrl(imported.path);
+    if (!imported.path)
+      return { url: extracted.url, nativePath: null, assetId: null };
+    return {
+      url: nativeFileUrl(imported.path),
+      nativePath: imported.path,
+      assetId: imported.id,
+    };
   } catch (error) {
     console.error(
       "[audio-split] native ingest of extracted audio failed; the companion clip " +
         "stays a blob and native playback will be silent",
       error,
     );
-    return extracted.url;
+    return { url: extracted.url, nativePath: null, assetId: null };
   }
 }
 
@@ -678,6 +692,8 @@ export async function addVideoWithAudioExtraction(
   const resolvedUpload: UploadedFile = sourceUrl !== upload.objectUrl ? ({ ...upload, objectUrl: sourceUrl } as UploadedFile) : upload;
 
   let extractedAudioUrl: string;
+  let extractedAudioNativePath: string | null = null;
+  let extractedAudioAssetId: string | null = null;
   try {
     const extraction = extractAudioOnly(sourceUrl, sourceRange.sourceInMs / 1000, sourceRange.sourceOutMs / 1000);
     // Watchdog: if metadata never loads / decode hangs, don't leave the + button dead forever.
@@ -694,8 +710,14 @@ export async function addVideoWithAudioExtraction(
     // though the original upload was migrated correctly.
     //
     // Stream the extracted bytes into the same project-owned native storage the
-    // original file went into, and point the clip at that.
-    extractedAudioUrl = await adoptExtractedAudioUrl(extracted);
+    // original file went into, and point the clip at that — BOTH the
+    // web-loadable asset URL (`details.src`) AND the absolute stored path
+    // (`details.nativePath`, which the native resolver prefers and which never
+    // depends on the asset protocol's authorization).
+    const adopted = await adoptExtractedAudioUrl(extracted);
+    extractedAudioUrl = adopted.url;
+    extractedAudioNativePath = adopted.nativePath;
+    extractedAudioAssetId = adopted.assetId;
     console.log("[audio-split] Audio extracted successfully:", extractedAudioUrl);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -738,7 +760,9 @@ export async function addVideoWithAudioExtraction(
     id: audioClipId,
     type: "audio",
     trackId: audioTrack.id,
-    assetId: upload.id,
+    // The companion's media is the INGESTED wav, not the video upload: pointing
+    // `assetId` at the video row would attribute the wrong asset to this clip.
+    assetId: extractedAudioAssetId ?? upload.id,
     name: upload.fileName,
     display: { from: videoStartMs, to: videoEndMs },
     trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
@@ -752,6 +776,11 @@ export async function addVideoWithAudioExtraction(
     },
     details: {
       src: extractedAudioUrl,
+      // Native identity for `octavius_media::resolve_clip_media` (preferred
+      // over `src`, immune to asset-protocol scope/authorization failures).
+      // Absent in the browser build and when native ingest failed — the
+      // resolver then falls back to `src` exactly as before.
+      ...(extractedAudioNativePath ? { nativePath: extractedAudioNativePath } : {}),
       width: 0, height: 0,
       name: upload.fileName,
       volume: 100,
