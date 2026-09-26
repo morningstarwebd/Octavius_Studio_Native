@@ -2327,6 +2327,10 @@ impl AppState {
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         }
         let Some((rendered, timing)) = preview_pipeline::render_frame_cancellable(
+            // Scrub stills: one-shot context. Only the playing worker holds a
+            // persistent one; an on-demand frame must never inherit or retain
+            // worker render state.
+            &mut octavius_playback::scene::PreviewRenderContext::new(),
             &snapshot,
             time_ms,
             width,
@@ -4159,6 +4163,16 @@ fn render_worker_main(app: tauri::AppHandle) {
     let mut governor_under: u32 = 0;
     // Render wall-time EMA (µs): the render half of the latency lead.
     let mut render_ema_us: f64 = 0.0;
+    // Persistent generic render resources (Fix 3): the engine and the sized
+    // renderer live for the worker's lifetime instead of being rebuilt per
+    // frame. Recreated only when the raster size changes; font store and
+    // cancel flag re-seat every render.
+    let mut render_ctx = octavius_playback::scene::PreviewRenderContext::new();
+    // Native playback fast path (Fix 1): one compiled plan per (snapshot
+    // revision, raster size) for simple single-video scenes. Anything the
+    // plan refuses falls through to the generic path below with zero
+    // behavior change.
+    let mut fast_cache = preview_pipeline::FastPathCache::new();
     loop {
         let now = std::time::Instant::now();
         if let Some(remaining) = next_tick.checked_duration_since(now) {
@@ -4405,6 +4419,37 @@ fn render_worker_main(app: tauri::AppHandle) {
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
 
         // ── 4. Render the target frame ──────────────────────────────────
+        // Fast path first: simple single-video scenes skip evaluation +
+        // compositing AND never block on decode (peek-or-hold). A hold
+        // publishes nothing — the monitor keeps its last texture, which is
+        // the hold-last-frame rule, not a miss. Anything else falls through
+        // to the generic render with pixels identical to before.
+        let _fast_t0 = std::time::Instant::now();
+        let mut from_fast_path = false;
+        let fast_outcome = preview_pipeline::render_frame_fast(
+            &mut fast_cache,
+            &snapshot_arc,
+            time_ms,
+            desired.width,
+            desired.height,
+            fps,
+            raster_w,
+            raster_h,
+            &cancel,
+            snapshot_us,
+        );
+        let fast_presented = match fast_outcome {
+            preview_pipeline::FastTickOutcome::Presented(presented) => {
+                trace_perf(state.inner(), "render-loop.render", _fast_t0);
+                from_fast_path = true;
+                Some((presented.frame, presented.timing))
+            }
+            preview_pipeline::FastTickOutcome::HoldLast => {
+                trace_counter(state.inner(), "render-loop.fast-hold");
+                continue;
+            }
+            preview_pipeline::FastTickOutcome::Fallback => None,
+        };
         let _render_t0 = std::time::Instant::now();
         // Phase 0 frame-identity trace (diagnostic only): the timeline time
         // the renderer is asked for on this tick (LEADED — see the latency
@@ -4421,32 +4466,40 @@ fn render_worker_main(app: tauri::AppHandle) {
             raster_scale = raster_scale,
             "render.request",
         );
-        let outcome = preview_pipeline::render_frame_cancellable(
-            &snapshot_arc,
-            time_ms,
-            desired.width,
-            desired.height,
-            fps,
-            &cancel,
-            raster_scale,
-        );
-        trace_perf(state.inner(), "render-loop.render", _render_t0);
-
-        let (rendered, timing) = match outcome {
-            Ok(Some((rendered, timing))) => (rendered, timing.with_snapshot_us(snapshot_us)),
-            Ok(None) => {
-                trace_counter(state.inner(), "render-loop.dropped-superseded");
-                tracing::debug!(
-                    target: "native_preview",
-                    desired_frame = desired.frame_index,
-                    stage = "render",
-                    "render.cancelled-superseded",
+        let (rendered, timing) = match fast_presented {
+            Some(done) => done,
+            None => {
+                let outcome = preview_pipeline::render_frame_cancellable(
+                    &mut render_ctx,
+                    &snapshot_arc,
+                    time_ms,
+                    desired.width,
+                    desired.height,
+                    fps,
+                    &cancel,
+                    raster_scale,
                 );
-                continue;
-            }
-            Err(_) => {
-                trace_counter(state.inner(), "render-loop.render-error");
-                continue;
+                trace_perf(state.inner(), "render-loop.render", _render_t0);
+
+                match outcome {
+                    Ok(Some((rendered, timing))) => {
+                        (rendered, timing.with_snapshot_us(snapshot_us))
+                    }
+                    Ok(None) => {
+                        trace_counter(state.inner(), "render-loop.dropped-superseded");
+                        tracing::debug!(
+                            target: "native_preview",
+                            desired_frame = desired.frame_index,
+                            stage = "render",
+                            "render.cancelled-superseded",
+                        );
+                        continue;
+                    }
+                    Err(_) => {
+                        trace_counter(state.inner(), "render-loop.render-error");
+                        continue;
+                    }
+                }
             }
         };
         state.perf.record_timing(&timing);
@@ -4501,8 +4554,12 @@ fn render_worker_main(app: tauri::AppHandle) {
         // lookup is sub-millisecond, so the guard cannot starve delivery.
 
         // ── 6. Insert rasterized frame into the legacy cache ────────────
+        // Fast frames skip the insert: a peeked PTS is tolerance-matched, so
+        // serving it later under an exact frame key would poison scrub/loop
+        // replay with an approximate frame. The ring (newest-wins live
+        // delivery) is the only place fast pixels land.
         let _insert_t0 = std::time::Instant::now();
-        {
+        if !from_fast_path {
             let mut cache = state.frame_cache.lock();
             cache.insert(
                 cache_key,
