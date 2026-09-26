@@ -10,12 +10,14 @@
 // FRAME SKIP telemetry — the dominant steady-state stutter source.
 //
 // After: the live playback drivers write the frame-accurate value into
-// `livePlayheadRef` on EVERY frame (so the Remotion-rendered compositor stays
-// smooth at 30–60fps, reading it via useLivePlayheadMs), but only push the
-// value into the global store at ~10Hz. The store write is what wakes the UI
-// subscribers; 10Hz is plenty for a scrubber / timecode and cuts the cascade
-// cost by ~3x. Critical handoff positions (segment boundaries, mark-out loops,
-// seeks, pause) use { force: true } to land in the store immediately.
+// `livePlayheadRef` on EVERY frame (so the compositor stays smooth, reading it
+// via useLivePlayheadMs), but only push the value into the global store at
+// `NATIVE_CLOCK_STORE_INTERVAL_MS` (33ms ≈ 30Hz) — the rate the native clock
+// installs below. The store write is what wakes the UI subscribers; a
+// scrubber / timecode does not need more, and 30Hz is three times the rate the
+// ~10Hz figure quoted in older comments here and in `engine-core.ts` described.
+// Critical handoff positions (segment boundaries, mark-out loops, seeks, pause)
+// use { force: true } to land in the store immediately.
 //
 // Phase 6 (preview-pipeline refactor): the native Rust clock publishes a
 // monotonic-time anchor on play / pause / seek transitions, and the browser
