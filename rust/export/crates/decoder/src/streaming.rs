@@ -159,6 +159,10 @@ pub struct StreamingVideoProvider {
     state: Mutex<StreamState>,
     /// Diagnostic: how often the child was (re)spawned. Exposed for tests.
     restarts: AtomicU64,
+    /// Non-blocking peek outcomes (`try_get_frame`): hits served a frame,
+    /// misses held. Exposed for tests and playback-cadence diagnosis.
+    try_hits: AtomicU64,
+    try_misses: AtomicU64,
     /// Diagnostic: per-call stall records (populated only while
     /// `set_stream_diagnosis(true)`; ring-capped at `OP_RECORD_CAP`).
     ops: Mutex<std::collections::VecDeque<StreamOpRecord>>,
@@ -214,6 +218,8 @@ impl StreamingVideoProvider {
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
             state: Mutex::new(StreamState::Idle),
             restarts: AtomicU64::new(0),
+            try_hits: AtomicU64::new(0),
+            try_misses: AtomicU64::new(0),
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
         })
@@ -269,6 +275,93 @@ impl StreamingVideoProvider {
     /// per large jump.
     pub fn stream_restarts(&self) -> u64 {
         self.restarts.load(Ordering::Relaxed)
+    }
+
+    /// Non-blocking peek outcomes since construction: `(hits, misses)`.
+    /// A healthy playing stream shows hits climbing and misses only around
+    /// seeks and stream (re)opens; misses climbing every tick means the
+    /// decoder cannot keep up and the renderer is holding frames.
+    pub fn try_peek_stats(&self) -> (u64, u64) {
+        (
+            self.try_hits.load(Ordering::Relaxed),
+            self.try_misses.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
+    /// serve an in-tolerance front — with no waiting, no fallback decode, and
+    /// no frame wait after a (re)spawn.
+    ///
+    /// Opening or repositioning the child is allowed (bounded spawn, never a
+    /// frame wait); a dead child is parked and reopened lazily while this
+    /// tick reports a miss. A spawn failure is a miss, not an error: the
+    /// generic path still owns loud failure accounting.
+    fn try_peek_frame(&self, time_ms: f64) -> Option<VideoFrame> {
+        let frame_idx = self.frame_index(time_ms);
+        if let Some(hit) = self.cache.lock().unwrap().get(&frame_idx).cloned() {
+            self.try_hits.fetch_add(1, Ordering::Relaxed);
+            return Some(hit);
+        }
+        let frame_duration_ms = self.frame_duration_ms();
+        let target_ms = self.clamp_target(time_ms);
+        let mut state = self.state.lock().unwrap();
+        // Dead child: park it now; the reopen below is lazy and this tick
+        // reports a miss (hold-last) rather than blocking on recovery.
+        if let StreamState::Live(stream) = &mut *state {
+            if *stream.shared.dead.lock().unwrap() {
+                Self::kill_stream(stream);
+                *state = StreamState::Idle;
+            }
+        }
+        if !Self::stream_covers(&state, target_ms, frame_duration_ms) {
+            if let StreamState::Live(stream) = &mut *state {
+                Self::kill_stream(stream);
+            }
+            *state = StreamState::Idle;
+            let stream = self.spawn_stream(target_ms).ok()?;
+            *state = StreamState::Live(stream);
+        }
+        let stream = match &mut *state {
+            StreamState::Live(stream) => stream,
+            StreamState::Idle => return None,
+        };
+        let shared = Arc::clone(&stream.shared);
+        let tol = frame_duration_ms * 0.5;
+        let mut buf = shared.buf.lock().unwrap();
+        // Drop-late at the source: fronts older than the request are already
+        // late and must never be presented — discard exactly like the wait
+        // loop's first round, then serve an in-tolerance front or miss.
+        let mut freed = false;
+        while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
+            if let Some(old) = buf.pop_front() {
+                stream.last_served_ms = old.pts_ms;
+                freed = true;
+            }
+        }
+        if freed {
+            shared.cvar.notify_one();
+        }
+        let hit = match buf.front() {
+            Some(front) if (front.pts_ms - target_ms).abs() <= tol => {
+                let hit = buf.pop_front().expect("front checked");
+                stream.last_served_ms = hit.pts_ms;
+                shared.cvar.notify_one();
+                Some(hit)
+            }
+            _ => None,
+        };
+        drop(buf);
+        match hit {
+            Some(frame) => {
+                self.memoize(frame_idx, frame.clone());
+                self.try_hits.fetch_add(1, Ordering::Relaxed);
+                Some(frame)
+            }
+            None => {
+                self.try_misses.fetch_add(1, Ordering::Relaxed);
+                None
+            }
+        }
     }
 
     fn frame_index(&self, time_ms: f64) -> i64 {
@@ -484,6 +577,12 @@ impl FrameProvider for StreamingVideoProvider {
     /// `Arc<dyn FrameProvider>` can attribute decode cost without a downcast.
     fn stall_summary(&self) -> Option<crate::DecodeStallSummary> {
         Some(self.stall_summary())
+    }
+
+    /// Non-blocking peek for the live fast path: one wait-loop round, never
+    /// a wait. Dispatches through `Arc<dyn FrameProvider>` with no downcast.
+    fn try_get_frame(&self, time_ms: f64) -> Option<VideoFrame> {
+        self.try_peek_frame(time_ms)
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
