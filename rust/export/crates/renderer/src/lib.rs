@@ -252,6 +252,16 @@ impl TimelineRenderer {
         self
     }
 
+    /// Swap the font store on a reused renderer (snapshot fonts changed).
+    pub fn set_font_store(&mut self, font_store: Arc<FontStore>) {
+        self.font_store = font_store;
+    }
+
+    /// Swap the cancellation flag on a reused renderer (new generation).
+    pub fn set_cancel_flag(&mut self, cancel: Arc<AtomicBool>) {
+        self.cancel = Some(cancel);
+    }
+
     fn is_cancelled(&self) -> bool {
         self.cancel
             .as_ref()
