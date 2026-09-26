@@ -289,6 +289,76 @@ fn streaming_eof_dead_stream_falls_back_with_exact_pixels() {
         "fallback pixels must equal the oracle"
     );
 }
+/// 6. The cumulative stall summary is what the shell's frame-budget command
+/// reads, and it must survive a record drain: `take_stream_op_records` empties
+/// the ring, and a throughput verdict taken after that read must not read zero.
+#[test]
+fn the_cumulative_stall_summary_survives_a_record_drain() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for k in 0..10 {
+        stream
+            .get_frame(k as f64 * 1000.0 / FPS)
+            .expect("sequential frame");
+    }
+    disable_diagnosis();
+
+    let before = stream.stall_summary();
+    assert!(before.calls > 0, "diagnosis must have observed calls");
+    assert!(
+        before.cache_hits + before.covered + before.respawns == before.calls,
+        "every call is exactly one of cache-hit / covered / respawn: \
+         {before:?}"
+    );
+    assert!(before.max_total_us > 0, "worst call must be recorded");
+
+    // Draining the ring must NOT clear the lifetime totals: the ring is for
+    // per-call inspection, the summary is for the verdict.
+    let drained = stream.take_stream_op_records();
+    assert_eq!(drained.len() as u64, before.calls);
+    let after = stream.stall_summary();
+    assert_eq!(
+        after, before,
+        "a drain must not reset the cumulative totals"
+    );
+
+    // And the trait method must expose the same numbers, so a caller holding
+    // `Arc<dyn FrameProvider>` needs no downcast.
+    let as_trait: &dyn FrameProvider = &stream;
+    assert_eq!(
+        as_trait.stall_summary(),
+        Some(before),
+        "the trait method must report the same cumulative summary"
+    );
+}
+
+/// 7. Sequential playback must NOT respawn ffmpeg per frame. This is the exact
+/// signature that made a 640×360 preview unusable while looking like it was
+/// merely "a CPU renderer": one child, many frames.
+#[test]
+fn sequential_playback_does_not_respawn_the_child_per_frame() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for k in 0..30 {
+        stream
+            .get_frame(k as f64 * 1000.0 / FPS)
+            .expect("sequential frame");
+    }
+    disable_diagnosis();
+    let summary = stream.stall_summary();
+    assert_eq!(
+        summary.timeouts, 0,
+        "a sequential pass must not time out: {summary:?}"
+    );
+    assert!(
+        summary.respawns <= 2,
+        "sequential reads must be served by the live child, not respawned per \
+         frame ({} respawns over 30 frames): {summary:?}",
+        summary.respawns
+    );
+}
 /// MEASUREMENT ONLY — stall reproduction (now post-fix verification):
 /// sequential pass plus loop wrap, slow cadence, and seeks. Diagnosis records
 /// every phase; slow requests print with their breakdown. Run with
