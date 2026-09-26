@@ -532,6 +532,18 @@
       "contractTest": "apps/editor-ui/tests/native-readback-contract.test.ts",
       "wiredOn": "2026-09-26"
     },
+    "octavius_audio_diagnose": {
+      "reason": "Per-clip media resolution from the last native audio load: which reference arrived on each clip, which field it resolved through, the real file the mixer opened — and when none, the reason. Read-only diagnosis of the silent-sink chain (a browser asset URL the asset protocol refuses produced zero-length PCM with no error anywhere). Off-shell it settles to null and issues nothing.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-readback-contract.test.ts",
+      "wiredOn": "2026-09-27"
+    },
+    "octavius_preview_decode_diagnosis": {
+      "reason": "Arms or disarms streaming-decode stall diagnosis; the decode.stream.* counters (read via octavius_perf_snapshot) separate per-frame ffmpeg respawns, a starved reader, and a one-shot fallback. Off by default because an armed decode takes extra locks per frame; a plain state write, inert off-shell.",
+      "ledger": "NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/native-readback-contract.test.ts",
+      "wiredOn": "2026-09-27"
+    },
     "octavius_ingest_blob_finish": {
       "reason": "Phase 0 blob/OPFS migration: move staged bytes into project-owned storage, probe and register through the normal import path. Returns the import row whose path the caller writes into details.src.",
       "ledger": "NATIVE_PARITY_MEMORY.md Phase 0",
