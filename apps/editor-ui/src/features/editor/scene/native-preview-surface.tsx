@@ -19,26 +19,35 @@
  * transport strip) lives around this surface in `scene.tsx`, unchanged.
  */
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import {
-	type PreviewSurfaceState,
-	getPreviewSurfaceState,
-	nativePreviewStreamState,
-	subscribeNativePreviewChange,
-	getNativePreviewDeliveryStats,
-	getNativePreviewImage,
-	getSharedPreviewActive,
-	getSharedPreviewEvidence,
-	getSharedPreviewStats,
-	subscribeNativePreview,
-} from "../player/native-preview";
+import React, {
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { nativeReadbackClient } from "../bridge/native-readback-client";
 import {
 	classifyPreviewRaster,
 	recordExecution,
 } from "../player/native-execution-proof";
-import { diagnostics } from "../render/diagnostics";
+import {
+	type PreviewSurfaceState,
+	getNativePreviewDeliveryStats,
+	getNativePreviewImage,
+	getPreviewSurfaceState,
+	getSharedPreviewActive,
+	getSharedPreviewEvidence,
+	getSharedPreviewRate,
+	getSharedPreviewStats,
+	nativePreviewStreamState,
+	subscribeNativePreview,
+	subscribeNativePreviewChange,
+	subscribeSharedPreviewChange,
+} from "../player/native-preview";
+import { resizeNativePreview } from "../player/native-preview-driver";
 import NativePreviewOverlay from "../player/native-preview-overlay";
-import { nativeReadbackClient } from "../bridge/native-readback-client";
+import { diagnostics } from "../render/diagnostics";
+import { applyNativePreviewToggle } from "./native-preview-toggle";
 
 /**
  * Marks the program monitor surface in the DOM. Descriptive `data-*`
@@ -85,9 +94,13 @@ function useBlockingReason(state: PreviewSurfaceState): string | null {
 			return;
 		}
 		let cancelled = false;
-		// One probe, slightly delayed so a frame that is merely in flight is
-		// not misreported as a fault.
-		const timer = window.setTimeout(() => {
+		// Two probes. The STRUCTURAL causes are knowable now and are the ones
+		// that make "Waiting for native preview…" indistinguishable from a hang
+		// (no timeline at all; every clip still on an unresolvable `blob:`), so
+		// they are asked at once instead of after a delay. The remaining cause
+		// (`previewEnabled` false) needs a beat: a frame merely in flight is
+		// not a fault, and misreporting it would cry wolf on every enable.
+		const probe = (structuralOnly: boolean) => {
 			void nativeReadbackClient
 				.readPreviewDiagnostics()
 				.then((d) => {
@@ -104,14 +117,16 @@ function useBlockingReason(state: PreviewSurfaceState): string | null {
 						);
 						return;
 					}
-					if (!d.previewEnabled) {
+					if (!structuralOnly && !d.previewEnabled) {
 						setReason("Native preview is disabled in the shell.");
 					}
 				})
 				.catch(() => {
 					/* diagnostics are best-effort; the generic banner remains */
 				});
-		}, 600);
+		};
+		probe(true);
+		const timer = window.setTimeout(() => probe(false), 600);
 		return () => {
 			cancelled = true;
 			window.clearTimeout(timer);
@@ -152,6 +167,11 @@ function usePreviewExecutionProof(): void {
 				lastSummaryMsRef.current = nowMs;
 				const stats = getNativePreviewDeliveryStats();
 				const shared = getSharedPreviewStats();
+				// The cumulative `received`/`presented` counts above are
+				// lifetime totals (and `presented` restates upload success), so
+				// the RATE is what actually answers "is playback smooth". It is
+				// also published into the perf probe for one-shot capture.
+				const rate = getSharedPreviewRate();
 				diagnostics.emit("native-preview-delivery", {
 					arrived: stats.arrived,
 					delivered: stats.delivered,
@@ -162,6 +182,12 @@ function usePreviewExecutionProof(): void {
 					sharedPresented: shared.presented,
 					sharedCoalesced: shared.coalesced,
 					sharedErrors: shared.errors,
+					sharedArrivalsPerSec: rate.arrivalsPerSec,
+					sharedUploadsPerSec: rate.uploadsPerSec,
+					sharedCoalescedPerSec: rate.coalescedPerSec,
+					presentGapP50: rate.presentGapP50,
+					presentGapP95: rate.presentGapP95,
+					presentGapMaxMs: rate.presentGapMaxMs,
 				});
 			}
 		};
@@ -170,7 +196,59 @@ function usePreviewExecutionProof(): void {
 	}, []);
 }
 
-const NativePreviewSurface: React.FC = () => {
+/**
+ * Geometry the stage presents the surface at. The container is `canvasSize`
+ * CSS px scaled by `zoom`, so the device-pixel target the shell should render
+ * is `canvas × zoom × dpr` — capped where Rust caps, in the same units, with
+ * the aspect ratio preserved before sending (Rust clamps each axis
+ * independently at the boundary, which would distort the aspect).
+ */
+export interface NativePreviewSurfaceProps {
+	/** Project canvas width in CSS px (layout size, before zoom). */
+	canvasWidth: number;
+	/** Project canvas height in CSS px (layout size, before zoom). */
+	canvasHeight: number;
+	/** Stage zoom the container is scaled by. */
+	zoom: number;
+}
+
+/** Mirrors Rust `PreviewConfig::MAX_DIMENSION` — keep the two in step. */
+const MAX_DEVICE_EDGE = 3840;
+/** Mirrors Rust `PreviewConfig::MIN_DIMENSION`. */
+const MIN_DEVICE_EDGE = 16;
+/** Trailing debounce: zoom is dragged continuously; the shell only needs the settled geometry. */
+const RESIZE_DEBOUNCE_MS = 150;
+
+/** Join marker that cannot appear in a path; the snapshot is one string. */
+const SKIPS_SEP = "\u0001";
+const emptySkips = () => "";
+
+function subscribeSkippedSources(notify: () => void): () => void {
+	const offMirror = subscribeNativePreviewChange(notify);
+	const offShared = subscribeSharedPreviewChange(notify);
+	return () => {
+		offMirror();
+		offShared();
+	};
+}
+
+/**
+ * The active pipeline's skip list as one string. String snapshots compare by
+ * value, so a per-frame notify with an unchanged list re-renders nothing —
+ * the badge moves exactly when the list does, from either path.
+ */
+function skippedSourcesSnapshot(): string {
+	const sources = getSharedPreviewActive()
+		? getSharedPreviewEvidence()?.skipped_sources
+		: getNativePreviewImage()?.skipped_sources;
+	return sources?.join(SKIPS_SEP) ?? emptySkips();
+}
+
+const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
+	canvasWidth,
+	canvasHeight,
+	zoom,
+}) => {
 	const state = useSyncExternalStore(
 		subscribeNativePreviewChange,
 		getPreviewSurfaceState,
@@ -178,6 +256,45 @@ const NativePreviewSurface: React.FC = () => {
 	);
 	usePreviewExecutionProof();
 	const blockingReason = useBlockingReason(state);
+
+	// Issue 1 + 8: tell the shell the pixels the monitor will actually paint.
+	// Without this the config stays on the preview-budget derivation and the
+	// shell upscales — a soft, aspect-distorted picture no zoom level fixes.
+	useEffect(() => {
+		const dpr = Math.min(window.devicePixelRatio || 1, 2);
+		let w = canvasWidth * zoom * dpr;
+		let h = canvasHeight * zoom * dpr;
+		const long = Math.max(w, h);
+		if (long > MAX_DEVICE_EDGE) {
+			const k = MAX_DEVICE_EDGE / long;
+			w *= k;
+			h *= k;
+		}
+		const short = Math.min(w, h);
+		if (
+			short > 0 &&
+			short < MIN_DEVICE_EDGE &&
+			long * (MIN_DEVICE_EDGE / short) <= MAX_DEVICE_EDGE
+		) {
+			const k = MIN_DEVICE_EDGE / short;
+			w *= k;
+			h *= k;
+		}
+		const width = Math.max(1, Math.round(w));
+		const height = Math.max(1, Math.round(h));
+		const timer = window.setTimeout(
+			() => resizeNativePreview(width, height),
+			RESIZE_DEBOUNCE_MS,
+		);
+		return () => window.clearTimeout(timer);
+	}, [canvasWidth, canvasHeight, zoom]);
+
+	const skippedKey = useSyncExternalStore(
+		subscribeSkippedSources,
+		skippedSourcesSnapshot,
+		emptySkips,
+	);
+	const skippedSources = skippedKey === "" ? [] : skippedKey.split(SKIPS_SEP);
 
 	return (
 		<div
@@ -191,6 +308,31 @@ const NativePreviewSurface: React.FC = () => {
 			}}
 		>
 			<NativePreviewOverlay />
+			{skippedSources.length > 0 && (
+				<div
+					data-native-preview-skipped={String(skippedSources.length)}
+					title={skippedSources.join(", ")}
+					style={{
+						position: "absolute",
+						top: 8,
+						right: 8,
+						maxWidth: "65%",
+						fontSize: 11,
+						fontFamily: "sans-serif",
+						color: "rgba(255,220,160,0.95)",
+						background: "rgba(30,20,0,0.75)",
+						padding: "3px 8px",
+						borderRadius: 5,
+						pointerEvents: "none",
+						whiteSpace: "nowrap",
+						overflow: "hidden",
+						textOverflow: "ellipsis",
+					}}
+				>
+					{skippedSources.length} clip
+					{skippedSources.length === 1 ? "" : "s"} not shown
+				</div>
+			)}
 			{state !== "live" && (
 				<div
 					style={{
@@ -199,6 +341,7 @@ const NativePreviewSurface: React.FC = () => {
 						display: "flex",
 						alignItems: "flex-end",
 						justifyContent: "center",
+						gap: 8,
 						paddingBottom: 12,
 						pointerEvents: "none",
 					}}
@@ -216,6 +359,33 @@ const NativePreviewSurface: React.FC = () => {
 					>
 						{blockingReason ?? bannerFor(state)}
 					</span>
+					{state === "off" && (
+						// Issue 5: "Native preview is off" with no affordance is a
+						// dead end when adoption left the gate closed — the fix has
+						// to live where the message is, not only in the strip.
+						// Routes through the single orchestrator so gate, pixels
+						// and an on-demand frame stay consistent with the toggle.
+						<button
+							type="button"
+							data-native-preview-enable=""
+							onClick={() => {
+								void applyNativePreviewToggle(false);
+							}}
+							style={{
+								pointerEvents: "auto",
+								fontSize: 12,
+								fontFamily: "sans-serif",
+								color: "#C9A9FF",
+								background: "rgba(155,115,255,0.16)",
+								border: "1px solid rgba(155,115,255,0.55)",
+								padding: "4px 10px",
+								borderRadius: 6,
+								cursor: "pointer",
+							}}
+						>
+							Enable preview
+						</button>
+					)}
 				</div>
 			)}
 		</div>
