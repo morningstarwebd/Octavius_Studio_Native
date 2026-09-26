@@ -2155,7 +2155,8 @@ const Timeline = () => {
   //
   // The root must NOT subscribe to the live playhead unconditionally: a raw
   // useEnginePlayhead() here re-rendered this whole component (~every clip)
-  // at the 10Hz store rate during playback. This selector only goes reactive
+  // on every store playhead tick during playback (~30Hz, the native clock's
+  // rate). This selector only goes reactive
   // when the canvas width actually depends on the playhead (empty timeline);
   // with clips present it returns a constant, so shallowEqual swallows all
   // playhead notifications and the root stays asleep.
