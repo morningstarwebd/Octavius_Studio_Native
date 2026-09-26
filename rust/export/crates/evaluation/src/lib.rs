@@ -57,6 +57,12 @@ impl EvaluationEngine {
         self
     }
 
+    /// Swap the cancellation flag on a reused engine (new generation). The
+    /// engine itself is stateless — this is the only per-frame state it has.
+    pub fn set_cancel_flag(&mut self, cancel: Arc<AtomicBool>) {
+        self.cancel = Some(cancel);
+    }
+
     fn is_cancelled(&self) -> bool {
         self.cancel
             .as_ref()
