@@ -1312,7 +1312,7 @@ mod tests {
         // Gate: key-set identical to field-inventory.json wordFields.
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let inv_path = manifest_dir
-            .join("../../..")
+            .join("../../../..")
             .join("specs")
             .join("canonical-text-schema")
             .join("field-inventory.json");
