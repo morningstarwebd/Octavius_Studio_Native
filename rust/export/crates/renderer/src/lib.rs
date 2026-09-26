@@ -1637,6 +1637,13 @@ impl TimelineRenderer {
                                     crop: None,
                                     typography: None,
                                     shape: None,
+                                    // Merged interiors re-enter as source-space
+                                    // JSON by design (see `scale_merged_entry`),
+                                    // so they carry no scaled layout box and
+                                    // `media_raster_factor` stays 1.0 for them:
+                                    // Half-raster merged compounds keep the
+                                    // historical placement until entries carry
+                                    // raster provenance of their own.
                                     media: None,
                                     transition_opacity: 1.0,
                                     additive_blend: false,
@@ -2020,6 +2027,18 @@ impl TimelineRenderer {
         // This matches the CSS `translate(x,y) rotate(θ) scale(s)` with
         // `transformOrigin = anchor` and fixes the fixed-box clipping that
         // caused rotation jumps (each frame clipped differently).
+        //
+        // ── Raster-space contract (Half preview) ──
+        // `t.x/y` arrive in raster space (`apply_raster_scale`), but the
+        // decoded pixels (`src_w/h`) and the unitless factors (`scale_x/y`)
+        // stay in source space. The destination box is therefore the source
+        // box times the raster factor the layout box already carries — never
+        // the raw source box, which would paint a full-resolution image onto
+        // a half canvas (the 1/4-frame crop: only the top-left quarter fits).
+        // Sampling below still addresses the FULL source (`px_pivot` stays in
+        // source px); only placement and extents shrink. At Full the factor
+        // is exactly 1.0 and every line below reduces to the historical math.
+        let raster_s = ner_evaluation::raster_scale::media_raster_factor(clip);
         let src_box_w = src_w as f64;
         let src_box_h = src_h as f64;
         let abs_sx = t.scale_x.abs().max(0.0001);
@@ -2027,17 +2046,19 @@ impl TimelineRenderer {
         if abs_sx < 1e-6 || abs_sy < 1e-6 {
             return Ok(());
         }
+        let eff_sx = abs_sx * raster_s;
+        let eff_sy = abs_sy * raster_s;
 
         let px_pivot = t.anchor_x * src_box_w;
         let py_pivot = t.anchor_y * src_box_h;
-        let pivot_cx = t.x + px_pivot;
-        let pivot_cy = t.y + py_pivot;
+        let pivot_cx = t.x + px_pivot * raster_s;
+        let pivot_cy = t.y + py_pivot * raster_s;
 
         let rad = t.rotate * std::f64::consts::PI / 180.0;
         let cos = rad.cos();
         let sin = rad.sin();
-        let inv_sx = 1.0 / abs_sx;
-        let inv_sy = 1.0 / abs_sy;
+        let inv_sx = 1.0 / eff_sx;
+        let inv_sy = 1.0 / eff_sy;
 
         let crop_left = clip.crop.as_ref().map(|c| c.left).unwrap_or(0.0);
         let crop_top = clip.crop.as_ref().map(|c| c.top).unwrap_or(0.0);
@@ -2056,8 +2077,8 @@ impl TimelineRenderer {
         let mut max_x = f64::MIN;
         let mut max_y = f64::MIN;
         for (cx_, cy_) in corners {
-            let rx_ = (cx_ - px_pivot) * abs_sx;
-            let ry_ = (cy_ - py_pivot) * abs_sy;
+            let rx_ = (cx_ - px_pivot) * eff_sx;
+            let ry_ = (cy_ - py_pivot) * eff_sy;
             let qx = rx_ * cos - ry_ * sin;
             let qy = rx_ * sin + ry_ * cos;
             min_x = min_x.min(qx);
@@ -5626,6 +5647,168 @@ mod tests {
         assert!(
             diff < 3.0,
             "half text raster must match downscaled full (mean diff {diff:.2})"
+        );
+    }
+
+    /// Synthetic 720×1280 "video" source: one quadrant per color, so a crop
+    /// is visible as a missing color rather than a shifted edge.
+    struct QuadrantProvider {
+        frame: ner_decoder::VideoFrame,
+    }
+
+    impl QuadrantProvider {
+        fn portrait_720x1280() -> Self {
+            let (w, h) = (720u32, 1280u32);
+            let mut data = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let color: [u8; 4] = if x < w / 2 && y < h / 2 {
+                        [255, 0, 0, 255]
+                    } else if y < h / 2 {
+                        [0, 255, 0, 255]
+                    } else if x < w / 2 {
+                        [0, 0, 255, 255]
+                    } else {
+                        [255, 255, 255, 255]
+                    };
+                    let i = ((y * w + x) * 4) as usize;
+                    data[i..i + 4].copy_from_slice(&color);
+                }
+            }
+            Self {
+                frame: ner_decoder::VideoFrame {
+                    width: w,
+                    height: h,
+                    data,
+                    pts_ms: 0.0,
+                },
+            }
+        }
+    }
+
+    impl FrameProvider for QuadrantProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (self.frame.width, self.frame.height)
+        }
+
+        fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            Ok(self.frame.clone())
+        }
+    }
+
+    fn portrait_video_frame() -> EvaluatedFrame {
+        EvaluatedFrame {
+            global_grading: Default::default(),
+            time_ms: 0.0,
+            frame_index: 0,
+            clips: vec![EvaluatedClip {
+                clip_id: "video-1".to_string(),
+                clip_type: ClipType::Video,
+                visible: true,
+                z_index: 0,
+                transform: EvaluatedTransform {
+                    x: 0.0,
+                    y: 0.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                    rotate: 0.0,
+                    anchor_x: 0.0,
+                    anchor_y: 0.0,
+                    width: 720.0,
+                    height: 1280.0,
+                    flip_x: false,
+                    flip_y: false,
+                },
+                compositing: EvaluatedCompositing {
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    blend_mode_param: None,
+                },
+                effects: vec![],
+                crop: None,
+                typography: None,
+                media: Some(MediaRef {
+                    src: "test://portrait.mp4".to_string(),
+                    local_time_ms: 0.0,
+                    width: 720.0,
+                    height: 1280.0,
+                }),
+                transition_opacity: 1.0,
+                additive_blend: false,
+                is_adjustment: false,
+                is_colormatte: false,
+                colormatte_color: None,
+                shape: None,
+                merged_clip_data: None,
+                track_type: "video".to_string(),
+                track_order: 0,
+                masks: vec![],
+                transition_kind: None,
+                transition_params: HashMap::new(),
+                transition_pair_clip_id: None,
+                transition_progress: 0.0,
+                transition_is_incoming: false,
+            }],
+            background_color: Some([0, 0, 0, 255]),
+        }
+    }
+
+    #[test]
+    fn half_raster_keeps_full_portrait_video_visible() {
+        // Regression: a 720×1280 video at Half must show the WHOLE frame on
+        // the 360×640 raster. The media box used to stay 720×1280 on the
+        // smaller canvas, so only the top-left (red) quadrant fit — playing
+        // looked zoomed/cropped while paused (Full) was fine. Matte and text
+        // parity tests cannot catch this: they never exercise the media path
+        // that reconstructs the destination box from source dimensions.
+        let source = QuadrantProvider::portrait_720x1280();
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://portrait.mp4".to_string(),
+            Arc::new(source) as Arc<dyn FrameProvider>,
+        );
+
+        let full = TimelineRenderer::new(720, 1280)
+            .render_frame(&portrait_video_frame(), &providers)
+            .unwrap()
+            .rgba;
+        assert_eq!(pixel_at(&full, 720, 180, 320), (255, 0, 0, 255));
+        assert_eq!(pixel_at(&full, 720, 540, 320), (0, 255, 0, 255));
+        assert_eq!(pixel_at(&full, 720, 180, 960), (0, 0, 255, 255));
+        assert_eq!(pixel_at(&full, 720, 540, 960), (255, 255, 255, 255));
+
+        // The exact live-preview contract: scale, then raster-size render.
+        let mut half_frame = portrait_video_frame();
+        ner_evaluation::raster_scale::apply_raster_scale(&mut half_frame, 0.5);
+        let half = TimelineRenderer::new(360, 640)
+            .render_frame(&half_frame, &providers)
+            .unwrap();
+        assert_eq!((half.width, half.height), (360, 640));
+        assert_eq!(
+            pixel_at(&half.rgba, 360, 90, 160),
+            (255, 0, 0, 255),
+            "top-left quadrant must survive Half"
+        );
+        assert_eq!(
+            pixel_at(&half.rgba, 360, 270, 160),
+            (0, 255, 0, 255),
+            "top-right quadrant must survive Half (not cropped)"
+        );
+        assert_eq!(
+            pixel_at(&half.rgba, 360, 90, 480),
+            (0, 0, 255, 255),
+            "bottom-left quadrant must survive Half (not cropped)"
+        );
+        assert_eq!(
+            pixel_at(&half.rgba, 360, 270, 480),
+            (255, 255, 255, 255),
+            "bottom-right quadrant must survive Half (not cropped)"
+        );
+
+        let diff = mean_abs_diff(&box_downscale_2x(&full, 720, 1280), &half.rgba);
+        assert!(
+            diff < 4.0,
+            "half video must match downscaled full (mean diff {diff:.2})"
         );
     }
 
