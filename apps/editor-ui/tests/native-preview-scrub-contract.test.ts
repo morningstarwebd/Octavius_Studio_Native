@@ -433,6 +433,37 @@ test("a superseded render arriving as a raw string is equally benign", async () 
 	assert.deepEqual(h.published, []);
 });
 
+test("a queued target cancels the in-flight render exactly once per wait", async () => {
+	// The shell supersedes an in-flight render only when the preview
+	// generation moves; without an out-of-band cancel a slow decode would
+	// block the queued newest target until it settles on its own. The cancel
+	// must also coalesce: one per queued wait, not one per pointer move.
+	const cancels: number[] = [];
+	const h = harness({
+		cancelInFlight: () => {
+			cancels.push(cancels.length);
+		},
+	});
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	assert.equal(cancels.length, 0, "the first request is not a cancellation");
+	scrubber.refreshAt(200);
+	scrubber.refreshAt(300);
+	scrubber.refreshAt(400);
+	assert.equal(cancels.length, 1, "one cancel for the whole queued wait");
+
+	// The cancel is what makes the in-flight request reject benignly...
+	h.reject(0, new Error(SUPERSEDED_RENDER_MESSAGE));
+	await flush();
+	assert.deepEqual(h.errors, [], "cancellation is supersession, not a failure");
+	assert.deepEqual(h.requests, [100, 400], "the drain proceeds to the newest target");
+
+	// ...and the newly issued request is armed for its own single cancel.
+	scrubber.refreshAt(500);
+	assert.equal(cancels.length, 2, "the next queued wait cancels once more");
+});
+
 test("the scrubber's superseded message matches the Rust coordinator", () => {
 	// The two sides agree on one string: Rust's `RENDER_SUPERSEDED_MESSAGE`
 	// and the scrubber's benign-rejection match. A rename on either side must
