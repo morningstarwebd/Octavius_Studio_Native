@@ -58,6 +58,41 @@ export interface NativeReadbackClient {
 	 * reported a generic "waiting" — indistinguishable from a hang.
 	 */
 	readPreviewDiagnostics(): Promise<NativePreviewDiagnostics | null>;
+	/**
+	 * Per-clip media resolution from the last native audio load.
+	 *
+	 * This is the native-side answer to "no sound": which reference arrived on
+	 * each clip, which field it resolved through, the real file the mixer opened,
+	 * and — when it could not — the reason. A browser asset URL that the asset
+	 * protocol refuses (403) used to produce a zero-length PCM buffer and a
+	 * silent sink with no error anywhere; this is what names it.
+	 */
+	readAudioDiagnostics(): Promise<AudioSourceReport[] | null>;
+	/**
+	 * Arm or disarm streaming-decode stall diagnosis.
+	 *
+	 * Off by default (a diagnosis-enabled decode takes extra locks per frame).
+	 * Arm it, play, read `octavius_perf_snapshot`, disarm it. The
+	 * `decode.stream.*` counters separate the three ways decode can be slow:
+	 * per-frame ffmpeg respawns, a starved reader, or a fallback to one-shot
+	 * decode.
+	 */
+	setDecodeDiagnosis(enabled: boolean): Promise<void>;
+}
+
+/** `AudioSourceReport` wire shape (camelCase, per the Rust serde rename). */
+export interface AudioSourceReport {
+	clipId: string;
+	/** Whether a real file was found. */
+	resolved: boolean;
+	/** Which input produced the answer: `nativePath`, `src` or `assets-dir-name`. */
+	via: string;
+	/** The reference as it arrived on the clip. */
+	reference: string;
+	/** The real file the mixer will open, when one was found. */
+	path: string | null;
+	/** Why no file was found. */
+	reason: string | null;
 }
 
 /** `PreviewDiagnosticsView` wire shape (camelCase, per the Rust serde rename). */
@@ -94,6 +129,12 @@ export function createNativeReadbackClient(
 			settle(invoke<NativePreviewReadback>("octavius_preview_readback")),
 		readPreviewDiagnostics: () =>
 			settle(invoke<NativePreviewDiagnostics>("octavius_preview_diagnostics")),
+		readAudioDiagnostics: () =>
+			settle(invoke<AudioSourceReport[]>("octavius_audio_diagnose")),
+		setDecodeDiagnosis: (enabled: boolean) =>
+			settle(invoke<void>("octavius_preview_decode_diagnosis", { enabled })).then(
+				() => undefined,
+			),
 	};
 }
 
