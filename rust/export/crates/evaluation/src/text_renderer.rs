@@ -1,7 +1,7 @@
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::types::*;
 
@@ -52,7 +52,14 @@ fn emit_route(line: String) {
             sink.lock().unwrap().push(line.clone());
         }
     });
-    info!("{}", line);
+    debug!("{}", line);
+}
+
+/// Route-string diagnostics are only worth their allocation when something can
+/// observe them: an installed per-thread test sink or explicit `EXPORT_DIAG=1`.
+/// Normal playback must not build per-word `String`s merely to discard them.
+fn route_diagnostics_enabled() -> bool {
+    ROUTE_SINK.with(|s| s.borrow().is_some()) || crate::diag::diag_enabled()
 }
 
 #[cfg(test)]
@@ -575,34 +582,36 @@ pub fn render_text(
 
     ROUTE_GROUP_CALLS.with(|c| c.set(0));
     ROUTE_WORD_CALLS.with(|c| c.set(0));
-    let gb = typography.caption_group_box.as_ref();
-    let gb_str = match gb {
-        Some(b) => format!(
-            "Some opacity={:.2} color=[{},{},{},{}] border_w={:.1} radius=({:.1},{:.1},{:.1},{:.1})",
-            b.opacity,
-            b.color[0], b.color[1], b.color[2], b.color[3],
-            b.border.map_or(-1.0, |x| x.width),
-            b.radius_tl, b.radius_tr, b.radius_bl, b.radius_br,
-        ),
-        None => "None".to_string(),
-    };
-    let words_str: Vec<String> = typography
-        .words
-        .iter()
-        .enumerate()
-        .map(|(i, w)| {
-            format!(
-                "  word[{}]: background_color={:?} background_opacity={:.2}",
-                i, w.background_color, w.background_opacity
-            )
-        })
-        .collect();
-    emit_route(format!(
-        "[TEXT_RENDER_ROUTE] clip_id={}\n  caption_group_box={}\n{}",
-        clip_id,
-        gb_str,
-        words_str.join("\n")
-    ));
+    if route_diagnostics_enabled() {
+        let gb = typography.caption_group_box.as_ref();
+        let gb_str = match gb {
+            Some(b) => format!(
+                "Some opacity={:.2} color=[{},{},{},{}] border_w={:.1} radius=({:.1},{:.1},{:.1},{:.1})",
+                b.opacity,
+                b.color[0], b.color[1], b.color[2], b.color[3],
+                b.border.map_or(-1.0, |x| x.width),
+                b.radius_tl, b.radius_tr, b.radius_bl, b.radius_br,
+            ),
+            None => "None".to_string(),
+        };
+        let words_str: Vec<String> = typography
+            .words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                format!(
+                    "  word[{}]: background_color={:?} background_opacity={:.2}",
+                    i, w.background_color, w.background_opacity
+                )
+            })
+            .collect();
+        emit_route(format!(
+            "[TEXT_RENDER_ROUTE] clip_id={}\n  caption_group_box={}\n{}",
+            clip_id,
+            gb_str,
+            words_str.join("\n")
+        ));
+    }
 
     if typography.words.is_empty() {
         return;
@@ -744,7 +753,7 @@ pub fn render_text(
             continue;
         }
         if ner_forensic::glyph_level_enabled() {
-            tracing::info!("[RENDERER_WORD] idx={} text=\"{}\" x={:.1} y={:.1} w={:.1} h={:.1} off_x={:.1} off_y={:.1} scale={:.2} opacity={:.2} font_size={:.1}", eff.index, eff.text, eff.x, eff.y, eff.width, eff.height, off_x, off_y, scale, opacity, eff.font_size);
+            tracing::debug!("[RENDERER_WORD] idx={} text=\"{}\" x={:.1} y={:.1} w={:.1} h={:.1} off_x={:.1} off_y={:.1} scale={:.2} opacity={:.2} font_size={:.1}", eff.index, eff.text, eff.x, eff.y, eff.width, eff.height, off_x, off_y, scale, opacity, eff.font_size);
         }
         let is_direct = rotation == 0.0 && blur <= 0.0;
         prepared[word_pos] = Some(Prepared {
@@ -1227,10 +1236,12 @@ pub fn render_text(
     } else {
         "NO_BOX_DRAWN"
     };
-    emit_route(format!(
-        "[TEXT_RENDER_ROUTE_SUMMARY] clip_id={} group_box_draw_calls={} per_word_box_draw_calls={} verdict={}",
-        clip_id, g, w, verdict
-    ));
+    if route_diagnostics_enabled() {
+        emit_route(format!(
+            "[TEXT_RENDER_ROUTE_SUMMARY] clip_id={} group_box_draw_calls={} per_word_box_draw_calls={} verdict={}",
+            clip_id, g, w, verdict
+        ));
+    }
 
     ner_forensic::flush_glyph_metrics(frame_idx);
 }
@@ -3113,7 +3124,7 @@ fn render_word_background(
 ) {
     ROUTE_WORD_CALLS.with(|c| c.set(c.get() + 1));
     if crate::diag::diag_enabled() {
-        info!(
+        debug!(
             "[TEXT_RENDER_ROUTE] ENTER render_word_background (per-word box model) word={} opacity={:.2}",
             word.index, box_.opacity
         );
@@ -6286,6 +6297,66 @@ mod tests {
         assert!(
             alpha(120, 100) > 0 || alpha(115, 100) > 0,
             "composited word B must paint"
+        );
+    }
+
+    #[test]
+    fn route_sink_installation_does_not_change_rendered_pixels() {
+        use std::sync::{Arc, Mutex};
+
+        let mut word = word_with_blur(0.0);
+        word.text = "Route".to_string();
+        word.x = 80.0;
+        word.y = 50.0;
+        word.width = 90.0;
+        word.height = 30.0;
+        let typo = typo_with(vec![word]);
+        let store = FontStore::new();
+        let (w, h) = (240u32, 120u32);
+
+        let mut plain = vec![0u8; (w * h * 4) as usize];
+        render_text(
+            &mut plain,
+            w,
+            h,
+            &typo,
+            1.0,
+            &store,
+            0,
+            false,
+            "route-parity",
+        );
+
+        let logs = Arc::new(Mutex::new(Vec::<String>::new()));
+        set_route_sink(Some(logs.clone()));
+        assert!(
+            route_diagnostics_enabled(),
+            "an installed route sink must enable route diagnostics"
+        );
+        let mut routed = vec![0u8; (w * h * 4) as usize];
+        render_text(
+            &mut routed,
+            w,
+            h,
+            &typo,
+            1.0,
+            &store,
+            0,
+            false,
+            "route-parity",
+        );
+        set_route_sink(None);
+
+        assert_eq!(
+            routed, plain,
+            "installing the diagnostic route sink must not change pixels"
+        );
+        assert!(
+            logs.lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("TEXT_RENDER_ROUTE_SUMMARY")),
+            "an installed sink must still receive the route summary"
         );
     }
 }
