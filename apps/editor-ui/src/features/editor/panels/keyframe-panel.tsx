@@ -38,6 +38,7 @@ import { driveNativeTransport } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import {
   useKeyframeStore,
+  getKeyframesVersion,
   beginKeyframeEdit,
   endKeyframeEdit,
   getAnimatedPropertiesForClip,
@@ -446,13 +447,17 @@ const KeyframePanel: React.FC = () => {
 
   // Subscribe to keyframe data so discovery re-runs when tracks change.
   useKeyframeStore();
+  // Bumped by every keyframe-data mutation. Read as a primitive so it can key
+  // the discovery memo below; `useKeyframeStore()` only guarantees the
+  // re-render, not a value to depend on.
+  const keyframesVersion = getKeyframesVersion();
 
   const { selectedProperty, selectProperty, selectKeyframe } = useKeyframeSelection();
   const [timelineCollapsed, setTimelineCollapsed] = React.useState(false);
 
   // When a stopwatch anywhere in the app ENABLES animation it requests panel
-  // focus: select that property so its lane is front-and-center, and scroll
-  // the property row into view.
+  // focus: select that property so its lane is front-and-center, and scroll the
+  // property row into view.
   const rowsScrollRef = React.useRef<HTMLDivElement | null>(null);
   const focus = useKeyframePanelFocus();
   const lastFocusSeq = React.useRef(0);
@@ -477,11 +482,20 @@ const KeyframePanel: React.FC = () => {
     [dispatch]
   );
 
-  // Data-driven discovery over the ACTUAL keyframe tracks (spec Â§2).
-  // getAnimatedPropertiesForClip reads module state; this component
-  // re-renders on every store mutation through the subscriptions above,
-  // so a plain call here is always fresh.
-  const discovered = activeClip ? getAnimatedPropertiesForClip(activeClip.id) : [];
+  // Data-driven discovery over the ACTUAL keyframe tracks (spec §2).
+  //
+  // MEMOIZED (Phase 2). `getAnimatedPropertiesForClip` reads module state, so
+  // the old unconditional call produced a FRESH array on every render — and
+  // this component re-renders on every playhead tick. That not only re-walked
+  // the registry 30x/sec, it also handed a new identity to the two memos below,
+  // so `grouped` and `animatedPaths` recomputed on every tick as well. The
+  // inputs are the selected clip and the keyframe-data version; nothing else
+  // can change what is animated.
+  const activeClipId = activeClip?.id ?? null;
+  const discovered = useMemo(
+    () => (activeClipId ? getAnimatedPropertiesForClip(activeClipId) : []),
+    [activeClipId, keyframesVersion],
+  );
 
   const grouped = useMemo(() => {
     const map = new Map<PropertyGroup, DiscoveredProperty[]>();
