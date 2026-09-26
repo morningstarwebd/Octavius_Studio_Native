@@ -144,6 +144,7 @@ import {
 	installNativePreview,
 	uninstallNativePreview,
 } from "./player/native-preview";
+import { startNativePreviewAlwaysOn } from "./player/native-preview-always-on";
 // Lock 3 revision mirror (plan V2 Phase 1 REMAIN). Read-only subscriber to
 // the shell's `octavius://project-changed`; a no-op outside the shell.
 import {
@@ -1602,15 +1603,18 @@ function EditorShell() {
 	// loop's `octavius://preview-frame` so the native pipeline's pixels are
 	// observable from React. Deliberately READ-ONLY and separate from the
 	// transport effect above: it has no playhead semantics, so it needs no
-	// ordering relative to the authority handoff. The loop only streams while
-	// preview is enabled AND playing, so this is idle otherwise.
+	// ordering relative to the authority handoff.
 	//
-	// Outside the Tauri shell this is inert: nothing is subscribed, no timer is
-	// created, and teardown only drops the mirror — the local composition keeps
-	// rendering, so the web editor is unaffected (I.6).
+	// Native preview is always on (no switch): the shell default is ON
+	// (`preview_default.rs` NativeOnly) and this effect enables the loop on
+	// mount with retry for a late shell. Outside the Tauri shell this is
+	// inert: nothing is subscribed, no timer is created, and teardown only
+	// drops the mirror (I.6).
 	useEffect(() => {
 		installNativePreview();
+		const stopAlwaysOn = startNativePreviewAlwaysOn();
 		return () => {
+			stopAlwaysOn();
 			uninstallNativePreview();
 		};
 	}, []);
