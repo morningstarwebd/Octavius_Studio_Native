@@ -47,20 +47,49 @@ function reportAudioError(error: unknown): void {
 }
 
 /**
- * Loud double-coverage check: a clip carrying both a web source and a
- * native path would play through both engines. Reports (Lock 7) and
- * returns true so the caller can stand the web engine down for that
+ * Whether `src` is the Tauri asset-protocol alias of a native file rather
+ * than an independent web source. Such a URL names the SAME file the native
+ * engine opens via `nativePath` — one engine, one file — so it must never
+ * count as a second playable source. (The webview can only load native files
+ * through this alias, which is exactly what the shell writes into
+ * `details.src` at import/extraction time.)
+ */
+function isAssetProtocolAlias(src: unknown): boolean {
+	return (
+		typeof src === "string" &&
+		(src.startsWith("http://asset.localhost/") ||
+			src.startsWith("https://asset.localhost/") ||
+			src.startsWith("asset://localhost/"))
+	);
+}
+
+/**
+ * Loud double-coverage check: a clip carrying both a genuinely web-playable
+ * source and a native path would play through both engines. Reports (Lock 7)
+ * and returns true so the caller can stand the web engine down for that
  * gesture instead of doubling.
+ *
+ * NATIVE AUTHORITY: in the shell a clip with `nativePath` is natively
+ * playable, and an asset-protocol `src` is just the webview alias of that
+ * same file — not a second engine. Only a real web source (`blob:`,
+ * `objectUrl`, `previewUrl`, remote `http(s):`, `data:`, …) alongside a
+ * native path counts. In particular an extracted companion (`src` =
+ * asset alias + `nativePath` = stored WAV, video muted) must drive the
+ * native sink, never stand it down.
  */
 export function hasDoubleCoveredClips(): boolean {
 	const state = engineStore.getState();
 	const clips = Object.values(state.clips ?? {});
 	return clips.some((clip) => {
 		const details = (clip as { details?: Record<string, unknown> }).details ?? {};
-		const webSrc = ["src", "objectUrl", "previewUrl"].some(
-			(key) =>
-				typeof details[key] === "string" && (details[key] as string).length > 0,
-		);
+		const webSrc =
+			["objectUrl", "previewUrl"].some(
+				(key) =>
+					typeof details[key] === "string" && (details[key] as string).length > 0,
+			) ||
+			(typeof details["src"] === "string" &&
+				(details["src"] as string).length > 0 &&
+				!isAssetProtocolAlias(details["src"]));
 		const nativePath =
 			typeof details["nativePath"] === "string" &&
 			(details["nativePath"] as string).length > 0;
@@ -75,6 +104,10 @@ function ensureFreshBuffer(): Promise<boolean> {
 		if (revision === loadedRevision && (await nativeAudioTransport.isActive().catch(() => null))) {
 			return true;
 		}
+		// Empty string is the documented contract: `octavius_audio_load`
+		// resolves "" to the active project's assets dir (the same base the
+		// preview providers use), so the mixer and the preview can never
+		// disagree about a clip. Do not pass a browser-side dir here.
 		await nativeAudioTransport.load("");
 		loadedRevision = getLastSeenNativeRevision();
 		return true;
