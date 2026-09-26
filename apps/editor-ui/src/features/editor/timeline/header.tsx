@@ -44,7 +44,8 @@ const IconPlayerPlayFilled = ({ size }: { size: number }) => (
  * Live timecode + frame counter as ISOLATED leaves.
  *
  * Header itself must NOT subscribe to the frame clock: useEnginePlayhead at
- * the ~10Hz store rate is the only subscription here (Phase 4 — the old
+ * the native clock's store tick rate (~30Hz) is the only subscription here
+ * (Phase 4 - the old
  * per-frame player subscription is gone with the Remotion player). These
  * used to live in the Header root, re-rendering the whole 900-line toolbar
  * per frame just to move two text nodes. As leaves, only the two tiny text
