@@ -41,24 +41,36 @@
  * rejected command leaves it exactly where it was (I.3 — no silent success).
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import {
-	adoptNativePreviewDefault,
+	NATIVE_BUILD_REV,
+	clearNativePreviewImage,
+	isNativePreviewGateOpen,
+	setNativePreviewGate,
+	subscribeNativePreviewChange,
+} from "../player/native-preview";
+import {
+	adoptNativePreviewDefaultDetailed,
 	setNativePreviewEnabled,
 } from "../player/native-preview-driver";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 import { getNativeTransport } from "../player/native-transport";
-import {
-	clearNativePreviewImage,
-	NATIVE_BUILD_REV,
-	setNativePreviewGate,
-} from "../player/native-preview";
 import { dbg } from "../utils/debug-logger";
 
 const ACCENT = "#9B73FF";
 const IDLE_BG = "#15171D";
 const IDLE_BORDER = "rgba(255,255,255,0.065)";
+
+/**
+ * Adoption retry backoff (issue 10). A probe the shell never answered used to
+ * be swallowed as "off", leaving the control parked on a state nobody
+ * confirmed while the loop streamed. The first retry is after a second; the
+ * gap doubles to the cap and stays there for as long as the control is
+ * mounted — a shell that comes up late is still adopted.
+ */
+const ADOPT_RETRY_BASE_MS = 1_000;
+const ADOPT_RETRY_MAX_MS = 15_000;
 
 /** Marks the control in the DOM. Matches the codebase's `data-*` convention. */
 export const NATIVE_PREVIEW_TOGGLE_ATTR = "data-native-preview-toggle" as const;
@@ -148,7 +160,17 @@ export default function NativePreviewToggle() {
 		setClientReady(true);
 	}, []);
 
-	const [enabled, setEnabled] = useState(false);
+	// What the control shows comes from the GATE, not a local copy of it.
+	// `applyNativePreviewToggle` moves the gate only after the shell has
+	// answered — and never on a rejection — so this stays truthful even when
+	// another call site flips it (the surface's "Enable preview" button, a
+	// retrying adoption probe): one source of truth, no drift between two
+	// booleans that are supposed to be the same fact (I.1).
+	const enabled = useSyncExternalStore(
+		subscribeNativePreviewChange,
+		isNativePreviewGateOpen,
+		isNativePreviewGateOpen,
+	);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 
@@ -161,45 +183,58 @@ export default function NativePreviewToggle() {
 	useEffect(() => {
 		if (!isNativeShell()) return;
 		let cancelled = false;
-		void adoptNativePreviewDefault()
-			.then((shellEnabled) => {
-				if (cancelled) return;
-				setEnabled(shellEnabled);
-				// P1: the gate lives in the mirror (the driver is pinned to
-				// bridge-only imports), so the toggle — the single
-				// orchestrator — syncs it here too. An adopted OFF (or a
-				// probe failure that keeps a previous OFF) must also mean no
-				// stale pixels on screen.
-				setNativePreviewGate(shellEnabled);
-				if (!shellEnabled) {
-					clearNativePreviewImage();
-					return;
-				}
-				// The native render worker only streams while the transport is
-				// PLAYING (lib.rs `render_worker_main`), so on a fresh launch —
-				// enabled, paused, nothing ever played — no frame is produced
-				// and the surface sits on "Waiting for native preview…" forever.
-				// The user-toggle path already settles this; adopting an
-				// already-enabled default has to settle it too, or the default
-				// flip looks like a hang. One on-demand frame is enough: from
-				// then on the playhead drag, the ruler, the project-revision
-				// path and playback all keep it fresh.
-				if ((getNativeTransport()?.playing ?? false) === false) {
-					refreshNativePreviewNow();
-				}
-			})
-			.catch(() => {
-				/* adopting a default never fails loudly: the shell's answer is
-				   authoritative and a probe failure leaves the control off. */
-			});
+		let attempt = 0;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const adopt = (): void => {
+			void adoptNativePreviewDefaultDetailed()
+				.then(({ enabled: shellEnabled, fromShell }) => {
+					if (cancelled) return;
+					// P1: the gate lives in the mirror (the driver is pinned to
+					// bridge-only imports), so the toggle — the single
+					// orchestrator — syncs it here too. The gate is also what the
+					// control DISPLAYS (derived above), so this is the paint.
+					setNativePreviewGate(shellEnabled);
+					// An adopted OFF (or a probe failure that keeps a previous
+					// OFF) must also mean no stale pixels on screen.
+					if (!shellEnabled) {
+						clearNativePreviewImage();
+					} else if ((getNativeTransport()?.playing ?? false) === false) {
+						// The native render worker only streams while the transport
+						// is PLAYING (lib.rs `render_worker_main`), so on a fresh
+						// launch — enabled, paused, nothing ever played — no frame
+						// is produced and the surface sits on "Waiting for native
+						// preview…" forever. One on-demand frame settles it; from
+						// then on the playhead drag, the ruler, the project-revision
+						// path and playback all keep it fresh.
+						refreshNativePreviewNow();
+					}
+					// Issue 10: a probe no shell answered is not an answer. Keep
+					// asking with bounded backoff instead of parking the control
+					// on a state nobody confirmed.
+					if (!fromShell) {
+						timer = setTimeout(
+							adopt,
+							Math.min(ADOPT_RETRY_BASE_MS * 2 ** attempt, ADOPT_RETRY_MAX_MS),
+						);
+						attempt += 1;
+					}
+				})
+				.catch(() => {
+					/* the detailed probe never rejects — belt and braces */
+				});
+		};
+		adopt();
 		return () => {
 			cancelled = true;
+			if (timer !== undefined) clearTimeout(timer);
 		};
 	}, []);
 
 	const toggle = useCallback(async () => {
 		setBusy(true);
 		try {
+			// The gate sync already happened inside the orchestrator (it is the
+			// displayed state); only the failure flag is this component's own.
 			const outcome = await applyNativePreviewToggle(
 				enabled,
 				undefined,
@@ -208,7 +243,6 @@ export default function NativePreviewToggle() {
 				undefined,
 				() => getNativeTransport()?.playing ?? false,
 			);
-			setEnabled(outcome.enabled);
 			setFailed(outcome.failed);
 		} finally {
 			setBusy(false);
