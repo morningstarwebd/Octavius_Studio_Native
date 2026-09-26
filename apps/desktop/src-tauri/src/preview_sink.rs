@@ -27,6 +27,7 @@
 //! `with_webview` requires a `'static` closure, so the UI thread needs owned
 //! pixels while the delivery thread retains its frame for the PNG fallback.
 
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -182,6 +183,11 @@ impl PngReceipt {
 pub enum PreviewSinkOutcome {
     SharedBuffer(SharedBufferReceipt),
     Png(PngReceipt),
+    /// The PNG fallback accepted the frame but held it: its emit interval
+    /// has not elapsed yet. The slot is released either way — the frame
+    /// simply does not travel. Counted separately from `Png` so a throttled
+    /// fallback is never mistaken for one that painted.
+    Throttled,
 }
 
 /// Validated inputs for one shared-buffer post.
@@ -326,11 +332,22 @@ pub trait PreviewSink {
 
 /// Legacy PNG/base64 compatibility fallback. Emits the unchanged
 /// `octavius://preview-frame` wire shape.
-pub struct PngPreviewSink;
+pub struct PngPreviewSink {
+    /// When the wire last carried a PNG frame. The fallback is a
+    /// compatibility path — encode + base64 + IPC per frame is not
+    /// affordable at render rate, so emits are rate-limited here (the
+    /// shared path has no such limit; this sink only sees traffic when the
+    /// bridge is unavailable or sticky-failed).
+    last_emit: Option<Instant>,
+}
+
+/// Minimum spacing between PNG emits (~15 fps). Snaps the fallback back to
+/// responsiveness without letting it compete with the render budget.
+const PNG_MIN_EMIT_INTERVAL: Duration = Duration::from_millis(66);
 
 impl PngPreviewSink {
     pub fn new() -> Self {
-        Self
+        Self { last_emit: None }
     }
 }
 
@@ -352,13 +369,39 @@ impl PreviewSink for PngPreviewSink {
         frame: RenderedFrame,
         descriptor: FrameDescriptor,
     ) -> Result<PreviewSinkOutcome, Box<FailedPresentation>> {
+        // Rate limit BEFORE encoding: a held frame must cost nothing but the
+        // branch. The slot is released by the caller either way.
+        if let Some(last) = self.last_emit {
+            if last.elapsed() < PNG_MIN_EMIT_INTERVAL {
+                super::trace_counter(state, "render-loop.png-throttled");
+                return Ok(PreviewSinkOutcome::Throttled);
+            }
+        }
         let _t0 = Instant::now();
         let delivered_frame_index = frame.key.frame_index;
         let png = match frame.encoded_png {
             Some(bytes) => bytes,
             None => {
                 let fps = super::select_fps_for_frame(state, frame.key.frame_index);
-                let key = frame.key.to_cache_key(fps);
+                // The PNG cache shares the RGBA entries, so this key must be
+                // the SAME key the worker inserted under: output dims from the
+                // frame key, raster dims re-derived from the worker's CURRENT
+                // raster scale. `preview_raster_scale_milli` is written by the
+                // render worker on every iteration — deriving from
+                // `PreviewQuality` instead would disagree the moment the
+                // frame-rate governor steps down, and a perpetual miss would
+                // re-encode every frame (the unthrottled-encode symptom).
+                let (canvas_w, canvas_h) = {
+                    let s = state.store.lock();
+                    octavius_core::selectors::select_canvas(&s.project)
+                };
+                let scale_milli = state.preview_raster_scale_milli.load(Ordering::Relaxed);
+                let (raster_w, raster_h) = octavius_playback::scene::raster_size(
+                    canvas_w,
+                    canvas_h,
+                    f64::from(scale_milli) / 1000.0,
+                );
+                let key = frame.key.to_cache_key(fps, raster_w, raster_h);
                 match encode_png_for_cache(
                     &state.frame_cache,
                     key,
@@ -401,6 +444,9 @@ impl PreviewSink for PngPreviewSink {
         super::trace_perf(state, "render-loop.emit", _emit_t0);
         super::trace_counter(state, "render-loop.emitted");
         super::trace_perf(state, "render-loop.encoded", _t0);
+        // Start (or restart) the emit interval only when a frame actually
+        // travelled — an encode failure must not postpone the next attempt.
+        self.last_emit = Some(Instant::now());
         Ok(PreviewSinkOutcome::Png(PngReceipt {
             frame_index: delivered_frame_index,
             width: descriptor.width(),
@@ -605,6 +651,70 @@ fn post_shared_frame_on_ui_thread(
     outcome
 }
 
+/// Hysteresis for the shared→fallback decision.
+///
+/// One failed shared post falls through to PNG for that frame only — but a
+/// bridge that is down fails EVERY frame, and re-probing the WebView2 UI
+/// thread (`with_webview`, up to [`SHARED_POST_TIMEOUT`] per attempt) on
+/// every frame is the fallback flicker this exists to stop. Three
+/// consecutive fallback-worthy failures latch PNG mode: shared is then
+/// skipped entirely (zero timeout cost) and re-probed once every
+/// [`PROBE_INTERVAL_FRAMES`] frames. A successful probe re-latches live
+/// mode. A failed probe still presents to PNG for that frame — a probe
+/// never costs a frame.
+///
+/// Pure state machine (no I/O) so the transitions are unit-testable
+/// without a WebView.
+#[derive(Debug, Default)]
+pub(crate) struct SinkStickiness {
+    /// Consecutive fallback-worthy shared failures since the last success.
+    fail_streak: u32,
+    /// Latched: skip shared except on probe frames.
+    sticky: bool,
+    /// Frames until the next shared probe while sticky.
+    probe_countdown: u32,
+}
+
+/// Failures in a row before shared posts stop being attempted every frame.
+const STICKY_AFTER_FAILURES: u32 = 3;
+/// Frames between shared probes while sticky (~1 s at 30 fps).
+const PROBE_INTERVAL_FRAMES: u32 = 30;
+
+impl SinkStickiness {
+    /// Shared presented (any outcome): the bridge is alive — clear streak,
+    /// unlatch, and restart the probe cadence for the next incident.
+    fn on_shared_presented(&mut self) {
+        self.fail_streak = 0;
+        self.sticky = false;
+        self.probe_countdown = PROBE_INTERVAL_FRAMES;
+    }
+
+    /// A shared failure worth falling back for: count it and latch once the
+    /// streak crosses the threshold (idempotent while already sticky).
+    fn on_shared_failed(&mut self) {
+        self.fail_streak = self.fail_streak.saturating_add(1);
+        if self.fail_streak >= STICKY_AFTER_FAILURES {
+            self.sticky = true;
+            self.probe_countdown = PROBE_INTERVAL_FRAMES;
+        }
+    }
+
+    /// Whether this frame may attempt shared while sticky (`false` while
+    /// latched and not yet due a probe).
+    fn should_attempt_shared(&mut self) -> bool {
+        if !self.sticky {
+            return true;
+        }
+        if self.probe_countdown == 0 {
+            // Probe frame: restart the cadence regardless of outcome.
+            self.probe_countdown = PROBE_INTERVAL_FRAMES;
+            return true;
+        }
+        self.probe_countdown = self.probe_countdown.saturating_sub(1);
+        false
+    }
+}
+
 /// Select the live sink first and the compatibility fallback second.
 pub enum PreviewSinkSelector {
     Png(PngPreviewSink),
@@ -612,6 +722,7 @@ pub enum PreviewSinkSelector {
     Shared {
         shared: WebView2PreviewSink,
         fallback: PngPreviewSink,
+        stickiness: SinkStickiness,
     },
 }
 
@@ -621,6 +732,7 @@ impl Default for PreviewSinkSelector {
         return Self::Shared {
             shared: WebView2PreviewSink::new(),
             fallback: PngPreviewSink::new(),
+            stickiness: SinkStickiness::default(),
         };
         #[cfg(not(windows))]
         return Self::Png(PngPreviewSink::new());
@@ -632,7 +744,15 @@ impl PreviewSink for PreviewSinkSelector {
         match self {
             Self::Png(_) => "png-fallback",
             #[cfg(windows)]
-            Self::Shared { .. } => "webview2-shared-buffer",
+            Self::Shared { stickiness, .. } => {
+                if stickiness.sticky {
+                    // Latched: the live path is not the one presenting, so
+                    // the name must say what is actually on screen.
+                    "png-fallback"
+                } else {
+                    "webview2-shared-buffer"
+                }
+            }
         }
     }
 
@@ -644,17 +764,33 @@ impl PreviewSink for PreviewSinkSelector {
         descriptor: FrameDescriptor,
     ) -> Result<PreviewSinkOutcome, Box<FailedPresentation>> {
         #[cfg(windows)]
-        if let Self::Shared { shared, fallback } = self {
-            match shared.present(app, state, frame, descriptor) {
-                Ok(outcome) => return Ok(outcome),
-                Err(failed) => {
-                    let (frame, descriptor, error) = (*failed).into_parts();
-                    if !error.should_fallback() {
-                        return Err(Box::new(FailedPresentation::fail(frame, descriptor, error)));
+        if let Self::Shared {
+            shared,
+            fallback,
+            stickiness,
+        } = self
+        {
+            if stickiness.should_attempt_shared() {
+                match shared.present(app, state, frame, descriptor) {
+                    Ok(outcome) => {
+                        stickiness.on_shared_presented();
+                        return Ok(outcome);
                     }
-                    return fallback.present(app, state, frame, descriptor);
+                    Err(failed) => {
+                        let (frame, descriptor, error) = (*failed).into_parts();
+                        if !error.should_fallback() {
+                            return Err(Box::new(FailedPresentation::fail(
+                                frame, descriptor, error,
+                            )));
+                        }
+                        stickiness.on_shared_failed();
+                        return fallback.present(app, state, frame, descriptor);
+                    }
                 }
             }
+            // Sticky and not a probe frame: present straight to PNG. The
+            // fallback's own emit interval rate-limits this path.
+            return fallback.present(app, state, frame, descriptor);
         }
         match self {
             Self::Png(sink) => sink.present(app, state, frame, descriptor),
@@ -792,6 +928,65 @@ mod tests {
         #[cfg(windows)]
         assert_eq!("webview2-shared-buffer", selector.name());
         #[cfg(not(windows))]
+        assert_eq!("png-fallback", selector.name());
+    }
+
+    #[test]
+    fn stickiness_latches_after_three_failures_and_probes_on_interval() {
+        let mut stickiness = SinkStickiness::default();
+        assert!(stickiness.should_attempt_shared(), "healthy bridge, every frame");
+        stickiness.on_shared_failed();
+        stickiness.on_shared_failed();
+        assert!(!stickiness.sticky, "two failures are not yet a latch");
+        stickiness.on_shared_failed();
+        assert!(stickiness.sticky, "three consecutive failures latch");
+
+        // Latched: shared is skipped except for exactly one probe per
+        // interval — the frame AFTER the countdown runs out.
+        let mut probes = 0;
+        for _ in 0..(PROBE_INTERVAL_FRAMES + 1) {
+            if stickiness.should_attempt_shared() {
+                probes += 1;
+            }
+        }
+        assert_eq!(probes, 1, "exactly one probe per interval");
+
+        // A successful probe clears the latch, and the bridge is live again
+        // on every frame (with a fresh cadence for the next incident).
+        stickiness.on_shared_presented();
+        assert!(!stickiness.sticky, "a probe success re-latches live mode");
+        assert!(stickiness.should_attempt_shared());
+        assert!(stickiness.should_attempt_shared());
+    }
+
+    #[test]
+    fn stickiness_a_failed_probe_keeps_the_latch() {
+        let mut stickiness = SinkStickiness::default();
+        for _ in 0..STICKY_AFTER_FAILURES {
+            stickiness.on_shared_failed();
+        }
+        // Run the cadence out so the next frame IS the probe frame.
+        for _ in 0..PROBE_INTERVAL_FRAMES {
+            assert!(!stickiness.should_attempt_shared(), "frames between probes skip shared");
+        }
+        assert!(stickiness.should_attempt_shared(), "probe frame attempts shared");
+        stickiness.on_shared_failed();
+        assert!(stickiness.sticky, "a failed probe must not clear the latch");
+        assert!(!stickiness.should_attempt_shared(), "and the very next frame skips shared again");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn selector_name_reports_png_while_latched() {
+        let mut stickiness = SinkStickiness::default();
+        for _ in 0..STICKY_AFTER_FAILURES {
+            stickiness.on_shared_failed();
+        }
+        let selector = PreviewSinkSelector::Shared {
+            shared: WebView2PreviewSink::new(),
+            fallback: PngPreviewSink::new(),
+            stickiness,
+        };
         assert_eq!("png-fallback", selector.name());
     }
 }
