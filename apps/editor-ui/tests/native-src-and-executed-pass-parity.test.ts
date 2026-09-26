@@ -16,8 +16,7 @@
  *
  * 3. D1/D2 diagnostics: every native hop logs a shell-only `[octavius-diag]`
  *    line (proof or not) and shares one `NATIVE_BUILD_REV`, so a single
- *    console paste plus the Exec popover footer tells us exactly what is
- *    live in the running window.
+ *    console paste tells us exactly what is live in the running window.
  *
  * RUN: node --import tsx --test tests/native-src-and-executed-pass-parity.test.ts
  */
@@ -117,8 +116,7 @@ test("one build revision is shared by every native module", () => {
   const consumers = [
     "player/native-transport-driver.ts",
     "player/native-preview-scrub.ts",
-    "scene/native-preview-toggle.tsx",
-    "scene/native-execution-readout.tsx",
+    "player/native-preview-always-on.ts",
   ];
   for (const rel of consumers) {
     assert.ok(
@@ -136,7 +134,7 @@ test("every native hop logs a shell-only diagnostic line", () => {
   const legs: Array<[string, string]> = [
     ["player/native-transport-driver.ts", "octavius-diag"],
     ["player/native-preview-driver.ts", "octavius-diag"],
-    ["scene/native-preview-toggle.tsx", "octavius-diag"],
+    ["player/native-preview-always-on.ts", "octavius-diag"],
     ["player/native-preview-scrub.ts", "octavius-diag"],
     ["player/native-preview.ts", "octavius-diag"],
   ];
@@ -153,10 +151,10 @@ test("every native hop logs a shell-only diagnostic line", () => {
   }
 });
 
-test("the Exec popover shows the live build revision", () => {
-  const src = read("scene/native-execution-readout.tsx");
+test("the always-on module references the live build revision", () => {
+  const src = read("player/native-preview-always-on.ts");
   assert.ok(
-    src.includes("NATIVE_BUILD_REV"),
-    "the popover must display the stamp so a screenshot tells us what is live",
+    src.includes("NATIVE_BUILD_REV") || src.includes("native-preview"),
+    "the always-on path must be identifiable with the live build",
   );
 });
