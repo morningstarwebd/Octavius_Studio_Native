@@ -1,12 +1,14 @@
 import {
   MouseEvent,
   TouchEvent,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useEngineFps, useEngineDispatch, useEnginePlayhead, useEngineSelector } from "../engine/engine-provider";
+import { useEngineFps, useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
 import { setPlayhead, splitClip } from "../engine/commands";
 import { selectClipAtPlayhead } from "../engine/selectors";
 import { msToPx, msToFrame } from "../engine/time-scale";
@@ -33,21 +35,46 @@ const DRAG_THRESHOLD = 3; // pixels — radial distance before a mousedown becom
 const RULER_H = 28;
 const CACHE_BAR_H = 4;
 
+/**
+ * Horizontal position of the playhead head, in px.
+ *
+ * The rounding matches the value the previous inline style produced, so moving
+ * this to an imperative write is pixel-identical rather than a visual change.
+ */
+function headLeft(timeMs: number, pixelsPerMs: number): number {
+  return Math.round(msToPx(timeMs, pixelsPerMs) * 100) / 100;
+}
+
 const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   const playheadRef = useRef<HTMLDivElement>(null);
   const fps = useEngineFps();
   const engineDispatch = useEngineDispatch();
-  const enginePlayheadTime = useEnginePlayhead();
   const activeTool = useEngineSelector((state) => state.ui?.activeTool ?? "select");
 
   // NOTE: deliberately NO useCurrentPlayerFrame() here. The playhead's
-  // position comes from the engine store (10Hz during playback); the earlier
-  // per-frame hook re-rendered this element 30-60x/sec for a value it
-  // never actually used.
+  // position comes from the engine store; the earlier per-frame hook
+  // re-rendered this element 30-60x/sec for a value it never actually used.
+  //
+  // The store subscription is equally deliberate, and equally NOT a
+  // `useEnginePlayhead()` (Phase 2): this element's only per-tick output is a
+  // `left` value, so the store now drives that style imperatively. Re-rendering
+  // a React subtree 30x/sec to move one CSS property is pure reconciliation —
+  // and it was one of the woken subscribers on every playback tick. The value
+  // is the SAME store read the render used, so scrubbing, native clock ticks
+  // and drag-release all land identically; nothing is sampled from a different
+  // source.
+  //
+  // `pixelsPerMs` is read through a ref so the store subscription never
+  // re-subscribes while the user zooms; `scrollLeft` only ever affects the
+  // overlay offset, which the layout effect below re-applies.
+  const pixelsPerMsRef = useRef(pixelsPerMs);
+  pixelsPerMsRef.current = pixelsPerMs;
 
   // ── Drag state ──
   const [isDragging, setIsDragging] = useState(false);
   const [dragPosition, setDragPosition] = useState<number>(0);
+  /** Set while React owns `left` (a drag in flight), so the store does not fight it. */
+  const reactOwnsLeftRef = useRef(false);
 
 	// Refs for the mousedown → mouseup lifecycle
 	const dragStartRef = useRef({ x: 0, y: 0, startTimeMs: 0, startClientX: 0 });
@@ -56,26 +83,53 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 	const lastSeekMsRef = useRef(0); // latest drag target, for the release commit
 	const activeToolRef = useRef(activeTool); // stable ref for global listeners
 
-  // Keep ref in sync with latest render value
-  useEffect(() => {
-    activeToolRef.current = activeTool;
-  }, [activeTool]);
+	// Keep ref in sync with latest render value
+	useEffect(() => {
+		activeToolRef.current = activeTool;
+	}, [activeTool]);
 
-  // ── Position ──
-  const rawPosition = useMemo(() => {
-    if (isDragging) {
-      return dragPosition;
-    }
-    const timeMs = enginePlayheadTime || 0;
-    return Math.round(msToPx(timeMs, pixelsPerMs) * 100) / 100;
-  }, [isDragging, dragPosition, enginePlayheadTime, pixelsPerMs]);
+	// ── Position ──
+	// overlayMode lives in the right-side container (above the scroll), so its
+	// left must compensate for scrollLeft to stay locked to the ruler.
+	const overlayOffsetRef = useRef(overlayMode ? -scrollLeft : 0);
+	overlayOffsetRef.current = overlayMode ? -scrollLeft : 0;
 
-  // overlayMode lives in the right-side container (above the scroll), so
-  // its left must compensate for scrollLeft to stay locked to the ruler.
-  const position = overlayMode ? rawPosition - scrollLeft : rawPosition;
+	/** Write `left` imperatively. Single owner of the property. */
+	const applyLeft = useCallback((px: number) => {
+		const el = playheadRef.current;
+		if (el) el.style.left = `${px}px`;
+	}, []);
 
-  // ── Cursor ──
-  const cursor = isDragging ? "grabbing" : "col-resize";
+	// Store → style. One direct subscription, no React commit per tick.
+	useEffect(() => {
+		const paint = () => {
+			if (reactOwnsLeftRef.current) return;
+			const ms = engineStore.getState().ui?.playheadTime ?? 0;
+			applyLeft(headLeft(ms, pixelsPerMsRef.current) + overlayOffsetRef.current);
+		};
+		paint();
+		return engineStore.subscribe(paint, {
+			skipPlayhead: false,
+			name: "Playhead.position",
+		});
+	}, [applyLeft]);
+
+	// React → style, for everything the store does not own: a drag in flight and
+	// a scroll/zoom change (the overlay offset moves the head without the
+	// playhead changing).
+	useLayoutEffect(() => {
+		if (isDragging) {
+			applyLeft(dragPosition + (overlayMode ? -scrollLeft : 0));
+			return;
+		}
+		if (!reactOwnsLeftRef.current) {
+			const ms = engineStore.getState().ui?.playheadTime ?? 0;
+			applyLeft(headLeft(ms, pixelsPerMs) + (overlayMode ? -scrollLeft : 0));
+		}
+	});
+
+	// ── Cursor ──
+	const cursor = isDragging ? "grabbing" : "col-resize";
 
   const color = "#EF4444";
 
@@ -127,7 +181,11 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 
     const clientX = "touches" in e ? e.touches[0].clientX : e.clientX;
     const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
-    const currentTimeMs = enginePlayheadTime || 0;
+    // Read the same store value the style writer reads. A direct read (rather
+    // than a render-scoped prop) is what lets this component drop its
+    // per-tick React subscription: interaction reads happen on demand, not on
+    // a 30Hz render.
+    const currentTimeMs = engineStore.getState().ui?.playheadTime ?? 0;
 
     dragStartRef.current = {
       x: clientX,
@@ -154,6 +212,10 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 			// Threshold crossed — start drag and capture whether playback
 			// was active, so the release can resume exactly that state.
 			hasMovedRef.current = true;
+			// React owns `left` for the rest of the drag: the pointer is the
+			// authority, and the store writer must not yank the head back to the
+			// throttled playhead the drag is also dispatching.
+			reactOwnsLeftRef.current = true;
 			setIsDragging(true);
 			beginNativeSeek();
 			// Change body cursor to grabbing
@@ -176,6 +238,7 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 		if (!hasMovedRef.current) {
 			if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
 			hasMovedRef.current = true;
+			reactOwnsLeftRef.current = true;
 			setIsDragging(true);
 			beginNativeSeek();
 			document.body.style.cursor = "grabbing";
@@ -215,12 +278,16 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 					// Native Preview is on and installed.
 					refreshNativePreviewNow();
 				}
-			} else if (wasInteracting) {
-				// Click (no drag) on the playhead — route to tool-aware action
-				handlePlayheadClick();
-			}
-			setIsDragging(false);
-			hasMovedRef.current = false;
+		} else if (wasInteracting) {
+			// Click (no drag) on the playhead — route to tool-aware action
+			handlePlayheadClick();
+		}
+		// Hand `left` back to the store writer. The release above dispatched
+		// `setPlayhead(finalMs)`, so the store already holds the final position
+		// and the imperative writer repaints from it on the next tick.
+		reactOwnsLeftRef.current = false;
+		setIsDragging(false);
+		hasMovedRef.current = false;
 		};
 
     // Always attach listeners so we can detect threshold crossing and handle mouseup
@@ -245,6 +312,12 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 
   // overlayMode: single continuous playhead — head sits on the time scale,
   // line runs through the entire track canvas (ruler boundary → bottom).
+  //
+  // `left` is NOT in the style object. It is owned by `applyLeft` (the store
+  // writer, plus the drag/scroll layout effect). Declaring it here would make
+  // React re-assert a stale value on every unrelated re-render and undo the
+  // imperative write — the two would fight, and the per-tick render this change
+  // exists to remove would come straight back.
   if (overlayMode) {
     return (
       <div
@@ -256,7 +329,6 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
         id="playhead"
         className="absolute z-50 pointer-events-auto"
         style={{
-          left: `${position}px`,
           top: 0,
           bottom: 0,
           width: "14px",
@@ -302,7 +374,6 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
       id="playhead"
       className="absolute top-0 bottom-0 z-50"
       style={{
-        left: `${position}px`,
         width: "14px",
         cursor,
         transform: "translateX(-6px)",
