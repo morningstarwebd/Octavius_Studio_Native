@@ -50,8 +50,6 @@ import {
 } from "../engine/selectors";
 import ScaleControl from "./scale-control";
 import GuidesPopover from "./guides/GuidesPopover";
-import NativePreviewToggle from "./native-preview-toggle";
-import NativeExecutionReadout from "./native-execution-readout";
 import { notePreviewTransport } from "../player/preview-transport-proof";
 import {
 	beginNativeSeek,
@@ -345,14 +343,6 @@ const PreviewTransport: React.FC<{
 					{/* Guides + clip-scale utility (VIEW zone) */}
 					<GuidesPopover />
 					<ScaleControl />
-					{/* Native preview switch (GATE 1.4) — the only caller of
-					    `octavius_preview_config`. Renders nothing on the web
-					    build, so this row is unchanged in the browser (I.6). */}
-					<NativePreviewToggle />
-					{/* Fix 7 — the readout for "which implementation actually ran"
-					    per playback surface. Same shell-only gate as the toggle
-					    above, so the browser row is untouched (I.6). */}
-					<NativeExecutionReadout />
 				</div>
 			</div>
 		</div>
