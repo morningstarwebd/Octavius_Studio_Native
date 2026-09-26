@@ -1,11 +1,11 @@
 {
-  "id": "d0f703ac-275c-4ead-b2af-bb662d30a8ee",
+  "id": "d41904d5-d9cc-4c2b-9f3d-ea8190b9edd1",
   "name": "Untitled video",
   "version": 1,
-  "rootSequenceId": "403c2186-1202-4c71-8354-8fd7a3ad86f3",
+  "rootSequenceId": "5965583f-1b25-4752-8231-2d79ec22924d",
   "sequences": {
-    "403c2186-1202-4c71-8354-8fd7a3ad86f3": {
-      "id": "403c2186-1202-4c71-8354-8fd7a3ad86f3",
+    "5965583f-1b25-4752-8231-2d79ec22924d": {
+      "id": "5965583f-1b25-4752-8231-2d79ec22924d",
       "name": "Main",
       "duration": 10000.0,
       "fps": 24.0,
@@ -14,8 +14,8 @@
         "height": 1080
       },
       "trackIds": [
-        "c3183860-de86-491b-9c5d-fd1845616c19",
-        "f2b20c1b-4a57-492d-bb45-01c3bf09048c"
+        "c94b76ce-acf1-496e-b80f-540be391bc0a",
+        "505eba5f-e99d-463e-bea1-dce872164d27"
       ],
       "background": {
         "type": "color",
@@ -24,8 +24,8 @@
     }
   },
   "tracks": {
-    "f2b20c1b-4a57-492d-bb45-01c3bf09048c": {
-      "id": "f2b20c1b-4a57-492d-bb45-01c3bf09048c",
+    "505eba5f-e99d-463e-bea1-dce872164d27": {
+      "id": "505eba5f-e99d-463e-bea1-dce872164d27",
       "type": "audio",
       "group": "audio",
       "name": "A1",
@@ -36,10 +36,10 @@
       "clipIds": [
         "a1"
       ],
-      "pairedTrackId": "c3183860-de86-491b-9c5d-fd1845616c19"
+      "pairedTrackId": "c94b76ce-acf1-496e-b80f-540be391bc0a"
     },
-    "c3183860-de86-491b-9c5d-fd1845616c19": {
-      "id": "c3183860-de86-491b-9c5d-fd1845616c19",
+    "c94b76ce-acf1-496e-b80f-540be391bc0a": {
+      "id": "c94b76ce-acf1-496e-b80f-540be391bc0a",
       "type": "video",
       "group": "video",
       "name": "V1",
@@ -49,25 +49,25 @@
       "hidden": false,
       "clipIds": [
         "c2",
-        "6cd4448f-e058-4368-8e38-110715ee037f",
-        "7567a196-5250-44e2-a1a9-82ed250b6bbf"
+        "52e69c3d-53eb-4077-aca7-b5b685aa072e",
+        "50d9b8b7-7e93-499a-9b6c-347657f2512f"
       ],
-      "pairedTrackId": "f2b20c1b-4a57-492d-bb45-01c3bf09048c"
+      "pairedTrackId": "505eba5f-e99d-463e-bea1-dce872164d27"
     }
   },
   "clips": {
-    "6cd4448f-e058-4368-8e38-110715ee037f": {
-      "id": "6cd4448f-e058-4368-8e38-110715ee037f",
+    "50d9b8b7-7e93-499a-9b6c-347657f2512f": {
+      "id": "50d9b8b7-7e93-499a-9b6c-347657f2512f",
       "type": "video",
-      "trackId": "c3183860-de86-491b-9c5d-fd1845616c19",
-      "name": "Clip A (1)",
+      "trackId": "c94b76ce-acf1-496e-b80f-540be391bc0a",
+      "name": "Clip A (2)",
       "display": {
-        "from": 0.0,
-        "to": 800.0
+        "from": 800.0,
+        "to": 1200.0
       },
       "trim": {
-        "from": 0.0,
-        "to": 800.0
+        "from": 800.0,
+        "to": 1200.0
       },
       "transform": {
         "x": 0.0,
@@ -92,7 +92,7 @@
     "a1": {
       "id": "a1",
       "type": "audio",
-      "trackId": "f2b20c1b-4a57-492d-bb45-01c3bf09048c",
+      "trackId": "505eba5f-e99d-463e-bea1-dce872164d27",
       "name": "Audio A",
       "display": {
         "from": 0.0,
@@ -122,7 +122,7 @@
     "c2": {
       "id": "c2",
       "type": "video",
-      "trackId": "c3183860-de86-491b-9c5d-fd1845616c19",
+      "trackId": "c94b76ce-acf1-496e-b80f-540be391bc0a",
       "name": "Clip B",
       "display": {
         "from": 3500.0,
@@ -160,18 +160,18 @@
       "sourceFps": 30.0,
       "sourceDuration": 30.0
     },
-    "7567a196-5250-44e2-a1a9-82ed250b6bbf": {
-      "id": "7567a196-5250-44e2-a1a9-82ed250b6bbf",
+    "52e69c3d-53eb-4077-aca7-b5b685aa072e": {
+      "id": "52e69c3d-53eb-4077-aca7-b5b685aa072e",
       "type": "video",
-      "trackId": "c3183860-de86-491b-9c5d-fd1845616c19",
-      "name": "Clip A (2)",
+      "trackId": "c94b76ce-acf1-496e-b80f-540be391bc0a",
+      "name": "Clip A (1)",
       "display": {
-        "from": 800.0,
-        "to": 1200.0
+        "from": 0.0,
+        "to": 800.0
       },
       "trim": {
-        "from": 800.0,
-        "to": 1200.0
+        "from": 0.0,
+        "to": 800.0
       },
       "transform": {
         "x": 0.0,
@@ -197,8 +197,8 @@
   "assets": {},
   "effects": {},
   "transitions": {
-    "0cd41fdb-92a6-402a-97a8-ce82489daa8e": {
-      "id": "0cd41fdb-92a6-402a-97a8-ce82489daa8e",
+    "4ae71f9f-6795-4888-8e0e-cd026a83fbde": {
+      "id": "4ae71f9f-6795-4888-8e0e-cd026a83fbde",
       "kind": "cross-dissolve",
       "outgoingClipId": "c1",
       "incomingClipId": "c2",
