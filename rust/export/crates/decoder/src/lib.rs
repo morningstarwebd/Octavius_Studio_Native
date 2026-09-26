@@ -18,7 +18,9 @@ use tracing::{debug, info, warn};
 pub mod prefetch;
 pub use prefetch::{PrefetchBuffer, PrefetchProvider};
 pub mod streaming;
-pub use streaming::{set_stream_diagnosis, StreamOpRecord, StreamingVideoProvider};
+pub use streaming::{
+    set_stream_diagnosis, streaming_diagnosis_enabled, StreamOpRecord, StreamingVideoProvider,
+};
 
 // ─── Frame data types ────────────────────────────────────────────────────────
 
@@ -580,6 +582,47 @@ fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &str, frame_id
 
 // ─── FrameProvider trait ─────────────────────────────────────────────────────
 
+/// Aggregate decode-stall counters for one provider (measurement only).
+///
+/// WHY THIS EXISTS
+/// ---------------
+/// `render.scene.decode` says how long the rasterizer spent inside
+/// `provider.get_frame`, but not WHY. The three candidate causes have opposite
+/// fixes and are indistinguishable from a total:
+///
+///   - the ffmpeg child is being **respawned per frame** (sequential reads not
+///     covering the request) → fix the stream's coverage window;
+///   - the reader is **starved** (buffer empty, waiting) → fix prefetch depth;
+///   - the provider **fell back** to one-shot decode → fix the stream itself.
+///
+/// So this is a cumulative fold of the per-call [`streaming::StreamOpRecord`]
+/// data, reachable through [`FrameProvider::stall_summary`] so a caller holding
+/// `Arc<dyn FrameProvider>` needs no downcast. Every field is a counter or a
+/// microsecond total; `None` means the provider has no streaming leg to measure.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DecodeStallSummary {
+    /// `get_frame` calls observed while diagnosis was enabled.
+    pub calls: u64,
+    /// Served from the memoize cache — no stream interaction.
+    pub cache_hits: u64,
+    /// Served by the live child with no kill/respawn (the healthy case).
+    pub covered: u64,
+    /// The live child did NOT cover the request and was respawned.
+    pub respawns: u64,
+    /// A wait round exhausted `STREAM_READ_TIMEOUT`.
+    pub timeouts: u64,
+    /// Served through the single-frame fallback path.
+    pub fallbacks: u64,
+    /// Cumulative `kill_child_tree` wall time.
+    pub kill_us: u64,
+    /// Cumulative `spawn_stream` wall time.
+    pub spawn_us: u64,
+    /// Cumulative time parked in the buffer-wait loop.
+    pub wait_us: u64,
+    /// Worst single `get_frame` wall time observed.
+    pub max_total_us: u64,
+}
+
 pub trait FrameProvider: Send + Sync {
     fn dimensions(&self) -> (u32, u32);
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame>;
@@ -588,6 +631,16 @@ pub trait FrameProvider: Send + Sync {
     }
     fn fps(&self) -> f64 {
         0.0
+    }
+
+    /// Streaming stall counters, when this provider has a streaming leg.
+    ///
+    /// Diagnostic only, and cumulative since process start. The default is
+    /// `None` so a provider with no stream (an image, a one-shot decoder)
+    /// answers honestly instead of reporting zeroes that look like a healthy
+    /// stream.
+    fn stall_summary(&self) -> Option<DecodeStallSummary> {
+        None
     }
 }
 
