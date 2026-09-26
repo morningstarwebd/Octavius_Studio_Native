@@ -19,18 +19,18 @@ import {
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectCanvasSize, selectClipCount } from "../engine/selectors";
 import useZoom from "../hooks/use-zoom";
-import NativePreviewSurface from "./native-preview-surface";
 import { PreviewDrawingOverlay } from "../player/preview-drawing-overlay";
 import Board from "./board";
 import SceneEmpty from "./empty";
+import GuideLayer from "./guides/GuideLayer";
 import { SceneInteractions } from "./interactions";
 import MonitorGrid, {
 	nextGridMode,
 	type MonitorGridMode,
 } from "./monitor-grid";
+import NativePreviewSurface from "./native-preview-surface";
 import PreviewTransport from "./preview-transport";
 import { SceneRef } from "./scene.types";
-import GuideLayer from "./guides/GuideLayer";
 
 const Scene = forwardRef<SceneRef>((props, ref) => {
 	const videoAreaRef = useRef<HTMLDivElement>(null);
@@ -113,7 +113,11 @@ const Scene = forwardRef<SceneRef>((props, ref) => {
 						}}
 					/>
 					<Board size={canvasSize}>
-						<NativePreviewSurface />
+						<NativePreviewSurface
+							canvasWidth={canvasSize.width}
+							canvasHeight={canvasSize.height}
+							zoom={zoom}
+						/>
 						<PreviewDrawingOverlay
 							containerRef={
 								playerContainerRef as React.RefObject<HTMLDivElement>
