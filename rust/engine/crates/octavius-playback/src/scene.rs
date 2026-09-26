@@ -847,6 +847,11 @@ pub fn raster_size(full_w: u32, full_h: u32, scale: f64) -> (u32, u32) {
 /// remapped into raster space here, before the renderer sees it, so the
 /// renderer needs no scale plumbing of its own. Export passes 1.0; the live
 /// preview passes the run state's quality scale.
+//
+// Nine explicit params, unchanged: export, harnesses and tests call this
+// directly, and bundling them into a struct would churn every caller for no
+// pixel or performance gain.
+#[allow(clippy::too_many_arguments)]
 pub fn render_preview_cancellable_with_state(
     state: &ProjectState,
     fps: f64,
@@ -858,79 +863,149 @@ pub fn render_preview_cancellable_with_state(
     cancel: &Arc<AtomicBool>,
     raster_scale: f64,
 ) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
-    use std::sync::atomic::Ordering;
-
-    if cancel.load(Ordering::Acquire) {
-        return Ok(None);
-    }
-    let mut stages = SceneStageTimings::default();
-    // Paid by the snapshot build, not by this frame.
-    stages.project_to_state_us = 0;
-    if cancel.load(Ordering::Acquire) {
-        return Ok(None);
-    }
-    let full_w = state.width.max(1);
-    let full_h = state.height.max(1);
-    // The INTERNAL raster target. At scale 1.0 this is the project canvas
-    // (the historical behaviour); at 0.5 the renderer does ~1/4 of the pixel
-    // work and the transport downsample below is usually skipped entirely.
-    let (raster_w, raster_h) = raster_size(full_w, full_h, raster_scale);
-    stages.internal_width = raster_w;
-    stages.internal_height = raster_h;
-    let ctx = FrameContext {
-        frame_index: frame_index_at(time_ms, fps),
-        time_ms,
+    // One-shot callers (export, timing harnesses, tests): identical pixels to
+    // the reused path via a throwaway context. The live worker owns a
+    // persistent `PreviewRenderContext` instead.
+    PreviewRenderContext::new().render_preview_cancellable_with_state(
+        state,
         fps,
-        width: full_w,
-        height: full_h,
-        cancel_token: CancellationToken::new(),
-        measurer: None,
-    };
-    let t0 = Instant::now();
-    let Some(mut frame) = EvaluationEngine::default()
-        .with_cancel_flag(Arc::clone(cancel))
-        .evaluate_cancellable(state, &ctx)
-    else {
-        return Ok(None);
-    };
-    stages.eval_us = t0.elapsed().as_micros() as u64;
-    if cancel.load(Ordering::Acquire) {
-        return Ok(None);
+        time_ms,
+        width,
+        height,
+        providers,
+        font_store,
+        cancel,
+        raster_scale,
+    )
+}
+/// Persistent per-worker render resources for the live preview.
+///
+/// WHY THIS EXISTS
+/// ---------------
+/// The per-frame path used to construct an [`EvaluationEngine`] and a
+/// [`TimelineRenderer`] on every frame. The engine is stateless and the
+/// renderer is (size, font store, cancel flag) — rebuilding them 30-60×/s
+/// redoes identical setup, including one throwaway `FontStore::new()` per
+/// frame that the real snapshot store immediately replaces. The render worker
+/// owns one of these for its lifetime; export and one-shot callers keep
+/// using [`render_preview_cancellable_with_state`], which builds a throwaway
+/// context per call with pixels identical to the reused path by construction.
+///
+/// A context is valid across frames unconditionally: the raster size
+/// recreates the renderer only when it changes, and the font store / cancel
+/// flag are re-seated on every render (snapshot fonts change; generations
+/// bump the flag). Nothing frame-specific is retained.
+#[derive(Default)]
+pub struct PreviewRenderContext {
+    engine: Option<EvaluationEngine>,
+    renderer: Option<TimelineRenderer>,
+    raster_w: u32,
+    raster_h: u32,
+}
+
+impl PreviewRenderContext {
+    /// Empty context: the engine and renderer materialize on first render.
+    pub fn new() -> Self {
+        Self::default()
     }
-    // Project space → raster space, BEFORE the renderer allocates its canvas.
-    // The renderer then works exactly as before, only smaller.
-    ner_evaluation::raster_scale::apply_raster_scale(&mut frame, raster_scale);
-    let t0 = Instant::now();
-    let (rendered, raster) = match TimelineRenderer::new(raster_w, raster_h)
-        .with_font_store(Arc::clone(font_store))
-        .with_cancel_flag(Arc::clone(cancel))
-        .render_frame_timed(&frame, providers)
-    {
-        Ok(output) => output,
-        Err(error) => {
-            return if error.is::<PreviewRenderCancelled>() {
-                Ok(None)
-            } else {
-                Err(error)
-            };
+
+    /// [`render_preview_cancellable_with_state`] with the engine and renderer
+    /// reused across calls. Same stages, same pixels, same cancellation
+    /// points — only the construction moves out of the per-frame path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_preview_cancellable_with_state(
+        &mut self,
+        state: &ProjectState,
+        fps: f64,
+        time_ms: f64,
+        width: u32,
+        height: u32,
+        providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+        font_store: &Arc<FontStore>,
+        cancel: &Arc<AtomicBool>,
+        raster_scale: f64,
+    ) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
+        use std::sync::atomic::Ordering;
+
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
         }
-    };
-    stages.raster_us = t0.elapsed().as_micros() as u64;
-    stages.raster = raster;
-    if cancel.load(Ordering::Acquire) {
-        return Ok(None);
+        let mut stages = SceneStageTimings::default();
+        // `project_to_state_us` stays 0 by construction: that work moved to
+        // snapshot-build time (a non-zero reading here would mean the hoist
+        // was undone).
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let full_w = state.width.max(1);
+        let full_h = state.height.max(1);
+        // The INTERNAL raster target. At scale 1.0 this is the project canvas
+        // (the historical behaviour); at 0.5 the renderer does ~1/4 of the pixel
+        // work and the transport downsample below is usually skipped entirely.
+        let (raster_w, raster_h) = raster_size(full_w, full_h, raster_scale);
+        stages.internal_width = raster_w;
+        stages.internal_height = raster_h;
+        let ctx = FrameContext {
+            frame_index: frame_index_at(time_ms, fps),
+            time_ms,
+            fps,
+            width: full_w,
+            height: full_h,
+            cancel_token: CancellationToken::new(),
+            measurer: None,
+        };
+        let engine = self.engine.get_or_insert_with(EvaluationEngine::new);
+        engine.set_cancel_flag(Arc::clone(cancel));
+        let t0 = Instant::now();
+        let Some(mut frame) = engine.evaluate_cancellable(state, &ctx) else {
+            return Ok(None);
+        };
+        stages.eval_us = t0.elapsed().as_micros() as u64;
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        // Project space → raster space, BEFORE the renderer allocates its canvas.
+        // The renderer then works exactly as before, only smaller.
+        ner_evaluation::raster_scale::apply_raster_scale(&mut frame, raster_scale);
+        let renderer = match self.renderer.as_mut() {
+            Some(renderer) if self.raster_w == raster_w && self.raster_h == raster_h => renderer,
+            _ => {
+                self.renderer = Some(TimelineRenderer::new(raster_w, raster_h));
+                self.raster_w = raster_w;
+                self.raster_h = raster_h;
+                self.renderer.as_mut().expect("renderer just created")
+            }
+        };
+        renderer.set_font_store(Arc::clone(font_store));
+        renderer.set_cancel_flag(Arc::clone(cancel));
+        let t0 = Instant::now();
+        let (rendered, raster) = match renderer.render_frame_timed(&frame, providers) {
+            Ok(output) => output,
+            Err(error) => {
+                return if error.is::<PreviewRenderCancelled>() {
+                    Ok(None)
+                } else {
+                    Err(error)
+                };
+            }
+        };
+        stages.raster_us = t0.elapsed().as_micros() as u64;
+        stages.raster = raster;
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        if (width, height) == (raster_w, raster_h) || width == 0 || height == 0 {
+            return Ok(Some((rendered, stages)));
+        }
+        let t0 = Instant::now();
+        let Some(scaled) =
+            scale_rgba_cancellable(&rendered.rgba, raster_w, raster_h, width, height, cancel)?
+        else {
+            return Ok(None);
+        };
+        stages.scale_us = t0.elapsed().as_micros() as u64;
+        Ok(Some((scaled, stages)))
     }
-    if (width, height) == (raster_w, raster_h) || width == 0 || height == 0 {
-        return Ok(Some((rendered, stages)));
-    }
-    let t0 = Instant::now();
-    let Some(scaled) =
-        scale_rgba_cancellable(&rendered.rgba, raster_w, raster_h, width, height, cancel)?
-    else {
-        return Ok(None);
-    };
-    stages.scale_us = t0.elapsed().as_micros() as u64;
-    Ok(Some((scaled, stages)))
 }
 
 /// Monitor render that reuses a caller-owned font store, additionally
@@ -992,13 +1067,40 @@ fn scale_rgba_cancellable(
     dh: u32,
     cancel: &Arc<AtomicBool>,
 ) -> anyhow::Result<Option<RenderedFrame>> {
+    let Some(rgba) = scale_rgba_to(src, sw, sh, dw, dh, cancel) else {
+        return Ok(None);
+    };
+    Ok(Some(RenderedFrame {
+        width: dw,
+        height: dh,
+        rgba,
+    }))
+}
+
+/// Nearest-neighbor scale shared by the generic path above and the live fast
+/// path (`fast_path.rs`): the fast path scales a decoded source frame onto
+/// the raster canvas instead of compositing, so both must sample identically.
+/// Returns `None` on cancellation. Callers must guarantee non-empty dims and
+/// a correctly-sized `src`; a zero dimension yields an empty (but valid)
+/// buffer rather than a panic.
+pub(crate) fn scale_rgba_to(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    dw: u32,
+    dh: u32,
+    cancel: &Arc<AtomicBool>,
+) -> Option<Vec<u8>> {
     use std::sync::atomic::Ordering;
 
     const ROWS_PER_CHECK: u32 = 16;
     let mut out = vec![0u8; (dw * dh * 4) as usize];
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 {
+        return Some(out);
+    }
     for y in 0..dh {
         if y % ROWS_PER_CHECK == 0 && cancel.load(Ordering::Acquire) {
-            return Ok(None);
+            return None;
         }
         let sy = ((y as u64 * sh as u64) / dh as u64).min(sh as u64 - 1) as usize;
         for x in 0..dw {
@@ -1008,11 +1110,7 @@ fn scale_rgba_cancellable(
             out[di..di + 4].copy_from_slice(&src[si..si + 4]);
         }
     }
-    Ok(Some(RenderedFrame {
-        width: dw,
-        height: dh,
-        rgba: out,
-    }))
+    Some(out)
 }
 
 #[cfg(test)]
