@@ -18,4 +18,4 @@ pub mod source;
 
 pub use asset_id::AssetId;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry};
-pub use source::resolve_media_source;
+pub use source::{resolve_clip_media, resolve_media_source, ResolvedSource};
