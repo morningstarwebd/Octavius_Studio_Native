@@ -17,6 +17,7 @@ mod color_chain;
 pub mod effect_chain;
 pub mod engine;
 pub mod export_chain;
+pub mod fast_path;
 pub mod frame_cache;
 #[cfg(test)]
 mod keyframe_chain;
