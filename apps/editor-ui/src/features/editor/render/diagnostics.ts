@@ -60,6 +60,12 @@ if (typeof window !== "undefined") {
 // TYPES
 // ─────────────────────────────────────────────────────────────
 
+// ─────────────────────────────────────────────────────────────
+// TYPES
+// ─────────────────────────────────────────────────────────────
+
+import { marksOverlapping, mergePerfSection } from "./perf-probe";
+
 export interface DiagEvent {
   t: number;
   type: string;
@@ -526,6 +532,43 @@ function getSessionId(): string {
 // LONG TASK MONITORING (PerformanceObserver)
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * How far before a long task's `startTime` the attribution window reaches back.
+ *
+ * A task's startTime is when the browser began the task, which can be slightly
+ * BEFORE the mark that opened the work (the mark is written on entry into the
+ * instrumented span, and a task boundary is a browser concept). Without the
+ * pad, the span that caused the block is the one most likely to be missed.
+ */
+const LONG_TASK_MARK_PAD_MS = 250;
+
+/** Rolling 1-second window published to the perf probe. */
+const _longTaskWindow = {
+  count: 0,
+  totalMs: 0,
+  worstMs: 0,
+  worstMarks: [] as { name: string; duration: number }[],
+  windowStart: performance.now(),
+};
+
+function flushLongTaskWindow(): void {
+  const now = performance.now();
+  if (now - _longTaskWindow.windowStart < 1000) return;
+  _longTaskWindow.windowStart = now;
+  if (_longTaskWindow.count === 0) return;
+  mergePerfSection("long-tasks", {
+    windowMs: 1000,
+    count: _longTaskWindow.count,
+    totalMs: Math.round(_longTaskWindow.totalMs * 100) / 100,
+    worstMs: Math.round(_longTaskWindow.worstMs * 100) / 100,
+    worstMarks: _longTaskWindow.worstMarks,
+  });
+  _longTaskWindow.count = 0;
+  _longTaskWindow.totalMs = 0;
+  _longTaskWindow.worstMs = 0;
+  _longTaskWindow.worstMarks = [];
+}
+
 function initLongTaskObserver(): void {
   if (typeof PerformanceObserver === "undefined") return;
 
@@ -549,11 +592,35 @@ function initLongTaskObserver(): void {
           snapshotData.longTasks.tasks.shift();
         }
 
+        // Phase 0 attribution: the Long Tasks API reports a duration but cannot
+        // name the JS that produced it. The perf probe remembers the spans it
+        // bracketed (store dispatches, shared-buffer uploads, native clock
+        // ticks), so the heaviest overlapping span is reported with the task.
+        // This is what turns "156ms long task" into "SET_PLAYHEAD → KeyframePanel".
+        const marks = marksOverlapping(
+          startTime - LONG_TASK_MARK_PAD_MS,
+          startTime + duration,
+        );
+        _longTaskWindow.count++;
+        _longTaskWindow.totalMs += duration;
+        if (duration > _longTaskWindow.worstMs) {
+          _longTaskWindow.worstMs = duration;
+          _longTaskWindow.worstMarks = marks.map((m) => ({
+            name: m.name,
+            duration: m.duration,
+          }));
+        }
+        flushLongTaskWindow();
+
         emit("long-task", {
           duration,
           startTime,
           name: entry.name,
           count: summary.longTasks,
+          // Empty when the probe is disarmed: the event shape is additive, so
+          // existing consumers keep working unchanged.
+          marks: marks.map((m) => m.name),
+          worstMark: marks[0]?.name ?? null,
         });
       }
     });
