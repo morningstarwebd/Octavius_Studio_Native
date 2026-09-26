@@ -29,6 +29,8 @@ import {
 	describeSurface,
 	getExecutionProofSnapshot,
 	isExecutionProofEnabled,
+	proofLines,
+	proofTone,
 	recordExecution,
 	resetExecutionProof,
 	reviseExecution,
@@ -37,7 +39,6 @@ import {
 	type ExecutionSurface,
 } from "../src/features/editor/player/native-execution-proof";
 import { notePreviewTransport } from "../src/features/editor/player/preview-transport-proof";
-import { proofLines, proofTone } from "../src/features/editor/scene/native-execution-readout";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(join(here, "..", rel), "utf8");
@@ -717,59 +718,31 @@ test("the readout shows the whole reason, including which source was skipped", (
 	// A deliberate stand-down must never paint the summary dot green — that is
 	// the exact confusion (black monitor, green readout) this work removes.
 	assert.equal(proofTone(snap), "mixed", "degraded is never a green dot");
-
-	// And the popover must not clip it. `truncate` is
-	// `overflow:hidden; text-overflow:ellipsis; white-space:nowrap`, which cuts
-	// the END of the line — i.e. precisely the `blob:` src that makes the black
-	// monitor attributable. The line must be allowed to wrap instead.
-	const src = read("src/features/editor/scene/native-execution-readout.tsx");
-	// Bound the region to the rendered line element itself. A fixed-width window
-	// around `{line}` would sweep in the explanatory comment above it, which
-	// legitimately mentions the word `truncate` — asserting on prose instead of
-	// on markup. The map callback's body is exactly the element and nothing else.
-	const mapAt = src.indexOf("proofLines(snap) : []).map(");
-	assert.ok(mapAt !== -1, "the popover still maps over the proof lines");
-	const region = src.slice(mapAt, src.indexOf("))}", mapAt));
-	assert.ok(region.includes("{line}"), "one element per line");
-	assert.ok(
-		!/\btruncate\b/.test(region),
-		`the proof line must wrap, not truncate. Got: ${region}`,
-	);
-	assert.ok(
-		/\bbreak-(all|words)\b/.test(region),
-		`the proof line must break long sources (a blob: URL has no spaces). Got: ${region}`,
-	);
 });
 
-test("the readout is inert in the browser and mounts in the monitor strip", () => {
-	const src = read("src/features/editor/scene/native-execution-readout.tsx");
-	// Same I.6 gate as the preview toggle: nothing renders outside the shell,
-	// so the frozen web DOM is unchanged.
-	assert.ok(src.includes("isNativeShell()"), "shell-gated");
-	assert.ok(
-		src.includes("clientReady"),
-		"and hydration-safe, so the prerender and first client render agree",
-	);
-
-	// It must be mounted, or the manual test cannot read it.
+test("the monitor strip has no preview switches (always-on, no readout)", () => {
+	// Native preview is always on — no toggle, no Exec readout in the strip.
 	const strip = read("src/features/editor/scene/preview-transport.tsx");
 	assert.ok(
-		strip.includes("<NativeExecutionReadout />"),
-		"mounted in the monitor control strip",
+		!strip.includes("<NativePreviewToggle"),
+		"no Native toggle in the monitor strip",
+	);
+	assert.ok(
+		!strip.includes("<NativeExecutionReadout"),
+		"no Exec readout in the monitor strip",
+	);
+	assert.ok(
+		!strip.includes("native-preview-toggle"),
+		"no toggle import in the monitor strip",
+	);
+	assert.ok(
+		!strip.includes("native-execution-readout"),
+		"no readout import in the monitor strip",
 	);
 });
 
-test("the readout cannot enable the proof outside the shell", () => {
-	// `setExecutionProofEnabled(true)` refuses outside the shell (asserted
-	// above); this pins that the readout routes through the same setter rather
-	// than writing enablement directly, so the gate cannot be bypassed by UI.
-	const src = read("src/features/editor/scene/native-execution-readout.tsx");
-	assert.ok(
-		src.includes("setExecutionProofEnabled("),
-		"the readout uses the gated setter",
-	);
-	assert.ok(
-		!/enabled\s*=\s*true/.test(src),
-		"and never assigns enablement itself",
-	);
+test("the proof helpers live in the player module (no scene readout)", () => {
+	const src = read("src/features/editor/player/native-execution-proof.ts");
+	assert.ok(src.includes("export function proofTone"), "proofTone lives in player");
+	assert.ok(src.includes("export function proofLines"), "proofLines lives in player");
 });
