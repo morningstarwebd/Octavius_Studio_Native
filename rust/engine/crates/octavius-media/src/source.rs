@@ -170,6 +170,46 @@ fn normalize_path(decoded: &str) -> PathBuf {
     PathBuf::from(trimmed)
 }
 
+/// Contain a native asset read inside the project assets dir.
+///
+/// A waveform/meter reader must open the SAME file the mixer resolves, but it
+/// must never become an arbitrary file reader: `native_path` is canonicalized
+/// (resolving `..`, symlinks and drive-letter spellings) and must land inside
+/// `assets_dir`, and the target must be a file. Every rejection names its
+/// cause, so a silent waveform stays diagnosable instead of becoming a 403
+/// the UI cannot see.
+pub fn contain_native_asset(native_path: &str, assets_dir: &Path) -> Result<PathBuf, String> {
+    let trimmed = native_path.trim();
+    if trimmed.is_empty() {
+        return Err("no nativePath to read".to_string());
+    }
+    let candidate = PathBuf::from(trimmed);
+    // A stored native path is absolute; a relative one is a caller bug, and
+    // joining it against the assets dir here would bless path games.
+    if !candidate.is_absolute() {
+        return Err(format!("nativePath is not absolute: {trimmed}"));
+    }
+    let base = assets_dir.canonicalize().map_err(|e| {
+        format!(
+            "project assets dir is unreadable ({}): {e}",
+            assets_dir.display()
+        )
+    })?;
+    let resolved = candidate
+        .canonicalize()
+        .map_err(|_| format!("nativePath does not name a file: {trimmed}"))?;
+    if !resolved.starts_with(&base) {
+        return Err(format!(
+            "nativePath escapes the project assets dir ({}): {trimmed}",
+            assets_dir.display()
+        ));
+    }
+    if !resolved.is_file() {
+        return Err(format!("nativePath does not name a file: {trimmed}"));
+    }
+    Ok(resolved)
+}
+
 /// The outcome of resolving one clip's media reference natively.
 ///
 /// Carries the failure reason as well as the success, because a native reader
@@ -587,5 +627,68 @@ mod tests {
             reason.contains(&dir.display().to_string()),
             "the reason must name the directory it searched: {reason}"
         );
+    }
+
+    // ── Native asset containment (the waveform read path) ────────────────
+
+    /// A stored file inside the assets dir opens: the waveform reader's
+    /// normal case.
+    #[test]
+    fn an_in_dir_native_path_is_contained() {
+        let dir = tmp_dir("octavius-src-contain-ok");
+        let wav = dir.join("stored.wav");
+        touch(&wav);
+
+        let contained = contain_native_asset(&wav.to_string_lossy(), &dir)
+            .expect("in-dir file must be contained");
+        assert_eq!(
+            contained.canonicalize().unwrap(),
+            wav.canonicalize().unwrap()
+        );
+    }
+
+    /// `..` escapes, absolute outsiders, relatives, empties and missing files
+    /// are all rejected loudly — the read path must never become an arbitrary
+    /// file reader, and every rejection must name its cause.
+    #[test]
+    fn escapes_and_non_files_are_rejected_loudly() {
+        let dir = tmp_dir("octavius-src-contain-no");
+        let outside = tmp_dir("octavius-src-contain-outside");
+        let outside_file = outside.join("secret.wav");
+        touch(&outside_file);
+
+        let escape = dir.join("..").join(
+            outside
+                .file_name()
+                .expect("fixture dir has a name")
+                .to_string_lossy()
+                .as_ref(),
+        );
+        let escape = escape.join(
+            outside_file
+                .file_name()
+                .expect("fixture has a name")
+                .to_string_lossy()
+                .as_ref(),
+        );
+        // `..` that resolves outside the dir.
+        let err = contain_native_asset(&escape.to_string_lossy(), &dir).unwrap_err();
+        assert!(err.contains("escapes"), "{err}");
+
+        // Absolute path to a real file outside the dir.
+        let err = contain_native_asset(&outside_file.to_string_lossy(), &dir).unwrap_err();
+        assert!(err.contains("escapes"), "{err}");
+
+        // Relative paths are a caller bug, never resolved against the dir.
+        let err = contain_native_asset("stored.wav", &dir).unwrap_err();
+        assert!(err.contains("not absolute"), "{err}");
+
+        // Empty reference.
+        let err = contain_native_asset("   ", &dir).unwrap_err();
+        assert!(err.contains("no nativePath"), "{err}");
+
+        // Missing file inside the dir.
+        let err = contain_native_asset(&dir.join("gone.wav").to_string_lossy(), &dir).unwrap_err();
+        assert!(err.contains("does not name a file"), "{err}");
     }
 }
