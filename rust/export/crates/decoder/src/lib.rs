@@ -642,6 +642,23 @@ pub trait FrameProvider: Send + Sync {
     fn stall_summary(&self) -> Option<DecodeStallSummary> {
         None
     }
+
+    /// Non-blocking peek for live playback: the frame for `time_ms` iff it
+    /// can be served WITHOUT waiting on decode, running a fallback decode,
+    /// or blocking on stream setup. `None` means "not available right now" —
+    /// the caller must hold its last frame and retry on the next tick, never
+    /// block the render worker.
+    ///
+    /// The default has no buffer to peek (an image, a one-shot decoder), so
+    /// it honestly answers `None` and the caller falls back to
+    /// [`FrameProvider::get_frame`]. Object-safe: no generics, `&self`
+    /// receiver, so it dispatches through `Arc<dyn FrameProvider>` with no
+    /// downcast. Implementations must return immediately; opening or
+    /// repositioning a live stream inside is allowed only when bounded and
+    /// non-waiting (spawn, never join-and-wait-for-frames).
+    fn try_get_frame(&self, _time_ms: f64) -> Option<VideoFrame> {
+        None
+    }
 }
 
 // ─── ImageProvider ───────────────────────────────────────────────────────────
