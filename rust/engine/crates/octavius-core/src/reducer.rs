@@ -4028,7 +4028,6 @@ mod tests {
             decode_strategy: None,
             native_path: None,
             source_url: None,
-            provenance: None,
         });
         assert!(reduce(
             &mut p,
