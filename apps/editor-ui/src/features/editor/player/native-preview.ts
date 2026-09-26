@@ -195,8 +195,9 @@ let latest: NativePreviewImage | null = null;
  *
  * Owned HERE (not the driver: the driver is pinned to bridge-only imports,
  * and not the overlay: the overlay is pinned to this mirror alone). The
- * toggle — the single orchestrator that already imports both — is the only
- * writer. `false` by default: Native OFF means zero native pixels on screen.
+ * always-on starter (`player/native-preview-always-on.ts`) — the single
+ * orchestrator that already imports both — is the only writer. `false`
+ * until it runs: a closed gate means zero native pixels on screen.
  */
 let gateOpen = false;
 
@@ -335,7 +336,8 @@ export function getVisibleSharedPreviewActive(): boolean {
  *   on screen — the sole raster, no browser player underneath.
  * - `waiting`: the gate is open but no frame has delivered yet (stream
  *   pending, or the render worker is still on its first frame).
- * - `off`: the gate is closed — the user asked for no native pixels.
+ * - `off`: the gate is closed — unreachable while always-on holds (kept as
+ *   a diagnostic only; there is no switch anymore).
  * - `no-shell`: outside the Tauri shell the native pipeline cannot run, so
  *   the Next app is a UI development environment with no functional preview.
  */
