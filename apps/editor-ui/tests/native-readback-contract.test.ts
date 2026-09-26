@@ -128,6 +128,31 @@ test("the diagnostics leg issues its literal and is inert off-shell", async () =
 	assert.equal(await offShell.readPreviewDiagnostics(), null);
 });
 
+test("the audio and decode-diagnosis legs issue their literals", async () => {
+	// The two diagnosis surfaces answer "which clip is silent" and "why decode
+	// is slow". Both are read/arm only, and both must be inert off-shell —
+	// this is also the proof the bridge-wiring gate's allowlist cites.
+	const calls: Call[] = [];
+	const client = createNativeReadbackClient(recordingInvoke(calls, []));
+
+	assert.deepEqual(await client.readAudioDiagnostics(), []);
+	assert.deepEqual(calls[0], {
+		command: "octavius_audio_diagnose",
+		args: undefined,
+	});
+
+	await client.setDecodeDiagnosis(true);
+	assert.deepEqual(calls[1], {
+		command: "octavius_preview_decode_diagnosis",
+		args: { enabled: true },
+	});
+
+	const offShell = createNativeReadbackClient(() => null);
+	assert.equal(await offShell.readAudioDiagnostics(), null);
+	assert.equal(await offShell.setDecodeDiagnosis(false), undefined);
+	assert.equal(calls.length, 2, "off-shell legs must issue nothing");
+});
+
 test("decode carries delivery identity through to the consumer", () => {
 	const decoded = decodeReadbackFrame(
 		tightView(11, new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255])),
