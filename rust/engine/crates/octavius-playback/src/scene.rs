@@ -58,10 +58,14 @@ use ner_renderer::{
     RasterStageTimings, RenderedFrame, TimelineRenderer,
 };
 use ner_snapshot::{
-    Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState,
-    Track as SnapshotTrack, Transition as SnapshotTransition,
-    TransitionPlacement as SnapshotPlacement,
+    Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, Track as SnapshotTrack,
+    Transition as SnapshotTransition, TransitionPlacement as SnapshotPlacement,
 };
+
+/// Re-exported so the preview pipeline can name the type it caches in
+/// `RenderSnapshot` without taking a direct `ner-snapshot` dependency. It is
+/// the output of [`project_to_state`], which the snapshot build already runs.
+pub use ner_snapshot::ProjectState;
 use octavius_core::keyframes::canonical_keyframe_tracks;
 use octavius_core::masks::{canonicalize_clip_masks, canonicalize_effect_masks};
 use octavius_core::model::{
@@ -781,23 +785,98 @@ pub fn render_preview_cancellable(
     font_store: &Arc<FontStore>,
     cancel: &Arc<AtomicBool>,
 ) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
+    let t0 = Instant::now();
+    let state = project_to_state(project);
+    let project_to_state_us = t0.elapsed().as_micros() as u64;
+    let fps = scene_fps(project);
+    Ok(render_preview_cancellable_with_state(
+        &state, fps, time_ms, width, height, providers, font_store, cancel,
+        // Export always renders Full: quality scaling is a preview-only
+        // concern and must never leak into exported pixels.
+        1.0,
+    )?
+    .map(|(rendered, mut stages)| {
+        // Report the cost on the path that actually pays it, so the
+        // `render.scene.project-to-state` counter stays meaningful for the
+        // callers that still convert per call (export, the test harnesses).
+        stages.project_to_state_us = project_to_state_us;
+        (rendered, stages)
+    }))
+}
+
+/// Raster dimensions for a full-size canvas rendered at `scale`.
+///
+/// The live preview renders at Half (0.5) while transport is playing and Full
+/// (1.0) when parked; export always uses 1.0. Shared here (rather than
+/// computed separately in the shell) so the cache key, the renderer canvas
+/// and the reported `internal_width/height` can never disagree about what
+/// "Half" means.
+pub fn raster_size(full_w: u32, full_h: u32, scale: f64) -> (u32, u32) {
+    if !scale.is_finite() || scale <= 0.0 || (scale - 1.0).abs() < f64::EPSILON {
+        return (full_w.max(1), full_h.max(1));
+    }
+    let raster_w = ((full_w.max(1) as f64 * scale).round() as u32).max(1);
+    let raster_h = ((full_h.max(1) as f64 * scale).round() as u32).max(1);
+    (raster_w, raster_h)
+}
+
+/// [`render_preview_cancellable`] with the project→state conversion hoisted out.
+///
+/// WHY THIS EXISTS
+/// ---------------
+/// `project_to_state` is a pure function of `Project`: it walks every track,
+/// clip, effect, keyframe, mask and font and rebuilds the render contract. It
+/// does not depend on `time_ms`, the size, or the providers. Calling it once
+/// per rendered frame therefore redoes identical work 30-60 times a second for
+/// a result that cannot have changed — the preview already holds the
+/// `Arc<Project>` it would be derived from, in `RenderSnapshot`.
+///
+/// The preview path builds the state once per snapshot revision (see
+/// `preview_pipeline::build_snapshot`, which already needed it to compute the
+/// used font families) and calls this with the cached value. Callers that do
+/// not hold a snapshot — export, the timing harnesses — keep using
+/// [`render_preview_cancellable`] and still get a truthful
+/// `project_to_state_us`.
+///
+/// `stages.project_to_state_us` is reported as `0` here on purpose: the work
+/// moved to snapshot-build time and is accounted there. A non-zero reading on
+/// this path would mean the hoist was undone.
+///
+/// `raster_scale` selects the INTERNAL raster resolution (1.0 = Full, 0.5 =
+/// Half). The evaluator always emits project-space geometry; the frame is
+/// remapped into raster space here, before the renderer sees it, so the
+/// renderer needs no scale plumbing of its own. Export passes 1.0; the live
+/// preview passes the run state's quality scale.
+pub fn render_preview_cancellable_with_state(
+    state: &ProjectState,
+    fps: f64,
+    time_ms: f64,
+    width: u32,
+    height: u32,
+    providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+    font_store: &Arc<FontStore>,
+    cancel: &Arc<AtomicBool>,
+    raster_scale: f64,
+) -> anyhow::Result<Option<(RenderedFrame, SceneStageTimings)>> {
     use std::sync::atomic::Ordering;
 
     if cancel.load(Ordering::Acquire) {
         return Ok(None);
     }
     let mut stages = SceneStageTimings::default();
-    let t0 = Instant::now();
-    let state = project_to_state(project);
-    stages.project_to_state_us = t0.elapsed().as_micros() as u64;
+    // Paid by the snapshot build, not by this frame.
+    stages.project_to_state_us = 0;
     if cancel.load(Ordering::Acquire) {
         return Ok(None);
     }
     let full_w = state.width.max(1);
     let full_h = state.height.max(1);
-    stages.internal_width = full_w;
-    stages.internal_height = full_h;
-    let fps = scene_fps(project);
+    // The INTERNAL raster target. At scale 1.0 this is the project canvas
+    // (the historical behaviour); at 0.5 the renderer does ~1/4 of the pixel
+    // work and the transport downsample below is usually skipped entirely.
+    let (raster_w, raster_h) = raster_size(full_w, full_h, raster_scale);
+    stages.internal_width = raster_w;
+    stages.internal_height = raster_h;
     let ctx = FrameContext {
         frame_index: frame_index_at(time_ms, fps),
         time_ms,
@@ -808,9 +887,9 @@ pub fn render_preview_cancellable(
         measurer: None,
     };
     let t0 = Instant::now();
-    let Some(frame) = EvaluationEngine::default()
+    let Some(mut frame) = EvaluationEngine::default()
         .with_cancel_flag(Arc::clone(cancel))
-        .evaluate_cancellable(&state, &ctx)
+        .evaluate_cancellable(state, &ctx)
     else {
         return Ok(None);
     };
@@ -818,8 +897,11 @@ pub fn render_preview_cancellable(
     if cancel.load(Ordering::Acquire) {
         return Ok(None);
     }
+    // Project space → raster space, BEFORE the renderer allocates its canvas.
+    // The renderer then works exactly as before, only smaller.
+    ner_evaluation::raster_scale::apply_raster_scale(&mut frame, raster_scale);
     let t0 = Instant::now();
-    let (rendered, raster) = match TimelineRenderer::new(full_w, full_h)
+    let (rendered, raster) = match TimelineRenderer::new(raster_w, raster_h)
         .with_font_store(Arc::clone(font_store))
         .with_cancel_flag(Arc::clone(cancel))
         .render_frame_timed(&frame, providers)
@@ -838,12 +920,12 @@ pub fn render_preview_cancellable(
     if cancel.load(Ordering::Acquire) {
         return Ok(None);
     }
-    if (width, height) == (full_w, full_h) || width == 0 || height == 0 {
+    if (width, height) == (raster_w, raster_h) || width == 0 || height == 0 {
         return Ok(Some((rendered, stages)));
     }
     let t0 = Instant::now();
     let Some(scaled) =
-        scale_rgba_cancellable(&rendered.rgba, full_w, full_h, width, height, cancel)?
+        scale_rgba_cancellable(&rendered.rgba, raster_w, raster_h, width, height, cancel)?
     else {
         return Ok(None);
     };
@@ -1008,6 +1090,56 @@ mod tests {
         p
     }
 
+    /// `ProjectState::fps` IS `scene_fps(project)` — the invariant the native
+    /// preview's project→state hoist depends on.
+    ///
+    /// The preview renders from a cached `ProjectState` instead of re-deriving
+    /// it per frame, so the scene fps now arrives as `state.fps`. That is only
+    /// behaviour-preserving while `project_to_state` assigns exactly what
+    /// `scene_fps` returns. The cases that matter are the ones where the two
+    /// plausible fps readers disagree: a root fps of `0` (or negative) falls back
+    /// to `30.0` in `scene_fps`, and a root fps above `120` is passed through
+    /// unchanged — whereas the transport's `select_fps(..).clamp(1.0, 120.0)`
+    /// would report `1.0` and `120.0` for the same projects.
+    #[test]
+    fn project_state_fps_is_scene_fps_for_every_root_fps() {
+        for (root_fps, expected) in [
+            (30.0_f64, 30.0_f64),
+            (24.0, 24.0),
+            (60.0, 60.0),
+            (0.0, DEFAULT_FPS),
+            (-1.0, DEFAULT_FPS),
+            (240.0, 240.0),
+        ] {
+            let mut p = project_with_clip();
+            let root = p.root_sequence_id.clone();
+            p.sequences
+                .get_mut(&root)
+                .expect("root sequence exists")
+                .fps = root_fps;
+            let expected_fps = scene_fps(&p);
+            assert_eq!(
+                expected_fps, expected,
+                "scene_fps fallback for root fps {root_fps}"
+            );
+            assert_eq!(
+                project_to_state(&p).fps,
+                expected_fps,
+                "ProjectState::fps must equal scene_fps for root fps {root_fps}"
+            );
+        }
+    }
+
+    /// A project with no root sequence resolves to the default through BOTH
+    /// readers, so the "missing sequence" case is not a divergence.
+    #[test]
+    fn project_state_fps_falls_back_when_the_root_sequence_is_missing() {
+        let mut p = project_with_clip();
+        p.root_sequence_id = "does-not-exist".to_string();
+        assert_eq!(scene_fps(&p), DEFAULT_FPS);
+        assert_eq!(project_to_state(&p).fps, DEFAULT_FPS);
+    }
+
     #[test]
     fn duration_matches_player_computed_duration() {
         let p = project_with_clip();
@@ -1160,6 +1292,107 @@ mod tests {
             (stages.internal_width, stages.internal_height),
             (3840, 2160),
             "the preview output is downsampled after full-canvas rasterization"
+        );
+    }
+
+    /// The user's failing shape: a 720×1280 portrait project previewed at
+    /// 360×640. Half raster must report half internals, return the output
+    /// size, and SKIP the downsample entirely (`scale_us == 0` — the 4× pixel
+    /// work simply never happens).
+    #[test]
+    fn half_raster_skips_downscale_and_reports_half_internals() {
+        let mut p = project_with_clip();
+        for seq in p.sequences.values_mut() {
+            seq.canvas.width = 720;
+            seq.canvas.height = 1280;
+        }
+        let state = project_to_state(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let Some((rendered, stages)) = render_preview_cancellable_with_state(
+            &state,
+            scene_fps(&p),
+            2000.0,
+            360,
+            640,
+            &providers,
+            &font_store,
+            &cancel,
+            0.5,
+        )
+        .unwrap() else {
+            panic!("half render must complete");
+        };
+        assert_eq!((rendered.width, rendered.height), (360, 640));
+        assert_eq!(
+            (stages.internal_width, stages.internal_height),
+            (360, 640),
+            "half raster must rasterize at the output size, not the canvas"
+        );
+        assert_eq!(
+            stages.scale_us, 0,
+            "raster == output must skip the downsample pass"
+        );
+        // Non-vacuity: the red matte must paint (placement survived scaling).
+        let n = 360 * 640;
+        let mut r = 0u64;
+        for px in rendered.rgba.chunks_exact(4) {
+            r += px[0] as u64;
+        }
+        assert!(
+            (r / n as u64) > 200,
+            "red matte must dominate the half frame"
+        );
+    }
+
+    /// Full-vs-Half parity on the same portrait project: the old path
+    /// (720×1280 raster → 360×640 downsample) and the new path (360×640
+    /// raster, no downsample) must agree, and Half must be deterministic.
+    #[test]
+    fn half_output_matches_full_output_downscaled_for_matte() {
+        let mut p = project_with_clip();
+        for seq in p.sequences.values_mut() {
+            seq.canvas.width = 720;
+            seq.canvas.height = 1280;
+        }
+        let state = project_to_state(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let render = |scale: f64| {
+            render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&p),
+                2000.0,
+                360,
+                640,
+                &providers,
+                &font_store,
+                &cancel,
+                scale,
+            )
+            .unwrap()
+            .expect("render must complete")
+            .0
+        };
+        let full = render(1.0);
+        let half = render(0.5);
+        let half_again = render(0.5);
+        assert_eq!(
+            half.rgba, half_again.rgba,
+            "half raster must be deterministic"
+        );
+        let diff = full
+            .rgba
+            .iter()
+            .zip(half.rgba.iter())
+            .map(|(a, b)| a.abs_diff(*b) as u64)
+            .sum::<u64>() as f64
+            / full.rgba.len() as f64;
+        assert!(
+            diff < 2.0,
+            "half output must match downscaled full (mean diff {diff:.2})"
         );
     }
 
