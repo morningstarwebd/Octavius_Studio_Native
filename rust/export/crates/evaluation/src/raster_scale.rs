@@ -53,6 +53,40 @@ use crate::types::{
 };
 use crate::types::{TypographyDynamicState, WordRenderState};
 
+/// The raster factor an already-scaled clip carries.
+///
+/// `apply_raster_scale` multiplies the layout box (`transform.width/height`,
+/// stamped from the same `details.width/height` that `media.width/height`
+/// carry unscaled) while source dims and unitless factors stay put. The ratio
+/// is therefore exactly the raster scale, recovered per clip with no
+/// render-target plumbing:
+///
+/// ```text
+/// Full: transform.width == media.width    -> 1.0 (historical math, exact)
+/// Half: transform.width == media.width/2  -> 0.5
+/// ```
+///
+/// Renderers must use this for DESTINATION geometry only; source sampling
+/// stays full-resolution. Falls back to `1.0` when the layout box is absent
+/// (legacy frames, merged interiors without media), so export and unscaled
+/// paths are bit-identical to before.
+pub fn media_raster_factor(clip: &EvaluatedClip) -> f64 {
+    let media = match clip.media.as_ref() {
+        Some(media) => media,
+        None => return 1.0,
+    };
+    let transform = &clip.transform;
+    [
+        (transform.width, media.width),
+        (transform.height, media.height),
+    ]
+    .into_iter()
+    .filter(|(scaled, unscaled)| *unscaled > 0.0 && *scaled > 0.0)
+    .map(|(scaled, unscaled)| scaled / unscaled)
+    .find(|factor| factor.is_finite() && *factor > 0.0)
+    .unwrap_or(1.0)
+}
+
 /// Scale every canvas-space coordinate in `frame` by `s` (e.g. `0.5` = Half).
 ///
 /// The frame must have been evaluated at full project resolution; after this
@@ -328,7 +362,7 @@ fn scale_typography(typography: &mut EvaluatedTypography, s: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{ClipType, EvaluatedCompositing};
+    use crate::types::{ClipType, EvaluatedCompositing, MediaRef};
     use std::collections::HashMap;
 
     fn test_clip() -> EvaluatedClip {
@@ -416,5 +450,44 @@ mod tests {
         // Untouched identity: quality-irrelevant fields survive verbatim.
         assert_eq!(clip.z_index, 3);
         assert_eq!(clip.compositing.opacity, 0.8);
+    }
+
+    fn media_clip(layout_w: f64, layout_h: f64) -> EvaluatedClip {
+        let mut clip = test_clip();
+        clip.transform.width = layout_w;
+        clip.transform.height = layout_h;
+        clip.media = Some(MediaRef {
+            src: "test://clip.mp4".to_string(),
+            local_time_ms: 0.0,
+            width: 640.0,
+            height: 360.0,
+        });
+        clip
+    }
+
+    #[test]
+    fn raster_factor_is_identity_for_unscaled_clips() {
+        assert_eq!(media_raster_factor(&media_clip(640.0, 360.0)), 1.0);
+    }
+
+    #[test]
+    fn raster_factor_recovers_the_applied_scale() {
+        let mut frame = test_frame();
+        frame.clips[0].media = Some(MediaRef {
+            src: "test://clip.mp4".to_string(),
+            local_time_ms: 0.0,
+            width: 640.0,
+            height: 360.0,
+        });
+        apply_raster_scale(&mut frame, 0.5);
+        assert_eq!(media_raster_factor(&frame.clips[0]), 0.5);
+    }
+
+    #[test]
+    fn raster_factor_falls_back_to_identity_without_a_layout_box() {
+        // No media: merged interiors and legacy frames keep history.
+        assert_eq!(media_raster_factor(&test_clip()), 1.0);
+        // Zero layout box: nothing to take a ratio against.
+        assert_eq!(media_raster_factor(&media_clip(0.0, 0.0)), 1.0);
     }
 }
