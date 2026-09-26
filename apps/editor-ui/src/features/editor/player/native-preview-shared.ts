@@ -22,9 +22,12 @@
  * means no listener, no canvas registration, and no stats.
  */
 
+import { markSpan, publishPerfSection } from "../render/perf-probe";
+
 /** Descriptor marker posted by the Rust sink — the JS contract. */
 export const SHARED_PREVIEW_METADATA_KIND =
 	"octavius-preview-shared-frame" as const;
+
 /** The only pixel layout the shared bridge accepts today. */
 export const SHARED_PREVIEW_PIXEL_FORMAT = "rgba8" as const;
 /** Marks the persistent canvas layer in the DOM. */
@@ -195,6 +198,134 @@ let releasedCount = 0;
 let coalescedCount = 0;
 let errorCount = 0;
 
+// ── Frame RATE (Phase 0) ────────────────────────────────────────────────────
+//
+// The counters above are cumulative for the lifetime of the page, so
+// `sharedReceived: 120 / sharedPresented: 117` says nothing about frame RATE —
+// and `presented` is incremented in the same statement as `uploaded`, so it is
+// a restatement of upload success rather than independent evidence of paint.
+//
+// Playback smoothness needs three rate-shaped numbers the cumulative counters
+// cannot express:
+//   - how fast the SHELL is producing frames (`arrivalsPerSec`) — i.e. can the
+//     native renderer sustain the cadence at all;
+//   - how fast the PAGE is uploading them (`uploadsPerSec`);
+//   - how far apart the uploads land (`presentGapP50/P95/MaxMs`) — i.e. is the
+//     WebView actually presenting them on a stable cadence.
+// The gap ring is fixed-size and preallocated: no per-frame allocation.
+const RATE_WINDOW_MS = 1000;
+const PRESENT_GAP_RING = 120;
+
+const presentGaps: number[] = new Array(PRESENT_GAP_RING).fill(0);
+let presentGapCursor = 0;
+let presentGapSamples = 0;
+let lastPresentAtMs = 0;
+
+let rateWindowStartMs = performance.now();
+let windowArrivals = 0;
+let windowCoalesced = 0;
+let windowUploads = 0;
+
+/** Preview frame cadence, measured over a rolling window. */
+export interface SharedPreviewRate {
+	/** Length of the window the rates were computed over. */
+	windowMs: number;
+	/** Shared buffers accepted from the shell, per second. */
+	arrivalsPerSec: number;
+	/** Buffers uploaded into the WebGL texture, per second. */
+	uploadsPerSec: number;
+	/** Arrivals shed as stale before upload, per second. */
+	coalescedPerSec: number;
+	/** Median gap between consecutive successful uploads. */
+	presentGapP50: number;
+	/** 95th-percentile gap between consecutive successful uploads. */
+	presentGapP95: number;
+	/** Worst gap between consecutive successful uploads. */
+	presentGapMaxMs: number;
+	/** Gaps currently in the ring (saturates at the ring size). */
+	presentGapSamples: number;
+}
+
+function percentileOfSorted(sorted: number[], q: number): number {
+	if (sorted.length === 0) return 0;
+	const index = Math.min(
+		sorted.length - 1,
+		Math.max(0, Math.floor(sorted.length * q)),
+	);
+	return sorted[index] ?? 0;
+}
+
+/**
+ * The honest playback-rate view of the shared surface.
+ *
+ * `arrivalsPerSec` is the native renderer's delivered cadence; the gap
+ * percentiles are the WebView's presentation cadence. A large gap with a
+ * healthy arrival rate means the page is the bottleneck; a low arrival rate
+ * means the renderer is.
+ */
+export function getSharedPreviewRate(): SharedPreviewRate {
+	const now = performance.now();
+	const windowMs = Math.max(1, now - rateWindowStartMs);
+	const scale = 1000 / windowMs;
+	const rate: SharedPreviewRate = {
+		windowMs: Math.round(windowMs),
+		arrivalsPerSec: Math.round(windowArrivals * scale * 100) / 100,
+		uploadsPerSec: Math.round(windowUploads * scale * 100) / 100,
+		coalescedPerSec: Math.round(windowCoalesced * scale * 100) / 100,
+		presentGapP50: 0,
+		presentGapP95: 0,
+		presentGapMaxMs: 0,
+		presentGapSamples: presentGapSamples,
+	};
+	if (presentGapSamples > 0) {
+		const sorted = presentGaps
+			.slice(0, presentGapSamples)
+			.sort((a, b) => a - b);
+		rate.presentGapP50 =
+			Math.round(percentileOfSorted(sorted, 0.5) * 100) / 100;
+		rate.presentGapP95 =
+			Math.round(percentileOfSorted(sorted, 0.95) * 100) / 100;
+		rate.presentGapMaxMs =
+			Math.round((sorted[sorted.length - 1] ?? 0) * 100) / 100;
+	}
+	// One publish per call, and the caller calls once a second — so the probe
+	// always holds the freshest complete window rather than a running total.
+	publishPerfSection("shared-preview", { ...rate });
+	if (windowMs >= RATE_WINDOW_MS) rollRateWindow();
+	return rate;
+}
+
+/** Reset the rate window + gap ring. Called by the 1-second summary and tests. */
+function rollRateWindow(): void {
+	rateWindowStartMs = performance.now();
+	windowArrivals = 0;
+	windowCoalesced = 0;
+	windowUploads = 0;
+}
+
+/** Record one successful upload and the gap that preceded it. */
+function notePresent(): void {
+	const now = performance.now();
+	if (lastPresentAtMs > 0) {
+		presentGaps[presentGapCursor] = now - lastPresentAtMs;
+		presentGapCursor = (presentGapCursor + 1) % PRESENT_GAP_RING;
+		if (presentGapSamples < PRESENT_GAP_RING) presentGapSamples++;
+	}
+	lastPresentAtMs = now;
+	windowUploads += 1;
+}
+
+function resetRateState(): void {
+	presentGapCursor = 0;
+	presentGapSamples = 0;
+	lastPresentAtMs = 0;
+	presentGaps.fill(0);
+	rateWindowStartMs = performance.now();
+	windowArrivals = 0;
+	windowCoalesced = 0;
+	windowUploads = 0;
+}
+
 export function getSharedPreviewStats(): SharedPreviewStats {
 	return {
 		received: receivedCount,
@@ -221,6 +352,7 @@ export function __resetSharedPreviewForTests(): void {
 	uploadScheduled = false;
 	canvas = null;
 	changeListeners.clear();
+	resetRateState();
 }
 
 /** The subset of `window.chrome.webview` this bridge uses. */
@@ -280,7 +412,7 @@ function notifyChanged(): void {
 	for (const listener of [...changeListeners]) listener();
 }
 
-/** Observe shared-surface activation (not per-frame arrivals). */
+/** Observe shared-surface activation (and skip-list changes — never per-frame arrivals). */
 export function subscribeSharedPreviewChange(listener: () => void): () => void {
 	changeListeners.add(listener);
 	return () => {
@@ -343,14 +475,26 @@ function flushPending(): void {
 		pending = job;
 		return;
 	}
-	if (uploadSharedPreviewFrame(canvas, job.buffer, job.metadata)) {
-		uploadedCount += 1;
-		presentedCount += 1;
-		setActive(true);
-	} else {
-		errorCount += 1;
-		setActive(false);
-	}
+	// Probe-gated bracket: the upload (texSubImage2D + drawArrays) is a GPU/JS
+	// call on the main thread, so it is a candidate for a long task and must be
+	// attributable. Off by default, in which case this is one boolean read.
+	markSpan("preview.shared.upload", () => {
+		if (
+			uploadSharedPreviewFrame(
+				canvas as HTMLCanvasElement,
+				job.buffer,
+				job.metadata,
+			)
+		) {
+			uploadedCount += 1;
+			presentedCount += 1;
+			notePresent();
+			setActive(true);
+		} else {
+			errorCount += 1;
+			setActive(false);
+		}
+	});
 	releaseBuffer(job.buffer);
 }
 
@@ -373,8 +517,10 @@ function onSharedBuffer(event: WebView2SharedBufferEvent): void {
 		return;
 	}
 	receivedCount += 1;
+	windowArrivals += 1;
 	if (!isNewerThanLast(metadata)) {
 		coalescedCount += 1;
+		windowCoalesced += 1;
 		releaseBuffer(buffer);
 		return;
 	}
@@ -383,6 +529,7 @@ function onSharedBuffer(event: WebView2SharedBufferEvent): void {
 	// instead of queueing latency.
 	if (pending) {
 		coalescedCount += 1;
+		windowCoalesced += 1;
 		releaseBuffer(pending.buffer);
 	}
 	pending = { buffer, metadata };
@@ -390,8 +537,17 @@ function onSharedBuffer(event: WebView2SharedBufferEvent): void {
 		sequence: metadata.sequence,
 		ringSequence: metadata.ringSequence,
 	};
+	// The skip list is a project/media fact, not a frame: it changes when a
+	// clip resolves (or is removed), rarely — and it is exactly what a black
+	// monitor needs attributed to. Notifying on that CHANGE (never per
+	// arrival) keeps a consumer badge honest without reopening the per-frame
+	// path this bridge deliberately avoids.
+	const skipsChanged =
+		(lastMetadata?.skippedSources ?? []).join("\u0001") !==
+		(metadata.skippedSources ?? []).join("\u0001");
 	lastMetadata = metadata;
 	setActive(true);
+	if (skipsChanged) notifyChanged();
 	scheduleUpload();
 }
 
