@@ -1367,6 +1367,35 @@ fn octavius_browser_window_front(state: State<AppState>) -> Result<bool, String>
     state.browser.lock().bring_to_front().map(|_| true)
 }
 
+fn browser_asset_provenance(
+    source_url: Option<String>,
+    page_url: Option<String>,
+    session_id: Option<String>,
+    filename: String,
+    sha256: String,
+) -> AssetProvenance {
+    let canonical = source_url.clone().or(page_url.clone());
+    let source_domain = canonical.as_ref().and_then(|url| {
+        url.split("://")
+            .nth(1)
+            .and_then(|rest| rest.split('/').next())
+            .map(str::to_owned)
+    });
+    let _ = (session_id, filename);
+    AssetProvenance {
+        source_url: canonical.clone(),
+        source_domain,
+        original_url: source_url,
+        creator: None,
+        license_name: None,
+        license_url: None,
+        attribution_required: None,
+        commercial_use: None,
+        retrieved_at_ms: browser::downloads::now_ms() as i64,
+        sha256: sha256,
+    }
+}
+
 #[tauri::command]
 fn octavius_browser_import_download(
     app: tauri::AppHandle,
@@ -1374,12 +1403,19 @@ fn octavius_browser_import_download(
     download_id: String,
     expected_revision: Option<u64>,
 ) -> Result<ImportResult, String> {
-    let path = {
+    let (path, source_url, page_url, session_id, filename) = {
         let manager = state.browser.lock();
-        browser::downloads::newest_download(
-            manager.download_root(),
-            &manager.download_filename(&download_id),
-        )?
+        let filename = manager.download_filename(&download_id);
+        let path = browser::downloads::newest_download(manager.download_root(), &filename)?;
+        let source_url = manager.download_source_url(&download_id);
+        let observation = manager.status().observation;
+        (
+            path,
+            source_url,
+            observation.as_ref().map(|o| o.url.clone()),
+            manager.status().session_id,
+            filename,
+        )
     };
     let mut store = state.store.lock();
     if let Some(expected) = expected_revision {
@@ -1389,18 +1425,7 @@ fn octavius_browser_import_download(
     }
     let hash =
         octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
-    let provenance = AssetProvenance {
-        source_url: None,
-        source_domain: None,
-        original_url: None,
-        creator: None,
-        license_name: None,
-        license_url: None,
-        attribution_required: None,
-        commercial_use: None,
-        retrieved_at_ms: browser::downloads::now_ms() as i64,
-        sha256: hash,
-    };
+    let provenance = browser_asset_provenance(source_url, page_url, session_id, filename, hash);
     let imported = import_media_file_with_provenance(&mut store, &path, Some(provenance))
         .map_err(|error| format!("{error:#}"))?;
     let revision = store.revision();
@@ -1434,12 +1459,19 @@ fn octavius_browser_add_to_timeline(
     drop_time_ms: Option<f64>,
     expected_revision: Option<u64>,
 ) -> Result<DropMediaResult, String> {
-    let path = {
+    let (path, source_url, page_url, session_id, filename) = {
         let manager = state.browser.lock();
-        browser::downloads::newest_download(
-            manager.download_root(),
-            &manager.download_filename(&download_id),
-        )?
+        let filename = manager.download_filename(&download_id);
+        let path = browser::downloads::newest_download(manager.download_root(), &filename)?;
+        let source_url = manager.download_source_url(&download_id);
+        let observation = manager.status().observation;
+        (
+            path,
+            source_url,
+            observation.as_ref().map(|o| o.url.clone()),
+            manager.status().session_id,
+            filename,
+        )
     };
     let (outcome, before, after, changed) = {
         let mut store = state.store.lock();
@@ -1452,18 +1484,8 @@ fn octavius_browser_add_to_timeline(
         store.begin_batch();
         let hash = octavius_media::media_hash::sha256_of_file(&path)
             .map_err(|error| format!("{error:#}"))?;
-        let provenance = AssetProvenance {
-            source_url: None,
-            source_domain: None,
-            original_url: None,
-            creator: None,
-            license_name: None,
-            license_url: None,
-            attribution_required: None,
-            commercial_use: None,
-            retrieved_at_ms: browser::downloads::now_ms() as i64,
-            sha256: hash,
-        };
+        let provenance =
+            browser_asset_provenance(source_url, page_url, session_id, filename, hash);
         let imported = match import_media_file_with_provenance(&mut store, &path, Some(provenance))
         {
             Ok(value) => value,
