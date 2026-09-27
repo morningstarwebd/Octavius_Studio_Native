@@ -1,0 +1,193 @@
+//! OpenAI-compatible SSE parsing → normalized [`GatewayEvent`]s.
+//!
+//! The gateway forwards *raw deltas*; the JS `RustGatewayLanguageModel`
+//! adapter owns AI-SDK stream-part translation (SDK types live there).
+//! No secret material is ever parsed out of here — deltas are still passed
+//! through [`crate::ai::security::redact_secrets`] as defense in depth.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum GatewayEvent {
+    TextDelta { delta: String },
+    ToolCallDelta {
+        index: u32,
+        id: Option<String>,
+        name: Option<String>,
+        arguments: String,
+    },
+    Usage { input_tokens: u64, output_tokens: u64 },
+    Error { message: String },
+    Done { finish_reason: String },
+}
+
+/// Feed raw SSE bytes; returns complete `data:` payloads (without the prefix).
+/// Handles `\n\n` / `\r\n\r\n` framing, `:comment` lines, multi-line `data:`,
+/// and buffers partial frames across calls.
+pub fn split_sse_frames(buffer: &mut String, bytes: &[u8]) -> Vec<String> {
+    buffer.push_str(&String::from_utf8_lossy(bytes));
+    let normalized = buffer.replace("\r\n", "\n");
+    // Split into lines, keeping track of where the last COMPLETE event
+    // (terminated by a blank line) ends. A trailing partial event stays buffered.
+    let mut frames: Vec<String> = Vec::new();
+    let mut data_lines: Vec<String> = Vec::new();
+    let mut consumed_through = 0usize; // byte offset in `normalized`
+    let mut offset = 0usize;
+    for piece in normalized.split_inclusive('\n') {
+        let line = piece.strip_suffix('\n').unwrap_or(piece);
+        offset += piece.len();
+        if line.is_empty() {
+            if !data_lines.is_empty() {
+                frames.push(data_lines.join("\n"));
+                data_lines.clear();
+            }
+            consumed_through = offset;
+        } else if let Some(payload) = line.strip_prefix("data:") {
+            data_lines.push(payload.trim_start().to_owned());
+        }
+        // `:comment` and `event:` lines are intentionally ignored.
+    }
+    buffer.clear();
+    buffer.push_str(&normalized[consumed_through..]);
+    frames
+}
+
+/// Translate one `data:` payload into gateway events. Returns empty for
+/// `[DONE]` and heartbeat noise.
+pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
+    let trimmed = payload.trim();
+    if trimmed.is_empty() || trimmed == "[DONE]" {
+        return Vec::new();
+    }
+    let value: serde_json::Value = match serde_json::from_str(trimmed) {
+        Ok(value) => value,
+        Err(_) => {
+            return vec![GatewayEvent::Error {
+                message: "AI_STREAM_PARSE_ERROR".into(),
+            }]
+        }
+    };
+    // Provider-level error object: {"error": {"message": ...}}.
+    if let Some(message) = value
+        .get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+    {
+        return vec![GatewayEvent::Error {
+            message: crate::ai::security::redact_secrets(message),
+        }];
+    }
+    let mut events = Vec::new();
+    if let Some(choice) = value.get("choices").and_then(|c| c.as_array()).and_then(|a| a.first()) {
+        if let Some(delta) = choice.get("delta") {
+            if let Some(text) = delta.get("content").and_then(|c| c.as_str()).filter(|s| !s.is_empty()) {
+                events.push(GatewayEvent::TextDelta {
+                    delta: crate::ai::security::redact_secrets(text),
+                });
+            }
+            if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
+                for call in calls {
+                    events.push(GatewayEvent::ToolCallDelta {
+                        index: call.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as u32,
+                        id: call.get("id").and_then(|i| i.as_str()).map(str::to_owned),
+                        name: call
+                            .get("function")
+                            .and_then(|f| f.get("name"))
+                            .and_then(|n| n.as_str())
+                            .map(str::to_owned),
+                        arguments: call
+                            .get("function")
+                            .and_then(|f| f.get("arguments"))
+                            .and_then(|a| a.as_str())
+                            .unwrap_or_default()
+                            .to_owned(),
+                    });
+                }
+            }
+        }
+        if let Some(reason) = choice.get("finish_reason").and_then(|r| r.as_str()) {
+            if reason != "null" && !reason.is_empty() {
+                // Usage may ride along on the final chunk when the request sets
+                // stream_options.include_usage.
+                if let Some(usage) = value.get("usage") {
+                    let input = usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let output = usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                    events.push(GatewayEvent::Usage { input_tokens: input, output_tokens: output });
+                }
+                events.push(GatewayEvent::Done { finish_reason: reason.to_owned() });
+            }
+        }
+    } else if let Some(usage) = value.get("usage") {
+        // Some providers send usage as a standalone final event.
+        let input = usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+        let output = usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+        events.push(GatewayEvent::Usage { input_tokens: input, output_tokens: output });
+    }
+    events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(chunks: &[String]) -> Vec<GatewayEvent> {
+        let mut buffer = String::new();
+        let mut events = Vec::new();
+        for chunk in chunks {
+            for frame in split_sse_frames(&mut buffer, chunk.as_bytes()) {
+                events.extend(sse_payload_to_events(&frame));
+            }
+        }
+        events
+    }
+
+    fn strs(chunks: &[&str]) -> Vec<String> {
+        chunks.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parses_text_deltas_across_split_chunks() {
+        let events = feed(&strs(&["data: {\"choices\":[{\"delta\":{\"content\":\"Hel", "lo\"}}]}\n\n"]));
+        assert_eq!(
+            events,
+            vec![GatewayEvent::TextDelta { delta: "Hello".into() }]
+        );
+    }
+
+    #[test]
+    fn parses_tool_calls_with_split_arguments() {
+        let first = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"trim_clip","arguments":"{\"clip\""}}]}}]}).to_string();
+        let second = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"Id\":\"abc\"}"}}]}}]}).to_string();
+        let third = serde_json::json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":120,"completion_tokens":30}}).to_string();
+        let events = feed(&[
+            format!("data: {first}\n\n"),
+            format!("data: {second}\n\n"),
+            format!("data: {third}\n\n"),
+            "data: [DONE]\n\n".to_string(),
+        ]);
+        assert!(events.iter().any(|e| matches!(e, GatewayEvent::ToolCallDelta { name: Some(n), .. } if n == "trim_clip")));
+        assert!(events.contains(&GatewayEvent::Usage { input_tokens: 120, output_tokens: 30 }));
+        assert!(events.contains(&GatewayEvent::Done { finish_reason: "tool_calls".into() }));
+    }
+
+    #[test]
+    fn maps_provider_errors_and_ignores_heartbeats() {
+        let events = feed(&strs(&[": heartbeat\n\n", "data: {\"error\":{\"message\":\"quota hit for sk-abcdefghijklmnop1234\"}}\n\n"]));
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            GatewayEvent::Error { message } => assert!(!message.contains("sk-abcdefghijklmnop1234")),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn buffers_partial_frames_until_complete() {
+        let mut buffer = String::new();
+        let first = split_sse_frames(&mut buffer, b"data: {\"choices\":[");
+        assert!(first.is_empty());
+        assert!(!buffer.is_empty());
+        let second = split_sse_frames(&mut buffer, b"{\"delta\":{\"content\":\"x\"}}]}\n\n");
+        assert_eq!(second.len(), 1);
+    }
+}
