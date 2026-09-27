@@ -383,6 +383,10 @@ mod tests {
 
     #[test]
     fn persisted_round_trip_uses_os_vault_then_cleans_up() {
+        // Windows Credential Manager does not like concurrent writers: without
+        // this lock the other keyring tests can make a just-written entry
+        // disappear, failing the delete assertion.
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let account = format!("octavius-test-{}", uuid::Uuid::new_v4());
         keyring::Entry::new(SERVICE_NAME, &account)
             .unwrap()
