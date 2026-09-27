@@ -79,17 +79,9 @@ export interface AIConnectionConfig {
 	id: AIProviderId;
 	label: string;
 	baseUrl: string;
-	/**
-	 * Phase 4: REMOVED from app state. The vault (Rust) owns the credential;
-	 * the UI submits it write-only via `gatewayConfigure` and never reads it
-	 * back. This optional remnant exists solely for the Phase 3 dev-only legacy
-	 * fallback and is deleted with it in Phase 5. Do not set from app code.
-	 * @deprecated Dev-only legacy fallback. Deleted in Phase 5.
-	 */
-	apiKey?: string;
 	model: string;
 	headers?: Record<string, string>;
-	/** Copied from the preset; "relay" routes traffic through /api/ai-proxy. */
+	/** Copied from the preset. Phase 5: inert metadata only — all model traffic goes through the Rust gateway. */
 	transport?: AITransport;
 }
 
