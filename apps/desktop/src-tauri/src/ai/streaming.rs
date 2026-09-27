@@ -10,16 +10,32 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GatewayEvent {
-    TextDelta { delta: String },
+    TextDelta {
+        delta: String,
+    },
+    /// Reasoning/thinking deltas. These are NOT appended to the visible answer —
+    /// they are forwarded so the UI can show live thinking AND so the gateway's
+    /// token watchdog sees real progress. Reasoning-first models (R1/ling/…)
+    /// otherwise emit nothing for minutes, which looked like a total hang.
+    Reasoning {
+        delta: String,
+    },
     ToolCallDelta {
         index: u32,
         id: Option<String>,
         name: Option<String>,
         arguments: String,
     },
-    Usage { input_tokens: u64, output_tokens: u64 },
-    Error { message: String },
-    Done { finish_reason: String },
+    Usage {
+        input_tokens: u64,
+        output_tokens: u64,
+    },
+    Error {
+        message: String,
+    },
+    Done {
+        finish_reason: String,
+    },
 }
 
 /// Feed raw SSE bytes; returns complete `data:` payloads (without the prefix).
@@ -79,12 +95,33 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
         }];
     }
     let mut events = Vec::new();
-    if let Some(choice) = value.get("choices").and_then(|c| c.as_array()).and_then(|a| a.first()) {
+    if let Some(choice) = value
+        .get("choices")
+        .and_then(|c| c.as_array())
+        .and_then(|a| a.first())
+    {
         if let Some(delta) = choice.get("delta") {
-            if let Some(text) = delta.get("content").and_then(|c| c.as_str()).filter(|s| !s.is_empty()) {
+            if let Some(text) = delta
+                .get("content")
+                .and_then(|c| c.as_str())
+                .filter(|s| !s.is_empty())
+            {
                 events.push(GatewayEvent::TextDelta {
                     delta: crate::ai::security::redact_secrets(text),
                 });
+            }
+            // Reasoning deltas: `reasoning` (OpenRouter) and `reasoning_content`
+            // (DeepSeek-style) are both common on free reasoning models.
+            for key in ["reasoning", "reasoning_content"] {
+                if let Some(text) = delta
+                    .get(key)
+                    .and_then(|c| c.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    events.push(GatewayEvent::Reasoning {
+                        delta: crate::ai::security::redact_secrets(text),
+                    });
+                }
             }
             if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
                 for call in calls {
@@ -111,18 +148,38 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
                 // Usage may ride along on the final chunk when the request sets
                 // stream_options.include_usage.
                 if let Some(usage) = value.get("usage") {
-                    let input = usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let output = usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    events.push(GatewayEvent::Usage { input_tokens: input, output_tokens: output });
+                    let input = usage
+                        .get("prompt_tokens")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let output = usage
+                        .get("completion_tokens")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    events.push(GatewayEvent::Usage {
+                        input_tokens: input,
+                        output_tokens: output,
+                    });
                 }
-                events.push(GatewayEvent::Done { finish_reason: reason.to_owned() });
+                events.push(GatewayEvent::Done {
+                    finish_reason: reason.to_owned(),
+                });
             }
         }
     } else if let Some(usage) = value.get("usage") {
         // Some providers send usage as a standalone final event.
-        let input = usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-        let output = usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-        events.push(GatewayEvent::Usage { input_tokens: input, output_tokens: output });
+        let input = usage
+            .get("prompt_tokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let output = usage
+            .get("completion_tokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        events.push(GatewayEvent::Usage {
+            input_tokens: input,
+            output_tokens: output,
+        });
     }
     events
 }
@@ -148,10 +205,15 @@ mod tests {
 
     #[test]
     fn parses_text_deltas_across_split_chunks() {
-        let events = feed(&strs(&["data: {\"choices\":[{\"delta\":{\"content\":\"Hel", "lo\"}}]}\n\n"]));
+        let events = feed(&strs(&[
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hel",
+            "lo\"}}]}\n\n",
+        ]));
         assert_eq!(
             events,
-            vec![GatewayEvent::TextDelta { delta: "Hello".into() }]
+            vec![GatewayEvent::TextDelta {
+                delta: "Hello".into()
+            }]
         );
     }
 
@@ -166,17 +228,29 @@ mod tests {
             format!("data: {third}\n\n"),
             "data: [DONE]\n\n".to_string(),
         ]);
-        assert!(events.iter().any(|e| matches!(e, GatewayEvent::ToolCallDelta { name: Some(n), .. } if n == "trim_clip")));
-        assert!(events.contains(&GatewayEvent::Usage { input_tokens: 120, output_tokens: 30 }));
-        assert!(events.contains(&GatewayEvent::Done { finish_reason: "tool_calls".into() }));
+        assert!(events.iter().any(
+            |e| matches!(e, GatewayEvent::ToolCallDelta { name: Some(n), .. } if n == "trim_clip")
+        ));
+        assert!(events.contains(&GatewayEvent::Usage {
+            input_tokens: 120,
+            output_tokens: 30
+        }));
+        assert!(events.contains(&GatewayEvent::Done {
+            finish_reason: "tool_calls".into()
+        }));
     }
 
     #[test]
     fn maps_provider_errors_and_ignores_heartbeats() {
-        let events = feed(&strs(&[": heartbeat\n\n", "data: {\"error\":{\"message\":\"quota hit for sk-abcdefghijklmnop1234\"}}\n\n"]));
+        let events = feed(&strs(&[
+            ": heartbeat\n\n",
+            "data: {\"error\":{\"message\":\"quota hit for sk-abcdefghijklmnop1234\"}}\n\n",
+        ]));
         assert_eq!(events.len(), 1);
         match &events[0] {
-            GatewayEvent::Error { message } => assert!(!message.contains("sk-abcdefghijklmnop1234")),
+            GatewayEvent::Error { message } => {
+                assert!(!message.contains("sk-abcdefghijklmnop1234"))
+            }
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -189,5 +263,42 @@ mod tests {
         assert!(!buffer.is_empty());
         let second = split_sse_frames(&mut buffer, b"{\"delta\":{\"content\":\"x\"}}]}\n\n");
         assert_eq!(second.len(), 1);
+    }
+
+    /// Regression lock for the "works in another client, silent here" hang:
+    /// reasoning-first models emit `delta.reasoning` (OpenRouter) or
+    /// `delta.reasoning_content` before any content. These used to map to
+    /// NO events at all, so the UI showed an endless "Thinking…".
+    #[test]
+    fn reasoning_deltas_become_progress_events() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning":"Weighing the options…"}}]}"#,
+        );
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            GatewayEvent::Reasoning { delta } => assert_eq!(delta, "Weighing the options…"),
+            other => panic!("expected reasoning, got {other:?}"),
+        }
+
+        // DeepSeek-style key, same treatment.
+        let alt =
+            sse_payload_to_events(r#"{"choices":[{"delta":{"reasoning_content":"thinking…"}}]}"#);
+        assert!(matches!(alt.first(), Some(GatewayEvent::Reasoning { .. })));
+    }
+
+    #[test]
+    fn reasoning_and_content_can_arrive_in_the_same_frame() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning":"step 1","content":"Answer"},"finish_reason":"stop"}]}"#,
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::Reasoning { .. })));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::TextDelta { delta } if delta == "Answer")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::Done { finish_reason } if finish_reason == "stop")));
     }
 }
