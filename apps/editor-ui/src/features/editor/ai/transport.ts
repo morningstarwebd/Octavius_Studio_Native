@@ -1,37 +1,19 @@
 /**
- * Agent-model transport selection (Phase 3).
+ * Agent-model transport (Phase 5).
  *
- * - Default: "gateway" — Agent X talks to the Rust AI Gateway, which owns
- *   the single LLM credential (Windows Credential Manager / session memory).
- * - "legacy": the old JS provider client that carries `cfg.apiKey` in the
- *   WebView. Available ONLY as an explicit developer opt-in via localStorage
- *   (`octavius.ai.transport = "legacy"`, set by hand in devtools). App code
- *   never sets this flag, and no code path sets it automatically.
- *
- * Hard rule: NEVER fall back silently. If the gateway fails, the error
- * propagates to the caller (the user sees "AI service unavailable") — the
- * app must not respond by routing the API key through the WebView again.
- * Unknown / invalid flag values resolve to "gateway".
+ * There is exactly one transport: the Rust AI Gateway. The Phase 3
+ * dev-only legacy fallback is deleted — the key-in-WebView path must not
+ * exist even as an option. This module remains as the documented home of
+ * that decision (and of the no-silent-fallback rule) so a fallback is never
+ * reintroduced casually.
  */
 
-export type AIAgentTransport = "gateway" | "legacy";
-
-const TRANSPORT_FLAG_KEY = "octavius.ai.transport";
+export type AIAgentTransport = "gateway";
 
 export function resolveAgentTransport(): AIAgentTransport {
-	try {
-		if (
-			typeof localStorage !== "undefined" &&
-			localStorage.getItem(TRANSPORT_FLAG_KEY) === "legacy"
-		) {
-			return "legacy";
-		}
-	} catch {
-		// Storage unavailable (SSR, tests, locked-down WebView) -> gateway.
-	}
 	return "gateway";
 }
 
 export function isLegacyAgentTransport(): boolean {
-	return resolveAgentTransport() === "legacy";
+	return false;
 }
