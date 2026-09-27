@@ -135,3 +135,37 @@ test("forgetKey wipes the vault entry and reports disconnected", async () => {
 	assert.equal(state.gateway?.connected, false);
 	assert.ok(!JSON.stringify(state).includes(SECRET));
 });
+
+test("restorePersisted rebuilds a keyless connection from a persisted vault", async () => {
+	resetStore();
+	const transport: GatewayTransport = {
+		invoke<T>(command: string): Promise<T> | null {
+			if (command === "octavius_ai_status") {
+				return Promise.resolve({
+					connected: true,
+					provider: "openrouter",
+					model: "mimo-v2.5-free",
+					persisted: true,
+				} as T);
+			}
+			return Promise.resolve(undefined as T);
+		},
+		registerChannel: () => null,
+	};
+	const restored = await useAIStore.getState().restorePersisted(transport);
+	assert.equal(restored, true);
+	const state = useAIStore.getState();
+	assert.equal(state.connection?.id, "openrouter");
+	assert.equal(state.connection?.model, "mimo-v2.5-free");
+	assert.ok(!("apiKey" in (state.connection ?? {})));
+	assert.ok(!JSON.stringify(state).includes(SECRET));
+});
+
+test("restorePersisted stays disconnected when the vault is empty", async () => {
+	resetStore();
+	const restored = await useAIStore
+		.getState()
+		.restorePersisted(stubTransport());
+	assert.equal(restored, false);
+	assert.equal(useAIStore.getState().connection, null);
+});
