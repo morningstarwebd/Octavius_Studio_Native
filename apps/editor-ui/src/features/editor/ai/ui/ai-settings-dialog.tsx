@@ -18,7 +18,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { gatewayDiscover, gatewayTest } from "../gateway/gateway-client";
 import { useAIStore } from "../store/ai-store";
@@ -50,6 +50,7 @@ export function AISettingsDialog({
 	const [changingKey, setChangingKey] = useState(false);
 	const [model, setModel] = useState("");
 	const [modelOptions, setModelOptions] = useState<string[]>([]);
+	const [modelQuery, setModelQuery] = useState("");
 	const [testing, setTesting] = useState(false);
 	const [discovering, setDiscovering] = useState(false);
 	const [showAdvanced, setShowAdvanced] = useState(false);
@@ -57,6 +58,12 @@ export function AISettingsDialog({
 	const preset = PROVIDER_PRESETS[providerId];
 	const isCustom = providerId === "custom";
 	const vaultConnected = Boolean(gateway?.connected);
+
+	const filteredModelOptions = useMemo(() => {
+		const q = modelQuery.trim().toLowerCase();
+		if (!q) return modelOptions;
+		return modelOptions.filter((m) => m.toLowerCase().includes(q));
+	}, [modelOptions, modelQuery]);
 
 	// Sync local form from the stored (keyless) connection when the dialog opens.
 	useEffect(() => {
@@ -70,6 +77,7 @@ export function AISettingsDialog({
 		setChangingKey(false);
 		setModel(cfg?.model ?? p.defaultModel ?? "");
 		setModelOptions([]);
+		setModelQuery("");
 		setShowAdvanced(id === "custom");
 		void useAIStore
 			.getState()
@@ -96,6 +104,7 @@ export function AISettingsDialog({
 		setChangingKey(false);
 		setModel(p.defaultModel ?? "");
 		setModelOptions([]);
+		setModelQuery("");
 		setShowAdvanced(id === "custom");
 	};
 
@@ -372,18 +381,57 @@ export function AISettingsDialog({
 							Model
 						</Label>
 						{modelOptions.length > 0 ? (
-							<Select value={model} onValueChange={setModel}>
-								<SelectTrigger className="h-9 bg-[#18181F] text-[13px]">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{modelOptions.map((m) => (
-										<SelectItem key={m} value={m} className="text-[13px]">
-											{m}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+							<div>
+								<Input
+									value={modelQuery}
+									onChange={(e) => setModelQuery(e.target.value)}
+									placeholder={`Search ${modelOptions.length} models…`}
+									aria-label="Search models"
+									className="h-9 text-[12px]"
+								/>
+								<div className="mt-1.5 max-h-40 overflow-auto rounded-md border border-white/[0.06] bg-[#18181F]">
+									{filteredModelOptions.map((m) => {
+										const selected = m === model;
+										return (
+											<button
+												key={m}
+												type="button"
+												onClick={() => setModel(m)}
+												className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-white/[0.04] ${
+													selected
+														? "bg-white/[0.06] text-[#F4F2FA]"
+														: "text-[#C7C7CF]"
+												}`}
+											>
+												<span className="flex-1 truncate">{m}</span>
+												{selected && (
+													<span className="shrink-0 text-[10px] text-[#A5A1B5]">
+														current
+													</span>
+												)}
+											</button>
+										);
+									})}
+									{filteredModelOptions.length === 0 && (
+										<div className="px-2.5 py-2 text-[11px] text-[#6F6F78]">
+											No models match —{" "}
+											<button
+												type="button"
+												onClick={() => setModel(modelQuery.trim())}
+												disabled={!modelQuery.trim()}
+												className="text-[#B9A3FF] hover:underline disabled:opacity-50"
+											>
+												use “{modelQuery.trim()}” anyway
+											</button>
+										</div>
+									)}
+								</div>
+								{model ? (
+									<div className="mt-1 truncate text-[11px] text-[#6F6F78]">
+										Selected: {model}
+									</div>
+								) : null}
+							</div>
 						) : (
 							<Input
 								value={model}
