@@ -308,11 +308,23 @@ export function createGatewayModel(
 					// closes every open call.
 					const openCalls = new Map<number, string>();
 					const textId = "text-0";
+					const reasoningId = "reasoning-0";
+					let reasoningOpen = false;
 
 					const closeText = () => {
 						if (textOpen) {
 							textOpen = false;
 							controller.enqueue({ type: "text-end", id: textId });
+						}
+					};
+					// Reasoning-first models emit a long thinking prelude before any
+					// answer. Forwarding it as real V3 reasoning parts is what keeps
+					// the SDK (and the user) aware the run is alive instead of
+					// staring at a silent "Thinking…".
+					const closeReasoning = () => {
+						if (reasoningOpen) {
+							reasoningOpen = false;
+							controller.enqueue({ type: "reasoning-end", id: reasoningId });
 						}
 					};
 					const closeCalls = () => {
@@ -341,6 +353,7 @@ export function createGatewayModel(
 					};
 					const finish = (raw: string | null) => {
 						settle();
+						closeReasoning();
 						closeText();
 						closeCalls();
 						controller.enqueue({
@@ -356,7 +369,23 @@ export function createGatewayModel(
 						(event: import("./gateway-client").GatewayEvent) => {
 							markProgress();
 							switch (event.type) {
+								case "reasoning": {
+									if (!reasoningOpen) {
+										reasoningOpen = true;
+										controller.enqueue({
+											type: "reasoning-start",
+											id: reasoningId,
+										});
+									}
+									controller.enqueue({
+										type: "reasoning-delta",
+										id: reasoningId,
+										delta: event.delta,
+									});
+									break;
+								}
 								case "text_delta": {
+									closeReasoning();
 									if (!textOpen) {
 										textOpen = true;
 										controller.enqueue({ type: "text-start", id: textId });
@@ -371,6 +400,7 @@ export function createGatewayModel(
 									break;
 								}
 								case "tool_call_delta": {
+									closeReasoning();
 									closeText();
 									let id = openCalls.get(event.index);
 									if (!id) {
@@ -404,6 +434,7 @@ export function createGatewayModel(
 								}
 								case "error": {
 									settle();
+									closeReasoning();
 									closeText();
 									closeCalls();
 									controller.enqueue({
