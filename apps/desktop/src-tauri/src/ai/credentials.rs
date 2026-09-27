@@ -66,6 +66,11 @@ impl CredentialStore {
 
     /// Store (or replace) the ONE LLM credential. Session memory always;
     /// OS vault only when `persist` is true.
+    ///
+    /// An EMPTY `key` with `persist = true` is a **promote**: the current
+    /// session credential (already in memory, never sent to JS) is written to
+    /// the OS vault. This lets the UI offer "Remember on this PC" *after* the
+    /// key was entered, without asking the user to paste it a second time.
     pub fn configure(
         &mut self,
         provider: String,
@@ -79,7 +84,21 @@ impl CredentialStore {
             return Err("AI_PROVIDER_REQUIRED".into());
         }
         if key.trim().is_empty() {
-            return Err("AI_KEY_REQUIRED".into());
+            if !persist {
+                return Err("AI_KEY_REQUIRED".into());
+            }
+            let current = self
+                .llm
+                .as_ref()
+                .ok_or_else(|| "AI_NOT_CONFIGURED".to_string())?;
+            if current.provider != provider {
+                return Err("AI_KEY_REQUIRED".into());
+            }
+            // Re-use the in-memory secret; it never leaves this process.
+            let secret = current.secret.to_string();
+            let promoted = self.configure(provider, model, secret, true)?;
+            self.llm.as_mut().map(|cred| cred.persisted = true);
+            return Ok(promoted);
         }
         if persist {
             keyring::Entry::new(SERVICE_NAME, &llm_account(&provider))
@@ -260,8 +279,40 @@ pub struct AiGatewayState {
 mod tests {
     use super::*;
 
+    /// The `llm/active` marker is a single shared OS keyring entry, so every
+    /// test that touches it must hold this lock — otherwise cargo's parallel
+    /// test threads clobber each other and the assertions become flaky.
+    static MARKER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Save any pre-existing active marker so these tests never clobber a
+    /// real persisted credential's marker on the dev machine. REQUIRED for any
+    /// test that calls `configure(.., persist = false)`, because that path
+    /// deliberately deletes the marker.
+    fn take_active_meta_guard() -> Option<String> {
+        keyring::Entry::new(SERVICE_NAME, LLM_ACTIVE_META)
+            .ok()?
+            .get_password()
+            .ok()
+    }
+
+    fn restore_active_meta_guard(saved: Option<String>) {
+        match saved {
+            Some(raw) => {
+                keyring::Entry::new(SERVICE_NAME, LLM_ACTIVE_META)
+                    .unwrap()
+                    .set_password(&raw)
+                    .unwrap();
+            }
+            None => {
+                let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+            }
+        }
+    }
+
     #[test]
     fn configure_status_clear_round_trip() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
         let mut vault = CredentialStore::new();
         assert!(!vault.status().connected);
         let status = vault
@@ -281,10 +332,13 @@ mod tests {
         assert!(!serialized.contains("sk-test-1234567890abcdef"));
         assert!(vault.clear(false).unwrap());
         assert!(!vault.status().connected);
+        restore_active_meta_guard(saved);
     }
 
     #[test]
     fn configure_rejects_empty_provider_or_key() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
         let mut vault = CredentialStore::new();
         assert!(vault
             .configure("".into(), "m".into(), "k".into(), false)
@@ -292,10 +346,13 @@ mod tests {
         assert!(vault
             .configure("openai".into(), "m".into(), "   ".into(), false)
             .is_err());
+        restore_active_meta_guard(saved);
     }
 
     #[test]
     fn service_namespace_is_separate_from_llm() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
         let mut vault = CredentialStore::new();
         vault
             .configure(
@@ -317,6 +374,7 @@ mod tests {
             "sk-llm-secret-value-0001"
         );
         assert!(vault.service_secret_for("makra").is_err());
+        restore_active_meta_guard(saved);
     }
 
     #[test]
@@ -333,34 +391,6 @@ mod tests {
         assert_eq!(loaded, "test-secret-value");
         assert!(CredentialStore::delete_persisted(&account).unwrap());
         assert!(!CredentialStore::delete_persisted(&account).unwrap());
-    }
-
-    /// The `llm/active` marker is a single shared OS keyring entry, so every
-    /// test that touches it must hold this lock — otherwise cargo's parallel
-    /// test threads clobber each other and the assertions become flaky.
-    static MARKER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// Save any pre-existing active marker so these tests never clobber a
-    /// real persisted credential's marker on the dev machine.
-    fn take_active_meta_guard() -> Option<String> {
-        keyring::Entry::new(SERVICE_NAME, LLM_ACTIVE_META)
-            .ok()?
-            .get_password()
-            .ok()
-    }
-
-    fn restore_active_meta_guard(saved: Option<String>) {
-        match saved {
-            Some(raw) => {
-                keyring::Entry::new(SERVICE_NAME, LLM_ACTIVE_META)
-                    .unwrap()
-                    .set_password(&raw)
-                    .unwrap();
-            }
-            None => {
-                let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
-            }
-        }
     }
 
     #[test]
@@ -398,6 +428,50 @@ mod tests {
         assert!(CredentialStore::delete_persisted(&format!("llm/{provider}")).unwrap());
         assert!(CredentialStore::delete_persisted(LLM_ACTIVE_META).unwrap());
         assert!(!CredentialStore::new().status().connected);
+        restore_active_meta_guard(saved);
+    }
+
+    #[test]
+    fn empty_key_with_persist_promotes_the_session_credential() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
+        let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        let mut vault = CredentialStore::new();
+        // Session-only first: nothing on disk, marker absent.
+        vault
+            .configure(
+                provider.clone(),
+                "gpt-promote".into(),
+                "sk-promote-secret-0006".into(),
+                false,
+            )
+            .unwrap();
+        assert!(!vault.status().persisted);
+        assert!(!CredentialStore::new().status().connected);
+
+        // Promote WITHOUT retyping the key: empty key + persist.
+        let status = vault
+            .configure(provider.clone(), "gpt-promote".into(), String::new(), true)
+            .unwrap();
+        assert!(status.persisted);
+        // The promoted secret is the same one, and a fresh boot sees it.
+        let boot = CredentialStore::new();
+        assert!(boot.status().connected);
+        assert_eq!(boot.status().model.as_deref(), Some("gpt-promote"));
+        let mut boot2 = CredentialStore::new();
+        assert_eq!(
+            boot2.secret_for(&provider).unwrap().as_str(),
+            "sk-promote-secret-0006"
+        );
+
+        // A promote with no session credential must fail loudly.
+        let mut empty = CredentialStore::new();
+        assert!(empty
+            .configure("openai".into(), "m".into(), String::new(), true)
+            .is_err());
+
+        let _ = CredentialStore::delete_persisted(&format!("llm/{provider}"));
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
         restore_active_meta_guard(saved);
     }
 
