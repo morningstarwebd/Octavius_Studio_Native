@@ -6,6 +6,8 @@ import {
 	gatewayStream,
 } from "../src/features/editor/ai/gateway/gateway-client";
 import {
+	AI_SLOW_EVENT,
+	__setGatewayBudgetsForTests,
 	createGatewayModel,
 	mapFinishReason,
 	mapUsage,
@@ -353,4 +355,92 @@ test("stream invoke uses Tauri wire shape: camelCase onEvent as __CHANNEL__:<id>
 	const request = args.request as Record<string, unknown>;
 	assert.equal(request.stream_id, "s-wire");
 	assert.ok(!("streamId" in request));
+});
+
+test("slow timer notifies the UI when the first token is late", async () => {
+	const { transport } = makeStub();
+	const seen: unknown[] = [];
+	const scope = globalThis as unknown as {
+		dispatchEvent?: (event: unknown) => boolean;
+	};
+	const prev = scope.dispatchEvent;
+	scope.dispatchEvent = (event: unknown) => {
+		seen.push(event);
+		return true;
+	};
+	__setGatewayBudgetsForTests(20, 150);
+	try {
+		const model = createGatewayModel({
+			providerId: "openai",
+			model: "gpt-x",
+			transport,
+		});
+		const { stream } = await model.doStream({
+			prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+		});
+		// Never settle the Rust side: no events, `done` resolves silently.
+		// The slow timer must notify first, then the hard cap must terminate
+		// the stream (which also clears the timers so the process can exit).
+		const reader = stream.getReader();
+		const parts: unknown[] = [];
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			parts.push(value);
+			if (parts.length > 8) break;
+		}
+		const slow = seen.find(
+			(event) =>
+				typeof CustomEvent !== "undefined" &&
+				event instanceof CustomEvent &&
+				event.type === AI_SLOW_EVENT,
+		);
+		assert.ok(slow, "expected an octavius:ai-slow notification");
+		const error = parts.find(
+			(part) =>
+				typeof part === "object" &&
+				part !== null &&
+				"type" in part &&
+				(part as { type: string }).type === "error",
+		);
+		assert.ok(error, "expected the hard cap to terminate the stream");
+	} finally {
+		if (prev === undefined) scope.dispatchEvent = undefined;
+		else scope.dispatchEvent = prev;
+		__setGatewayBudgetsForTests(45_000, 180_000);
+	}
+});
+
+test("hard cap aborts a permanently silent stream with AI_PROVIDER_TIMEOUT", async () => {
+	const { transport } = makeStub();
+	__setGatewayBudgetsForTests(10_000, 60);
+	try {
+		const model = createGatewayModel({
+			providerId: "openai",
+			model: "gpt-x",
+			transport,
+		});
+		const { stream } = await model.doStream({
+			prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+		});
+		const reader = stream.getReader();
+		const parts: unknown[] = [];
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			parts.push(value);
+			if (parts.length > 8) break;
+		}
+		const error = parts.find(
+			(part) =>
+				typeof part === "object" &&
+				part !== null &&
+				"type" in part &&
+				(part as { type: string }).type === "error",
+		) as { error: Error } | undefined;
+		assert.ok(error, "expected an error stream part from the hard cap");
+		assert.match(error.error.message, /AI_PROVIDER_TIMEOUT/);
+	} finally {
+		__setGatewayBudgetsForTests(45_000, 180_000);
+	}
 });
