@@ -353,6 +353,15 @@ export function AIPanel() {
 
 	const runSlash = (cmd: SlashCommand) => {
 		if (cmd.kind === "help") {
+			if (cmd.reason) {
+				appendSlashResult(
+					cmd.suggestion
+						? `${cmd.reason} ${cmd.suggestion}`
+						: cmd.reason,
+					"error",
+				);
+				return;
+			}
 			appendSlashResult(
 				`Slash commands: ${SLASH_COMMAND_NAMES.join(", ")}`,
 				"help",
