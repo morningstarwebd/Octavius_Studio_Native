@@ -177,6 +177,11 @@ pub fn octavius_ai_clear(gateway: &AiGatewayState, wipe_vault: bool) -> Result<b
             let account = format!("llm/{provider}");
             let _ = crate::ai::credentials::CredentialStore::delete_persisted(&account);
         }
+        // A wipe removes the boot-restore marker too, or `status()` would
+        // keep reporting a credential that no longer exists.
+        let _ = crate::ai::credentials::CredentialStore::delete_persisted(
+            crate::ai::credentials::LLM_ACTIVE_META,
+        );
         return Ok(true);
     }
     Ok(session_cleared)
