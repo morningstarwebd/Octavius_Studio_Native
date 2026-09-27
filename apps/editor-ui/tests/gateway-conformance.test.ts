@@ -487,7 +487,7 @@ test("an error event arriving AFTER the invoke resolves is still delivered", asy
 	assert.equal(channel?.disposed, true);
 });
 
-test("a missing terminal event is backstopped instead of hanging", async () => {
+test("a missing terminal event is closed deterministically, not mislabelled", async () => {
 	const { calls, transport } = makeStub();
 	const stubTransport: GatewayTransport = {
 		...transport,
@@ -509,56 +509,45 @@ test("a missing terminal event is backstopped instead of hanging", async () => {
 	);
 	assert.ok(handle);
 	await handle.done;
-	// No terminal event ever arrives: the guard must synthesize one so the
-	// consumer settles promptly instead of waiting for the hard cap.
-	const deadline = Date.now() + 8000;
-	while (!seen.some((e) => e.type === "error") && Date.now() < deadline) {
-		await new Promise((resolve) => setTimeout(resolve, 100));
-	}
-	const guard = seen.find((e) => e.type === "error");
-	assert.ok(guard, "expected a truncation guard error");
+	// Nothing at all arrived -> that IS a failure and must say so.
+	await new Promise((resolve) => setTimeout(resolve, 900));
+	const empty = seen.find((e) => e.type === "error");
+	assert.ok(empty, "expected an empty-stream error when zero events arrived");
 	assert.match(
-		String((guard as { message: string }).message),
-		/AI_STREAM_TRUNCATED/,
+		String((empty as { message: string }).message),
+		/AI_EMPTY_STREAM/,
 	);
 });
 
-// Regression: the terminal flag must be recorded BEFORE the consumer runs.
-// `finish()` can throw (enqueue onto a controller the SDK already closed); the
-// exception used to escape the channel wrapper before the flag was set, so the
-// backstop reported "ended without a final event" even though `done` had just
-// arrived — masking real provider outcomes (including 429s) with a fake error.
-test("a throwing consumer still leaves the terminal event recorded", async () => {
-	// Deliver one `done` event, and make the consumer throw while handling it.
+test("deltas without a terminal event finish normally, keeping their content", async () => {
+	// The provider ended (the command returned) but its `done` never reached the
+	// callback. Reporting TRUNCATED overwrote real answers; the correct outcome
+	// is to close the stream so the content the user already received is kept.
 	const { transport } = makeStub((channel) => {
-		setTimeout(() => channel.push({ type: "done", finish_reason: "stop" }), 10);
+		setTimeout(() => channel.push({ type: "text_delta", delta: "Hello" }), 5);
 	});
 	const seen: GatewayEvent[] = [];
 	const handle = gatewayStream(
-		{ providerId: "openai", model: "gpt-x", messages: [], streamId: "s-throw" },
-		(event) => {
-			seen.push(event);
-			if (event.type === "done") throw new Error("controller already closed");
+		{
+			providerId: "openai",
+			model: "gpt-x",
+			messages: [],
+			streamId: "s-partial",
 		},
+		(event) => seen.push(event),
 		transport,
 	);
-  assert.ok(handle);
-  await handle.done;
-  // The scripted `done` is delivered on a timer, so wait for it.
-  const until = Date.now() + 4000;
-  while (!seen.some((e) => e.type === "done") && Date.now() < until) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.ok(
-    seen.some((e) => e.type === "done"),
-    "the terminal event should have been delivered to the consumer",
-  );
-	// Outlive the 5s backstop window: it must not synthesize a truncation error.
-	await new Promise((resolve) => setTimeout(resolve, 6000));
-	const guard = seen.find((e) => e.type === "error");
+	assert.ok(handle);
+	await handle.done;
+	await new Promise((resolve) => setTimeout(resolve, 900));
 	assert.equal(
-		guard,
-		undefined,
-		"no truncation guard may be synthesized when a terminal event arrived",
+		seen.some((e) => e.type === "error"),
+		false,
+		"a partial-but-real answer must not be reported as an error",
 	);
+	assert.ok(
+		seen.some((e) => e.type === "done"),
+		"the stream must be closed so the answer is kept",
+	);
+	assert.ok(seen.some((e) => e.type === "text_delta" && e.delta === "Hello"));
 });
