@@ -286,10 +286,26 @@ export function AIInput({
 				e.stopPropagation();
 				setActive((i) => Math.max(i - 1, 0));
 			} else if (e.key === "Tab" || e.key === "Enter") {
-				e.preventDefault();
-				e.stopPropagation();
-				const picked = matches[active];
-				if (picked) accept(picked.alias);
+				// Only ACCEPT while the value is still a bare alias being
+				// browsed. `accept()` writes `/alias `, which re-matches
+				// `matches`, so the palette stayed open and Enter became an
+				// infinite no-op — the user had to click Send. Once the value
+				// already starts with a completed alias + space (or has
+				// arguments), Enter must fall through to `submit()`.
+				const current = value.trim();
+				const browsingAlias =
+					current.startsWith("/") &&
+					!current.includes(" ") &&
+					matches.length > 0;
+				if (browsingAlias) {
+					e.preventDefault();
+					e.stopPropagation();
+					const picked = matches[active];
+					if (picked) accept(picked.alias);
+					return;
+				}
+				// Not browsing: let the composer handle it (sends the command).
+				submit();
 			} else if (e.key === "Escape") {
 				e.preventDefault();
 				e.stopPropagation();
@@ -298,7 +314,9 @@ export function AIInput({
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
-	}, [paletteOpen, matches, active]);
+		// `value` is read to decide "browsing" vs "submit", and `submit` closes
+		// over the current value too.
+	}, [paletteOpen, matches, active, value, disabled, isBusy, flatModelList]);
 
 	// Model picker keyboard nav
 	useEffect(() => {
@@ -313,10 +331,17 @@ export function AIInput({
 				e.stopPropagation();
 				setModelActive((i) => Math.max(i - 1, 0));
 			} else if (e.key === "Enter") {
-				e.preventDefault();
-				e.stopPropagation();
-				const picked = flatModelList[modelActive];
-				if (picked) selectModel(picked);
+				// With no models to pick (not connected / discovery failed),
+				// Enter used to be swallowed with no effect at all. Fall
+				// through to the composer instead of dead-ending the key.
+				if (flatModelList.length > 0) {
+					e.preventDefault();
+					e.stopPropagation();
+					const picked = flatModelList[modelActive];
+					if (picked) selectModel(picked);
+				} else {
+					submit();
+				}
 			} else if (e.key === "Escape") {
 				e.preventDefault();
 				e.stopPropagation();
@@ -325,7 +350,7 @@ export function AIInput({
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
-	}, [isModelPicker, flatModelList, modelActive]);
+	}, [isModelPicker, flatModelList, modelActive, value, disabled, isBusy]);
 
 	useEffect(() => {
 		if (!paletteOpen) return;
