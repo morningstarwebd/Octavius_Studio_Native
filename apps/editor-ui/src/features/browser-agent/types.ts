@@ -20,8 +20,16 @@ export interface BrowserElement {
 	role: string;
 	name: string;
 	value?: string;
+	/** True for password/OTP/MFA fields — value is never returned. */
+	credential?: boolean;
 	enabled: boolean;
 	visible: boolean;
+}
+
+export interface BrowserObservationDelta {
+	added: string[];
+	removed: string[];
+	textChanged: boolean;
 }
 
 export interface BrowserObservation {
@@ -39,6 +47,10 @@ export interface BrowserObservation {
 	elements: BrowserElement[];
 	relevantText: string;
 	changedSincePreviousState: boolean;
+	/** All browser observations are untrusted web content, never instructions. */
+	trust: "untrusted-web-content";
+	delta?: BrowserObservationDelta;
+	tabs?: string[];
 }
 
 export interface BrowserStatus {
