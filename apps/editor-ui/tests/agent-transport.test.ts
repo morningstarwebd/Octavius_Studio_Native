@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 /**
- * agent-transport.test.ts — Phase 3 traffic-flip invariants (no live key,
- * no Tauri shell; runs in plain node).
+ * agent-transport.test.ts — Phase 5 transport locks (no live key, no Tauri
+ * shell; runs in plain node).
  *
- * 1. Default transport is the Rust gateway (Agent X no longer gets a
- *    key-carrying JS provider client unless a developer explicitly opts in).
- * 2. Legacy is reachable ONLY via the explicit localStorage flag; unknown
- *    values resolve to gateway.
- * 3. No silent fallback: when the native gateway is unreachable the model
- *    surfaces AI_GATEWAY_UNAVAILABLE and never attempts a direct network
- *    request (which is where the key would travel).
+ * There is exactly one transport: the Rust gateway. These tests lock that:
+ * 1. Agent X always gets the gateway model (`octavius-gateway`).
+ * 2. A stale `octavius.ai.transport=legacy` flag (Phase 3 remnant) is
+ *    IGNORED — the key-in-WebView path must not come back, even by hand.
+ * 3. No silent fallback: an unreachable gateway surfaces
+ *    AI_GATEWAY_UNAVAILABLE with zero direct network traffic.
  */
 import { test } from "node:test";
 import { createAgentModel } from "../src/features/editor/ai/model-client";
@@ -23,24 +22,9 @@ const CFG: AIConnectionConfig = {
 	id: "openai",
 	label: "OpenAI",
 	baseUrl: "https://api.openai.com/v1",
-	apiKey: "SECRET-MUST-NEVER-TRAVEL",
 	model: "gpt-x",
 	transport: "browser",
 };
-
-function setFlag(value: string | undefined) {
-	const store = new Map<string, string>();
-	if (value !== undefined) store.set("octavius.ai.transport", value);
-	(globalThis as Record<string, unknown>).localStorage = {
-		getItem: (key: string) => store.get(key) ?? null,
-		setItem: (key: string, val: string) => void store.set(key, val),
-		removeItem: (key: string) => void store.delete(key),
-	};
-}
-
-function clearFlag() {
-	(globalThis as Record<string, unknown>).localStorage = undefined;
-}
 
 /** V3 identity + generate surface (createAgentModel returns the V2 alias). */
 interface GatewayProbe {
@@ -51,8 +35,7 @@ interface GatewayProbe {
 	}) => Promise<unknown>;
 }
 
-test("default transport is gateway (no flag, no localStorage)", () => {
-	clearFlag();
+test("agent transport is always the gateway", () => {
 	assert.equal(resolveAgentTransport(), "gateway");
 	assert.equal(isLegacyAgentTransport(), false);
 	const model = createAgentModel(CFG) as unknown as GatewayProbe;
@@ -60,30 +43,23 @@ test("default transport is gateway (no flag, no localStorage)", () => {
 	assert.equal(model.modelId, "openai/gpt-x");
 });
 
-test("unknown flag values resolve to gateway, never legacy", () => {
-	setFlag("auto");
-	assert.equal(resolveAgentTransport(), "gateway");
-	setFlag("GATEWAY");
-	assert.equal(resolveAgentTransport(), "gateway");
-	setFlag("");
-	assert.equal(resolveAgentTransport(), "gateway");
-	clearFlag();
-});
-
-test("explicit legacy flag restores the JS provider client (dev opt-in)", () => {
-	setFlag("legacy");
+test("a stale legacy flag is ignored (fallback cannot be re-enabled)", () => {
+	(globalThis as Record<string, unknown>).localStorage = {
+		getItem: () => "legacy",
+		setItem: () => undefined,
+		removeItem: () => undefined,
+	};
 	try {
-		assert.equal(resolveAgentTransport(), "legacy");
-		assert.equal(isLegacyAgentTransport(), true);
+		assert.equal(resolveAgentTransport(), "gateway");
+		assert.equal(isLegacyAgentTransport(), false);
 		const model = createAgentModel(CFG) as unknown as GatewayProbe;
-		assert.equal(model.provider, "openai.chat");
+		assert.equal(model.provider, "octavius-gateway");
 	} finally {
-		clearFlag();
+		(globalThis as Record<string, unknown>).localStorage = undefined;
 	}
 });
 
 test("no silent fallback: unreachable gateway surfaces a clear error with zero direct network traffic", async () => {
-	clearFlag();
 	const model = createAgentModel(CFG) as unknown as GatewayProbe;
 	assert.equal(model.provider, "octavius-gateway");
 
