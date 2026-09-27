@@ -41,6 +41,10 @@ export function toLegacyMessages(messages: UIMessage[]): Message[] {
   return messages.map((m) => {
     const parts: Message["parts"] = [];
     let content = "";
+    // Reasoning models frequently answer inside their reasoning stream and emit
+    // no separate text part. Keeping the text means the message is never
+    // silently empty.
+    let reasoningText = "";
 
     for (const p of (m.parts as any[]) ?? []) {
       const type: string = p.type ?? "";
@@ -48,7 +52,15 @@ export function toLegacyMessages(messages: UIMessage[]): Message[] {
         content += p.text ?? "";
         parts.push({ type: "text", text: p.text ?? "" });
       } else if (type === "reasoning") {
-        parts.push({ type: "reasoning", reasoning: p.reasoning ?? "" });
+        // AI SDK v7 `ReasoningUIPart` carries the text in `text`. Reading
+        // `p.reasoning` (the v5 shape) always yielded "", so every reasoning
+        // event from a reasoning-first model rendered as an EMPTY block — the
+        // model was answering, and the UI showed nothing at all.
+        const reasoning: string = p.text ?? p.reasoning ?? "";
+        if (reasoning) {
+          parts.push({ type: "reasoning", reasoning });
+          reasoningText += reasoning;
+        }
       } else if (type.startsWith("tool-")) {
         const toolName: string = p.toolName ?? type.replace("tool-", "");
         const toolCallId: string = p.toolCallId;
@@ -108,7 +120,7 @@ export function toLegacyMessages(messages: UIMessage[]): Message[] {
     return {
       id: m.id,
       role: m.role,
-      content,
+      content: content.trim() ? content : reasoningText,
       parts,
     } as Message;
   });
