@@ -52,14 +52,16 @@ function visionMessage(frame: QueuedVisionFrame) {
 
 export function useAgentChat() {
 	const connection = useAIStore((s) => s.connection);
+	const sendTools = useAIStore((s) => s.sendTools);
 
 	const tools = useMemo(() => {
+		if (!sendTools) return {};
 		const cfg = useAIStore.getState().connection;
 		return withAgentTaskEnvelope(buildEditorTools(), {
 			model: cfg?.model ?? null,
 			provider: cfg?.id ?? null,
 		});
-	}, [connection]);
+	}, [connection, sendTools]);
 
 	const agent = useMemo(() => {
 		const cfg: AIConnectionConfig | null = connection ?? null;
@@ -105,7 +107,6 @@ export function useAgentChat() {
 			return null;
 		}
 	}, [connection, tools]);
-
 	const transport = useMemo(
 		() => (agent ? new DirectChatTransport({ agent }) : null),
 		[agent],
