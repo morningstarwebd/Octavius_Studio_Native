@@ -313,6 +313,10 @@ mod tests {
     fn configure_status_clear_round_trip() {
         let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let saved = take_active_meta_guard();
+        // The dev machine may have a REAL saved credential, which would make
+        // "a fresh store is disconnected" fail for the right reason. Clear it
+        // for the duration of the test, then restore.
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
         let mut vault = CredentialStore::new();
         assert!(!vault.status().connected);
         let status = vault
