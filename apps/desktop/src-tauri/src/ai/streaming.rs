@@ -100,15 +100,48 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
         .and_then(|c| c.as_array())
         .and_then(|a| a.first())
     {
-        if let Some(delta) = choice.get("delta") {
-            if let Some(text) = delta
-                .get("content")
-                .and_then(|c| c.as_str())
-                .filter(|s| !s.is_empty())
-            {
-                events.push(GatewayEvent::TextDelta {
-                    delta: crate::ai::security::redact_secrets(text),
-                });
+        // Some providers (and OpenRouter for some reasoning models) put a full
+        // `message` object — not a `delta` — on streaming chunks, or answer in
+        // a single non-stream-shaped chunk. Treat it like a delta so an answer
+        // in this shape is never silently dropped. `Null` entries are skipped
+        // by `flatten`.
+        let deltas: [&serde_json::Value; 2] = [
+            choice.get("delta").unwrap_or(&serde_json::Value::Null),
+            choice.get("message").unwrap_or(&serde_json::Value::Null),
+        ];
+        for delta in deltas.into_iter().filter(|v| !v.is_null()) {
+            // `content` is usually a string, but several providers stream it
+            // as an array of blocks (`[{type:"text",text:"…"}]`, sometimes
+            // mixed with `reasoning` blocks). A non-string shape used to be
+            // dropped without a word — now every text block is kept.
+            match delta.get("content") {
+                Some(serde_json::Value::String(text)) if !text.is_empty() => {
+                    events.push(GatewayEvent::TextDelta {
+                        delta: crate::ai::security::redact_secrets(text),
+                    });
+                }
+                Some(serde_json::Value::Array(blocks)) => {
+                    for block in blocks {
+                        let text = block
+                            .get("text")
+                            .and_then(|t| t.as_str())
+                            .filter(|s| !s.is_empty());
+                        let is_reasoning = block
+                            .get("type")
+                            .and_then(|t| t.as_str())
+                            .is_some_and(|t| t.contains("reasoning") || t.contains("thinking"));
+                        match (text, is_reasoning) {
+                            (Some(reasoning), true) => events.push(GatewayEvent::Reasoning {
+                                delta: crate::ai::security::redact_secrets(reasoning),
+                            }),
+                            (Some(answer), false) => events.push(GatewayEvent::TextDelta {
+                                delta: crate::ai::security::redact_secrets(answer),
+                            }),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
             }
             // Reasoning deltas: `reasoning` (OpenRouter) and `reasoning_content`
             // (DeepSeek-style) are both common on free reasoning models.
@@ -121,6 +154,26 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
                     events.push(GatewayEvent::Reasoning {
                         delta: crate::ai::security::redact_secrets(text),
                     });
+                }
+            }
+            // Newer OpenRouter reasoning models stream thinking as
+            // `reasoning_details: [{type:"reasoning.text", text:"…"}]`
+            // INSTEAD of a `reasoning` string. The old code only read the
+            // string keys, so every thinking token from these models was
+            // discarded and a reasoning-only run looked exactly like an empty
+            // response. Any `text`/`reasoning`/`content` string found on an
+            // array entry counts as a reasoning delta.
+            if let Some(details) = delta.get("reasoning_details").and_then(|d| d.as_array()) {
+                for entry in details {
+                    let text = ["text", "reasoning", "content", "summary"]
+                        .into_iter()
+                        .find_map(|key| entry.get(key).and_then(|v| v.as_str()))
+                        .filter(|s| !s.is_empty());
+                    if let Some(text) = text {
+                        events.push(GatewayEvent::Reasoning {
+                            delta: crate::ai::security::redact_secrets(text),
+                        });
+                    }
                 }
             }
             if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
@@ -297,6 +350,57 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, GatewayEvent::TextDelta { delta } if delta == "Answer")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::Done { finish_reason } if finish_reason == "stop")));
+    }
+
+    /// OpenRouter streams thinking for newer reasoning models as
+    /// `reasoning_details: [{type:"reasoning.text", text:"…"}]` with NO
+    /// `reasoning` string. These used to be discarded, so a reasoning-only
+    /// run (usage + stop, nothing else) surfaced as AI_EMPTY_RESPONSE even
+    /// though the provider was talking the whole time.
+    #[test]
+    fn reasoning_details_arrays_become_reasoning_events() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"Weighing","index":0},{"type":"reasoning.text","text":" options","index":1}]}}]}"#,
+        );
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::Reasoning { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, vec!["Weighing", " options"]);
+    }
+
+    /// Some providers stream `content` as an array of blocks. A non-string
+    /// shape used to be dropped silently — every text block is now kept, and
+    /// reasoning-typed blocks route to reasoning.
+    #[test]
+    fn content_arrays_become_text_events() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"content":[{"type":"text","text":"Hello"},{"type":"reasoning.text","text":"hmm"}]}}]}"#,
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::TextDelta { delta } if delta == "Hello")));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::Reasoning { delta } if delta == "hmm")));
+    }
+
+    /// Chunks carrying `message` instead of `delta` (single-shot-shaped
+    /// streaming frames) must produce the same events as delta chunks.
+    #[test]
+    fn message_objects_are_read_like_deltas() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"message":{"content":"Hi there"},"finish_reason":"stop"}]}"#,
+        );
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, GatewayEvent::TextDelta { delta } if delta == "Hi there")));
         assert!(events
             .iter()
             .any(|e| matches!(e, GatewayEvent::Done { finish_reason } if finish_reason == "stop")));
