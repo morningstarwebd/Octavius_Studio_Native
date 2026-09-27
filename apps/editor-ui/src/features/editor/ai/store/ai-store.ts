@@ -64,12 +64,7 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 	gateway: null,
 	busy: false,
 	lastError: null,
-	setConnection: (cfg) =>
-		set(
-			cfg
-				? { connection: { ...cfg, apiKey: undefined } }
-				: { connection: null },
-		),
+	setConnection: (cfg) => set({ connection: cfg }),
 	clearConnection: () => set({ connection: null }),
 	submitKey: async (args) => {
 		const transport = args.transport ?? nativeTransport;
@@ -131,7 +126,7 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 		const current = get().connection;
 		set({
 			busy: false,
-			connection: current ? { ...current, apiKey: undefined } : null,
+			connection: current,
 			gateway: {
 				connected: false,
 				provider: null,
