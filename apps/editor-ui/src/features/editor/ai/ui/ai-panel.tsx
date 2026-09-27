@@ -7,6 +7,7 @@ import { MediaSearchPanel } from "@/features/media-search/components/MediaSearch
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AI_SLOW_EVENT } from "../gateway/gateway-model";
 import { useAgentChat } from "../hooks/use-agent-chat";
 import { safeErrorMessage } from "../provider-registry";
 import {
@@ -373,6 +374,40 @@ export function AIPanel() {
 		: 0;
 	const isCoolingDown = cooldownRemaining > 0;
 
+	// Slow-provider feedback: how long the current run has been busy (shown
+	// after 5s so fast answers stay clean) + the gateway's first-token slow
+	// signal. Turns "Thinking… forever" into an actionable state.
+	const [busySince, setBusySince] = useState<number | null>(null);
+	const [providerSlow, setProviderSlow] = useState(false);
+	const [, setSlowTick] = useState(0);
+	const wasBusy = useRef(false);
+	useEffect(() => {
+		if (isBusy && !wasBusy.current) {
+			wasBusy.current = true;
+			setBusySince(Date.now());
+			setProviderSlow(false);
+		} else if (!isBusy && wasBusy.current) {
+			wasBusy.current = false;
+			setBusySince(null);
+			setProviderSlow(false);
+		}
+	}, [isBusy]);
+	useEffect(() => {
+		if (!isBusy) return;
+		const t = setInterval(() => setSlowTick((x) => x + 1), 1000);
+		return () => clearInterval(t);
+	}, [isBusy]);
+	useEffect(() => {
+		const onSlow = () => setProviderSlow(true);
+		window.addEventListener(AI_SLOW_EVENT, onSlow);
+		return () => window.removeEventListener(AI_SLOW_EVENT, onSlow);
+	}, []);
+	const busyElapsed =
+		busySince != null && isBusy
+			? Math.max(0, Math.floor((Date.now() - busySince) / 1000))
+			: 0;
+	const showElapsed = busyElapsed > 5;
+
 	useEffect(() => {
 		bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
 	}, [legacy.length, isBusy]);
@@ -462,10 +497,28 @@ export function AIPanel() {
 					style={{ flexShrink: 0 }}
 				>
 					<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#B9A3FF]" />
-					<span className="text-[11px] text-[#A5A1B5]">Working…</span>
-					<span className="ml-auto truncate text-[11px] text-[#6E6A79]">
-						{connection?.label ?? ""}
+					<span className="text-[11px] text-[#A5A1B5]">
+						Working…{showElapsed ? ` ${busyElapsed}s` : ""}
+						{providerSlow && (
+							<span className="text-[#ffd08a]">
+								{" "}
+								· provider slow — free tier may be queued
+							</span>
+						)}
 					</span>
+					{providerSlow ? (
+						<button
+							type="button"
+							onClick={() => setSettingsOpen(true)}
+							className="ml-auto shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#E7E7EA] hover:bg-[#222225]"
+						>
+							Change model
+						</button>
+					) : (
+						<span className="ml-auto truncate text-[11px] text-[#6E6A79]">
+							{connection?.label ?? ""}
+						</span>
+					)}
 				</div>
 			)}
 
@@ -551,7 +604,7 @@ export function AIPanel() {
 							{isBusy && (
 								<div className="flex items-center gap-2 text-[11px] text-[#6E6A79]">
 									<Loader2 className="h-3 w-3 animate-spin text-[#C5A7FF]" />
-									Thinking…
+									Thinking…{showElapsed ? ` ${busyElapsed}s` : ""}
 								</div>
 							)}
 							<div ref={bottomRef} />
