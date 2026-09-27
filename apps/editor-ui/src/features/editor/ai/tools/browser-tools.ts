@@ -104,13 +104,18 @@ export function buildBrowserTools() {
 			inputSchema: zodSchema(
 				z.object({
 					elementId: z.string().min(1),
+					pageStateId: z.string().min(1).optional(),
 					authorizationToken: z.string().min(32).optional(),
 				}),
 			),
-			execute: async ({ elementId, authorizationToken }) => {
+			execute: async ({ elementId, pageStateId, authorizationToken }) => {
 				try {
 					return result(
-						await browserService.click(elementId, authorizationToken),
+						await browserService.click(
+							elementId,
+							authorizationToken,
+							pageStateId ? { pageStateId } : undefined,
+						),
 					);
 				} catch (error) {
 					return failure(error);
@@ -119,18 +124,24 @@ export function buildBrowserTools() {
 		}),
 		browser_type: tool({
 			description:
-				"Type into a current text field reference returned by browser_observe.",
+				"Type into a current text field reference returned by browser_observe. Credential fields are blocked by the runtime.",
 			inputSchema: zodSchema(
 				z.object({
 					elementId: z.string().min(1),
 					text: z.string().max(10000),
+					pageStateId: z.string().min(1).optional(),
 					authorizationToken: z.string().min(32).optional(),
 				}),
 			),
-			execute: async ({ elementId, text, authorizationToken }) => {
+			execute: async ({ elementId, text, pageStateId, authorizationToken }) => {
 				try {
 					return result(
-						await browserService.type(elementId, text, authorizationToken),
+						await browserService.type(
+							elementId,
+							text,
+							authorizationToken,
+							pageStateId ? { pageStateId } : undefined,
+						),
 					);
 				} catch (error) {
 					return failure(error);
@@ -246,13 +257,7 @@ export function buildBrowserTools() {
 			inputSchema: zodSchema(z.object({ url: z.string().url().optional() })),
 			execute: async ({ url }) => {
 				try {
-					return result(
-						await browserService
-							.open()
-							.then(() =>
-								browserService.navigate(url ?? "https://example.com"),
-							),
-					);
+					return result(await browserService.createTab(url));
 				} catch (error) {
 					return failure(error);
 				}
@@ -261,20 +266,24 @@ export function buildBrowserTools() {
 		browser_switch_tab: tool({
 			description: "Switch to a visible browser tab.",
 			inputSchema: zodSchema(z.object({ tabId: z.string().min(1) })),
-			execute: async ({ tabId }) => ({
-				ok: false,
-				code: "ACTION_NOT_ALLOWED",
-				error: `Tab switching is not available for the current runtime: ${tabId}`,
-			}),
+			execute: async ({ tabId }) => {
+				try {
+					return result(await browserService.switchTab(tabId));
+				} catch (error) {
+					return failure(error);
+				}
+			},
 		}),
 		browser_close_tab: tool({
 			description: "Close a visible browser tab.",
 			inputSchema: zodSchema(z.object({ tabId: z.string().min(1) })),
-			execute: async ({ tabId }) => ({
-				ok: false,
-				code: "ACTION_NOT_ALLOWED",
-				error: `Tab closing is not available for the current runtime: ${tabId}`,
-			}),
+			execute: async ({ tabId }) => {
+				try {
+					return result(await browserService.closeTab(tabId));
+				} catch (error) {
+					return failure(error);
+				}
+			},
 		}),
 		browser_authorize_action: tool({
 			description:
