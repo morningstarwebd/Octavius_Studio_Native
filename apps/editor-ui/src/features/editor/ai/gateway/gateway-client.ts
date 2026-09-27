@@ -207,7 +207,9 @@ export function gatewayStream(
 	let sawTerminal = false;
 	let settled = false;
 	let cancelled = false;
+	let seenEvents = 0;
 	const channel = transport.registerChannel((event) => {
+		seenEvents += 1;
 		// Record the terminal flag BEFORE handing the event to the consumer.
 		// The consumer's handler can throw — e.g. `finish()` enqueueing onto a
 		// controller the SDK already closed — and that exception escaped this
@@ -216,6 +218,19 @@ export function gatewayStream(
 		// arrived. That masked every real outcome, including provider 429s.
 		const isTerminal = event.type === "done" || event.type === "error";
 		if (isTerminal) sawTerminal = true;
+		if (typeof console !== "undefined") {
+			// One line per stream, not per event: proves what actually reached
+			// the callback when a run misbehaves.
+			if (isTerminal) {
+				console.log(
+					`[ai] terminal event received: ${event.type} (events so far: ${seenEvents})`,
+				);
+			} else if (seenEvents === 1) {
+				console.log(
+					`[ai] first gateway event: ${event.type} (channel callback id ${channel?.id ?? -1})`,
+				);
+			}
+		}
 		try {
 			onEvent(event);
 		} catch {
@@ -233,20 +248,37 @@ export function gatewayStream(
 	};
 	settleRef = settle;
 	const { providerId, baseUrl, headers, streamId: _ignored, ...rest } = body;
-	// Backstop for a terminal event that never arrives (lost race, crashed
-	// provider task). Keeps the consumer from hanging until the hard cap.
+	// Rust's `octavius_ai_stream` returns ONLY after its read loop has ended, so
+	// the invoke resolution is AUTHORITATIVE: the provider is done. Any channel
+	// event it emitted before returning is already queued for the webview, so a
+	// short grace lets those land and then we close deterministically.
+	//
+	// The previous 5s "no terminal event => TRUNCATED" verdict was a guess, and
+	// it was wrong often enough to overwrite real outcomes (every successful
+	// answer, and every provider 429) with a fake error. Now: synthesize the
+	// terminal event the provider effectively sent.
 	let graceTimer: ReturnType<typeof setTimeout> | null = null;
 	const armGraceTimer = () => {
 		graceTimer = setTimeout(() => {
 			graceTimer = null;
 			if (settled || sawTerminal || cancelled) return;
+			const received = seenEvents;
 			settle();
-			onEvent({
-				type: "error",
-				message:
-					"AI_STREAM_TRUNCATED: the provider stream ended without a final event.",
-			});
-		}, 5000);
+			if (received === 0) {
+				// Nothing at all arrived: a real failure, and worth saying so.
+				onEvent({
+					type: "error",
+					message:
+						"AI_EMPTY_STREAM: the provider returned no events at all. The free tier may be rejecting or queuing this model.",
+				});
+				return;
+			}
+			// Deltas arrived but the terminal event did not. The stream is over
+			// (the command returned), so finish it; a genuinely empty answer is
+			// then reported by the model's own empty-response guard, with the real
+			// content preserved.
+			onEvent({ type: "done", finish_reason: "stop" });
+		}, 400);
 	};
 	const done = (async (): Promise<string> => {
 		try {
