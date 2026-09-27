@@ -444,3 +444,81 @@ test("hard cap aborts a permanently silent stream with AI_PROVIDER_TIMEOUT", asy
 		__setGatewayBudgetsForTests(45_000, 180_000);
 	}
 });
+
+// ── Terminal-event delivery (real production bug) ────────────────────────────
+// `octavius_ai_stream` returns `Ok(stream_id)` as soon as its loop ends, and
+// that invoke response can beat the channel events it already emitted. The
+// client used to dispose the channel on invoke resolution, which DROPPED the
+// final `error`/`done`: the provider failed in 1.5s and the user waited for
+// the 180s hard cap instead. These tests pin the corrected lifetime.
+test("an error event arriving AFTER the invoke resolves is still delivered", async () => {
+	const { calls, channels, transport } = makeStub();
+  const release = { current: null as null | (() => void) };
+  const stubTransport: GatewayTransport = {
+    ...transport,
+    invoke<T>(command: string): Promise<T> | null {
+      calls.push({ command });
+      if (command === "octavius_ai_stream") {
+        return new Promise<T>((resolve) => {
+          release.current = () => resolve(undefined as T);
+        });
+      }
+      return Promise.resolve(undefined as T);
+    },
+  };
+	const seen: GatewayEvent[] = [];
+	const handle = gatewayStream(
+		{ providerId: "openai", model: "gpt-x", messages: [], streamId: "s-race" },
+		(event) => seen.push(event),
+		stubTransport,
+	);
+	assert.ok(handle);
+	// Rust finishes first, THEN the channel message is delivered.
+  release.current?.();
+  await handle.done;
+	const channel = [...channels.values()][0];
+	channel?.push({ type: "error", message: "ResourceExhausted: limit reached" });
+	assert.equal(
+		seen.some((e) => e.type === "error"),
+		true,
+		"the terminal error must survive even if it lands after the invoke resolves",
+	);
+	// The channel is disposed once the terminal event is seen.
+	assert.equal(channel?.disposed, true);
+});
+
+test("a missing terminal event is backstopped instead of hanging", async () => {
+	const { calls, transport } = makeStub();
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			calls.push({ command });
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const seen: GatewayEvent[] = [];
+	const handle = gatewayStream(
+		{
+			providerId: "openai",
+			model: "gpt-x",
+			messages: [],
+			streamId: "s-nograce",
+		},
+		(event) => seen.push(event),
+		stubTransport,
+	);
+	assert.ok(handle);
+	await handle.done;
+	// No terminal event ever arrives: the guard must synthesize one so the
+	// consumer settles promptly instead of waiting for the hard cap.
+	const deadline = Date.now() + 8000;
+	while (!seen.some((e) => e.type === "error") && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	const guard = seen.find((e) => e.type === "error");
+	assert.ok(guard, "expected a truncation guard error");
+	assert.match(
+		String((guard as { message: string }).message),
+		/AI_STREAM_TRUNCATED/,
+	);
+});
