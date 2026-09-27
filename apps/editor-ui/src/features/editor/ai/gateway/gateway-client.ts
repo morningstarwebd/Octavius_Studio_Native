@@ -208,11 +208,20 @@ export function gatewayStream(
 	let settled = false;
 	let cancelled = false;
 	const channel = transport.registerChannel((event) => {
-		onEvent(event);
-		if (event.type === "done" || event.type === "error") {
-			sawTerminal = true;
-			settleRef();
+		// Record the terminal flag BEFORE handing the event to the consumer.
+		// The consumer's handler can throw — e.g. `finish()` enqueueing onto a
+		// controller the SDK already closed — and that exception escaped this
+		// wrapper before the flag was set, so the backstop then reported
+		// "stream ended without a final event" even though `done` had just
+		// arrived. That masked every real outcome, including provider 429s.
+		const isTerminal = event.type === "done" || event.type === "error";
+		if (isTerminal) sawTerminal = true;
+		try {
+			onEvent(event);
+		} catch {
+			// A consumer-side failure must not corrupt our terminal bookkeeping.
 		}
+		if (isTerminal) settleRef();
 	});
 	if (!channel) return null;
 	const streamId = body.streamId ?? randomStreamId();
