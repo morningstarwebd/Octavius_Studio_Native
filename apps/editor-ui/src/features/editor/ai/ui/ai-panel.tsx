@@ -7,6 +7,7 @@ import { MediaSearchPanel } from "@/features/media-search/components/MediaSearch
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { setFilePicker } from "../file-picker-bridge";
 import { AI_SLOW_EVENT } from "../gateway/gateway-model";
 import { useAgentChat } from "../hooks/use-agent-chat";
 import { safeErrorMessage } from "../provider-registry";
@@ -23,7 +24,6 @@ import {
 } from "../slash-commands";
 import { useAIStore } from "../store/ai-store";
 import { describePendingAction } from "../tools/approval-describe";
-import { setFilePicker } from "../file-picker-bridge";
 import {
 	executeEditorTool,
 	getEditorTool,
@@ -355,9 +355,7 @@ export function AIPanel() {
 		if (cmd.kind === "help") {
 			if (cmd.reason) {
 				appendSlashResult(
-					cmd.suggestion
-						? `${cmd.reason} ${cmd.suggestion}`
-						: cmd.reason,
+					cmd.suggestion ? `${cmd.reason} ${cmd.suggestion}` : cmd.reason,
 					"error",
 				);
 				return;
@@ -400,8 +398,8 @@ export function AIPanel() {
 				},
 			]);
 		} else {
-			executeEditorTool(cmd.name, cmd.args, { managed: true }).then(
-				(res) => reportSlashResult(cmd.name, res),
+			executeEditorTool(cmd.name, cmd.args, { managed: true }).then((res) =>
+				reportSlashResult(cmd.name, res),
 			);
 		}
 	};
@@ -424,7 +422,9 @@ export function AIPanel() {
 		}
 		const payload = summarizeToolResult(res.result);
 		appendSlashResult(
-			payload ? `${humanTool(toolName)}: ${payload}` : `${humanTool(toolName)}: done.`,
+			payload
+				? `${humanTool(toolName)}: ${payload}`
+				: `${humanTool(toolName)}: done.`,
 			payload ? "info" : "ok",
 		);
 	};
@@ -792,7 +792,24 @@ export function AIPanel() {
 					disabled={!hasConnection || isCoolingDown}
 					isBusy={isBusy}
 					onSend={handleSend}
-					onStop={() => stop?.()}
+					onStop={() => {
+						// `stop()` returns the SDK's abort promise. It rejects with
+						// AbortError on a user-initiated stop, which is EXPECTED —
+						// calling it without handling the rejection produced a
+						// stream of "signal is aborted without reason" console
+						// errors. The UI already treats this as "Stopped".
+						try {
+							const result = stop?.() as unknown;
+							if (
+								result &&
+								typeof (result as Promise<void>)?.catch === "function"
+							) {
+								void (result as Promise<void>).catch(() => undefined);
+							}
+						} catch {
+							// A synchronous throw from stop is equally expected.
+						}
+					}}
 					connection={
 						connection ? { id: connection.id, model: connection.model } : null
 					}
