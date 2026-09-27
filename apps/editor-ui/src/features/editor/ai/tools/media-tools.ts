@@ -11,7 +11,7 @@ import {
   nanoid,
 } from "@/features/editor/engine";
 import { handleFileUpload } from "@/store/upload-store";
-import { pickFiles } from "../file-picker-bridge";
+import { hasFilePicker, pickFiles } from "../file-picker-bridge";
 import { resolveUploadStrict, resolveFolderStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
 
@@ -120,12 +120,25 @@ export function buildMediaTools() {
       ),
       needsApproval: requiresApproval("import_media"),
       execute: async ({ directory, accept }) => {
+        // `setFilePicker` used to have zero call sites, so this always
+        // resolved [] and the tool failed for every user. Fail loudly instead
+        // of reporting a bogus "No files selected."
+        if (!hasFilePicker()) {
+          return {
+            ok: false,
+            imported: 0,
+            error:
+              "File picker is not available in this surface. Use the Media panel's Import button.",
+          };
+        }
         const files = await pickFiles({
           directory: Boolean(directory),
           accept: accept ?? "video/*,image/*,audio/*",
         });
         if (!files.length) {
-          return { ok: false, imported: 0, note: "No files selected." };
+          // Empty from a REGISTERED picker means the user dismissed it — not
+          // a failure.
+          return { ok: true, imported: 0, cancelled: true, summary: "Import cancelled." };
         }
         const report = await handleFileUpload(files);
         return {
