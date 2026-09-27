@@ -17,7 +17,7 @@ import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
 import { resolutionError, resolveClipStrict } from "./resolve";
 
-const BLEND_MODES = [
+export const BLEND_MODES = [
 	"normal",
 	"dissolve",
 	"darken",
