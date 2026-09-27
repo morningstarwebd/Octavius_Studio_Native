@@ -93,7 +93,20 @@ export function buildControlTools() {
       needsApproval: requiresApproval("play"),
       execute: async () => {
         engineStore.dispatch(setPlaying(true));
-        return { ok: true, verified: engineStore.getState().ui?.isPlaying === true, playing: true };
+        // The native clock is the playhead authority, so a store-only dispatch
+        // flipped the icon while nothing actually played. Drive both legs and
+        // verify against the NATIVE transport, not the store we just wrote.
+        const [transport] = await Promise.all([
+          driveNativeTransport({ type: "play" }),
+          Promise.resolve(driveNativeAudio({ type: "play" })),
+        ]);
+        const nativePlaying = transport?.playing ?? null;
+        return {
+          ok: true,
+          verified: nativePlaying ?? engineStore.getState().ui?.isPlaying === true,
+          playing: true,
+          via: nativePlaying === null ? "web" : "native",
+        };
       },
     }),
 
@@ -103,7 +116,19 @@ export function buildControlTools() {
       needsApproval: requiresApproval("pause"),
       execute: async () => {
         engineStore.dispatch(setPlaying(false));
-        return { ok: true, verified: engineStore.getState().ui?.isPlaying === false, playing: false };
+        const [transport] = await Promise.all([
+          driveNativeTransport({ type: "pause" }),
+          Promise.resolve(driveNativeAudio({ type: "pause" })),
+        ]);
+        const nativePlaying = transport?.playing ?? null;
+        return {
+          ok: true,
+          verified: nativePlaying === null
+            ? engineStore.getState().ui?.isPlaying === false
+            : nativePlaying === false,
+          playing: false,
+          via: nativePlaying === null ? "web" : "native",
+        };
       },
     }),
 
@@ -135,13 +160,21 @@ export function buildControlTools() {
         // Explicit null on BOTH clears the work area; individual nulls leave the other side alone.
         if (markInMs === null && markOutMs === null) {
           engineStore.dispatch(clearMarks());
+          // The native clock owns looping; a store-only clear never reached it.
+          await driveNativeTransport({ type: "loop", enabled: false, inMs: 0, outMs: 0 });
           const ui = engineStore.getState().ui;
           return { ok: true, verified: ui?.markIn == null && ui?.markOut == null, markInMs: null, markOutMs: null, cleared: true };
         }
         if (markInMs != null) engineStore.dispatch(setMarkIn(markInMs));
         if (markOutMs != null) engineStore.dispatch(setMarkOut(markOutMs));
         const ui = engineStore.getState().ui;
-        return { ok: true, verified: true, markInMs: ui?.markIn ?? null, markOutMs: ui?.markOut ?? null };
+        const inMs = ui?.markIn ?? 0;
+        const outMs = ui?.markOut ?? 0;
+        // Only meaningful with both ends set; a half-open area is a no-op that
+        // would otherwise enable an "always loops" state in the native clock.
+        const enabled = inMs > 0 && outMs > inMs;
+        await driveNativeTransport({ type: "loop", enabled, inMs, outMs });
+        return { ok: true, verified: true, markInMs: inMs, markOutMs: outMs, loopEnabled: enabled };
       },
     }),
 
