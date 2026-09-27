@@ -405,6 +405,11 @@ pub async fn octavius_ai_stream(
         let mut last_token = Instant::now();
         let mut event_total: u64 = 0;
         let mut saw_first = false;
+        // Frames the parser produced NOTHING from. Always counted (not only
+        // in debug): a run that ends with events>0 but unmapped>0 and no
+        // content is a parse-shape gap, not a provider stall — and that
+        // distinction decides whether the fix is here or in AI settings.
+        let mut unmapped_frames: u64 = 0;
         // Set when a terminal event is emitted so the OUTER loop stops too.
         // Previously only the inner `for` broke, so after a finish_reason frame
         // the loop went straight back to `stream.next().await` and could block
@@ -450,6 +455,8 @@ pub async fn octavius_ai_stream(
                         let events = sse_payload_to_events(&frame);
                         if !events.is_empty() {
                             last_token = Instant::now();
+                        } else if !frame.trim().is_empty() {
+                            unmapped_frames += 1;
                         }
                         if ai_debug_enabled() && events.is_empty() && !frame.trim().is_empty() {
                             // A frame we parsed but produced NOTHING from is
@@ -532,11 +539,12 @@ pub async fn octavius_ai_stream(
         ai_trace(
             "stream-end",
             format!(
-                "events={} elapsed_ms={} saw_first={} terminal_sent={}",
+                "events={} elapsed_ms={} saw_first={} terminal_sent={} unmapped={}",
                 event_total,
                 first_byte_at.elapsed().as_millis(),
                 saw_first,
-                terminal_sent
+                terminal_sent,
+                unmapped_frames
             ),
         );
         Ok::<(), String>(())
