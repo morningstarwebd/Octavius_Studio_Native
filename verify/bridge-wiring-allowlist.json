@@ -567,6 +567,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (vault) + Phase 4 (keyless UI)",
       "contractTest": "apps/editor-ui/tests/ai-store-vault.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_clear": {
+      "reason": "Drop the session credential; wipeVault=true also removes the OS-stored entry. Settings Clear and disconnect flows call it via ai-store forgetKey. Returns bool; never touches project state or returns key material.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (vault) + Phase 4 (keyless UI)",
+      "contractTest": "apps/editor-ui/tests/ai-store-vault.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
