@@ -1,9 +1,10 @@
 "use client";
 
+import { buildBrowserContext } from "@/features/browser-agent/browser-context";
 import { useChat } from "@ai-sdk/react";
 import { DirectChatTransport, ToolLoopAgent, stepCountIs } from "ai";
 import { useEffect, useMemo } from "react";
-import { createLanguageModel } from "../model-client";
+import { createAgentModel } from "../model-client";
 import {
 	beginAgentRun,
 	endAgentRun,
@@ -11,7 +12,6 @@ import {
 	withAgentTaskEnvelope,
 } from "../runtime/agent-tasks";
 import { buildProjectDigest } from "../runtime/context-digest";
-import { buildBrowserContext } from "@/features/browser-agent/browser-context";
 import {
 	type QueuedVisionFrame,
 	useVisionQueue,
@@ -70,9 +70,7 @@ export function useAgentChat() {
 		try {
 			return new ToolLoopAgent({
 				instructions: SYSTEM_PROMPT,
-				model: cfg
-					? createLanguageModel(cfg)
-					: createLanguageModel(EMPTY_CONFIG),
+				model: cfg ? createAgentModel(cfg) : createAgentModel(EMPTY_CONFIG),
 				tools,
 				stopWhen: stepCountIs(isFree ? 12 : MAX_AGENT_STEPS),
 				maxRetries: 2,
@@ -118,6 +116,7 @@ export function useAgentChat() {
 		id: "editor-ai",
 		// transport is always defined because the agent is always built (from the
 		// null-model agent when disconnected; sends fail gracefully upstream).
+		// biome-ignore lint/style/noNonNullAssertion: pre-existing invariant, see comment above.
 		transport: transport!,
 		// After the user responds to a tool-approval prompt, automatically resume
 		// the agent loop so it can continue executing (otherwise it stalls until
