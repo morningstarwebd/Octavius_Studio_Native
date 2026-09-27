@@ -405,6 +405,11 @@ pub async fn octavius_ai_stream(
         let mut last_token = Instant::now();
         let mut event_total: u64 = 0;
         let mut saw_first = false;
+        // Set when a terminal event is emitted so the OUTER loop stops too.
+        // Previously only the inner `for` broke, so after a finish_reason frame
+        // the loop went straight back to `stream.next().await` and could block
+        // on a socket the provider never closed.
+        let mut terminal_sent = false;
         loop {
             if cancel.load(Ordering::Relaxed) {
                 send(GatewayEvent::Error {
@@ -423,7 +428,19 @@ pub async fn octavius_ai_stream(
                 });
                 break;
             }
-            match stream.next().await {
+            // The watchdog above can only be evaluated BETWEEN chunks, so the
+            // wait itself is bounded. Without this, a slow-but-open connection
+            // blocked here forever and the 120s timeout never ran.
+            let next = match tokio::time::timeout(Duration::from_secs(15), stream.next()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    send(GatewayEvent::Error {
+                        message: "ACTION_TIMEOUT".into(),
+                    });
+                    break;
+                }
+            };
+            match next {
                 Some(Ok(bytes)) => {
                     last_bytes = Instant::now();
                     if ai_debug_enabled() {
@@ -461,11 +478,30 @@ pub async fn octavius_ai_stream(
                                 );
                             }
                             event_total += 1;
+                            let kind = match &event {
+                                GatewayEvent::TextDelta { .. } => "text",
+                                GatewayEvent::Reasoning { .. } => "reasoning",
+                                GatewayEvent::ToolCallDelta { .. } => "tool_call",
+                                GatewayEvent::Usage { .. } => "usage",
+                                GatewayEvent::Error { .. } => "error",
+                                GatewayEvent::Done { .. } => "done",
+                            };
                             send(event);
                             if terminal {
+                                terminal_sent = true;
+                                ai_trace(
+                                    "stream-terminal",
+                                    format!("kind={kind} event_no={event_total}"),
+                                );
                                 break;
                             }
                         }
+                    }
+                    // Stop reading once the provider has finished: the socket may
+                    // stay open indefinitely and blocking on it would hold the
+                    // command (and the JS stream) open for no reason.
+                    if terminal_sent {
+                        break;
                     }
                 }
                 Some(Err(error)) => {
@@ -478,10 +514,14 @@ pub async fn octavius_ai_stream(
                     // Clean close with no explicit finish (bare `[DONE]`,
                     // usage-only tail): terminate the JS stream explicitly so
                     // it never hangs open waiting for a `finish` part.
-                    // Harmless if `Done`/`Error` already closed the consumer.
+                    event_total += 1;
                     send(GatewayEvent::Done {
                         finish_reason: "stop".into(),
                     });
+                    ai_trace(
+                        "stream-terminal",
+                        format!("kind=done(event_count) event_no={event_total}"),
+                    );
                     break;
                 }
             }
@@ -492,10 +532,11 @@ pub async fn octavius_ai_stream(
         ai_trace(
             "stream-end",
             format!(
-                "events={} elapsed_ms={} saw_first={}",
+                "events={} elapsed_ms={} saw_first={} terminal_sent={}",
                 event_total,
                 first_byte_at.elapsed().as_millis(),
-                saw_first
+                saw_first,
+                terminal_sent
             ),
         );
         Ok::<(), String>(())
