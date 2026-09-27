@@ -196,16 +196,49 @@ export function gatewayStream(
 	onEvent: (event: GatewayEvent) => void,
 	transport: GatewayTransport = nativeTransport,
 ): GatewayStreamHandle | null {
-	const channel = transport.registerChannel(onEvent);
+	// Terminal events own the channel's lifetime. The Rust command returns
+	// `Ok(stream_id)` as soon as its loop ends, and that invoke response can
+	// arrive BEFORE the channel events it already emitted (they travel as
+	// separate IPC messages). Disposing on invoke resolution therefore used to
+	// unregister the callback and DROP the final `error`/`done` — the consumer
+	// never settled and only the hard timeout ever reported anything. That is
+	// how a real provider error surfaced to the user as "AI_PROVIDER_TIMEOUT".
+	let settleRef: () => void = () => undefined;
+	let sawTerminal = false;
+	let settled = false;
+	let cancelled = false;
+	const channel = transport.registerChannel((event) => {
+		onEvent(event);
+		if (event.type === "done" || event.type === "error") {
+			sawTerminal = true;
+			settleRef();
+		}
+	});
 	if (!channel) return null;
 	const streamId = body.streamId ?? randomStreamId();
-	let settled = false;
 	const settle = () => {
 		if (settled) return;
 		settled = true;
+		if (graceTimer != null) clearTimeout(graceTimer);
 		channel.dispose();
 	};
+	settleRef = settle;
 	const { providerId, baseUrl, headers, streamId: _ignored, ...rest } = body;
+	// Backstop for a terminal event that never arrives (lost race, crashed
+	// provider task). Keeps the consumer from hanging until the hard cap.
+	let graceTimer: ReturnType<typeof setTimeout> | null = null;
+	const armGraceTimer = () => {
+		graceTimer = setTimeout(() => {
+			graceTimer = null;
+			if (settled || sawTerminal || cancelled) return;
+			settle();
+			onEvent({
+				type: "error",
+				message:
+					"AI_STREAM_TRUNCATED: the provider stream ended without a final event.",
+			});
+		}, 5000);
+	};
 	const done = (async (): Promise<string> => {
 		try {
 			await transport.invoke<string>("octavius_ai_stream", {
@@ -224,15 +257,20 @@ export function gatewayStream(
 				// a bare numeric id or snake_case key is rejected as invalid args.
 				onEvent: `__CHANNEL__:${channel.id}`,
 			});
+			armGraceTimer();
 			return streamId;
-		} finally {
+		} catch (error) {
+			// An invoke rejection (invalid args, command missing) is terminal and
+			// must close the stream; the caller's `.catch` reports it.
 			settle();
+			throw error;
 		}
 	})();
 	return {
 		streamId,
 		done,
 		cancel: () => {
+			cancelled = true;
 			settle();
 			void transport
 				.invoke<boolean>("octavius_ai_cancel", { streamId })
