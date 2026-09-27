@@ -573,6 +573,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (vault) + Phase 4 (keyless UI)",
       "contractTest": "apps/editor-ui/tests/ai-store-vault.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_generate": {
+      "reason": "Non-streaming inference: the OpenAI-compatible body is forwarded verbatim and the vault attaches bearer auth server-side. Serves the V3 adapter's doGenerate. Errors are redacted and categorized (auth/ratelimit/model/provider); the key never leaves Rust.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 2 (V3 adapter)",
+      "contractTest": "apps/editor-ui/tests/gateway-conformance.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
