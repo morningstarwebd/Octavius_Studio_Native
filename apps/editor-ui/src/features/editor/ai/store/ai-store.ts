@@ -30,6 +30,15 @@ interface AIStoreState {
 	gateway: GatewayStatus | null;
 	busy: boolean;
 	lastError: string | null;
+	/**
+	 * Whether Agent X sends the full editor tool set (~150 schemas) to the
+	 * model. Small/free models routinely stall or return nothing on that
+	 * payload, while working fine in a plain chat client. Turning this off
+	 * gives a text-only agent — the fastest way to confirm a model works at
+	 * all before blaming the editor.
+	 */
+	sendTools: boolean;
+	setSendTools: (value: boolean) => void;
 	setConnection: (cfg: AIConnectionConfig | null) => void;
 	clearConnection: () => void;
 	/**
@@ -76,6 +85,8 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 	gateway: null,
 	busy: false,
 	lastError: null,
+	sendTools: true,
+	setSendTools: (value) => set({ sendTools: value }),
 	setConnection: (cfg) => set({ connection: cfg }),
 	clearConnection: () => set({ connection: null }),
 	submitKey: async (args) => {
