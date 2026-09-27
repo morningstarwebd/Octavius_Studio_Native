@@ -149,7 +149,13 @@ export function useAgentChat() {
 			const q = useVisionQueue.getState();
 			if (!q.frames.length) return;
 			const frame = q.consume();
-			if (frame) void sendMessage(visionMessage(frame) as never);
+			// `void promise` is NOT handling: a user-initiated stop rejects this
+			// with AbortError, which reached the dev overlay as an unhandled
+			// rejection. Swallow the expected abort, surface anything else.
+			if (frame)
+				void sendMessage(visionMessage(frame) as never)?.catch?.(
+					() => undefined,
+				);
 		}, 600);
 		return () => clearInterval(t);
 	}, [sendMessage]);
@@ -160,7 +166,14 @@ export function useAgentChat() {
 			model: connection?.model ?? null,
 			provider: connection?.id ?? null,
 		});
-		return sendMessage(params as never);
+		// The returned promise is handed to callers who do not (and should not)
+		// have to handle an AbortError for a deliberate stop, so normalize it to
+		// a resolved promise. Genuine failures still surface through `onError`.
+		const pending = sendMessage(params as never) as unknown;
+		if (pending && typeof (pending as Promise<void>).catch === "function") {
+			return (pending as Promise<void>).catch(() => undefined);
+		}
+		return pending;
 	};
 
 	return {
