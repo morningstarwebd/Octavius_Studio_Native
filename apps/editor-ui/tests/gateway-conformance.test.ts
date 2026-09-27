@@ -453,19 +453,19 @@ test("hard cap aborts a permanently silent stream with AI_PROVIDER_TIMEOUT", asy
 // the 180s hard cap instead. These tests pin the corrected lifetime.
 test("an error event arriving AFTER the invoke resolves is still delivered", async () => {
 	const { calls, channels, transport } = makeStub();
-  const release = { current: null as null | (() => void) };
-  const stubTransport: GatewayTransport = {
-    ...transport,
-    invoke<T>(command: string): Promise<T> | null {
-      calls.push({ command });
-      if (command === "octavius_ai_stream") {
-        return new Promise<T>((resolve) => {
-          release.current = () => resolve(undefined as T);
-        });
-      }
-      return Promise.resolve(undefined as T);
-    },
-  };
+	const release = { current: null as null | (() => void) };
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			calls.push({ command });
+			if (command === "octavius_ai_stream") {
+				return new Promise<T>((resolve) => {
+					release.current = () => resolve(undefined as T);
+				});
+			}
+			return Promise.resolve(undefined as T);
+		},
+	};
 	const seen: GatewayEvent[] = [];
 	const handle = gatewayStream(
 		{ providerId: "openai", model: "gpt-x", messages: [], streamId: "s-race" },
@@ -474,8 +474,8 @@ test("an error event arriving AFTER the invoke resolves is still delivered", asy
 	);
 	assert.ok(handle);
 	// Rust finishes first, THEN the channel message is delivered.
-  release.current?.();
-  await handle.done;
+	release.current?.();
+	await handle.done;
 	const channel = [...channels.values()][0];
 	channel?.push({ type: "error", message: "ResourceExhausted: limit reached" });
 	assert.equal(
@@ -520,5 +520,45 @@ test("a missing terminal event is backstopped instead of hanging", async () => {
 	assert.match(
 		String((guard as { message: string }).message),
 		/AI_STREAM_TRUNCATED/,
+	);
+});
+
+// Regression: the terminal flag must be recorded BEFORE the consumer runs.
+// `finish()` can throw (enqueue onto a controller the SDK already closed); the
+// exception used to escape the channel wrapper before the flag was set, so the
+// backstop reported "ended without a final event" even though `done` had just
+// arrived — masking real provider outcomes (including 429s) with a fake error.
+test("a throwing consumer still leaves the terminal event recorded", async () => {
+	// Deliver one `done` event, and make the consumer throw while handling it.
+	const { transport } = makeStub((channel) => {
+		setTimeout(() => channel.push({ type: "done", finish_reason: "stop" }), 10);
+	});
+	const seen: GatewayEvent[] = [];
+	const handle = gatewayStream(
+		{ providerId: "openai", model: "gpt-x", messages: [], streamId: "s-throw" },
+		(event) => {
+			seen.push(event);
+			if (event.type === "done") throw new Error("controller already closed");
+		},
+		transport,
+	);
+  assert.ok(handle);
+  await handle.done;
+  // The scripted `done` is delivered on a timer, so wait for it.
+  const until = Date.now() + 4000;
+  while (!seen.some((e) => e.type === "done") && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(
+    seen.some((e) => e.type === "done"),
+    "the terminal event should have been delivered to the consumer",
+  );
+	// Outlive the 5s backstop window: it must not synthesize a truncation error.
+	await new Promise((resolve) => setTimeout(resolve, 6000));
+	const guard = seen.find((e) => e.type === "error");
+	assert.equal(
+		guard,
+		undefined,
+		"no truncation guard may be synthesized when a terminal event arrived",
 	);
 });
