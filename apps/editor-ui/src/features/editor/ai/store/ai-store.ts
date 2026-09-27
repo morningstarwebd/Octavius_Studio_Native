@@ -1,27 +1,147 @@
 import { create } from "zustand";
+import {
+	type GatewayStatus,
+	type GatewayTransport,
+	gatewayClear,
+	gatewayConfigure,
+	gatewayStatus,
+	nativeTransport,
+} from "../gateway/gateway-client";
+import { redactSecrets, safeError } from "../security/credentials";
 import type { AIConnectionConfig } from "../types";
 
 /**
- * In-memory ONLY credential/connection store.
+ * Connection + vault-status store. Holds NO credential material: `connection`
+ * describes provider/model/endpoint only. API keys are submitted write-only
+ * to the Rust vault via {@link submitKey} (a transient call argument, never
+ * stored) and can never be read back.
  *
- * Deliberately NOT persisted (no zustand `persist`, no localStorage, no IndexedDB).
- * On page reload this store is empty — the user re-enters their key.
- * This keeps API credentials out of Project, EngineStore, autosave, and exports.
+ * Deliberately NOT persisted (no zustand `persist`, no localStorage, no
+ * IndexedDB). On reload the vault session is empty unless the user opted
+ * into OS-store persistence ("Remember on this PC").
  */
 interface AIStoreState {
-  connection: AIConnectionConfig | null;
-  setConnection: (cfg: AIConnectionConfig | null) => void;
-  clearConnection: () => void;
+	connection: AIConnectionConfig | null;
+	/** Last known vault status (connected / provider / model / persisted). */
+	gateway: GatewayStatus | null;
+	busy: boolean;
+	lastError: string | null;
+	setConnection: (cfg: AIConnectionConfig | null) => void;
+	clearConnection: () => void;
+	/**
+	 * Submit a credential to the vault and, on success, remember the
+	 * (keyless) connection. The key is a transient argument — it is never
+	 * written into the store. Returns `{ ok: false, error }` instead of
+	 * throwing so the settings UI can toast the reason.
+	 */
+	submitKey: (args: {
+		id: AIConnectionConfig["id"];
+		label: string;
+		baseUrl: string;
+		model: string;
+		apiKey: string;
+		persist: boolean;
+		transport?: GatewayTransport;
+	}) => Promise<{ ok: boolean; error?: string }>;
+	/** Re-read vault status (e.g. on dialog open). */
+	refreshGateway: (transport?: GatewayTransport) => Promise<void>;
+	/** Drop the session credential (and optionally the OS-stored entry). */
+	forgetKey: (
+		wipeVault: boolean,
+		transport?: GatewayTransport,
+	) => Promise<void>;
 }
 
 export type { AIConnectionConfig };
 
-export const useAIStore = create<AIStoreState>((set) => ({
-  connection: null,
-  setConnection: (cfg) => set({ connection: cfg }),
-  clearConnection: () => set({ connection: null }),
+function toErrorMessage(err: unknown): string {
+	const raw = err instanceof Error ? err.message : String(err);
+	return redactSecrets(raw).slice(0, 300);
+}
+
+export const useAIStore = create<AIStoreState>((set, get) => ({
+	connection: null,
+	gateway: null,
+	busy: false,
+	lastError: null,
+	setConnection: (cfg) =>
+		set(
+			cfg
+				? { connection: { ...cfg, apiKey: undefined } }
+				: { connection: null },
+		),
+	clearConnection: () => set({ connection: null }),
+	submitKey: async (args) => {
+		const transport = args.transport ?? nativeTransport;
+		set({ busy: true, lastError: null });
+		try {
+			const result = gatewayConfigure(
+				args.id,
+				args.model,
+				args.apiKey,
+				args.persist,
+				transport,
+			);
+			if (!result) {
+				const error =
+					"Native AI gateway is unavailable (not running under Tauri).";
+				set({ busy: false, lastError: error });
+				return { ok: false, error };
+			}
+			const status = await result;
+			set({
+				connection: {
+					id: args.id,
+					label: args.label,
+					baseUrl: args.baseUrl,
+					model: status.model ?? args.model,
+				},
+				gateway: status,
+				busy: false,
+			});
+			return { ok: true };
+		} catch (err) {
+			safeError("ai-store", err);
+			const error = toErrorMessage(err);
+			set({ busy: false, lastError: error });
+			return { ok: false, error };
+		}
+	},
+	refreshGateway: async (transport) => {
+		const result = gatewayStatus(transport ?? nativeTransport);
+		if (!result) {
+			set({ gateway: null });
+			return;
+		}
+		try {
+			set({ gateway: await result });
+		} catch (err) {
+			safeError("ai-store", err);
+			set({ gateway: null });
+		}
+	},
+	forgetKey: async (wipeVault, transport) => {
+		const t = transport ?? nativeTransport;
+		set({ busy: true });
+		try {
+			await gatewayClear(wipeVault, t)?.catch(() => undefined);
+		} catch (err) {
+			safeError("ai-store", err);
+		}
+		const current = get().connection;
+		set({
+			busy: false,
+			connection: current ? { ...current, apiKey: undefined } : null,
+			gateway: {
+				connected: false,
+				provider: null,
+				model: null,
+				persisted: false,
+			},
+		});
+	},
 }));
 
 export function getAIConnection(): AIConnectionConfig | null {
-  return useAIStore.getState().connection;
+	return useAIStore.getState().connection;
 }
