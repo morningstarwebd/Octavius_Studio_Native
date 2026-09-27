@@ -20,6 +20,16 @@ export function setFilePicker(fn: FilePickerImpl | null): void {
   impl = fn;
 }
 
+/** True when a real picker has been registered (otherwise callers must say so). */
+export function hasFilePicker(): boolean {
+  return impl != null;
+}
+
+/**
+ * Ask the user for files. An empty array is AMBIGUOUS by design — it can mean
+ * "user cancelled" or "no picker registered" — so callers use {@link hasFilePicker}
+ * to tell those apart. A registered picker must resolve `[]` on cancel.
+ */
 export function pickFiles(opts: FilePickerOptions = {}): Promise<File[]> {
   if (!impl) return Promise.resolve([]);
   return impl(opts);
