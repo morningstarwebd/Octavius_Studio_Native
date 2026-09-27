@@ -40,6 +40,19 @@ export interface GatewayModelConfig {
 	transport?: GatewayTransport;
 }
 
+/** Fired on the global scope when a stream is silent past the first-token budget. */
+export const AI_SLOW_EVENT = "octavius:ai-slow";
+
+/** Budgets are module-level (not per-call) so tests can shrink them. */
+export let gatewayFirstTokenMs = 45_000;
+export let gatewayHardCapMs = 180_000;
+
+/** Test-only budget override (ES module bindings are read-only to importers). */
+export function __setGatewayBudgetsForTests(firstMs: number, capMs: number) {
+	gatewayFirstTokenMs = firstMs;
+	gatewayHardCapMs = capMs;
+}
+
 type OpenAIMessage = Record<string, unknown>;
 type OpenAITool = Record<string, unknown>;
 
@@ -308,7 +321,26 @@ export function createGatewayModel(
 						}
 						openCalls.clear();
 					};
+					// Hang guards: a silent provider must surface instead of
+					// spinning "Thinking…" forever. `markProgress` runs on every
+					// gateway event; the slow timer notifies the UI (which owns
+					// the nudge copy); the hard cap aborts and errors the stream.
+					let settled = false;
+					let firstTokenAt: number | null = null;
+					let slowTimer: ReturnType<typeof setTimeout> | null = null;
+					let capTimer: ReturnType<typeof setTimeout> | null = null;
+					const settle = () => {
+						settled = true;
+						if (slowTimer != null) clearTimeout(slowTimer);
+						if (capTimer != null) clearTimeout(capTimer);
+						slowTimer = null;
+						capTimer = null;
+					};
+					const markProgress = () => {
+						if (firstTokenAt == null) firstTokenAt = Date.now();
+					};
 					const finish = (raw: string | null) => {
+						settle();
 						closeText();
 						closeCalls();
 						controller.enqueue({
@@ -322,6 +354,7 @@ export function createGatewayModel(
 					const handle = gatewayStream(
 						body,
 						(event: import("./gateway-client").GatewayEvent) => {
+							markProgress();
 							switch (event.type) {
 								case "text_delta": {
 									if (!textOpen) {
@@ -370,6 +403,7 @@ export function createGatewayModel(
 									break;
 								}
 								case "error": {
+									settle();
 									closeText();
 									closeCalls();
 									controller.enqueue({
@@ -384,6 +418,7 @@ export function createGatewayModel(
 						transport,
 					);
 					if (!handle) {
+						settle();
 						controller.enqueue({
 							type: "error",
 							error: new Error(
@@ -393,9 +428,52 @@ export function createGatewayModel(
 						controller.close();
 						return;
 					}
+					slowTimer = setTimeout(() => {
+						slowTimer = null;
+						if (!settled && firstTokenAt == null) {
+							try {
+								const scope = globalThis as unknown as {
+									dispatchEvent?: (event: unknown) => boolean;
+								};
+								if (
+									typeof CustomEvent !== "undefined" &&
+									typeof scope.dispatchEvent === "function"
+								) {
+									scope.dispatchEvent(
+										new CustomEvent(AI_SLOW_EVENT, {
+											detail: { elapsedMs: gatewayFirstTokenMs },
+										}),
+									);
+								}
+							} catch {
+								// Non-DOM host (unit tests) — the hard cap below still fires.
+							}
+						}
+					}, gatewayFirstTokenMs);
+					capTimer = setTimeout(() => {
+						if (settled) return;
+						settle();
+						try {
+							handle.cancel();
+						} catch {
+							// Cancel is best-effort; the error part below is the signal.
+						}
+						try {
+							controller.enqueue({
+								type: "error",
+								error: new Error(
+									"AI_PROVIDER_TIMEOUT: no response from the provider — the free tier may be queued. Try again or switch models.",
+								),
+							});
+							controller.close();
+						} catch {
+							// Consumer already gone — nothing to report to.
+						}
+					}, gatewayHardCapMs);
 					options.abortSignal?.addEventListener(
 						"abort",
 						() => {
+							settle();
 							handle.cancel();
 							try {
 								controller.close();
@@ -406,6 +484,7 @@ export function createGatewayModel(
 						{ once: true },
 					);
 					void handle.done.catch((error: unknown) => {
+						settle();
 						try {
 							controller.enqueue({
 								type: "error",
