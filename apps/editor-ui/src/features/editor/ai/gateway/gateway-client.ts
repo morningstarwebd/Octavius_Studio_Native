@@ -121,6 +121,34 @@ export function gatewayStatus(
 	return transport.invoke<GatewayStatus>("octavius_ai_status");
 }
 
+/**
+ * Submit a credential to the vault. Write-only: the key travels one way
+ * into Rust (session memory or OS store) and is never returned to JS.
+ * Returns the vault status (connected / provider / model / persisted).
+ */
+export function gatewayConfigure(
+	providerId: string,
+	model: string,
+	apiKey: string,
+	persist: boolean,
+	transport: GatewayTransport = nativeTransport,
+): Promise<GatewayStatus> | null {
+	return transport.invoke<GatewayStatus>("octavius_ai_configure", {
+		providerId,
+		model,
+		apiKey,
+		persist,
+	});
+}
+
+/** Drop the session credential; `wipeVault` also removes the OS-stored entry. */
+export function gatewayClear(
+	wipeVault: boolean,
+	transport: GatewayTransport = nativeTransport,
+): Promise<boolean> | null {
+	return transport.invoke<boolean>("octavius_ai_clear", { wipeVault });
+}
+
 export function gatewayGenerate(
 	body: Omit<GatewayChatBody, "stream"> & {
 		providerId: string;
