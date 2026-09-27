@@ -14,6 +14,8 @@
 
 export type GatewayEvent =
 	| { type: "text_delta"; delta: string }
+	/** Live thinking from reasoning-first models; never part of the answer. */
+	| { type: "reasoning"; delta: string }
 	| {
 			type: "tool_call_delta";
 			index: number;
