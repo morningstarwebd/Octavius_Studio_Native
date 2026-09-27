@@ -335,6 +335,11 @@ mod tests {
         assert!(!CredentialStore::delete_persisted(&account).unwrap());
     }
 
+    /// The `llm/active` marker is a single shared OS keyring entry, so every
+    /// test that touches it must hold this lock — otherwise cargo's parallel
+    /// test threads clobber each other and the assertions become flaky.
+    static MARKER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Save any pre-existing active marker so these tests never clobber a
     /// real persisted credential's marker on the dev machine.
     fn take_active_meta_guard() -> Option<String> {
@@ -360,6 +365,7 @@ mod tests {
 
     #[test]
     fn persisted_marker_restores_status_without_loading_secret() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let saved = take_active_meta_guard();
         let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
         let mut vault = CredentialStore::new();
@@ -397,6 +403,7 @@ mod tests {
 
     #[test]
     fn session_only_configure_clears_stale_marker() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let saved = take_active_meta_guard();
         let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
         let mut vault = CredentialStore::new();
