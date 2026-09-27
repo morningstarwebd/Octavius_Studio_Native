@@ -579,6 +579,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 2 (V3 adapter)",
       "contractTest": "apps/editor-ui/tests/gateway-conformance.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_stream": {
+      "reason": "Streaming inference over a Tauri Channel<GatewayEvent>. The caller-generated stream_id is registered before the first byte so octavius_ai_cancel is valid immediately; the channel is always disposed on terminal event, error, or cancel. Serves the V3 adapter's doStream — the path every Agent X token flows through.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 2 (V3 adapter) + Phase 3 (agent traffic)",
+      "contractTest": "apps/editor-ui/tests/gateway-conformance.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
