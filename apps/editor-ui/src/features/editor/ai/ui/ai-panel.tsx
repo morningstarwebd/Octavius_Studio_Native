@@ -23,6 +23,7 @@ import {
 } from "../slash-commands";
 import { useAIStore } from "../store/ai-store";
 import { describePendingAction } from "../tools/approval-describe";
+import { setFilePicker } from "../file-picker-bridge";
 import {
 	executeEditorTool,
 	getEditorTool,
@@ -240,6 +241,49 @@ export function AIPanel() {
 		text: string,
 		tone: SlashResult["tone"] = "info",
 	) => setSlashResults((r) => [...r, { id: ++slashSeq.current, text, tone }]);
+
+	// Register a real file picker while the panel is mounted. Without this,
+	// `import_media` (and therefore `/import`) had NO picker to call and failed
+	// for every user with "No files selected." Resolves `[]` on cancel, which
+	// the tool now reports as a cancellation rather than an error.
+	useEffect(() => {
+		setFilePicker((opts) => {
+			if (typeof document === "undefined") return Promise.resolve([]);
+			return new Promise<File[]>((resolve) => {
+				const input = document.createElement("input");
+				input.type = "file";
+				input.multiple = true;
+				if (opts.directory) {
+					input.setAttribute("webkitdirectory", "");
+					input.setAttribute("directory", "");
+				}
+				if (opts.accept) input.accept = opts.accept;
+				input.style.display = "none";
+				document.body.appendChild(input);
+				let settled = false;
+				const finish = (files: File[]) => {
+					if (settled) return;
+					settled = true;
+					input.remove();
+					resolve(files);
+				};
+				input.addEventListener("change", () => {
+					finish(Array.from(input.files ?? []));
+				});
+				// No reliable cancel event exists; focus returning to the
+				// window without a change event means the user dismissed it.
+				window.addEventListener(
+					"focus",
+					() => {
+						setTimeout(() => finish([]), 400);
+					},
+					{ once: true },
+				);
+				input.click();
+			});
+		});
+		return () => setFilePicker(null);
+	}, []);
 
 	const resolveSlashApproval = (id: number, approved: boolean) => {
 		const a = slashApprovals.find((x) => x.id === id);
