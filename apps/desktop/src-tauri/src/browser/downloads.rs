@@ -4,6 +4,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::path_policy::validate_download;
 
 pub fn newest_download(root: &Path, filename: &str) -> Result<PathBuf, String> {
+    // Exact staged-artifact match first (download event IDs map to exact
+    // filenames recorded by the worker); substring/newest fallback only for
+    // legacy callers that pass a bare filename hint.
+    if !filename.is_empty() {
+        let exact = root.join(filename);
+        if exact.is_file() {
+            return validate_download(root, &exact);
+        }
+    }
     let mut candidates = std::fs::read_dir(root)
         .map_err(|error| format!("DOWNLOAD_FAILED: {error}"))?
         .filter_map(Result::ok)
