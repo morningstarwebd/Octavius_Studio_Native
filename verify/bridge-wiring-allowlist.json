@@ -561,6 +561,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (vault) + Phase 4 (keyless UI)",
       "contractTest": "apps/editor-ui/tests/ai-store-vault.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_configure": {
+      "reason": "Write-only credential submit (provider_id, model, api_key, persist). The key travels one way into the Rust vault (session memory, or Windows Credential Manager when Remember is checked) and is never returned; the TS store keeps only the returned status. Called from ai-store submitKey.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (vault) + Phase 4 (keyless UI)",
+      "contractTest": "apps/editor-ui/tests/ai-store-vault.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
