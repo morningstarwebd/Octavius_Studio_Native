@@ -31,7 +31,6 @@ const EMPTY_CONFIG: AIConnectionConfig = {
 	id: "custom",
 	label: "",
 	baseUrl: "",
-	apiKey: "",
 	model: "",
 	transport: "browser",
 };
