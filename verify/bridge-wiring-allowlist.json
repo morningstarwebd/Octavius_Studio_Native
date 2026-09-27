@@ -585,6 +585,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 2 (V3 adapter) + Phase 3 (agent traffic)",
       "contractTest": "apps/editor-ui/tests/gateway-conformance.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_cancel": {
+      "reason": "Set the cancellation flag for a stream_id; the in-flight task emits ACTION_CANCELLED and the channel is disposed. Backs Agent X stop-generation and the client auto-cancel path. Returns false for unknown ids (no-op, never an error).",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 2 (V3 adapter)",
+      "contractTest": "apps/editor-ui/tests/gateway-conformance.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
