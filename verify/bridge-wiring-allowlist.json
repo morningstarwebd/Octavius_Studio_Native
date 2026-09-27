@@ -591,6 +591,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 2 (V3 adapter)",
       "contractTest": "apps/editor-ui/tests/gateway-conformance.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_discover": {
+      "reason": "Vault-authenticated /models listing for the settings Discover flow and the model picker. Returns model ids only; auth failures surface as categorized AI_AUTH errors without exposing the key. Replaces the deleted browser-side discovery that carried the key in fetch headers.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 5 (registry on vault)",
+      "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
