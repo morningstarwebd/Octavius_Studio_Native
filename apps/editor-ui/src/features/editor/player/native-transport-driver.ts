@@ -374,7 +374,10 @@ export function driveNativeTransport(
 		| { type: "toggle"; currentlyPlaying: boolean }
 		| { type: "seek"; timeMs: number }
 		| { type: "stepFrames"; frames: number }
-		| { type: "rate"; rate: number },
+		| { type: "rate"; rate: number }
+		// Added for the `loop` AI tool / `/loop`: the native clock owns looping,
+		// so a store-only work area never actually looped in the shell.
+		| { type: "loop"; enabled: boolean; inMs: number; outMs: number },
 ): Promise<NativePlaybackTransport | null> {
 	// Fix 7 — report the decision this function just made. Purely observational:
 	// the `return` below is unchanged, and nothing here can flip it. This is the
@@ -410,6 +413,12 @@ export function driveNativeTransport(
 				return nativeTransportRouter.stepFrames(intent.frames);
 			case "rate":
 				return nativeTransportRouter.setRate(intent.rate);
+			case "loop":
+				return nativeTransportRouter.setLoop(
+					intent.enabled,
+					intent.inMs,
+					intent.outMs,
+				);
 		}
 		// Unreachable: `intent.type` is a closed union and every member returns.
 		return Promise.resolve(null);
