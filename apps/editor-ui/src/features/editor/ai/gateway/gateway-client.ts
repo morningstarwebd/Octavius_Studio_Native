@@ -186,6 +186,17 @@ export interface GatewayStreamHandle {
  * *before* any bytes flow, so `cancel()` is valid from the first event.
  * The channel is always unregistered on terminal event, error, or cancel.
  */
+// Grace budgets are module-level (not per-call) so conformance tests can
+// shrink them. Production values below.
+export let graceQuietMs = 2000;
+export let graceMaxMs = 10_000;
+
+/** Test-only grace override (ES module bindings are read-only to importers). */
+export function __setGraceTimingsForTests(quietMs: number, maxMs: number) {
+	graceQuietMs = quietMs;
+	graceMaxMs = maxMs;
+}
+
 export function gatewayStream(
 	body: Omit<GatewayChatBody, "stream"> & {
 		providerId: string;
@@ -208,8 +219,10 @@ export function gatewayStream(
 	let settled = false;
 	let cancelled = false;
 	let seenEvents = 0;
+	let lastEventAt = Date.now();
 	const channel = transport.registerChannel((event) => {
 		seenEvents += 1;
+		lastEventAt = Date.now();
 		// Record the terminal flag BEFORE handing the event to the consumer.
 		// The consumer's handler can throw — e.g. `finish()` enqueueing onto a
 		// controller the SDK already closed — and that exception escaped this
@@ -256,12 +269,21 @@ export function gatewayStream(
 	// The previous 5s "no terminal event => TRUNCATED" verdict was a guess, and
 	// it was wrong often enough to overwrite real outcomes (every successful
 	// answer, and every provider 429) with a fake error. Now: synthesize the
-	// terminal event the provider effectively sent.
+	// terminal event the provider effectively sent — but only once the channel
+	// has gone QUIET. A fixed 400ms cutoff fired while late deltas were still
+	// landing and reported AI_EMPTY_RESPONSE for answers that were merely slow
+	// to cross the IPC bridge; re-arming while events arrive removes that race
+	// while staying deterministic (absolute cap, no hangs).
 	let graceTimer: ReturnType<typeof setTimeout> | null = null;
 	const armGraceTimer = () => {
-		graceTimer = setTimeout(() => {
+		const deadline = Date.now() + graceMaxMs;
+		const tick = () => {
 			graceTimer = null;
 			if (settled || sawTerminal || cancelled) return;
+			if (Date.now() - lastEventAt < graceQuietMs && Date.now() < deadline) {
+				graceTimer = setTimeout(tick, graceQuietMs);
+				return;
+			}
 			const received = seenEvents;
 			settle();
 			if (received === 0) {
@@ -274,11 +296,12 @@ export function gatewayStream(
 				return;
 			}
 			// Deltas arrived but the terminal event did not. The stream is over
-			// (the command returned), so finish it; a genuinely empty answer is
-			// then reported by the model's own empty-response guard, with the real
-			// content preserved.
+			// (the command returned) and the channel is quiet, so finish it; a
+			// genuinely empty answer is then reported by the model's own
+			// empty-response guard, with the real content preserved.
 			onEvent({ type: "done", finish_reason: "stop" });
-		}, 400);
+		};
+		graceTimer = setTimeout(tick, 400);
 	};
 	const done = (async (): Promise<string> => {
 		try {

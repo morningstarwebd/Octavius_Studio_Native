@@ -364,6 +364,16 @@ export function createGatewayModel(
 						if (!sawText && openCalls.size === 0 && !sawReasoning) {
 							// The provider finished without producing a single token we
 							// could show. Report it instead of ending the run silently.
+							// The event breakdown is the diagnosis: `usage done` with
+							// nothing else means the provider stopped with no content
+							// (common when a reasoning model chokes on the 161-tool
+							// set); missing event types that Rust traced as sent mean
+							// the shape fell through the SSE parser — check the
+							// `unmapped=` counter on the `[ai] stream-end` line.
+							const summary =
+								Object.entries(eventCounts)
+									.map(([kind, count]) => `${kind}=${count}`)
+									.join(" ") || "none";
 							console.warn(
 								"[ai] gateway stream produced no output",
 								eventCounts,
@@ -371,7 +381,7 @@ export function createGatewayModel(
 							controller.enqueue({
 								type: "error",
 								error: new Error(
-									"AI_EMPTY_RESPONSE: the model returned no output. Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.",
+									`AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}. Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
 								),
 							});
 							controller.close();
