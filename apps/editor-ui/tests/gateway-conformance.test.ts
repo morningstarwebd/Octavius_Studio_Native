@@ -328,3 +328,29 @@ test("gatewayStream cancel calls native cancel and disposes the channel", async 
 	await handle.done;
 	assert.deepEqual(seen, []);
 });
+
+test("stream invoke uses Tauri wire shape: camelCase onEvent as __CHANNEL__:<id>", async () => {
+	const { calls, transport } = makeStub();
+	const handle = gatewayStream(
+		{
+			providerId: "openai",
+			model: "gpt-x",
+			messages: [{ role: "user", content: "hi" }],
+			streamId: "s-wire",
+		},
+		() => undefined,
+		transport,
+	);
+	assert.ok(handle);
+	await handle.done;
+	const call = calls.find((c) => c.command === "octavius_ai_stream");
+	assert.ok(call, "expected an octavius_ai_stream invoke");
+	const args: Record<string, unknown> = call.args ?? {};
+	// Top-level command args are camelCase (Tauri maps to snake_case Rust
+	// params); the Channel value is the "__CHANNEL__:<id>" string form.
+	assert.match(String(args.onEvent), /^__CHANNEL__:\d+$/);
+	assert.ok(!("on_event" in args), "snake_case on_event is rejected by Tauri");
+	const request = args.request as Record<string, unknown>;
+	assert.equal(request.stream_id, "s-wire");
+	assert.ok(!("streamId" in request));
+});
