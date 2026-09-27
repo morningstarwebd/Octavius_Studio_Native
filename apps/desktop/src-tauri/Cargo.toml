@@ -35,6 +35,20 @@ uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 rfd = "0.14"
 
+# AI Gateway (Phase 1): authenticated provider transport + secret memory.
+# reqwest 0.12 is already in Cargo.lock (transitive via Tauri) — pinning the
+# same minor reuses it with zero lock churn. rustls-tls keeps TLS
+# self-contained on Windows (no OpenSSL dependency).
+reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
+# Stream iteration for SSE bodies (reqwest exposes the stream; this drives it).
+futures-util = "0.3"
+# OS credential store backend (Windows Credential Manager / DPAPI).
+# NOTE: `windows-native` is REQUIRED — without it keyring silently falls back
+# to a per-entry in-memory mock (set succeeds, cross-entry get => NoEntry).
+keyring = { version = "3", features = ["windows-native"] }
+# Zeroizing secret memory on drop.
+zeroize = "1"
+
 # Existing engine crates — reused as-is, never forked.
 # NOTE: deliberately NOT depending on octavius-desktop (Slint/winit shell)
 # to avoid nesting two window runtimes in one process.
