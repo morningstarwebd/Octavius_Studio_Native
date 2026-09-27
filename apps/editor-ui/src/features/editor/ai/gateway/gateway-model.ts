@@ -310,6 +310,11 @@ export function createGatewayModel(
 					const textId = "text-0";
 					const reasoningId = "reasoning-0";
 					let reasoningOpen = false;
+					// Progress accounting. A run that ends with no answer at all used
+					// to look identical to a hang, so we now say so explicitly.
+					let sawText = false;
+					let sawReasoning = false;
+					const eventCounts: Record<string, number> = {};
 
 					const closeText = () => {
 						if (textOpen) {
@@ -356,6 +361,22 @@ export function createGatewayModel(
 						closeReasoning();
 						closeText();
 						closeCalls();
+						if (!sawText && openCalls.size === 0 && !sawReasoning) {
+							// The provider finished without producing a single token we
+							// could show. Report it instead of ending the run silently.
+							console.warn(
+								"[ai] gateway stream produced no output",
+								eventCounts,
+							);
+							controller.enqueue({
+								type: "error",
+								error: new Error(
+									"AI_EMPTY_RESPONSE: the model returned no output. Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.",
+								),
+							});
+							controller.close();
+							return;
+						}
 						controller.enqueue({
 							type: "finish",
 							usage: mapUsage(usage),
@@ -368,8 +389,10 @@ export function createGatewayModel(
 						body,
 						(event: import("./gateway-client").GatewayEvent) => {
 							markProgress();
+							eventCounts[event.type] = (eventCounts[event.type] ?? 0) + 1;
 							switch (event.type) {
 								case "reasoning": {
+									sawReasoning = true;
 									if (!reasoningOpen) {
 										reasoningOpen = true;
 										controller.enqueue({
@@ -385,6 +408,7 @@ export function createGatewayModel(
 									break;
 								}
 								case "text_delta": {
+									if (event.delta.trim().length > 0) sawText = true;
 									closeReasoning();
 									if (!textOpen) {
 										textOpen = true;
