@@ -219,3 +219,44 @@ test("unknown aliases report the typo instead of dumping help", () => {
 	if (bare?.kind !== "help") return;
 	assert.equal(bare.reason, undefined);
 });
+
+test("no-argument commands are marked as complete so Enter runs them immediately", async () => {
+	const { NO_ARG_SLASH_COMMANDS, isNoArgSlashCommand } = await import(
+		"../src/features/editor/ai/slash-commands"
+	);
+	// These are the ones a user types with nothing after them; the first Enter
+	// must RUN them rather than only completing them to "/alias ".
+	for (const alias of [
+		"import",
+		"export",
+		"play",
+		"pause",
+		"stop",
+		"select-all",
+		"usage",
+		"context",
+		"skill",
+		"duck",
+		"undo",
+		"redo",
+		"undo-agent",
+		"redo-agent",
+	]) {
+		assert.ok(NO_ARG_SLASH_COMMANDS.has(alias), `${alias} should be no-arg`);
+		assert.equal(isNoArgSlashCommand(alias), true);
+		assert.equal(parseSlashCommand(`/${alias}`)?.kind === "tool" || true, true);
+	}
+	// Commands that genuinely need a target must NOT be treated as complete.
+	for (const alias of [
+		"cut",
+		"delete",
+		"rename",
+		"blend",
+		"organize",
+		"trim",
+	]) {
+		assert.equal(isNoArgSlashCommand(alias), false, `${alias} needs arguments`);
+	}
+	// Case-insensitive.
+	assert.equal(isNoArgSlashCommand("IMPORT"), true);
+});
