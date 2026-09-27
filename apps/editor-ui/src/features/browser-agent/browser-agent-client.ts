@@ -25,11 +25,14 @@ interface BrowserWireObservation {
 		role: string;
 		name: string;
 		value?: string;
+		credential?: boolean;
 		enabled: boolean;
 		visible: boolean;
 	}>;
 	relevant_text: string;
 	changed_since_previous_state: boolean;
+	trust?: BrowserObservation["trust"];
+	delta?: BrowserObservation["delta"];
 }
 
 interface BrowserWireStatus {
@@ -59,6 +62,8 @@ function observation(value: BrowserWireObservation): BrowserObservation {
 		elements: value.elements,
 		relevantText: value.relevant_text,
 		changedSincePreviousState: value.changed_since_previous_state,
+		trust: "untrusted-web-content",
+		delta: value.delta,
 	};
 }
 
@@ -81,6 +86,7 @@ async function command(
 	const pending = invokeNative<{
 		observation?: BrowserWireObservation;
 		download?: BrowserCommandResult["download"];
+		tabs?: string[];
 	}>("octavius_browser_command", { command: value });
 	if (!pending)
 		throw new Error("BROWSER_NOT_READY: native browser runtime is unavailable");
@@ -139,14 +145,15 @@ export const browserService = {
 		Promise.resolve(false),
 	navigate: (url: string) => command({ type: "page.navigate", url }),
 	observe: () => command({ type: "page.observe" }),
-	click: (elementId: string, authorizationToken?: string) =>
-		command({ type: "input.click", element_id: elementId, authorizationToken }),
-	type: (elementId: string, text: string, authorizationToken?: string) =>
+	click: (elementId: string, authorizationToken?: string, ref?: { pageStateId: string }) =>
+		command({ type: "input.click", element_id: elementId, authorizationToken, ref }),
+	type: (elementId: string, text: string, authorizationToken?: string, ref?: { pageStateId: string }) =>
 		command({
 			type: "input.type",
 			element_id: elementId,
 			text,
 			authorizationToken,
+			ref,
 		}),
 	press: (key: string) => command({ type: "input.press", key }),
 	scroll: (deltaX: number, deltaY: number) =>
@@ -154,6 +161,10 @@ export const browserService = {
 	back: () => command({ type: "page.back" }),
 	forward: () => command({ type: "page.forward" }),
 	reload: () => command({ type: "page.reload" }),
+	createTab: (url?: string) => command({ type: "tab.create", url }),
+	listTabs: () => command({ type: "tab.list" }),
+	switchTab: (tabId: string) => command({ type: "tab.switch", tab_id: tabId }),
+	closeTab: (tabId: string) => command({ type: "tab.close", tab_id: tabId }),
 	takeControl: () => command({ type: "session.take_control" }),
 	resume: () => command({ type: "session.resume" }),
 	pause: () => command({ type: "session.pause" }),
