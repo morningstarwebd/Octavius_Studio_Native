@@ -239,6 +239,10 @@ const ReasoningBlock = ({ part }: { part: ReasoningPart }) => {
       <Accordion
         type="single"
         collapsible
+        // Default OPEN: a reasoning-first model does its whole answer inside
+        // this stream, so a collapsed "Thinking" accordion rendered the reply
+        // as nothing at all. It can still be collapsed by the user.
+        defaultValue="reasoning"
         className="group w-full overflow-hidden rounded-lg border bg-muted/50"
       >
         <AccordionItem value="reasoning">
