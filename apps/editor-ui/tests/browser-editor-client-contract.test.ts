@@ -18,3 +18,25 @@ test("browser downloads enter native media and timeline authority", () => {
 	assert.match(shell, /commit_external_drop/);
 	assert.match(shell, /expected_revision/);
 });
+
+test("owned chromium is fail-closed with provenance", () => {
+	const runtime = readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8");
+	assert.match(runtime, /chromium::resolve/);
+	assert.match(runtime, /BROWSER_RUNTIME_UNAVAILABLE/);
+	assert.match(shell, /browser_asset_provenance/);
+	assert.match(runtime, /download_source_url/);
+	assert.doesNotMatch(runtime, /msedge\.exe/);
+	assert.doesNotMatch(runtime, /Google\\Chrome/);
+});
+
+test("floating browser workspace is mounted in the editor", () => {
+	const editor = readFileSync("src/features/editor/editor.tsx", "utf8");
+	assert.match(editor, /BrowserAgentWindow/);
+	const windowUi = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	assert.match(windowUi, /Take Control/);
+	assert.match(windowUi, /Resume Agent/);
+	assert.match(windowUi, /untrusted web content/);
+});
