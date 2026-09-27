@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::State;
 
+pub mod ai;
 pub mod browser;
 pub mod makra;
 pub mod media_providers;
@@ -191,6 +192,9 @@ pub struct AppState {
     /// must not become an 8 ms render cadence.
     pub preview_waker: PreviewWaker,
     pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
+    /// Rust AI Gateway state: the ONE LLM credential vault + in-flight
+    /// inference streams. Agent X reaches providers only through here.
+    pub ai: ai::credentials::AiGatewayState,
 }
 
 impl AppState {
@@ -220,6 +224,7 @@ impl AppState {
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             preview_waker: PreviewWaker::new(),
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
+            ai: ai::credentials::AiGatewayState::default(),
         }
     }
 
@@ -5508,6 +5513,14 @@ pub fn run() {
         octavius_browser_window_close,
         octavius_browser_window_front,
         octavius_research_extract,
+        ai::gateway::octavius_ai_status,
+        ai::gateway::octavius_ai_configure,
+        ai::gateway::octavius_ai_clear,
+        ai::gateway::octavius_ai_generate,
+        ai::gateway::octavius_ai_stream,
+        ai::gateway::octavius_ai_cancel,
+        ai::gateway::octavius_ai_discover,
+        ai::gateway::octavius_ai_test,
     ]);
     probe.stage(Stage::HandlerRegistered);
     let probe_window = probe.clone();
