@@ -1,3 +1,4 @@
+pub mod chromium;
 pub mod downloads;
 pub mod path_policy;
 pub mod permissions;
