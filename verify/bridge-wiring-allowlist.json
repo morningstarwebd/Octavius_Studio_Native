@@ -555,6 +555,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
       "contractTest": "apps/editor-ui/tests/native-waveform-contract.test.ts",
       "wiredOn": "2026-09-26"
+    },
+    "octavius_ai_status": {
+      "reason": "Read-only vault status (connected / provider / model / persisted). The AI settings dialog and model picker read it to render Connected state; it never carries key material. Off-shell (web build, unit tests) the client resolves null.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (vault) + Phase 4 (keyless UI)",
+      "contractTest": "apps/editor-ui/tests/ai-store-vault.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
