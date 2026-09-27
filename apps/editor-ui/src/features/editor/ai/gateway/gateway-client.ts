@@ -3,8 +3,9 @@
  *
  * Zero-dependency (no `@tauri-apps/api`): streaming rides a Channel-compatible
  * callback id registered through the same `window.__TAURI_INTERNALS__` surface
- * documented in `bridge/native-event-bridge.ts`. Rust `Channel<GatewayEvent>`
- * deserializes from that integer id and invokes it once per event.
+ * documented in `bridge/native-event-bridge.ts`. The id is sent as the
+ * `"__CHANNEL__:<id>"` string Tauri's `Channel` arg deserializer expects,
+ * and Rust invokes it once per event.
  *
  * Off-shell every entry point returns `null` (same convention as
  * `invokeNative`), so the web build and unit tests never touch IPC.
@@ -215,7 +216,11 @@ export function gatewayStream(
 					stream_id: streamId,
 					...rest,
 				},
-				on_event: channel.id,
+				// Tauri maps top-level args camelCase → snake_case (`onEvent` →
+				// `on_event`), and `Channel<T>` deserializes from the string
+				// `"__CHANNEL__:<id>"` (tauri/ipc/channel.rs `CommandArg` impl) —
+				// a bare numeric id or snake_case key is rejected as invalid args.
+				onEvent: `__CHANNEL__:${channel.id}`,
 			});
 			return streamId;
 		} finally {
