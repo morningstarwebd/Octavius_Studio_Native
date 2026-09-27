@@ -74,16 +74,24 @@ pub struct ConnectionTest {
     pub rate_limited: bool,
 }
 
-/// Diagnostics for provider debugging. OFF unless `OCTAVIUS_AI_DEBUG=1`.
+/// Diagnostics for provider debugging.
 ///
-/// This is how the "it works in another client but not here" class of bug gets
-/// settled: it prints the outbound request shape and the first bytes the
-/// provider actually sends back, with secrets redacted. Bounded output, never
-/// on by default.
+/// Two tiers:
+/// * `ai_debug_enabled` (`OCTAVIUS_AI_DEBUG=1`) prints the full outbound body
+///   and every raw SSE chunk — for when we need to diff against a client that
+///   works.
+/// * The always-on line below is ONE line per stream (start / first event /
+///   outcome). A stalled agent is otherwise completely invisible, and a silent
+///   "Thinking…" is the single hardest bug class to diagnose from the outside.
+///   Bounded, redacted, and cheap.
 fn ai_debug_enabled() -> bool {
     std::env::var("OCTAVIUS_AI_DEBUG")
         .map(|v| v == "1")
         .unwrap_or(false)
+}
+
+fn ai_trace(event: &str, detail: String) {
+    println!("[ai] {event}: {detail}");
 }
 
 fn ai_debug_log(label: &str, body: &str) {
@@ -289,9 +297,14 @@ pub async fn octavius_ai_stream(
         .lock()
         .insert(stream_id.clone(), cancel.clone());
 
-    let send = |event: GatewayEvent| {
+    let mut send = |event: GatewayEvent| {
+        if let GatewayEvent::Error { message } = &event {
+            ai_trace("stream-error", message.clone());
+        }
         let _ = on_event.send(event);
     };
+    // `send` is a closure over `on_event`; keep the borrow usable below.
+    let send = &mut send;
 
     let run = async {
         let client = http_client()?;
@@ -317,6 +330,22 @@ pub async fn octavius_ai_stream(
             // that works.
             ai_debug_log("request-body", &body.to_string());
         }
+        let tool_count = request
+            .tools
+            .as_ref()
+            .and_then(|t| t.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        ai_trace(
+            "stream-start",
+            format!(
+                "model={} msgs={} tools={} stream_id={}",
+                request.model,
+                request.messages.len(),
+                tool_count,
+                stream_id
+            ),
+        );
         let mut http = client
             .post(&endpoint.chat_url)
             .bearer_auth(secret.as_str())
@@ -374,6 +403,8 @@ pub async fn octavius_ai_stream(
         let mut buffer = String::new();
         let mut last_bytes = Instant::now();
         let mut last_token = Instant::now();
+        let mut event_total: u64 = 0;
+        let mut saw_first = false;
         loop {
             if cancel.load(Ordering::Relaxed) {
                 send(GatewayEvent::Error {
@@ -411,6 +442,25 @@ pub async fn octavius_ai_stream(
                         for event in events {
                             let terminal = matches!(event, GatewayEvent::Error { .. })
                                 || matches!(event, GatewayEvent::Done { .. });
+                            if !saw_first {
+                                saw_first = true;
+                                ai_trace(
+                                    "stream-first-event",
+                                    format!(
+                                        "kind={} t_ms={}",
+                                        match &event {
+                                            GatewayEvent::TextDelta { .. } => "text",
+                                            GatewayEvent::Reasoning { .. } => "reasoning",
+                                            GatewayEvent::ToolCallDelta { .. } => "tool_call",
+                                            GatewayEvent::Usage { .. } => "usage",
+                                            GatewayEvent::Error { .. } => "error",
+                                            GatewayEvent::Done { .. } => "done",
+                                        },
+                                        first_byte_at.elapsed().as_millis()
+                                    ),
+                                );
+                            }
+                            event_total += 1;
                             send(event);
                             if terminal {
                                 break;
@@ -436,6 +486,18 @@ pub async fn octavius_ai_stream(
                 }
             }
         }
+        // One line per stream, always on: a stall is otherwise invisible from
+        // outside, and "0 events" vs "N events" is the single most useful
+        // signal for telling a queue apart from a parse failure.
+        ai_trace(
+            "stream-end",
+            format!(
+                "events={} elapsed_ms={} saw_first={}",
+                event_total,
+                first_byte_at.elapsed().as_millis(),
+                saw_first
+            ),
+        );
         Ok::<(), String>(())
     };
 
