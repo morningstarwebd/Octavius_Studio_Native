@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
 	type GatewayEvent,
 	type GatewayTransport,
+	__setGraceTimingsForTests,
 	gatewayStream,
 } from "../src/features/editor/ai/gateway/gateway-client";
 import {
@@ -488,66 +489,121 @@ test("an error event arriving AFTER the invoke resolves is still delivered", asy
 });
 
 test("a missing terminal event is closed deterministically, not mislabelled", async () => {
-	const { calls, transport } = makeStub();
-	const stubTransport: GatewayTransport = {
-		...transport,
-		invoke<T>(command: string): Promise<T> | null {
-			calls.push({ command });
-			return Promise.resolve(undefined as T);
-		},
-	};
-	const seen: GatewayEvent[] = [];
-	const handle = gatewayStream(
-		{
-			providerId: "openai",
-			model: "gpt-x",
-			messages: [],
-			streamId: "s-nograce",
-		},
-		(event) => seen.push(event),
-		stubTransport,
-	);
-	assert.ok(handle);
-	await handle.done;
-	// Nothing at all arrived -> that IS a failure and must say so.
-	await new Promise((resolve) => setTimeout(resolve, 900));
-	const empty = seen.find((e) => e.type === "error");
-	assert.ok(empty, "expected an empty-stream error when zero events arrived");
-	assert.match(
-		String((empty as { message: string }).message),
-		/AI_EMPTY_STREAM/,
-	);
+	__setGraceTimingsForTests(50, 300);
+	try {
+		const { calls, transport } = makeStub();
+		const stubTransport: GatewayTransport = {
+			...transport,
+			invoke<T>(command: string): Promise<T> | null {
+				calls.push({ command });
+				return Promise.resolve(undefined as T);
+			},
+		};
+		const seen: GatewayEvent[] = [];
+		const handle = gatewayStream(
+			{
+				providerId: "openai",
+				model: "gpt-x",
+				messages: [],
+				streamId: "s-nograce",
+			},
+			(event) => seen.push(event),
+			stubTransport,
+		);
+		assert.ok(handle);
+		await handle.done;
+		// Nothing at all arrived -> that IS a failure and must say so.
+		await new Promise((resolve) => setTimeout(resolve, 900));
+		const empty = seen.find((e) => e.type === "error");
+		assert.ok(empty, "expected an empty-stream error when zero events arrived");
+		assert.match(
+			String((empty as { message: string }).message),
+			/AI_EMPTY_STREAM/,
+		);
+	} finally {
+		__setGraceTimingsForTests(2000, 10_000);
+	}
 });
 
 test("deltas without a terminal event finish normally, keeping their content", async () => {
-	// The provider ended (the command returned) but its `done` never reached the
-	// callback. Reporting TRUNCATED overwrote real answers; the correct outcome
-	// is to close the stream so the content the user already received is kept.
-	const { transport } = makeStub((channel) => {
-		setTimeout(() => channel.push({ type: "text_delta", delta: "Hello" }), 5);
-	});
-	const seen: GatewayEvent[] = [];
-	const handle = gatewayStream(
-		{
-			providerId: "openai",
-			model: "gpt-x",
-			messages: [],
-			streamId: "s-partial",
-		},
-		(event) => seen.push(event),
-		transport,
-	);
-	assert.ok(handle);
-	await handle.done;
-	await new Promise((resolve) => setTimeout(resolve, 900));
-	assert.equal(
-		seen.some((e) => e.type === "error"),
-		false,
-		"a partial-but-real answer must not be reported as an error",
-	);
-	assert.ok(
-		seen.some((e) => e.type === "done"),
-		"the stream must be closed so the answer is kept",
-	);
-	assert.ok(seen.some((e) => e.type === "text_delta" && e.delta === "Hello"));
+	__setGraceTimingsForTests(50, 300);
+	try {
+		// The provider ended (the command returned) but its `done` never reached the
+		// callback. Reporting TRUNCATED overwrote real answers; the correct outcome
+		// is to close the stream so the content the user already received is kept.
+		const { transport } = makeStub((channel) => {
+			setTimeout(() => channel.push({ type: "text_delta", delta: "Hello" }), 5);
+		});
+		const seen: GatewayEvent[] = [];
+		const handle = gatewayStream(
+			{
+				providerId: "openai",
+				model: "gpt-x",
+				messages: [],
+				streamId: "s-partial",
+			},
+			(event) => seen.push(event),
+			transport,
+		);
+		assert.ok(handle);
+		await handle.done;
+		await new Promise((resolve) => setTimeout(resolve, 900));
+		assert.equal(
+			seen.some((e) => e.type === "error"),
+			false,
+			"a partial-but-real answer must not be reported as an error",
+		);
+		assert.ok(
+			seen.some((e) => e.type === "done"),
+			"the stream must be closed so the answer is kept",
+		);
+		assert.ok(seen.some((e) => e.type === "text_delta" && e.delta === "Hello"));
+	} finally {
+		__setGraceTimingsForTests(2000, 10_000);
+	}
+});
+
+test("the grace waits while events are still landing, then closes", async () => {
+	// A fixed cutoff fired while late deltas were still crossing the bridge and
+	// reported AI_EMPTY_RESPONSE for answers that were merely slow. The grace
+	// must re-arm while events arrive and only close on quiet.
+	__setGraceTimingsForTests(150, 5000);
+	try {
+		const { transport } = makeStub((channel) => {
+			setTimeout(() => channel.push({ type: "text_delta", delta: "late" }), 5);
+			setTimeout(
+				() => channel.push({ type: "text_delta", delta: " arrival" }),
+				450,
+			);
+		});
+		const seen: GatewayEvent[] = [];
+		const handle = gatewayStream(
+			{
+				providerId: "openai",
+				model: "gpt-x",
+				messages: [],
+				streamId: "s-slow-bridge",
+			},
+			(event) => seen.push(event),
+			transport,
+		);
+		assert.ok(handle);
+		await handle.done;
+		await new Promise((resolve) => setTimeout(resolve, 2500));
+		assert.ok(
+			seen.some((e) => e.type === "text_delta" && e.delta === " arrival"),
+			"a delta landing after the first grace tick must still be kept",
+		);
+		assert.ok(
+			seen.some((e) => e.type === "done"),
+			"the stream must still close once the channel goes quiet",
+		);
+		assert.equal(
+			seen.some((e) => e.type === "error"),
+			false,
+			"slow-but-real content must not be reported as an error",
+		);
+	} finally {
+		__setGraceTimingsForTests(2000, 10_000);
+	}
 });
