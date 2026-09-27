@@ -1,0 +1,415 @@
+//! Rust AI Gateway: the ONLY LLM network boundary.
+//!
+//! Agent X (ToolLoopAgent + `RustGatewayLanguageModel`) talks to these Tauri
+//! commands. The gateway attaches the vault credential, validates the
+//! request, streams provider SSE as [`crate::ai::streaming::GatewayEvent`]s
+//! over a Tauri [`Channel`], redacts every error, and enforces cancellation.
+//!
+//! What the gateway NEVER does: plan, reason, pick tools, interpret results,
+//! or return secrets. It is transport + policy, not an agent.
+
+use futures_util::StreamExt;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+use tauri::{ipc::Channel, State};
+
+use crate::ai::credentials::{AiGatewayState, AiStatus};
+use crate::ai::providers::resolve_endpoint;
+use crate::ai::security::{redact_secrets, MAX_BODY_BYTES};
+use crate::ai::streaming::{split_sse_frames, sse_payload_to_events, GatewayEvent};
+
+/// Headers a caller may add. Auth/identity framing is always gateway-owned.
+fn extra_headers_allowed(name: &str) -> bool {
+    !matches!(
+        name.to_ascii_lowercase().as_str(),
+        "authorization" | "proxy-authorization" | "cookie" | "host" | "content-length"
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LlmRequest {
+    pub provider_id: String,
+    pub model: String,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub messages: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub tools: Option<serde_json::Value>,
+    #[serde(default)]
+    pub headers: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub temperature: Option<f32>,
+    /// Caller-generated id so `octavius_ai_cancel` works mid-stream.
+    #[serde(default)]
+    pub stream_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmResponse {
+    pub message: serde_json::Value,
+    pub usage: Option<LlmUsage>,
+    pub finish_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConnectionTest {
+    pub ok: bool,
+    pub category: String,
+    pub message: Option<String>,
+    pub rate_limited: bool,
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("Octavius-AIGateway/1.0")
+        .build()
+        .map_err(|error| redact_secrets(&error.to_string()))
+}
+
+fn validate_request(request: &LlmRequest) -> Result<(), String> {
+    if request.model.trim().is_empty() {
+        return Err("AI_MODEL_REQUIRED".into());
+    }
+    if request.messages.is_empty() {
+        return Err("AI_MESSAGES_REQUIRED".into());
+    }
+    let size = serde_json::to_string(&request.messages)
+        .map(|body| body.len())
+        .unwrap_or(usize::MAX);
+    if size > MAX_BODY_BYTES {
+        return Err("AI_REQUEST_TOO_LARGE".into());
+    }
+    if let Some(headers) = &request.headers {
+        if headers.keys().any(|name| !extra_headers_allowed(name)) {
+            return Err("AI_HEADER_BLOCKED".into());
+        }
+    }
+    Ok(())
+}
+
+fn chat_body(request: &LlmRequest, stream: bool) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "model": request.model,
+        "messages": request.messages,
+        "stream": stream,
+    });
+    if let Some(tools) = &request.tools {
+        body["tools"] = tools.clone();
+    }
+    if let Some(max_tokens) = request.max_tokens {
+        body["max_tokens"] = max_tokens.into();
+    }
+    if let Some(temperature) = request.temperature {
+        body["temperature"] = temperature.into();
+    }
+    if stream {
+        body["stream_options"] = serde_json::json!({ "include_usage": true });
+    }
+    body
+}
+
+fn categorize(status: u16, _message: &str) -> (bool, String, bool) {
+    match status {
+        401 | 403 => (false, "auth".into(), false),
+        404 => (false, "model".into(), false),
+        429 | 502 | 503 | 529 => (true, "ratelimit".into(), true),
+        _ => (false, "provider".into(), false),
+    }
+}
+
+fn error_message(status: u16, body: &str) -> String {
+    let short = body.trim().chars().take(200).collect::<String>();
+    let parsed: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let detail = parsed
+        .get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(|message| message.as_str())
+        .unwrap_or(&short);
+    redact_secrets(&format!("Provider error (HTTP {status}): {detail}"))
+}
+
+#[tauri::command]
+pub fn octavius_ai_status(state: State<AiGatewayState>) -> AiStatus {
+    state.vault.lock().status()
+}
+
+#[tauri::command]
+pub fn octavius_ai_configure(
+    state: State<'_, AiGatewayState>,
+    provider_id: String,
+    model: String,
+    api_key: String,
+    persist: bool,
+) -> Result<AiStatus, String> {
+    // Provider must be known before a secret is accepted.
+    resolve_endpoint(&provider_id, None)?;
+    state
+        .vault
+        .lock()
+        .configure(provider_id, model, api_key, persist)
+}
+
+#[tauri::command]
+pub fn octavius_ai_clear(state: State<AiGatewayState>, wipe_vault: bool) -> Result<bool, String> {
+    // Best-effort OS-entry cleanup for the active provider.
+    let provider = state.vault.lock().status().provider;
+    let session_cleared = state.vault.lock().clear(false)?;
+    if wipe_vault {
+        if let Some(provider) = provider {
+            let account = format!("llm/{provider}");
+            let _ = crate::ai::credentials::CredentialStore::delete_persisted(&account);
+        }
+        return Ok(true);
+    }
+    Ok(session_cleared)
+}
+
+#[tauri::command]
+pub async fn octavius_ai_generate(
+    state: State<'_, AiGatewayState>,
+    request: LlmRequest,
+) -> Result<LlmResponse, String> {
+    validate_request(&request)?;
+    let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
+    let secret = state.vault.lock().secret_for(&request.provider_id)?;
+    let client = http_client()?;
+    let mut http = client
+        .post(&endpoint.chat_url)
+        .bearer_auth(secret.as_str())
+        .json(&chat_body(&request, false))
+        .timeout(Duration::from_secs(120));
+    if let Some(headers) = &request.headers {
+        for (name, value) in headers {
+            http = http.header(name.as_str(), value.as_str());
+        }
+    }
+    let response = http.send().await.map_err(|error| redact_secrets(&error.to_string()))?;
+    let status = response.status();
+    let body = response.text().await.map_err(|error| redact_secrets(&error.to_string()))?;
+    if !status.is_success() {
+        let (ok, category, _) = categorize(status.as_u16(), &body);
+        let _ = ok;
+        return Err(format!("AI_{}: {}", category.to_uppercase(), error_message(status.as_u16(), &body)));
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(&body).map_err(|_| "AI_RESPONSE_PARSE_ERROR".to_string())?;
+    let choice = value.get("choices").and_then(|c| c.as_array()).and_then(|a| a.first()).cloned().unwrap_or_default();
+    Ok(LlmResponse {
+        message: choice.get("message").cloned().unwrap_or_default(),
+        usage: value.get("usage").map(|usage| LlmUsage {
+            input_tokens: usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
+            output_tokens: usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
+        }),
+        finish_reason: choice.get("finish_reason").and_then(|r| r.as_str()).map(str::to_owned),
+    })
+}
+
+#[tauri::command]
+pub async fn octavius_ai_stream(
+    state: State<'_, AiGatewayState>,
+    request: LlmRequest,
+    on_event: Channel<GatewayEvent>,
+) -> Result<String, String> {
+    validate_request(&request)?;
+    let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
+    let secret = state.vault.lock().secret_for(&request.provider_id)?;
+    let stream_id = request
+        .stream_id
+        .clone()
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.streams.lock().insert(stream_id.clone(), cancel.clone());
+
+    let send = |event: GatewayEvent| {
+        let _ = on_event.send(event);
+    };
+
+    let run = async {
+        let client = http_client()?;
+        let mut http = client
+            .post(&endpoint.chat_url)
+            .bearer_auth(secret.as_str())
+            .json(&chat_body(&request, true));
+        if let Some(headers) = &request.headers {
+            for (name, value) in headers {
+                http = http.header(name.as_str(), value.as_str());
+            }
+        }
+        let response = http.send().await.map_err(|error| redact_secrets(&error.to_string()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            let (_, category, _) = categorize(status.as_u16(), &body);
+            send(GatewayEvent::Error {
+                message: format!("AI_{}: {}", category.to_uppercase(), error_message(status.as_u16(), &body)),
+            });
+            return Ok::<(), String>(());
+        }
+        let mut stream = response.bytes_stream();
+        let mut buffer = String::new();
+        let mut last_bytes = Instant::now();
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                send(GatewayEvent::Error { message: "ACTION_CANCELLED".into() });
+                break;
+            }
+            // Idle watchdog: a hung provider must not pin the task forever.
+            if last_bytes.elapsed() > Duration::from_secs(120) {
+                send(GatewayEvent::Error { message: "ACTION_TIMEOUT".into() });
+                break;
+            }
+            match stream.next().await {
+                Some(Ok(bytes)) => {
+                    last_bytes = Instant::now();
+                    for frame in split_sse_frames(&mut buffer, &bytes) {
+                        for event in sse_payload_to_events(&frame) {
+                            let terminal = matches!(event, GatewayEvent::Error { .. });
+                            send(event);
+                            if terminal {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Some(Err(error)) => {
+                    send(GatewayEvent::Error { message: redact_secrets(&error.to_string()) });
+                    break;
+                }
+                None => break,
+            }
+        }
+        Ok::<(), String>(())
+    };
+
+    let outcome = run.await;
+    state.streams.lock().remove(&stream_id);
+    outcome?;
+    Ok(stream_id)
+}
+
+#[tauri::command]
+pub fn octavius_ai_cancel(state: State<AiGatewayState>, stream_id: String) -> Result<bool, String> {
+    match state.streams.lock().get(&stream_id) {
+        Some(flag) => {
+            flag.store(true, Ordering::Relaxed);
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
+pub async fn octavius_ai_discover(
+    state: State<'_, AiGatewayState>,
+    provider_id: String,
+    base_url: Option<String>,
+) -> Result<Vec<String>, String> {
+    let endpoint = resolve_endpoint(&provider_id, base_url.as_deref())?;
+    let secret = state.vault.lock().secret_for(&provider_id)?;
+    let response = http_client()?
+        .get(&endpoint.models_url)
+        .bearer_auth(secret.as_str())
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|error| redact_secrets(&error.to_string()))?;
+    let status = response.status();
+    if status.as_u16() == 404 || status.as_u16() == 405 {
+        return Ok(Vec::new());
+    }
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        let (_, category, _) = categorize(status.as_u16(), &body);
+        return Err(format!("AI_{}: {}", category.to_uppercase(), error_message(status.as_u16(), &body)));
+    }
+    let value: serde_json::Value = response.json().await.map_err(|error| redact_secrets(&error.to_string()))?;
+    let models = value
+        .get("data")
+        .and_then(|data| data.as_array())
+        .map(|data| data.iter().filter_map(|m| m.get("id")?.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    Ok(models)
+}
+
+#[tauri::command]
+pub async fn octavius_ai_test(
+    state: State<'_, AiGatewayState>,
+    provider_id: String,
+    base_url: Option<String>,
+    model: String,
+) -> Result<ConnectionTest, String> {
+    if model.trim().is_empty() {
+        return Err("AI_MODEL_REQUIRED".into());
+    }
+    let request = LlmRequest {
+        provider_id,
+        model,
+        base_url,
+        messages: vec![serde_json::json!({"role": "user", "content": "Reply with the single word OK."})],
+        tools: None,
+        headers: None,
+        max_tokens: Some(5),
+        temperature: None,
+        stream_id: None,
+    };
+    validate_request(&request)?;
+    let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
+    let secret = state.vault.lock().secret_for(&request.provider_id)?;
+    let response = http_client()?
+        .post(&endpoint.chat_url)
+        .bearer_auth(secret.as_str())
+        .json(&chat_body(&request, false))
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await;
+    let response = match response {
+        Ok(response) => response,
+        Err(_) => {
+            return Ok(ConnectionTest {
+                ok: false,
+                category: "network".into(),
+                message: Some("AI request failed — check network and provider status.".into()),
+                rate_limited: false,
+            });
+        }
+    };
+    let status = response.status();
+    if status.is_success() {
+        return Ok(ConnectionTest {
+            ok: true,
+            category: "ok".into(),
+            message: None,
+            rate_limited: false,
+        });
+    }
+    let body = response.text().await.unwrap_or_default();
+    let (ok, category, rate_limited) = categorize(status.as_u16(), &body);
+    Ok(ConnectionTest {
+        ok,
+        category,
+        message: Some(error_message(status.as_u16(), &body)),
+        rate_limited,
+    })
+}
+
+/// Test-only: mutex type must be constructible without Tauri.
+#[allow(dead_code)]
+fn _state_is_default() {
+    let _ = Mutex::new(HashMap::<String, Arc<AtomicBool>>::new());
+}
