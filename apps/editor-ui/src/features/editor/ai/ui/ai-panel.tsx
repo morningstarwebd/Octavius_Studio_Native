@@ -242,6 +242,32 @@ export function AIPanel() {
 		tone: SlashResult["tone"] = "info",
 	) => setSlashResults((r) => [...r, { id: ++slashSeq.current, text, tone }]);
 
+	// A user-initiated stop aborts the SDK's in-flight request, and the
+	// resulting AbortError can surface as an unhandled rejection from a promise
+	// the SDK created internally (not from `stop()`'s own return value, which
+	// is why handling that alone did not silence it). Aborting is an EXPECTED,
+	// user-triggered outcome here, so swallow exactly that — and only that —
+	// rather than letting it reach the dev overlay on every stop.
+	useEffect(() => {
+		const onRejection = (event: PromiseRejectionEvent) => {
+			const reason: unknown = event.reason;
+			const name =
+				reason instanceof Error
+					? reason.name
+					: typeof reason === "object" && reason !== null && "name" in reason
+						? String((reason as { name: unknown }).name)
+						: "";
+			const isAbort =
+				name === "AbortError" ||
+				/aborted without reason|signal is aborted/i.test(
+					String((reason as { message?: unknown })?.message ?? reason ?? ""),
+				);
+			if (isAbort) event.preventDefault();
+		};
+		window.addEventListener("unhandledrejection", onRejection);
+		return () => window.removeEventListener("unhandledrejection", onRejection);
+	}, []);
+
 	// Register a real file picker while the panel is mounted. Without this,
 	// `import_media` (and therefore `/import`) had NO picker to call and failed
 	// for every user with "No files selected." Resolves `[]` on cancel, which
