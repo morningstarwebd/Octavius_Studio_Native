@@ -1,0 +1,330 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+	type GatewayEvent,
+	type GatewayTransport,
+	gatewayStream,
+} from "../src/features/editor/ai/gateway/gateway-client";
+import {
+	createGatewayModel,
+	mapFinishReason,
+	mapUsage,
+	translatePrompt,
+	translateTools,
+} from "../src/features/editor/ai/gateway/gateway-model";
+
+// Phase 2 conformance spike: prove GatewayEvent → V3 → ToolLoopAgent fidelity
+// WITHOUT a live key or Tauri. The stub transport stands in for Rust; the
+// V3 shapes below mirror the installed ai@7.0.83 types (never redeclared).
+
+interface StubChannel {
+	id: number;
+	push: (event: GatewayEvent) => void;
+	disposed: boolean;
+}
+
+function makeStub(script?: (channel: StubChannel) => void) {
+	const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
+	let nextId = 1;
+	const channels = new Map<number, StubChannel>();
+	const transport: GatewayTransport = {
+		invoke<T>(
+			command: string,
+			args?: Record<string, unknown>,
+		): Promise<T> | null {
+			calls.push({ command, args });
+			if (command === "octavius_ai_stream" && script) {
+				const id = (args?.request as { stream_id?: string })?.stream_id ?? "s";
+				void id;
+			}
+			return Promise.resolve(undefined as T);
+		},
+		registerChannel(onEvent: (event: GatewayEvent) => void) {
+			const id = nextId++;
+			const channel: StubChannel = {
+				id,
+				disposed: false,
+				push: (event: GatewayEvent) => onEvent(event),
+			};
+			channels.set(id, channel);
+			if (script) script(channel);
+			return {
+				id,
+				dispose: () => {
+					channel.disposed = true;
+				},
+			};
+		},
+	};
+	return { calls, channels, transport };
+}
+
+test("translatePrompt maps system/user/file/assistant/tool messages", () => {
+	const { messages, warnings } = translatePrompt([
+		{ role: "system", content: "Be brief." },
+		{
+			role: "user",
+			content: [
+				{ type: "text", text: "Inspect this" },
+				{
+					type: "file",
+					mediaType: "image/jpeg",
+					data: "data:image/jpeg;base64,AAA",
+				},
+			],
+		},
+		{
+			role: "assistant",
+			content: [
+				{ type: "text", text: "Calling trim" },
+				{
+					type: "tool-call",
+					toolCallId: "c1",
+					toolName: "trim_clip",
+					input: '{"clipId":"a"}',
+				} as never,
+			],
+		},
+		{
+			role: "tool",
+			content: [
+				{
+					type: "tool-result",
+					toolCallId: "c1",
+					toolName: "trim_clip",
+					output: "ok",
+				} as never,
+			],
+		},
+	]);
+	assert.equal(messages.length, 4);
+	assert.equal(messages[0]?.role, "system");
+	const userContent = messages[1]?.content as Array<Record<string, unknown>>;
+	assert.equal(userContent[1]?.type, "image_url");
+	const assistant = messages[2] as Record<string, unknown>;
+	assert.equal((assistant.tool_calls as unknown[]).length, 1);
+	assert.equal(messages[3]?.role, "tool");
+	assert.equal(warnings.length, 0);
+});
+
+test("translatePrompt drops reasoning with a warning", () => {
+	const { warnings } = translatePrompt([
+		{
+			role: "assistant",
+			content: [{ type: "reasoning", text: "hmm" } as never],
+		},
+	]);
+	assert.equal(warnings.length, 1);
+});
+
+test("translateTools maps functions and skips provider tools", () => {
+	const { tools, warnings } = translateTools([
+		{
+			type: "function",
+			name: "trim_clip",
+			description: "Trim",
+			inputSchema: { type: "object" },
+		},
+		{ type: "provider-defined", name: "x" } as never,
+	]);
+	assert.equal(tools?.length, 1);
+	assert.equal(warnings.length, 1);
+});
+
+test("mapFinishReason and mapUsage cover the provider surface", () => {
+	assert.equal(mapFinishReason("tool_calls").unified, "tool-calls");
+	assert.equal(mapFinishReason("stop").unified, "stop");
+	assert.equal(mapFinishReason("length").unified, "length");
+	assert.equal(mapFinishReason("weird").unified, "other");
+	assert.equal(mapFinishReason(null).raw, undefined);
+	const usage = mapUsage({ input_tokens: 10, output_tokens: 4 });
+	assert.equal(usage.inputTokens.total, 10);
+	assert.equal(usage.outputTokens.total, 4);
+});
+
+test("doGenerate maps text plus multiple tool calls", async () => {
+	const { transport } = makeStub();
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			assert.equal(command, "octavius_ai_generate");
+			return Promise.resolve({
+				message: {
+					content: "Trimming now",
+					tool_calls: [
+						{
+							id: "c1",
+							type: "function",
+							function: { name: "trim_clip", arguments: '{"a":1}' },
+						},
+						{
+							id: "c2",
+							type: "function",
+							function: { name: "move_clip", arguments: '{"b":2}' },
+						},
+					],
+				},
+				usage: { input_tokens: 120, output_tokens: 30 },
+				finish_reason: "tool_calls",
+			} as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+	const result = await model.doGenerate({
+		prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+	});
+	assert.equal(result.content.length, 3);
+	assert.equal(result.finishReason.unified, "tool-calls");
+	assert.equal(result.usage.inputTokens.total, 120);
+	assert.equal(result.warnings.length, 0);
+});
+
+async function collectParts(
+	model: ReturnType<typeof createGatewayModel>,
+	prompt: Parameters<ReturnType<typeof createGatewayModel>["doStream"]>[0],
+) {
+	const { stream } = await model.doStream(prompt);
+	const reader = stream.getReader();
+	const parts: unknown[] = [];
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		parts.push(value);
+	}
+	return parts;
+}
+
+test("doStream replays split tool-call arguments in order", async () => {
+	const script = (channel: StubChannel) => {
+		queueMicrotask(() => {
+			channel.push({ type: "text_delta", delta: "Working " });
+			channel.push({
+				type: "tool_call_delta",
+				index: 0,
+				id: "call_1",
+				name: "trim_clip",
+				arguments: '{"clip',
+			});
+			channel.push({
+				type: "tool_call_delta",
+				index: 0,
+				arguments: 'Id":"abc"}',
+			});
+			channel.push({
+				type: "tool_call_delta",
+				index: 1,
+				id: "call_2",
+				name: "move_clip",
+				arguments: "{}",
+			});
+			channel.push({ type: "usage", input_tokens: 120, output_tokens: 30 });
+			channel.push({ type: "done", finish_reason: "tool_calls" });
+		});
+	};
+	const { transport } = makeStub(script);
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			if (command === "octavius_ai_stream") return Promise.resolve("s1" as T);
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+	const parts = await collectParts(model, {
+		prompt: [{ role: "user", content: [{ type: "text", text: "trim it" }] }],
+	});
+	const types = parts.map((part) => (part as { type: string }).type);
+	assert.deepEqual(types, [
+		"text-start",
+		"text-delta",
+		"text-end",
+		"tool-input-start",
+		"tool-input-delta",
+		"tool-input-delta",
+		"tool-input-start",
+		"tool-input-delta",
+		"tool-input-end",
+		"tool-input-end",
+		"finish",
+	]);
+	const start = parts[3] as { id: string; toolName: string };
+	assert.equal(start.toolName, "trim_clip");
+	const finish = parts[parts.length - 1] as {
+		usage: { inputTokens: { total?: number } };
+		finishReason: { unified: string };
+	};
+	assert.equal(finish.finishReason.unified, "tool-calls");
+	assert.equal(finish.usage.inputTokens.total, 120);
+});
+
+test("doStream surfaces gateway errors and closes", async () => {
+	const script = (channel: StubChannel) => {
+		queueMicrotask(() => {
+			channel.push({ type: "error", message: "AI_AUTH: bad key" });
+		});
+	};
+	const { transport } = makeStub(script);
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			if (command === "octavius_ai_stream") return Promise.resolve("s1" as T);
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+	const parts = await collectParts(model, {
+		prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+	});
+	assert.equal(parts.length, 1);
+	assert.equal((parts[0] as { type: string }).type, "error");
+	assert.match((parts[0] as { error: Error }).error.message, /AI_AUTH/);
+});
+
+test("gatewayStream cancel calls native cancel and disposes the channel", async () => {
+	const fireStream: { current: (() => void) | null } = { current: null };
+	const { calls, channels, transport } = makeStub();
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			calls.push({ command });
+			if (command === "octavius_ai_stream") {
+				return new Promise<T>((resolve) => {
+					fireStream.current = () => resolve(undefined as T);
+				});
+			}
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const seen: GatewayEvent[] = [];
+	const handle = gatewayStream(
+		{
+			providerId: "openai",
+			model: "gpt-x",
+			messages: [],
+			streamId: "s-cancel",
+		},
+		(event) => seen.push(event),
+		stubTransport,
+	);
+	assert.ok(handle);
+	assert.equal(channels.size, 1);
+	handle.cancel();
+	assert.ok(calls.some((call) => call.command === "octavius_ai_cancel"));
+	const channel = [...channels.values()][0];
+	assert.ok(channel?.disposed);
+	fireStream.current?.();
+	await handle.done;
+	assert.deepEqual(seen, []);
+});
