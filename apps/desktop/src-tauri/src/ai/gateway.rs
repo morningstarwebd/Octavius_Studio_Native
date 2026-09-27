@@ -200,24 +200,48 @@ pub async fn octavius_ai_generate(
             http = http.header(name.as_str(), value.as_str());
         }
     }
-    let response = http.send().await.map_err(|error| redact_secrets(&error.to_string()))?;
+    let response = http
+        .send()
+        .await
+        .map_err(|error| redact_secrets(&error.to_string()))?;
     let status = response.status();
-    let body = response.text().await.map_err(|error| redact_secrets(&error.to_string()))?;
+    let body = response
+        .text()
+        .await
+        .map_err(|error| redact_secrets(&error.to_string()))?;
     if !status.is_success() {
         let (ok, category, _) = categorize(status.as_u16(), &body);
         let _ = ok;
-        return Err(format!("AI_{}: {}", category.to_uppercase(), error_message(status.as_u16(), &body)));
+        return Err(format!(
+            "AI_{}: {}",
+            category.to_uppercase(),
+            error_message(status.as_u16(), &body)
+        ));
     }
     let value: serde_json::Value =
         serde_json::from_str(&body).map_err(|_| "AI_RESPONSE_PARSE_ERROR".to_string())?;
-    let choice = value.get("choices").and_then(|c| c.as_array()).and_then(|a| a.first()).cloned().unwrap_or_default();
+    let choice = value
+        .get("choices")
+        .and_then(|c| c.as_array())
+        .and_then(|a| a.first())
+        .cloned()
+        .unwrap_or_default();
     Ok(LlmResponse {
         message: choice.get("message").cloned().unwrap_or_default(),
         usage: value.get("usage").map(|usage| LlmUsage {
-            input_tokens: usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
-            output_tokens: usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
+            input_tokens: usage
+                .get("prompt_tokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0),
+            output_tokens: usage
+                .get("completion_tokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0),
         }),
-        finish_reason: choice.get("finish_reason").and_then(|r| r.as_str()).map(str::to_owned),
+        finish_reason: choice
+            .get("finish_reason")
+            .and_then(|r| r.as_str())
+            .map(str::to_owned),
     })
 }
 
@@ -235,7 +259,10 @@ pub async fn octavius_ai_stream(
         .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let cancel = Arc::new(AtomicBool::new(false));
-    gateway.streams.lock().insert(stream_id.clone(), cancel.clone());
+    gateway
+        .streams
+        .lock()
+        .insert(stream_id.clone(), cancel.clone());
 
     let send = |event: GatewayEvent| {
         let _ = on_event.send(event);
@@ -252,35 +279,78 @@ pub async fn octavius_ai_stream(
                 http = http.header(name.as_str(), value.as_str());
             }
         }
-        let response = http.send().await.map_err(|error| redact_secrets(&error.to_string()))?;
+        // First-byte wait is bounded (free-tier queues stall here, before any
+        // headers — the idle watchdog below cannot cover this window) and
+        // cooperative with cancel: `send()` itself is not interruptible, so
+        // poll it in short ticks and check the cancel flag between ticks.
+        let mut send_fut = Box::pin(http.send());
+        let first_byte_at = Instant::now();
+        let response = loop {
+            if cancel.load(Ordering::Relaxed) {
+                send(GatewayEvent::Error {
+                    message: "ACTION_CANCELLED".into(),
+                });
+                return Ok::<(), String>(());
+            }
+            if first_byte_at.elapsed() > Duration::from_secs(60) {
+                send(GatewayEvent::Error {
+                    message: "ACTION_TIMEOUT".into(),
+                });
+                return Ok::<(), String>(());
+            }
+            match tokio::time::timeout(Duration::from_millis(200), &mut send_fut).await {
+                Ok(response) => {
+                    break response.map_err(|error| redact_secrets(&error.to_string()))?
+                }
+                Err(_) => continue,
+            }
+        };
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
             let (_, category, _) = categorize(status.as_u16(), &body);
             send(GatewayEvent::Error {
-                message: format!("AI_{}: {}", category.to_uppercase(), error_message(status.as_u16(), &body)),
+                message: format!(
+                    "AI_{}: {}",
+                    category.to_uppercase(),
+                    error_message(status.as_u16(), &body)
+                ),
             });
             return Ok::<(), String>(());
         }
         let mut stream = response.bytes_stream();
         let mut buffer = String::new();
         let mut last_bytes = Instant::now();
+        let mut last_token = Instant::now();
         loop {
             if cancel.load(Ordering::Relaxed) {
-                send(GatewayEvent::Error { message: "ACTION_CANCELLED".into() });
+                send(GatewayEvent::Error {
+                    message: "ACTION_CANCELLED".into(),
+                });
                 break;
             }
             // Idle watchdog: a hung provider must not pin the task forever.
-            if last_bytes.elapsed() > Duration::from_secs(120) {
-                send(GatewayEvent::Error { message: "ACTION_TIMEOUT".into() });
+            // Two clocks — raw bytes (TCP alive) and tokens (real progress):
+            // keep-alive comments must not defeat the timeout.
+            if last_bytes.elapsed() > Duration::from_secs(120)
+                || last_token.elapsed() > Duration::from_secs(120)
+            {
+                send(GatewayEvent::Error {
+                    message: "ACTION_TIMEOUT".into(),
+                });
                 break;
             }
             match stream.next().await {
                 Some(Ok(bytes)) => {
                     last_bytes = Instant::now();
                     for frame in split_sse_frames(&mut buffer, &bytes) {
-                        for event in sse_payload_to_events(&frame) {
-                            let terminal = matches!(event, GatewayEvent::Error { .. });
+                        let events = sse_payload_to_events(&frame);
+                        if !events.is_empty() {
+                            last_token = Instant::now();
+                        }
+                        for event in events {
+                            let terminal = matches!(event, GatewayEvent::Error { .. })
+                                || matches!(event, GatewayEvent::Done { .. });
                             send(event);
                             if terminal {
                                 break;
@@ -289,10 +359,21 @@ pub async fn octavius_ai_stream(
                     }
                 }
                 Some(Err(error)) => {
-                    send(GatewayEvent::Error { message: redact_secrets(&error.to_string()) });
+                    send(GatewayEvent::Error {
+                        message: redact_secrets(&error.to_string()),
+                    });
                     break;
                 }
-                None => break,
+                None => {
+                    // Clean close with no explicit finish (bare `[DONE]`,
+                    // usage-only tail): terminate the JS stream explicitly so
+                    // it never hangs open waiting for a `finish` part.
+                    // Harmless if `Done`/`Error` already closed the consumer.
+                    send(GatewayEvent::Done {
+                        finish_reason: "stop".into(),
+                    });
+                    break;
+                }
             }
         }
         Ok::<(), String>(())
@@ -335,13 +416,24 @@ pub async fn octavius_ai_discover(
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
         let (_, category, _) = categorize(status.as_u16(), &body);
-        return Err(format!("AI_{}: {}", category.to_uppercase(), error_message(status.as_u16(), &body)));
+        return Err(format!(
+            "AI_{}: {}",
+            category.to_uppercase(),
+            error_message(status.as_u16(), &body)
+        ));
     }
-    let value: serde_json::Value = response.json().await.map_err(|error| redact_secrets(&error.to_string()))?;
+    let value: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|error| redact_secrets(&error.to_string()))?;
     let models = value
         .get("data")
         .and_then(|data| data.as_array())
-        .map(|data| data.iter().filter_map(|m| m.get("id")?.as_str().map(str::to_owned)).collect())
+        .map(|data| {
+            data.iter()
+                .filter_map(|m| m.get("id")?.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     Ok(models)
 }
@@ -359,7 +451,9 @@ pub async fn octavius_ai_test(
         provider_id,
         model,
         base_url,
-        messages: vec![serde_json::json!({"role": "user", "content": "Reply with the single word OK."})],
+        messages: vec![
+            serde_json::json!({"role": "user", "content": "Reply with the single word OK."}),
+        ],
         tools: None,
         headers: None,
         max_tokens: Some(5),

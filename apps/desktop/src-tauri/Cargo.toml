@@ -42,6 +42,9 @@ rfd = "0.14"
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
 # Stream iteration for SSE bodies (reqwest exposes the stream; this drives it).
 futures-util = "0.3"
+# Timers only (first-byte timeout + cooperative cancel ticks while awaiting
+# stream headers). No runtime/macro features — Tauri owns the runtime.
+tokio = { version = "1", features = ["time"] }
 # OS credential store backend (Windows Credential Manager / DPAPI).
 # NOTE: `windows-native` is REQUIRED — without it keyring silently falls back
 # to a per-entry in-memory mock (set succeeds, cross-entry get => NoEntry).
