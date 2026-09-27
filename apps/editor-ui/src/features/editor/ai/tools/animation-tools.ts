@@ -10,7 +10,7 @@ import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
 import { resolutionError, resolveClipStrict } from "./resolve";
 
-const ANIM_KEYS = ANIMATIONS.map((a) => a.key);
+export const ANIM_KEYS = ANIMATIONS.map((a) => a.key);
 
 export function buildAnimationTools() {
 	return {
