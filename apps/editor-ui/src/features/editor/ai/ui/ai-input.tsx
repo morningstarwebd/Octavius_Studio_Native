@@ -59,6 +59,10 @@ export function AIInput({
 				.trim()
 				.toLowerCase()
 		: "";
+	// Raw (non-lowercased) query for the picker's own search box, which
+	// writes back into the composer value — single source of truth, so the
+	// window-level ↑↓/Enter/Esc navigation keeps working untouched.
+	const modelQuery = isModelPicker ? value.replace(/^\/(models?)\s*/i, "") : "";
 	const [liveModels, setLiveModels] = useState<string[] | null>(null);
 	const [liveError, setLiveError] = useState<string | null>(null);
 	const [liveLoading, setLiveLoading] = useState(false);
@@ -486,6 +490,14 @@ export function AIInput({
 									· live from /models
 								</div>
 							)}
+							<input
+								value={modelQuery}
+								onChange={(e) => setValue(`/model ${e.target.value}`)}
+								placeholder="Search models…"
+								aria-label="Search models"
+								ref={(el) => el?.focus()}
+								className="mt-2 h-8 w-full rounded-md border border-white/[0.06] bg-[#101014] px-2.5 text-[12px] text-[#F4F2FA] outline-none placeholder:text-[#6E6A79] focus:border-white/[0.12]"
+							/>
 						</div>
 
 						{liveLoading ? (
