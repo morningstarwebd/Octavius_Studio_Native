@@ -5,7 +5,7 @@ import { Loader2, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { listModels } from "../provider-registry";
-import { SLASH_PALETTE } from "../slash-commands";
+import { SLASH_PALETTE, isNoArgSlashCommand } from "../slash-commands";
 import { useAIStore } from "../store/ai-store";
 import { PROVIDER_PRESETS } from "../types";
 import { SendArrowIcon } from "./agent-icons";
@@ -293,6 +293,22 @@ export function AIInput({
 				// already starts with a completed alias + space (or has
 				// arguments), Enter must fall through to `submit()`.
 				const current = value.trim();
+				const alias = current.startsWith("/")
+					? current.slice(1).toLowerCase()
+					: "";
+				// A no-argument command ("/import", "/play", "/export", …) is
+				// COMPLETE the moment it is typed, so Enter runs it. Completing
+				// it to "/alias " first made the first Enter look like a no-op.
+				if (
+					current.startsWith("/") &&
+					!current.includes(" ") &&
+					isNoArgSlashCommand(alias)
+				) {
+					e.preventDefault();
+					e.stopPropagation();
+					submit();
+					return;
+				}
 				const browsingAlias =
 					current.startsWith("/") &&
 					!current.includes(" ") &&
