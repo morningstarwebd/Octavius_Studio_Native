@@ -1,0 +1,231 @@
+/**
+ * gateway-client.ts — typed Tauri IPC for the Rust AI Gateway.
+ *
+ * Zero-dependency (no `@tauri-apps/api`): streaming rides a Channel-compatible
+ * callback id registered through the same `window.__TAURI_INTERNALS__` surface
+ * documented in `bridge/native-event-bridge.ts`. Rust `Channel<GatewayEvent>`
+ * deserializes from that integer id and invokes it once per event.
+ *
+ * Off-shell every entry point returns `null` (same convention as
+ * `invokeNative`), so the web build and unit tests never touch IPC.
+ * For tests, inject a stub {@link GatewayTransport}.
+ */
+
+export type GatewayEvent =
+	| { type: "text_delta"; delta: string }
+	| {
+			type: "tool_call_delta";
+			index: number;
+			id?: string | null;
+			name?: string | null;
+			arguments: string;
+	  }
+	| { type: "usage"; input_tokens: number; output_tokens: number }
+	| { type: "error"; message: string }
+	| { type: "done"; finish_reason: string };
+
+export interface GatewayChatBody {
+	model: string;
+	messages: unknown[];
+	tools?: unknown;
+	max_tokens?: number;
+	temperature?: number;
+	stream: boolean;
+}
+
+export interface GatewayLlmResponse {
+	message: Record<string, unknown>;
+	usage?: { input_tokens: number; output_tokens: number } | null;
+	finish_reason?: string | null;
+}
+
+export interface GatewayConnectionTest {
+	ok: boolean;
+	category: string;
+	message?: string | null;
+	rate_limited: boolean;
+}
+
+export interface GatewayStatus {
+	connected: boolean;
+	provider: string | null;
+	model: string | null;
+	persisted: boolean;
+}
+
+/** Injectable IPC surface: real Tauri internals in prod, stub in tests. */
+export interface GatewayTransport {
+	invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> | null;
+	registerChannel(
+		onEvent: (event: GatewayEvent) => void,
+	): { id: number; dispose: () => void } | null;
+}
+
+interface TauriInternals {
+	invoke<T>(cmd: string, payload?: unknown): Promise<T>;
+	transformCallback(callback: (data: unknown) => void, once?: boolean): number;
+	unregisterCallback(id: number): void;
+}
+
+function getInternals(): TauriInternals | null {
+	if (typeof window === "undefined") return null;
+	const internals = (
+		window as unknown as { __TAURI_INTERNALS__?: Partial<TauriInternals> }
+	).__TAURI_INTERNALS__;
+	if (!internals) return null;
+	if (typeof internals.invoke !== "function") return null;
+	if (typeof internals.transformCallback !== "function") return null;
+	if (typeof internals.unregisterCallback !== "function") return null;
+	return internals as TauriInternals;
+}
+
+export const nativeTransport: GatewayTransport = {
+	invoke<T>(
+		command: string,
+		args?: Record<string, unknown>,
+	): Promise<T> | null {
+		const internals = getInternals();
+		if (!internals) return null;
+		return internals.invoke<T>(command, args);
+	},
+	registerChannel(onEvent: (event: GatewayEvent) => void) {
+		const internals = getInternals();
+		if (!internals) return null;
+		// Rust `Channel<T>` calls this id once per serialized event. Unlike
+		// the event-plugin envelope, the payload arrives unwrapped.
+		const id = internals.transformCallback((data: unknown) => {
+			onEvent(data as GatewayEvent);
+		});
+		let disposed = false;
+		return {
+			id,
+			dispose: () => {
+				if (disposed) return;
+				disposed = true;
+				internals.unregisterCallback(id);
+			},
+		};
+	},
+};
+
+export function randomStreamId(): string {
+	if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+		return crypto.randomUUID();
+	}
+	return `stream-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function gatewayStatus(
+	transport: GatewayTransport = nativeTransport,
+): Promise<GatewayStatus> | null {
+	return transport.invoke<GatewayStatus>("octavius_ai_status");
+}
+
+export function gatewayGenerate(
+	body: Omit<GatewayChatBody, "stream"> & {
+		providerId: string;
+		baseUrl?: string;
+		headers?: Record<string, string>;
+	},
+	transport: GatewayTransport = nativeTransport,
+): Promise<GatewayLlmResponse> | null {
+	const { providerId, baseUrl, headers, ...rest } = body;
+	return transport.invoke<GatewayLlmResponse>("octavius_ai_generate", {
+		request: {
+			provider_id: providerId,
+			base_url: baseUrl ?? null,
+			headers: headers ?? null,
+			max_tokens: rest.max_tokens ?? null,
+			temperature: rest.temperature ?? null,
+			stream_id: null,
+			...rest,
+		},
+	});
+}
+
+export interface GatewayStreamHandle {
+	streamId: string;
+	/** Resolves when the Rust command settles (stream fully consumed). */
+	done: Promise<string>;
+	cancel: () => void;
+}
+
+/**
+ * Open a gateway stream. The caller-supplied `streamId` is registered in Rust
+ * *before* any bytes flow, so `cancel()` is valid from the first event.
+ * The channel is always unregistered on terminal event, error, or cancel.
+ */
+export function gatewayStream(
+	body: Omit<GatewayChatBody, "stream"> & {
+		providerId: string;
+		baseUrl?: string;
+		headers?: Record<string, string>;
+		streamId?: string;
+	},
+	onEvent: (event: GatewayEvent) => void,
+	transport: GatewayTransport = nativeTransport,
+): GatewayStreamHandle | null {
+	const channel = transport.registerChannel(onEvent);
+	if (!channel) return null;
+	const streamId = body.streamId ?? randomStreamId();
+	let settled = false;
+	const settle = () => {
+		if (settled) return;
+		settled = true;
+		channel.dispose();
+	};
+	const { providerId, baseUrl, headers, streamId: _ignored, ...rest } = body;
+	const done = (async (): Promise<string> => {
+		try {
+			await transport.invoke<string>("octavius_ai_stream", {
+				request: {
+					provider_id: providerId,
+					base_url: baseUrl ?? null,
+					headers: headers ?? null,
+					max_tokens: rest.max_tokens ?? null,
+					temperature: rest.temperature ?? null,
+					stream_id: streamId,
+					...rest,
+				},
+				on_event: channel.id,
+			});
+			return streamId;
+		} finally {
+			settle();
+		}
+	})();
+	return {
+		streamId,
+		done,
+		cancel: () => {
+			settle();
+			void transport
+				.invoke<boolean>("octavius_ai_cancel", { streamId })
+				?.catch(() => undefined);
+		},
+	};
+}
+
+export function gatewayDiscover(
+	providerId: string,
+	baseUrl?: string,
+	transport: GatewayTransport = nativeTransport,
+): Promise<string[]> | null {
+	return transport.invoke<string[]>("octavius_ai_discover", {
+		providerId,
+		baseUrl: baseUrl ?? null,
+	});
+}
+
+export function gatewayTest(
+	providerId: string,
+	model: string,
+	baseUrl?: string,
+	transport: GatewayTransport = nativeTransport,
+): Promise<GatewayConnectionTest> | null {
+	return transport.invoke<GatewayConnectionTest>("octavius_ai_test", {
+		providerId,
+		baseUrl: baseUrl ?? null,
+		model,
+	});
+}
