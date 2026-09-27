@@ -8,7 +8,11 @@ import {
 	nativeTransport,
 } from "../gateway/gateway-client";
 import { redactSecrets, safeError } from "../security/credentials";
-import type { AIConnectionConfig } from "../types";
+import {
+	type AIConnectionConfig,
+	type AIProviderId,
+	PROVIDER_PRESETS,
+} from "../types";
 
 /**
  * Connection + vault-status store. Holds NO credential material: `connection`
@@ -45,6 +49,14 @@ interface AIStoreState {
 	}) => Promise<{ ok: boolean; error?: string }>;
 	/** Re-read vault status (e.g. on dialog open). */
 	refreshGateway: (transport?: GatewayTransport) => Promise<void>;
+	/**
+	 * Boot restore: refresh vault status; if a persisted credential exists
+	 * (Remember was checked) and no connection is set, rebuild the keyless
+	 * connection descriptor from the preset so the UI shows Connected
+	 * without re-entry. The secret itself stays in Rust (lazy load on first
+	 * use). Returns true when a connection was restored.
+	 */
+	restorePersisted: (transport?: GatewayTransport) => Promise<boolean>;
 	/** Drop the session credential (and optionally the OS-stored entry). */
 	forgetKey: (
 		wipeVault: boolean,
@@ -114,6 +126,30 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 			safeError("ai-store", err);
 			set({ gateway: null });
 		}
+	},
+	restorePersisted: async (transport) => {
+		await get().refreshGateway(transport);
+		const { gateway, connection } = get();
+		if (
+			connection ||
+			!gateway?.connected ||
+			!gateway.provider ||
+			!gateway.model
+		) {
+			return false;
+		}
+		const preset = PROVIDER_PRESETS[gateway.provider as AIProviderId];
+		if (!preset) return false;
+		set({
+			connection: {
+				id: preset.id,
+				label: preset.label,
+				baseUrl: preset.defaultBaseUrl,
+				model: gateway.model,
+				transport: preset.transport,
+			},
+		});
+		return true;
 	},
 	forgetKey: async (wipeVault, transport) => {
 		const t = transport ?? nativeTransport;
