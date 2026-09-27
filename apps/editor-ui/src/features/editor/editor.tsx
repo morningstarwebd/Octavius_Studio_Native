@@ -1485,6 +1485,21 @@ function EditorShell() {
 			// Fire-and-forget and self-guarding (no-op off-shell, logged
 			// rejection) so boot can never break on it.
 			reportBootReady();
+			// Vault boot-restore: if the user checked "Remember on this PC",
+			// the OS store still holds the key — rebuild the keyless
+			// connection descriptor so the UI shows Connected without
+			// re-entry. Fire-and-forget; boot never blocks on it.
+			void (async () => {
+				try {
+					const { useAIStore } = await import("./ai/store/ai-store");
+					const restored = await useAIStore.getState().restorePersisted();
+					if (restored) {
+						console.log("[editor] AI vault credential restored from OS store");
+					}
+				} catch (error: unknown) {
+					console.error("[editor] AI vault restore failed", error);
+				}
+			})();
 			// Phase 0: point the shell at project-owned asset storage BEFORE
 			// hydrate (hydrate swaps the project, which repoints the provider
 			// base) and BEFORE any import can land. Then hydrate, then migrate
