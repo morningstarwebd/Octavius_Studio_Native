@@ -5,7 +5,17 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const PROTOCOL_VERSION: &str = "1.0";
+const PROTOCOL_VERSION: &str = "1.1";
+
+/// Keys the worker is allowed to synthesize. Mirrors the tool schema and the
+/// worker-side `PRESS_ALLOWLIST` so a compromised caller cannot bypass the
+/// tool layer by speaking the worker protocol directly.
+const ALLOWED_PRESS_KEYS: &[&str] = &[
+    "Enter", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "PageUp", "PageDown", "Home", "End",
+];
+
+const MAX_SCROLL_DELTA: f64 = 2000.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserObservation {
@@ -127,6 +137,7 @@ pub struct BrowserRuntimeManager {
     profile_dir: PathBuf,
     download_dir: PathBuf,
     downloads: HashMap<String, String>,
+    download_sources: HashMap<String, String>,
     authorizations: HashMap<String, AuthorizationBinding>,
 }
 
@@ -170,6 +181,7 @@ impl BrowserRuntimeManager {
             profile_dir: root.join("browser-profile"),
             download_dir: root.join("browser-downloads"),
             downloads: HashMap::new(),
+            download_sources: HashMap::new(),
             authorizations: HashMap::new(),
         }
     }
@@ -193,7 +205,7 @@ impl BrowserRuntimeManager {
         let mut browser = Command::new(browser_path)
             .args([
                 "--remote-debugging-port=0",
-                "--remote-allow-origins=*",
+                "--remote-allow-origins=http://127.0.0.1:*",
                 &format!("--user-data-dir={profile}"),
                 "--no-first-run",
                 "--no-default-browser-check",
@@ -266,12 +278,30 @@ impl BrowserRuntimeManager {
             .and_then(|value| value.as_str())
             .unwrap_or_default()
             .to_string();
-        if command_type == "page.navigate" {
+        if command_type == "page.navigate" || command_type == "download.request" {
             let url = command
                 .get("url")
                 .and_then(|value| value.as_str())
                 .ok_or("NAVIGATION_FAILED")?;
             validate_navigation_url(url)?;
+        }
+        if command_type == "input.press" {
+            let key = command
+                .get("key")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            if !ALLOWED_PRESS_KEYS.contains(&key) {
+                return Err("ACTION_NOT_ALLOWED: key not allowlisted".into());
+            }
+        }
+        if command_type == "input.scroll" {
+            for field in ["delta_x", "deltaX", "delta_y", "deltaY"] {
+                if let Some(value) = command.get(field).and_then(|v| v.as_f64()) {
+                    if value.abs() > MAX_SCROLL_DELTA {
+                        return Err("ACTION_NOT_ALLOWED: scroll delta out of bounds".into());
+                    }
+                }
+            }
         }
         if let Some(token) = command
             .get("authorizationToken")
@@ -279,8 +309,9 @@ impl BrowserRuntimeManager {
         {
             let action_type = match command_type.as_str() {
                 "input.click" => "click",
+                "input.type" => "type",
                 "download.request" => "download",
-                _ => "click",
+                _ => return Err("AUTHORIZATION_EXPIRED".into()),
             };
             let target_id = command
                 .get("element_id")
@@ -293,6 +324,7 @@ impl BrowserRuntimeManager {
             || command_type == "input.type"
             || command_type == "input.press"
             || command_type == "input.scroll"
+            || command_type == "download.request"
         {
             if self
                 .status
@@ -305,6 +337,10 @@ impl BrowserRuntimeManager {
             }
         }
         let request_id = uuid::Uuid::new_v4().to_string();
+        let request_url = command
+            .get("url")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned);
         command["requestId"] = serde_json::Value::String(request_id.clone());
         command["sessionId"] =
             serde_json::Value::String(self.status.session_id.clone().unwrap_or_default());
@@ -319,9 +355,29 @@ impl BrowserRuntimeManager {
         if let Some(download) = response.get("download") {
             if let (Some(id), Some(filename)) = (
                 download.get("id").and_then(|value| value.as_str()),
-                download.get("filename").and_then(|value| value.as_str()),
+                download
+                    .get("filename")
+                    .and_then(|value| value.as_str())
+                    .or_else(|| {
+                        download
+                            .get("requestedFilename")
+                            .and_then(|value| value.as_str())
+                    }),
             ) {
                 self.downloads.insert(id.into(), filename.into());
+            }
+            if let (Some(id), Some(url)) = (
+                download.get("id").and_then(|value| value.as_str()),
+                download.get("url").and_then(|value| value.as_str()),
+            ) {
+                self.download_sources.insert(id.into(), url.into());
+            }
+            if let Some(id) = download.get("id").and_then(|value| value.as_str()) {
+                if download.get("url").and_then(|v| v.as_str()).is_none() {
+                    if let Some(url) = request_url.clone() {
+                        self.download_sources.insert(id.into(), url);
+                    }
+                }
             }
         }
         Ok(response)
@@ -415,6 +471,7 @@ impl BrowserRuntimeManager {
         self.browser = None;
         self.authorizations.clear();
         self.downloads.clear();
+        self.download_sources.clear();
         self.status = BrowserStatus {
             running: false,
             protocol_version: PROTOCOL_VERSION.into(),
@@ -437,6 +494,10 @@ impl BrowserRuntimeManager {
             .get(download_id)
             .cloned()
             .unwrap_or_else(|| download_id.to_string())
+    }
+
+    pub fn download_source_url(&self, download_id: &str) -> Option<String> {
+        self.download_sources.get(download_id).cloned()
     }
 
     pub fn set_bounds(&self, x: i32, y: i32, width: u32, height: u32) -> Result<(), String> {
@@ -513,24 +574,9 @@ fn worker_script() -> PathBuf {
 }
 
 fn browser_executable() -> Option<PathBuf> {
-    let candidates = [
-        std::env::var("OCTAVIUS_BROWSER_EXECUTABLE")
-            .ok()
-            .map(PathBuf::from),
-        Some(PathBuf::from(
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        )),
-        Some(PathBuf::from(
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        )),
-        Some(PathBuf::from(
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        )),
-        Some(PathBuf::from(
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        )),
-    ];
-    candidates.into_iter().flatten().find(|path| path.is_file())
+    // Octavius-owned Chromium only (see `chromium.rs`). Release builds are
+    // fail-closed: no Program Files Chrome/Edge scan, no PATH search.
+    super::chromium::resolve().ok()
 }
 
 fn validate_navigation_url(value: &str) -> Result<(), String> {
