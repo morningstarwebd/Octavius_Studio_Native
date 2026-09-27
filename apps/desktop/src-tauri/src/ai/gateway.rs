@@ -74,6 +74,26 @@ pub struct ConnectionTest {
     pub rate_limited: bool,
 }
 
+/// Diagnostics for provider debugging. OFF unless `OCTAVIUS_AI_DEBUG=1`.
+///
+/// This is how the "it works in another client but not here" class of bug gets
+/// settled: it prints the outbound request shape and the first bytes the
+/// provider actually sends back, with secrets redacted. Bounded output, never
+/// on by default.
+fn ai_debug_enabled() -> bool {
+    std::env::var("OCTAVIUS_AI_DEBUG")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+}
+
+fn ai_debug_log(label: &str, body: &str) {
+    if !ai_debug_enabled() {
+        return;
+    }
+    let head: String = body.chars().take(600).collect();
+    println!("[ai-debug] {label}: {}", redact_secrets(&head));
+}
+
 fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent("Octavius-AIGateway/1.0")
@@ -275,10 +295,32 @@ pub async fn octavius_ai_stream(
 
     let run = async {
         let client = http_client()?;
+        let body = chat_body(&request, true);
+        ai_debug_log(
+            "request",
+            &format!(
+                "url={} model={} msgs={} tools={} stream={}",
+                endpoint.chat_url,
+                request.model,
+                request.messages.len(),
+                request
+                    .tools
+                    .as_ref()
+                    .and_then(|t| t.get("__count__"))
+                    .and_then(|c| c.as_u64())
+                    .unwrap_or(if request.tools.is_some() { 1 } else { 0 }),
+                true
+            ),
+        );
+        if ai_debug_enabled() {
+            // Full body (redacted) so we can diff our request against a client
+            // that works.
+            ai_debug_log("request-body", &body.to_string());
+        }
         let mut http = client
             .post(&endpoint.chat_url)
             .bearer_auth(secret.as_str())
-            .json(&chat_body(&request, true));
+            .json(&body);
         if let Some(headers) = &request.headers {
             for (name, value) in headers {
                 http = http.header(name.as_str(), value.as_str());
@@ -314,6 +356,10 @@ pub async fn octavius_ai_stream(
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
             let (_, category, _) = categorize(status.as_u16(), &body);
+            ai_debug_log(
+                "response-error",
+                &format!("status={} body={}", status.as_u16(), body),
+            );
             send(GatewayEvent::Error {
                 message: format!(
                     "AI_{}: {}",
@@ -323,6 +369,7 @@ pub async fn octavius_ai_stream(
             });
             return Ok::<(), String>(());
         }
+        ai_debug_log("response-ok", &format!("status={}", status.as_u16()));
         let mut stream = response.bytes_stream();
         let mut buffer = String::new();
         let mut last_bytes = Instant::now();
@@ -348,10 +395,18 @@ pub async fn octavius_ai_stream(
             match stream.next().await {
                 Some(Ok(bytes)) => {
                     last_bytes = Instant::now();
+                    if ai_debug_enabled() {
+                        ai_debug_log("sse-chunk", &String::from_utf8_lossy(&bytes));
+                    }
                     for frame in split_sse_frames(&mut buffer, &bytes) {
                         let events = sse_payload_to_events(&frame);
                         if !events.is_empty() {
                             last_token = Instant::now();
+                        }
+                        if ai_debug_enabled() && events.is_empty() && !frame.trim().is_empty() {
+                            // A frame we parsed but produced NOTHING from is
+                            // exactly the silent-stall case.
+                            ai_debug_log("sse-unmapped", &frame);
                         }
                         for event in events {
                             let terminal = matches!(event, GatewayEvent::Error { .. })
