@@ -17,7 +17,7 @@ use std::sync::{
     Arc,
 };
 use std::time::{Duration, Instant};
-use tauri::{ipc::Channel, State};
+use tauri::ipc::Channel;
 
 use crate::ai::credentials::{AiGatewayState, AiStatus};
 use crate::ai::providers::resolve_endpoint;
@@ -143,14 +143,18 @@ fn error_message(status: u16, body: &str) -> String {
     redact_secrets(&format!("Provider error (HTTP {status}): {detail}"))
 }
 
-#[tauri::command]
-pub fn octavius_ai_status(state: State<AiGatewayState>) -> AiStatus {
-    state.vault.lock().status()
+/// Shell-surface split (bridge-wiring gate §1): the `#[tauri::command]`
+/// entry points for these eight endpoints live in `crate::lib` (the gate
+/// requires every registered command to be DEFINED in `lib.rs`), and take
+/// `State<AppState>` — the one managed state — re-rooting to `&state.ai`.
+/// These are the single implementation: they take `&AiGatewayState`
+/// directly and are never registered themselves.
+pub fn octavius_ai_status(gateway: &AiGatewayState) -> AiStatus {
+    gateway.vault.lock().status()
 }
 
-#[tauri::command]
 pub fn octavius_ai_configure(
-    state: State<'_, AiGatewayState>,
+    gateway: &AiGatewayState,
     provider_id: String,
     model: String,
     api_key: String,
@@ -158,17 +162,16 @@ pub fn octavius_ai_configure(
 ) -> Result<AiStatus, String> {
     // Provider must be known before a secret is accepted.
     resolve_endpoint(&provider_id, None)?;
-    state
+    gateway
         .vault
         .lock()
         .configure(provider_id, model, api_key, persist)
 }
 
-#[tauri::command]
-pub fn octavius_ai_clear(state: State<AiGatewayState>, wipe_vault: bool) -> Result<bool, String> {
+pub fn octavius_ai_clear(gateway: &AiGatewayState, wipe_vault: bool) -> Result<bool, String> {
     // Best-effort OS-entry cleanup for the active provider.
-    let provider = state.vault.lock().status().provider;
-    let session_cleared = state.vault.lock().clear(false)?;
+    let provider = gateway.vault.lock().status().provider;
+    let session_cleared = gateway.vault.lock().clear(false)?;
     if wipe_vault {
         if let Some(provider) = provider {
             let account = format!("llm/{provider}");
@@ -179,14 +182,13 @@ pub fn octavius_ai_clear(state: State<AiGatewayState>, wipe_vault: bool) -> Resu
     Ok(session_cleared)
 }
 
-#[tauri::command]
 pub async fn octavius_ai_generate(
-    state: State<'_, AiGatewayState>,
+    gateway: &AiGatewayState,
     request: LlmRequest,
 ) -> Result<LlmResponse, String> {
     validate_request(&request)?;
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
-    let secret = state.vault.lock().secret_for(&request.provider_id)?;
+    let secret = gateway.vault.lock().secret_for(&request.provider_id)?;
     let client = http_client()?;
     let mut http = client
         .post(&endpoint.chat_url)
@@ -219,22 +221,21 @@ pub async fn octavius_ai_generate(
     })
 }
 
-#[tauri::command]
 pub async fn octavius_ai_stream(
-    state: State<'_, AiGatewayState>,
+    gateway: &AiGatewayState,
     request: LlmRequest,
     on_event: Channel<GatewayEvent>,
 ) -> Result<String, String> {
     validate_request(&request)?;
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
-    let secret = state.vault.lock().secret_for(&request.provider_id)?;
+    let secret = gateway.vault.lock().secret_for(&request.provider_id)?;
     let stream_id = request
         .stream_id
         .clone()
         .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let cancel = Arc::new(AtomicBool::new(false));
-    state.streams.lock().insert(stream_id.clone(), cancel.clone());
+    gateway.streams.lock().insert(stream_id.clone(), cancel.clone());
 
     let send = |event: GatewayEvent| {
         let _ = on_event.send(event);
@@ -298,14 +299,13 @@ pub async fn octavius_ai_stream(
     };
 
     let outcome = run.await;
-    state.streams.lock().remove(&stream_id);
+    gateway.streams.lock().remove(&stream_id);
     outcome?;
     Ok(stream_id)
 }
 
-#[tauri::command]
-pub fn octavius_ai_cancel(state: State<AiGatewayState>, stream_id: String) -> Result<bool, String> {
-    match state.streams.lock().get(&stream_id) {
+pub fn octavius_ai_cancel(gateway: &AiGatewayState, stream_id: String) -> Result<bool, String> {
+    match gateway.streams.lock().get(&stream_id) {
         Some(flag) => {
             flag.store(true, Ordering::Relaxed);
             Ok(true)
@@ -314,14 +314,13 @@ pub fn octavius_ai_cancel(state: State<AiGatewayState>, stream_id: String) -> Re
     }
 }
 
-#[tauri::command]
 pub async fn octavius_ai_discover(
-    state: State<'_, AiGatewayState>,
+    gateway: &AiGatewayState,
     provider_id: String,
     base_url: Option<String>,
 ) -> Result<Vec<String>, String> {
     let endpoint = resolve_endpoint(&provider_id, base_url.as_deref())?;
-    let secret = state.vault.lock().secret_for(&provider_id)?;
+    let secret = gateway.vault.lock().secret_for(&provider_id)?;
     let response = http_client()?
         .get(&endpoint.models_url)
         .bearer_auth(secret.as_str())
@@ -347,9 +346,8 @@ pub async fn octavius_ai_discover(
     Ok(models)
 }
 
-#[tauri::command]
 pub async fn octavius_ai_test(
-    state: State<'_, AiGatewayState>,
+    gateway: &AiGatewayState,
     provider_id: String,
     base_url: Option<String>,
     model: String,
@@ -370,7 +368,7 @@ pub async fn octavius_ai_test(
     };
     validate_request(&request)?;
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
-    let secret = state.vault.lock().secret_for(&request.provider_id)?;
+    let secret = gateway.vault.lock().secret_for(&request.provider_id)?;
     let response = http_client()?
         .post(&endpoint.chat_url)
         .bearer_auth(secret.as_str())

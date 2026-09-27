@@ -24,6 +24,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::State;
+use tauri::ipc::Channel;
+
+// Rust AI Gateway shell surface (bridge-wiring gate §1): every registered
+// command must be DEFINED in this file. These eight thin endpoints take
+// `State<AppState>` — the one managed state — and delegate to the single
+// implementation in `ai::gateway`, re-rooting to the vault at `&state.ai`.
+use ai::credentials::AiStatus;
+use ai::gateway::{ConnectionTest, LlmRequest, LlmResponse};
+use ai::streaming::GatewayEvent;
 
 pub mod ai;
 pub mod browser;
@@ -5369,6 +5378,72 @@ fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> FrameKey {
     FrameKey::at_time(playhead, fps, cfg.width, cfg.height).with_raster(raster_w, raster_h)
 }
 
+// ── Rust AI Gateway shell surface ────────────────────────────────────────
+// Thin `#[tauri::command]` endpoints (see imports note above): all logic
+// lives in `ai::gateway`; each wrapper only re-roots `State<AppState>` to
+// the vault. Wire contract is unchanged (identical names + arg shapes).
+#[tauri::command]
+fn octavius_ai_status(state: State<AppState>) -> AiStatus {
+    ai::gateway::octavius_ai_status(&state.ai)
+}
+
+#[tauri::command]
+fn octavius_ai_configure(
+    state: State<AppState>,
+    provider_id: String,
+    model: String,
+    api_key: String,
+    persist: bool,
+) -> Result<AiStatus, String> {
+    ai::gateway::octavius_ai_configure(&state.ai, provider_id, model, api_key, persist)
+}
+
+#[tauri::command]
+fn octavius_ai_clear(state: State<AppState>, wipe_vault: bool) -> Result<bool, String> {
+    ai::gateway::octavius_ai_clear(&state.ai, wipe_vault)
+}
+
+#[tauri::command]
+async fn octavius_ai_generate(
+    state: State<'_, AppState>,
+    request: LlmRequest,
+) -> Result<LlmResponse, String> {
+    ai::gateway::octavius_ai_generate(&state.ai, request).await
+}
+
+#[tauri::command]
+async fn octavius_ai_stream(
+    state: State<'_, AppState>,
+    request: LlmRequest,
+    on_event: Channel<GatewayEvent>,
+) -> Result<String, String> {
+    ai::gateway::octavius_ai_stream(&state.ai, request, on_event).await
+}
+
+#[tauri::command]
+fn octavius_ai_cancel(state: State<AppState>, stream_id: String) -> Result<bool, String> {
+    ai::gateway::octavius_ai_cancel(&state.ai, stream_id)
+}
+
+#[tauri::command]
+async fn octavius_ai_discover(
+    state: State<'_, AppState>,
+    provider_id: String,
+    base_url: Option<String>,
+) -> Result<Vec<String>, String> {
+    ai::gateway::octavius_ai_discover(&state.ai, provider_id, base_url).await
+}
+
+#[tauri::command]
+async fn octavius_ai_test(
+    state: State<'_, AppState>,
+    provider_id: String,
+    base_url: Option<String>,
+    model: String,
+) -> Result<ConnectionTest, String> {
+    ai::gateway::octavius_ai_test(&state.ai, provider_id, base_url, model).await
+}
+
 /// Tauri entry point shared with `main.rs`.
 pub fn run() {
     use startup_probe::Stage;
@@ -5513,14 +5588,14 @@ pub fn run() {
         octavius_browser_window_close,
         octavius_browser_window_front,
         octavius_research_extract,
-        ai::gateway::octavius_ai_status,
-        ai::gateway::octavius_ai_configure,
-        ai::gateway::octavius_ai_clear,
-        ai::gateway::octavius_ai_generate,
-        ai::gateway::octavius_ai_stream,
-        ai::gateway::octavius_ai_cancel,
-        ai::gateway::octavius_ai_discover,
-        ai::gateway::octavius_ai_test,
+        octavius_ai_status,
+        octavius_ai_configure,
+        octavius_ai_clear,
+        octavius_ai_generate,
+        octavius_ai_stream,
+        octavius_ai_cancel,
+        octavius_ai_discover,
+        octavius_ai_test,
     ]);
     probe.stage(Stage::HandlerRegistered);
     let probe_window = probe.clone();
