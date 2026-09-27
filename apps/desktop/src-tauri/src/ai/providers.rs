@@ -14,11 +14,26 @@ pub struct ProviderPreset {
 }
 
 pub const PRESETS: &[ProviderPreset] = &[
-    ProviderPreset { id: "opencode", base_url: "https://opencode.ai/zen/v1" },
-    ProviderPreset { id: "openrouter", base_url: "https://openrouter.ai/api/v1" },
-    ProviderPreset { id: "openai", base_url: "https://api.openai.com/v1" },
-    ProviderPreset { id: "ollama", base_url: "http://localhost:11434/v1" },
-    ProviderPreset { id: "anthropic", base_url: "https://api.anthropic.com/v1" },
+    ProviderPreset {
+        id: "opencode",
+        base_url: "https://opencode.ai/zen/v1",
+    },
+    ProviderPreset {
+        id: "openrouter",
+        base_url: "https://openrouter.ai/api/v1",
+    },
+    ProviderPreset {
+        id: "openai",
+        base_url: "https://api.openai.com/v1",
+    },
+    ProviderPreset {
+        id: "ollama",
+        base_url: "http://localhost:11434/v1",
+    },
+    ProviderPreset {
+        id: "anthropic",
+        base_url: "https://api.anthropic.com/v1",
+    },
     ProviderPreset {
         id: "google",
         base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -33,7 +48,38 @@ pub struct ResolvedEndpoint {
 }
 
 fn join(base: &str, path: &str) -> String {
-    format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'))
+    format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    )
+}
+
+/// Compare base URLs by SHAPE, not by bytes. The old check was an exact string
+/// compare, so a trailing slash — or the UI echoing back a base URL it stored
+/// earlier — produced a hard `AI_BASE_URL_MISMATCH` for a perfectly valid
+/// preset URL. Normalizing keeps the security property (a preset may not be
+/// pointed at an arbitrary relay) while tolerating cosmetic differences.
+fn normalize_base(base: &str) -> String {
+    let trimmed = base.trim().trim_end_matches('/');
+    // Lowercase only the scheme+host so a path segment keeps its case.
+    match trimmed.find("://") {
+        Some(scheme_end) => {
+            let (head, rest) = trimmed.split_at(scheme_end + 3);
+            match rest.find('/') {
+                Some(host_end) => {
+                    format!(
+                        "{}{}{}",
+                        head,
+                        rest[..host_end].to_ascii_lowercase(),
+                        &rest[host_end..]
+                    )
+                }
+                None => format!("{}{}", head, rest.to_ascii_lowercase()),
+            }
+        }
+        None => trimmed.to_ascii_lowercase(),
+    }
 }
 
 /// Resolve `(provider_id, base_url_override)` to concrete URLs.
@@ -67,8 +113,11 @@ pub fn resolve_endpoint(
         .find(|preset| preset.id == provider_id)
         .ok_or_else(|| "AI_PROVIDER_UNKNOWN".to_string())?;
     if let Some(base) = base_url_override.map(str::trim).filter(|s| !s.is_empty()) {
-        if base != preset.base_url {
-            return Err("AI_BASE_URL_MISMATCH".into());
+        if normalize_base(base) != normalize_base(preset.base_url) {
+            return Err(format!(
+                "AI_BASE_URL_MISMATCH: {} expects {}, but {base} was requested.",
+                preset.id, preset.base_url
+            ));
         }
     }
     Ok(ResolvedEndpoint {
@@ -85,7 +134,10 @@ mod tests {
     #[test]
     fn known_presets_resolve_to_fixed_urls() {
         let endpoint = resolve_endpoint("openai", None).unwrap();
-        assert_eq!(endpoint.chat_url, "https://api.openai.com/v1/chat/completions");
+        assert_eq!(
+            endpoint.chat_url,
+            "https://api.openai.com/v1/chat/completions"
+        );
         assert_eq!(endpoint.models_url, "https://api.openai.com/v1/models");
     }
 
@@ -93,6 +145,23 @@ mod tests {
     fn preset_override_must_match_exactly() {
         assert!(resolve_endpoint("openai", Some("https://api.openai.com/v1")).is_ok());
         assert!(resolve_endpoint("openai", Some("https://evil.test/v1")).is_err());
+    }
+
+    #[test]
+    fn preset_override_tolerates_cosmetic_differences() {
+        // A trailing slash or a re-cased host is the SAME endpoint; rejecting it
+        // produced "AI_BASE_URL_MISMATCH" for a valid preset URL.
+        assert!(resolve_endpoint("openai", Some("https://api.openai.com/v1/")).is_ok());
+        assert!(resolve_endpoint("openai", Some("https://API.OpenAI.com/v1")).is_ok());
+        assert!(resolve_endpoint("openai", Some("  https://api.openai.com/v1  ")).is_ok());
+        // …but a different host or path is still refused.
+        assert!(resolve_endpoint("openai", Some("https://api.openai.com/v2")).is_err());
+        assert!(resolve_endpoint("openai", Some("https://evil.test/v1")).is_err());
+        let err = resolve_endpoint("openai", Some("https://evil.test/v1")).unwrap_err();
+        assert!(
+            err.contains("api.openai.com"),
+            "the error should say which URL was expected: {err}"
+        );
     }
 
     #[test]
