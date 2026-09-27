@@ -2,7 +2,7 @@
 
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { redo, undo } from "@/features/editor/engine";
+import { engineStore } from "@/features/editor/engine/engine-core";
 import { MediaSearchPanel } from "@/features/media-search/components/MediaSearchPanel";
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
 import { Loader2 } from "lucide-react";
@@ -176,6 +176,30 @@ interface SlashResult {
 	tone: "info" | "ok" | "warn" | "error" | "help";
 }
 
+/**
+ * Render a tool payload as a short single-line summary. Deliberately shallow
+ * and defensive: this is a status strip, not a data view, so it stringifies a
+ * few scalars and stops. Read-only tools (`/usage`, `/context`, `/skill`) used
+ * to print a bare "done." because their payload was discarded entirely.
+ */
+function summarizeToolResult(result: unknown): string | null {
+	if (result == null) return null;
+	if (typeof result === "string") return result.slice(0, 200);
+	if (typeof result !== "object") return String(result).slice(0, 200);
+	const record = result as Record<string, unknown>;
+	const parts: string[] = [];
+	for (const [key, value] of Object.entries(record)) {
+		if (value == null) continue;
+		if (typeof value === "string") parts.push(`${key}: ${value.slice(0, 60)}`);
+		else if (typeof value === "number" || typeof value === "boolean") {
+			parts.push(`${key}: ${value}`);
+		}
+		if (parts.length >= 4) break;
+	}
+	// Nothing human-readable (e.g. only nested objects) => keep the terse form.
+	return parts.length ? parts.join(" · ") : null;
+}
+
 function slashResultClass(tone: SlashResult["tone"]): string {
 	const base =
 		"rounded-md border border-white/[0.07] px-2.5 py-1 text-[11.5px]";
@@ -225,14 +249,9 @@ export function AIPanel() {
 			appendSlashResult(`${humanTool(a.toolName)} cancelled.`, "warn");
 			return;
 		}
-		executeEditorTool(a.toolName, a.args).then((res) => {
-			if (res.ok) appendSlashResult(`${humanTool(a.toolName)}: done.`, "ok");
-			else
-				appendSlashResult(
-					`${humanTool(a.toolName)} failed: ${res.error ?? "unknown error"}`,
-					"error",
-				);
-		});
+		executeEditorTool(a.toolName, a.args, { managed: true }).then((res) =>
+			reportSlashResult(a.toolName, res),
+		);
 	};
 
 	const applySlashSettings = (
@@ -266,6 +285,15 @@ export function AIPanel() {
 			>
 		)[connection.id];
 		const model = cmd.value.trim();
+		if (!model) {
+			// `/model` with no value used to write model:"" into the connection,
+			// silently breaking every later request.
+			appendSlashResult(
+				"Usage: /model <model-name>. Type /model to open the searchable picker.",
+				"error",
+			);
+			return;
+		}
 		if (
 			preset?.supportedModels &&
 			!(preset.supportedModels as readonly string[]).includes(model)
@@ -288,8 +316,11 @@ export function AIPanel() {
 			return;
 		}
 		if (cmd.kind === "engine") {
-			if (cmd.op === "undo") undo();
-			else redo();
+			// These called the command *builders* (`undo()` returns `{type:"UNDO"}`
+			// and throws the result away), so `/undo` was a guaranteed no-op that
+			// still reported success. The engine store's own methods are correct.
+			if (cmd.op === "undo") engineStore.undo();
+			else engineStore.redo();
 			appendSlashResult(
 				cmd.op === "undo" ? "Undid last action." : "Redid action.",
 				"ok",
@@ -316,15 +347,33 @@ export function AIPanel() {
 				},
 			]);
 		} else {
-			executeEditorTool(cmd.name, cmd.args).then((res) => {
-				if (res.ok) appendSlashResult(`${humanTool(cmd.name)}: done.`, "ok");
-				else
-					appendSlashResult(
-						`${humanTool(cmd.name)} failed: ${res.error ?? "unknown error"}`,
-						"error",
-					);
-			});
+			executeEditorTool(cmd.name, cmd.args, { managed: true }).then(
+				(res) => reportSlashResult(cmd.name, res),
+			);
 		}
+	};
+
+	/**
+	 * One place that renders a tool outcome. Read-only tools (`/usage`,
+	 * `/context`, `/skill`) used to print a bare "done." because their payload
+	 * was discarded — now the actual result is shown.
+	 */
+	const reportSlashResult = (
+		toolName: string,
+		res: { ok: boolean; result?: unknown; error?: string },
+	) => {
+		if (!res.ok) {
+			appendSlashResult(
+				`${humanTool(toolName)} failed: ${res.error ?? "unknown error"}`,
+				"error",
+			);
+			return;
+		}
+		const payload = summarizeToolResult(res.result);
+		appendSlashResult(
+			payload ? `${humanTool(toolName)}: ${payload}` : `${humanTool(toolName)}: done.`,
+			payload ? "info" : "ok",
+		);
 	};
 
 	const handleSend = (text: string) => {
