@@ -75,4 +75,28 @@ pub enum WorkerRequest {
         element_id: String,
         filename: String,
     },
+    DownloadStatus {
+        request_id: String,
+        session_id: String,
+        download_id: String,
+    },
+    TabCreate {
+        request_id: String,
+        session_id: String,
+        url: Option<String>,
+    },
+    TabSwitch {
+        request_id: String,
+        session_id: String,
+        tab_id: String,
+    },
+    TabClose {
+        request_id: String,
+        session_id: String,
+        tab_id: String,
+    },
+    TabList {
+        request_id: String,
+        session_id: String,
+    },
 }
