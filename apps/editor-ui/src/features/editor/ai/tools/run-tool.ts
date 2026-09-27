@@ -8,7 +8,11 @@
  */
 import type { ToolSet } from "ai";
 import { buildEditorTools } from "./registry";
-import { withAgentTaskEnvelope } from "../runtime/agent-tasks";
+import {
+  beginAgentRun,
+  endAgentRun,
+  withAgentTaskEnvelope,
+} from "../runtime/agent-tasks";
 import { requiresApproval } from "./approval-policy";
 
 export interface ToolExecutionResult {
@@ -47,11 +51,18 @@ export function getEditorTool(toolName: string): ToolSet[string] | undefined {
 export async function executeEditorTool(
   toolName: string,
   args: Record<string, unknown>,
+  opts: { label?: string; managed?: boolean } = {},
 ): Promise<ToolExecutionResult> {
   const tool = getEditorTool(toolName);
   if (!tool) {
     return { ok: false, error: `Unknown tool: ${toolName}` };
   }
+  // Only the slash path brackets the run. The natural-language path is already
+  // owned by `useAgentChat`'s begin/endAgentRun, and double-bracketing would
+  // end the live agent run on the first tool call.
+  const runId = opts.managed
+    ? beginAgentRun(opts.label ?? `slash: ${toolName}`, { model: null, provider: null })
+    : null;
   try {
     let safeArgs = args ?? {};
     const schema = (tool as any).inputSchema;
@@ -66,13 +77,31 @@ export async function executeEditorTool(
       }
       safeArgs = parsed.value ?? {};
     }
-    const result = await (tool as any).execute(safeArgs, {});
+    const result = (await (tool as any).execute(safeArgs, {})) ?? null;
+    const ok = result === null ? true : (result as any).ok === true;
+    // Tools report semantic failures as `{ok:false, error|note}` rather than
+    // throwing. Lifting that message is what stops every failure in the system
+    // from surfacing as the literal string "unknown error".
+    const message = ok
+      ? undefined
+      : String(
+          (result as any)?.error ??
+            (result as any)?.note ??
+            (result as any)?.reason ??
+            "Tool reported failure without a message.",
+        );
     return {
-      ok: result && (result as any).ok === true,
+      ok,
       result,
+      error: message,
       needsApproval: isToolApprovalRequired(toolName),
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    // The tool envelope opens an engine batch; without this the batch stayed
+    // open forever, which froze engine history (no undo entry, subsequent
+    // edits swallowed) and made `/undo-agent` always report a running task.
+    if (runId) endAgentRun("completed");
   }
 }
