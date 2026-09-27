@@ -42,6 +42,8 @@ export function AISettingsDialog({
 	const connection = useAIStore((s) => s.connection);
 	const gateway = useAIStore((s) => s.gateway);
 	const busy = useAIStore((s) => s.busy);
+	const sendTools = useAIStore((s) => s.sendTools);
+	const setSendTools = useAIStore((s) => s.setSendTools);
 
 	const [providerId, setProviderId] = useState<AIProviderId>("opencode");
 	const [baseUrl, setBaseUrl] = useState("");
@@ -509,6 +511,22 @@ export function AISettingsDialog({
 							Advanced: override base URL
 						</button>
 					)}
+					<label className="flex cursor-pointer items-start gap-2 text-[11px] text-[#9A9AA3]">
+						<input
+							type="checkbox"
+							checked={sendTools}
+							onChange={(e) => setSendTools(e.target.checked)}
+							className="mt-0.5 h-3.5 w-3.5 accent-[#B9A3FF]"
+						/>
+						<span>
+							Send editor tools to the model
+							<span className="block text-[10.5px] text-[#6F6F78]">
+								On: Agent X can edit the timeline (~150 tool schemas). Off: chat
+								only. Free models often stall on the full tool set — turn this
+								off to check whether the model works at all.
+							</span>
+						</span>
+					</label>
 				</div>
 
 				<DialogFooter className="gap-2">
