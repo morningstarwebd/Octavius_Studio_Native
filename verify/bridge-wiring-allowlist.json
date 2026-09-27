@@ -597,6 +597,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 5 (registry on vault)",
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_test": {
+      "reason": "Vault-authenticated minimal inference probe (single-word OK) backing Test Connection. Returns ok/category/rate_limited so the UI distinguishes auth vs rate-limit vs model errors. Replaces the deleted browser-side probe that carried the key.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 5 (registry on vault)",
+      "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
+      "wiredOn": "2026-09-27"
     }
   }
 }
