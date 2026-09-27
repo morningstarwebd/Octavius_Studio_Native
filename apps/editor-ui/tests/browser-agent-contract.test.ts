@@ -41,6 +41,9 @@ test("browser tools expose constrained operations without arbitrary JavaScript",
 		"browser_type",
 		"browser_press",
 		"browser_scroll",
+		"browser_new_tab",
+		"browser_switch_tab",
+		"browser_close_tab",
 		"browser_take_control",
 		"browser_resume",
 		"browser_download",
@@ -50,5 +53,21 @@ test("browser tools expose constrained operations without arbitrary JavaScript",
 		tools,
 		/browser_eval|browser_execute_script|browser_run_code/,
 	);
-	assert.match(tools, /https/);
+	assert.match(tools, /z\.string\(\)\.url\(\)/);
+});
+
+test("tab tools drive the same-session worker protocol", () => {
+	assert.match(tools, /switchTab/);
+	assert.match(tools, /closeTab/);
+	assert.match(tools, /createTab/);
+	assert.match(client, /tab\.switch/);
+	assert.match(client, /tab\.close/);
+	assert.match(client, /tab\.create/);
+});
+
+test("browser observations are tagged untrusted with stale-ref support", () => {
+	const types = readFileSync("src/features/browser-agent/types.ts", "utf8");
+	assert.match(types, /untrusted-web-content/);
+	assert.match(types, /pageStateId/);
+	assert.match(tools, /pageStateId/);
 });
