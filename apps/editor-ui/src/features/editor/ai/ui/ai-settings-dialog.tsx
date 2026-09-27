@@ -108,7 +108,18 @@ export function AISettingsDialog({
 		setShowAdvanced(id === "custom");
 	};
 
-	/** Ensure the vault holds a credential, submitting the typed key if present. */
+	/**
+	 * Ensure the vault holds a credential, submitting the typed key if present.
+	 *
+	 * Two things this deliberately does NOT do:
+	 * 1. It never runs from the key field's `onBlur`. Blur fires on
+	 *    mousedown of the "Remember" checkbox, i.e. BEFORE its onChange — so a
+	 *    blur-driven submit always used the pre-tick `remember` value, wrote
+	 *    the key session-only, cleared the field, and made the later Save a
+	 *    no-op. That was the "key vanishes on every restart" bug.
+	 * 2. It never clears `apiKey` on a *test/discover* run, so an explicit Save
+	 *    can still commit the key with the intended `persist` value.
+	 */
 	async function ensureVaultKey(): Promise<boolean> {
 		if (!apiKey) return vaultConnected;
 		const res = await useAIStore.getState().submitKey({
@@ -119,7 +130,6 @@ export function AISettingsDialog({
 			apiKey,
 			persist: remember,
 		});
-		setApiKey("");
 		if (!res.ok) {
 			toast.error(`Could not save key: ${res.error ?? "vault unavailable."}`);
 			return false;
@@ -231,9 +241,29 @@ export function AISettingsDialog({
 				toast.error(`Could not save key: ${res.error ?? "vault unavailable."}`);
 				return;
 			}
+		} else if (remember && vaultConnected && !gateway?.persisted) {
+			// Promote the EXISTING session credential to the OS vault without
+			// retyping the key. Rust re-uses the in-memory secret (an empty
+			// `api_key` + `persist` means "promote"), so the secret still never
+			// travels to JS. Without this there was no way to turn on
+			// "Remember on this PC" after the key had already been entered.
+			const res = await useAIStore.getState().submitKey({
+				id: providerId,
+				label: preset.label,
+				baseUrl,
+				model,
+				apiKey: "",
+				persist: true,
+			});
+			if (!res.ok) {
+				toast.error(
+					`Could not save the key to this PC: ${res.error ?? "vault unavailable."}`,
+				);
+				return;
+			}
 		} else {
-			// No new key typed: keep the existing vault credential, just record
-			// the (possibly changed) provider/model selection.
+			// No new key typed and nothing to promote: keep the existing vault
+			// credential, just record the (possibly changed) provider/model.
 			useAIStore.getState().setConnection({
 				id: providerId,
 				label: preset.label,
@@ -338,7 +368,15 @@ export function AISettingsDialog({
 									value={apiKey}
 									onChange={(e) => setApiKey(e.target.value)}
 									onBlur={() => {
-										if (apiKey && baseUrl) void discoverModels();
+										// Discovery only. Never submit the key here:
+										// blur fires before the "Remember" checkbox
+										// onChange, so submitting from blur would always
+										// persist with the stale (unticked) value.
+										if (apiKey && baseUrl) {
+											toast.info(
+												"Paste the key, tick Remember if you want it saved, then Save.",
+											);
+										}
 									}}
 									placeholder={
 										preset.requiresApiKey
