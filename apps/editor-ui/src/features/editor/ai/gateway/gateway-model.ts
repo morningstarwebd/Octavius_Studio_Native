@@ -1,0 +1,425 @@
+/**
+ * gateway-model.ts — `LanguageModelV3` backed by the Rust AI Gateway.
+ *
+ * Agent X (ToolLoopAgent) believes it talks to a model directly. In reality
+ * every call is translated here from AI-SDK V3 semantics to an
+ * OpenAI-compatible body, forwarded verbatim by Rust (which attaches the
+ * vault credential), and translated back. Provider quirks stay in
+ * Rust `providers.rs`; this file owns *only* AI-SDK semantics.
+ *
+ * Shapes verified against the installed `ai@7.0.83` /
+ * `@ai-sdk/provider@4.0.8` `.d.ts` — not from memory. If the SDK is
+ * upgraded, the compiler (not runtime) reports drift, because every V3 type
+ * below is imported, never redeclared.
+ */
+import type {
+	LanguageModelV3,
+	LanguageModelV3CallOptions,
+	LanguageModelV3Content,
+	LanguageModelV3FinishReason,
+	LanguageModelV3GenerateResult,
+	LanguageModelV3Prompt,
+	LanguageModelV3StreamPart,
+	LanguageModelV3Usage,
+	SharedV3Warning,
+} from "@ai-sdk/provider";
+import {
+	type GatewayEvent,
+	type GatewayLlmResponse,
+	type GatewayTransport,
+	gatewayGenerate,
+	gatewayStream,
+	nativeTransport,
+} from "./gateway-client";
+
+export interface GatewayModelConfig {
+	providerId: string;
+	model: string;
+	baseUrl?: string;
+	headers?: Record<string, string>;
+	transport?: GatewayTransport;
+}
+
+type OpenAIMessage = Record<string, unknown>;
+type OpenAITool = Record<string, unknown>;
+
+function dataToDataUrl(
+	data: Uint8Array | string | URL,
+	mediaType?: string,
+): string {
+	if (typeof data === "string") return data;
+	if (data instanceof URL) return data.href;
+	const bytes = data instanceof Uint8Array ? data : new Uint8Array();
+	let binary = "";
+	for (const byte of bytes) binary += String.fromCharCode(byte);
+	const mime = mediaType ?? "application/octet-stream";
+	return `data:${mime};base64,${btoa(binary)}`;
+}
+
+/** V3 prompt → OpenAI-compatible messages. Returns dropped-part warnings. */
+export function translatePrompt(prompt: LanguageModelV3Prompt): {
+	messages: OpenAIMessage[];
+	warnings: SharedV3Warning[];
+} {
+	const messages: OpenAIMessage[] = [];
+	const warnings: SharedV3Warning[] = [];
+	for (const message of prompt) {
+		if (message.role === "system") {
+			messages.push({ role: "system", content: message.content });
+			continue;
+		}
+		if (message.role === "user") {
+			const content: unknown[] = [];
+			for (const part of message.content) {
+				if (part.type === "text") {
+					content.push({ type: "text", text: part.text });
+				} else if (part.type === "file") {
+					content.push({
+						type: "image_url",
+						image_url: { url: dataToDataUrl(part.data, part.mediaType) },
+					});
+				}
+			}
+			messages.push({ role: "user", content });
+			continue;
+		}
+		if (message.role === "assistant") {
+			const texts: string[] = [];
+			const toolCalls: unknown[] = [];
+			for (const part of message.content) {
+				if (part.type === "text") texts.push(part.text);
+				else if (part.type === "tool-call") {
+					toolCalls.push({
+						id: part.toolCallId,
+						type: "function",
+						function: { name: part.toolName, arguments: part.input },
+					});
+				} else if (part.type === "reasoning") {
+					warnings.push({
+						type: "other",
+						message:
+							"Reasoning history is not forwarded to OpenAI-compatible providers.",
+					});
+				}
+			}
+			const outgoing: OpenAIMessage = {
+				role: "assistant",
+				content: texts.join("") || null,
+			};
+			if (toolCalls.length > 0) outgoing.tool_calls = toolCalls;
+			messages.push(outgoing);
+			continue;
+		}
+		if (message.role === "tool") {
+			for (const part of message.content) {
+				if (part.type === "tool-result") {
+					messages.push({
+						role: "tool",
+						tool_call_id: part.toolCallId,
+						content:
+							typeof part.output === "string"
+								? part.output
+								: JSON.stringify(part.output),
+					});
+				}
+			}
+		}
+	}
+	return { messages, warnings };
+}
+
+/** V3 tools → OpenAI-compatible tools. Provider-defined tools are skipped. */
+export function translateTools(tools: LanguageModelV3CallOptions["tools"]): {
+	tools?: OpenAITool[];
+	warnings: SharedV3Warning[];
+} {
+	const warnings: SharedV3Warning[] = [];
+	if (!tools || tools.length === 0) return { warnings };
+	const outgoing: OpenAITool[] = [];
+	for (const tool of tools) {
+		if (tool.type !== "function") {
+			warnings.push({
+				type: "other",
+				message: `Provider-defined tool '${tool.type}' is not supported over the gateway and was skipped.`,
+			});
+			continue;
+		}
+		outgoing.push({
+			type: "function",
+			function: {
+				name: tool.name,
+				description: tool.description,
+				parameters: tool.inputSchema,
+				...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+			},
+		});
+	}
+	return { tools: outgoing.length > 0 ? outgoing : undefined, warnings };
+}
+
+export function mapFinishReason(
+	raw: string | null | undefined,
+): LanguageModelV3FinishReason {
+	switch (raw) {
+		case "stop":
+			return { unified: "stop", raw: raw ?? undefined };
+		case "length":
+			return { unified: "length", raw: raw ?? undefined };
+		case "tool_calls":
+			return { unified: "tool-calls", raw: raw ?? undefined };
+		case "content_filter":
+			return { unified: "content-filter", raw: raw ?? undefined };
+		default:
+			return { unified: "other", raw: raw ?? undefined };
+	}
+}
+
+export function mapUsage(
+	usage?: { input_tokens: number; output_tokens: number } | null,
+): LanguageModelV3Usage {
+	return {
+		inputTokens: {
+			total: usage?.input_tokens,
+			noCache: undefined,
+			cacheRead: undefined,
+			cacheWrite: undefined,
+		},
+		outputTokens: {
+			total: usage?.output_tokens,
+			text: undefined,
+			reasoning: undefined,
+		},
+	};
+}
+
+function mapMessageToContent(
+	message: Record<string, unknown>,
+): LanguageModelV3Content[] {
+	const content: LanguageModelV3Content[] = [];
+	const text = (message.content as string | null) ?? null;
+	if (typeof text === "string" && text.length > 0) {
+		content.push({ type: "text", text });
+	}
+	const toolCalls =
+		(message.tool_calls as
+			| Array<{
+					id?: string;
+					function?: { name?: string; arguments?: string };
+			  }>
+			| undefined) ?? [];
+	for (const call of toolCalls) {
+		content.push({
+			type: "tool-call",
+			toolCallId: call.id ?? `tool-${content.length}`,
+			toolName: call.function?.name ?? "unknown",
+			input: call.function?.arguments ?? "{}",
+		});
+	}
+	return content;
+}
+
+/**
+ * Create the gateway-backed model. `transport` defaults to native Tauri IPC;
+ * conformance tests inject a stub — no live key required.
+ */
+export function createGatewayModel(
+	config: GatewayModelConfig,
+): LanguageModelV3 {
+	const transport: GatewayTransport = config.transport ?? nativeTransport;
+
+	const buildBody = (options: LanguageModelV3CallOptions) => {
+		const { messages, warnings: promptWarnings } = translatePrompt(
+			options.prompt,
+		);
+		const { tools, warnings: toolWarnings } = translateTools(options.tools);
+		return {
+			body: {
+				providerId: config.providerId,
+				baseUrl: config.baseUrl,
+				headers: config.headers,
+				model: config.model,
+				messages,
+				tools,
+				max_tokens: options.maxOutputTokens,
+				temperature: options.temperature,
+			},
+			warnings: [...promptWarnings, ...toolWarnings] as SharedV3Warning[],
+		};
+	};
+
+	return {
+		specificationVersion: "v3",
+		provider: "octavius-gateway",
+		modelId: `${config.providerId}/${config.model}`,
+		supportedUrls: {},
+
+		async doGenerate(
+			options: LanguageModelV3CallOptions,
+		): Promise<LanguageModelV3GenerateResult> {
+			const { body, warnings } = buildBody(options);
+			const pending = gatewayGenerate(body, transport);
+			if (!pending)
+				throw new Error(
+					"AI_GATEWAY_UNAVAILABLE: native AI gateway is not reachable",
+				);
+			let response: GatewayLlmResponse;
+			try {
+				response = await pending;
+			} catch (error) {
+				throw new Error(error instanceof Error ? error.message : String(error));
+			}
+			const finishRaw =
+				typeof response.finish_reason === "string"
+					? response.finish_reason
+					: null;
+			return {
+				content: mapMessageToContent(response.message ?? {}),
+				finishReason: mapFinishReason(finishRaw),
+				usage: mapUsage(response.usage),
+				warnings,
+			};
+		},
+
+		async doStream(
+			options: LanguageModelV3CallOptions,
+		): Promise<{ stream: ReadableStream<LanguageModelV3StreamPart> }> {
+			const { body, warnings } = buildBody(options);
+			void warnings;
+			const stream = new ReadableStream<LanguageModelV3StreamPart>({
+				start(controller) {
+					let textOpen = false;
+					let usage: { input_tokens: number; output_tokens: number } | null =
+						null;
+					// Provider `index` → V3 call id. First sighting emits
+					// tool-input-start; arguments stream as deltas; finish
+					// closes every open call.
+					const openCalls = new Map<number, string>();
+					const textId = "text-0";
+
+					const closeText = () => {
+						if (textOpen) {
+							textOpen = false;
+							controller.enqueue({ type: "text-end", id: textId });
+						}
+					};
+					const closeCalls = () => {
+						for (const id of openCalls.values()) {
+							controller.enqueue({ type: "tool-input-end", id });
+						}
+						openCalls.clear();
+					};
+					const finish = (raw: string | null) => {
+						closeText();
+						closeCalls();
+						controller.enqueue({
+							type: "finish",
+							usage: mapUsage(usage),
+							finishReason: mapFinishReason(raw),
+						});
+						controller.close();
+					};
+
+					const handle = gatewayStream(
+						body,
+						(event: import("./gateway-client").GatewayEvent) => {
+							switch (event.type) {
+								case "text_delta": {
+									if (!textOpen) {
+										textOpen = true;
+										controller.enqueue({ type: "text-start", id: textId });
+									}
+									if (event.delta.length > 0) {
+										controller.enqueue({
+											type: "text-delta",
+											id: textId,
+											delta: event.delta,
+										});
+									}
+									break;
+								}
+								case "tool_call_delta": {
+									closeText();
+									let id = openCalls.get(event.index);
+									if (!id) {
+										id = event.id ?? `tool-${event.index}`;
+										openCalls.set(event.index, id);
+										controller.enqueue({
+											type: "tool-input-start",
+											id,
+											toolName: event.name ?? "unknown",
+										});
+									}
+									if (event.arguments.length > 0) {
+										controller.enqueue({
+											type: "tool-input-delta",
+											id,
+											delta: event.arguments,
+										});
+									}
+									break;
+								}
+								case "usage": {
+									usage = {
+										input_tokens: event.input_tokens,
+										output_tokens: event.output_tokens,
+									};
+									break;
+								}
+								case "done": {
+									finish(event.finish_reason);
+									break;
+								}
+								case "error": {
+									closeText();
+									closeCalls();
+									controller.enqueue({
+										type: "error",
+										error: new Error(event.message),
+									});
+									controller.close();
+									break;
+								}
+							}
+						},
+						transport,
+					);
+					if (!handle) {
+						controller.enqueue({
+							type: "error",
+							error: new Error(
+								"AI_GATEWAY_UNAVAILABLE: native AI gateway is not reachable",
+							),
+						});
+						controller.close();
+						return;
+					}
+					options.abortSignal?.addEventListener(
+						"abort",
+						() => {
+							handle.cancel();
+							try {
+								controller.close();
+							} catch {
+								// Already closed by a terminal event — harmless.
+							}
+						},
+						{ once: true },
+					);
+					void handle.done.catch((error: unknown) => {
+						try {
+							controller.enqueue({
+								type: "error",
+								error:
+									error instanceof Error ? error : new Error(String(error)),
+							});
+							controller.close();
+						} catch {
+							// Consumer already gone — nothing to report to.
+						}
+					});
+				},
+			});
+			return { stream };
+		},
+	};
+}
