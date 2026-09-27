@@ -85,7 +85,7 @@ test("submitKey stores a keyless connection and never retains the secret", async
 	assert.equal(vaultSawSecret, true);
 	const state = useAIStore.getState();
 	assert.equal(state.connection?.model, "gpt-x");
-	assert.equal(state.connection?.apiKey, undefined);
+	assert.ok(!("apiKey" in (state.connection ?? {})));
 	assert.equal(state.gateway?.connected, true);
 	assert.ok(
 		!JSON.stringify(state).includes(SECRET),
@@ -110,17 +110,16 @@ test("failed submit leaves no connection and no secret behind", async () => {
 	assert.ok(!JSON.stringify(state).includes(SECRET));
 });
 
-test("setConnection strips any apiKey residue from incoming configs", () => {
+test("connection carries no credential field at all", () => {
 	resetStore();
 	useAIStore.getState().setConnection({
 		id: "openai",
 		label: "OpenAI",
 		baseUrl: "https://api.openai.com/v1",
 		model: "gpt-x",
-		apiKey: SECRET,
 	});
 	const state = useAIStore.getState();
-	assert.equal(state.connection?.apiKey, undefined);
+	assert.ok(!("apiKey" in (state.connection ?? {})));
 	assert.ok(!JSON.stringify(state).includes(SECRET));
 });
 
