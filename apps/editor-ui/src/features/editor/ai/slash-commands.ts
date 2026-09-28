@@ -318,8 +318,14 @@ const TOOLS: Record<
 				: undefined,
 		},
 	}),
-	find: (rest) => ({ name: "search_media", args: { query: rest } }),
-	search: (rest) => ({ name: "search_media", args: { query: rest } }),
+	find: (rest) => ({ name: "web_search", args: { query: rest } }),
+	search: (rest) => ({ name: "web_search", args: { query: rest } }),
+	// GATE 11: stock discovery keeps its own aliases (browser-first media).
+	footage: (rest) => ({ name: "search_media", args: { query: rest } }),
+	image: (rest) => ({ name: "search_media", args: { query: rest, mediaType: "image" } }),
+	// GATE 11: deep-web entry points into the same capability system NL uses.
+	open: (rest) => ({ name: "browser_navigate", args: { url: rest.trim() } }),
+	extract: (rest) => ({ name: "research_extract", args: { url: rest.trim() } }),
 
 	// ── New aliases wired to capability-map tools (P1–P9) ──────────────────────
 	play: () => ({ name: "play", args: {} }),
