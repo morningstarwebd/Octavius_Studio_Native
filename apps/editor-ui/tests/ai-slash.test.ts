@@ -260,3 +260,39 @@ test("no-argument commands are marked as complete so Enter runs them immediately
 	// Case-insensitive.
 	assert.equal(isNoArgSlashCommand("IMPORT"), true);
 });
+
+test("GATE11: /search and /find route to browser-grounded web search", () => {
+	for (const input of ["/search kolkata tourism", "/find kolkata tourism"]) {
+		const cmd = parseSlashCommand(input);
+		assert.equal(cmd?.kind, "tool");
+		if (cmd?.kind !== "tool") return;
+		assert.equal(cmd.name, "web_search");
+		assert.match(String(cmd.args.query ?? ""), /kolkata tourism/i);
+		assert.ok(getEditorTool("web_search"), "web_search must be registered");
+	}
+});
+
+test("GATE11: /footage and /image route to stock media search", () => {
+	const footage = parseSlashCommand("/footage cinematic rain");
+	assert.equal(footage?.kind, "tool");
+	if (footage?.kind !== "tool") return;
+	assert.equal(footage.name, "search_media");
+	const image = parseSlashCommand("/image mountain lake");
+	assert.equal(image?.kind, "tool");
+	if (image?.kind !== "tool") return;
+	assert.equal(image.name, "search_media");
+	assert.equal(image.args.mediaType, "image");
+});
+
+test("GATE11: /open and /extract route to browser navigation and extraction", () => {
+	const open = parseSlashCommand("/open https://example.com/");
+	assert.equal(open?.kind, "tool");
+	if (open?.kind !== "tool") return;
+	assert.equal(open.name, "browser_navigate");
+	assert.equal(open.args.url, "https://example.com/");
+	const extract = parseSlashCommand("/extract https://example.com/pricing");
+	assert.equal(extract?.kind, "tool");
+	if (extract?.kind !== "tool") return;
+	assert.equal(extract.name, "research_extract");
+	assert.equal(extract.args.url, "https://example.com/pricing");
+});
