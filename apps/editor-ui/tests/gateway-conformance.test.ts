@@ -268,6 +268,133 @@ test("doStream replays split tool-call arguments in order", async () => {
 	assert.equal(finish.usage.inputTokens.total, 120);
 });
 
+test("P0-A case A: tool-call-only stream (finish_reason=tool_calls) is NOT empty", async () => {
+	const script = (channel: StubChannel) => {
+		queueMicrotask(() => {
+			channel.push({
+				type: "tool_call_delta",
+				index: 0,
+				id: "call_1",
+				name: "trim_clip",
+				arguments: '{"clipId":"a"',
+			});
+			channel.push({
+				type: "tool_call_delta",
+				index: 0,
+				arguments: ',"to":8}',
+			});
+			channel.push({ type: "usage", input_tokens: 9000, output_tokens: 120 });
+			channel.push({ type: "done", finish_reason: "tool_calls" });
+		});
+	};
+	const { transport } = makeStub(script);
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			if (command === "octavius_ai_stream") return Promise.resolve("s1" as T);
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+	const parts = await collectParts(model, {
+		prompt: [{ role: "user", content: [{ type: "text", text: "trim it" }] }],
+	});
+	const types = parts.map((part) => (part as { type: string }).type);
+	assert.deepEqual(types, [
+		"tool-input-start",
+		"tool-input-delta",
+		"tool-input-delta",
+		"tool-input-end",
+		"finish",
+	]);
+	const finish = parts[parts.length - 1] as {
+		finishReason: { unified: string };
+	};
+	assert.equal(finish.finishReason.unified, "tool-calls");
+});
+
+test("P0-A case B: genuinely empty stream still reports AI_EMPTY_RESPONSE", async () => {
+	const script = (channel: StubChannel) => {
+		queueMicrotask(() => {
+			channel.push({ type: "usage", input_tokens: 10, output_tokens: 1 });
+			channel.push({ type: "done", finish_reason: "stop" });
+		});
+	};
+	const { transport } = makeStub(script);
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			if (command === "octavius_ai_stream") return Promise.resolve("s1" as T);
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+	const parts = await collectParts(model, {
+		prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+	});
+	const types = parts.map((part) => (part as { type: string }).type);
+	assert.deepEqual(types, ["error"]);
+	const error = parts[0] as { error: Error };
+	assert.match(String(error.error?.message ?? error.error), /AI_EMPTY_RESPONSE/);
+});
+
+test("P0-A case C: parallel tool-only calls are all preserved", async () => {
+	const script = (channel: StubChannel) => {
+		queueMicrotask(() => {
+			channel.push({
+				type: "tool_call_delta",
+				index: 0,
+				id: "call_1",
+				name: "trim_clip",
+				arguments: '{"a":1}',
+			});
+			channel.push({
+				type: "tool_call_delta",
+				index: 1,
+				id: "call_2",
+				name: "move_clip",
+				arguments: '{"b":2}',
+			});
+			channel.push({ type: "usage", input_tokens: 50, output_tokens: 20 });
+			channel.push({ type: "done", finish_reason: "tool_calls" });
+		});
+	};
+	const { transport } = makeStub(script);
+	const stubTransport: GatewayTransport = {
+		...transport,
+		invoke<T>(command: string): Promise<T> | null {
+			if (command === "octavius_ai_stream") return Promise.resolve("s1" as T);
+			return Promise.resolve(undefined as T);
+		},
+	};
+	const model = createGatewayModel({
+		providerId: "openai",
+		model: "gpt-x",
+		transport: stubTransport,
+	});
+	const parts = await collectParts(model, {
+		prompt: [{ role: "user", content: [{ type: "text", text: "do both" }] }],
+	});
+	const types = parts.map((part) => (part as { type: string }).type);
+	assert.deepEqual(types, [
+		"tool-input-start",
+		"tool-input-delta",
+		"tool-input-start",
+		"tool-input-delta",
+		"tool-input-end",
+		"tool-input-end",
+		"finish",
+	]);
+});
+
 test("doStream surfaces gateway errors and closes", async () => {
 	const script = (channel: StubChannel) => {
 		queueMicrotask(() => {
