@@ -1,9 +1,11 @@
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
+import { invokeNative } from "@/features/editor/bridge/native-event-bridge";
 import { requiresApproval } from "./approval-policy";
 import { useMediaSearchStore, getMediaResultByRef } from "@/features/media-search/state/media-search-store";
 import { useMediaSourcesStore } from "@/features/media-search/state/media-sources-store";
-import type { MediaSearchEvent, SearchIntent } from "@/lib/media-search/types";
+import type { MediaResult, MediaSearchEvent, SearchIntent } from "@/lib/media-search/types";
+import { toMediaCandidate } from "@/lib/media-search/media-candidates";
 import { handleFileUpload } from "@/store/upload-store";
 
 function normalizeQuery(raw: string): string {
@@ -11,6 +13,44 @@ function normalizeQuery(raw: string): string {
   q = q.replace(/^\s*(find|search|get|show)\s+(me\s+)?(some\s+)?/i, "");
   q = q.replace(/\s+/g, " ").trim();
   return q.length >= 2 ? q : raw.trim();
+}
+
+/**
+ * GATE 10: feed a native (non-streaming) provider response into the media
+ * search store through the SAME event sequence the streaming route produces,
+ * so panels, refs, and details work identically on both transports.
+ */
+export function feedNativeMediaResults(
+  requestId: string,
+  intent: SearchIntent,
+  response: { results: MediaResult[]; total_results: number; provider: string },
+): number {
+  const store = useMediaSearchStore.getState();
+  if (!store.runs[requestId]) {
+    store.applyEvent({ type: "search.started", requestId, intent });
+  }
+  store.applyEvent({
+    type: "provider.searching",
+    requestId,
+    providerId: response.provider,
+    providerName: response.provider,
+  });
+  if (response.results.length === 0) {
+    store.applyEvent({ type: "search.completed", requestId, totalResults: 0 });
+    return 0;
+  }
+  store.applyEvent({
+    type: "results.received",
+    requestId,
+    providerId: response.provider,
+    results: response.results,
+  });
+  store.applyEvent({
+    type: "search.completed",
+    requestId,
+    totalResults: response.total_results,
+  });
+  return response.results.length;
 }
 
 async function streamMediaSearch(
@@ -24,6 +64,52 @@ async function streamMediaSearch(
     store.applyEvent({ type: "search.started", requestId: intent.requestId, intent });
   }
 
+  // NATIVE FIRST (GATE 10): the packaged Tauri app serves no Next `/api/*`
+  // routes, so media search goes through the Rust Pexels adapter there.
+  const nativeIds = intent.providerIds ?? ["pexels"];
+  const nativeSearch = invokeNative<{
+    results: MediaResult[];
+    total_results: number;
+    provider: string;
+  }>("octavius_media_search", {
+    query: intent.normalizedQuery || intent.naturalLanguageQuery,
+    page_size: intent.pageSize ?? 12,
+    page: intent.page ?? 1,
+    api_key: providerKeys?.pexels ?? "",
+  });
+  if (nativeSearch) {
+    if (!nativeIds.includes("pexels")) {
+      const msg = `Native media search currently serves Pexels only (requested: ${nativeIds.join(", ")}).`;
+      store.applyEvent({ type: "search.failed", requestId: intent.requestId, code: "PROVIDER_NOT_CONFIGURED", message: msg });
+      throw new Error(msg);
+    }
+    try {
+      const res = await nativeSearch;
+      const total = feedNativeMediaResults(intent.requestId, intent, res);
+      return { totalResults: total };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.startsWith("AI_MEDIA_KEY_REQUIRED")) {
+        store.applyEvent({ type: "search.failed", requestId: intent.requestId, code: "PROVIDER_NOT_CONFIGURED", message: msg });
+      } else if (msg.startsWith("AI_MEDIA_PROVIDER_AUTH")) {
+        store.applyEvent({ type: "provider.auth_failed", requestId: intent.requestId, providerId: "pexels", message: msg });
+      } else if (msg.startsWith("AI_MEDIA_PROVIDER_RATELIMIT")) {
+        const retryAfterSec = /retry after (\d+)s/i.exec(msg)?.[1];
+        store.applyEvent({
+          type: "provider.rate_limited",
+          requestId: intent.requestId,
+          providerId: "pexels",
+          retryAfterSec: retryAfterSec ? Number(retryAfterSec) : undefined,
+          message: msg,
+        });
+      } else {
+        store.applyEvent({ type: "search.failed", requestId: intent.requestId, code: "PROVIDER_UNAVAILABLE", message: msg });
+      }
+      throw new Error(msg);
+    }
+  }
+
+  // WEB DEV FALLBACK: the Next route exists only outside the packaged app.
   const res = await fetch("/api/media-search", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -157,6 +243,7 @@ export function buildMediaSearchTools() {
               durationMs: r.durationMs,
               width: r.width,
               height: r.height,
+              downloadable: toMediaCandidate(r).downloadable,
             })),
             note:
               capped.length > 0
@@ -203,7 +290,7 @@ export function buildMediaSearchTools() {
 
     download_and_import: tool({
       description:
-        "Download a media search result by ref and import it into the project. Approval required. Writes to native storage when available (File System Access), otherwise to OPFS + project reference. Use only after explicit user direction like 'import the first one'.",
+        "Download a media search result by ref and import it into the project. Approval required. Native fetch+import when available (packaged app), otherwise the web download proxy. Use only after explicit user direction like 'import the first one'.",
       inputSchema: zodSchema(
         z.object({
           ref: z.string().min(1).describe("Result ref like '1', '#3', 'first', 'last'"),
@@ -216,6 +303,40 @@ export function buildMediaSearchTools() {
         if (!r) return { ok: false, error: `No media result for "${ref}".` };
         if (!r.capabilities.download || !r.downloadUrl) {
           return { ok: false, error: "No downloadable file for this result — open the source instead.", code: "DOWNLOAD_UNAVAILABLE", resultId: r.id };
+        }
+        // GATE 10: the downloadable distinction is enforced before any
+        // network: stream/DRM shapes have no direct file to fetch.
+        const candidate = toMediaCandidate(r);
+        if (!candidate.downloadable) {
+          return { ok: false, error: `This result is not directly downloadable (${candidate.downloadBlockedReason ?? "unknown"}). Open the source instead.`, code: "MEDIA_NOT_DOWNLOADABLE", resultId: r.id };
+        }
+        const name =
+          fileName ||
+          r.downloadUrl!.split("/").pop()?.split("?")[0] ||
+          `pexels-${r.providerAssetId}.mp4`;
+        // NATIVE FIRST (GATE 10): Rust fetches + imports server-side. The
+        // Next download proxy does not exist in the packaged app.
+        const nativeFetch = invokeNative<{
+          id: string;
+          name: string;
+        }>("octavius_media_fetch", {
+          url: r.downloadUrl,
+          file_name: name,
+          source_page_url: r.sourceUrl ?? null,
+        });
+        if (nativeFetch) {
+          try {
+            const imported = await nativeFetch;
+            return {
+              ok: true,
+              resultId: r.id,
+              fileName: imported.name,
+              id: imported.id,
+              message: `Imported ${imported.name} to project.`,
+            };
+          } catch (e) {
+            return { ok: false, error: e instanceof Error ? e.message : String(e), resultId: r.id };
+          }
         }
         try {
           const res = await fetch("/api/research/download", {
