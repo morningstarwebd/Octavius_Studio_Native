@@ -47,6 +47,36 @@ pub struct ResolvedEndpoint {
     pub models_url: String,
 }
 
+/// GATE 7: provider capability matrix. Only `stream_usage` is ENFORCED today
+/// (the gateway omits `stream_options.include_usage` where unsupported);
+/// the rest describe current gateway behavior for telemetry and future
+/// gates. `stream_usage` defaults to false: usage tracking is optional,
+/// provider compatibility is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderCapabilities {
+    pub streaming: bool,
+    pub stream_usage: bool,
+    pub tool_calling: bool,
+    pub structured_output: bool,
+}
+
+pub fn capabilities_for(provider_id: &str) -> ProviderCapabilities {
+    match provider_id.trim() {
+        "openai" | "openrouter" | "opencode" => ProviderCapabilities {
+            streaming: true,
+            stream_usage: true,
+            tool_calling: true,
+            structured_output: false,
+        },
+        _ => ProviderCapabilities {
+            streaming: true,
+            stream_usage: false,
+            tool_calling: true,
+            structured_output: false,
+        },
+    }
+}
+
 fn join(base: &str, path: &str) -> String {
     format!(
         "{}/{}",
@@ -170,5 +200,32 @@ mod tests {
         assert!(resolve_endpoint("custom", Some("http://10.0.0.5/v1")).is_err());
         assert!(resolve_endpoint("custom", None).is_err());
         assert!(resolve_endpoint("nope", None).is_err());
+    }
+
+    #[test]
+    fn stream_usage_is_capability_gated_with_safe_default() {
+        // Verified OpenAI-compatible chat surfaces may receive
+        // `stream_options.include_usage`; everything else (and unknown ids)
+        // must omit it — usage tracking is optional, compatibility is not.
+        for provider in ["openai", "openrouter", "opencode"] {
+            assert!(
+                capabilities_for(provider).stream_usage,
+                "{provider} should support stream usage"
+            );
+        }
+        for provider in ["ollama", "anthropic", "google", "custom", "nope"] {
+            assert!(
+                !capabilities_for(provider).stream_usage,
+                "{provider} must NOT receive stream_options"
+            );
+        }
+    }
+
+    #[test]
+    fn capability_matrix_covers_all_presets() {
+        for preset in PRESETS {
+            let caps = capabilities_for(preset.id);
+            assert!(caps.streaming, "{} must stream", preset.id);
+        }
     }
 }
