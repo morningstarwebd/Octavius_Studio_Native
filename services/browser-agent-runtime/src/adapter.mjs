@@ -133,6 +133,50 @@ export class BrowserUsePiAdapter {
     return obs;
   }
 
+  // GATE 8: bounded structural link extraction for browser-grounded search.
+  // Unlike observe() (interactive elements WITHOUT destinations), this
+  // returns resolved hrefs plus per-link block context so the caller can
+  // build search cards without screenshot interpretation. Credential values
+  // never appear here (anchors only, no inputs).
+  async links(tabId) {
+    const id = tabId ?? this.activeTabId;
+    this.#tab(id);
+    const value = await this.#evaluate(`(() => {
+      const out = [];
+      for (const a of document.querySelectorAll('a[href]')) {
+        if (out.length >= 80) break;
+        const href = a.href;
+        const text = (a.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 200);
+        if (!href || !text) continue;
+        const block = a.closest('div,li,article,section');
+        const context = ((block ? block.innerText : text) ?? '').replace(/\\s+/g, ' ').trim().slice(0, 400);
+        out.push({ text, href, context });
+      }
+      return out;
+    })()`);
+    return Array.isArray(value) ? value : [];
+  }
+
+  // GATE 9: bounded structural page source for Makra extraction. Read-only
+  // snapshot (outerHTML + rendered text); never navigates, never inputs.
+  // Credential values cannot appear: input value attributes are stripped
+  // (mirroring observe()'s credential exclusion) and innerText never
+  // includes field contents.
+  async pageSource(tabId) {
+    const id = tabId ?? this.activeTabId;
+    this.#tab(id);
+    const value = await this.#evaluate(`(() => {
+      const html = (document.documentElement?.outerHTML ?? '').replace(/\\svalue="[^"]*"/gi, '');
+      const text = (document.body?.innerText ?? '').replace(/\\s+/g, ' ').trim();
+      return {
+        url: location.href, title: document.title,
+        html: html.slice(0, 500000), htmlTruncated: html.length > 500000,
+        text: text.slice(0, 100000), textTruncated: text.length > 100000,
+      };
+    })()`);
+    return value ?? { url: "", title: "", html: "", text: "" };
+  }
+
   async navigate(tabId, url) {
     const safe = assertTopLevelUrl(url);
     const id = tabId ?? this.activeTabId;
