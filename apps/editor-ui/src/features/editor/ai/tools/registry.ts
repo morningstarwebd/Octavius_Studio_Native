@@ -15,6 +15,7 @@ import { buildViewTools } from "./view-tools";
 import { buildClipOpsTools } from "./clip-ops-tools";
 import { buildProjectOpsTools } from "./project-ops-tools";
 import { buildMediaSearchTools } from "./media-search-tools";
+import { buildWebSearchTools } from "./web-search-tools";
 import { buildBrowserTools } from "./browser-tools";
 import { buildResearchTools } from "./research-tools";
 import { buildKeyframeTools } from "./keyframe-tools";
@@ -231,6 +232,7 @@ export function buildEditorTools(): ToolSet {
     ...buildSkillTools(),
     ...buildHelpTools(),
     ...buildMediaSearchTools(),
+    ...buildWebSearchTools(),
     ...buildBrowserTools(),
     ...buildResearchTools(),
   };
