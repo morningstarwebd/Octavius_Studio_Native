@@ -312,8 +312,12 @@ export function createGatewayModel(
 					let reasoningOpen = false;
 					// Progress accounting. A run that ends with no answer at all used
 					// to look identical to a hang, so we now say so explicitly.
+					// sawToolCall latches tool activity BEFORE closeCalls() clears
+					// the openCalls map — checking openCalls.size after the clear
+					// would always report "no tool calls" (P0-A).
 					let sawText = false;
 					let sawReasoning = false;
+					let sawToolCall = false;
 					const eventCounts: Record<string, number> = {};
 
 					const closeText = () => {
@@ -357,11 +361,13 @@ export function createGatewayModel(
 						if (firstTokenAt == null) firstTokenAt = Date.now();
 					};
 					const finish = (raw: string | null) => {
+						// Snapshot tool presence BEFORE closeCalls() clears the map.
+						const hadToolCalls = sawToolCall || openCalls.size > 0;
 						settle();
 						closeReasoning();
 						closeText();
 						closeCalls();
-						if (!sawText && openCalls.size === 0 && !sawReasoning) {
+						if (!sawText && !hadToolCalls && !sawReasoning) {
 							// The provider finished without producing a single token we
 							// could show. Report it instead of ending the run silently.
 							// The event breakdown is the diagnosis: `usage done` with
@@ -434,6 +440,7 @@ export function createGatewayModel(
 									break;
 								}
 								case "tool_call_delta": {
+									sawToolCall = true;
 									closeReasoning();
 									closeText();
 									let id = openCalls.get(event.index);
