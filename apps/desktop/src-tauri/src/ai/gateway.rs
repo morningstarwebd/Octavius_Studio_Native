@@ -20,9 +20,10 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 
 use crate::ai::credentials::{AiGatewayState, AiStatus};
-use crate::ai::providers::resolve_endpoint;
+use crate::ai::providers::{capabilities_for, resolve_endpoint, ResolvedEndpoint};
 use crate::ai::security::{redact_secrets, MAX_BODY_BYTES};
 use crate::ai::streaming::{split_sse_frames, sse_payload_to_events, GatewayEvent};
+use zeroize::Zeroizing;
 
 /// Headers a caller may add. Auth/identity framing is always gateway-owned.
 fn extra_headers_allowed(name: &str) -> bool {
@@ -32,7 +33,7 @@ fn extra_headers_allowed(name: &str) -> bool {
     )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct LlmRequest {
     pub provider_id: String,
     pub model: String,
@@ -116,11 +117,23 @@ fn validate_request(request: &LlmRequest) -> Result<(), String> {
     if request.messages.is_empty() {
         return Err("AI_MESSAGES_REQUIRED".into());
     }
-    let size = serde_json::to_string(&request.messages)
+    // GATE 7: the 8 MiB bound covers the WHOLE provider request. The old
+    // guard measured `messages` only, so a 161-tool payload sailed through;
+    // tools_bytes is now first-class in both the check and the error.
+    let messages_bytes = serde_json::to_string(&request.messages)
         .map(|body| body.len())
         .unwrap_or(usize::MAX);
-    if size > MAX_BODY_BYTES {
-        return Err("AI_REQUEST_TOO_LARGE".into());
+    let tools_bytes = request
+        .tools
+        .as_ref()
+        .and_then(|tools| serde_json::to_string(tools).ok())
+        .map(|body| body.len())
+        .unwrap_or(0);
+    let request_bytes = messages_bytes.saturating_add(tools_bytes);
+    if request_bytes > MAX_BODY_BYTES {
+        return Err(format!(
+            "AI_REQUEST_TOO_LARGE: request_bytes={request_bytes} (messages_bytes={messages_bytes} tools_bytes={tools_bytes}) exceeds {MAX_BODY_BYTES}"
+        ));
     }
     if let Some(headers) = &request.headers {
         if headers.keys().any(|name| !extra_headers_allowed(name)) {
@@ -145,7 +158,10 @@ fn chat_body(request: &LlmRequest, stream: bool) -> serde_json::Value {
     if let Some(temperature) = request.temperature {
         body["temperature"] = temperature.into();
     }
-    if stream {
+    // GATE 7: `stream_options.include_usage` is capability-gated. Usage
+    // tracking is optional; provider compatibility is not — unverified
+    // surfaces must not receive OpenAI-specific fields.
+    if stream && capabilities_for(&request.provider_id).stream_usage {
         body["stream_options"] = serde_json::json!({ "include_usage": true });
     }
     body
@@ -171,6 +187,263 @@ fn error_message(status: u16, body: &str) -> String {
     redact_secrets(&format!("Provider error (HTTP {status}): {detail}"))
 }
 
+/// P0-D: status-aware retry policy. Returns the sleep before the next
+/// attempt, or `None` when the failure must surface immediately.
+///
+/// Rules (locked):
+/// * `semantic_started == true` (any tool/text/reasoning delta already
+///   emitted) → NEVER retry: re-issuing could execute an editor tool twice.
+/// * 429 → honor `Retry-After` (capped), else 1s/2s backoff, ≤2 retries.
+/// * 502/503/529 + network/timeout (`status == None`) → 1 retry after 1s.
+/// * 400/401/403/404/everything else → NEVER retry.
+/// * `attempt` counts completed attempts starting at 0.
+fn retry_decision(
+    status: Option<u16>,
+    semantic_started: bool,
+    attempt: u32,
+    retry_after_secs: Option<u64>,
+) -> Option<Duration> {
+    const MAX_SLEEP: u64 = 60;
+    if semantic_started {
+        return None;
+    }
+    match status {
+        Some(429) if attempt < 2 => {
+            let secs = retry_after_secs
+                .unwrap_or_else(|| if attempt == 0 { 1 } else { 2 })
+                .min(MAX_SLEEP);
+            Some(Duration::from_secs(secs))
+        }
+        Some(502) | Some(503) | Some(529) if attempt < 1 => {
+            Some(Duration::from_secs(1))
+        }
+        None if attempt < 1 => Some(Duration::from_secs(1)),
+        _ => None,
+    }
+}
+
+/// Parse a `Retry-After` header value. Seconds only — HTTP dates fall back
+/// to the policy backoff rather than being misread as a huge delay.
+fn parse_retry_after_secs(header: Option<&str>) -> Option<u64> {
+    header?.trim().parse::<u64>().ok()
+}
+
+/// Cancel-cooperative sleep for backoff waits: ticks so `octavius_ai_cancel`
+/// (or a dropped probe) interrupts the wait instead of pinning the command.
+/// Returns true when cancelled.
+async fn sleep_or_cancelled(duration: Duration, cancel: &Arc<AtomicBool>) -> bool {
+    let mut waited = Duration::ZERO;
+    while waited < duration {
+        if cancel.load(Ordering::Relaxed) {
+            return true;
+        }
+        let tick = std::cmp::min(Duration::from_millis(200), duration - waited);
+        tokio::time::sleep(tick).await;
+        waited += tick;
+    }
+    cancel.load(Ordering::Relaxed)
+}
+
+/// POST/GET with status-aware retry for NON-streaming calls. Transport
+/// errors propagate redacted after the policy gives up (unchanged behavior);
+/// HTTP responses — including terminal non-2xx — are ALWAYS returned so the
+/// caller categorizes exactly as before. Non-streaming calls have no stream
+/// by definition, so `semantic_started` is always false here.
+async fn send_with_retry(
+    mut build: impl FnMut() -> reqwest::RequestBuilder,
+    scope: &str,
+) -> Result<reqwest::Response, String> {
+    let mut attempt: u32 = 0;
+    loop {
+        match build().send().await {
+            Ok(response) => {
+                let status_code = response.status();
+                if status_code.is_success() {
+                    return Ok(response);
+                }
+                let status = status_code.as_u16();
+                let retry_after = response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|s| parse_retry_after_secs(Some(s)));
+                match retry_decision(Some(status), false, attempt, retry_after) {
+                    Some(sleep) => {
+                        ai_trace(
+                            "retry-scheduled",
+                            format!(
+                                "scope={scope} attempt={attempt} status={status} sleep_ms={}",
+                                sleep.as_millis()
+                            ),
+                        );
+                        tokio::time::sleep(sleep).await;
+                        attempt += 1;
+                    }
+                    None => return Ok(response),
+                }
+            }
+            Err(error) => match retry_decision(None, false, attempt, None) {
+                Some(sleep) => {
+                    ai_trace(
+                        "retry-scheduled",
+                        format!(
+                            "scope={scope} attempt={attempt} status=transport sleep_ms={}",
+                            sleep.as_millis()
+                        ),
+                    );
+                    tokio::time::sleep(sleep).await;
+                    attempt += 1;
+                }
+                None => return Err(redact_secrets(&error.to_string())),
+            },
+        }
+    }
+}
+
+/// Outcome of the stream pre-flight (everything before the first SSE byte).
+/// The helper has NO sink access, so retries are structurally confined to
+/// pre-content failures: by the time the caller emits anything, this has
+/// already returned `Ready`. Terminal messages arrive in `AI_*`/`ACTION_*`
+/// form, ready to emit as an `Error` event.
+enum PreStreamOutcome {
+    Ready(reqwest::Response),
+    TerminalEvent(String),
+    Reject(String),
+}
+
+/// Stream pre-flight with status-aware retry: send, bounded first-byte wait,
+/// and status check. Cancel-cooperative throughout; the 60s first-byte
+/// budget stays TOTAL (not per attempt) to match previous behavior. Timeouts
+/// consult the timeout policy once; 429/502/503/529 consult theirs; anything
+/// already answered with an error event before returns terminal immediately.
+async fn post_pre_stream(
+    client: &reqwest::Client,
+    endpoint: &ResolvedEndpoint,
+    body: &serde_json::Value,
+    headers: Option<&HashMap<String, String>>,
+    secret: &Zeroizing<String>,
+    cancel: &Arc<AtomicBool>,
+    first_byte_at: &Instant,
+) -> PreStreamOutcome {
+    // Internal marker: the attempt failed retryably AND the backoff sleep
+    // completed — the outer loop must rebuild the request and resend.
+    const RETRY: &str = "__RETRY__";
+    // Retry with a cancel-cooperative backoff. Returns the marker on success
+    // (caller: `continue` the attempt loop), or a terminal outcome.
+    async fn backoff(
+        scope: &str,
+        status: &str,
+        attempt: &mut u32,
+        sleep: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> PreStreamOutcome {
+        ai_trace(
+            "retry-scheduled",
+            format!(
+                "scope={scope} attempt={attempt} status={status} sleep_ms={}",
+                sleep.as_millis()
+            ),
+        );
+        if sleep_or_cancelled(sleep, cancel).await {
+            PreStreamOutcome::TerminalEvent("ACTION_CANCELLED".into())
+        } else {
+            *attempt += 1;
+            PreStreamOutcome::TerminalEvent(RETRY.into())
+        }
+    }
+    let mut attempt: u32 = 0;
+    loop {
+        let mut http = client
+            .post(&endpoint.chat_url)
+            .bearer_auth(secret.as_str())
+            .json(body);
+        if let Some(headers) = headers {
+            for (name, value) in headers {
+                http = http.header(name.as_str(), value.as_str());
+            }
+        }
+        // First-byte wait is bounded (free-tier queues stall here, before any
+        // headers — the idle watchdog below cannot cover this window) and
+        // cooperative with cancel: `send()` itself is not interruptible, so
+        // poll it in short ticks and check the cancel flag between ticks.
+        let mut send_fut = Box::pin(http.send());
+        let send_outcome = loop {
+            if cancel.load(Ordering::Relaxed) {
+                break PreStreamOutcome::TerminalEvent("ACTION_CANCELLED".into());
+            }
+            if first_byte_at.elapsed() > Duration::from_secs(60) {
+                break match retry_decision(None, false, attempt, None) {
+                    Some(sleep) => {
+                        backoff("stream", "first-byte-timeout", &mut attempt, sleep, cancel)
+                            .await
+                    }
+                    None => PreStreamOutcome::TerminalEvent("ACTION_TIMEOUT".into()),
+                };
+            }
+            match tokio::time::timeout(Duration::from_millis(200), &mut send_fut).await {
+                Ok(Ok(response)) => break PreStreamOutcome::Ready(response),
+                Ok(Err(error)) => {
+                    break match retry_decision(None, false, attempt, None) {
+                        Some(sleep) => {
+                            backoff("stream", "transport", &mut attempt, sleep, cancel).await
+                        }
+                        None => {
+                            PreStreamOutcome::Reject(redact_secrets(&error.to_string()))
+                        }
+                    }
+                }
+                Err(_) => continue,
+            }
+        };
+        match send_outcome {
+            PreStreamOutcome::Ready(response) => {
+                let status = response.status();
+                if status.is_success() {
+                    return PreStreamOutcome::Ready(response);
+                }
+                let retry_after = response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|s| parse_retry_after_secs(Some(s)));
+                let body = response.text().await.unwrap_or_default();
+                match retry_decision(Some(status.as_u16()), false, attempt, retry_after) {
+                    Some(sleep) => {
+                        match backoff(
+                            "stream",
+                            &status.as_u16().to_string(),
+                            &mut attempt,
+                            sleep,
+                            cancel,
+                        )
+                        .await
+                        {
+                            PreStreamOutcome::TerminalEvent(marker) if marker == RETRY => {
+                                continue
+                            }
+                            other => return other,
+                        }
+                    }
+                    None => {
+                        let (_, category, _) = categorize(status.as_u16(), &body);
+                        ai_debug_log(
+                            "response-error",
+                            &format!("status={} body={}", status.as_u16(), body),
+                        );
+                        return PreStreamOutcome::TerminalEvent(format!(
+                            "AI_{}: {}",
+                            category.to_uppercase(),
+                            error_message(status.as_u16(), &body)
+                        ));
+                    }
+                }
+            }
+            PreStreamOutcome::TerminalEvent(marker) if marker == RETRY => continue,
+            other => return other,
+        }
+    }
+}
+
 /// Shell-surface split (bridge-wiring gate §1): the `#[tauri::command]`
 /// entry points for these eight endpoints live in `crate::lib` (the gate
 /// requires every registered command to be DEFINED in `lib.rs`), and take
@@ -194,6 +467,23 @@ pub fn octavius_ai_configure(
         .vault
         .lock()
         .configure(provider_id, model, api_key, persist)
+}
+
+/// P0-C: promote an already-stored provider credential into the active
+/// session slot (provider switch without retyping the key). Unknown
+/// providers are rejected before the vault is consulted; a known provider
+/// with no stored credential yields `AI_PROVIDER_CREDENTIAL_REQUIRED`.
+pub fn octavius_ai_activate_provider(
+    gateway: &AiGatewayState,
+    provider_id: String,
+    model: String,
+) -> Result<AiStatus, String> {
+    // Provider must be known before activation is attempted.
+    resolve_endpoint(&provider_id, None)?;
+    gateway
+        .vault
+        .lock()
+        .activate_provider(provider_id, model)
 }
 
 pub fn octavius_ai_clear(gateway: &AiGatewayState, wipe_vault: bool) -> Result<bool, String> {
@@ -223,20 +513,27 @@ pub async fn octavius_ai_generate(
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
     let secret = gateway.vault.lock().secret_for(&request.provider_id)?;
     let client = http_client()?;
-    let mut http = client
-        .post(&endpoint.chat_url)
-        .bearer_auth(secret.as_str())
-        .json(&chat_body(&request, false))
-        .timeout(Duration::from_secs(120));
-    if let Some(headers) = &request.headers {
-        for (name, value) in headers {
-            http = http.header(name.as_str(), value.as_str());
-        }
-    }
-    let response = http
-        .send()
-        .await
-        .map_err(|error| redact_secrets(&error.to_string()))?;
+    let body = chat_body(&request, false);
+    // P0-D: status-aware retry (429/502/503/529/transport). Terminal
+    // responses — including non-2xx — come back for the unchanged
+    // categorization below.
+    let response = send_with_retry(
+        || {
+            let mut http = client
+                .post(&endpoint.chat_url)
+                .bearer_auth(secret.as_str())
+                .json(&body)
+                .timeout(Duration::from_secs(120));
+            if let Some(headers) = &request.headers {
+                for (name, value) in headers {
+                    http = http.header(name.as_str(), value.as_str());
+                }
+            }
+            http
+        },
+        "generate",
+    )
+    .await?;
     let status = response.status();
     let body = response
         .text()
@@ -298,13 +595,49 @@ pub async fn octavius_ai_stream(
         .insert(stream_id.clone(), cancel.clone());
 
     let mut send = |event: GatewayEvent| {
-        if let GatewayEvent::Error { message } = &event {
-            ai_trace("stream-error", message.clone());
-        }
         let _ = on_event.send(event);
     };
     // `send` is a closure over `on_event`; keep the borrow usable below.
     let send = &mut send;
+
+    let outcome = stream_into_sink(&request, &endpoint, &secret, &cancel, &stream_id, send).await;
+    gateway.streams.lock().remove(&stream_id);
+    outcome?;
+    Ok(stream_id)
+}
+
+/// Per-stream outcome counters, shared by the Channel path and the probe.
+// Dead today by construction: the Channel path discards them after the
+// always-on `stream-end` trace. GATE 7 (telemetry) will read them.
+#[allow(dead_code)]
+struct StreamStats {
+    event_total: u64,
+    saw_first: bool,
+    terminal_sent: bool,
+    unmapped_frames: u64,
+}
+
+/// Core provider-stream loop with a caller-supplied sink: the Tauri Channel
+/// path forwards to the webview, the readiness probe collects into a `Vec`.
+/// Error tracing and the always-on `stream-end` line live here so both paths
+/// emit identical diagnostics. This is a pure move of the former inline
+/// `run` block — no transport logic was changed.
+async fn stream_into_sink(
+    request: &LlmRequest,
+    endpoint: &ResolvedEndpoint,
+    secret: &Zeroizing<String>,
+    cancel: &Arc<AtomicBool>,
+    stream_id: &str,
+    sink: &mut (dyn FnMut(GatewayEvent) + Send),
+) -> Result<StreamStats, String> {
+    let mut emit = |event: GatewayEvent| {
+        if let GatewayEvent::Error { message } = &event {
+            ai_trace("stream-error", message.clone());
+        }
+        sink(event);
+    };
+    // `emit` wraps the caller sink; keep the borrow usable below.
+    let send = &mut emit;
 
     let run = async {
         let client = http_client()?;
@@ -336,69 +669,62 @@ pub async fn octavius_ai_stream(
             .and_then(|t| t.as_array())
             .map(|a| a.len())
             .unwrap_or(0);
+        // GATE 7: per-request telemetry. Byte sizes expose oversized
+        // provider requests (e.g. full tool surfaces) at a glance.
+        let msgs_bytes = serde_json::to_string(&request.messages)
+            .map(|body| body.len())
+            .unwrap_or(0);
+        let tools_bytes = request
+            .tools
+            .as_ref()
+            .and_then(|tools| serde_json::to_string(tools).ok())
+            .map(|body| body.len())
+            .unwrap_or(0);
+        let caps = capabilities_for(&request.provider_id);
         ai_trace(
             "stream-start",
             format!(
-                "model={} msgs={} tools={} stream_id={}",
+                "provider={} model={} msgs={} tools={} msgs_bytes={} tools_bytes={} req_bytes={} stream_usage={} stream_id={}",
+                request.provider_id,
                 request.model,
                 request.messages.len(),
                 tool_count,
+                msgs_bytes,
+                tools_bytes,
+                msgs_bytes.saturating_add(tools_bytes),
+                caps.stream_usage,
                 stream_id
             ),
         );
-        let mut http = client
-            .post(&endpoint.chat_url)
-            .bearer_auth(secret.as_str())
-            .json(&body);
-        if let Some(headers) = &request.headers {
-            for (name, value) in headers {
-                http = http.header(name.as_str(), value.as_str());
-            }
-        }
-        // First-byte wait is bounded (free-tier queues stall here, before any
-        // headers — the idle watchdog below cannot cover this window) and
-        // cooperative with cancel: `send()` itself is not interruptible, so
-        // poll it in short ticks and check the cancel flag between ticks.
-        let mut send_fut = Box::pin(http.send());
+        // P0-D: pre-flight (send + bounded first-byte wait + status) with
+        // status-aware retry. The helper has no sink access, so retries are
+        // structurally confined to pre-content failures — by the time any
+        // event below is emitted, no re-issue can happen.
         let first_byte_at = Instant::now();
-        let response = loop {
-            if cancel.load(Ordering::Relaxed) {
-                send(GatewayEvent::Error {
-                    message: "ACTION_CANCELLED".into(),
+        let response = match post_pre_stream(
+            &client,
+            endpoint,
+            &body,
+            request.headers.as_ref(),
+            secret,
+            cancel,
+            &first_byte_at,
+        )
+        .await
+        {
+            PreStreamOutcome::Ready(response) => response,
+            PreStreamOutcome::TerminalEvent(message) => {
+                send(GatewayEvent::Error { message });
+                return Ok(StreamStats {
+                    event_total: 0,
+                    saw_first: false,
+                    terminal_sent: false,
+                    unmapped_frames: 0,
                 });
-                return Ok::<(), String>(());
             }
-            if first_byte_at.elapsed() > Duration::from_secs(60) {
-                send(GatewayEvent::Error {
-                    message: "ACTION_TIMEOUT".into(),
-                });
-                return Ok::<(), String>(());
-            }
-            match tokio::time::timeout(Duration::from_millis(200), &mut send_fut).await {
-                Ok(response) => {
-                    break response.map_err(|error| redact_secrets(&error.to_string()))?
-                }
-                Err(_) => continue,
-            }
+            PreStreamOutcome::Reject(error) => return Err(error),
         };
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            let (_, category, _) = categorize(status.as_u16(), &body);
-            ai_debug_log(
-                "response-error",
-                &format!("status={} body={}", status.as_u16(), body),
-            );
-            send(GatewayEvent::Error {
-                message: format!(
-                    "AI_{}: {}",
-                    category.to_uppercase(),
-                    error_message(status.as_u16(), &body)
-                ),
-            });
-            return Ok::<(), String>(());
-        }
-        ai_debug_log("response-ok", &format!("status={}", status.as_u16()));
+        ai_debug_log("response-ok", &format!("status={}", response.status().as_u16()));
         let mut stream = response.bytes_stream();
         let mut buffer = String::new();
         let mut last_bytes = Instant::now();
@@ -547,13 +873,15 @@ pub async fn octavius_ai_stream(
                 unmapped_frames
             ),
         );
-        Ok::<(), String>(())
+        Ok(StreamStats {
+            event_total,
+            saw_first,
+            terminal_sent,
+            unmapped_frames,
+        })
     };
 
-    let outcome = run.await;
-    gateway.streams.lock().remove(&stream_id);
-    outcome?;
-    Ok(stream_id)
+    run.await
 }
 
 pub fn octavius_ai_cancel(gateway: &AiGatewayState, stream_id: String) -> Result<bool, String> {
@@ -573,13 +901,19 @@ pub async fn octavius_ai_discover(
 ) -> Result<Vec<String>, String> {
     let endpoint = resolve_endpoint(&provider_id, base_url.as_deref())?;
     let secret = gateway.vault.lock().secret_for(&provider_id)?;
-    let response = http_client()?
-        .get(&endpoint.models_url)
-        .bearer_auth(secret.as_str())
-        .timeout(Duration::from_secs(30))
-        .send()
-        .await
-        .map_err(|error| redact_secrets(&error.to_string()))?;
+    let client = http_client()?;
+    // P0-D: status-aware retry (429/502/503/529/transport). Terminal
+    // responses come back for the unchanged handling below.
+    let response = send_with_retry(
+        || {
+            client
+                .get(&endpoint.models_url)
+                .bearer_auth(secret.as_str())
+                .timeout(Duration::from_secs(30))
+        },
+        "discover",
+    )
+    .await?;
     let status = response.status();
     if status.as_u16() == 404 || status.as_u16() == 405 {
         return Ok(Vec::new());
@@ -634,14 +968,23 @@ pub async fn octavius_ai_test(
     validate_request(&request)?;
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
     let secret = gateway.vault.lock().secret_for(&request.provider_id)?;
-    let response = http_client()?
-        .post(&endpoint.chat_url)
-        .bearer_auth(secret.as_str())
-        .json(&chat_body(&request, false))
-        .timeout(Duration::from_secs(30))
-        .send()
-        .await;
-    let response = match response {
+    let client = http_client()?;
+    let body = chat_body(&request, false);
+    // P0-D: status-aware retry. A transport failure that survives the policy
+    // keeps today's exact network verdict (not an invoke rejection), so the
+    // UI's rate-limit/auth/model buckets are unchanged.
+    let response = match send_with_retry(
+        || {
+            client
+                .post(&endpoint.chat_url)
+                .bearer_auth(secret.as_str())
+                .json(&body)
+                .timeout(Duration::from_secs(30))
+        },
+        "test",
+    )
+    .await
+    {
         Ok(response) => response,
         Err(_) => {
             return Ok(ConnectionTest {
@@ -671,8 +1014,551 @@ pub async fn octavius_ai_test(
     })
 }
 
+/// P0-B: two-turn agent-path probe report. Every step is independently set so
+/// the UI can show exactly which half of the agent loop failed.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProbeSteps {
+    pub stream: bool,
+    pub tool_call: bool,
+    pub tool_exec: bool,
+    pub round_trip: bool,
+    pub final_text: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProbeReport {
+    pub ok: bool,
+    pub steps: ProbeSteps,
+    pub latency_ms: u64,
+    pub error_code: Option<String>,
+    pub error_step: Option<String>,
+}
+
+fn empty_steps() -> ProbeSteps {
+    ProbeSteps {
+        stream: false,
+        tool_call: false,
+        tool_exec: false,
+        round_trip: false,
+        final_text: false,
+    }
+}
+
+/// The single tool the probe offers. Deliberately trivial and
+/// side-effect-free: executed by pure local code below, never routed to
+/// editor stores, media importers, or the browser runtime.
+fn ping_tool_schema() -> serde_json::Value {
+    serde_json::json!([{
+        "type": "function",
+        "function": {
+            "name": "ping_tool",
+            "description": "Probe tool. Always call it exactly once with {\"v\": 1}.",
+            "parameters": {
+                "type": "object",
+                "properties": { "v": { "type": "number" } },
+                "required": ["v"],
+            },
+        },
+    }])
+}
+
+/// Scan turn-1 events for a `ping_tool` call. Arguments may arrive split
+/// across deltas; they are concatenated per tool index. Returns
+/// `(call_id, arguments_json)` once a terminal `done(tool_calls)` confirms a
+/// complete tool-call turn. Any other terminal state is a contract mismatch.
+fn find_ping_call(events: &[GatewayEvent]) -> Option<(String, String)> {
+    let mut args_by_index: HashMap<u32, String> = HashMap::new();
+    let mut meta_by_index: HashMap<u32, (Option<String>, Option<String>)> = HashMap::new();
+    let mut done_tool_calls = false;
+    for event in events {
+        match event {
+            GatewayEvent::ToolCallDelta {
+                index,
+                id,
+                name,
+                arguments,
+            } => {
+                args_by_index
+                    .entry(*index)
+                    .or_default()
+                    .push_str(arguments);
+                meta_by_index
+                    .entry(*index)
+                    .or_insert_with(|| (id.clone(), name.clone()));
+            }
+            GatewayEvent::Done { finish_reason } => {
+                if finish_reason == "tool_calls" {
+                    done_tool_calls = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !done_tool_calls {
+        return None;
+    }
+    let mut indexes: Vec<u32> = meta_by_index.keys().copied().collect();
+    indexes.sort_unstable();
+    for index in indexes {
+        let (id, name) = meta_by_index.get(&index).cloned().unwrap_or((None, None));
+        if name.as_deref() == Some("ping_tool") {
+            let args = args_by_index.get(&index).cloned().unwrap_or_default();
+            let call_id = id
+                .filter(|id| !id.trim().is_empty())
+                .unwrap_or_else(|| format!("probe-call-{index}"));
+            return Some((call_id, args));
+        }
+    }
+    None
+}
+
+/// Execute the probe ping. Pure function: parses the echoed arguments and
+/// returns the result payload. Touches no gateway state, no editor, no media,
+/// no browser — the "tool execution" step without any side effect.
+fn execute_ping(args_json: &str) -> Result<serde_json::Value, String> {
+    let args: serde_json::Value =
+        serde_json::from_str(args_json).map_err(|_| {
+            "AI_TOOL_MISMATCH: probe ping_tool arguments were not valid JSON".to_string()
+        })?;
+    let v = args.get("v").and_then(|v| v.as_f64()).unwrap_or(1.0);
+    Ok(serde_json::json!({ "v": v, "pong": true }))
+}
+
+/// Turn-2 message history: original instruction, the assistant's tool call
+/// (with the OBSERVED call id, so the provider can link the result), and the
+/// locally executed tool result.
+fn turn2_messages(
+    call_id: &str,
+    args_json: &str,
+    result: &serde_json::Value,
+) -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({"role": "user", "content": "Call ping_tool once with {\"v\": 1}."}),
+        serde_json::json!({
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [{
+                "id": call_id,
+                "type": "function",
+                "function": { "name": "ping_tool", "arguments": args_json },
+            }],
+        }),
+        serde_json::json!({
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": result.to_string(),
+        }),
+    ]
+}
+
+/// Extract the `AI_*` code prefix from a gateway error message
+/// (`"AI_RATELIMIT: …"` → `"AI_RATELIMIT"`).
+fn error_code_of(message: &str) -> String {
+    message
+        .split(':')
+        .next()
+        .unwrap_or("AI_PROVIDER")
+        .trim()
+        .to_string()
+}
+
+fn first_transport_error(events: &[GatewayEvent]) -> Option<String> {
+    events.iter().find_map(|event| match event {
+        GatewayEvent::Error { message } => Some(message.clone()),
+        _ => None,
+    })
+}
+
+/// P0-B: two-turn agent readiness probe. Turn 1 streams a one-tool request
+/// and expects a `ping_tool` call; the ping is executed by pure local code
+/// (no editor side effects); turn 2 streams the tool result back and expects
+/// final assistant text. A passing report proves the Agent X inference path
+/// (streaming + tool-call emission + tool-result round-trip), not just
+/// provider reachability. Transport failures (`Err`) propagate as invoke
+/// rejections, exactly like `octavius_ai_test`'s vault errors; provider-side
+/// failures are reported per-step in the `Ok` report.
+pub async fn octavius_ai_stream_probe(
+    gateway: &AiGatewayState,
+    provider_id: String,
+    base_url: Option<String>,
+    model: String,
+) -> Result<ProbeReport, String> {
+    let started = Instant::now();
+    let latency_ms = || started.elapsed().as_millis() as u64;
+    let fail = |steps: ProbeSteps, step: &str, code: String| ProbeReport {
+        ok: false,
+        steps,
+        latency_ms: latency_ms(),
+        error_code: Some(code),
+        error_step: Some(step.to_string()),
+    };
+    if model.trim().is_empty() {
+        return Err("AI_MODEL_REQUIRED".into());
+    }
+    let endpoint = resolve_endpoint(&provider_id, base_url.as_deref())?;
+    let secret = gateway.vault.lock().secret_for(&provider_id)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // TURN 1: one-tool streaming request → expect ping_tool + done(tool_calls).
+    let steps = empty_steps();
+    let turn1 = LlmRequest {
+        provider_id: provider_id.clone(),
+        model: model.clone(),
+        base_url: base_url.clone(),
+        messages: vec![
+            serde_json::json!({"role": "user", "content": "Call ping_tool once with {\"v\": 1}."}),
+        ],
+        tools: Some(ping_tool_schema()),
+        headers: None,
+        max_tokens: Some(128),
+        temperature: Some(0.0),
+        stream_id: None,
+    };
+    validate_request(&turn1)?;
+    let sid1 = uuid::Uuid::new_v4().to_string();
+    let mut events1 = Vec::new();
+    stream_into_sink(&turn1, &endpoint, &secret, &cancel, &sid1, &mut |event| {
+        events1.push(event);
+    })
+    .await?;
+    if let Some(message) = first_transport_error(&events1) {
+        return Ok(fail(steps, "stream", error_code_of(&message)));
+    }
+    let mut steps = steps;
+    steps.stream = true;
+    let (call_id, args) = match find_ping_call(&events1) {
+        Some(call) => call,
+        None => return Ok(fail(steps, "tool_call", "AI_EMPTY_RESPONSE".into())),
+    };
+    steps.tool_call = true;
+
+    // TOOL EXEC: pure local ping — no gateway/editor/browser/media access.
+    let result = match execute_ping(&args) {
+        Ok(result) => result,
+        Err(code) => return Ok(fail(steps, "tool_exec", code)),
+    };
+    steps.tool_exec = true;
+
+    // TURN 2: tool result back → expect final assistant text + done.
+    let turn2 = LlmRequest {
+        provider_id: provider_id.clone(),
+        model: model.clone(),
+        base_url: base_url.clone(),
+        messages: turn2_messages(&call_id, &args, &result),
+        tools: None,
+        headers: None,
+        max_tokens: Some(64),
+        temperature: Some(0.0),
+        stream_id: None,
+    };
+    validate_request(&turn2)?;
+    let sid2 = uuid::Uuid::new_v4().to_string();
+    let mut events2 = Vec::new();
+    stream_into_sink(&turn2, &endpoint, &secret, &cancel, &sid2, &mut |event| {
+        events2.push(event);
+    })
+    .await?;
+    if let Some(message) = first_transport_error(&events2) {
+        return Ok(fail(steps, "round_trip", error_code_of(&message)));
+    }
+    steps.round_trip = true;
+    let saw_text = events2.iter().any(|event| match event {
+        GatewayEvent::TextDelta { delta } => !delta.trim().is_empty(),
+        _ => false,
+    });
+    if !saw_text {
+        return Ok(fail(steps, "final_text", "AI_EMPTY_RESPONSE".into()));
+    }
+    steps.final_text = true;
+    Ok(ProbeReport {
+        ok: true,
+        steps,
+        latency_ms: latency_ms(),
+        error_code: None,
+        error_step: None,
+    })
+}
+
 /// Test-only: mutex type must be constructible without Tauri.
 #[allow(dead_code)]
 fn _state_is_default() {
     let _ = Mutex::new(HashMap::<String, Arc<AtomicBool>>::new());
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    fn ping_delta(index: u32, id: Option<&str>, name: Option<&str>, args: &str) -> GatewayEvent {
+        GatewayEvent::ToolCallDelta {
+            index,
+            id: id.map(str::to_owned),
+            name: name.map(str::to_owned),
+            arguments: args.to_string(),
+        }
+    }
+
+    #[test]
+    fn split_ping_args_assemble_and_require_done_tool_calls() {
+        let events = vec![
+            ping_delta(0, Some("call_9"), Some("ping_tool"), "{\"v\":"),
+            ping_delta(0, None, None, "1}"),
+            GatewayEvent::Usage {
+                input_tokens: 40,
+                output_tokens: 5,
+            },
+            GatewayEvent::Done {
+                finish_reason: "tool_calls".into(),
+            },
+        ];
+        assert_eq!(
+            find_ping_call(&events),
+            Some(("call_9".to_string(), "{\"v\":1}".to_string()))
+        );
+    }
+
+    #[test]
+    fn missing_call_or_wrong_terminal_is_a_mismatch() {
+        // Tool call but terminal reason is stop: provider broke the contract.
+        let events = vec![
+            ping_delta(0, Some("c1"), Some("ping_tool"), "{}"),
+            GatewayEvent::Done {
+                finish_reason: "stop".into(),
+            },
+        ];
+        assert_eq!(find_ping_call(&events), None);
+        // Right terminal but a different tool: not our ping.
+        let events = vec![
+            ping_delta(0, Some("c2"), Some("other_tool"), "{}"),
+            GatewayEvent::Done {
+                finish_reason: "tool_calls".into(),
+            },
+        ];
+        assert_eq!(find_ping_call(&events), None);
+        // No events at all.
+        assert_eq!(find_ping_call(&[]), None);
+    }
+
+    #[test]
+    fn missing_id_is_synthesized_deterministically() {
+        let events = vec![
+            ping_delta(2, None, Some("ping_tool"), "{\"v\":1}"),
+            GatewayEvent::Done {
+                finish_reason: "tool_calls".into(),
+            },
+        ];
+        assert_eq!(
+            find_ping_call(&events),
+            Some(("probe-call-2".to_string(), "{\"v\":1}".to_string()))
+        );
+    }
+
+    #[test]
+    fn ping_exec_echoes_v_with_pong_and_rejects_non_json() {
+        let ok = execute_ping("{\"v\": 1}").expect("valid args");
+        assert_eq!(ok.get("pong"), Some(&serde_json::Value::Bool(true)));
+        assert!(execute_ping("not-json").is_err());
+    }
+
+    #[test]
+    fn turn2_links_result_to_observed_call_id() {
+        let result = serde_json::json!({ "v": 1.0, "pong": true });
+        let messages = turn2_messages("call_9", "{\"v\":1}", &result);
+        assert_eq!(messages.len(), 3);
+        let assistant = &messages[1];
+        assert_eq!(
+            assistant
+                .get("tool_calls")
+                .and_then(|calls| calls.as_array())
+                .and_then(|calls| calls.first())
+                .and_then(|call| call.get("id"))
+                .and_then(|id| id.as_str()),
+            Some("call_9")
+        );
+        assert_eq!(
+            messages[2].get("tool_call_id").and_then(|id| id.as_str()),
+            Some("call_9")
+        );
+    }
+
+    #[test]
+    fn error_code_prefix_is_extracted() {
+        assert_eq!(error_code_of("AI_RATELIMIT: slow down"), "AI_RATELIMIT");
+        assert_eq!(error_code_of("ACTION_TIMEOUT"), "ACTION_TIMEOUT");
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn retry_after_header_parses_seconds_only() {
+        assert_eq!(parse_retry_after_secs(Some("120")), Some(120));
+        assert_eq!(parse_retry_after_secs(Some("  5 ")), Some(5));
+        assert_eq!(parse_retry_after_secs(Some("0")), Some(0));
+        assert_eq!(parse_retry_after_secs(None), None);
+        // HTTP dates and garbage fall back to backoff, never a huge sleep.
+        assert_eq!(parse_retry_after_secs(Some("Wed, 21 Oct 2015 07:28:00 GMT")), None);
+        assert_eq!(parse_retry_after_secs(Some("soon")), None);
+    }
+
+    #[test]
+    fn rate_limit_retries_twice_then_gives_up() {
+        assert_eq!(
+            retry_decision(Some(429), false, 0, None),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            retry_decision(Some(429), false, 1, None),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(retry_decision(Some(429), false, 2, None), None);
+    }
+
+    #[test]
+    fn rate_limit_honors_retry_after_with_a_cap() {
+        assert_eq!(
+            retry_decision(Some(429), false, 0, Some(30)),
+            Some(Duration::from_secs(30))
+        );
+        // A hostile 1-hour Retry-After must not pin the command.
+        assert_eq!(
+            retry_decision(Some(429), false, 0, Some(3600)),
+            Some(Duration::from_secs(60))
+        );
+    }
+
+    #[test]
+    fn gateway_errors_and_network_get_one_retry() {
+        for status in [Some(502), Some(503), Some(529), None] {
+            assert_eq!(
+                retry_decision(status, false, 0, None),
+                Some(Duration::from_secs(1)),
+                "status={status:?} should retry once"
+            );
+            assert_eq!(retry_decision(status, false, 1, None), None);
+        }
+    }
+
+    #[test]
+    fn client_errors_never_retry() {
+        for status in [Some(400), Some(401), Some(403), Some(404), Some(500)] {
+            assert_eq!(retry_decision(status, false, 0, None), None);
+        }
+    }
+
+    #[test]
+    fn post_stream_timeout_never_retries() {
+        // The stream-safe rule: once ANY semantic content flowed, re-issuing
+        // could execute an editor tool twice. Even a 429 must surface.
+        for status in [Some(429), Some(503), None] {
+            assert_eq!(retry_decision(status, true, 0, None), None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod request_size_tests {
+    use super::*;
+
+    fn request_with_tools(tools_json: &str) -> LlmRequest {
+        LlmRequest {
+            provider_id: "openai".into(),
+            model: "gpt-x".into(),
+            base_url: None,
+            messages: vec![serde_json::json!({"role": "user", "content": "hi"})],
+            tools: Some(serde_json::from_str(tools_json).unwrap()),
+            headers: None,
+            max_tokens: None,
+            temperature: None,
+            stream_id: None,
+        }
+    }
+
+    #[test]
+    fn stream_options_follow_provider_capabilities() {
+        let base = LlmRequest {
+            provider_id: "openai".into(),
+            model: "gpt-x".into(),
+            base_url: None,
+            messages: vec![],
+            tools: None,
+            headers: None,
+            max_tokens: None,
+            temperature: None,
+            stream_id: None,
+        };
+        // Non-streaming bodies never carry stream_options.
+        assert!(chat_body(&base, false).get("stream_options").is_none());
+        // Verified OpenAI-compatible surfaces may request usage on streams…
+        assert!(chat_body(&base, true).get("stream_options").is_some());
+        // …while unverified ones omit it: usage is optional, compatibility
+        // is not. Same body shape otherwise.
+        for provider in ["ollama", "anthropic", "google", "custom", "nope"] {
+            let request = LlmRequest {
+                provider_id: provider.into(),
+                ..base.clone()
+            };
+            // `..base.clone()` needs Clone on LlmRequest — see derive below.
+            let body = chat_body(&request, true);
+            assert!(
+                body.get("stream_options").is_none(),
+                "{provider} must not receive stream_options"
+            );
+            assert_eq!(body.get("stream"), Some(&serde_json::Value::Bool(true)));
+        }
+    }
+
+    #[test]
+    fn oversized_tool_payloads_are_rejected_with_byte_breakdown() {
+        // ~9 MiB of tools with a tiny message: the old messages-only guard
+        // would have let this through to the provider.
+        let big_arg = "x".repeat(9 * 1024 * 1024);
+        let request = LlmRequest {
+            provider_id: "openai".into(),
+            model: "gpt-x".into(),
+            base_url: None,
+            messages: vec![serde_json::json!({"role": "user", "content": "hi"})],
+            tools: Some(serde_json::json!([{
+                "type": "function",
+                "function": {
+                    "name": "big_tool",
+                    "parameters": { "blob": big_arg },
+                },
+            }])),
+            headers: None,
+            max_tokens: None,
+            temperature: None,
+            stream_id: None,
+        };
+        let err = validate_request(&request).unwrap_err();
+        assert!(err.starts_with("AI_REQUEST_TOO_LARGE"), "{err}");
+        assert!(err.contains("tools_bytes="), "{err}");
+        assert!(err.contains("messages_bytes="), "{err}");
+    }
+
+    #[test]
+    fn normal_requests_pass_with_tools() {
+        let request = request_with_tools(
+            r#"[{"type":"function","function":{"name":"ping_tool","parameters":{"type":"object"}}}]"#,
+        );
+        assert!(validate_request(&request).is_ok());
+    }
+
+    #[test]
+    fn empty_model_or_messages_still_rejected() {
+        let mut request = request_with_tools("[]");
+        request.model = "  ".into();
+        assert_eq!(
+            validate_request(&request).unwrap_err(),
+            "AI_MODEL_REQUIRED"
+        );
+        request.model = "gpt-x".into();
+        request.messages = vec![];
+        assert_eq!(
+            validate_request(&request).unwrap_err(),
+            "AI_MESSAGES_REQUIRED"
+        );
+    }
 }
