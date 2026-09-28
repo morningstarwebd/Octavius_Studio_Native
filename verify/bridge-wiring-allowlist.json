@@ -621,6 +621,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AGENT_X_IMPLEMENTATION_PLAN.md GATE 10 (browser-first media)",
       "contractTest": "apps/editor-ui/tests/media-capability-contract.test.ts",
       "wiredOn": "2026-09-28"
+    },
+    "octavius_media_fetch": {
+      "reason": "GATE 10 native stock-media fetch plus import. The download_and_import tool invokes it with (url, file_name, source_page_url); Rust downloads server-side (https-only, public hosts, media types, 200 MiB cap) and commits through the shared import tail. Native-first: precedes the /api/research/download dev fallback.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AGENT_X_IMPLEMENTATION_PLAN.md GATE 10 (browser-first media)",
+      "contractTest": "apps/editor-ui/tests/media-capability-contract.test.ts",
+      "wiredOn": "2026-09-28"
     }
   }
 }
