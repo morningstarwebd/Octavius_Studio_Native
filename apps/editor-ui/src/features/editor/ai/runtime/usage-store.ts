@@ -12,12 +12,23 @@ export interface UsageSample {
 	steps: number;
 }
 
+/** GATE 7: per-step capability grant (which profiles, how many tools sent). */
+export interface AgentPlanSample {
+	profiles: string[];
+	toolCount: number;
+}
+
+const MAX_PLAN_HISTORY = 50;
+
 interface UsageState {
 	session: UsageSample;
 	lastRun: UsageSample | null;
 	lastRunModel: string | null;
+	planHistory: AgentPlanSample[];
+	lastPlan: AgentPlanSample | null;
 	bump: number;
 	recordStep: (inputTokens: number, outputTokens: number) => void;
+	recordPlan: (profiles: string[], toolCount: number) => void;
 	endRun: (model: string | null, runUsage: UsageSample) => void;
 	reset: () => void;
 }
@@ -26,6 +37,8 @@ export const useUsageStore = create<UsageState>((set) => ({
 	session: { inputTokens: 0, outputTokens: 0, steps: 0 },
 	lastRun: null,
 	lastRunModel: null,
+	planHistory: [],
+	lastPlan: null,
 	bump: 0,
 	recordStep: (inputTokens, outputTokens) =>
 		set((s) => ({
@@ -36,6 +49,12 @@ export const useUsageStore = create<UsageState>((set) => ({
 			},
 			bump: s.bump + 1,
 		})),
+	recordPlan: (profiles, toolCount) =>
+		set((s) => {
+			const sample = { profiles: [...profiles], toolCount };
+			const planHistory = [...s.planHistory, sample].slice(-MAX_PLAN_HISTORY);
+			return { planHistory, lastPlan: sample, bump: s.bump + 1 };
+		}),
 	endRun: (model, runUsage) =>
 		set((s) => ({
 			lastRun: runUsage,
@@ -47,6 +66,8 @@ export const useUsageStore = create<UsageState>((set) => ({
 		set({
 			session: { inputTokens: 0, outputTokens: 0, steps: 0 },
 			lastRun: null,
+			planHistory: [],
+			lastPlan: null,
 			bump: 0,
 		}),
 }));
@@ -58,6 +79,15 @@ export function recordUsageStep(
 ): void {
 	useUsageStore.getState().recordStep(inputTokens, outputTokens);
 	void model;
+}
+
+/**
+ * GATE 7: record the capability grant for one agent step (called from
+ * `prepareStep` alongside the `activeTools` computation). Bounded history so
+ * the session ledger shows what each provider request carried.
+ */
+export function recordAgentPlan(profiles: string[], toolCount: number): void {
+	useUsageStore.getState().recordPlan(profiles, toolCount);
 }
 
 /** Known-pricing cost estimate; null when the model's pricing is unknown. */
