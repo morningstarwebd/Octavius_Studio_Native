@@ -627,6 +627,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AGENT_X_IMPLEMENTATION_PLAN.md GATE 10 (browser-first media)",
       "contractTest": "apps/editor-ui/tests/media-capability-contract.test.ts",
       "wiredOn": "2026-09-28"
+    },
+    "octavius_web_search": {
+      "reason": "GATE 8 browser-grounded web search. The web_search agent tool invokes it with (query, count); the owned Chromium serves DDG primary plus Bing fallback with no key and returns SearchCards tagged untrusted-web-content. Off-shell resolves null so the tool reports AI_SEARCH_UNAVAILABLE, never fake results.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AGENT_X_IMPLEMENTATION_PLAN.md GATE 8 (browser-grounded web search)",
+      "contractTest": "apps/editor-ui/tests/web-search-contract.test.ts",
+      "wiredOn": "2026-09-28"
     }
   }
 }
