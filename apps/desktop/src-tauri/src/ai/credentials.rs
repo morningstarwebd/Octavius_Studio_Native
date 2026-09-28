@@ -227,6 +227,41 @@ impl CredentialStore {
         Ok(secret)
     }
 
+    /// P0-C: activate a provider as THE session credential without retyping
+    /// its key. If the session already holds this provider, this is a no-op
+    /// success. Otherwise the persisted OS entry is loaded lazily; when no
+    /// entry exists the caller gets `AI_PROVIDER_CREDENTIAL_REQUIRED` and
+    /// must open the key flow instead of pretending the switch succeeded.
+    /// Never writes a secret — it only promotes an already-stored one into
+    /// the active session slot.
+    pub fn activate_provider(
+        &mut self,
+        provider: String,
+        model: String,
+    ) -> Result<AiStatus, String> {
+        let provider = provider.trim().to_owned();
+        let model = model.trim().to_owned();
+        if provider.is_empty() {
+            return Err("AI_PROVIDER_REQUIRED".into());
+        }
+        if let Some(cred) = &self.llm {
+            if cred.provider == provider {
+                return Ok(self.status());
+            }
+        }
+        let loaded = keyring::Entry::new(SERVICE_NAME, &llm_account(&provider))
+            .map_err(|error| crate::ai::security::redact_secrets(&error.to_string()))?
+            .get_password()
+            .map_err(|_| "AI_PROVIDER_CREDENTIAL_REQUIRED".to_string())?;
+        self.llm = Some(LlmCredential {
+            provider: provider.clone(),
+            model: model.clone(),
+            secret: Zeroizing::new(loaded),
+            persisted: true,
+        });
+        Ok(self.status())
+    }
+
     /// Service-namespace credential (Pexels / Makra). Same vault, separate
     /// account — never readable as the LLM key and vice versa.
     pub fn service_set(&mut self, name: &str, key: String, persist: bool) -> Result<(), String> {
@@ -509,5 +544,93 @@ mod tests {
         assert!(!CredentialStore::new().status().connected);
         let _ = CredentialStore::delete_persisted(&format!("llm/{provider}"));
         restore_active_meta_guard(saved);
+    }
+
+    /// Seed a persisted entry WITHOUT touching the shared active marker, so
+    /// these tests never disturb the dev machine's restore state.
+    fn seed_persisted(provider: &str, key: &str) {
+        keyring::Entry::new(SERVICE_NAME, &llm_account(provider))
+            .unwrap()
+            .set_password(key)
+            .unwrap();
+    }
+
+    fn cleanup_persisted(provider: &str) {
+        let _ = CredentialStore::delete_persisted(&llm_account(provider));
+    }
+
+    #[test]
+    fn activate_missing_credential_is_a_loud_error() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
+        // An empty session must read disconnected even on a dev machine with
+        // a real persisted marker; otherwise the "no half-armed session"
+        // assertion below is meaningless.
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+        let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        let mut vault = CredentialStore::new();
+        let err = vault
+            .activate_provider(provider.clone(), "m".into())
+            .unwrap_err();
+        assert_eq!(err, "AI_PROVIDER_CREDENTIAL_REQUIRED");
+        // The failed activation must not leave a half-armed session behind.
+        assert!(!vault.status().connected);
+        cleanup_persisted(&provider);
+        restore_active_meta_guard(saved);
+    }
+
+    #[test]
+    fn activate_loads_persisted_credential_and_reports_status() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        seed_persisted(&provider, "sk-activate-secret-0007");
+        let mut vault = CredentialStore::new();
+        let status = vault
+            .activate_provider(provider.clone(), "gpt-act".into())
+            .unwrap();
+        assert!(status.connected && status.persisted);
+        assert_eq!(status.provider.as_deref(), Some(provider.as_str()));
+        assert_eq!(status.model.as_deref(), Some("gpt-act"));
+        // The session now serves the secret without further OS reads.
+        assert_eq!(
+            vault.secret_for(&provider).unwrap().as_str(),
+            "sk-activate-secret-0007"
+        );
+        // Idempotent: activating the active provider is a no-op success.
+        let again = vault
+            .activate_provider(provider.clone(), "gpt-act".into())
+            .unwrap();
+        assert_eq!(again.provider.as_deref(), Some(provider.as_str()));
+        cleanup_persisted(&provider);
+    }
+
+    #[test]
+    fn activate_switches_the_active_session_credential() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let provider_a = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        let provider_b = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        seed_persisted(&provider_a, "sk-switch-a-0008");
+        seed_persisted(&provider_b, "sk-switch-b-0009");
+        let mut vault = CredentialStore::new();
+        vault
+            .activate_provider(provider_a.clone(), "ma".into())
+            .unwrap();
+        assert_eq!(
+            vault.secret_for(&provider_a).unwrap().as_str(),
+            "sk-switch-a-0008"
+        );
+        // Switching to B makes B the active session credential…
+        let status = vault
+            .activate_provider(provider_b.clone(), "mb".into())
+            .unwrap();
+        assert_eq!(status.provider.as_deref(), Some(provider_b.as_str()));
+        assert_eq!(status.model.as_deref(), Some("mb"));
+        // …while A's persisted entry still lazy-loads on demand.
+        assert_eq!(
+            vault.secret_for(&provider_b).unwrap().as_str(),
+            "sk-switch-b-0009"
+        );
+        cleanup_persisted(&provider_a);
+        cleanup_persisted(&provider_b);
     }
 }
