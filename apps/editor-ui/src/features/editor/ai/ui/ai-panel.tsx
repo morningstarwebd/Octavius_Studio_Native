@@ -4,6 +4,7 @@ import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { engineStore } from "@/features/editor/engine/engine-core";
 import { MediaSearchPanel } from "@/features/media-search/components/MediaSearchPanel";
+import { WebSearchPanel } from "./web-search-panel";
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -32,7 +33,6 @@ import {
 import {
 	type AIProviderId,
 	PROVIDER_PRESETS,
-	makeConnectionFromPreset,
 } from "../types";
 import { CheckIcon, SettingsGearIcon } from "./agent-icons";
 import { AIInput } from "./ai-input";
@@ -324,7 +324,7 @@ export function AIPanel() {
 		);
 	};
 
-	const applySlashSettings = (
+	const applySlashSettings = async (
 		cmd: Extract<SlashCommand, { kind: "settings" }>,
 	) => {
 		if (cmd.action === "provider") {
@@ -337,8 +337,24 @@ export function AIPanel() {
 				);
 				return;
 			}
-			setConnection(makeConnectionFromPreset(id));
-			appendSlashResult(`Provider set to ${preset.label}.`, "ok");
+			// P0-C: the Rust vault is authoritative. Never report
+			// "Provider set" unless the stored credential actually
+			// activates — otherwise the UI and the vault desynchronize
+			// and the next agent request fails with AI_NOT_CONFIGURED.
+			const res = await useAIStore.getState().activateProvider({
+				id,
+				label: preset.label,
+				baseUrl: preset.defaultBaseUrl,
+				model: preset.defaultModel ?? "",
+			});
+			if (res.ok) {
+				appendSlashResult(`Provider set to ${preset.label}.`, "ok");
+			} else {
+				appendSlashResult(
+					`Could not switch to ${preset.label}: ${res.error ?? "no stored credential"}. Open AI settings to add its key.`,
+					"error",
+				);
+			}
 			return;
 		}
 		if (!connection) {
@@ -405,7 +421,7 @@ export function AIPanel() {
 			return;
 		}
 		if (cmd.kind === "settings") {
-			applySlashSettings(cmd);
+			void applySlashSettings(cmd);
 			return;
 		}
 		const tool = getEditorTool(cmd.name);
@@ -915,8 +931,13 @@ function AssistantBlock({ parts }: { parts: any[] }) {
 	const mediaRows = toolRows.filter(
 		(p: any) => p.toolInvocation?.toolName === "search_media",
 	);
+	const webRows = toolRows.filter(
+		(p: any) => p.toolInvocation?.toolName === "web_search",
+	);
 	const otherRows = toolRows.filter(
-		(p: any) => p.toolInvocation?.toolName !== "search_media",
+		(p: any) =>
+			p.toolInvocation?.toolName !== "search_media" &&
+			p.toolInvocation?.toolName !== "web_search",
 	);
 	return (
 		<div className="space-y-3">
@@ -959,6 +980,13 @@ function AssistantBlock({ parts }: { parts: any[] }) {
 										r.toolInvocation?.toolCallId ?? `media-${j}`;
 									return <MediaSearchPanel key={tid} runId={tid} />;
 								})}
+							</div>
+						);
+					}
+					if (inv?.toolName === "web_search") {
+						return (
+							<div key={i} className="space-y-2">
+								<WebSearchPanel invocation={inv} />
 							</div>
 						);
 					}
