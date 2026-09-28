@@ -615,6 +615,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway P0-B (two-turn agent probe)",
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-28"
+    },
+    "octavius_media_search": {
+      "reason": "GATE 10 native stock-media search. streamMediaSearch invokes it with (query, page_size, page, api_key) where api_key is a transient per-call BYOK string, never persisted; an empty key falls back to keyless browser-first Pexels discovery. Native-first: precedes the /api/media-search dev fallback.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AGENT_X_IMPLEMENTATION_PLAN.md GATE 10 (browser-first media)",
+      "contractTest": "apps/editor-ui/tests/media-capability-contract.test.ts",
+      "wiredOn": "2026-09-28"
     }
   }
 }
