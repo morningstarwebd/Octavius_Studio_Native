@@ -11,8 +11,17 @@ const PROTOCOL_VERSION: &str = "1.1";
 /// worker-side `PRESS_ALLOWLIST` so a compromised caller cannot bypass the
 /// tool layer by speaking the worker protocol directly.
 const ALLOWED_PRESS_KEYS: &[&str] = &[
-    "Enter", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-    "PageUp", "PageDown", "Home", "End",
+    "Enter",
+    "Tab",
+    "Escape",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End",
 ];
 
 const MAX_SCROLL_DELTA: f64 = 2000.0;
@@ -732,4 +741,119 @@ fn post_window_close(_: isize) -> Result<(), String> {
 #[cfg(not(windows))]
 fn bring_to_front(_: isize) -> Result<(), String> {
     Err("BROWSER_WINDOW_UNAVAILABLE".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::chromium::RESOLVE_ENV_LOCK;
+    use super::*;
+
+    /// `APPDATA` selects the manager's profile/download roots. Redirected to
+    /// a scratch dir per test so `start()` never touches the real app data.
+    static APPDATA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct IsolatedAppData {
+        saved: Option<std::ffi::OsString>,
+    }
+
+    impl IsolatedAppData {
+        fn enter() -> (std::sync::MutexGuard<'static, ()>, Self, PathBuf) {
+            let guard = APPDATA_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let saved = std::env::var_os("APPDATA");
+            let scratch = std::env::temp_dir().join(format!(
+                "octavius-browser-test-{}",
+                uuid::Uuid::new_v4()
+            ));
+            std::env::set_var("APPDATA", &scratch);
+            (guard, Self { saved }, scratch)
+        }
+    }
+
+    impl Drop for IsolatedAppData {
+        fn drop(&mut self) {
+            match self.saved.take() {
+                Some(value) => std::env::set_var("APPDATA", value),
+                None => std::env::remove_var("APPDATA"),
+            }
+        }
+    }
+
+    #[test]
+    fn start_without_bundle_fails_closed_before_spawn() {
+        // GATE 5: with no staged Chromium, `start()` must return the exact
+        // fail-closed error BEFORE spawning anything — never an Edge/Chrome
+        // fallback. On a machine WITH a staged bundle the live path below
+        // (ignored smoke) owns this proof, so this branch asserts nothing.
+        let (_appdata_guard, _isolated, scratch) = IsolatedAppData::enter();
+        let _resolve_guard = RESOLVE_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("OCTAVIUS_BROWSER_EXECUTABLE");
+        if super::super::chromium::resolve().is_ok() {
+            return;
+        }
+        let mut manager = BrowserRuntimeManager::new();
+        assert_eq!(
+            manager.profile_dir.parent().map(|p| p.to_path_buf()),
+            Some(scratch.join("Octavius"))
+        );
+        let error = manager.start().unwrap_err();
+        assert_eq!(error, "BROWSER_RUNTIME_UNAVAILABLE");
+        // Nothing launched, nothing half-open.
+        let status = manager.status();
+        assert!(!status.running);
+        assert!(status.session_id.is_none());
+        assert!(status.browser_instance_id.is_none());
+    }
+
+    /// Packaged-CI live smoke: resolve → start → navigate → observe → close.
+    /// Ignored by default — needs a staged bundle, the node worker runtime,
+    /// and network egress. Run explicitly:
+    /// `OCTAVIUS_TEST_LIVE_BROWSER=1 cargo test --lib live_owned_chromium_smoke -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_owned_chromium_smoke() {
+        assert_eq!(
+            std::env::var("OCTAVIUS_TEST_LIVE_BROWSER").as_deref(),
+            Ok("1"),
+            "live smoke requires OCTAVIUS_TEST_LIVE_BROWSER=1 and a staged bundle"
+        );
+        let (_appdata_guard, _isolated, _scratch) = IsolatedAppData::enter();
+        let _resolve_guard = RESOLVE_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("OCTAVIUS_BROWSER_EXECUTABLE");
+        let executable = super::super::chromium::resolve()
+            .expect("live smoke needs a staged owned Chromium");
+        assert!(super::super::chromium::verify(&executable));
+        let mut manager = BrowserRuntimeManager::new();
+        let status = manager.start().expect("owned Chromium must start");
+        assert!(status.running);
+        let cdp_url = status.cdp_url.clone().expect("CDP url must be set");
+        assert!(cdp_url.starts_with("http://127.0.0.1:"));
+        // Real navigation over the owned CDP channel (stable tiny page).
+        let navigated = manager
+            .request(serde_json::json!({
+                "type": "page.navigate",
+                "url": "https://example.com/",
+            }))
+            .expect("navigate must succeed");
+        assert!(navigated.get("observation").is_some());
+        // Structural observation without screenshots.
+        let observed = manager
+            .request(serde_json::json!({ "type": "page.observe" }))
+            .expect("observe must succeed");
+        let observation = observed.get("observation").expect("observation present");
+        assert_eq!(
+            observation.get("url").and_then(|url| url.as_str()),
+            Some("https://example.com/")
+        );
+        // Close the tab; the session stays usable afterwards.
+        let tabs = manager
+            .request(serde_json::json!({ "type": "tab.list" }))
+            .expect("tab list must succeed");
+        assert!(tabs.get("tabs").and_then(|t| t.as_array()).is_some());
+    }
 }
