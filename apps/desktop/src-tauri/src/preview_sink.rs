@@ -934,7 +934,10 @@ mod tests {
     #[test]
     fn stickiness_latches_after_three_failures_and_probes_on_interval() {
         let mut stickiness = SinkStickiness::default();
-        assert!(stickiness.should_attempt_shared(), "healthy bridge, every frame");
+        assert!(
+            stickiness.should_attempt_shared(),
+            "healthy bridge, every frame"
+        );
         stickiness.on_shared_failed();
         stickiness.on_shared_failed();
         assert!(!stickiness.sticky, "two failures are not yet a latch");
@@ -967,12 +970,21 @@ mod tests {
         }
         // Run the cadence out so the next frame IS the probe frame.
         for _ in 0..PROBE_INTERVAL_FRAMES {
-            assert!(!stickiness.should_attempt_shared(), "frames between probes skip shared");
+            assert!(
+                !stickiness.should_attempt_shared(),
+                "frames between probes skip shared"
+            );
         }
-        assert!(stickiness.should_attempt_shared(), "probe frame attempts shared");
+        assert!(
+            stickiness.should_attempt_shared(),
+            "probe frame attempts shared"
+        );
         stickiness.on_shared_failed();
         assert!(stickiness.sticky, "a failed probe must not clear the latch");
-        assert!(!stickiness.should_attempt_shared(), "and the very next frame skips shared again");
+        assert!(
+            !stickiness.should_attempt_shared(),
+            "and the very next frame skips shared again"
+        );
     }
 
     #[cfg(windows)]
