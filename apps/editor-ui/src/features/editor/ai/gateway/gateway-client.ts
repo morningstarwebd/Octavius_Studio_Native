@@ -49,6 +49,29 @@ export interface GatewayConnectionTest {
 	rate_limited: boolean;
 }
 
+/** Two-turn agent-path probe report (P0-B). Every step is independently set. */
+export interface GatewayAgentProbeSteps {
+	stream: boolean;
+	tool_call: boolean;
+	tool_exec: boolean;
+	round_trip: boolean;
+	final_text: boolean;
+}
+
+export interface GatewayAgentProbeReport {
+	ok: boolean;
+	steps: GatewayAgentProbeSteps;
+	latency_ms: number;
+	error_code: string | null;
+	error_step:
+		| "stream"
+		| "tool_call"
+		| "tool_exec"
+		| "round_trip"
+		| "final_text"
+		| null;
+}
+
 export interface GatewayStatus {
 	connected: boolean;
 	provider: string | null;
@@ -141,6 +164,23 @@ export function gatewayConfigure(
 		model,
 		apiKey,
 		persist,
+	});
+}
+
+/**
+ * P0-C: activate an already-stored provider credential as the session
+ * credential (provider switch without retyping the key). The vault is
+ * authoritative: unknown providers or missing entries reject with
+ * `AI_PROVIDER_CREDENTIAL_REQUIRED` and the caller must NOT update UI state.
+ */
+export function gatewayActivateProvider(
+	providerId: string,
+	model: string,
+	transport: GatewayTransport = nativeTransport,
+): Promise<GatewayStatus> | null {
+	return transport.invoke<GatewayStatus>("octavius_ai_activate_provider", {
+		providerId,
+		model,
 	});
 }
 
@@ -365,4 +405,27 @@ export function gatewayTest(
 		baseUrl: baseUrl ?? null,
 		model,
 	});
+}
+
+/**
+ * P0-B: two-turn agent-path probe. Unlike `gatewayTest` (non-streaming,
+ * no tools), this runs the REAL agent contract server-side: streaming +
+ * tool-call emission + local side-effect-free ping execution + tool-result
+ * round-trip + final text. The Rust command returns a per-step report; a
+ * passing report proves the Agent X inference path, not just reachability.
+ */
+export function gatewayAgentProbe(
+	providerId: string,
+	model: string,
+	baseUrl?: string,
+	transport: GatewayTransport = nativeTransport,
+): Promise<GatewayAgentProbeReport> | null {
+	return transport.invoke<GatewayAgentProbeReport>(
+		"octavius_ai_stream_probe",
+		{
+			providerId,
+			baseUrl: baseUrl ?? null,
+			model,
+		},
+	);
 }
