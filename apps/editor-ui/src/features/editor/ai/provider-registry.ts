@@ -1,6 +1,9 @@
 import {
+	type GatewayAgentProbeReport,
+	type GatewayAgentProbeSteps,
 	type GatewayConnectionTest,
 	type GatewayTransport,
+	gatewayAgentProbe,
 	gatewayDiscover,
 	gatewayTest,
 	nativeTransport,
@@ -130,4 +133,74 @@ export async function testConnection(
 export function safeErrorMessage(err: unknown): string {
 	const raw = err instanceof Error ? err.message : String(err);
 	return redactSecrets(raw);
+}
+
+export interface AgentProbeResult {
+	ok: boolean;
+	error?: string;
+	/** Per-step outcome of the two-turn probe (stream/tool_call/tool_exec/round_trip/final_text). */
+	steps?: GatewayAgentProbeSteps;
+	latencyMs?: number;
+	/** Which probe step failed (`stream` | `tool_call` | `tool_exec` | `round_trip` | `final_text`). */
+	errorStep?: GatewayAgentProbeReport["error_step"];
+	/** Provider answered but is rate-limited (HTTP 429 surfaced mid-probe). */
+	rateLimited?: boolean;
+}
+
+/**
+ * P0-B: agent-path readiness runs the REAL agent contract server-side
+ * (`octavius_ai_stream_probe`): streaming + tool-call emission + local
+ * side-effect-free ping execution + tool-result round-trip + final text.
+ * A passing result proves Agent X can complete a tool loop, not just that
+ * the provider credential works (which is all `testConnection` proves).
+ */
+export async function probeAgentPath(
+	cfg: AIConnectionConfig,
+	signal?: AbortSignal,
+	transport: GatewayTransport = nativeTransport,
+): Promise<AgentProbeResult> {
+	if (!cfg.baseUrl) {
+		return { ok: false, error: "Base URL is required." };
+	}
+	if (!cfg.model) {
+		return { ok: false, error: "A model name is required to test." };
+	}
+	if (signal?.aborted) {
+		return { ok: false, error: "Cancelled." };
+	}
+
+	let report: GatewayAgentProbeReport | null;
+	try {
+		report = await gatewayAgentProbe(cfg.id, cfg.model, cfg.baseUrl, transport);
+	} catch (err) {
+		return { ok: false, error: safeErrorMessage(err) };
+	}
+	if (!report) {
+		return {
+			ok: false,
+			error: "Native AI gateway is unavailable (not running under Tauri).",
+		};
+	}
+	if (report.ok) {
+		return { ok: true, steps: report.steps, latencyMs: report.latency_ms };
+	}
+	const code = report.error_code ?? "AI_PROVIDER";
+	const step = report.error_step ?? undefined;
+	if (code === "AI_RATELIMIT" || code === "AI_RATE_LIMIT") {
+		return {
+			ok: false,
+			steps: report.steps,
+			latencyMs: report.latency_ms,
+			errorStep: step,
+			rateLimited: true,
+			error: `Agent path rate-limited at step "${step ?? "unknown"}". Wait ~30-60s and retry, or pick another model.`,
+		};
+	}
+	return {
+		ok: false,
+		steps: report.steps,
+		latencyMs: report.latency_ms,
+		errorStep: step,
+		error: `Agent path failed at step "${step ?? "unknown"}" (${code}).`,
+	};
 }
