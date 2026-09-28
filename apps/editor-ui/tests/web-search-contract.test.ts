@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 /**
  * web-search-contract.test.ts — GATE 8: browser-grounded web search.
  *
@@ -35,6 +36,17 @@ test("GATE8: interim deep_browser carrier retires once web_search exists", async
 	assert.ok(
 		!plan.profiles.includes("deep_browser"),
 		"carrier must retire now that web_search exists",
+	);
+});
+
+test("GATE8: web_search invokes the native octavius_web_search command", () => {
+	const src = readFileSync(
+		"src/features/editor/ai/tools/web-search-tools.ts",
+		"utf8",
+	);
+	assert.ok(
+		src.includes('"octavius_web_search"'),
+		"web_search must invoke the native octavius_web_search command",
 	);
 });
 
