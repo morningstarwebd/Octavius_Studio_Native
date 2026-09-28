@@ -88,23 +88,45 @@ pub fn verify(path: &PathBuf) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case("chromium"))
 }
 
+/// Process-global `OCTAVIUS_BROWSER_EXECUTABLE` guard for tests. Every test
+/// that sets, removes, or depends on the ABSENCE of the override — in this
+/// module or in `runtime.rs` (whose `start()` resolves through here) — must
+/// hold this lock, or cargo's parallel threads race each other.
+#[cfg(test)]
+pub(crate) static RESOLVE_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "octavius-chromium-{tag}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     #[test]
     fn rejects_non_chromium_filenames() {
-        assert!(!verify(&PathBuf::from(
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
-        )));
-        assert!(!verify(&PathBuf::from(
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-        )));
+        // Real files (not missing paths): proves LAYOUT rejection, since
+        // `verify` short-circuits missing files before checking the name.
+        let dir = scratch_dir("names");
+        let edge = dir.join("Application").join("msedge.exe");
+        let system_chrome = dir.join("Application").join("chrome.exe");
+        std::fs::create_dir_all(edge.parent().unwrap()).unwrap();
+        std::fs::write(&edge, b"stub").unwrap();
+        std::fs::write(&system_chrome, b"stub").unwrap();
+        assert!(!verify(&edge));
+        // Even a real chrome.exe outside an owned `chromium/` dir is rejected.
+        assert!(!verify(&system_chrome));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn accepts_owned_chromium_layout() {
-        let dir = std::env::temp_dir().join(format!("octavius-chromium-{}", uuid::Uuid::new_v4()));
+        let dir = scratch_dir("owned");
         let owned = dir.join("chromium").join("chrome.exe");
         std::fs::create_dir_all(owned.parent().unwrap()).unwrap();
         std::fs::write(&owned, b"stub").unwrap();
@@ -113,13 +135,53 @@ mod tests {
     }
 
     #[test]
-    fn missing_bundle_is_unavailable_not_fallback() {
-        // With no override and no staged file, resolve() must fail rather
-        // than scanning Program Files. (Outcome depends on machine state, so
-        // only assert the error contract when it fails.)
+    fn resolution_contract_staged_or_fail_closed() {
+        // GATE 5: the complete resolution contract, deterministic in BOTH
+        // branches. Staged bundle → resolve succeeds AND stays owned.
+        // Nothing staged → the EXACT fail-closed error, never a fallback.
+        let _lock = RESOLVE_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::remove_var("OCTAVIUS_BROWSER_EXECUTABLE");
-        if let Err(error) = resolve() {
-            assert_eq!(error, "BROWSER_RUNTIME_UNAVAILABLE");
+        match packaged().filter(|path| verify(path)) {
+            Some(staged) => {
+                let resolved = resolve().expect("staged bundle must resolve");
+                assert_eq!(resolved, staged);
+                assert!(resolved.is_file());
+                assert_eq!(
+                    resolved
+                        .parent()
+                        .and_then(|parent| parent.file_name())
+                        .and_then(|name| name.to_str()),
+                    Some("chromium")
+                );
+            }
+            None => {
+                assert_eq!(
+                    resolve().unwrap_err(),
+                    "BROWSER_RUNTIME_UNAVAILABLE"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn override_never_escapes_owned_layout() {
+        // A debug override pointing at a REAL chrome.exe outside any owned
+        // `chromium/` directory must never be returned: either fail-closed,
+        // or the legitimately staged bundle — never the override itself.
+        let _lock = RESOLVE_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = scratch_dir("override");
+        let fake = dir.join("Application").join("chrome.exe");
+        std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+        std::fs::write(&fake, b"stub").unwrap();
+        std::env::set_var("OCTAVIUS_BROWSER_EXECUTABLE", &fake);
+        match resolve() {
+            Ok(path) => assert_ne!(
+                path, fake,
+                "resolve() must never return a non-owned executable"
+            ),
+            Err(error) => assert_eq!(error, "BROWSER_RUNTIME_UNAVAILABLE"),
+        }
+        std::env::remove_var("OCTAVIUS_BROWSER_EXECUTABLE");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
