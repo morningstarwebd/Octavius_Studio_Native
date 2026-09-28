@@ -609,6 +609,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway P0-C (vault-authoritative activation)",
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-28"
+    },
+    "octavius_ai_stream_probe": {
+      "reason": "P0-B two-turn agent-path probe. gatewayAgentProbe runs the real agent contract server-side (streaming + tool-call emission + side-effect-free ping execution + tool-result round-trip + final text) and returns a per-step report; backs the settings agent-path probe that proves Agent X inference, not just reachability.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway P0-B (two-turn agent probe)",
+      "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
+      "wiredOn": "2026-09-28"
     }
   }
 }
