@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
 	type GatewayStatus,
 	type GatewayTransport,
+	gatewayActivateProvider,
 	gatewayClear,
 	gatewayConfigure,
 	gatewayStatus,
@@ -58,6 +59,24 @@ interface AIStoreState {
 	}) => Promise<{ ok: boolean; error?: string }>;
 	/** Re-read vault status (e.g. on dialog open). */
 	refreshGateway: (transport?: GatewayTransport) => Promise<void>;
+	/**
+	 * P0-C: switch the active provider/model by activating its stored
+	 * credential in the Rust vault. The vault is authoritative: on success
+	 * the keyless connection follows the vault status; on
+	 * `AI_PROVIDER_CREDENTIAL_REQUIRED` (or an unreachable gateway) the
+	 * existing connection is left untouched so the UI can never disagree
+	 * with the vault. Returns `{ ok: false, error }` instead of throwing.
+	 */
+	activateProvider: (
+		args: {
+			id: AIConnectionConfig["id"];
+			label: string;
+			baseUrl: string;
+			model: string;
+			transport?: GatewayTransport;
+		},
+		transport?: GatewayTransport,
+	) => Promise<{ ok: boolean; error?: string }>;
 	/**
 	 * Boot restore: refresh vault status; if a persisted credential exists
 	 * (Remember was checked) and no connection is set, rebuild the keyless
@@ -136,6 +155,36 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 		} catch (err) {
 			safeError("ai-store", err);
 			set({ gateway: null });
+		}
+	},
+	activateProvider: async (args, transport) => {
+		const t = transport ?? args.transport ?? nativeTransport;
+		set({ busy: true, lastError: null });
+		try {
+			const result = gatewayActivateProvider(args.id, args.model, t);
+			if (!result) {
+				const error =
+					"Native AI gateway is unavailable (not running under Tauri).";
+				set({ busy: false, lastError: error });
+				return { ok: false, error };
+			}
+			const status = await result;
+			set({
+				connection: {
+					id: args.id,
+					label: args.label,
+					baseUrl: args.baseUrl,
+					model: status.model ?? args.model,
+				},
+				gateway: status,
+				busy: false,
+			});
+			return { ok: true };
+		} catch (err) {
+			safeError("ai-store", err);
+			const error = toErrorMessage(err);
+			set({ busy: false, lastError: error });
+			return { ok: false, error };
 		}
 	},
 	restorePersisted: async (transport) => {
