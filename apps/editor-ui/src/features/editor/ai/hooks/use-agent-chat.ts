@@ -16,10 +16,14 @@ import {
 	type QueuedVisionFrame,
 	useVisionQueue,
 } from "../runtime/frame-capture";
-import { recordUsageStep } from "../runtime/usage-store";
+import { recordAgentPlan, recordUsageStep } from "../runtime/usage-store";
 import { safeError } from "../security/credentials";
 import { composePersonalization } from "../skills/skills-store";
 import { useAIStore } from "../store/ai-store";
+import {
+	extractPlanningText,
+	planRequest,
+} from "../tools/capability-planner";
 import {
 	MAX_AGENT_STEPS,
 	SYSTEM_PROMPT,
@@ -74,8 +78,10 @@ export function useAgentChat() {
 				model: cfg ? createAgentModel(cfg) : createAgentModel(EMPTY_CONFIG),
 				tools,
 				stopWhen: stepCountIs(isFree ? 12 : MAX_AGENT_STEPS),
-				maxRetries: 2,
-				prepareStep: async () => {
+				// P0-D: no blind SDK retries — free-model 429s tripled traffic.
+				// Retries are status-aware and gateway-owned (ai/gateway.rs).
+				maxRetries: 0,
+				prepareStep: async ({ messages }) => {
 					const digest = buildProjectDigest();
 					const personal = composePersonalization();
 					const browserContext = await buildBrowserContext();
@@ -86,11 +92,25 @@ export function useAgentChat() {
 					]
 						.filter(Boolean)
 						.join("\n\n");
-					return {
-						instructions: block
-							? `${SYSTEM_PROMPT}\n\n${block}`
-							: SYSTEM_PROMPT,
-					};
+					const instructions = block
+						? `${SYSTEM_PROMPT}\n\n${block}`
+						: SYSTEM_PROMPT;
+					// GATE 6: capability-scoped tools. The agent object holds
+					// the full registry, but each provider request sends only
+					// the deterministic plan's union (verified: the SDK filters
+					// `activeTools` into the per-step request payload). The
+					// plan derives from the latest plannable user text —
+					// system-delivered vision frames are skipped so a mid-task
+					// frame cannot collapse a web/media plan to editor_core.
+					// Chat-only mode (no tools attached) sends no override.
+					if (Object.keys(tools).length === 0) {
+						return { instructions };
+					}
+					const planningText = extractPlanningText(messages);
+					const request = planRequest(planningText, null, tools);
+					// GATE 7: ledger what this provider request carries.
+					recordAgentPlan(request.profiles, request.activeTools.length);
+					return { instructions, activeTools: request.activeTools };
 				},
 				onStepFinish: (step: unknown) => {
 					const usage = (
