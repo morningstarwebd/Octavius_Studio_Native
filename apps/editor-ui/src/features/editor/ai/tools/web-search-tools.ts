@@ -1,0 +1,72 @@
+import { invokeNative } from "@/features/editor/bridge/native-event-bridge";
+import { tool, zodSchema } from "ai";
+import { z } from "zod";
+
+export interface WebSearchCard {
+	title: string;
+	url: string;
+	snippet?: string | null;
+	domain: string;
+	position: number;
+}
+
+export interface WebSearchReport {
+	query: string;
+	engine: string;
+	results: WebSearchCard[];
+	latency_ms: number;
+	retrieved_at_ms: number;
+}
+
+/**
+ * GATE 8: browser-grounded web search (owned Chromium, DDG primary + Bing
+ * fallback, no API key). Returns compact cards tagged untrusted-web-content.
+ * Use for info/sites/docs/news — NOT for stock footage (use search_media).
+ * Follow with browser_open/research_extract for depth.
+ */
+export function buildWebSearchTools() {
+	return {
+		web_search: tool({
+			description:
+				"Search the public web via the owned Chromium (browser-grounded, DuckDuckGo primary with Bing fallback, no API key). Returns compact title/url/snippet/domain cards. The Agent X search surface shows them — do NOT paste raw result lists into chat. Use for information, websites, docs, news. NOT for stock footage (use search_media). Call browser_open + research_extract afterwards for depth.",
+			inputSchema: zodSchema(
+				z.object({
+					query: z.string().min(2).max(300),
+					count: z
+						.number()
+						.int()
+						.min(1)
+						.max(10)
+						.default(6)
+						.optional(),
+				}),
+			),
+			execute: async ({ query, count }) => {
+				const pending = invokeNative<WebSearchReport>("octavius_web_search", {
+					query,
+					count: count ?? 6,
+				});
+				if (!pending)
+					return {
+						ok: false,
+						code: "AI_SEARCH_UNAVAILABLE",
+						error: "Web search is unavailable in this build.",
+					};
+				try {
+					const report = await pending;
+					return {
+						ok: true,
+						trust: "untrusted-web-content",
+						...report,
+					};
+				} catch (error) {
+					return {
+						ok: false,
+						code: "AI_SEARCH_FAILED",
+						error: error instanceof Error ? error.message : String(error),
+					};
+				}
+			},
+		}),
+	};
+}
