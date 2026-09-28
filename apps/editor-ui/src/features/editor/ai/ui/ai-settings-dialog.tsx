@@ -21,6 +21,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { gatewayDiscover, gatewayTest } from "../gateway/gateway-client";
+import { probeAgentPath, type AgentProbeResult } from "../provider-registry";
 import { useAIStore } from "../store/ai-store";
 import { type AIProviderId, PROVIDER_LIST, PROVIDER_PRESETS } from "../types";
 
@@ -54,6 +55,8 @@ export function AISettingsDialog({
 	const [modelOptions, setModelOptions] = useState<string[]>([]);
 	const [modelQuery, setModelQuery] = useState("");
 	const [testing, setTesting] = useState(false);
+	const [probing, setProbing] = useState(false);
+	const [probeResult, setProbeResult] = useState<AgentProbeResult | null>(null);
 	const [discovering, setDiscovering] = useState(false);
 	const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -216,6 +219,34 @@ export function AISettingsDialog({
 		}
 	};
 
+	const onProbe = async () => {
+		if (!(await ensureVaultKey())) return;
+		setProbing(true);
+		setProbeResult(null);
+		try {
+			const res = await probeAgentPath({
+				id: providerId,
+				label: preset.label,
+				baseUrl,
+				model,
+			});
+			setProbeResult(res);
+			if (res.ok) {
+				toast.success(
+					`Agent path ready — tool loop verified (${res.latencyMs ?? 0}ms).`,
+				);
+			} else if (res.rateLimited) {
+				toast.warning(res.error ?? "Agent path rate-limited.");
+			} else {
+				toast.error(res.error ?? "Agent path check failed.");
+			}
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : "Agent path check failed.");
+		} finally {
+			setProbing(false);
+		}
+	};
+
 	const onSave = async () => {
 		if (!baseUrl) {
 			toast.error("Base URL is required.");
@@ -264,15 +295,23 @@ export function AISettingsDialog({
 				return;
 			}
 		} else {
-			// No new key typed and nothing to promote: keep the existing vault
-			// credential, just record the (possibly changed) provider/model.
-			useAIStore.getState().setConnection({
+			// No new key typed and nothing to promote: the provider/model may
+			// still have CHANGED, so activate the stored credential instead of
+			// recording a keyless descriptor (P0-C). If the vault has no key
+			// for this provider the connection is left untouched and the user
+			// is told to enter one — never a silent desync.
+			const res = await useAIStore.getState().activateProvider({
 				id: providerId,
 				label: preset.label,
 				baseUrl,
 				model,
-				transport: preset.transport,
 			});
+			if (!res.ok) {
+				toast.error(
+					`Could not switch to ${preset.label}: ${res.error ?? "no stored credential"}. Enter its API key to continue.`,
+				);
+				return;
+			}
 		}
 		toast.success(
 			remember
@@ -529,6 +568,33 @@ export function AISettingsDialog({
 					</label>
 				</div>
 
+				{probeResult ? (
+					<div className="rounded-md border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11px] leading-5 text-[#9A9AA3]">
+						<div className="font-medium text-[#EAEAEA]">
+							{probeResult.ok
+								? `Agent path ready (${probeResult.latencyMs ?? 0}ms)`
+								: (probeResult.error ?? "Agent path check failed.")}
+						</div>
+						{probeResult.steps ? (
+							<ul className="mt-1 space-y-0.5">
+								{(
+									[
+										["stream", "Stream"],
+										["tool_call", "Tool call"],
+										["tool_exec", "Tool execution"],
+										["round_trip", "Tool-result round-trip"],
+										["final_text", "Final response"],
+									] as const
+								).map(([key, label]) => (
+									<li key={key}>
+										{probeResult.steps?.[key] ? "✓" : "✗"} {label}
+									</li>
+								))}
+							</ul>
+						) : null}
+					</div>
+				) : null}
+
 				<DialogFooter className="gap-2">
 					<Button
 						variant="ghost"
@@ -543,10 +609,19 @@ export function AISettingsDialog({
 						variant="outline"
 						size="sm"
 						onClick={() => void onTest()}
-						disabled={testing || busy}
+						disabled={testing || probing || busy}
 						className="text-[12px]"
 					>
 						{testing ? "Testing…" : "Test Connection"}
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() => void onProbe()}
+						disabled={testing || probing || busy}
+						className="text-[12px]"
+					>
+						{probing ? "Probing…" : "Test Agent Path"}
 					</Button>
 					<Button
 						size="sm"
