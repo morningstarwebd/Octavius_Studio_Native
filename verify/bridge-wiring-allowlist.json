@@ -603,6 +603,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway Phase 1 (transport) + Phase 5 (registry on vault)",
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-27"
+    },
+    "octavius_ai_activate_provider": {
+      "reason": "P0-C vault-authoritative provider switch. The settings and provider flows call gatewayActivateProvider (providerId, model) to promote an already-stored OS credential into the session slot without retyping the key; unknown providers or missing entries reject with AI_PROVIDER_CREDENTIAL_REQUIRED and UI state must not change. Never carries key material.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway P0-C (vault-authoritative activation)",
+      "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
+      "wiredOn": "2026-09-28"
     }
   }
 }
