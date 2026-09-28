@@ -23,8 +23,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::State;
 
 // Rust AI Gateway shell surface (bridge-wiring gate §1): every registered
 // command must be DEFINED in this file. These eight thin endpoints take
@@ -37,7 +37,9 @@ use ai::streaming::GatewayEvent;
 pub mod ai;
 pub mod browser;
 pub mod makra;
+pub mod media_fetch;
 pub mod media_providers;
+pub mod media_search;
 pub mod preview_pipeline;
 pub mod preview_sink;
 mod startup_probe;
@@ -1338,7 +1340,19 @@ fn octavius_browser_authorize(
 
 #[tauri::command]
 fn octavius_browser_list_sessions(state: State<AppState>) -> Vec<browser::runtime::BrowserStatus> {
-    vec![state.browser.lock().status()]
+	vec![state.browser.lock().status()]
+}
+
+/// GATE 8: browser-grounded web search (DDG primary + Bing fallback, no key).
+/// Uses an ephemeral tab; intermediate observations are NOT emitted — the UI
+/// receives the normalized report only.
+#[tauri::command]
+fn octavius_web_search(
+	state: State<AppState>,
+	query: String,
+	count: Option<u8>,
+) -> Result<browser::search::WebSearchReport, String> {
+	browser::search::web_search(&mut state.browser.lock(), query, count)
 }
 
 #[tauri::command]
@@ -1431,21 +1445,35 @@ fn octavius_browser_import_download(
             filename,
         )
     };
+    let provenance = browser_asset_provenance(source_url, page_url, session_id, filename, {
+        octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?
+    });
+    commit_staged_import(&app, &state, &path, provenance, expected_revision)
+}
+
+/// Shared tail for file→library imports: revision guard, store commit,
+/// cache invalidation, and change emission. Used by the browser download
+/// path and the native media fetch path alike. The caller supplies provenance
+/// (including the content hash); the file on disk is imported as-is.
+fn commit_staged_import(
+    app: &tauri::AppHandle,
+    state: &State<AppState>,
+    path: &std::path::PathBuf,
+    provenance: AssetProvenance,
+    expected_revision: Option<u64>,
+) -> Result<ImportResult, String> {
     let mut store = state.store.lock();
     if let Some(expected) = expected_revision {
         if store.revision() != expected {
             return Err("PROJECT_REVISION_STALE".into());
         }
     }
-    let hash =
-        octavius_media::media_hash::sha256_of_file(&path).map_err(|error| format!("{error:#}"))?;
-    let provenance = browser_asset_provenance(source_url, page_url, session_id, filename, hash);
-    let imported = import_media_file_with_provenance(&mut store, &path, Some(provenance))
+    let imported = import_media_file_with_provenance(&mut store, path, Some(provenance))
         .map_err(|error| format!("{error:#}"))?;
     let revision = store.revision();
     let changed = vec!["mediaAssets".to_string()];
     state.invalidate_render_caches();
-    emit_project_changed(&app, revision, changed);
+    emit_project_changed(app, revision, changed);
     let ext = path
         .extension()
         .and_then(|value| value.to_str())
@@ -1462,6 +1490,85 @@ fn octavius_browser_import_download(
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).into(),
     })
+}
+
+/// GATE 10: native stock-media search (Pexels adapter). The API key is a
+/// transient per-call argument (session BYOK) — never persisted. With a key,
+/// the Pexels API serves rich metadata; WITHOUT a key the owned Chromium
+/// browses Pexels.com directly (keyless browser-first discovery). Either way
+/// the packaged app stays off the Next `/api/media-search` route, and NO key
+/// is ever required end to end.
+#[tauri::command]
+async fn octavius_media_search(
+    state: State<'_, AppState>,
+    query: String,
+    page_size: Option<u32>,
+    page: Option<u32>,
+    api_key: String,
+) -> Result<media_search::MediaSearchResponse, String> {
+    if query.trim().chars().count() < 2 {
+        return Err("AI_MEDIA_INVALID_INTENT: search query is empty".into());
+    }
+    if api_key.trim().is_empty() {
+        return media_search::pexels_browser_search(
+            &mut state.browser.lock(),
+            query.trim(),
+            media_search::clamp_page_size(page_size.unwrap_or(12)) as usize,
+        );
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("Octavius-MediaSearch/1.0")
+        .build()
+        .map_err(|error| crate::ai::security::redact_secrets(&error.to_string()))?;
+    media_search::pexels_search(
+        &client,
+        &api_key,
+        query.trim(),
+        page.unwrap_or(1),
+        page_size.unwrap_or(12),
+    )
+    .await
+}
+
+/// GATE 10: native stock-media fetch + import. Downloads a file URL
+/// server-side (https-only, public hosts, media types, 200 MiB cap) into the
+/// download root, then commits through the SAME import tail as browser
+/// downloads. Keeps the packaged app off `/api/research/download`.
+#[tauri::command]
+async fn octavius_media_fetch(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+    file_name: Option<String>,
+    source_page_url: Option<String>,
+) -> Result<ImportResult, String> {
+    let download_root = state.browser.lock().download_root().clone();
+    std::fs::create_dir_all(&download_root)
+        .map_err(|error| format!("AI_MEDIA_FETCH_FAILED: cannot stage download: {error}"))?;
+    let name = file_name
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| {
+            url.split(['/', '?', '#'])
+                .next_back()
+                .filter(|segment| !segment.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "download".into());
+    let dest = media_fetch::staging_path(&download_root, &name);
+    let client = reqwest::Client::builder()
+        .user_agent("Octavius-MediaFetch/1.0")
+        .build()
+        .map_err(|error| crate::ai::security::redact_secrets(&error.to_string()))?;
+    media_fetch::fetch_to_file(&client, url.trim(), &dest).await?;
+    let filename = dest
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("download")
+        .to_owned();
+    let hash =
+        octavius_media::media_hash::sha256_of_file(&dest).map_err(|error| format!("{error:#}"))?;
+    let provenance = browser_asset_provenance(Some(url), source_page_url, None, filename, hash);
+    commit_staged_import(&app, &state, &dest, provenance, None)
 }
 
 #[tauri::command]
@@ -1498,8 +1605,7 @@ fn octavius_browser_add_to_timeline(
         store.begin_batch();
         let hash = octavius_media::media_hash::sha256_of_file(&path)
             .map_err(|error| format!("{error:#}"))?;
-        let provenance =
-            browser_asset_provenance(source_url, page_url, session_id, filename, hash);
+        let provenance = browser_asset_provenance(source_url, page_url, session_id, filename, hash);
         let imported = match import_media_file_with_provenance(&mut store, &path, Some(provenance))
         {
             Ok(value) => value,
@@ -1549,11 +1655,13 @@ fn octavius_browser_add_to_timeline(
 }
 
 #[tauri::command]
-fn octavius_research_extract(
+async fn octavius_research_extract(
+    state: State<'_, AppState>,
     url: String,
     schema: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    makra::extract(&url, schema)
+    // GATE 9: validate → browser PageSource → DOM → Local → Hosted.
+    makra::research_extract(&state.ai, &state.browser, url, schema).await
 }
 
 /// Undo the last undoable gesture on the managed store.
@@ -3218,8 +3326,7 @@ fn octavius_audio_waveform_bytes(
             "refusing to ship {size_bytes} bytes over IPC (cap {WAVEFORM_BYTES_MAX}): {native_path}"
         ));
     }
-    let bytes =
-        std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     Ok(WaveformBytesView {
         base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
         mime_type: waveform_mime(&path).to_string(),
@@ -4100,8 +4207,7 @@ fn snapshot_rebuilder_main(app: tauri::AppHandle) {
     // `SNAPSHOT_RETRY_INTERVAL`, which never notifies; the wait must be
     // able to time out. The buffer keeps the wake from landing just before
     // the interval elapses (the next pass re-checks and re-parks if not).
-    let retry_wait =
-        preview_pipeline::SNAPSHOT_RETRY_INTERVAL + std::time::Duration::from_secs(1);
+    let retry_wait = preview_pipeline::SNAPSHOT_RETRY_INTERVAL + std::time::Duration::from_secs(1);
     loop {
         let state = app.state::<AppState>();
         // Generation first: a notify landing between `rebuild_due` and the
@@ -5444,6 +5550,25 @@ async fn octavius_ai_test(
     ai::gateway::octavius_ai_test(&state.ai, provider_id, base_url, model).await
 }
 
+#[tauri::command]
+async fn octavius_ai_stream_probe(
+    state: State<'_, AppState>,
+    provider_id: String,
+    base_url: Option<String>,
+    model: String,
+) -> Result<ai::gateway::ProbeReport, String> {
+    ai::gateway::octavius_ai_stream_probe(&state.ai, provider_id, base_url, model).await
+}
+
+#[tauri::command]
+fn octavius_ai_activate_provider(
+    state: State<AppState>,
+    provider_id: String,
+    model: String,
+) -> Result<crate::ai::credentials::AiStatus, String> {
+    ai::gateway::octavius_ai_activate_provider(&state.ai, provider_id, model)
+}
+
 /// Tauri entry point shared with `main.rs`.
 pub fn run() {
     use startup_probe::Stage;
@@ -5579,6 +5704,9 @@ pub fn run() {
         octavius_browser_stop,
         octavius_browser_authorize,
         octavius_browser_list_sessions,
+        octavius_web_search,
+        octavius_media_search,
+        octavius_media_fetch,
         octavius_browser_clear_session,
         octavius_browser_import_download,
         octavius_browser_add_to_timeline,
@@ -5596,6 +5724,8 @@ pub fn run() {
         octavius_ai_cancel,
         octavius_ai_discover,
         octavius_ai_test,
+        octavius_ai_stream_probe,
+        octavius_ai_activate_provider,
     ]);
     probe.stage(Stage::HandlerRegistered);
     let probe_window = probe.clone();
