@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import {
+	buildResearchTools,
+	consumeExtractionBudget,
+} from "../src/features/editor/ai/tools/research-tools";
 
 const tool = readFileSync(
 	"src/features/editor/ai/tools/research-tools.ts",
@@ -18,4 +22,51 @@ test("research extraction is optional, schema-bound, and separate from browser c
 		worker,
 		/Page\.navigate|Input\.dispatch|document\.querySelector|\.click\(/,
 	);
+});
+
+test("GATE9: extraction budget caps L3 calls per agent run", () => {
+	const runA = "run-budget-a";
+	const runB = "run-budget-b";
+	for (let i = 0; i < 5; i++) {
+		const slot = consumeExtractionBudget(runA);
+		assert.equal(slot.allowed, true, `call ${i + 1} of run A must be allowed`);
+		assert.equal(slot.remaining, 4 - i);
+	}
+	const denied = consumeExtractionBudget(runA);
+	assert.equal(denied.allowed, false);
+	assert.equal(denied.remaining, 0);
+	// A new run gets a fresh budget.
+	const fresh = consumeExtractionBudget(runB);
+	assert.equal(fresh.allowed, true);
+	assert.equal(fresh.remaining, 4);
+});
+
+test("GATE9: exhausted budget fails before any native call", async () => {
+	const tools = buildResearchTools() as unknown as Record<
+		string,
+		{ execute: (args: unknown, opts: unknown) => Promise<unknown> }
+	>;
+	// No agent run is open in tests, so execute() budgets against the null
+	// run: exhaust it, then assert the tool refuses before touching IPC.
+	for (let i = 0; i < 5; i++) consumeExtractionBudget(null);
+	const result = (await tools.research_extract.execute(
+		{ url: "https://example.com/", fields: ["title"] },
+		{},
+	)) as { ok: boolean; code?: string };
+	assert.equal(result.ok, false);
+	assert.equal(result.code, "EXTRACTION_BUDGET_EXCEEDED");
+});
+
+test("GATE9: tool describes progressive use and budget", () => {
+	assert.match(tool, /MAX_MAKRA_EXTRACTIONS_PER_RUN/);
+	assert.match(tool, /EXTRACTION_BUDGET_EXCEEDED/);
+	assert.match(tool, /L3|progressive/i);
+});
+
+test("GATE9: browser exposes a read-only structural source op", () => {
+	const browserWorker = readFileSync(
+		"../../services/browser-agent-runtime/src/index.mjs",
+		"utf8",
+	);
+	assert.match(browserWorker, /page\.source/);
 });
