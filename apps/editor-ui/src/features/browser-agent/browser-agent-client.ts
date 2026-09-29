@@ -67,6 +67,20 @@ function observation(value: BrowserWireObservation): BrowserObservation {
 	};
 }
 
+function shellError(): Error {
+	// invokeNative returns null only when __TAURI_INTERNALS__ is absent, i.e.
+	// this page is NOT inside the Tauri webview (plain browser on localhost,
+	// stale shell, broken injection). Name that directly: every downstream
+	// "unavailable" symptom (browser, web search, native import) shares it.
+	return new Error(
+		"BROWSER_NOT_READY: this page is not running inside the Tauri shell " +
+			"(no window.__TAURI_INTERNALS__). Open the Octavius Studio desktop app " +
+			"instead of localhost in a regular browser. " +
+			"DevTools check: !!window.__TAURI_INTERNALS__ should be true; " +
+			"look for the '[native] boot ping ok' console line on startup.",
+	);
+}
+
 function status(value: BrowserWireStatus): BrowserStatus {
 	return {
 		running: value.running,
@@ -89,7 +103,7 @@ async function command(
 		tabs?: string[];
 	}>("octavius_browser_command", { command: value });
 	if (!pending)
-		throw new Error("BROWSER_NOT_READY: native browser runtime is unavailable");
+		if (!pending) throw shellError();
 	const result = await pending;
 	return {
 		...result,
@@ -102,12 +116,12 @@ async function command(
 export const browserService = {
 	status: async (): Promise<BrowserStatus> => {
 		const pending = invokeNative<BrowserWireStatus>("octavius_browser_status");
-		if (!pending) throw new Error("BROWSER_NOT_READY");
+		if (!pending) throw shellError();
 		return status(await pending);
 	},
 	open: async (): Promise<BrowserStatus> => {
 		const pending = invokeNative<BrowserWireStatus>("octavius_browser_open");
-		if (!pending) throw new Error("BROWSER_NOT_READY");
+		if (!pending) throw shellError();
 		return status(await pending);
 	},
 	close: () =>
@@ -175,7 +189,7 @@ export const browserService = {
 			actionType,
 			targetId,
 		});
-		if (!pending) throw new Error("BROWSER_NOT_READY");
+		if (!pending) throw shellError();
 		return pending;
 	},
 	importDownload: (downloadId: string, expectedRevision?: number) =>
