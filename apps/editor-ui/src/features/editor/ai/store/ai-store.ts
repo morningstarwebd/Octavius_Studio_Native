@@ -13,6 +13,8 @@ import {
 	type AIConnectionConfig,
 	type AIProviderId,
 	PROVIDER_PRESETS,
+	coerceConnectionToPreset,
+	validateProviderSnapshot,
 } from "../types";
 
 /**
@@ -106,9 +108,41 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 	lastError: null,
 	sendTools: true,
 	setSendTools: (value) => set({ sendTools: value }),
-	setConnection: (cfg) => set({ connection: cfg }),
+	setConnection: (cfg) => {
+		if (!cfg) {
+			set({ connection: null });
+			return;
+		}
+		// Layer 2: the store never persists an invalid (providerId, baseUrl)
+		// tuple. Repairable presets self-heal to their canonical endpoint;
+		// unrepairable descriptors are refused so the UI can never disagree
+		// with the gateway (which would reject them as AI_BASE_URL_MISMATCH).
+		const coerced = coerceConnectionToPreset(cfg);
+		if (!coerced) {
+			set({
+				lastError:
+					validateProviderSnapshot(cfg.id, cfg.baseUrl)?.message ??
+					"AI_CONFIGURATION_ERROR: invalid provider configuration.",
+			});
+			return;
+		}
+		if (coerced.repaired) {
+			set({
+				lastError: `Stale endpoint reset: ${cfg.id} now uses ${coerced.connection.baseUrl}.`,
+			});
+		}
+		set({ connection: coerced.connection });
+	},
 	clearConnection: () => set({ connection: null }),
 	submitKey: async (args) => {
+		// Layer 2: reject a poisoned pair before the key ever leaves for the
+		// vault — otherwise a valid key is stored under one provider id while
+		// every later request fails as AI_BASE_URL_MISMATCH.
+		const snapshotError = validateProviderSnapshot(args.id, args.baseUrl);
+		if (snapshotError) {
+			set({ busy: false, lastError: snapshotError.message });
+			return { ok: false, error: snapshotError.message };
+		}
 		const transport = args.transport ?? nativeTransport;
 		set({ busy: true, lastError: null });
 		try {
@@ -158,6 +192,13 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 		}
 	},
 	activateProvider: async (args, transport) => {
+		// Layer 2 (same invariant as submitKey): never record a mismatched
+		// descriptor; the vault is authoritative and the gateway re-enforces.
+		const snapshotError = validateProviderSnapshot(args.id, args.baseUrl);
+		if (snapshotError) {
+			set({ busy: false, lastError: snapshotError.message });
+			return { ok: false, error: snapshotError.message };
+		}
 		const t = transport ?? args.transport ?? nativeTransport;
 		set({ busy: true, lastError: null });
 		try {
