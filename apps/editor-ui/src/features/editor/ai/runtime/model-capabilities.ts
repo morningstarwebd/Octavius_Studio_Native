@@ -118,3 +118,43 @@ export function estimateCostUsd(
 export function estimateTokens(text: string): number {
 	return Math.ceil(text.length / 4);
 }
+
+/**
+ * Per-session tool-calling support: provider + model → supported?
+ * Written by the agent-path probe (`probeAgentPath`) and by observed
+ * tool-shape rejections (HTTP 400 naming tools/functions); read by the
+ * planner BEFORE tools are attached so a known tool-less model never gets
+ * a 150-tool payload. `null` = unknown (attach normally). Invalidated by
+ * model/provider change implicitly (key includes both); cleared in tests.
+ */
+const toolSupportCache = new Map<string, boolean>();
+
+function toolSupportKey(
+	provider: string | null | undefined,
+	model: string | null | undefined,
+): string {
+	return `${(provider ?? "").trim().toLowerCase()}\n${(model ?? "").trim().toLowerCase()}`;
+}
+
+export function getToolSupport(
+	provider: string | null | undefined,
+	model: string | null | undefined,
+): boolean | null {
+	if (!provider?.trim() || !model?.trim()) return null;
+	const hit = toolSupportCache.get(toolSupportKey(provider, model));
+	return hit ?? null;
+}
+
+export function setToolSupport(
+	provider: string | null | undefined,
+	model: string | null | undefined,
+	supported: boolean,
+): void {
+	if (!provider?.trim() || !model?.trim()) return;
+	toolSupportCache.set(toolSupportKey(provider, model), supported);
+}
+
+/** Test-only reset (the cache is session-scoped in production). */
+export function clearToolSupportCache(): void {
+	toolSupportCache.clear();
+}
