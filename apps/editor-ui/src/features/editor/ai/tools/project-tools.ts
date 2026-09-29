@@ -51,25 +51,41 @@ export function buildProjectTools() {
       description:
         "List all imported media assets (videos, images, audio) with metadata only — never the file bytes. Use folderId to group assets. Returns id, name, type, size, duration, width, height.",
       inputSchema: zodSchema(z.object({ folderId: z.string().optional() })),
-      execute: async ({ folderId }) => {
-        const s = getProject();
-        const uploads = s.uploads
-          .filter((u) => !folderId || u.folderId === folderId)
-          .map((u) => ({
-            id: u.id,
-            name: u.fileName,
-            type: u.type,
-            size: u.fileSize,
-            duration: u.duration ?? null,
-            width: u.width ?? null,
-            height: u.height ?? null,
-            folderId: u.folderId ?? null,
-          }));
-        return {
-          uploads,
-          folders: s.folders.map((f) => ({ id: f.id, name: f.name })),
-        };
-      },
+			execute: async ({ folderId }) => {
+				const s = getProject();
+				const uploads = s.uploads
+					.filter((u) => !folderId || u.folderId === folderId)
+					.map((u) => ({
+						id: u.id,
+						name: u.fileName,
+						type: u.type,
+						size: u.fileSize,
+						duration: u.duration ?? null,
+						width: u.width ?? null,
+						height: u.height ?? null,
+						folderId: u.folderId ?? null,
+						source: "uploads" as const,
+					}));
+				// Project-library rows live in a second inventory (`mediaAssets`:
+				// native-ingested / downloaded assets). They used to be invisible
+				// here AND unresolvable by add_to_timeline, so library-only media
+				// could never reach the timeline through the agent.
+				const library = (s.mediaAssets ?? []).map((a) => ({
+					id: a.id,
+					name: a.name,
+					type: a.kind,
+					size: null,
+					duration: a.duration ?? null,
+					width: a.width ?? null,
+					height: a.height ?? null,
+					folderId: null,
+					source: "library" as const,
+				}));
+				return {
+					uploads: [...uploads, ...library],
+					folders: s.folders.map((f) => ({ id: f.id, name: f.name })),
+				};
+			},
     }),
 
     search_clips: tool({
