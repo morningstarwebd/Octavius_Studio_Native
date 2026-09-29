@@ -4,6 +4,7 @@ import { buildBrowserContext } from "@/features/browser-agent/browser-context";
 import { useChat } from "@ai-sdk/react";
 import { DirectChatTransport, ToolLoopAgent, stepCountIs } from "ai";
 import { useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import { createAgentModel } from "../model-client";
 import {
 	beginAgentRun,
@@ -20,10 +21,7 @@ import { recordAgentPlan, recordUsageStep } from "../runtime/usage-store";
 import { safeError } from "../security/credentials";
 import { composePersonalization } from "../skills/skills-store";
 import { useAIStore } from "../store/ai-store";
-import {
-	extractPlanningText,
-	planRequest,
-} from "../tools/capability-planner";
+import { extractPlanningText, planRequest } from "../tools/capability-planner";
 import {
 	MAX_AGENT_STEPS,
 	SYSTEM_PROMPT,
@@ -34,7 +32,12 @@ import type { AIConnectionConfig } from "../types";
 const EMPTY_CONFIG: AIConnectionConfig = {
 	id: "custom",
 	label: "",
-	baseUrl: "",
+	// Inert disconnected sentinel. It must pass Layer-3 shape validation
+	// (custom + non-empty URL) so the agent object can exist while
+	// disconnected. Guarded send paths (`sendWithRun`, vision drain) refuse
+	// to transmit without a live connection, so this never reaches the vault
+	// (which would reject it as AI_NOT_CONFIGURED for provider "custom").
+	baseUrl: "https://localhost.invalid/v1",
 	model: "",
 	transport: "browser",
 };
@@ -162,10 +165,13 @@ export function useAgentChat() {
 	});
 
 	// Drain the vision queue: captured frames are delivered as user messages so
-	// vision-capable models can actually see them.
+	// vision-capable models can actually see them. Skipped while disconnected
+	// so the inert sentinel config is never transmitted (Rust would reject it
+	// as AI_NOT_CONFIGURED for provider "custom").
 	const { sendMessage } = chat;
 	useEffect(() => {
 		const t = setInterval(() => {
+			if (!useAIStore.getState().connection) return;
 			const q = useVisionQueue.getState();
 			if (!q.frames.length) return;
 			const frame = q.consume();
@@ -182,6 +188,16 @@ export function useAgentChat() {
 
 	/** Wrapped send: opens a run-ledger entry per agent request (task granularity lives in agent-tasks). */
 	const sendWithRun = (params: { text: string }) => {
+		if (!connection) {
+			// No live provider snapshot: never transmit (the disconnected
+			// sentinel would fail in Rust as AI_NOT_CONFIGURED). The input is
+			// already disabled while disconnected; this covers programmatic
+			// sends. Never throws — callers ignore the return value.
+			toast.error(
+				"No AI provider connected — open AI settings to connect one.",
+			);
+			return Promise.resolve(undefined);
+		}
 		beginAgentRun(params.text, {
 			model: connection?.model ?? null,
 			provider: connection?.id ?? null,
