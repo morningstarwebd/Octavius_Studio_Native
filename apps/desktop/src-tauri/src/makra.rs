@@ -1086,6 +1086,9 @@ async fn extract_local(
         max_tokens: Some(4000),
         temperature: Some(0.0),
         stream_id: None,
+        run_id: None,
+        request_id: None,
+        generation: None,
     };
     let response = crate::ai::gateway::octavius_ai_generate(gateway, request)
         .await
