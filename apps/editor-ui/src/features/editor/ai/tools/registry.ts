@@ -1,38 +1,38 @@
 import type { ToolSet } from "ai";
-import { buildProjectTools } from "./project-tools";
-import { buildMediaTools } from "./media-tools";
-import { buildTimelineTools } from "./timeline-tools";
-import { buildEffectsTools } from "./effects-tools";
+import { buildAgentTools } from "./agent-tools";
 import { buildAITools } from "./ai-tools";
-import { buildTextTools } from "./text-tools";
-import { buildTransformTools } from "./transform-tools";
-import { buildMarkerTools } from "./marker-tools";
-import { buildTransitionTools } from "./transition-tools";
-import { buildControlTools } from "./control-tools";
-import { buildTrackTools } from "./track-tools";
-import { buildCaptionTools } from "./caption-tools";
-import { buildViewTools } from "./view-tools";
-import { buildClipOpsTools } from "./clip-ops-tools";
-import { buildProjectOpsTools } from "./project-ops-tools";
-import { buildMediaSearchTools } from "./media-search-tools";
-import { buildWebSearchTools } from "./web-search-tools";
+import { buildAnimationTools } from "./animation-tools";
+import { APPROVAL_REQUIRED_TOOLS } from "./approval-policy";
+import { buildAudioTools } from "./audio-tools";
 import { buildBrowserTools } from "./browser-tools";
-import { buildResearchTools } from "./research-tools";
+import { buildCaptionTools } from "./caption-tools";
+import { buildClipOpsTools } from "./clip-ops-tools";
+import { buildControlTools } from "./control-tools";
+import { buildEffectsTools } from "./effects-tools";
+import { buildExportTools } from "./export-tools";
+import { buildHelpTools } from "./help-tools";
 import { buildKeyframeTools } from "./keyframe-tools";
 import { buildLumetriTools } from "./lumetri-tools";
-import { buildSequenceTools } from "./sequence-tools";
-import { buildMotionGraphicsTools } from "./motion-graphics-tools";
-import { buildExportTools } from "./export-tools";
-import { buildRenderTools } from "./render-tools";
-import { buildHelpTools } from "./help-tools";
-import { buildAudioTools } from "./audio-tools";
+import { buildMarkerTools } from "./marker-tools";
 import { buildMaskTools } from "./mask-tools";
-import { buildStyleTools } from "./style-tools";
-import { buildAnimationTools } from "./animation-tools";
-import { buildAgentTools } from "./agent-tools";
-import { buildVisualTools } from "./visual-tools";
+import { buildMediaSearchTools } from "./media-search-tools";
+import { buildMediaTools } from "./media-tools";
+import { buildMotionGraphicsTools } from "./motion-graphics-tools";
+import { buildProjectOpsTools } from "./project-ops-tools";
+import { buildProjectTools } from "./project-tools";
+import { buildRenderTools } from "./render-tools";
+import { buildResearchTools } from "./research-tools";
+import { buildSequenceTools } from "./sequence-tools";
 import { buildSkillTools } from "./skill-tools";
-import { APPROVAL_REQUIRED_TOOLS } from "./approval-policy";
+import { buildStyleTools } from "./style-tools";
+import { buildTextTools } from "./text-tools";
+import { buildTimelineTools } from "./timeline-tools";
+import { buildTrackTools } from "./track-tools";
+import { buildTransformTools } from "./transform-tools";
+import { buildTransitionTools } from "./transition-tools";
+import { buildViewTools } from "./view-tools";
+import { buildVisualTools } from "./visual-tools";
+import { buildWebSearchTools } from "./web-search-tools";
 
 export const SYSTEM_PROMPT = `You are the agent harness inside Octavius video editor. You DO things via tools — never fabricate.
 Working method: DECIDE if tools needed (greetings/capability Qs need NO tool call — answer directly). If edit needed, INSPECT via get_project_summary/get_media_assets, then ACT via tools, then REPORT precisely. Never guess editor state.
@@ -190,6 +190,11 @@ Rules:
   you chose. Offer 1-2 alternatives only when the ask materially changes the result.
  - Always report the VERIFIED outcome from each tool result. If a tool returns ok:false, do not
    claim success — explain the failure or ask the user for clarification.
+ - TOOL-LESS MODE (when the run notes say tools are unavailable): answer informational parts
+   normally, but for anything requiring an action you MUST state plainly that you cannot
+   perform it with the current model. NEVER write "Done", "Deleted", "Trimmed", "Imported",
+   "Exported", or any completion claim unless the corresponding tool returned a successful
+   result in THIS run. A cancelled or failed tool means the operation did not happen — say so.
  - If the user's request is ambiguous, make the smallest reasonable interpretation, inspect the
    project to confirm it, and say what you assumed.
 
@@ -201,41 +206,41 @@ MEDIA SEARCH PRODUCT TRUTH — your browser-like UI simulates browsing, but ever
 export const MAX_AGENT_STEPS = 20;
 
 export function buildEditorTools(): ToolSet {
-  return {
-    ...buildProjectTools(),
-    ...buildMediaTools(),
-    ...buildTimelineTools(),
-    ...buildEffectsTools(),
-    ...buildAudioTools(),
-    ...buildAITools(),
-    ...buildTextTools(),
-    ...buildTransformTools(),
-    ...buildMarkerTools(),
-    ...buildTransitionTools(),
-    ...buildControlTools(),
-    ...buildTrackTools(),
-    ...buildCaptionTools(),
-    ...buildViewTools(),
-    ...buildClipOpsTools(),
-    ...buildProjectOpsTools(),
-    ...buildKeyframeTools(),
-    ...buildLumetriTools(),
-    ...buildSequenceTools(),
-    ...buildMotionGraphicsTools(),
-    ...buildExportTools(),
-    ...buildRenderTools(),
-    ...buildMaskTools(),
-    ...buildStyleTools(),
-    ...buildAnimationTools(),
-    ...buildAgentTools(),
-    ...buildVisualTools(),
-    ...buildSkillTools(),
-    ...buildHelpTools(),
-    ...buildMediaSearchTools(),
-    ...buildWebSearchTools(),
-    ...buildBrowserTools(),
-    ...buildResearchTools(),
-  };
+	return {
+		...buildProjectTools(),
+		...buildMediaTools(),
+		...buildTimelineTools(),
+		...buildEffectsTools(),
+		...buildAudioTools(),
+		...buildAITools(),
+		...buildTextTools(),
+		...buildTransformTools(),
+		...buildMarkerTools(),
+		...buildTransitionTools(),
+		...buildControlTools(),
+		...buildTrackTools(),
+		...buildCaptionTools(),
+		...buildViewTools(),
+		...buildClipOpsTools(),
+		...buildProjectOpsTools(),
+		...buildKeyframeTools(),
+		...buildLumetriTools(),
+		...buildSequenceTools(),
+		...buildMotionGraphicsTools(),
+		...buildExportTools(),
+		...buildRenderTools(),
+		...buildMaskTools(),
+		...buildStyleTools(),
+		...buildAnimationTools(),
+		...buildAgentTools(),
+		...buildVisualTools(),
+		...buildSkillTools(),
+		...buildHelpTools(),
+		...buildMediaSearchTools(),
+		...buildWebSearchTools(),
+		...buildBrowserTools(),
+		...buildResearchTools(),
+	};
 }
 
 export { APPROVAL_REQUIRED_TOOLS } from "./approval-policy";
