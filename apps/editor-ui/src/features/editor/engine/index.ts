@@ -37,6 +37,7 @@ export {
   type MarkerColor,
   type TimelineMarker,
   type UploadedFile,
+  type MediaAsset,
   type ProjectFolder,
 } from "./engine-core";
 
