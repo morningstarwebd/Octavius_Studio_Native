@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
 import { browserService } from "./browser-agent-client";
 import type { BrowserCommandResult, BrowserObservation, BrowserStatus } from "./types";
 
@@ -99,7 +100,43 @@ export function BrowserAgentWindow() {
 
 	const observation = status?.observation;
 
-	if (!status?.running) return null;
+	// Stopped (or never successfully polled): offer the Open entry instead of
+	// rendering nothing. Rendering null here used to strand the user with no
+	// way to start the browser from the UI — and the only rendered Open
+	// button below was unreachable dead code.
+	if (!status?.running) {
+		return (
+			<section
+				aria-label="Agent X browser workspace"
+				className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-2xl border border-white/15 bg-[#17161c]/97 px-4 py-3 shadow-2xl backdrop-blur-xl"
+			>
+				<div className="mb-1 text-xs font-semibold text-white">Agent X Browser</div>
+				<div className="mb-2 text-[11px] text-white/50">
+					{!isNativeShell() ? (
+						<>
+							Not running inside the Tauri shell — native browser, web search, and
+							native import are unavailable from a plain browser tab. Open the
+							Octavius Studio desktop app. (DevTools: !!window.__TAURI_INTERNALS__
+							should be true.)
+						</>
+					) : status ? (
+						"Browser stopped. Open it to let the agent drive the web."
+					) : (
+						"Browser status unknown — the status check failed. Opening retries it."
+					)}
+				</div>
+				{error ? <div className="mb-2 max-w-64 text-[11px] text-red-200">{error}</div> : null}
+				<button
+					type="button"
+					onClick={open}
+					disabled={busy}
+					className="w-full rounded-md bg-[#b9a3ff] px-3 py-1.5 text-xs font-semibold text-[#17121f] disabled:opacity-50"
+				>
+					{busy ? "Opening…" : "Open browser"}
+				</button>
+			</section>
+		);
+	}
 	if (minimized) {
 		return (
 			<button
@@ -295,10 +332,7 @@ export function BrowserAgentWindow() {
 				</aside>
 			</div>
 
-			{error ? <div className="border-t border-red-400/20 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-200">{error}</div> : null}
-			{!status.running && (
-				<div className="p-3"><button type="button" onClick={open} className="w-full rounded-md bg-[#b9a3ff] py-1.5 text-xs font-semibold text-[#17121f]">Open browser</button></div>
-			)}
+		{error ? <div className="border-t border-red-400/20 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-200">{error}</div> : null}
 		</section>
 	);
 }
