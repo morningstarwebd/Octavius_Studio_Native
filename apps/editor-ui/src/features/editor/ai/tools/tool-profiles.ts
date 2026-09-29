@@ -1,75 +1,118 @@
 import type { ToolSet } from "ai";
 import { buildEditorTools } from "./registry";
+import {
+	type CapabilityFamily,
+	TOOL_CATALOG,
+	familyMembers,
+} from "./tool-catalog";
 
 /**
  * GATE 6: capability-scoped tool profiles (locked plan §9).
  *
- * The agent object holds the full registry, but each provider request sends
- * only the composed union for the current plan (via `activeTools` in
- * `prepareStep`). Ordinary edits stay at 15–30 tools instead of ~161.
+ * PROFILES ARE GENERATED — this file no longer hand-maintains tool lists.
+ * `PROFILE_FAMILIES` maps a profile to the capability families it grants, and
+ * `tool-catalog.ts` owns the family of every registry tool. That is what makes
+ * the audited "162 registry / 45 reachable / 117 stripped" condition
+ * structurally impossible: adding a tool to the registry puts it in a family,
+ * and every family belongs to a profile.
  *
- * `web` is intentionally `["web_search"]` even though that tool lands in
- * GATE 8: `buildToolsForProfile("web")` is empty until then, and the planner
- * carries web intent on `deep_browser` as interim (see capability-planner).
+ * `web` is `["web_search"]`; the tool now exists in the registry, so the
+ * interim deep_browser carrier (capability-planner `withCarrier`) retires on
+ * its own.
  */
+
 export type ToolProfileId =
+	/** Always-on base: inspect, navigate, select, clip ops, tracks, markers, text, effects. */
 	| "editor_core"
 	| "web"
 	| "deep_browser"
 	| "media"
 	| "extract"
 	| "caption"
-	| "export";
+	| "export"
+	| "keyframe"
+	| "color"
+	| "mask"
+	| "audio"
+	| "media_library"
+	| "vision"
+	| "sequence"
+	| "motion"
+	| "render"
+	| "help";
 
-export const TOOL_PROFILES: Record<ToolProfileId, string[]> = {
+/**
+ * Profile → capability families. The ONLY place a profile's membership is
+ * decided.
+ *
+ * Browser-flagged tools are dropped from every profile except
+ * `deep_browser`/`extract`, so a plain edit request never receives a browser
+ * tool it cannot meaningfully call.
+ */
+export const PROFILE_FAMILIES: Record<ToolProfileId, CapabilityFamily[]> = {
 	editor_core: [
-		"get_project_summary",
-		"get_media_assets",
-		"search_clips",
-		"get_clip",
-		"get_track",
-		"split_clip",
-		"trim_clip",
-		"delete_clip",
-		"move_clip",
-		"duplicate_clip",
-		"play",
-		"pause",
-		"stop",
-		"set_playhead",
-		"add_text",
-		"apply_effect",
-		"apply_transition",
-		"undo",
-		"redo",
+		"project_read",
+		"transport",
+		"view",
+		"selection",
+		"clip_edit",
+		"timeline_edit",
+		"effect",
+		"transition",
+		"marker",
+		"track_edit",
+		"text",
 	],
 	web: ["web_search"],
-	deep_browser: [
-		"browser_open",
-		"browser_navigate",
-		"browser_observe",
-		"browser_click",
-		"browser_type",
-		"browser_press",
-		"browser_scroll",
-		"browser_new_tab",
-		"browser_switch_tab",
-		"browser_close_tab",
-		"browser_download",
-		"browser_import",
-		"browser_add_to_timeline",
-		"browser_take_control",
-		"browser_resume",
-	],
-	media: ["search_media", "preview_media", "download_and_import"],
-	extract: ["research_extract"],
-	caption: ["transcribe_media", "add_caption", "update_caption"],
-	// NOTE vs locked plan §9: the plan names `start_export /
-	// get_export_status / start_render`, which do not exist in the registry.
-	// Reconciled to the real export tools (architecture unchanged — a
-	// capability-scoped export profile for export/render/publish intents).
-	export: ["export_video", "export_connector_package", "set_export_quality"],
+	deep_browser: ["browser"],
+	media: ["media_search"],
+	extract: ["extraction"],
+	caption: ["captions", "transcription"],
+	export: ["export"],
+	keyframe: ["keyframe"],
+	color: ["color"],
+	mask: ["mask"],
+	audio: ["audio"],
+	media_library: ["media_library"],
+	vision: ["visual_inspection", "project_validate"],
+	sequence: ["sequence"],
+	motion: ["motion"],
+	render: ["render"],
+	help: ["skills", "help", "agent_meta"],
 };
+
+/** Profiles allowed to hold browser-backed tools. */
+const BROWSER_PROFILES: ReadonlySet<ToolProfileId> = new Set([
+	"deep_browser",
+	"extract",
+]);
+
+function membersOf(id: ToolProfileId): string[] {
+	const wanted = new Set<string>();
+	for (const family of PROFILE_FAMILIES[id]) {
+		for (const name of familyMembers(family)) wanted.add(name);
+	}
+	const allowBrowser = BROWSER_PROFILES.has(id);
+	const out: string[] = [];
+	for (const name of wanted) {
+		if (!allowBrowser && TOOL_CATALOG[name]?.browserRelated) continue;
+		out.push(name);
+	}
+	return out;
+}
+
+/**
+ * Profile → tool names, generated from the canonical catalog.
+ * Built once: the catalog is immutable for the process lifetime.
+ */
+export const TOOL_PROFILES: Record<ToolProfileId, string[]> = Object.freeze(
+	Object.fromEntries(
+		(Object.keys(PROFILE_FAMILIES) as ToolProfileId[]).map((id) => [
+			id,
+			Object.freeze(membersOf(id)),
+		]),
+	) as Record<ToolProfileId, string[]>,
+) as Record<ToolProfileId, string[]>;
 
 export const ALL_PROFILE_IDS = Object.keys(TOOL_PROFILES) as ToolProfileId[];
 
