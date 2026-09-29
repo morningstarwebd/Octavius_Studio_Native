@@ -3,9 +3,16 @@
 import { buildBrowserContext } from "@/features/browser-agent/browser-context";
 import { useChat } from "@ai-sdk/react";
 import { DirectChatTransport, ToolLoopAgent, stepCountIs } from "ai";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { createAgentModel } from "../model-client";
+import {
+	beginRun,
+	cancelRun,
+	getRunTelemetry,
+	isCurrentRun,
+	onTransition,
+} from "../runtime/agent-run";
 import {
 	beginAgentRun,
 	endAgentRun,
@@ -17,11 +24,19 @@ import {
 	type QueuedVisionFrame,
 	useVisionQueue,
 } from "../runtime/frame-capture";
+import { getToolSupport } from "../runtime/model-capabilities";
 import { recordAgentPlan, recordUsageStep } from "../runtime/usage-store";
 import { safeError } from "../security/credentials";
 import { composePersonalization } from "../skills/skills-store";
 import { useAIStore } from "../store/ai-store";
-import { extractPlanningText, planRequest } from "../tools/capability-planner";
+import {
+	extractPlanningText,
+	isActionableRequest,
+	isTrivialIntent,
+	noToolsNotice,
+	planCapabilities,
+	planRequest,
+} from "../tools/capability-planner";
 import {
 	MAX_AGENT_STEPS,
 	SYSTEM_PROMPT,
@@ -60,6 +75,10 @@ function visionMessage(frame: QueuedVisionFrame) {
 export function useAgentChat() {
 	const connection = useAIStore((s) => s.connection);
 	const sendTools = useAIStore((s) => s.sendTools);
+	// P0-B: generation owned by the latest sendWithRun. prepareStep reads it
+	// at STEP time (not memo time), so a superseded or cancelled run aborts
+	// instead of transmitting another provider request.
+	const activeGeneration = useRef<number | null>(null);
 
 	const tools = useMemo(() => {
 		if (!sendTools) return {};
@@ -85,6 +104,14 @@ export function useAgentChat() {
 				// Retries are status-aware and gateway-owned (ai/gateway.rs).
 				maxRetries: 0,
 				prepareStep: async ({ messages }) => {
+					// P0-B: stale/cancelled runs never reach the provider. A
+					// newer beginRun (generation bump) or a user Stop
+					// (cancelRun) makes isCurrentRun false; throwing AbortError
+					// ends this step without another request.
+					const gen = activeGeneration.current;
+					if (gen == null || !isCurrentRun(gen)) {
+						throw new DOMException("Aborted", "AbortError");
+					}
 					const digest = buildProjectDigest();
 					const personal = composePersonalization();
 					const browserContext = await buildBrowserContext();
@@ -110,6 +137,34 @@ export function useAgentChat() {
 						return { instructions };
 					}
 					const planningText = extractPlanningText(messages);
+					// P2: deterministic trivial-intent fast path. Pure
+					// chatter ("hi", "thanks") runs the SAME ToolLoopAgent
+					// with zero tools — no planner scoring, no tool payload,
+					// no reasoning essay. Anything ambiguous falls through.
+					if (isTrivialIntent(planningText)) {
+						// GATE 7: ledger the zero-tool grant.
+						recordAgentPlan(["editor_core"], 0);
+						return { instructions, activeTools: [] };
+					}
+					// P1: known tool-less model — the session cache (probe +
+					// observed 400s) says this model cannot call functions.
+					// Never build a tool payload; classify intent so an
+					// actionable ask gets the cannot-execute notice instead
+					// of fake success, while chatter answers normally.
+					const liveCfg = useAIStore.getState().connection;
+					const toolSupport = liveCfg
+						? getToolSupport(liveCfg.id, liveCfg.model)
+						: null;
+					if (toolSupport === false) {
+						const pre = planCapabilities(planningText, null);
+						const actionable = isActionableRequest(planningText, pre.profiles);
+						// GATE 7: ledger the zero-tool grant.
+						recordAgentPlan([], 0);
+						return {
+							instructions: `${instructions}\n\n${noToolsNotice(actionable, liveCfg?.model ?? "")}`,
+							activeTools: [],
+						};
+					}
 					const request = planRequest(planningText, null, tools);
 					// GATE 7: ledger what this provider request carries.
 					recordAgentPlan(request.profiles, request.activeTools.length);
@@ -151,16 +206,28 @@ export function useAgentChat() {
 			const parts = (last.parts as Array<{ state?: string }>) ?? [];
 			const hasResponded = parts.some((p) => p.state === "approval-responded");
 			const hasPending = parts.some((p) => p.state === "approval-requested");
-			return hasResponded && !hasPending;
+			if (!hasResponded || hasPending) return false;
+			// P0-B: never auto-resume after Stop. A cancelled/finished run
+			// reads as null telemetry, which blocks the resume.
+			if (getRunTelemetry() === null) return false;
+			return true;
 		},
 		onFinish: ({
 			isAbort,
 			isError,
 		}: { isAbort?: boolean; isError?: boolean }) => {
 			endAgentRun(isAbort ? "aborted" : isError ? "error" : "completed");
+			// P0-B: close the run lifecycle so later gates read idle. The
+			// terminal transition also releases the vision drain.
+			const telemetry = getRunTelemetry();
+			if (telemetry) onTransition(telemetry.runId, "done");
+			activeGeneration.current = null;
 		},
 		onError: () => {
 			endAgentRun("error");
+			const telemetry = getRunTelemetry();
+			if (telemetry) onTransition(telemetry.runId, "done");
+			activeGeneration.current = null;
 		},
 	});
 
@@ -168,10 +235,19 @@ export function useAgentChat() {
 	// vision-capable models can actually see them. Skipped while disconnected
 	// so the inert sentinel config is never transmitted (Rust would reject it
 	// as AI_NOT_CONFIGURED for provider "custom").
-	const { sendMessage } = chat;
+	// P0-B: also skipped unless the current run is active AND the chat status
+	// allows it — after Stop there is no resend.
+	const { sendMessage, status: chatStatus } = chat;
+	const statusRef = useRef(chatStatus);
+	statusRef.current = chatStatus;
 	useEffect(() => {
 		const t = setInterval(() => {
 			if (!useAIStore.getState().connection) return;
+			const telemetry = getRunTelemetry();
+			if (!telemetry) return;
+			if (!isCurrentRun(telemetry.generation)) return;
+			const st = statusRef.current;
+			if (st !== "streaming" && st !== "submitted") return;
 			const q = useVisionQueue.getState();
 			if (!q.frames.length) return;
 			const frame = q.consume();
@@ -198,6 +274,10 @@ export function useAgentChat() {
 			);
 			return Promise.resolve(undefined);
 		}
+		// P0-B: every send owns a fresh run generation. Stale steps and the
+		// vision drain compare against it and abort when superseded.
+		const { generation } = beginRun();
+		activeGeneration.current = generation;
 		beginAgentRun(params.text, {
 			model: connection?.model ?? null,
 			provider: connection?.id ?? null,
@@ -212,9 +292,28 @@ export function useAgentChat() {
 		return pending;
 	};
 
+	/**
+	 * P0-B Stop as lifecycle primitive: abort the SDK request AND move the
+	 * AgentRun to terminal `cancelled` so prepareStep, the vision drain, and
+	 * the auto-resume gate all observe the stop. Raw `stop` is preserved on
+	 * the returned object for any direct SDK use.
+	 */
+	const stopRun = () => {
+		try {
+			const result = chat.stop() as unknown;
+			if (result && typeof (result as Promise<void>)?.catch === "function") {
+				void (result as Promise<void>).catch(() => undefined);
+			}
+		} catch {
+			// A synchronous throw from stop is equally expected.
+		}
+		cancelRun("user-stop");
+	};
+
 	return {
 		...chat,
 		sendMessage: sendWithRun,
+		stopRun,
 		hasConnection: Boolean(connection),
 	};
 }
