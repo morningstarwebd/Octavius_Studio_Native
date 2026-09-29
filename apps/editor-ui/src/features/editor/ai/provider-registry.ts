@@ -8,8 +8,30 @@ import {
 	gatewayTest,
 	nativeTransport,
 } from "./gateway/gateway-client";
+import { setToolSupport } from "./runtime/model-capabilities";
 import { redactSecrets } from "./security/credentials";
 import type { AIConnectionConfig } from "./types";
+
+/**
+ * CONFORMANCE LADDER — the acceptance gate, not just tests. Each rung maps
+ * to exactly one probe; a failure names its rung so debugging starts in the
+ * right layer instead of a generic "connection error":
+ * - L0 provider connection + L1 text generation + L2 streaming shape =
+ *   `probeTransportParity` (no-tools "Say OK"; streaming shape is covered
+ *   because the gateway parses it identically for every call).
+ * - L3 tool calling (one minimal tool) = `probeAgentPath` turn 1
+ *   (`ping_tool` + `done(tool_calls)` round-trip in turn 2).
+ * - L4 ToolLoopAgent and up (editor/browser/media tools) = live agent runs
+ *   with the capability planner; L2-green/L3-red means exactly one place
+ *   to look (tool support), never the transport.
+ */
+export const CONFORMANCE_LADDER = [
+	{ rung: "L0", name: "provider connection", probe: "probeTransportParity" },
+	{ rung: "L1", name: "text generation", probe: "probeTransportParity" },
+	{ rung: "L2", name: "streaming", probe: "probeTransportParity" },
+	{ rung: "L3", name: "tool calling", probe: "probeAgentPath" },
+	{ rung: "L4+", name: "agent + editor/browser/media", probe: "live run" },
+] as const;
 
 export interface ModelDiscoveryResult {
 	models: string[];
@@ -60,7 +82,21 @@ export interface ConnectionTestResult {
 	/** Provider answered but the selected model is rate-limited (HTTP 429). */
 	rateLimited?: boolean;
 	/** Coarse category so the UI can distinguish failure modes. */
-	category?: "ok" | "auth" | "ratelimit" | "model" | "network" | "provider";
+	category?:
+		| "ok"
+		| "auth"
+		| "ratelimit"
+		| "model"
+		| "network"
+		| "provider"
+		| "configuration"
+		| "empty"
+		| "cancelled";
+	/** REAL retry_after_secs from the gateway (null when the provider sent none). Never synthesized. */
+	retryAfterSecs?: number;
+	/** Machine-readable subtitle for toasts (code / step / HTTP status). */
+	detail?: string;
+	status?: number | null;
 }
 
 /**
@@ -101,29 +137,69 @@ export async function testConnection(
 		};
 	}
 	if (probe.rate_limited) {
+		const retryAfterSecs =
+			typeof probe.retry_after_secs === "number" &&
+			Number.isFinite(probe.retry_after_secs)
+				? probe.retry_after_secs
+				: undefined;
+		const status =
+			typeof probe.status === "number" && Number.isFinite(probe.status)
+				? probe.status
+				: undefined;
 		return {
 			ok: true,
 			rateLimited: true,
 			modelResponding: false,
 			category: "ratelimit",
-			warning:
-				probe.message ??
-				`Connected to ${cfg.label}, but the selected model is currently rate-limited. Try another model or wait ~30-60s before retrying.`,
+			// Never synthesize generic copy when the gateway sent a real message.
+			warning: probe.message ?? undefined,
+			...(retryAfterSecs !== undefined ? { retryAfterSecs } : {}),
+			...(status !== undefined ? { status } : {}),
+			detail: [
+				"ratelimit",
+				...(status !== undefined ? [`HTTP ${status}`] : []),
+				...(retryAfterSecs !== undefined
+					? [`retry in ${retryAfterSecs}s`]
+					: []),
+			].join(" · "),
 		};
 	}
 	if (!probe.ok) {
+		const rawCategory = probe.category;
 		const category =
-			probe.category === "auth" ||
-			probe.category === "ratelimit" ||
-			probe.category === "model" ||
-			probe.category === "network" ||
-			probe.category === "provider"
-				? probe.category
+			rawCategory === "auth" ||
+			rawCategory === "ratelimit" ||
+			rawCategory === "model" ||
+			rawCategory === "network" ||
+			rawCategory === "provider" ||
+			rawCategory === "configuration" ||
+			rawCategory === "empty" ||
+			rawCategory === "cancelled"
+				? rawCategory
 				: ("provider" as const);
+		const retryAfterSecs =
+			typeof probe.retry_after_secs === "number" &&
+			Number.isFinite(probe.retry_after_secs)
+				? probe.retry_after_secs
+				: undefined;
+		const status =
+			typeof probe.status === "number" && Number.isFinite(probe.status)
+				? probe.status
+				: undefined;
 		return {
 			ok: false,
+			// Never synthesize generic copy when a real message exists.
 			error: probe.message ?? "Connection failed.",
 			category,
+			...(retryAfterSecs !== undefined ? { retryAfterSecs } : {}),
+			...(status !== undefined ? { status } : {}),
+			detail: [
+				category,
+				...(status !== undefined ? [`HTTP ${status}`] : []),
+				...(retryAfterSecs !== undefined
+					? [`retry in ${retryAfterSecs}s`]
+					: []),
+			].join(" · "),
 		};
 	}
 	return { ok: true, modelResponding: true, category: "ok" };
@@ -142,6 +218,10 @@ export interface TransportParityResult {
 	category?: ConnectionTestResult["category"];
 	/** Provider answered but the selected model is rate-limited (HTTP 429). */
 	rateLimited?: boolean;
+	/** REAL retry_after_secs from the gateway (absent when the provider sent none). */
+	retryAfterSecs?: number;
+	/** Machine-readable subtitle for toasts (category / HTTP status / retry). */
+	detail?: string;
 }
 
 /**
@@ -161,12 +241,17 @@ export async function probeTransportParity(
 	if (res.ok && !res.rateLimited) return { ok: true, category: "ok" };
 	return {
 		ok: false,
+		// Never synthesize generic copy when the gateway sent a real message.
 		error:
-			res.error ??
 			res.warning ??
+			res.error ??
 			"Transport parity failed: the provider did not answer the no-tools probe.",
 		category: res.category,
 		rateLimited: res.rateLimited,
+		...(res.retryAfterSecs !== undefined
+			? { retryAfterSecs: res.retryAfterSecs }
+			: {}),
+		...(res.detail ? { detail: res.detail } : {}),
 	};
 }
 
@@ -180,6 +265,11 @@ export interface AgentProbeResult {
 	errorStep?: GatewayAgentProbeReport["error_step"];
 	/** Provider answered but is rate-limited (HTTP 429 surfaced mid-probe). */
 	rateLimited?: boolean;
+	/** REAL retry_after_secs from the gateway (absent when the provider sent none). */
+	retryAfterSecs?: number;
+	/** Machine-readable subtitle for toasts (`CODE · step <step> · HTTP <status>`). */
+	detail?: string;
+	category?: ConnectionTestResult["category"];
 }
 
 /**
@@ -216,26 +306,64 @@ export async function probeAgentPath(
 			error: "Native AI gateway is unavailable (not running under Tauri).",
 		};
 	}
+	// P1: the probe is also the tool-capability oracle — but ONLY once the
+	// stream step passes. A stream failure says nothing about tools and must
+	// not poison the cache; tool_call=true proves function-calling, and a
+	// failure AT the tool_call step proves its absence. The planner consumes
+	// this session cache before attaching tools — no more attach-then-400.
+	if (report.steps.stream) {
+		setToolSupport(cfg.id, cfg.model, report.steps.tool_call);
+	}
 	if (report.ok) {
 		return { ok: true, steps: report.steps, latencyMs: report.latency_ms };
 	}
 	const code = report.error_code ?? "AI_PROVIDER";
 	const step = report.error_step ?? undefined;
+	const status =
+		typeof report.status === "number" && Number.isFinite(report.status)
+			? report.status
+			: undefined;
+	const retryAfterSecs =
+		typeof report.retry_after_secs === "number" &&
+		Number.isFinite(report.retry_after_secs)
+			? report.retry_after_secs
+			: undefined;
+	// Prefer the gateway's real error_message; only fall back to a minimal
+	// step+code label when it sent none. Never synthesize generic advice copy.
+	const realMessage =
+		typeof report.error_message === "string" &&
+		report.error_message.trim().length > 0
+			? report.error_message
+			: null;
+	const detail = [
+		code,
+		...(step ? [`step ${step}`] : []),
+		...(status !== undefined ? [`HTTP ${status}`] : []),
+		...(retryAfterSecs !== undefined ? [`retry in ${retryAfterSecs}s`] : []),
+	].join(" · ");
+	const base = {
+		steps: report.steps,
+		latencyMs: report.latency_ms,
+		errorStep: step,
+		...(retryAfterSecs !== undefined ? { retryAfterSecs } : {}),
+		detail,
+	};
 	if (code === "AI_RATELIMIT" || code === "AI_RATE_LIMIT") {
 		return {
 			ok: false,
-			steps: report.steps,
-			latencyMs: report.latency_ms,
-			errorStep: step,
+			...base,
 			rateLimited: true,
-			error: `Agent path rate-limited at step "${step ?? "unknown"}". Wait ~30-60s and retry, or pick another model.`,
+			category: "ratelimit" as const,
+			error:
+				realMessage ??
+				`Agent path rate-limited at step "${step ?? "unknown"}".`,
 		};
 	}
 	return {
 		ok: false,
-		steps: report.steps,
-		latencyMs: report.latency_ms,
-		errorStep: step,
-		error: `Agent path failed at step "${step ?? "unknown"}" (${code}).`,
+		...base,
+		error:
+			realMessage ??
+			`Agent path failed at step "${step ?? "unknown"}" (${code}).`,
 	};
 }
