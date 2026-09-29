@@ -535,4 +535,114 @@ mod tests {
             .collect();
         assert_eq!(deltas, vec!["thinking"]);
     }
+
+    /// (e) ALL THREE reasoning shapes echoed in one chunk still collapse to
+    /// exactly one reasoning event. Precedence is structural
+    /// (details → content → string), never string equality, so even distinct
+    /// texts across the three shapes cannot fan out.
+    #[test]
+    fn all_three_reasoning_shapes_yield_one_event() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning":"A","reasoning_content":"B","reasoning_details":[{"type":"reasoning.text","text":"C"}]}}]}"#,
+        );
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::Reasoning { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        // `reasoning_details` wins by precedence, everything else dropped.
+        assert_eq!(deltas, vec!["C"]);
+        assert_eq!(events.len(), 1, "only the reasoning event may fire");
+    }
+
+    /// (f) A reasoning token echoed across BOTH shapes of the same slot
+    /// (`delta` and `message`) is one event: `delta` wins structurally.
+    #[test]
+    fn reasoning_echoed_in_delta_and_message_yields_one_event() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning":"X"},"message":{"reasoning":"X"}}]}"#,
+        );
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::Reasoning { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, vec!["X"]);
+    }
+
+    /// (g) Dedup is structural and PER-CHUNK ONLY. Byte-identical text in two
+    /// separate chunks is two legitimate tokens (streaming models repeat
+    /// subwords all the time) and MUST survive. This pins that no
+    /// content-history/last-delta dedup ever creeps in.
+    #[test]
+    fn byte_identical_repeats_across_chunks_are_preserved() {
+        let first = sse_payload_to_events(r#"{"choices":[{"delta":{"content":"the"}}]}"#);
+        let second = sse_payload_to_events(r#"{"choices":[{"delta":{"content":"the"}}]}"#);
+        let mut texts: Vec<String> = Vec::new();
+        for e in first.into_iter().chain(second) {
+            if let GatewayEvent::TextDelta { delta } = e {
+                texts.push(delta);
+            }
+        }
+        assert_eq!(texts, vec!["the".to_string(), "the".to_string()]);
+        // And byte-identical REASONING repeats survive too.
+        let r1 = sse_payload_to_events(r#"{"choices":[{"delta":{"reasoning":"hmm"}}]}"#);
+        let r2 = sse_payload_to_events(r#"{"choices":[{"delta":{"reasoning":"hmm"}}]}"#);
+        let mut reasoning: Vec<String> = Vec::new();
+        for e in r1.into_iter().chain(r2) {
+            if let GatewayEvent::Reasoning { delta } = e {
+                reasoning.push(delta);
+            }
+        }
+        assert_eq!(reasoning, vec!["hmm".to_string(), "hmm".to_string()]);
+    }
+
+    /// (h) The dedup rules are invisible to a normal stream: a realistic
+    /// multi-chunk answer produces exactly its own events, in order, with
+    /// nothing merged, dropped, or reordered.
+    #[test]
+    fn normal_multi_chunk_stream_output_is_unchanged() {
+        let events = feed(&[
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n".to_string(),
+            "data: {\"choices\":[{\"delta\":{\"content\":\"lo \"}}]}\n\n".to_string(),
+            "data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n".to_string(),
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}\n\n"
+                .to_string(),
+            "data: [DONE]\n\n".to_string(),
+        ]);
+        let texts: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::TextDelta { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, vec!["Hel", "lo ", "world"]);
+        // Usage precedes Done on the terminal chunk, then [DONE] adds nothing.
+        assert_eq!(
+            events,
+            vec![
+                GatewayEvent::TextDelta {
+                    delta: "Hel".into()
+                },
+                GatewayEvent::TextDelta {
+                    delta: "lo ".into()
+                },
+                GatewayEvent::TextDelta {
+                    delta: "world".into()
+                },
+                GatewayEvent::Usage {
+                    input_tokens: 7,
+                    output_tokens: 3
+                },
+                GatewayEvent::Done {
+                    finish_reason: "stop".into()
+                },
+            ]
+        );
+    }
 }
