@@ -1,5 +1,5 @@
 import { engineStore } from "@/features/editor/engine";
-import type { Clip, UploadedFile, ProjectFolder, Track } from "@/features/editor/engine";
+import type { Clip, UploadedFile, MediaAsset, ProjectFolder, Track } from "@/features/editor/engine";
 import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
 import { assetRefFileName } from "@/features/editor/media/storage/asset-ref";
 import { opfsMediaStore } from "@/features/editor/media/storage/opfs-media-store";
@@ -106,11 +106,68 @@ export function resolveUploadStrict(ref?: string): Resolution<UploadedFile> {
 }
 
 function resolveSelectedUpload(): Resolution<UploadedFile> {
-  const s = engineStore.getState();
-  const selected = s.ui?.selection?.[0];
-  const hit = s.uploads.find((u) => u.id === selected);
-  if (hit) return { status: "selection", match: hit, candidates: [] };
-  return { status: "none", match: null, candidates: [] };
+	const s = engineStore.getState();
+	const selected = s.ui?.selection?.[0];
+	const hit = s.uploads.find((u) => u.id === selected);
+	if (hit) return { status: "selection", match: hit, candidates: [] };
+	return { status: "none", match: null, candidates: [] };
+}
+
+/**
+ * Bridge a project-library row into the upload shape timeline placement
+ * needs. The bytes are NOT copied: playable-source resolution at placement
+ * time (`resolvePlayableSource`, native-path preference) works off the
+ * carried `assetRef` / `nativePath`, so a bridged row plays exactly like the
+ * library entry it came from.
+ */
+export function bridgeMediaAsset(asset: MediaAsset): UploadedFile {
+	return {
+		id: asset.id,
+		fileName: asset.name,
+		filePath: asset.nativePath ?? "",
+		fileSize: 0,
+		contentType:
+			asset.kind === "video"
+				? "video/mp4"
+				: asset.kind === "audio"
+					? "audio/mpeg"
+					: "image/png",
+		type: asset.kind,
+		objectUrl: "",
+		status: "completed",
+		progress: 100,
+		createdAt: Date.now(),
+		duration: asset.duration,
+		width: asset.width,
+		height: asset.height,
+		fps: asset.fps,
+		folderId: null,
+		persistStatus: asset.persistStatus,
+		assetRef: asset.assetRef,
+		nativePath: asset.nativePath,
+		sourceUrl: asset.sourceUrl,
+	};
+}
+
+/**
+ * Project-media resolution across BOTH inventories.
+ *
+ * Upload rows win (backwards compatible). Library rows (`mediaAssets`:
+ * native-ingested / downloaded assets) resolve second, bridged into the
+ * upload shape — previously the agent could neither list nor touch them, so
+ * "import the video from the project media" died with "Media asset not
+ * found." even with the file sitting in the library.
+ */
+export function resolveMediaStrict(ref?: string): Resolution<UploadedFile> {
+	const fromUploads = resolveUploadStrict(ref);
+	if (fromUploads.match) return fromUploads;
+	const assets = engineStore.getState().mediaAssets ?? [];
+	if (ref && assets.length > 0) {
+		const r = resolveByName(ref, assets);
+		if (r.match) return { ...r, match: bridgeMediaAsset(r.match) };
+		if (r.status === "ambiguous") return { ...r, match: null };
+	}
+	return fromUploads;
 }
 
 /** Strict folder resolution. */
