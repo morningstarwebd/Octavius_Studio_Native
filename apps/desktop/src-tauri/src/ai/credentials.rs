@@ -308,7 +308,15 @@ impl CredentialStore {
 pub struct AiGatewayState {
     pub vault: Mutex<CredentialStore>,
     pub streams: Mutex<HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>,
+    /// Cancel requests that arrived before their stream registered
+    /// (`stream_id` → arrival instant). Consumed on stream start; entries
+    /// older than [`PENDING_CANCEL_TTL`] are pruned on every cancel call so
+    /// a lost stream id can never grow this map.
+    pub pending_cancels: Mutex<HashMap<String, std::time::Instant>>,
 }
+
+/// How long a pre-registration cancel is honored after it arrives.
+pub const PENDING_CANCEL_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[cfg(test)]
 mod tests {
