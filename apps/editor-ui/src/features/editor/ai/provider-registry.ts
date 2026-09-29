@@ -135,6 +135,41 @@ export function safeErrorMessage(err: unknown): string {
 	return redactSecrets(raw);
 }
 
+export interface TransportParityResult {
+	ok: boolean;
+	error?: string;
+	/** Coarse category so the UI can distinguish failure modes. */
+	category?: ConnectionTestResult["category"];
+	/** Provider answered but the selected model is rate-limited (HTTP 429). */
+	rateLimited?: boolean;
+}
+
+/**
+ * Step 1 of the acceptance sequence: MINIMAL transport conformance.
+ * Same provider + same model + same vault credential, NO tools, "Say OK".
+ * Success proves provider transport works and separates it from the Agent X
+ * harness (planner + tools), which is probed separately by `probeAgentPath`.
+ * A 401/404/429 here keeps its own classification — it is never converted
+ * into AI_EMPTY_RESPONSE.
+ */
+export async function probeTransportParity(
+	cfg: AIConnectionConfig,
+	signal?: AbortSignal,
+	transport: GatewayTransport = nativeTransport,
+): Promise<TransportParityResult> {
+	const res = await testConnection(cfg, signal, transport);
+	if (res.ok && !res.rateLimited) return { ok: true, category: "ok" };
+	return {
+		ok: false,
+		error:
+			res.error ??
+			res.warning ??
+			"Transport parity failed: the provider did not answer the no-tools probe.",
+		category: res.category,
+		rateLimited: res.rateLimited,
+	};
+}
+
 export interface AgentProbeResult {
 	ok: boolean;
 	error?: string;
