@@ -23,6 +23,8 @@ import type {
 	LanguageModelV3Usage,
 	SharedV3Warning,
 } from "@ai-sdk/provider";
+import { getRunTelemetry } from "../runtime/agent-run";
+import { setToolSupport } from "../runtime/model-capabilities";
 import {
 	type GatewayEvent,
 	type GatewayLlmResponse,
@@ -51,6 +53,286 @@ export let gatewayHardCapMs = 180_000;
 export function __setGatewayBudgetsForTests(firstMs: number, capMs: number) {
 	gatewayFirstTokenMs = firstMs;
 	gatewayHardCapMs = capMs;
+}
+
+/**
+ * Structured AgentError contract (P0-A FRONTEND half).
+ *
+ * Rust emits `{ type:"error", message, code, status?, retry_after_secs? }`
+ * on the channel; this interface is what the panel reads. `toAgentError`
+ * parses any thrown value (Error with `cause`, plain message with an AI_*
+ * prefix, or a GatewayEvent error object) into this shape. Category comes
+ * from the `code` ONLY — HTTP 502/500 never imply rate-limit.
+ */
+export type AgentErrorCategory =
+	| "auth"
+	| "ratelimit"
+	| "model"
+	| "network"
+	| "configuration"
+	| "empty"
+	| "provider"
+	| "cancelled";
+
+export interface AgentError {
+	category: AgentErrorCategory;
+	code: string;
+	message: string;
+	retryable: boolean;
+	provider?: string;
+	model?: string;
+	status?: number | null;
+	retryAfter?: number | null;
+}
+
+function readProp(obj: unknown, names: string[]): unknown {
+	if (obj === null || typeof obj !== "object") return undefined;
+	const rec = obj as Record<string, unknown>;
+	for (const name of names) {
+		const value = rec[name];
+		if (value !== undefined) return value;
+	}
+	return undefined;
+}
+
+function asFiniteNonNegativeNumber(value: unknown): number | null {
+	if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+		return value;
+	}
+	if (typeof value === "string" && value.trim().length > 0) {
+		const parsed = Number(value.trim());
+		if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+	}
+	return null;
+}
+
+function codeToCategory(code: string): AgentErrorCategory {
+	const c = code.trim().toUpperCase();
+	if (c === "AI_AUTH" || c.startsWith("AI_AUTH_")) return "auth";
+	if (
+		c === "AI_RATELIMIT" ||
+		c === "AI_RATE_LIMIT" ||
+		c.startsWith("AI_RATELIMIT_") ||
+		c.startsWith("AI_RATE_LIMIT_")
+	)
+		return "ratelimit";
+	if (c === "AI_MODEL" || c.startsWith("AI_MODEL_")) return "model";
+	if (
+		c === "AI_TIMEOUT" ||
+		c.startsWith("AI_TIMEOUT_") ||
+		c === "AI_PROVIDER_TIMEOUT" ||
+		c.startsWith("AI_PROVIDER_TIMEOUT_") ||
+		c === "AI_EMPTY_STREAM" ||
+		c.startsWith("AI_EMPTY_STREAM_")
+	)
+		return "network";
+	if (
+		c === "AI_CONFIGURATION" ||
+		c.startsWith("AI_CONFIGURATION_") ||
+		c.startsWith("AI_BASE_URL_") ||
+		c === "AI_PROVIDER_CREDENTIAL_REQUIRED" ||
+		c === "AI_NOT_CONFIGURED"
+	)
+		return "configuration";
+	if (c === "AI_EMPTY_RESPONSE" || c.startsWith("AI_EMPTY_RESPONSE_"))
+		return "empty";
+	if (c === "AI_CANCELLED" || c === "AI_ABORTED" || c.startsWith("AI_CANCEL"))
+		return "cancelled";
+	return "provider";
+}
+
+function isCancelledMessage(message: string): boolean {
+	return /aborted|AbortError|signal is aborted|AI_CANCELLED/i.test(message);
+}
+
+/** Parse any thrown/returned error value into the structured AgentError. */
+export function toAgentError(err: unknown): AgentError {
+	let message: string;
+	if (err instanceof Error) {
+		message = err.message || String(err);
+	} else if (
+		err !== null &&
+		typeof err === "object" &&
+		"message" in err &&
+		typeof (err as { message?: unknown }).message === "string"
+	) {
+		message = (err as { message: string }).message;
+	} else {
+		message = String(err ?? "Unknown error");
+	}
+
+	// Structured fields may live on the error itself, on `cause`, or on a
+	// GatewayEvent error object passed directly.
+	const directCause = readProp(err, ["cause"]);
+	const causes: unknown[] = [err, directCause];
+	// Unwrap one nested cause level (Error cause chains are one deep here).
+	const nested = readProp(directCause, ["cause"]);
+	if (nested !== undefined) causes.push(nested);
+
+	let code: string | null = null;
+	let status: number | null = null;
+	let retryAfter: number | null = null;
+	let provider: string | undefined;
+	let model: string | undefined;
+	for (const source of causes) {
+		if (code === null) {
+			const rawCode = readProp(source, ["code", "error_code", "errorCode"]);
+			if (
+				typeof rawCode === "string" &&
+				/^AI_[A-Z0-9_]+$/i.test(rawCode.trim())
+			) {
+				code = rawCode.trim().toUpperCase();
+			}
+		}
+		if (status === null) {
+			const rawStatus = readProp(source, [
+				"status",
+				"status_code",
+				"statusCode",
+			]);
+			if (typeof rawStatus === "number" && Number.isFinite(rawStatus)) {
+				status = rawStatus;
+			}
+		}
+		if (retryAfter === null) {
+			const rawRetry = readProp(source, [
+				"retryAfter",
+				"retry_after_secs",
+				"retryAfterSecs",
+				"retry_after",
+			]);
+			const parsed = asFiniteNonNegativeNumber(rawRetry);
+			if (parsed !== null) retryAfter = parsed;
+		}
+		if (provider === undefined) {
+			const rawProvider = readProp(source, ["provider", "providerId"]);
+			if (typeof rawProvider === "string" && rawProvider.length > 0) {
+				provider = rawProvider;
+			}
+		}
+		if (model === undefined) {
+			const rawModel = readProp(source, ["model", "modelId"]);
+			if (typeof rawModel === "string" && rawModel.length > 0) {
+				model = rawModel;
+			}
+		}
+	}
+
+	if (code === null) {
+		const prefix = /^\s*(AI_[A-Z0-9_]+)\s*:/.exec(message);
+		if (prefix?.[1]) {
+			code = prefix[1].toUpperCase();
+		} else {
+			const anywhere = /\b(AI_[A-Z0-9_]{2,})\b/.exec(message);
+			code = anywhere?.[1]?.toUpperCase() ?? "AI_PROVIDER";
+		}
+	}
+
+	let category = codeToCategory(code);
+	// Legacy payloads without an explicit code carry no mapping signal.
+	// Fall back conservatively on the message — and NEVER treat 500/502 as
+	// rate-limit (that overbreadth is exactly what this contract removes).
+	const explicitCode =
+		err instanceof Error
+			? (readProp(err, ["code", "error_code"]) ??
+				readProp(readProp(err, ["cause"]), ["code", "error_code"]))
+			: readProp(err, ["code", "error_code"]);
+	const hasExplicitCode =
+		typeof explicitCode === "string" && explicitCode.length > 0;
+	if (!hasExplicitCode && code === "AI_PROVIDER") {
+		if (isCancelledMessage(message)) {
+			category = "cancelled";
+		} else if (
+			/401|403|authentication failed|invalid api key|AI_NOT_CONFIGURED|CREDENTIAL_REQUIRED/i.test(
+				message,
+			)
+		) {
+			category = "auth";
+		} else if (/rate.?limit|\b429\b/i.test(message)) {
+			category = "ratelimit";
+		} else if (/AI_EMPTY_RESPONSE/.test(message)) {
+			category = "empty";
+		}
+	}
+	if (category !== "cancelled" && isCancelledMessage(message)) {
+		// An abort wrapping a provider error is still a user cancellation.
+		if (/aborted without reason|signal is aborted|^AbortError/i.test(message)) {
+			category = "cancelled";
+		}
+	}
+
+	const retryable =
+		category === "ratelimit" ||
+		category === "network" ||
+		category === "empty" ||
+		category === "provider";
+
+	return {
+		category,
+		code,
+		message,
+		retryable,
+		...(provider !== undefined ? { provider } : {}),
+		...(model !== undefined ? { model } : {}),
+		status,
+		retryAfter,
+	};
+}
+
+/** Attach structured AgentError fields to an Error without changing its message. */
+export function withAgentErrorCause(
+	error: Error,
+	fields: {
+		code?: string | null;
+		status?: number | null;
+		retryAfter?: number | null;
+		provider?: string;
+		model?: string;
+	},
+): Error {
+	const cause: Record<string, unknown> = {
+		...(fields.code ? { code: fields.code } : {}),
+		...(fields.status !== undefined && fields.status !== null
+			? { status: fields.status }
+			: fields.status === null
+				? { status: null }
+				: {}),
+		...(fields.retryAfter !== undefined && fields.retryAfter !== null
+			? { retry_after_secs: fields.retryAfter }
+			: fields.retryAfter === null
+				? { retry_after_secs: null }
+				: {}),
+		...(fields.provider ? { provider: fields.provider } : {}),
+		...(fields.model ? { model: fields.model } : {}),
+	};
+	try {
+		(error as unknown as Record<string, unknown>).cause = cause;
+	} catch {
+		// Non-extensible error — caller still gets the message.
+	}
+	if (fields.code) {
+		try {
+			(error as unknown as Record<string, unknown>).code = fields.code;
+		} catch {
+			// ignore
+		}
+	}
+	if (fields.status !== undefined) {
+		try {
+			(error as unknown as Record<string, unknown>).status = fields.status;
+		} catch {
+			// ignore
+		}
+	}
+	if (fields.retryAfter !== undefined) {
+		try {
+			(error as unknown as Record<string, unknown>).retryAfter =
+				fields.retryAfter;
+		} catch {
+			// ignore
+		}
+	}
+	return error;
 }
 
 type OpenAIMessage = Record<string, unknown>;
@@ -245,6 +527,14 @@ export function createGatewayModel(
 			options.prompt,
 		);
 		const { tools, warnings: toolWarnings } = translateTools(options.tools);
+		// Correlation: join the live run when there is one; always mint a
+		// request id. Rust logs run/req/gen on stream-start — one request,
+		// traceable UI → gateway → provider → SSE → tools → final.
+		const tele = getRunTelemetry();
+		const requestId =
+			typeof crypto !== "undefined" && "randomUUID" in crypto
+				? crypto.randomUUID().slice(0, 8)
+				: `r${Date.now().toString(36)}`;
 		return {
 			body: {
 				providerId: config.providerId,
@@ -255,6 +545,9 @@ export function createGatewayModel(
 				tools,
 				max_tokens: options.maxOutputTokens,
 				temperature: options.temperature,
+				runId: tele?.runId ?? null,
+				requestId,
+				generation: tele?.generation ?? null,
 			},
 			warnings: [...promptWarnings, ...toolWarnings] as SharedV3Warning[],
 		};
@@ -263,9 +556,10 @@ export function createGatewayModel(
 	/**
 	 * Request-contract snapshot: what THIS request carries to the provider.
 	 * Logged per call so any failure can answer "what exactly did Agent X
-	 * send?" — provider/model/endpoint identity plus payload SHAPE (counts
-	 * and byte sizes) only. Never message content, never key material (the
-	 * key lives in the Rust vault and never appears in this file).
+	 * send?" — run/request/generation correlation plus provider/model/
+	 * endpoint identity plus payload SHAPE (counts and byte sizes) only.
+	 * Never message content, never key material (the key lives in the Rust
+	 * vault and never appears in this file).
 	 */
 	const snapshotRequest = (body: {
 		providerId: string;
@@ -273,6 +567,9 @@ export function createGatewayModel(
 		model: string;
 		messages: OpenAIMessage[];
 		tools?: OpenAITool[];
+		runId?: string | null;
+		requestId?: string;
+		generation?: number | null;
 	}) => {
 		let messagesBytes = 0;
 		let toolsBytes = 0;
@@ -283,7 +580,8 @@ export function createGatewayModel(
 			// Size hints are best-effort; the request itself is unaffected.
 		}
 		console.log(
-			`[ai] request provider=${body.providerId} base=${body.baseUrl ?? "(preset default)"} model=${body.model} ` +
+			`[ai] request run=${body.runId?.slice(0, 8) ?? "-"} gen=${body.generation ?? "-"} req=${body.requestId ?? "-"} ` +
+				`provider=${body.providerId} base=${body.baseUrl ?? "(preset default)"} model=${body.model} ` +
 				`msgs=${body.messages.length} msgs_bytes=${messagesBytes} ` +
 				`tools=${body.tools?.length ?? 0} tools_bytes=${toolsBytes}`,
 		);
@@ -298,6 +596,15 @@ export function createGatewayModel(
 		async doGenerate(
 			options: LanguageModelV3CallOptions,
 		): Promise<LanguageModelV3GenerateResult> {
+			// P0-B: honor the SDK abort signal. Non-streaming generate has NO
+			// mid-flight cancel — the native `octavius_ai_generate` invoke,
+			// once sent, runs to completion server-side and its result is
+			// discarded on abort. So: refuse to send when already aborted, and
+			// race the pending invoke against abort so the caller observes
+			// AbortError promptly instead of waiting for the provider.
+			if (options.abortSignal?.aborted) {
+				throw new DOMException("Aborted", "AbortError");
+			}
 			const { body, warnings } = buildBody(options);
 			snapshotRequest(body);
 			const pending = gatewayGenerate(body, transport);
@@ -306,10 +613,32 @@ export function createGatewayModel(
 					"AI_GATEWAY_UNAVAILABLE: native AI gateway is not reachable",
 				);
 			let response: GatewayLlmResponse;
+			let onAbort: (() => void) | null = null;
+			const abortSignal = options.abortSignal;
+			const abortRace = abortSignal
+				? new Promise<never>((_, reject) => {
+						onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+						abortSignal.addEventListener("abort", onAbort, {
+							once: true,
+						});
+					})
+				: null;
 			try {
-				response = await pending;
+				response = abortRace
+					? await Promise.race([pending, abortRace])
+					: await pending;
 			} catch (error) {
-				throw new Error(error instanceof Error ? error.message : String(error));
+				if (error instanceof Error) {
+					// Preserve any structured AgentError cause the transport
+					// attached; otherwise the AI_* prefix in the message still
+					// parses via toAgentError downstream.
+					throw error;
+				}
+				throw new Error(String(error));
+			} finally {
+				if (onAbort && abortSignal) {
+					abortSignal.removeEventListener("abort", onAbort);
+				}
 			}
 			const finishRaw =
 				typeof response.finish_reason === "string"
@@ -432,8 +761,11 @@ export function createGatewayModel(
 							);
 							controller.enqueue({
 								type: "error",
-								error: new Error(
-									`AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}.${unknownDetail} Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
+								error: withAgentErrorCause(
+									new Error(
+										`AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}.${unknownDetail} Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
+									),
+									{ code: "AI_EMPTY_RESPONSE" },
 								),
 							});
 							controller.close();
@@ -533,9 +865,41 @@ export function createGatewayModel(
 									closeReasoning();
 									closeText();
 									closeCalls();
+									// Forward the structured AgentError contract: the
+									// message stays intact (tests + logs match on the
+									// AI_* prefix) and code/status/retry_after travel
+									// as the Error cause for toAgentError downstream.
+									const code =
+										typeof event.code === "string" && event.code.length > 0
+											? event.code
+											: "AI_PROVIDER";
+									const status =
+										typeof event.status === "number" ? event.status : null;
+									const retryAfter =
+										typeof event.retry_after_secs === "number"
+											? event.retry_after_secs
+											: null;
+									// P1: learn tool-less models live. A 400 that
+									// names tools/functions means this model
+									// rejects function-calling — cache it so the
+									// planner stops attaching tools (narrow
+									// match: status 400 + tool vocabulary, never
+									// a bare 400 which may mean schema issues).
+									if (
+										status === 400 &&
+										/tool\b|function\b|function_calling\b/i.test(event.message)
+									) {
+										setToolSupport(config.providerId, config.model, false);
+									}
 									controller.enqueue({
 										type: "error",
-										error: new Error(event.message),
+										error: withAgentErrorCause(new Error(event.message), {
+											code,
+											status,
+											retryAfter,
+											provider: config.providerId,
+											model: config.model,
+										}),
 									});
 									controller.close();
 									break;
@@ -548,11 +912,31 @@ export function createGatewayModel(
 						settle();
 						controller.enqueue({
 							type: "error",
-							error: new Error(
-								"AI_GATEWAY_UNAVAILABLE: native AI gateway is not reachable",
+							error: withAgentErrorCause(
+								new Error(
+									"AI_GATEWAY_UNAVAILABLE: native AI gateway is not reachable",
+								),
+								{ code: "AI_GATEWAY_UNAVAILABLE" },
 							),
 						});
 						controller.close();
+						return;
+					}
+					// P0-B: pre-check the SDK abort signal BEFORE attaching the
+					// listener. An already-aborted run never starts timers or
+					// listeners — settle, cancel the native stream, close, return.
+					if (options.abortSignal?.aborted) {
+						settle();
+						try {
+							handle.cancel();
+						} catch {
+							// Cancel is best-effort; close below is the signal.
+						}
+						try {
+							controller.close();
+						} catch {
+							// Already closed — harmless.
+						}
 						return;
 					}
 					slowTimer = setTimeout(() => {
@@ -588,8 +972,11 @@ export function createGatewayModel(
 						try {
 							controller.enqueue({
 								type: "error",
-								error: new Error(
-									"AI_PROVIDER_TIMEOUT: no response from the provider — the free tier may be queued. Try again or switch models.",
+								error: withAgentErrorCause(
+									new Error(
+										"AI_PROVIDER_TIMEOUT: no response from the provider — the free tier may be queued. Try again or switch models.",
+									),
+									{ code: "AI_PROVIDER_TIMEOUT" },
 								),
 							});
 							controller.close();
