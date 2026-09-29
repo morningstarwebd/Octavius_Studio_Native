@@ -62,7 +62,10 @@ export function buildResearchTools() {
 					return {
 						ok: false,
 						code: "EXTRACTION_UNAVAILABLE",
-						error: "Makra is unavailable in this build.",
+						error:
+							"Extraction needs the Tauri shell, but this page is not running " +
+							"inside it (no window.__TAURI_INTERNALS__). Open the Octavius Studio " +
+							"desktop app instead of localhost in a regular browser.",
 					};
 				try {
 					return {
