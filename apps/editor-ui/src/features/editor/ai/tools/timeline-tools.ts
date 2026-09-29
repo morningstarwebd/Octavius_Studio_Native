@@ -4,7 +4,7 @@ import { engineStore, trimClip, splitClip, moveClip, deleteClip, deleteClips } f
 import { getLinkedClipIds } from "@/features/editor/engine/engine-core";
 import { cloneClip } from "@/features/editor/engine/commands";
 import { addFileToTimeline, addVideoWithAudioExtraction } from "@/store/upload-store";
-import { resolveClipStrict, resolveUploadStrict, resolutionError } from "./resolve";
+import { resolveClipStrict, resolveMediaStrict, resolutionError } from "./resolve";
 import { resolveClipSet } from "./semantic-resolve";
 import { requiresApproval } from "./approval-policy";
 
@@ -22,7 +22,8 @@ export function buildTimelineTools() {
         }),
       ),
       execute: async ({ fileName, fileId, trackId, positionMs }) => {
-        const upload = resolveUploadStrict(fileId ?? fileName);
+        // Project-media resolution: uploads first, library rows bridged second.
+        const upload = resolveMediaStrict(fileId ?? fileName);
         if (upload.match) {
           const u = upload.match;
           let res: { success: boolean; error: string | null; clipId?: string | null };
