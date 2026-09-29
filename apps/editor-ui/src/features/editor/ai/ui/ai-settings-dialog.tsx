@@ -70,6 +70,9 @@ export function AISettingsDialog({
 	const [modelListOpen, setModelListOpen] = useState(false);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const modelListRef = useRef<HTMLDivElement>(null);
+	// Keyboard highlight for the model list (mirrors the composer picker's
+	// capture-phase pattern: arrows move, Enter confirms highlighted).
+	const [modelActiveIndex, setModelActiveIndex] = useState(0);
 	const [testing, setTesting] = useState(false);
 	const [probing, setProbing] = useState(false);
 	const [probeResult, setProbeResult] = useState<AgentProbeResult | null>(null);
@@ -160,10 +163,22 @@ export function AISettingsDialog({
 	useEffect(() => {
 		if (!open || !modelListOpen) return;
 		searchInputRef.current?.focus();
+		setModelActiveIndex(0);
 		modelListRef.current
 			?.querySelector('[data-current="true"]')
 			?.scrollIntoView({ block: "nearest" });
 	}, [open, modelListOpen]);
+
+	// Keep the highlight in range as the filter changes; follow it on arrows.
+	useEffect(() => {
+		setModelActiveIndex(0);
+	}, [modelQuery, modelOptions]);
+	useEffect(() => {
+		if (!modelListOpen) return;
+		modelListRef.current
+			?.querySelector(`[data-opt-index="${modelActiveIndex}"]`)
+			?.scrollIntoView({ block: "nearest" });
+	}, [modelActiveIndex, modelListOpen]);
 
 	/** Confirm a model choice and collapse the list (persist still needs Save). */
 	const confirmModel = (value: string) => {
@@ -289,16 +304,23 @@ export function AISettingsDialog({
 				return;
 			}
 			if (res.rateLimited) {
+				// Real gateway error_message with code/status/retry subtitle —
+				// never generic copy when the provider sent something real.
+				const msg =
+					res.error ?? "Connected, but this model is currently rate-limited.";
 				toast.warning(
-					res.error ??
-						"Connected, but this model is currently rate-limited. Try another model or wait before retrying.",
+					msg,
+					res.detail ? { description: res.detail } : undefined,
 				);
 			} else if (res.ok) {
 				toast.success(
 					"Transport parity OK — the provider answers without tools.",
 				);
 			} else {
-				toast.error(res.error ?? "Connection failed.");
+				toast.error(
+					res.error ?? "Connection failed.",
+					res.detail ? { description: res.detail } : undefined,
+				);
 			}
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : "Connection failed.");
@@ -324,9 +346,15 @@ export function AISettingsDialog({
 					`Agent path ready — tool loop verified (${res.latencyMs ?? 0}ms).`,
 				);
 			} else if (res.rateLimited) {
-				toast.warning(res.error ?? "Agent path rate-limited.");
+				toast.warning(
+					res.error ?? "Agent path rate-limited.",
+					res.detail ? { description: res.detail } : undefined,
+				);
 			} else {
-				toast.error(res.error ?? "Agent path check failed.");
+				toast.error(
+					res.error ?? "Agent path check failed.",
+					res.detail ? { description: res.detail } : undefined,
+				);
 			}
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : "Agent path check failed.");
@@ -581,11 +609,31 @@ export function AISettingsDialog({
 											value={modelQuery}
 											onChange={(e) => setModelQuery(e.target.value)}
 											onKeyDown={(e) => {
-												if (e.key === "Enter") {
-													// Confirm: first match wins; empty query
-													// keeps the current model.
+												const last = filteredModelOptions.length - 1;
+												if (e.key === "ArrowDown") {
 													e.preventDefault();
-													confirmModel(filteredModelOptions[0] ?? model);
+													setModelActiveIndex((i) =>
+														Math.min(i + 1, Math.max(last, 0)),
+													);
+												} else if (e.key === "ArrowUp") {
+													e.preventDefault();
+													setModelActiveIndex((i) => Math.max(i - 1, 0));
+												} else if (e.key === "Home") {
+													e.preventDefault();
+													setModelActiveIndex(0);
+												} else if (e.key === "End") {
+													e.preventDefault();
+													setModelActiveIndex(Math.max(last, 0));
+												} else if (e.key === "Enter") {
+													// Confirm: highlighted match wins,
+													// falling back to the first match;
+													// empty query keeps the current model.
+													e.preventDefault();
+													confirmModel(
+														filteredModelOptions[modelActiveIndex] ??
+															filteredModelOptions[0] ??
+															model,
+													);
 												} else if (e.key === "Escape") {
 													// First Escape clears the query, second
 													// one collapses. Never let it reach the
@@ -604,18 +652,25 @@ export function AISettingsDialog({
 											ref={modelListRef}
 											className="mt-1.5 max-h-40 overflow-auto rounded-md border border-white/[0.06] bg-[#18181F]"
 										>
-											{filteredModelOptions.map((m) => {
+											{filteredModelOptions.map((m, optIndex) => {
 												const selected = m === model;
+												const highlighted = optIndex === modelActiveIndex;
 												return (
 													<button
 														key={m}
 														type="button"
 														data-current={selected || undefined}
+														data-opt-index={optIndex}
+														onMouseMove={() => {
+															if (!highlighted) setModelActiveIndex(optIndex);
+														}}
 														onClick={() => confirmModel(m)}
 														className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-white/[0.04] ${
 															selected
 																? "bg-white/[0.06] text-[#F4F2FA]"
-																: "text-[#C7C7CF]"
+																: highlighted
+																	? "bg-white/[0.04] text-[#EAEAEA]"
+																	: "text-[#C7C7CF]"
 														}`}
 													>
 														<span className="flex-1 truncate">{m}</span>
@@ -718,6 +773,11 @@ export function AISettingsDialog({
 								? `Agent path ready (${probeResult.latencyMs ?? 0}ms)`
 								: (probeResult.error ?? "Agent path check failed.")}
 						</div>
+						{!probeResult.ok && probeResult.detail ? (
+							<div className="text-[10.5px] text-[#6F6F78]">
+								{probeResult.detail}
+							</div>
+						) : null}
 						{probeResult.steps ? (
 							<ul className="mt-1 space-y-0.5">
 								{(
