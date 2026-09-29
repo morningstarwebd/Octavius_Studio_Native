@@ -50,7 +50,10 @@ export function buildWebSearchTools() {
 					return {
 						ok: false,
 						code: "AI_SEARCH_UNAVAILABLE",
-						error: "Web search is unavailable in this build.",
+						error:
+							"Web search needs the Tauri shell (native octavius_web_search), " +
+							"but this page is not running inside it (no window.__TAURI_INTERNALS__). " +
+							"Open the Octavius Studio desktop app instead of localhost in a regular browser.",
 					};
 				try {
 					const report = await pending;
