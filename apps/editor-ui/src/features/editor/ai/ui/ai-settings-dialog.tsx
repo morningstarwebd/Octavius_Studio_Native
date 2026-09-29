@@ -34,6 +34,7 @@ import {
 	PROVIDER_PRESETS,
 	coerceConnectionToPreset,
 } from "../types";
+import { reconcileModelSelection } from "./model-selection";
 
 interface AISettingsDialogProps {
 	open: boolean;
@@ -252,19 +253,21 @@ export function AISettingsDialog({
 				ordered = [...models].sort();
 			}
 
-			setModelOptions(ordered);
+			// Discovery informs the picker; it never overwrites a model the
+			// user already chose (audit Bug 3 — see model-selection.ts).
+			const picked = reconcileModelSelection({
+				discovered: ordered,
+				current: model,
+				defaultModel: preset.defaultModel,
+			});
+			setModelOptions(picked.options);
+			if (picked.model !== model) setModel(picked.model);
 			if (ordered.length) {
-				if (!ordered.includes(model)) {
-					const fallback =
-						preset.defaultModel && ordered.includes(preset.defaultModel)
-							? preset.defaultModel
-							: ordered[0];
-					setModel(fallback);
-				}
 				// Fresh results: expand the picker so the user sees them.
 				setModelListOpen(true);
 				if (ordered.length > 1)
 					toast.success(`Found ${ordered.length} supported models.`);
+				if (picked.keptUnknown) toast.info(`${picked.reason}.`);
 			} else {
 				toast.info("No models listed — enter the model name manually.");
 			}
