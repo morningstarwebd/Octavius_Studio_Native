@@ -9,7 +9,10 @@ import {
 	planCapabilities,
 	planRequest,
 } from "../src/features/editor/ai/tools/capability-planner";
-import { buildEditorTools } from "../src/features/editor/ai/tools/registry";
+import {
+	SYSTEM_PROMPT,
+	buildEditorTools,
+} from "../src/features/editor/ai/tools/registry";
 import { buildToolsForProfile } from "../src/features/editor/ai/tools/tool-profiles";
 
 const ALL_IDS: ToolProfileId[] = [
@@ -20,6 +23,16 @@ const ALL_IDS: ToolProfileId[] = [
 	"extract",
 	"caption",
 	"export",
+	"keyframe",
+	"color",
+	"mask",
+	"audio",
+	"media_library",
+	"vision",
+	"sequence",
+	"motion",
+	"render",
+	"help",
 ];
 
 function profilesOf(
@@ -130,7 +143,12 @@ test("GATE6-NL: timeline nouns alone are not media intent", () => {
 	// Bare nouns refer to timeline objects; only retrieval context (or a
 	// footage modifier) means external media search.
 	assert.deepEqual(profilesOf("Trim the clip."), ["editor_core"]);
-	assert.deepEqual(profilesOf("Fix the audio levels."), ["editor_core"]);
+	// "audio levels" is a MIX intent, so it now composes the audio family
+	// (audio DSP, fades, ducking) — it is still not a media-search intent.
+	assert.deepEqual(profilesOf("Fix the audio levels."), [
+		"editor_core",
+		"audio",
+	]);
 	assert.deepEqual(profilesOf("Export this video."), ["editor_core", "export"]);
 	assert.deepEqual(profilesOf("Find clips of ocean waves."), [
 		"editor_core",
@@ -232,10 +250,8 @@ test("GATE6-INV: composition invariants hold for every profile set", () => {
 test("GATE6-BUDGET: profile unions stay within request budgets", () => {
 	const registry = buildEditorTools();
 	const registryNames = new Set(Object.keys(registry));
-	// Every listed name except the future web_search must resolve today.
 	for (const id of ALL_IDS) {
 		for (const name of TOOL_PROFILES[id]) {
-			if (id === "web") continue;
 			assert.ok(
 				registryNames.has(name),
 				`profile ${id} lists unknown tool ${name}`,
@@ -243,14 +259,62 @@ test("GATE6-BUDGET: profile unions stay within request budgets", () => {
 		}
 		const built = Object.keys(buildToolsForProfile(id));
 		assert.ok(
-			built.length <= 30,
-			`profile ${id} has ${built.length} tools (cap 30)`,
+			built.length <= 70,
+			`profile ${id} has ${built.length} tools (cap 70)`,
 		);
 	}
 	const core = Object.keys(buildToolsForProfile("editor_core"));
-	assert.ok(core.length >= 15 && core.length <= 30);
-	const full = composeToolNames(ALL_IDS).filter((n) => registryNames.has(n));
-	assert.ok(full.length <= 60, `full union has ${full.length} tools (cap 60)`);
+	assert.ok(core.length >= 15 && core.length <= 70);
+});
+
+/**
+ * THE headline invariant this architecture change exists for.
+ *
+ * Before: 162 registry tools, 45 reachable through profiles, 117 stripped by
+ * `filterActiveTools` while SYSTEM_PROMPT still advertised them — so the model
+ * was told about tools it could never call and stalled in reasoning.
+ *
+ * After: profiles are generated from the canonical catalog, so the union of
+ * every profile MUST equal the registry. A tool that exists is grantable, and
+ * a tool that is grantable exists.
+ */
+test("GATE6-COVERAGE: profile union equals the registry (no stripped tools)", () => {
+	const registry = buildEditorTools();
+	const registryNames = new Set(Object.keys(registry));
+	const union = new Set<string>();
+	for (const id of ALL_IDS) {
+		for (const name of TOOL_PROFILES[id]) union.add(name);
+	}
+	const unreachable = [...registryNames].filter((n) => !union.has(n));
+	assert.deepEqual(
+		unreachable,
+		[],
+		`registry tools unreachable in every profile: ${unreachable.join(", ")}`,
+	);
+	const phantom = [...union].filter((n) => !registryNames.has(n));
+	assert.deepEqual(
+		phantom,
+		[],
+		`profiles grant tools that do not exist: ${phantom.join(", ")}`,
+	);
+});
+
+test("GATE6-PROMPT: every tool SYSTEM_PROMPT documents is grantable", () => {
+	const registry = buildEditorTools();
+	const registryNames = new Set(Object.keys(registry));
+	const union = new Set<string>();
+	for (const id of ALL_IDS) {
+		for (const name of TOOL_PROFILES[id]) union.add(name);
+	}
+	const words = new Set(SYSTEM_PROMPT.match(/\b[a-z][a-z0-9_]{2,}\b/g) ?? []);
+	const advertised = [...words].filter((w) => registryNames.has(w));
+	assert.ok(advertised.length > 60, "prompt advertising looks thin");
+	const stripped = advertised.filter((n) => !union.has(n));
+	assert.deepEqual(
+		stripped,
+		[],
+		`SYSTEM_PROMPT documents tools no profile grants: ${stripped.join(", ")}`,
+	);
 });
 
 test("GATE6-PLAN: active tools equal the composed profile union", () => {
@@ -318,7 +382,31 @@ test("GATE7-REQUEST: planRequest restricts the union to attached tools", () => {
 		"media",
 	]);
 	assert.ok(request.activeTools.length > 0);
-	assert.ok(request.activeTools.length <= 60);
+	// Budget is measured the way the Rust gateway measures it: serialized
+	// schema bytes (GATE 7 body guard is 8 MiB; this is the soft cost guard).
+	const schemaBytes = (name: string): number => {
+		const tool = registry[name] as {
+			description?: unknown;
+			parameters?: unknown;
+		};
+		try {
+			return JSON.stringify({
+				description: tool?.description,
+				parameters: tool?.parameters,
+			}).length;
+		} catch {
+			return 0;
+		}
+	};
+	const bytes = request.activeTools.reduce(
+		(n, name) => n + schemaBytes(name),
+		0,
+	);
+	assert.ok(
+		bytes < 64 * 1024,
+		`worst-case tool payload is ${bytes} bytes (soft cap 64 KiB)`,
+	);
+	assert.ok(request.activeTools.length <= 130);
 	for (const name of request.activeTools) {
 		assert.ok(name in registry, `${name} must be attached`);
 	}
@@ -349,4 +437,85 @@ test("GATE15-E2E: pricing-table workflow routes to web + browser + extract", () 
 		),
 		["editor_core", "web", "deep_browser", "extract"],
 	);
+});
+
+// ── AUDIT REGRESSIONS (the five reported Agent X failures) ───────────────────
+
+/**
+ * Bug 1 — "import the video files to the timeline from the project media
+ * panel" used to stall in reasoning forever: SYSTEM_PROMPT told the model
+ * `add_to_timeline` / `import_media` exist, `filterActiveTools` stripped both,
+ * and no other tool could satisfy the request.
+ */
+test("AUDIT-1: media-panel import grants add_to_timeline + import_media", () => {
+	const text =
+		"import the video files to the timeline from the project media panel";
+	const plan = planCapabilities(text, null);
+	assert.ok(
+		!plan.profiles.includes("media"),
+		"local media panel ≠ stock search",
+	);
+	assert.ok(!plan.profiles.includes("deep_browser"), "no browser needed");
+	const names = new Set(planActiveTools(text, null));
+	assert.ok(names.has("add_to_timeline"), "add_to_timeline must be granted");
+	assert.ok(names.has("import_media"), "import_media must be granted");
+});
+
+/**
+ * Bug 2 — "open the web browser and search for videos" matched NO deep_browser
+ * and NO web signal, so the model received zero browser tools and answered
+ * conversationally ("hi hello").
+ */
+test("AUDIT-2: browser phrasing grants browser + web_search", () => {
+	const text = "open the web browser and search for some videos online";
+	const plan = planCapabilities(text, null);
+	assert.ok(plan.profiles.includes("deep_browser"), "browser profile");
+	assert.ok(plan.profiles.includes("web"), "web profile");
+	const names = new Set(planActiveTools(text, null));
+	assert.ok(names.has("browser_open"), "browser_open must be granted");
+	assert.ok(names.has("browser_observe"), "browser_observe must be granted");
+	assert.ok(names.has("web_search"), "web_search must be granted");
+});
+
+/** Bug 2b — direct web research phrasing. */
+test("AUDIT-2b: 'search the web for X' and 'look up X online'", () => {
+	for (const text of [
+		"search the web for the official site",
+		"look up the runtime pricing online",
+	]) {
+		const names = new Set(planActiveTools(text, null));
+		assert.ok(names.has("web_search"), `${text} → web_search`);
+	}
+});
+
+/**
+ * The control-plane mapping table from the architecture spec: every listed
+ * request must reach the tools that can actually perform it.
+ */
+test("AUDIT-MAP: request → reachable capability tools", () => {
+	const cases: Array<[string, string[]]> = [
+		["Trim the first five seconds.", ["trim_clip"]],
+		["Move this clip to track 2.", ["move_clip", "update_track"]],
+		["Make it 20% slower.", ["update_clip_properties"]],
+		["Add a marker.", ["add_marker"]],
+		["Change the opacity.", ["update_clip_properties"]],
+		["Add a keyframe.", ["set_keyframe"]],
+		["Are my captions overlapping?", ["inspect_frame", "get_clip"]],
+		["Transcribe this clip.", ["transcribe_media"]],
+		["Export this.", ["export_video"]],
+		["Find the official website.", ["web_search"]],
+		[
+			"Find a cinematic Kolkata night video and add it to the timeline.",
+			["search_media", "add_to_timeline"],
+		],
+	];
+	for (const [text, required] of cases) {
+		const names = new Set(planActiveTools(text, null));
+		for (const tool of required) {
+			assert.ok(
+				names.has(tool),
+				`"${text}" must grant ${tool} (got: ${[...names].slice(0, 8)}…)`,
+			);
+		}
+	}
 });
