@@ -4,8 +4,17 @@
  * Zero-dependency (no `@tauri-apps/api`): streaming rides a Channel-compatible
  * callback id registered through the same `window.__TAURI_INTERNALS__` surface
  * documented in `bridge/native-event-bridge.ts`. The id is sent as the
- * `"__CHANNEL__:<id>"` string Tauri's `Channel` arg deserializer expects,
- * and Rust invokes it once per event.
+ * `"__CHANNEL__:<id>"` string Tauri's `Channel` arg deserializer expects.
+ *
+ * Wire protocol (tauri/src/ipc/channel.rs `channel_on`): Rust does NOT invoke
+ * the callback with the event directly. Each `send` arrives as the envelope
+ * `{ message: <event JSON>, index: N }` (deliveries may land out of order),
+ * and channel close arrives as `{ end: true, index: N }`. The real
+ * `GatewayEvent` lives at `envelope.message` — casting the envelope itself
+ * as the event yields `type === undefined` for EVERY production event, which
+ * is exactly how all live streams used to end in AI_EMPTY_RESPONSE while
+ * stub-transport tests stayed green. `registerChannel` unwraps + reorders;
+ * see `createChannelReceiver`.
  *
  * Off-shell every entry point returns `null` (same convention as
  * `invokeNative`), so the web build and unit tests never touch IPC.
@@ -25,7 +34,16 @@ export type GatewayEvent =
 	  }
 	| { type: "usage"; input_tokens: number; output_tokens: number }
 	| { type: "error"; message: string }
-	| { type: "done"; finish_reason: string };
+	| { type: "done"; finish_reason: string }
+	/**
+	 * Unrecognized channel payload. Produced locally by `registerChannel`
+	 * normalization when the IPC payload has no known `type` — the raw shape
+	 * is captured as metadata ONLY (discriminator string + top-level keys,
+	 * values never retained) so the next `AI_EMPTY_RESPONSE` names the
+	 * dropped shape instead of reporting `undefined=N`. Never terminal,
+	 * never progress.
+	 */
+	| { type: "unknown"; rawType: string; keys: string[] };
 
 export interface GatewayChatBody {
 	model: string;
@@ -117,10 +135,12 @@ export const nativeTransport: GatewayTransport = {
 	registerChannel(onEvent: (event: GatewayEvent) => void) {
 		const internals = getInternals();
 		if (!internals) return null;
-		// Rust `Channel<T>` calls this id once per serialized event. Unlike
-		// the event-plugin envelope, the payload arrives unwrapped.
+		// Unwrap the Tauri Channel envelope (see module docstring) and
+		// deliver inner events in index order. Raw callback payloads never
+		// reach the consumer.
+		const receiver = createChannelReceiver(onEvent);
 		const id = internals.transformCallback((data: unknown) => {
-			onEvent(data as GatewayEvent);
+			receiver.push(data);
 		});
 		let disposed = false;
 		return {
@@ -133,6 +153,101 @@ export const nativeTransport: GatewayTransport = {
 		};
 	},
 };
+
+/**
+ * Tauri v2 Channel receiver: unwraps `{message, index}` deliveries into
+ * ordered `GatewayEvent`s and consumes the `{end, index}` close marker.
+ *
+ * Mirrors `@tauri-apps/api`'s `Channel` semantics without the dependency:
+ * out-of-order deliveries are buffered by index and released in order; the
+ * close marker flushes any buffered tail in index order. Non-envelope
+ * payloads fall through to `normalizeGatewayEvent` (safety net — a future
+ * delivery mode degrades to explicit `unknown`, never a silent drop).
+ * Exported for unit tests.
+ */
+export function createChannelReceiver(emit: (event: GatewayEvent) => void): {
+	push: (data: unknown) => void;
+} {
+	let nextIndex = 0;
+	const pending = new Map<number, unknown>();
+	let ended = false;
+	const deliver = (payload: unknown) => emit(normalizeGatewayEvent(payload));
+	const pump = () => {
+		while (pending.has(nextIndex)) {
+			const payload = pending.get(nextIndex);
+			pending.delete(nextIndex);
+			nextIndex += 1;
+			deliver(payload);
+		}
+	};
+	return {
+		push: (data: unknown) => {
+			if (!data || typeof data !== "object") return;
+			const env = data as Record<string, unknown>;
+			if (env.end === true) {
+				ended = true;
+				const rest = [...pending.entries()].sort((a, b) => a[0] - b[0]);
+				pending.clear();
+				for (const [, payload] of rest) deliver(payload);
+				return;
+			}
+			if (!("message" in env)) {
+				// Not a Channel envelope — normalize as-is so it stays visible.
+				deliver(data);
+				return;
+			}
+			if (ended) {
+				// Post-close straggler: deliver immediately, ordering is moot.
+				deliver(env.message);
+				return;
+			}
+			const index =
+				typeof env.index === "number" && Number.isInteger(env.index)
+					? (env.index as number)
+					: nextIndex;
+			pending.set(index, env.message);
+			pump();
+		},
+	};
+}
+
+/**
+ * Normalize one event payload into a GatewayEvent.
+ *
+ * Known `type` discriminators pass through untouched. Anything else becomes
+ * `{type:"unknown"}` carrying ONLY the discriminator string (or "missing")
+ * and the top-level key names — values are never retained, so no content or
+ * credential material can leak into diagnostics. Exported for unit tests.
+ */
+export function normalizeGatewayEvent(data: unknown): GatewayEvent {
+	if (data !== null && typeof data === "object") {
+		const record = data as Record<string, unknown>;
+		const rawType = typeof record.type === "string" ? record.type : null;
+		switch (rawType) {
+			case "text_delta":
+			case "reasoning":
+			case "tool_call_delta":
+			case "usage":
+			case "error":
+			case "done":
+				return data as GatewayEvent;
+			default:
+				break;
+		}
+		let keys: string[];
+		try {
+			keys = Object.keys(record).slice(0, 12);
+		} catch {
+			keys = [];
+		}
+		return { type: "unknown", rawType: rawType ?? "missing", keys };
+	}
+	return {
+		type: "unknown",
+		rawType: typeof data === "string" ? "string" : "missing",
+		keys: [],
+	};
+}
 
 export function randomStreamId(): string {
 	if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -420,12 +535,9 @@ export function gatewayAgentProbe(
 	baseUrl?: string,
 	transport: GatewayTransport = nativeTransport,
 ): Promise<GatewayAgentProbeReport> | null {
-	return transport.invoke<GatewayAgentProbeReport>(
-		"octavius_ai_stream_probe",
-		{
-			providerId,
-			baseUrl: baseUrl ?? null,
-			model,
-		},
-	);
+	return transport.invoke<GatewayAgentProbeReport>("octavius_ai_stream_probe", {
+		providerId,
+		baseUrl: baseUrl ?? null,
+		model,
+	});
 }
