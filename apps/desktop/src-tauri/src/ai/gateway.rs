@@ -52,6 +52,15 @@ pub struct LlmRequest {
     /// Caller-generated id so `octavius_ai_cancel` works mid-stream.
     #[serde(default)]
     pub stream_id: Option<String>,
+    /// Correlation: run/request/generation from the AgentRun lifecycle.
+    /// Trace-only (never auth, never content) so one request can be followed
+    /// UI → gateway → provider → SSE → tools → final. All optional.
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +82,12 @@ pub struct ConnectionTest {
     pub category: String,
     pub message: Option<String>,
     pub rate_limited: bool,
+    /// Provider HTTP status when the verdict came from an HTTP response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u16>,
+    /// Server `Retry-After` (seconds) when the provider sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
 }
 
 /// Diagnostics for provider debugging.
@@ -303,13 +318,62 @@ async fn send_with_retry(
 /// Outcome of the stream pre-flight (everything before the first SSE byte).
 /// The helper has NO sink access, so retries are structurally confined to
 /// pre-content failures: by the time the caller emits anything, this has
-/// already returned `Ready`. Terminal messages arrive in `AI_*`/`ACTION_*`
-/// form, ready to emit as an `Error` event.
+/// already returned `Ready`. Terminal faults carry code + HTTP context so the
+/// UI renders `category` instead of regex-sniffing prose.
 enum PreStreamOutcome {
     Ready(reqwest::Response),
-    TerminalEvent(String),
+    TerminalEvent(StreamFault),
     Reject(String),
 }
+
+/// Structured pre-flight fault: stable code, redacted message, and the HTTP
+/// context (`status`, server `Retry-After`) the UI countdown needs.
+#[derive(Debug, Clone)]
+struct StreamFault {
+    code: String,
+    message: String,
+    status: Option<u16>,
+    retry_after_secs: Option<u64>,
+}
+
+impl StreamFault {
+    fn new(
+        code: &str,
+        message: String,
+        status: Option<u16>,
+        retry_after_secs: Option<u64>,
+    ) -> Self {
+        StreamFault {
+            code: code.to_owned(),
+            message,
+            status,
+            retry_after_secs,
+        }
+    }
+    fn retry_marker() -> Self {
+        StreamFault {
+            code: RETRY_MARKER.to_owned(),
+            message: String::new(),
+            status: None,
+            retry_after_secs: None,
+        }
+    }
+    fn is_retry_marker(&self) -> bool {
+        self.code == RETRY_MARKER
+    }
+    fn event(&self) -> GatewayEvent {
+        crate::ai::streaming::fault_event(
+            &self.code,
+            self.message.clone(),
+            self.status,
+            self.retry_after_secs,
+        )
+    }
+}
+
+/// Internal marker: the attempt failed retryably AND the backoff sleep
+/// completed — the outer loop must rebuild the request and resend.
+const RETRY_MARKER: &str = "__RETRY__";
 
 /// Stream pre-flight with status-aware retry: send, bounded first-byte wait,
 /// and status check. Cancel-cooperative throughout; the 60s first-byte
@@ -325,9 +389,6 @@ async fn post_pre_stream(
     cancel: &Arc<AtomicBool>,
     first_byte_at: &Instant,
 ) -> PreStreamOutcome {
-    // Internal marker: the attempt failed retryably AND the backoff sleep
-    // completed — the outer loop must rebuild the request and resend.
-    const RETRY: &str = "__RETRY__";
     // Retry with a cancel-cooperative backoff. Returns the marker on success
     // (caller: `continue` the attempt loop), or a terminal outcome.
     async fn backoff(
@@ -345,10 +406,15 @@ async fn post_pre_stream(
             ),
         );
         if sleep_or_cancelled(sleep, cancel).await {
-            PreStreamOutcome::TerminalEvent("ACTION_CANCELLED".into())
+            PreStreamOutcome::TerminalEvent(StreamFault::new(
+                "AI_CANCELLED",
+                "ACTION_CANCELLED".into(),
+                None,
+                None,
+            ))
         } else {
             *attempt += 1;
-            PreStreamOutcome::TerminalEvent(RETRY.into())
+            PreStreamOutcome::TerminalEvent(StreamFault::retry_marker())
         }
     }
     let mut attempt: u32 = 0;
@@ -369,7 +435,12 @@ async fn post_pre_stream(
         let mut send_fut = Box::pin(http.send());
         let send_outcome = loop {
             if cancel.load(Ordering::Relaxed) {
-                break PreStreamOutcome::TerminalEvent("ACTION_CANCELLED".into());
+                break PreStreamOutcome::TerminalEvent(StreamFault::new(
+                    "AI_CANCELLED",
+                    "ACTION_CANCELLED".into(),
+                    None,
+                    None,
+                ));
             }
             if first_byte_at.elapsed() > Duration::from_secs(60) {
                 break match retry_decision(None, false, attempt, None) {
@@ -377,7 +448,12 @@ async fn post_pre_stream(
                         backoff("stream", "first-byte-timeout", &mut attempt, sleep, cancel)
                             .await
                     }
-                    None => PreStreamOutcome::TerminalEvent("ACTION_TIMEOUT".into()),
+                    None => PreStreamOutcome::TerminalEvent(StreamFault::new(
+                        "AI_TIMEOUT",
+                        "ACTION_TIMEOUT".into(),
+                        None,
+                        None,
+                    )),
                 };
             }
             match tokio::time::timeout(Duration::from_millis(200), &mut send_fut).await {
@@ -418,27 +494,31 @@ async fn post_pre_stream(
                         )
                         .await
                         {
-                            PreStreamOutcome::TerminalEvent(marker) if marker == RETRY => {
+                            PreStreamOutcome::TerminalEvent(fault)
+                                if fault.is_retry_marker() =>
+                            {
                                 continue
                             }
                             other => return other,
                         }
                     }
                     None => {
-                        let (_, category, _) = categorize(status.as_u16(), &body);
+                        let status_u16 = status.as_u16();
+                        let (_, category, _) = categorize(status_u16, &body);
                         ai_debug_log(
                             "response-error",
-                            &format!("status={} body={}", status.as_u16(), body),
+                            &format!("status={status_u16} body={body}"),
                         );
-                        return PreStreamOutcome::TerminalEvent(format!(
-                            "AI_{}: {}",
-                            category.to_uppercase(),
-                            error_message(status.as_u16(), &body)
+                        return PreStreamOutcome::TerminalEvent(StreamFault::new(
+                            &format!("AI_{}", category.to_uppercase()),
+                            error_message(status_u16, &body),
+                            Some(status_u16),
+                            retry_after,
                         ));
                     }
                 }
             }
-            PreStreamOutcome::TerminalEvent(marker) if marker == RETRY => continue,
+            PreStreamOutcome::TerminalEvent(fault) if fault.is_retry_marker() => continue,
             other => return other,
         }
     }
@@ -589,6 +669,11 @@ pub async fn octavius_ai_stream(
         .filter(|id| !id.trim().is_empty())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let cancel = Arc::new(AtomicBool::new(false));
+    // Consume a parked pre-registration cancel: a Stop that arrived while the
+    // invoke was still queued must take effect instead of being lost.
+    if gateway.pending_cancels.lock().remove(&stream_id).is_some() {
+        cancel.store(true, Ordering::Relaxed);
+    }
     gateway
         .streams
         .lock()
@@ -631,7 +716,7 @@ async fn stream_into_sink(
     sink: &mut (dyn FnMut(GatewayEvent) + Send),
 ) -> Result<StreamStats, String> {
     let mut emit = |event: GatewayEvent| {
-        if let GatewayEvent::Error { message } = &event {
+        if let GatewayEvent::Error { message, .. } = &event {
             ai_trace("stream-error", message.clone());
         }
         sink(event);
@@ -684,7 +769,13 @@ async fn stream_into_sink(
         ai_trace(
             "stream-start",
             format!(
-                "provider={} model={} msgs={} tools={} msgs_bytes={} tools_bytes={} req_bytes={} stream_usage={} stream_id={}",
+                "run={} req={} gen={} provider={} model={} msgs={} tools={} msgs_bytes={} tools_bytes={} req_bytes={} stream_usage={} stream_id={}",
+                request.run_id.as_deref().unwrap_or("-"),
+                request.request_id.as_deref().unwrap_or("-"),
+                request
+                    .generation
+                    .map(|g| g.to_string())
+                    .unwrap_or_else(|| "-".to_owned()),
                 request.provider_id,
                 request.model,
                 request.messages.len(),
@@ -713,8 +804,8 @@ async fn stream_into_sink(
         .await
         {
             PreStreamOutcome::Ready(response) => response,
-            PreStreamOutcome::TerminalEvent(message) => {
-                send(GatewayEvent::Error { message });
+            PreStreamOutcome::TerminalEvent(fault) => {
+                send(fault.event());
                 return Ok(StreamStats {
                     event_total: 0,
                     saw_first: false,
@@ -743,9 +834,10 @@ async fn stream_into_sink(
         let mut terminal_sent = false;
         loop {
             if cancel.load(Ordering::Relaxed) {
-                send(GatewayEvent::Error {
-                    message: "ACTION_CANCELLED".into(),
-                });
+                send(crate::ai::streaming::error_event(
+                    "AI_CANCELLED",
+                    "ACTION_CANCELLED".into(),
+                ));
                 break;
             }
             // Idle watchdog: a hung provider must not pin the task forever.
@@ -754,9 +846,10 @@ async fn stream_into_sink(
             if last_bytes.elapsed() > Duration::from_secs(120)
                 || last_token.elapsed() > Duration::from_secs(120)
             {
-                send(GatewayEvent::Error {
-                    message: "ACTION_TIMEOUT".into(),
-                });
+                send(crate::ai::streaming::error_event(
+                    "AI_TIMEOUT",
+                    "ACTION_TIMEOUT".into(),
+                ));
                 break;
             }
             // The watchdog above can only be evaluated BETWEEN chunks, so the
@@ -765,9 +858,10 @@ async fn stream_into_sink(
             let next = match tokio::time::timeout(Duration::from_secs(15), stream.next()).await {
                 Ok(next) => next,
                 Err(_) => {
-                    send(GatewayEvent::Error {
-                        message: "ACTION_TIMEOUT".into(),
-                    });
+                    send(crate::ai::streaming::error_event(
+                        "AI_TIMEOUT",
+                        "ACTION_TIMEOUT".into(),
+                    ));
                     break;
                 }
             };
@@ -838,9 +932,10 @@ async fn stream_into_sink(
                     }
                 }
                 Some(Err(error)) => {
-                    send(GatewayEvent::Error {
-                        message: redact_secrets(&error.to_string()),
-                    });
+                    send(crate::ai::streaming::error_event(
+                        "AI_PROVIDER",
+                        redact_secrets(&error.to_string()),
+                    ));
                     break;
                 }
                 None => {
@@ -885,12 +980,26 @@ async fn stream_into_sink(
 }
 
 pub fn octavius_ai_cancel(gateway: &AiGatewayState, stream_id: String) -> Result<bool, String> {
+    if stream_id.trim().is_empty() {
+        return Ok(false);
+    }
     match gateway.streams.lock().get(&stream_id) {
         Some(flag) => {
             flag.store(true, Ordering::Relaxed);
             Ok(true)
         }
-        None => Ok(false),
+        // Stream hasn't registered yet (invoke still queued): park the cancel
+        // so stream start consumes it instead of losing it. Prune stale
+        // entries so unknown ids can't grow the map.
+        None => {
+            let now = std::time::Instant::now();
+            let mut pending = gateway.pending_cancels.lock();
+            pending.retain(|_, at| now.duration_since(*at) < crate::ai::credentials::PENDING_CANCEL_TTL);
+            pending.insert(stream_id, now);
+            // `true`: the cancellation is recorded and WILL take effect —
+            // callers must not treat "stream unknown yet" as "cancel lost".
+            Ok(true)
+        }
     }
 }
 
@@ -964,6 +1073,9 @@ pub async fn octavius_ai_test(
         max_tokens: Some(5),
         temperature: None,
         stream_id: None,
+        run_id: None,
+        request_id: None,
+        generation: None,
     };
     validate_request(&request)?;
     let endpoint = resolve_endpoint(&request.provider_id, request.base_url.as_deref())?;
@@ -986,12 +1098,14 @@ pub async fn octavius_ai_test(
     .await
     {
         Ok(response) => response,
-        Err(_) => {
+        Err(error) => {
             return Ok(ConnectionTest {
                 ok: false,
                 category: "network".into(),
-                message: Some("AI request failed — check network and provider status.".into()),
+                message: Some(redact_secrets(&error)),
                 rate_limited: false,
+                status: None,
+                retry_after_secs: None,
             });
         }
     };
@@ -1002,15 +1116,25 @@ pub async fn octavius_ai_test(
             category: "ok".into(),
             message: None,
             rate_limited: false,
+            status: Some(status.as_u16()),
+            retry_after_secs: None,
         });
     }
+    let retry_after_secs = response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|s| parse_retry_after_secs(Some(s)));
+    let status_u16 = status.as_u16();
     let body = response.text().await.unwrap_or_default();
-    let (ok, category, rate_limited) = categorize(status.as_u16(), &body);
+    let (ok, category, rate_limited) = categorize(status_u16, &body);
     Ok(ConnectionTest {
         ok,
         category,
-        message: Some(error_message(status.as_u16(), &body)),
+        message: Some(error_message(status_u16, &body)),
         rate_limited,
+        status: Some(status_u16),
+        retry_after_secs,
     })
 }
 
@@ -1032,6 +1156,14 @@ pub struct ProbeReport {
     pub latency_ms: u64,
     pub error_code: Option<String>,
     pub error_step: Option<String>,
+    /// Full redacted provider message (not just the code) so the UI can show
+    /// what actually failed instead of resynthesizing generic copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<u64>,
 }
 
 fn empty_steps() -> ProbeSteps {
@@ -1162,9 +1294,19 @@ fn error_code_of(message: &str) -> String {
         .to_string()
 }
 
-fn first_transport_error(events: &[GatewayEvent]) -> Option<String> {
+fn first_transport_error(events: &[GatewayEvent]) -> Option<StreamFault> {
     events.iter().find_map(|event| match event {
-        GatewayEvent::Error { message } => Some(message.clone()),
+        GatewayEvent::Error {
+            message,
+            code,
+            status,
+            retry_after_secs,
+        } => Some(StreamFault::new(
+            &code.clone().unwrap_or_else(|| error_code_of(message)),
+            message.clone(),
+            *status,
+            *retry_after_secs,
+        )),
         _ => None,
     })
 }
@@ -1185,12 +1327,22 @@ pub async fn octavius_ai_stream_probe(
 ) -> Result<ProbeReport, String> {
     let started = Instant::now();
     let latency_ms = || started.elapsed().as_millis() as u64;
-    let fail = |steps: ProbeSteps, step: &str, code: String| ProbeReport {
+    let fail = |steps: ProbeSteps, step: &str, fault: StreamFault| ProbeReport {
         ok: false,
         steps,
         latency_ms: latency_ms(),
-        error_code: Some(code),
+        error_code: Some(fault.code),
         error_step: Some(step.to_string()),
+        error_message: Some(fault.message),
+        status: fault.status,
+        retry_after_secs: fault.retry_after_secs,
+    };
+    let fail_code = |steps: ProbeSteps, step: &str, code: &str| {
+        fail(
+            steps,
+            step,
+            StreamFault::new(code, code.to_owned(), None, None),
+        )
     };
     if model.trim().is_empty() {
         return Err("AI_MODEL_REQUIRED".into());
@@ -1213,6 +1365,9 @@ pub async fn octavius_ai_stream_probe(
         max_tokens: Some(128),
         temperature: Some(0.0),
         stream_id: None,
+        run_id: None,
+        request_id: None,
+        generation: None,
     };
     validate_request(&turn1)?;
     let sid1 = uuid::Uuid::new_v4().to_string();
@@ -1221,21 +1376,21 @@ pub async fn octavius_ai_stream_probe(
         events1.push(event);
     })
     .await?;
-    if let Some(message) = first_transport_error(&events1) {
-        return Ok(fail(steps, "stream", error_code_of(&message)));
+    if let Some(fault) = first_transport_error(&events1) {
+        return Ok(fail(steps, "stream", fault));
     }
     let mut steps = steps;
     steps.stream = true;
     let (call_id, args) = match find_ping_call(&events1) {
         Some(call) => call,
-        None => return Ok(fail(steps, "tool_call", "AI_EMPTY_RESPONSE".into())),
+        None => return Ok(fail_code(steps, "tool_call", "AI_EMPTY_RESPONSE")),
     };
     steps.tool_call = true;
 
     // TOOL EXEC: pure local ping — no gateway/editor/browser/media access.
     let result = match execute_ping(&args) {
         Ok(result) => result,
-        Err(code) => return Ok(fail(steps, "tool_exec", code)),
+        Err(code) => return Ok(fail_code(steps, "tool_exec", &code)),
     };
     steps.tool_exec = true;
 
@@ -1250,6 +1405,9 @@ pub async fn octavius_ai_stream_probe(
         max_tokens: Some(64),
         temperature: Some(0.0),
         stream_id: None,
+        run_id: None,
+        request_id: None,
+        generation: None,
     };
     validate_request(&turn2)?;
     let sid2 = uuid::Uuid::new_v4().to_string();
@@ -1258,8 +1416,8 @@ pub async fn octavius_ai_stream_probe(
         events2.push(event);
     })
     .await?;
-    if let Some(message) = first_transport_error(&events2) {
-        return Ok(fail(steps, "round_trip", error_code_of(&message)));
+    if let Some(fault) = first_transport_error(&events2) {
+        return Ok(fail(steps, "round_trip", fault));
     }
     steps.round_trip = true;
     let saw_text = events2.iter().any(|event| match event {
@@ -1267,7 +1425,7 @@ pub async fn octavius_ai_stream_probe(
         _ => false,
     });
     if !saw_text {
-        return Ok(fail(steps, "final_text", "AI_EMPTY_RESPONSE".into()));
+        return Ok(fail_code(steps, "final_text", "AI_EMPTY_RESPONSE"));
     }
     steps.final_text = true;
     Ok(ProbeReport {
@@ -1276,6 +1434,9 @@ pub async fn octavius_ai_stream_probe(
         latency_ms: latency_ms(),
         error_code: None,
         error_step: None,
+        error_message: None,
+        status: None,
+        retry_after_secs: None,
     })
 }
 
@@ -1386,6 +1547,71 @@ mod probe_tests {
         assert_eq!(error_code_of("AI_RATELIMIT: slow down"), "AI_RATELIMIT");
         assert_eq!(error_code_of("ACTION_TIMEOUT"), "ACTION_TIMEOUT");
     }
+
+    #[test]
+    fn first_transport_error_carries_code_status_and_retry() {
+        let events = vec![crate::ai::streaming::fault_event(
+            "AI_RATELIMIT",
+            "Provider error (HTTP 429): slow down".into(),
+            Some(429),
+            Some(38),
+        )];
+        let fault = first_transport_error(&events).expect("fault");
+        assert_eq!(fault.code, "AI_RATELIMIT");
+        assert_eq!(fault.status, Some(429));
+        assert_eq!(fault.retry_after_secs, Some(38));
+        assert!(fault.message.contains("429"));
+        // Serialized event keeps all three fields for the UI contract.
+        let value = serde_json::to_value(fault.event()).expect("json");
+        assert_eq!(value.get("type").and_then(|t| t.as_str()), Some("error"));
+        assert_eq!(value.get("code").and_then(|c| c.as_str()), Some("AI_RATELIMIT"));
+        assert_eq!(value.get("status").and_then(|s| s.as_u64()), Some(429));
+        assert_eq!(
+            value.get("retry_after_secs").and_then(|r| r.as_u64()),
+            Some(38)
+        );
+    }
+
+    #[test]
+    fn first_transport_error_falls_back_to_message_prefix() {
+        let events = vec![GatewayEvent::Error {
+            message: "AI_AUTH: bad key".into(),
+            code: None,
+            status: None,
+            retry_after_secs: None,
+        }];
+        let fault = first_transport_error(&events).expect("fault");
+        assert_eq!(fault.code, "AI_AUTH");
+        assert_eq!(fault.status, None);
+    }
+
+    #[test]
+    fn pre_registration_cancel_is_parked_then_consumed() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        let gateway = AiGatewayState::default();
+        // Cancel before any stream exists: parked (true = WILL take effect).
+        assert_eq!(
+            octavius_ai_cancel(&gateway, "stream-1".to_string()),
+            Ok(true)
+        );
+        assert!(gateway.pending_cancels.lock().contains_key("stream-1"));
+        // Stream start consumes the parked cancel.
+        let cancel = Arc::new(AtomicBool::new(false));
+        if gateway
+            .pending_cancels
+            .lock()
+            .remove("stream-1")
+            .is_some()
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!gateway.pending_cancels.lock().contains_key("stream-1"));
+        // Empty id never parks.
+        assert_eq!(octavius_ai_cancel(&gateway, "  ".to_string()), Ok(false));
+        assert!(gateway.pending_cancels.lock().is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -1473,7 +1699,10 @@ mod request_size_tests {
             max_tokens: None,
             temperature: None,
             stream_id: None,
-        }
+        run_id: None,
+        request_id: None,
+        generation: None,
+    }
     }
 
     #[test]
@@ -1488,7 +1717,10 @@ mod request_size_tests {
             max_tokens: None,
             temperature: None,
             stream_id: None,
-        };
+        run_id: None,
+        request_id: None,
+        generation: None,
+    };
         // Non-streaming bodies never carry stream_options.
         assert!(chat_body(&base, false).get("stream_options").is_none());
         // Verified OpenAI-compatible surfaces may request usage on streams…
@@ -1531,7 +1763,10 @@ mod request_size_tests {
             max_tokens: None,
             temperature: None,
             stream_id: None,
-        };
+        run_id: None,
+        request_id: None,
+        generation: None,
+    };
         let err = validate_request(&request).unwrap_err();
         assert!(err.starts_with("AI_REQUEST_TOO_LARGE"), "{err}");
         assert!(err.contains("tools_bytes="), "{err}");
