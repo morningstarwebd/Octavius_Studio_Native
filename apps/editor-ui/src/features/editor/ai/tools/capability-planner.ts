@@ -29,7 +29,17 @@ export type Capability =
 	| "media"
 	| "extract"
 	| "caption"
-	| "export";
+	| "export"
+	| "keyframe"
+	| "color"
+	| "mask"
+	| "audio"
+	| "media_library"
+	| "vision"
+	| "sequence"
+	| "motion"
+	| "render"
+	| "help";
 
 export interface Plan {
 	profiles: ToolProfileId[];
@@ -94,6 +104,159 @@ const SIGNALS: Signal[] = [
 		cap: "export",
 		patterns: [/\bexport\b/i, /\brender\b/i, /\bpublish\b/i],
 		weight: 3,
+	},
+	// ── control-plane families (added with the generated profile set) ─────────
+	{
+		cap: "keyframe",
+		patterns: [
+			/\bkeyfram/i,
+			/\banimat/i,
+			/\bover time\b/i,
+			/\binterpolat/i,
+			/\bspeed ramp/i,
+			/\bslow[- ]?mo\b/i,
+			/\ban ease\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "color",
+		patterns: [
+			/\bcolou?r grad/i,
+			/\bgrad(e|ing)\b/i,
+			/\blumetri\b/i,
+			/\bexposure\b/i,
+			/\bsaturation\b/i,
+			/\bcontrast\b/i,
+			/\bwarm(er|th)?\b/i,
+			/\bcool(er)?\b/i,
+			/\bvignette\b/i,
+			/\b(rg|rgb) curves?\b/i,
+			/\bhue\b/i,
+			/\bwhite balance\b/i,
+			/\bbrightness\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "mask",
+		patterns: [
+			/\bmask(ed|s)?\b/i,
+			/\bblend mode\b/i,
+			/\bcomposit/i,
+			/\broto scope\b/i,
+			/\brotoscope\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "audio",
+		patterns: [
+			/\baudio\b/i,
+			/\bvolume\b/i,
+			/\blouder\b/i,
+			/\bquieter\b/i,
+			/\bfade\b/i,
+			/\bcompressor\b/i,
+			/\b(equali[sz]er|EQ)\b/i,
+			/\bnoise (reduction|removal|remove)\b/i,
+			/\bduck/i,
+			/\bnormalize\b/i,
+			/\bloudness\b/i,
+			/\breverb\b/i,
+			/\bpitch\b/i,
+			/\bsilence\b/i,
+			/\blevels?\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "media_library",
+		patterns: [
+			/\bmedia (panel|library|bin)\b/i,
+			/\b(folder|folders|asset|assets)\b/i,
+			/\borganiz/i,
+			/\b(rename|relabel) (the )?(clip|asset|file)\b/i,
+			/\b(import|add) [^.]{0,40} (files?|media) (from|in|to) (the )?(project )?media\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "vision",
+		patterns: [
+			/\binspect\b/i,
+			/\blook(s|ed)? (at|wrong|okay|ok|good|bad|off)\b/i,
+			/\bdoes (it|this|that) look\b/i,
+			/\bis (it|this|that) (overlapping|aligned|synced|cut)\b/i,
+			/\boverlapping\b/i,
+			/\bpreview (frame|still)\b/i,
+			/\bwhy does\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "sequence",
+		patterns: [
+			/\b(frame rate|fps|resolution|canvas|background colou?r)\b/i,
+			/\b(sequence|timeline) (settings|properties)\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "motion",
+		patterns: [
+			/\bmotion (graphic|preset|title)s?\b/i,
+			/\b(lower third|infographic|opener)s?\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "render",
+		patterns: [
+			/\bpre[- ]?render\b/i,
+			/\b(render )?cache\b/i,
+			/\bprox(y|ies)\b/i,
+		],
+		weight: 3,
+	},
+	{
+		cap: "help",
+		patterns: [
+			/\b(what|how) (do|does|is|are|can)\b/i,
+			/\bexplain\b/i,
+			/\bteach\b/i,
+			/\bwhere (is|are|do)\b/i,
+			/\bwhat can you do\b/i,
+		],
+		weight: 2,
+	},
+	// G4: natural browser phrasing the old table could not recognize
+	// ("open the web browser and search for videos" matched nothing).
+	{
+		cap: "deep_browser",
+		patterns: [
+			/\b(open|launch|start|show) (the |a |this )?(web ?)?browser\b/i,
+			/\bbrowser\b/i,
+			/\bnavigate to\b/i,
+			/\bon (the |this )?page\b/i,
+			/\bscroll (down|up|the page)\b/i,
+		],
+		weight: 3,
+	},
+	// G4: natural search phrasing ("search the web for X" existed; the
+	// conversational forms did not).
+	{
+		cap: "web",
+		patterns: [
+			/\bsearch (the |on )?(web|internet|online)\b/i,
+			/\bsearch (for )?[^.]{0,60} (on|from|via|through) the (web|internet|online)\b/i,
+			/\blook up\b/i,
+			/\bonline\b/i,
+			/\bgoogle\b/i,
+			/\bresearch\b/i,
+			/\bfind (me )?(something|anything|videos?|images?|photos?) (on|from) the\b/i,
+		],
+		weight: 2,
 	},
 ];
 
@@ -178,6 +341,35 @@ function slashPlan(slash: string): Plan {
 	}
 }
 
+/**
+ * Capabilities whose activation grants exactly one generated profile.
+ * `caption`/`export` and every control-plane family added with the canonical
+ * catalog resolve through this table; `web`/`deep_browser`/`media`/`extract`
+ * carry transitive implications and stay hand-written above.
+ */
+const DIRECT_PROFILE_SIGNALS: ReadonlyArray<{
+	cap: Capability;
+	profile: ToolProfileId;
+	reason: string;
+}> = [
+	{ cap: "caption", profile: "caption", reason: "caption/transcribe intent" },
+	{ cap: "export", profile: "export", reason: "export/render intent" },
+	{ cap: "keyframe", profile: "keyframe", reason: "animation/keyframe intent" },
+	{ cap: "color", profile: "color", reason: "color-grade intent" },
+	{ cap: "mask", profile: "mask", reason: "mask/compositing intent" },
+	{ cap: "audio", profile: "audio", reason: "audio-mix intent" },
+	{
+		cap: "media_library",
+		profile: "media_library",
+		reason: "media-panel/asset intent",
+	},
+	{ cap: "vision", profile: "vision", reason: "inspection/validation intent" },
+	{ cap: "sequence", profile: "sequence", reason: "sequence-settings intent" },
+	{ cap: "motion", profile: "motion", reason: "motion-graphics intent" },
+	{ cap: "render", profile: "render", reason: "pre-render/cache intent" },
+	{ cap: "help", profile: "help", reason: "explanation/how-to intent" },
+];
+
 export function planCapabilities(text: string, slash: string | null): Plan {
 	if (slash) return finalize(slashPlan(slash));
 	const score: Record<string, number> = {};
@@ -192,14 +384,24 @@ export function planCapabilities(text: string, slash: string | null): Plan {
 	const on = (cap: Capability) => (score[cap] ?? 0) >= ACTIVATION_THRESHOLD;
 	const set = new Set<ToolProfileId>(["editor_core"]);
 	const reasons = ["editor_core: always"];
+	// Pointing at the PROJECT media panel/library is a local-asset intent, not
+	// a stock-search intent — never route it to the Pexels search profile or
+	// to the browser download chain.
+	const localMediaLibrary = /\b(project )?media (panel|library|bin)\b/i.test(
+		text,
+	);
 	if (
 		on("deep_browser") ||
-		(on("media") && /timeline|import|download/i.test(text))
+		(on("media") &&
+			!localMediaLibrary &&
+			/timeline|import|download/i.test(text))
 	) {
 		set.add("deep_browser");
 		reasons.push("deep_browser: open/download/place intent");
 	}
-	if (on("media")) {
+	// Pointing at the PROJECT media panel/library is a local-asset intent, not
+	// a stock-search intent — never route it to the Pexels search profile.
+	if (on("media") && !localMediaLibrary) {
 		set.add("media");
 		reasons.push("media: footage/trailer/video intent");
 	}
@@ -208,13 +410,13 @@ export function planCapabilities(text: string, slash: string | null): Plan {
 		set.add("extract");
 		reasons.push("extract: structured-from-page intent");
 	}
-	if (on("caption")) {
-		set.add("caption");
-		reasons.push("caption: caption/transcribe intent");
-	}
-	if (on("export")) {
-		set.add("export");
-		reasons.push("export: export/render intent");
+	// Signals that map 1:1 onto a generated profile. Each grant is recorded
+	// with the capability that produced it so the plan stays inspectable.
+	for (const { cap, profile, reason } of DIRECT_PROFILE_SIGNALS) {
+		if (!on(cap)) continue;
+		if (set.has(profile)) continue;
+		set.add(profile);
+		reasons.push(`${profile}: ${reason}`);
 	}
 	// deep_browser implies web (signal OR grant — extract grants
 	// deep_browser without a browser signal, and web must follow).
@@ -234,6 +436,16 @@ const PROFILE_ORDER: ToolProfileId[] = [
 	"extract",
 	"caption",
 	"export",
+	"keyframe",
+	"color",
+	"mask",
+	"audio",
+	"media_library",
+	"vision",
+	"sequence",
+	"motion",
+	"render",
+	"help",
 ];
 
 function finalize(plan: Plan): Plan {
@@ -253,15 +465,14 @@ function finalize(plan: Plan): Plan {
 }
 
 /**
- * INTERIM carrier rule (TODO GATE-8): `web_search` does not exist yet, so a
- * plan containing `web` with an empty web profile additionally grants
- * `deep_browser` — the agent navigates to search engines manually until the
- * native `web_search` tool lands. Self-retiring: once `web_search` resolves
- * in the registry, the carrier stops being added.
+ * Safety net for the retired GATE-8 carrier.
  *
- * KNOWN GAP for GATE 8: after retirement, pure-web plans cannot open result
- * pages (`browser_open` lives in `deep_browser`). GATE 8 must decide whether
- * `web` implies `deep_browser` or the web profile gains open/observe tools.
+ * Historically `web_search` did not exist, so a `web` plan with an empty web
+ * profile granted `deep_browser` (the agent drove a search engine by hand).
+ * The tool now exists in the registry, so `webResolves` is true and this
+ * function is a no-op — pure-web plans stay pure-web (pinned by
+ * `tests/web-search-contract.test.ts`). It is kept as a guard so a future
+ * registry change cannot silently strand a web-only plan with no search tool.
  */
 function withCarrier(plan: Plan): Plan {
 	if (!plan.profiles.includes("web")) return plan;
