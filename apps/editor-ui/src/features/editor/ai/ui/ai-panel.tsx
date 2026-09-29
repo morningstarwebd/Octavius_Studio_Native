@@ -4,14 +4,14 @@ import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { engineStore } from "@/features/editor/engine/engine-core";
 import { MediaSearchPanel } from "@/features/media-search/components/MediaSearchPanel";
-import { WebSearchPanel } from "./web-search-panel";
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { setFilePicker } from "../file-picker-bridge";
-import { AI_SLOW_EVENT } from "../gateway/gateway-model";
+import { AI_SLOW_EVENT, toAgentError } from "../gateway/gateway-model";
 import { useAgentChat } from "../hooks/use-agent-chat";
 import { safeErrorMessage } from "../provider-registry";
+import { useAgentRunState } from "../runtime/agent-run";
 import {
 	estimateSessionCostUsd,
 	formatCost,
@@ -30,15 +30,13 @@ import {
 	getEditorTool,
 	isToolApprovalRequired,
 } from "../tools/run-tool";
-import {
-	type AIProviderId,
-	PROVIDER_PRESETS,
-} from "../types";
+import { type AIProviderId, PROVIDER_PRESETS } from "../types";
 import { CheckIcon, SettingsGearIcon } from "./agent-icons";
 import { AIInput } from "./ai-input";
 import { AISettingsDialog } from "./ai-settings-dialog";
 import { extractApprovals, toLegacyMessages } from "./message-mapper";
 import { ToolApprovalCard } from "./tool-approval-card";
+import { WebSearchPanel } from "./web-search-panel";
 
 // ── Suggestions — kept as lightweight quick prompts for chat only ──────────
 const QUICK_PROMPTS = [
@@ -96,54 +94,21 @@ function humanTool(tool: string): string {
 	);
 }
 
-function displayError(err: unknown): string {
-	const msg = safeErrorMessage(err);
-	if (/aborted|AbortError/i.test(msg))
-		return "Stopped — you cancelled the request.";
-	if (/502|upstream error|service temporarily overloaded|nvidia/i.test(msg)) {
-		return (
-			"Nvidia free fleet (nemotron) is temporarily overloaded (502). " +
-			"This is a provider-side capacity issue, not your request. Wait 60s and retry, " +
-			"or switch to a paid model (deepseek-v4-flash, glm-5.2, kimi-k3) or a different free model (mimo-v2.5-free, hy3-free). " +
-			"Browser tasks need many steps — free Nvidia models overload quickly."
-		);
+/**
+ * Category-rendered agent error (P0-A structured AgentError contract).
+ *
+ * The category comes from `toAgentError` (gateway `code`, never message
+ * regex), so HTTP 502/500 stay provider/network errors and are NEVER
+ * treated as rate-limit. Per-provider hint text comes from
+ * PROVIDER_PRESETS — no hardcoded fleet copy lives here.
+ */
+function isCancelledAgentError(err: unknown): boolean {
+	if (!err) return false;
+	try {
+		return toAgentError(err).category === "cancelled";
+	} catch {
+		return /aborted|AbortError/i.test(safeErrorMessage(err));
 	}
-	if (/internal server error|500/i.test(msg)) {
-		return (
-			"Provider returned an internal error (free fleet overloaded or tool payload too large). " +
-			"Wait 30s and retry, or switch to a paid model (deepseek-v4-flash, glm-5.2, minimax-m2.7) — " +
-			"free models like big-pickle often fail on large tool calls. If it persists, try OpenRouter."
-		);
-	}
-	if (/rate.?limit|429/i.test(msg)) {
-		return (
-			"OpenCode is currently rate-limiting this model (shared free fleet, e.g. " +
-			"big-pickle). The provider is reachable but temporarily can't generate. " +
-			"Wait ~30-60s and retry, or switch to a paid model like glm-5.2 or deepseek-v4-flash."
-		);
-	}
-	if (/retryerror|no output generated|apicallerror/i.test(msg)) {
-		return `Model returned no output (often a downstream 429/500/502 from the free fleet). Wait ~30s, or switch to a paid model — browser tasks need 8–12 steps, so free fleet exhausts quickly. Raw: ${msg.slice(0, 220)}`;
-	}
-	if (/401|403|authentication failed/i.test(msg)) {
-		return "Authentication failed. Check your API key in AI settings.";
-	}
-	if (
-		/network error|failed to fetch|networkerror|load failed|typeerror.*fetch/i.test(
-			msg,
-		)
-	) {
-		return `Connection dropped (network error). The OpenCode relay or provider briefly lost the stream — common on free-fleet long answers. Wait a moment and retry, or switch to a paid model (glm-5.2 / deepseek-v4-flash) for more stable streaming. Raw: ${msg.slice(0, 220)}`;
-	}
-	return msg;
-}
-
-function isRateLimitError(err: unknown): boolean {
-	const m = safeErrorMessage(err);
-	if (/aborted|AbortError/i.test(m)) return false;
-	return /rate.?limit|429|502|upstream error|service temporarily overloaded|internal server error|500|retryerror|no output generated|apicallerror/i.test(
-		m,
-	);
 }
 
 function getLastUserText(messages: unknown): string | null {
@@ -227,7 +192,10 @@ export function AIPanel() {
 		hasConnection,
 		error,
 		stop,
-	} = useAgentChat();
+		stopRun,
+	} = useAgentChat() as ReturnType<typeof useAgentChat> & {
+		stopRun?: () => void;
+	};
 	const connection = useAIStore((s) => s.connection);
 	const setConnection = useAIStore((s) => s.setConnection);
 	const [settingsOpen, setSettingsOpen] = useState(false);
@@ -482,23 +450,67 @@ export function AIPanel() {
 
 	const legacy = toLegacyMessages(messages as any);
 	const approvals = extractApprovals(messages as any);
-	const isBusy = status === "streaming" || status === "submitted";
-	const rateLimited = error ? isRateLimitError(error) : false;
+	// P0-B Stop-as-primitive: the Stop button must render for ANY in-flight
+	// agent state — streaming, submitted, tool-executing, awaiting-approval.
+	// `status` only covers streaming/submitted; tool execution and approval
+	// waits are derived from the message parts already rendered below
+	// (ToolActivity + ToolApprovalCard). Existing isBusy semantics are
+	// preserved and extended, never narrowed. The run subscription keeps the
+	// button reactive to cancelRun independent of the SDK status round-trip.
+	const agentRun = useAgentRunState();
+	void agentRun;
+	const hasPendingTool = (
+		messages as unknown as Array<{
+			parts?: Array<{ type?: string; state?: string }>;
+		}>
+	).some((m) =>
+		(m.parts ?? []).some(
+			(p) =>
+				typeof p?.type === "string" &&
+				p.type.startsWith("tool-") &&
+				(p.state === "input-streaming" ||
+					p.state === "input-available" ||
+					p.state === "approval-requested"),
+		),
+	);
+	const isBusy =
+		status === "streaming" ||
+		status === "submitted" ||
+		hasPendingTool ||
+		approvals.length > 0;
+	// Structured AgentError: category derives from the gateway `code` via
+	// toAgentError — never message regex, so 502/500 are NOT rate-limit.
+	const agentError = error ? toAgentError(error) : null;
+	const showError = Boolean(agentError) && !isCancelledAgentError(error);
+	const rateLimited = agentError?.category === "ratelimit";
+	const retryAfterSecs =
+		typeof agentError?.retryAfter === "number" &&
+		Number.isFinite(agentError.retryAfter)
+			? agentError.retryAfter
+			: null;
 	const lastUserText = getLastUserText(messages as any);
 	const isEmpty = legacy.length === 0;
+	// Per-provider hint text comes from the preset (or connection id) only.
+	const providerHint = connection
+		? (PROVIDER_PRESETS[connection.id]?.hint ?? null)
+		: null;
 
 	// Live usage HUD (tokens + cost when pricing is known).
 	const usage = useUsageStore((s) => s.session);
 	const usageBump = useUsageStore((s) => s.bump);
 	const usageCost = estimateSessionCostUsd(connection?.model ?? null, usage);
 
+	// Rate-limit countdown uses the REAL retry_after_secs from the gateway.
+	// No gateway value => no cooldown; [Retry now] stays available.
 	const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
 	const [, setCooldownTick] = useState(0);
 	useEffect(() => {
-		if (rateLimited && !cooldownUntil) {
-			setCooldownUntil(Date.now() + 60_000);
+		if (rateLimited && retryAfterSecs != null && retryAfterSecs > 0) {
+			setCooldownUntil(Date.now() + Math.round(retryAfterSecs * 1000));
+		} else {
+			setCooldownUntil(null);
 		}
-	}, [rateLimited, cooldownUntil]);
+	}, [rateLimited, retryAfterSecs, error]);
 	useEffect(() => {
 		if (!cooldownUntil) return;
 		if (Date.now() >= cooldownUntil) {
@@ -666,31 +678,63 @@ export function AIPanel() {
 				</div>
 			)}
 
-			{error && !/aborted/i.test(safeErrorMessage(error)) && (
+			{showError && agentError && (
 				<div
-					className="shrink-0 border-b border-[#ff6b61]/20 bg-[#ff6b61]/[0.06] px-3 py-2 text-[11px] leading-relaxed text-[#ff8a80]"
+					className={
+						agentError.category === "auth"
+							? "shrink-0 border-b border-amber-500/20 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-relaxed text-[#ffd08a]"
+							: "shrink-0 border-b border-[#ff6b61]/20 bg-[#ff6b61]/[0.06] px-3 py-2 text-[11px] leading-relaxed text-[#ff8a80]"
+					}
 					style={{ flexShrink: 0 }}
 				>
-					<span className="font-medium">Connection error:</span>{" "}
-					{displayError(error)}
-					{rateLimited && (
-						<div className="mt-2 flex flex-col gap-2">
-							{isCoolingDown && (
-								<div className="text-[10.5px] text-[#ffd08a]">
-									Free fleet cooling down — retry in {cooldownRemaining}s.
-									Switching model is faster.
-								</div>
-							)}
-							<div className="flex gap-2">
+					{agentError.category === "auth" && (
+						<div>
+							<div className="font-medium">
+								Authentication failed — check your API key.
+							</div>
+							<div className="mt-0.5 text-[11px] opacity-90">
+								{safeErrorMessage(agentError.message)}
+							</div>
+							<div className="mt-2 flex gap-2">
 								<button
 									type="button"
-									disabled={!lastUserText || isBusy || isCoolingDown}
+									onClick={() => setSettingsOpen(true)}
+									className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#E7E7EA] hover:bg-[#222225]"
+								>
+									Open AI settings
+								</button>
+							</div>
+						</div>
+					)}
+					{agentError.category === "ratelimit" && (
+						<div>
+							<div className="font-medium">
+								Rate limited
+								{isCoolingDown
+									? ` — retry in ${cooldownRemaining}s`
+									: retryAfterSecs != null && retryAfterSecs > 0
+										? ` — retry in ${Math.round(retryAfterSecs)}s`
+										: ""}
+								.
+							</div>
+							<div className="mt-0.5 text-[11px] opacity-90">
+								{safeErrorMessage(agentError.message)}
+							</div>
+							{providerHint && (
+								<div className="mt-0.5 text-[10.5px] opacity-75">
+									{providerHint}
+								</div>
+							)}
+							<div className="mt-2 flex gap-2">
+								<button
+									type="button"
+									disabled={!lastUserText || isBusy}
 									onClick={() =>
 										lastUserText && sendMessage({ text: lastUserText })
 									}
 									className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#E7E7EA] hover:bg-[#222225] disabled:opacity-40"
 								>
-									{isCoolingDown ? `Wait ${cooldownRemaining}s` : "Try again"}
+									Retry now
 								</button>
 								<button
 									type="button"
@@ -700,6 +744,73 @@ export function AIPanel() {
 									Change model
 								</button>
 							</div>
+						</div>
+					)}
+					{agentError.category === "model" && (
+						<div>
+							<div className="font-medium">
+								Model unavailable — pick another model.
+							</div>
+							<div className="mt-0.5 text-[11px] opacity-90">
+								{safeErrorMessage(agentError.message)}
+							</div>
+							{providerHint && (
+								<div className="mt-0.5 text-[10.5px] opacity-75">
+									{providerHint}
+								</div>
+							)}
+							<div className="mt-2 flex gap-2">
+								<button
+									type="button"
+									onClick={() => setSettingsOpen(true)}
+									className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#E7E7EA] hover:bg-[#222225]"
+								>
+									Change model
+								</button>
+							</div>
+						</div>
+					)}
+					{agentError.category === "network" && (
+						<div>
+							<div className="font-medium">Connection issue.</div>
+							<div className="mt-0.5 text-[11px] opacity-90">
+								{safeErrorMessage(agentError.message)}
+							</div>
+							<div className="mt-2 flex gap-2">
+								<button
+									type="button"
+									disabled={!lastUserText || isBusy}
+									onClick={() =>
+										lastUserText && sendMessage({ text: lastUserText })
+									}
+									className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#E7E7EA] hover:bg-[#222225] disabled:opacity-40"
+								>
+									Try again
+								</button>
+							</div>
+						</div>
+					)}
+					{(agentError.category === "provider" ||
+						agentError.category === "configuration" ||
+						agentError.category === "empty") && (
+						<div>
+							<div className="text-[11px] leading-relaxed">
+								{safeErrorMessage(agentError.message)}
+							</div>
+							{agentError.retryable && (
+								<div className="mt-2 flex gap-2">
+									<button
+										type="button"
+										disabled={!lastUserText || isBusy}
+										onClick={() =>
+											lastUserText && sendMessage({ text: lastUserText })
+										}
+										className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-[#E7E7EA] hover:bg-[#222225] disabled:opacity-40"
+									>
+										Try again
+									</button>
+								</div>
+							)}
 						</div>
 					)}
 				</div>
@@ -812,36 +923,27 @@ export function AIPanel() {
 				</div>
 			)}
 
-			{isCoolingDown && rateLimited && (
-				<div
-					className="shrink-0 border-t border-amber-500/20 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-relaxed text-[#ffd08a]"
-					style={{ flexShrink: 0 }}
-				>
-					Cooling down ({cooldownRemaining}s). Try{" "}
-					<code className="rounded bg-white/10 px-1">
-						/find horses by the sea
-					</code>{" "}
-					without the LLM, or switch model.
-				</div>
-			)}
-
 			{/* Chat-only composer — thin */}
 			<div
 				className="shrink-0 border-t border-white/[0.06] bg-[#0D0D11] px-3 pb-2 pt-2"
 				style={{ flexShrink: 0 }}
 			>
 				<AIInput
-					disabled={!hasConnection || isCoolingDown}
+					disabled={!hasConnection}
 					isBusy={isBusy}
 					onSend={handleSend}
 					onStop={() => {
+						// P0-B: Stop is the run lifecycle primitive — abort the
+						// SDK request AND cancel the AgentRun (prepareStep,
+						// vision drain, and auto-resume all observe it).
 						// `stop()` returns the SDK's abort promise. It rejects with
 						// AbortError on a user-initiated stop, which is EXPECTED —
 						// calling it without handling the rejection produced a
 						// stream of "signal is aborted without reason" console
 						// errors. The UI already treats this as "Stopped".
 						try {
-							const result = stop?.() as unknown;
+							const fn = stopRun ?? stop;
+							const result = (fn as unknown as () => unknown)?.();
 							if (
 								result &&
 								typeof (result as Promise<void>)?.catch === "function"
@@ -955,6 +1057,13 @@ function AssistantBlock({ parts }: { parts: any[] }) {
 					);
 				}
 				if (p.type === "reasoning" && p.reasoning?.trim()) {
+					// Collapsed by default and length-capped: thinking is a
+					// progress signal, not content. Full text stays in the part
+					// for expand-on-demand.
+					const capped =
+						p.reasoning.length > 2000
+							? `${p.reasoning.slice(0, 2000)}… (truncated, ${p.reasoning.length - 2000} more chars hidden)`
+							: p.reasoning;
 					return (
 						<details
 							key={i}
@@ -964,7 +1073,7 @@ function AssistantBlock({ parts }: { parts: any[] }) {
 								Reasoning
 							</summary>
 							<div className="mt-1 whitespace-pre-wrap text-[11px] text-[#A5A1B5]">
-								{p.reasoning}
+								{capped}
 							</div>
 						</details>
 					);
