@@ -309,18 +309,101 @@ export function planActiveTools(text: string, slash: string | null): string[] {
  * One tested seam for the agent harness: plan from text, then restrict the
  * union to the ATTACHED tool set (the envelope-wrapped registry the agent
  * was constructed with). Returns profiles (for telemetry) + names (for
- * `activeTools`).
+ * `activeTools`). `opts.toolCalling === false` short-circuits to zero tools:
+ * the planner knows (via the session tool-support cache) that this model
+ * cannot call functions, so no payload is built. Callers add the fallback
+ * notice via `noToolsNotice`.
  */
 export function planRequest(
 	text: string,
 	slash: string | null,
 	attached: Record<string, unknown>,
+	opts?: { toolCalling?: boolean | null },
 ): Plan & { activeTools: string[] } {
+	if (opts?.toolCalling === false) {
+		return {
+			profiles: [],
+			reasons: ["model lacks tool support — chat-only"],
+			activeTools: [],
+		};
+	}
 	const plan = planCapabilities(text, slash);
 	const activeTools = composeToolNames(plan.profiles).filter(
 		(name) => name in attached,
 	);
 	return { ...plan, activeTools };
+}
+
+/**
+ * Deterministic trivial-intent classifier (P2 greeting fast-path).
+ *
+ * Decides BEFORE the ToolLoopAgent runs whether the message is pure chatter
+ * that needs zero tools. Deliberately narrow — anything ambiguous falls
+ * through to the normal planner. The MODEL never decides this (that would
+ * defeat the fast path); a small explicit pattern set + structural guards do.
+ * All must hold: short single segment, conversational shape, no URL, no
+ * slash/file reference, no action verb, no retrieval question.
+ */
+const TRIVIAL_PATTERNS: RegExp[] = [
+	/^(hi|hey|hello|yo|sup|howdy|hiya|ciao|aloha|namaste)$/i,
+	/^(thanks?|thank you|thx|ty|much appreciated|appreciated)$/i,
+	/^(ok|okay|k|got it|noted|cool|great|nice|awesome|perfect|sure|yes|yeah|yep|no|nope)$/i,
+	/^(bye|goodbye|see you|good (morning|afternoon|evening|night))$/i,
+	/^(how are you|what'?s up|how'?s it going)$/i,
+];
+
+export function isTrivialIntent(text: string): boolean {
+	const raw = text.trim();
+	if (!raw || raw.length > 24 || raw.includes("\n")) return false;
+	if (/https?:\/\//i.test(raw) || raw.includes("/")) return false;
+	const t = raw
+		.toLowerCase()
+		.replace(/[!?.,…]+$/, "")
+		.trim();
+	if (!t) return false;
+	// Anchored full-match only: "ok, delete everything" must NOT match via
+	// its first word. Anything ambiguous falls through to the normal planner.
+	// (Action verbs and retrieval questions can never match these patterns,
+	// so no separate guards are needed — and greeting patterns containing
+	// question words like "how are you" still match.)
+	return TRIVIAL_PATTERNS.some((p) => p.test(t));
+}
+
+/**
+ * Editor-action verbs. The signal tables cover web/extract/caption/export/
+ * media/deep_browser; PLAIN TIMELINE EDITS are the always-on `editor_core`
+ * baseline and score nothing — so actionability (and the trivial-intent
+ * guard above) needs its own detector.
+ */
+const EDIT_ACTION_VERBS =
+	/\b(trim|split|cut|delete|remove|move|duplicate|copy|add|insert|append|apply|undo|redo|play|pause|rename|resize|crop|rotate|mute|import|download|create|make|generate|fix|adjust)\b/i;
+
+/**
+ * True when the request needs tool execution to be honored: either a
+ * non-core capability fired, or the text names a timeline mutation.
+ * Pure chatter ("hi", "thanks") returns false. Note "what is X" fires the
+ * web signal, so it counts as actionable (a web lookup IS a tool action).
+ */
+export function isActionableRequest(
+	text: string,
+	profiles: ToolProfileId[],
+): boolean {
+	if (profiles.some((p) => p !== "editor_core")) return true;
+	return EDIT_ACTION_VERBS.test(text);
+}
+
+/**
+ * Transparent fallback notice injected into instructions when the session
+ * model cannot call tools. Informational asks get a one-line notice;
+ * actionable asks additionally forbid fake completion — the model must say
+ * it cannot execute, never "Done".
+ */
+export function noToolsNotice(actionable: boolean, model: string): string {
+	const name = model.trim() || "this model";
+	if (actionable) {
+		return `TOOL-LESS MODE: ${name} cannot call functions, so NO editor, browser, or media actions are possible in this run. Answer informational parts normally, but for anything requiring an action you MUST say explicitly that you cannot perform it with the current model and suggest switching to a tool-capable model. NEVER claim an action was performed, completed, downloaded, imported, deleted, or exported — nothing was executed.`;
+	}
+	return `TOOL-LESS MODE: ${name} cannot call functions. Answer directly from knowledge with no tool calls.`;
 }
 
 const VISION_FRAME_MARKER = "[SYSTEM-DELIVERED FRAME";
