@@ -161,7 +161,11 @@ AGENT SELF-TOOLS:
 - usage/cost question ("how many tokens have we used") -> get_agent_usage
 - context inspection ("what do you know about the project right now") -> get_context
 
-Rules:
+ Rules:
+- ACT IN THE SAME TURN YOU ANNOUNCE IT. Never reply "I will open / search / trim /
+  import / fix ..." without calling the matching tool in the same response. A plan
+  sentence is not an action — only a tool result counts as done. If the tool is
+  missing from this run or returns ok:false, say so plainly instead of narrating success.
 - Use the MINIMUM number of tool calls necessary to complete the request. If the request is
   unambiguous and you already have current project state (digest or a recent inspection), skip
   re-inspecting. Never call a tool just to restate what you can answer directly. This keeps
