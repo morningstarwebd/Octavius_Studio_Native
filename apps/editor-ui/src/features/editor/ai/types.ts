@@ -179,6 +179,97 @@ export const PROVIDER_PRESETS: Record<AIProviderId, AIProviderPreset> = {
 export const PROVIDER_LIST: AIProviderPreset[] =
 	Object.values(PROVIDER_PRESETS);
 
+/**
+ * Canonical (providerId, baseUrl) pair enforcement — Layer 1/2/3 of the
+ * provider-snapshot contract (see plan: preset pair must be immutable).
+ *
+ * Preset providers own a FIXED endpoint (mirrors Rust `providers.rs` PRESETS).
+ * Only `custom` may carry a free-form URL. Any other (id, baseUrl) tuple is
+ * structurally invalid and must be rejected before it reaches the gateway —
+ * the gateway remains the final authority and rejects it again server-side
+ * with AI_BASE_URL_MISMATCH.
+ */
+
+/** Normalize a base URL the same way Rust `normalize_base` does: trim, strip trailing slashes, lowercase scheme+host. */
+export function normalizeBaseUrl(base: string): string {
+	const trimmed = base.trim().replace(/\/+$/, "");
+	const schemeEnd = trimmed.indexOf("://");
+	if (schemeEnd < 0) return trimmed.toLowerCase();
+	const head = trimmed.slice(0, schemeEnd + 3);
+	const rest = trimmed.slice(schemeEnd + 3);
+	const hostEnd = rest.indexOf("/");
+	if (hostEnd < 0) return head + rest.toLowerCase();
+	return head + rest.slice(0, hostEnd).toLowerCase() + rest.slice(hostEnd);
+}
+
+/** The canonical endpoint for a provider id, or null when no fixed endpoint exists (`custom`). */
+export function canonicalBaseUrlFor(id: AIProviderId): string | null {
+	if (id === "custom") return null;
+	return PROVIDER_PRESETS[id]?.defaultBaseUrl ?? null;
+}
+
+/**
+ * Validate a (providerId, baseUrl) tuple. Returns null when valid, otherwise
+ * a short machine-readable code + human message (never includes key material).
+ */
+export function validateProviderSnapshot(
+	id: AIProviderId,
+	baseUrl: string,
+): { code: string; message: string } | null {
+	if (id === "custom") {
+		if (!baseUrl.trim()) {
+			return {
+				code: "AI_BASE_URL_REQUIRED",
+				message: "AI_BASE_URL_REQUIRED: a custom endpoint needs a base URL.",
+			};
+		}
+		return null;
+	}
+	const canonical = canonicalBaseUrlFor(id);
+	if (!canonical) {
+		return {
+			code: "AI_PROVIDER_UNKNOWN",
+			message: `AI_PROVIDER_UNKNOWN: unknown provider "${id}".`,
+		};
+	}
+	if (!baseUrl.trim()) {
+		return {
+			code: "AI_BASE_URL_REQUIRED",
+			message: `AI_BASE_URL_REQUIRED: ${id} requires its preset endpoint (${canonical}).`,
+		};
+	}
+	if (normalizeBaseUrl(baseUrl) !== normalizeBaseUrl(canonical)) {
+		return {
+			code: "AI_BASE_URL_MISMATCH",
+			message: `AI_BASE_URL_MISMATCH: ${id} expects ${canonical}, but ${baseUrl.trim()} was requested. Pick the matching provider for this endpoint.`,
+		};
+	}
+	return null;
+}
+
+/**
+ * Coerce a stored connection to its canonical pair. Returns the repaired
+ * connection when a stale/mismatched baseUrl was detected (caller toasts),
+ * the input unchanged when already valid, or null when unrepairable
+ * (unknown provider, or custom without URL).
+ */
+export function coerceConnectionToPreset(
+	cfg: AIConnectionConfig,
+): { connection: AIConnectionConfig; repaired: boolean } | null {
+	if (cfg.id === "custom") {
+		return cfg.baseUrl.trim() ? { connection: cfg, repaired: false } : null;
+	}
+	const preset = PROVIDER_PRESETS[cfg.id];
+	if (!preset) return null;
+	if (validateProviderSnapshot(cfg.id, cfg.baseUrl) === null) {
+		return { connection: cfg, repaired: false };
+	}
+	return {
+		connection: { ...cfg, baseUrl: preset.defaultBaseUrl },
+		repaired: true,
+	};
+}
+
 export function makeConnectionFromPreset(
 	id: AIProviderId,
 	overrides: Partial<AIConnectionConfig> = {},
