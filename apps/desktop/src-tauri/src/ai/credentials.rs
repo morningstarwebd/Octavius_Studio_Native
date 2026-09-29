@@ -228,12 +228,16 @@ impl CredentialStore {
     }
 
     /// P0-C: activate a provider as THE session credential without retyping
-    /// its key. If the session already holds this provider, this is a no-op
-    /// success. Otherwise the persisted OS entry is loaded lazily; when no
-    /// entry exists the caller gets `AI_PROVIDER_CREDENTIAL_REQUIRED` and
-    /// must open the key flow instead of pretending the switch succeeded.
-    /// Never writes a secret — it only promotes an already-stored one into
-    /// the active session slot.
+    /// its key. If the session already holds this provider, the requested
+    /// MODEL is still applied — the ModelPill re-activates the current
+    /// provider on every model pick, so treating this as a no-op silently
+    /// discarded the user's choice (audit Bug 3). Otherwise the persisted OS
+    /// entry is loaded lazily; when no entry exists the caller gets
+    /// `AI_PROVIDER_CREDENTIAL_REQUIRED` and must open the key flow instead
+    /// of pretending the switch succeeded. Never writes a secret — it only
+    /// promotes an already-stored one into the active session slot. The
+    /// active marker (provider + model) is rewritten so a restart restores
+    /// THIS choice rather than reverting to the previous one.
     pub fn activate_provider(
         &mut self,
         provider: String,
@@ -244,18 +248,32 @@ impl CredentialStore {
         if provider.is_empty() {
             return Err("AI_PROVIDER_REQUIRED".into());
         }
-        if let Some(cred) = &self.llm {
-            if cred.provider == provider {
-                return Ok(self.status());
+        let same_provider = self
+            .llm
+            .as_ref()
+            .is_some_and(|cred| cred.provider == provider);
+        if same_provider {
+            let persisted = self.llm.as_ref().is_some_and(|cred| cred.persisted);
+            // Only a vault-backed credential earns a marker: a marker with no
+            // persisted key would report Connected with nothing to load.
+            if persisted {
+                Self::write_active_meta(&provider, &model)?;
             }
+            if let Some(cred) = self.llm.as_mut() {
+                cred.model = model;
+            }
+            return Ok(self.status());
         }
         let loaded = keyring::Entry::new(SERVICE_NAME, &llm_account(&provider))
             .map_err(|error| crate::ai::security::redact_secrets(&error.to_string()))?
             .get_password()
             .map_err(|_| "AI_PROVIDER_CREDENTIAL_REQUIRED".to_string())?;
+        // The vault entry provably exists at this point, so the marker can
+        // name this provider + model truthfully.
+        Self::write_active_meta(&provider, &model)?;
         self.llm = Some(LlmCredential {
-            provider: provider.clone(),
-            model: model.clone(),
+            provider,
+            model,
             secret: Zeroizing::new(loaded),
             persisted: true,
         });
@@ -590,6 +608,7 @@ mod tests {
     #[test]
     fn activate_loads_persisted_credential_and_reports_status() {
         let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
         let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
         seed_persisted(&provider, "sk-activate-secret-0007");
         let mut vault = CredentialStore::new();
@@ -610,11 +629,14 @@ mod tests {
             .unwrap();
         assert_eq!(again.provider.as_deref(), Some(provider.as_str()));
         cleanup_persisted(&provider);
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+        restore_active_meta_guard(saved);
     }
 
     #[test]
     fn activate_switches_the_active_session_credential() {
         let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
         let provider_a = format!("octavius-test-{}", uuid::Uuid::new_v4());
         let provider_b = format!("octavius-test-{}", uuid::Uuid::new_v4());
         seed_persisted(&provider_a, "sk-switch-a-0008");
@@ -640,5 +662,108 @@ mod tests {
         );
         cleanup_persisted(&provider_a);
         cleanup_persisted(&provider_b);
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+        restore_active_meta_guard(saved);
+    }
+
+    // ── Audit Bug 3: model selection is dropped and/or never persisted ───────
+
+    /// The ModelPill sends `activate_provider(same_provider, NEW_model)` every
+    /// time the user picks a model. The old code returned early with the
+    /// EXISTING status, so the new model was discarded while the UI toasted
+    /// "success".
+    #[test]
+    fn activate_same_provider_applies_the_new_model() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
+        let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        let mut vault = CredentialStore::new();
+        vault
+            .configure(
+                provider.clone(),
+                "model-1".into(),
+                "sk-model-select-0010".into(),
+                false,
+            )
+            .unwrap();
+        let status = vault
+            .activate_provider(provider.clone(), "model-2".into())
+            .unwrap();
+        assert_eq!(
+            status.model.as_deref(),
+            Some("model-2"),
+            "activating the already-active provider must still apply the model"
+        );
+        assert_eq!(vault.status().model.as_deref(), Some("model-2"));
+        // A second model pick keeps working (no sticky first pick).
+        let again = vault
+            .activate_provider(provider.clone(), "model-3".into())
+            .unwrap();
+        assert_eq!(again.model.as_deref(), Some("model-3"));
+        cleanup_persisted(&provider);
+        restore_active_meta_guard(saved);
+    }
+
+    /// Cross-provider activation must write the active marker, otherwise a
+    /// restart reverts to whatever provider + model was active before the
+    /// switch (audit Bug 3, second half).
+    #[test]
+    fn activate_persists_the_marker_so_a_restart_keeps_it() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+        let provider_a = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        let provider_b = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        seed_persisted(&provider_a, "sk-marker-a-0011");
+        seed_persisted(&provider_b, "sk-marker-b-0012");
+        let mut vault = CredentialStore::new();
+        vault
+            .activate_provider(provider_a.clone(), "model-a".into())
+            .unwrap();
+        vault
+            .activate_provider(provider_b.clone(), "model-b".into())
+            .unwrap();
+        assert_eq!(vault.status().model.as_deref(), Some("model-b"));
+        // A restart must come up on B + model-b, not on a stale/absent marker.
+        let boot = CredentialStore::new();
+        assert_eq!(boot.status().provider.as_deref(), Some(provider_b.as_str()));
+        assert_eq!(
+            boot.status().model.as_deref(),
+            Some("model-b"),
+            "restart must keep the activated provider + model"
+        );
+        cleanup_persisted(&provider_a);
+        cleanup_persisted(&provider_b);
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+        restore_active_meta_guard(saved);
+    }
+
+    /// Guard for the fix above: a session-only credential has no vault entry,
+    /// so writing the marker would report Connected with nothing to load.
+    #[test]
+    fn activate_model_change_on_a_session_only_credential_leaves_no_marker() {
+        let _lock = MARKER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = take_active_meta_guard();
+        let _ = CredentialStore::delete_persisted(LLM_ACTIVE_META);
+        let provider = format!("octavius-test-{}", uuid::Uuid::new_v4());
+        let mut vault = CredentialStore::new();
+        vault
+            .configure(
+                provider.clone(),
+                "model-1".into(),
+                "sk-session-model-0013".into(),
+                false,
+            )
+            .unwrap();
+        let status = vault
+            .activate_provider(provider.clone(), "model-2".into())
+            .unwrap();
+        assert_eq!(status.model.as_deref(), Some("model-2"));
+        assert!(
+            !CredentialStore::new().status().connected,
+            "session-only activation must not leave a stale active marker"
+        );
+        cleanup_persisted(&provider);
+        restore_active_meta_guard(saved);
     }
 }
