@@ -20,6 +20,7 @@ import {
 	withAgentTaskEnvelope,
 } from "../runtime/agent-tasks";
 import { buildProjectDigest } from "../runtime/context-digest";
+import { type ContextMode, planContext } from "../runtime/context-plan";
 import {
 	type QueuedVisionFrame,
 	useVisionQueue,
@@ -43,6 +44,7 @@ import {
 	buildEditorTools,
 } from "../tools/registry";
 import type { AIConnectionConfig } from "../types";
+import { inertCancelledParts } from "../ui/cancel-parts";
 
 const EMPTY_CONFIG: AIConnectionConfig = {
 	id: "custom",
@@ -112,19 +114,10 @@ export function useAgentChat() {
 					if (gen == null || !isCurrentRun(gen)) {
 						throw new DOMException("Aborted", "AbortError");
 					}
-					const digest = buildProjectDigest();
-					const personal = composePersonalization();
-					const browserContext = await buildBrowserContext();
-					const block = [
-						personal ? `ACTIVE PERSONALIZATION:\n${personal}` : "",
-						`LIVE PROJECT DIGEST (auto-injected, current as of this step):\n${digest}`,
-						browserContext,
-					]
-						.filter(Boolean)
-						.join("\n\n");
-					const instructions = block
-						? `${SYSTEM_PROMPT}\n\n${block}`
-						: SYSTEM_PROMPT;
+					// ── LAYER 1+2: classify and plan FIRST (pure string work,
+					// no I/O). The control plane decides what the request is
+					// before it pays to build anything for it.
+					//
 					// GATE 6: capability-scoped tools. The agent object holds
 					// the full registry, but each provider request sends only
 					// the deterministic plan's union (verified: the SDK filters
@@ -133,42 +126,81 @@ export function useAgentChat() {
 					// system-delivered vision frames are skipped so a mid-task
 					// frame cannot collapse a web/media plan to editor_core.
 					// Chat-only mode (no tools attached) sends no override.
-					if (Object.keys(tools).length === 0) {
-						return { instructions };
+					const attached = Object.keys(tools).length > 0;
+					let mode: ContextMode = "agent";
+					let profiles: string[] = ["editor_core"];
+					let activeTools: string[] | undefined;
+					let notice = "";
+					if (!attached) {
+						mode = "chat-only";
+						profiles = [];
+					} else {
+						const planningText = extractPlanningText(messages);
+						// P2: deterministic trivial-intent fast path. Pure
+						// chatter ("hi", "thanks") runs the SAME ToolLoopAgent
+						// with zero tools — no planner scoring, no tool
+						// payload, no reasoning essay. Anything ambiguous
+						// falls through.
+						if (isTrivialIntent(planningText)) {
+							mode = "trivial";
+							profiles = ["editor_core"];
+							activeTools = [];
+							// GATE 7: ledger the zero-tool grant.
+							recordAgentPlan(profiles, 0);
+						} else {
+							// P1: known tool-less model — the session cache
+							// (probe + observed 400s) says this model cannot
+							// call functions. Never build a tool payload;
+							// classify intent so an actionable ask gets the
+							// cannot-execute notice instead of fake success,
+							// while chatter answers normally.
+							const liveCfg = useAIStore.getState().connection;
+							const toolSupport = liveCfg
+								? getToolSupport(liveCfg.id, liveCfg.model)
+								: null;
+							if (toolSupport === false) {
+								mode = "chat-only";
+								const pre = planCapabilities(planningText, null);
+								profiles = pre.profiles;
+								const actionable = isActionableRequest(
+									planningText,
+									pre.profiles,
+								);
+								notice = noToolsNotice(actionable, liveCfg?.model ?? "");
+								activeTools = [];
+								// GATE 7: ledger the zero-tool grant.
+								recordAgentPlan([], 0);
+							} else {
+								const request = planRequest(planningText, null, tools);
+								profiles = request.profiles;
+								activeTools = request.activeTools;
+								// GATE 7: ledger what this provider request carries.
+								recordAgentPlan(request.profiles, request.activeTools.length);
+							}
+						}
 					}
-					const planningText = extractPlanningText(messages);
-					// P2: deterministic trivial-intent fast path. Pure
-					// chatter ("hi", "thanks") runs the SAME ToolLoopAgent
-					// with zero tools — no planner scoring, no tool payload,
-					// no reasoning essay. Anything ambiguous falls through.
-					if (isTrivialIntent(planningText)) {
-						// GATE 7: ledger the zero-tool grant.
-						recordAgentPlan(["editor_core"], 0);
-						return { instructions, activeTools: [] };
-					}
-					// P1: known tool-less model — the session cache (probe +
-					// observed 400s) says this model cannot call functions.
-					// Never build a tool payload; classify intent so an
-					// actionable ask gets the cannot-execute notice instead
-					// of fake success, while chatter answers normally.
-					const liveCfg = useAIStore.getState().connection;
-					const toolSupport = liveCfg
-						? getToolSupport(liveCfg.id, liveCfg.model)
-						: null;
-					if (toolSupport === false) {
-						const pre = planCapabilities(planningText, null);
-						const actionable = isActionableRequest(planningText, pre.profiles);
-						// GATE 7: ledger the zero-tool grant.
-						recordAgentPlan([], 0);
-						return {
-							instructions: `${instructions}\n\n${noToolsNotice(actionable, liveCfg?.model ?? "")}`,
-							activeTools: [],
-						};
-					}
-					const request = planRequest(planningText, null, tools);
-					// GATE 7: ledger what this provider request carries.
-					recordAgentPlan(request.profiles, request.activeTools.length);
-					return { instructions, activeTools: request.activeTools };
+					// ── LAYER 3: build only the context this plan will use.
+					// `browser` costs an async round-trip per step; `digest`
+					// walks the whole editor store. Neither is built when the
+					// plan cannot act on it.
+					const ctx = planContext({ mode, profiles });
+					const personal = ctx.personalization ? composePersonalization() : "";
+					const digest = ctx.digest ? buildProjectDigest() : "";
+					const browserContext = ctx.browser ? await buildBrowserContext() : "";
+					const block = [
+						personal ? `ACTIVE PERSONALIZATION:\n${personal}` : "",
+						digest
+							? `LIVE PROJECT DIGEST (auto-injected, current as of this step):\n${digest}`
+							: "",
+						browserContext,
+					]
+						.filter(Boolean)
+						.join("\n\n");
+					const instructions = block
+						? `${SYSTEM_PROMPT}\n\n${block}\n\n${notice}`.trimEnd()
+						: `${SYSTEM_PROMPT}\n\n${notice}`.trimEnd();
+					if (activeTools === undefined) return { instructions };
+					return { instructions, activeTools };
 				},
 				onStepFinish: (step: unknown) => {
 					const usage = (
@@ -222,6 +254,16 @@ export function useAgentChat() {
 			const telemetry = getRunTelemetry();
 			if (telemetry) onTransition(telemetry.runId, "done");
 			activeGeneration.current = null;
+			// Safety net for aborts that did not originate in stopRun, and for a
+			// snapshot that landed between abort and the Stop sweep. A no-op when
+			// the transcript is already clean.
+			if (isAbort) {
+				try {
+					chat.setMessages((current) => inertCancelledParts(current));
+				} catch {
+					// Same contract as stopRun: cleanup must never become an error.
+				}
+			}
 		},
 		onError: () => {
 			endAgentRun("error");
@@ -285,11 +327,34 @@ export function useAgentChat() {
 		// The returned promise is handed to callers who do not (and should not)
 		// have to handle an AbortError for a deliberate stop, so normalize it to
 		// a resolved promise. Genuine failures still surface through `onError`.
-		const pending = sendMessage(params as never) as unknown;
-		if (pending && typeof (pending as Promise<void>).catch === "function") {
-			return (pending as Promise<void>).catch(() => undefined);
+		//
+		// The catch is also the LAST GUARD on the run lifecycle: `isBusy` is
+		// derived from the AgentRun reaching a terminal state, so a rejection
+		// that never reached `onError` must close the run itself or the panel
+		// would stay busy forever. When the run is ALREADY terminal (Stop,
+		// `onError`, `onFinish`) this is a no-op — those paths own the ledger
+		// and their own status label.
+		const closeRun = () => {
+			const telemetry = getRunTelemetry();
+			if (!telemetry) return;
+			endAgentRun("error");
+			onTransition(telemetry.runId, "done");
+			activeGeneration.current = null;
+		};
+		try {
+			const pending = sendMessage(params as never) as unknown;
+			if (pending && typeof (pending as Promise<void>).catch === "function") {
+				return (pending as Promise<void>).catch(() => {
+					closeRun();
+					return undefined;
+				});
+			}
+			return pending;
+		} catch {
+			// A synchronous throw never reaches `onError` either.
+			closeRun();
+			return Promise.resolve(undefined);
 		}
-		return pending;
 	};
 
 	/**
@@ -297,6 +362,12 @@ export function useAgentChat() {
 	 * AgentRun to terminal `cancelled` so prepareStep, the vision drain, and
 	 * the auto-resume gate all observe the stop. Raw `stop` is preserved on
 	 * the returned object for any direct SDK use.
+	 *
+	 * The abort also freezes the transcript: `runUpdateMessageJob` returns
+	 * early once the signal is aborted, so whatever tool part was parked in
+	 * `input-streaming` / `input-available` / `approval-requested` would stay
+	 * there forever. Sweep it to an inert terminal state so nothing downstream
+	 * reads the cancelled run as still alive.
 	 */
 	const stopRun = () => {
 		try {
@@ -308,6 +379,12 @@ export function useAgentChat() {
 			// A synchronous throw from stop is equally expected.
 		}
 		cancelRun("user-stop");
+		try {
+			chat.setMessages((current) => inertCancelledParts(current));
+		} catch {
+			// The run is already cancelled; a transcript sweep that cannot run
+			// must never turn a Stop into an error.
+		}
 	};
 
 	return {
