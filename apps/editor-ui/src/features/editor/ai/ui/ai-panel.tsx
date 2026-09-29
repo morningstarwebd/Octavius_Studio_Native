@@ -31,6 +31,7 @@ import {
 	isToolApprovalRequired,
 } from "../tools/run-tool";
 import { type AIProviderId, PROVIDER_PRESETS } from "../types";
+import { isAgentBusy } from "./agent-busy";
 import { CheckIcon, SettingsGearIcon } from "./agent-icons";
 import { AIInput } from "./ai-input";
 import { AISettingsDialog } from "./ai-settings-dialog";
@@ -453,31 +454,13 @@ export function AIPanel() {
 	// P0-B Stop-as-primitive: the Stop button must render for ANY in-flight
 	// agent state — streaming, submitted, tool-executing, awaiting-approval.
 	// `status` only covers streaming/submitted; tool execution and approval
-	// waits are derived from the message parts already rendered below
-	// (ToolActivity + ToolApprovalCard). Existing isBusy semantics are
-	// preserved and extended, never narrowed. The run subscription keeps the
-	// button reactive to cancelRun independent of the SDK status round-trip.
+	// waits live in the AgentRun lifecycle, which is now the authority for
+	// `isBusy` (see agent-busy.ts). Audit Bug 5: deriving busy from message
+	// tool parts pinned the panel busy forever after Stop, because
+	// `AbstractChat.stop()` aborts the fetch while `runUpdateMessageJob`
+	// early-returns — a part frozen in `input-available` never resolved.
 	const agentRun = useAgentRunState();
-	void agentRun;
-	const hasPendingTool = (
-		messages as unknown as Array<{
-			parts?: Array<{ type?: string; state?: string }>;
-		}>
-	).some((m) =>
-		(m.parts ?? []).some(
-			(p) =>
-				typeof p?.type === "string" &&
-				p.type.startsWith("tool-") &&
-				(p.state === "input-streaming" ||
-					p.state === "input-available" ||
-					p.state === "approval-requested"),
-		),
-	);
-	const isBusy =
-		status === "streaming" ||
-		status === "submitted" ||
-		hasPendingTool ||
-		approvals.length > 0;
+	const isBusy = isAgentBusy({ run: agentRun, status });
 	// Structured AgentError: category derives from the gateway `code` via
 	// toAgentError — never message regex, so 502/500 are NOT rate-limit.
 	const agentError = error ? toAgentError(error) : null;
