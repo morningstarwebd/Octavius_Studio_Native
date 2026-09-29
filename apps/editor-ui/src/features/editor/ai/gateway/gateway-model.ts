@@ -260,6 +260,35 @@ export function createGatewayModel(
 		};
 	};
 
+	/**
+	 * Request-contract snapshot: what THIS request carries to the provider.
+	 * Logged per call so any failure can answer "what exactly did Agent X
+	 * send?" — provider/model/endpoint identity plus payload SHAPE (counts
+	 * and byte sizes) only. Never message content, never key material (the
+	 * key lives in the Rust vault and never appears in this file).
+	 */
+	const snapshotRequest = (body: {
+		providerId: string;
+		baseUrl?: string;
+		model: string;
+		messages: OpenAIMessage[];
+		tools?: OpenAITool[];
+	}) => {
+		let messagesBytes = 0;
+		let toolsBytes = 0;
+		try {
+			messagesBytes = JSON.stringify(body.messages).length;
+			if (body.tools) toolsBytes = JSON.stringify(body.tools).length;
+		} catch {
+			// Size hints are best-effort; the request itself is unaffected.
+		}
+		console.log(
+			`[ai] request provider=${body.providerId} base=${body.baseUrl ?? "(preset default)"} model=${body.model} ` +
+				`msgs=${body.messages.length} msgs_bytes=${messagesBytes} ` +
+				`tools=${body.tools?.length ?? 0} tools_bytes=${toolsBytes}`,
+		);
+	};
+
 	return {
 		specificationVersion: "v3",
 		provider: "octavius-gateway",
@@ -270,6 +299,7 @@ export function createGatewayModel(
 			options: LanguageModelV3CallOptions,
 		): Promise<LanguageModelV3GenerateResult> {
 			const { body, warnings } = buildBody(options);
+			snapshotRequest(body);
 			const pending = gatewayGenerate(body, transport);
 			if (!pending)
 				throw new Error(
@@ -298,6 +328,7 @@ export function createGatewayModel(
 		): Promise<{ stream: ReadableStream<LanguageModelV3StreamPart> }> {
 			const { body, warnings } = buildBody(options);
 			void warnings;
+			snapshotRequest(body);
 			const stream = new ReadableStream<LanguageModelV3StreamPart>({
 				start(controller) {
 					let textOpen = false;
@@ -319,6 +350,11 @@ export function createGatewayModel(
 					let sawReasoning = false;
 					let sawToolCall = false;
 					const eventCounts: Record<string, number> = {};
+					// Discriminators/keys of unrecognized channel payloads (metadata
+					// only — values never retained). Reported in the empty-response
+					// summary so the dropped SSE shape can be identified BEFORE any
+					// parser change is attempted.
+					const unknownShapes = new Map<string, number>();
 
 					const closeText = () => {
 						if (textOpen) {
@@ -372,22 +408,32 @@ export function createGatewayModel(
 							// could show. Report it instead of ending the run silently.
 							// The event breakdown is the diagnosis: `usage done` with
 							// nothing else means the provider stopped with no content
-							// (common when a reasoning model chokes on the 161-tool
-							// set); missing event types that Rust traced as sent mean
-							// the shape fell through the SSE parser — check the
-							// `unmapped=` counter on the `[ai] stream-end` line.
+							// (common when a reasoning model chokes on a large tool
+							// set); `unknown=N` means payloads arrived that no parser
+							// recognized — capture `unknown_shapes` first, then write
+							// a regression test, then extend the SSE parser. Never
+							// guess the shape. Provider HTTP/model/auth errors arrive
+							// as `error` events and keep their own classification —
+							// they are never converted into AI_EMPTY_RESPONSE.
 							const summary =
 								Object.entries(eventCounts)
 									.map(([kind, count]) => `${kind}=${count}`)
 									.join(" ") || "none";
+							const unknownDetail =
+								unknownShapes.size > 0
+									? ` Unknown shapes: ${[...unknownShapes.entries()]
+											.map(([shape, count]) => `${shape}×${count}`)
+											.join(", ")}.`
+									: "";
 							console.warn(
 								"[ai] gateway stream produced no output",
 								eventCounts,
+								unknownShapes.size > 0 ? Object.fromEntries(unknownShapes) : "",
 							);
 							controller.enqueue({
 								type: "error",
 								error: new Error(
-									`AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}. Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
+									`AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}.${unknownDetail} Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
 								),
 							});
 							controller.close();
@@ -471,6 +517,15 @@ export function createGatewayModel(
 								}
 								case "done": {
 									finish(event.finish_reason);
+									break;
+								}
+								case "unknown": {
+									// An unrecognized payload: explicitly NOT progress
+									// (no saw* flag) and explicitly NOT an error —
+									// record its shape for diagnosis. The empty-
+									// response guard below reports it.
+									const shape = `${event.rawType}:[${event.keys.join(",")}]`;
+									unknownShapes.set(shape, (unknownShapes.get(shape) ?? 0) + 1);
 									break;
 								}
 								case "error": {
