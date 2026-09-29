@@ -224,6 +224,9 @@ export function buildMediaSearchTools() {
           const run = useMediaSearchStore.getState().runs[requestId];
           const results = run?.results ?? [];
           const capped = results.slice(0, Math.min(12, pageSize ?? 12));
+          // Provenance contract: every result carries its origin so "I found
+          // this video" always traces to the actual search result.
+          const retrievedAt = new Date().toISOString();
           return {
             ok: true,
             requestId,
@@ -239,6 +242,8 @@ export function buildMediaSearchTools() {
               previewUrl: r.previewUrl,
               sourceUrl: r.sourceUrl,
               domain: "pexels.com",
+              retrievedAt,
+              retrievalMethod: "pexels-api",
               capabilities: r.capabilities,
               durationMs: r.durationMs,
               width: r.width,
@@ -333,6 +338,19 @@ export function buildMediaSearchTools() {
               fileName: imported.name,
               id: imported.id,
               message: `Imported ${imported.name} to project.`,
+              // Provenance: discovery → download. Bytes never cross JS here,
+              // so no hash is available on this path (null = honest absence).
+              provenance: {
+                provider: r.provider,
+                sourceUrl: r.sourceUrl ?? null,
+                domain: "pexels.com",
+                downloadUrl: r.downloadUrl ?? null,
+                localAssetId: imported.id,
+                fileName: imported.name,
+                sha256: null,
+                retrievedAt: new Date().toISOString(),
+                retrievalMethod: "native-fetch",
+              },
             };
           } catch (e) {
             return { ok: false, error: e instanceof Error ? e.message : String(e), resultId: r.id };
@@ -373,6 +391,22 @@ export function buildMediaSearchTools() {
           const report = await handleFileUpload([file]);
           if (report.uploaded.length > 0) {
             const u = report.uploaded[0]!;
+            // Best-effort content hash for provenance (failure → null, never
+            // blocks the import result).
+            let sha256: string | null = null;
+            try {
+              if (typeof crypto !== "undefined" && crypto.subtle) {
+                const digest = await crypto.subtle.digest(
+                  "SHA-256",
+                  await file.arrayBuffer(),
+                );
+                sha256 = [...new Uint8Array(digest)]
+                  .map((b) => b.toString(16).padStart(2, "0"))
+                  .join("");
+              }
+            } catch {
+              sha256 = null;
+            }
             return {
               ok: true,
               resultId: r.id,
@@ -380,6 +414,17 @@ export function buildMediaSearchTools() {
               id: u.id,
               assetRef: (u as any).assetRef,
               message: `Imported ${u.fileName} to project.`,
+              provenance: {
+                provider: r.provider,
+                sourceUrl: r.sourceUrl ?? null,
+                domain: "pexels.com",
+                downloadUrl: r.downloadUrl ?? null,
+                localAssetId: u.id,
+                fileName: u.fileName,
+                sha256,
+                retrievedAt: new Date().toISOString(),
+                retrievalMethod: "web-download-proxy",
+              },
             };
           }
           return { ok: false, error: report.failed[0]?.reason ?? "Import failed", resultId: r.id };
