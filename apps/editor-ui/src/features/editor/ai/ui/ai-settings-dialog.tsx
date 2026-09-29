@@ -18,12 +18,22 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { gatewayDiscover, gatewayTest } from "../gateway/gateway-client";
-import { probeAgentPath, type AgentProbeResult } from "../provider-registry";
+import { gatewayDiscover } from "../gateway/gateway-client";
+import {
+	type AgentProbeResult,
+	probeAgentPath,
+	probeTransportParity,
+} from "../provider-registry";
 import { useAIStore } from "../store/ai-store";
-import { type AIProviderId, PROVIDER_LIST, PROVIDER_PRESETS } from "../types";
+import {
+	type AIProviderId,
+	PROVIDER_LIST,
+	PROVIDER_PRESETS,
+	coerceConnectionToPreset,
+} from "../types";
 
 interface AISettingsDialogProps {
 	open: boolean;
@@ -54,15 +64,25 @@ export function AISettingsDialog({
 	const [model, setModel] = useState("");
 	const [modelOptions, setModelOptions] = useState<string[]>([]);
 	const [modelQuery, setModelQuery] = useState("");
+	// Combobox state: the list starts collapsed when a model is already saved
+	// (a 460-item wall is what made the dialog feel broken) and expands after
+	// Discover returns results or when the user opens it explicitly.
+	const [modelListOpen, setModelListOpen] = useState(false);
+	const searchInputRef = useRef<HTMLInputElement>(null);
+	const modelListRef = useRef<HTMLDivElement>(null);
 	const [testing, setTesting] = useState(false);
 	const [probing, setProbing] = useState(false);
 	const [probeResult, setProbeResult] = useState<AgentProbeResult | null>(null);
 	const [discovering, setDiscovering] = useState(false);
-	const [showAdvanced, setShowAdvanced] = useState(false);
 
 	const preset = PROVIDER_PRESETS[providerId];
 	const isCustom = providerId === "custom";
 	const vaultConnected = Boolean(gateway?.connected);
+	// Layer 1: preset providers own a FIXED endpoint — the UI never lets the
+	// user construct a (providerId, baseUrl) tuple. Only `custom` is editable.
+	// Deriving (not trusting) the state field makes a poisoned pair
+	// structurally impossible to transmit, even from stale state.
+	const effectiveBaseUrl = isCustom ? baseUrl : preset.defaultBaseUrl;
 
 	const filteredModelOptions = useMemo(() => {
 		const q = modelQuery.trim().toLowerCase();
@@ -71,19 +91,42 @@ export function AISettingsDialog({
 	}, [modelOptions, modelQuery]);
 
 	// Sync local form from the stored (keyless) connection when the dialog opens.
+	// Self-heal: a stale/mismatched stored endpoint (e.g. OpenCode id with an
+	// OpenRouter URL from an older build) is repaired to the preset canonical
+	// endpoint BEFORE any LLM request, with a visible warning — never a silent
+	// desync, never a hard block the user must decode.
 	useEffect(() => {
 		if (!open) return;
 		const cfg = connection;
 		const id = (cfg?.id ?? "opencode") as AIProviderId;
 		setProviderId(id);
 		const p = PROVIDER_PRESETS[id];
-		setBaseUrl(cfg?.baseUrl ?? p.defaultBaseUrl);
+		if (cfg) {
+			const coerced = coerceConnectionToPreset(cfg);
+			if (coerced?.repaired) {
+				setBaseUrl(coerced.connection.baseUrl);
+				// Persist the repair so the stale pair cannot resurface.
+				useAIStore.getState().setConnection(coerced.connection);
+				toast.warning(
+					`Stale endpoint reset: ${p.label} now uses ${coerced.connection.baseUrl}.`,
+				);
+			} else {
+				setBaseUrl(cfg.baseUrl ?? p.defaultBaseUrl);
+			}
+		} else {
+			setBaseUrl(p.defaultBaseUrl);
+		}
 		setApiKey("");
 		setChangingKey(false);
 		setModel(cfg?.model ?? p.defaultModel ?? "");
 		setModelOptions([]);
 		setModelQuery("");
-		setShowAdvanced(id === "custom");
+		// Start collapsed when a model is already saved; the user expands to
+		// change it. Discover auto-expands when results land (see below).
+		setModelListOpen(!cfg?.model);
+		// Discover with the repaired/canonical endpoint, never the stale one.
+		const discoverBase =
+			id === "custom" ? (cfg?.baseUrl ?? p.defaultBaseUrl) : p.defaultBaseUrl;
 		void useAIStore
 			.getState()
 			.refreshGateway()
@@ -94,7 +137,7 @@ export function AISettingsDialog({
 				// credential — no key needed in JS for this anymore.
 				if (status?.connected && p.supportsModelDiscovery) {
 					void discoverModels({
-						baseOverride: cfg?.baseUrl ?? p.defaultBaseUrl,
+						baseOverride: discoverBase,
 					});
 				}
 			});
@@ -110,7 +153,23 @@ export function AISettingsDialog({
 		setModel(p.defaultModel ?? "");
 		setModelOptions([]);
 		setModelQuery("");
-		setShowAdvanced(id === "custom");
+		setModelListOpen(false);
+	};
+
+	// When the list expands: focus search, scroll the current selection in.
+	useEffect(() => {
+		if (!open || !modelListOpen) return;
+		searchInputRef.current?.focus();
+		modelListRef.current
+			?.querySelector('[data-current="true"]')
+			?.scrollIntoView({ block: "nearest" });
+	}, [open, modelListOpen]);
+
+	/** Confirm a model choice and collapse the list (persist still needs Save). */
+	const confirmModel = (value: string) => {
+		if (value) setModel(value);
+		setModelQuery("");
+		setModelListOpen(false);
 	};
 
 	/**
@@ -130,7 +189,7 @@ export function AISettingsDialog({
 		const res = await useAIStore.getState().submitKey({
 			id: providerId,
 			label: preset.label,
-			baseUrl,
+			baseUrl: effectiveBaseUrl,
 			model,
 			apiKey,
 			persist: remember,
@@ -143,7 +202,11 @@ export function AISettingsDialog({
 	}
 
 	async function discoverModels(opts?: { baseOverride?: string }) {
-		const base = opts?.baseOverride ?? baseUrl;
+		// Presets always discover against their canonical endpoint; only
+		// `custom` honors a free-form override.
+		const base = isCustom
+			? (opts?.baseOverride ?? baseUrl)
+			: preset.defaultBaseUrl;
 		if (!base) return;
 		if (!(await ensureVaultKey())) return;
 		setDiscovering(true);
@@ -183,10 +246,25 @@ export function AISettingsDialog({
 							: ordered[0];
 					setModel(fallback);
 				}
+				// Fresh results: expand the picker so the user sees them.
+				setModelListOpen(true);
 				if (ordered.length > 1)
 					toast.success(`Found ${ordered.length} supported models.`);
 			} else {
 				toast.info("No models listed — enter the model name manually.");
+			}
+		} catch (e) {
+			// A vault rejection (e.g. AI_NOT_CONFIGURED after the session
+			// lapsed) must become a toast, never an unhandled runtime error.
+			// This path runs on dialog open (auto-discover), so it cannot throw.
+			const msg = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+			if (/AI_NOT_CONFIGURED|AI_PROVIDER_CREDENTIAL_REQUIRED/.test(msg)) {
+				toast.error(
+					`No key in the vault for ${preset.label} — paste it to continue.`,
+				);
+				void useAIStore.getState().refreshGateway();
+			} else {
+				toast.error(`Model discovery failed: ${msg || "unknown error"}.`);
 			}
 		} finally {
 			setDiscovering(false);
@@ -197,20 +275,30 @@ export function AISettingsDialog({
 		if (!(await ensureVaultKey())) return;
 		setTesting(true);
 		try {
-			const res = await gatewayTest(providerId, model, baseUrl);
+			// Step 1 of the acceptance sequence: minimal transport parity
+			// (no tools, "Say OK"). Proves the provider answers before the
+			// agent harness (planner + tools) is even involved.
+			const res = await probeTransportParity({
+				id: providerId,
+				label: preset.label,
+				baseUrl: effectiveBaseUrl,
+				model,
+			});
 			if (!res) {
 				toast.error("Connection failed: native AI gateway is unavailable.");
 				return;
 			}
-			if (res.rate_limited) {
+			if (res.rateLimited) {
 				toast.warning(
-					res.message ??
+					res.error ??
 						"Connected, but this model is currently rate-limited. Try another model or wait before retrying.",
 				);
 			} else if (res.ok) {
-				toast.success("Connected — the model is responding.");
+				toast.success(
+					"Transport parity OK — the provider answers without tools.",
+				);
 			} else {
-				toast.error(res.message ?? "Connection failed.");
+				toast.error(res.error ?? "Connection failed.");
 			}
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : "Connection failed.");
@@ -227,7 +315,7 @@ export function AISettingsDialog({
 			const res = await probeAgentPath({
 				id: providerId,
 				label: preset.label,
-				baseUrl,
+				baseUrl: effectiveBaseUrl,
 				model,
 			});
 			setProbeResult(res);
@@ -248,7 +336,7 @@ export function AISettingsDialog({
 	};
 
 	const onSave = async () => {
-		if (!baseUrl) {
+		if (!effectiveBaseUrl) {
 			toast.error("Base URL is required.");
 			return;
 		}
@@ -264,7 +352,7 @@ export function AISettingsDialog({
 			const res = await useAIStore.getState().submitKey({
 				id: providerId,
 				label: preset.label,
-				baseUrl,
+				baseUrl: effectiveBaseUrl,
 				model,
 				apiKey,
 				persist: remember,
@@ -283,7 +371,7 @@ export function AISettingsDialog({
 			const res = await useAIStore.getState().submitKey({
 				id: providerId,
 				label: preset.label,
-				baseUrl,
+				baseUrl: effectiveBaseUrl,
 				model,
 				apiKey: "",
 				persist: true,
@@ -303,7 +391,7 @@ export function AISettingsDialog({
 			const res = await useAIStore.getState().activateProvider({
 				id: providerId,
 				label: preset.label,
-				baseUrl,
+				baseUrl: effectiveBaseUrl,
 				model,
 			});
 			if (!res.ok) {
@@ -330,8 +418,17 @@ export function AISettingsDialog({
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="border-white/[0.06] bg-[#101014] shadow-2xl sm:max-w-md">
+		<Dialog open={open} onOpenChange={onOpenChange} modal>
+			<DialogContent
+				className="max-h-[90dvh] overflow-y-auto border-white/[0.06] bg-[#101014] shadow-2xl sm:max-w-md"
+				// Modal contract, stated explicitly (Radix defaults): an
+				// outside press closes the panel and never reaches the
+				// timeline/canvas behind it — the overlay owns the pointer
+				// event. Closing discards unsaved changes; Save is the only
+				// commit point.
+				onPointerDownOutside={() => onOpenChange(false)}
+				onInteractOutside={() => onOpenChange(false)}
+			>
 				<DialogHeader>
 					<DialogTitle className="text-[15px] font-medium text-[#EAEAEA]">
 						AI Provider
@@ -413,7 +510,7 @@ export function AISettingsDialog({
 										// blur fires before the "Remember" checkbox
 										// onChange, so submitting from blur would always
 										// persist with the stale (unticked) value.
-										if (apiKey && baseUrl) {
+										if (apiKey && effectiveBaseUrl) {
 											toast.info(
 												"Paste the key, tick Remember if you want it saved, then Save.",
 											);
@@ -461,50 +558,91 @@ export function AISettingsDialog({
 						</Label>
 						{modelOptions.length > 0 ? (
 							<div>
-								<Input
-									value={modelQuery}
-									onChange={(e) => setModelQuery(e.target.value)}
-									placeholder={`Search ${modelOptions.length} models…`}
-									aria-label="Search models"
-									className="h-9 text-[12px]"
-								/>
-								<div className="mt-1.5 max-h-40 overflow-auto rounded-md border border-white/[0.06] bg-[#18181F]">
-									{filteredModelOptions.map((m) => {
-										const selected = m === model;
-										return (
-											<button
-												key={m}
-												type="button"
-												onClick={() => setModel(m)}
-												className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-white/[0.04] ${
-													selected
-														? "bg-white/[0.06] text-[#F4F2FA]"
-														: "text-[#C7C7CF]"
-												}`}
-											>
-												<span className="flex-1 truncate">{m}</span>
-												{selected && (
-													<span className="shrink-0 text-[10px] text-[#A5A1B5]">
-														current
-													</span>
-												)}
-											</button>
-										);
-									})}
-									{filteredModelOptions.length === 0 && (
-										<div className="px-2.5 py-2 text-[11px] text-[#6F6F78]">
-											No models match —{" "}
-											<button
-												type="button"
-												onClick={() => setModel(modelQuery.trim())}
-												disabled={!modelQuery.trim()}
-												className="text-[#B9A3FF] hover:underline disabled:opacity-50"
-											>
-												use “{modelQuery.trim()}” anyway
-											</button>
+								{/* Collapsed trigger: the confirmed selection. The list
+							    only expands on demand — Enter/click confirms and
+							    collapses again. Persist still requires Save. */}
+								{!modelListOpen ? (
+									<button
+										type="button"
+										onClick={() => setModelListOpen(true)}
+										className="flex h-9 w-full items-center gap-2 rounded-md border border-white/[0.06] bg-[#18181F] px-3 text-left text-[12px] text-[#EAEAEA] hover:bg-white/[0.04]"
+										aria-haspopup="listbox"
+										aria-expanded={false}
+									>
+										<span className="flex-1 truncate">
+											{model || "Select a model…"}
+										</span>
+										<ChevronDown className="size-4 shrink-0 opacity-50" />
+									</button>
+								) : (
+									<div>
+										<Input
+											ref={searchInputRef}
+											value={modelQuery}
+											onChange={(e) => setModelQuery(e.target.value)}
+											onKeyDown={(e) => {
+												if (e.key === "Enter") {
+													// Confirm: first match wins; empty query
+													// keeps the current model.
+													e.preventDefault();
+													confirmModel(filteredModelOptions[0] ?? model);
+												} else if (e.key === "Escape") {
+													// First Escape clears the query, second
+													// one collapses. Never let it reach the
+													// dialog (which would close it).
+													e.preventDefault();
+													e.stopPropagation();
+													if (modelQuery) setModelQuery("");
+													else setModelListOpen(false);
+												}
+											}}
+											placeholder={`Search ${modelOptions.length} models… (Enter to pick)`}
+											aria-label="Search models"
+											className="h-9 text-[12px]"
+										/>
+										<div
+											ref={modelListRef}
+											className="mt-1.5 max-h-40 overflow-auto rounded-md border border-white/[0.06] bg-[#18181F]"
+										>
+											{filteredModelOptions.map((m) => {
+												const selected = m === model;
+												return (
+													<button
+														key={m}
+														type="button"
+														data-current={selected || undefined}
+														onClick={() => confirmModel(m)}
+														className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-white/[0.04] ${
+															selected
+																? "bg-white/[0.06] text-[#F4F2FA]"
+																: "text-[#C7C7CF]"
+														}`}
+													>
+														<span className="flex-1 truncate">{m}</span>
+														{selected && (
+															<span className="shrink-0 text-[10px] text-[#A5A1B5]">
+																current
+															</span>
+														)}
+													</button>
+												);
+											})}
+											{filteredModelOptions.length === 0 && (
+												<div className="px-2.5 py-2 text-[11px] text-[#6F6F78]">
+													No models match —{" "}
+													<button
+														type="button"
+														onClick={() => confirmModel(modelQuery.trim())}
+														disabled={!modelQuery.trim()}
+														className="text-[#B9A3FF] hover:underline disabled:opacity-50"
+													>
+														use “{modelQuery.trim()}” anyway
+													</button>
+												</div>
+											)}
 										</div>
-									)}
-								</div>
+									</div>
+								)}
 								{model ? (
 									<div className="mt-1 truncate text-[11px] text-[#6F6F78]">
 										Selected: {model}
@@ -529,7 +667,7 @@ export function AISettingsDialog({
 						</button>
 					</div>
 
-					{isCustom || showAdvanced ? (
+					{isCustom ? (
 						<div className="space-y-1.5">
 							<Label className="text-[11px] font-medium text-[#9A9AA3]">
 								Base URL
@@ -542,13 +680,18 @@ export function AISettingsDialog({
 							/>
 						</div>
 					) : (
-						<button
-							type="button"
-							className="text-[11px] text-[#6F6F78] hover:text-[#EAEAEA]"
-							onClick={() => setShowAdvanced(true)}
-						>
-							Advanced: override base URL
-						</button>
+						<div className="space-y-1.5">
+							<Label className="text-[11px] font-medium text-[#9A9AA3]">
+								Endpoint
+							</Label>
+							<div className="h-9 truncate rounded-md border border-white/[0.06] bg-[#18181F] px-3 text-[12px] leading-9 text-[#6F6F78]">
+								{preset.defaultBaseUrl}
+							</div>
+							<p className="text-[10.5px] leading-relaxed text-[#6F6F78]">
+								Fixed for {preset.label} — the provider, not the URL, selects
+								the endpoint. Use “Custom” for another endpoint.
+							</p>
+						</div>
 					)}
 					<label className="flex cursor-pointer items-start gap-2 text-[11px] text-[#9A9AA3]">
 						<input
