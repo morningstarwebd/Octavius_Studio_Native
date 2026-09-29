@@ -32,10 +32,47 @@ pub enum GatewayEvent {
     },
     Error {
         message: String,
+        /// Stable `AI_*` code (e.g. `AI_RATELIMIT`, `AI_PROVIDER`). Always
+        /// set by the gateway; defaults for forward-compat reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// Provider HTTP status when the fault came from an HTTP response.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<u16>,
+        /// Server `Retry-After` (seconds) when the provider sent one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry_after_secs: Option<u64>,
     },
     Done {
         finish_reason: String,
     },
+}
+
+/// Structured error constructor: code travels alongside the message so the
+/// UI renders `category` instead of regex-sniffing prose. Use
+/// [`fault_event`] when HTTP status / retry metadata is known.
+pub fn error_event(code: &str, message: String) -> GatewayEvent {
+    GatewayEvent::Error {
+        message,
+        code: Some(code.to_owned()),
+        status: None,
+        retry_after_secs: None,
+    }
+}
+
+/// Full-fidelity error constructor for faults with HTTP context.
+pub fn fault_event(
+    code: &str,
+    message: String,
+    status: Option<u16>,
+    retry_after_secs: Option<u64>,
+) -> GatewayEvent {
+    GatewayEvent::Error {
+        message,
+        code: Some(code.to_owned()),
+        status,
+        retry_after_secs,
+    }
 }
 
 /// Feed raw SSE bytes; returns complete `data:` payloads (without the prefix).
@@ -78,11 +115,7 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
     }
     let value: serde_json::Value = match serde_json::from_str(trimmed) {
         Ok(value) => value,
-        Err(_) => {
-            return vec![GatewayEvent::Error {
-                message: "AI_STREAM_PARSE_ERROR".into(),
-            }]
-        }
+        Err(_) => return vec![error_event("AI_PROVIDER", "AI_STREAM_PARSE_ERROR".into())],
     };
     // Provider-level error object: {"error": {"message": ...}}.
     if let Some(message) = value
@@ -90,9 +123,10 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
         .and_then(|error| error.get("message"))
         .and_then(|message| message.as_str())
     {
-        return vec![GatewayEvent::Error {
-            message: crate::ai::security::redact_secrets(message),
-        }];
+        return vec![error_event(
+            "AI_PROVIDER",
+            crate::ai::security::redact_secrets(message),
+        )];
     }
     let mut events = Vec::new();
     if let Some(choice) = value
@@ -100,27 +134,39 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
         .and_then(|c| c.as_array())
         .and_then(|a| a.first())
     {
-        // Some providers (and OpenRouter for some reasoning models) put a full
-        // `message` object — not a `delta` — on streaming chunks, or answer in
-        // a single non-stream-shaped chunk. Treat it like a delta so an answer
-        // in this shape is never silently dropped. `Null` entries are skipped
-        // by `flatten`.
-        let deltas: [&serde_json::Value; 2] = [
-            choice.get("delta").unwrap_or(&serde_json::Value::Null),
-            choice.get("message").unwrap_or(&serde_json::Value::Null),
-        ];
-        for delta in deltas.into_iter().filter(|v| !v.is_null()) {
-            // `content` is usually a string, but several providers stream it
-            // as an array of blocks (`[{type:"text",text:"…"}]`, sometimes
-            // mixed with `reasoning` blocks). A non-string shape used to be
-            // dropped without a word — now every text block is kept.
+        // Structure-level dedup: `delta` and `message` are two shapes of the
+        // SAME slot. If `delta` exists (non-null object) it wins and `message`
+        // is ignored entirely; `message` is only used when `delta` is absent.
+        // This is purely structural (presence of the object) — never string
+        // matching, never provider sniffing.
+        let delta: Option<&serde_json::Value> = match choice.get("delta") {
+            Some(v) if v.is_object() => Some(v),
+            _ => match choice.get("message") {
+                Some(v) if v.is_object() => Some(v),
+                _ => None,
+            },
+        };
+        if let Some(delta) = delta {
+            // Text: content string XOR content-array text blocks — one wins
+            // (string first if non-empty, else array blocks), never both.
+            // `content` cannot be both shapes at once; the string branch
+            // returns without also scanning the array.
+            let mut emitted_string_content = false;
             match delta.get("content") {
                 Some(serde_json::Value::String(text)) if !text.is_empty() => {
                     events.push(GatewayEvent::TextDelta {
                         delta: crate::ai::security::redact_secrets(text),
                     });
+                    emitted_string_content = true;
                 }
-                Some(serde_json::Value::Array(blocks)) => {
+                _ => {}
+            }
+            // Collect content-array blocks once so reasoning and text each
+            // consult the same parsed view without double emission.
+            let mut array_texts: Vec<&str> = Vec::new();
+            let mut array_reasoning_texts: Vec<&str> = Vec::new();
+            if !emitted_string_content {
+                if let Some(blocks) = delta.get("content").and_then(|c| c.as_array()) {
                     for block in blocks {
                         let text = block
                             .get("text")
@@ -131,49 +177,65 @@ pub fn sse_payload_to_events(payload: &str) -> Vec<GatewayEvent> {
                             .and_then(|t| t.as_str())
                             .is_some_and(|t| t.contains("reasoning") || t.contains("thinking"));
                         match (text, is_reasoning) {
-                            (Some(reasoning), true) => events.push(GatewayEvent::Reasoning {
-                                delta: crate::ai::security::redact_secrets(reasoning),
-                            }),
-                            (Some(answer), false) => events.push(GatewayEvent::TextDelta {
-                                delta: crate::ai::security::redact_secrets(answer),
-                            }),
+                            (Some(reasoning), true) => array_reasoning_texts.push(reasoning),
+                            (Some(answer), false) => array_texts.push(answer),
                             _ => {}
                         }
                     }
                 }
-                _ => {}
             }
-            // Reasoning deltas: `reasoning` (OpenRouter) and `reasoning_content`
-            // (DeepSeek-style) are both common on free reasoning models.
-            for key in ["reasoning", "reasoning_content"] {
-                if let Some(text) = delta
-                    .get(key)
-                    .and_then(|c| c.as_str())
-                    .filter(|s| !s.is_empty())
-                {
+            for answer in array_texts {
+                events.push(GatewayEvent::TextDelta {
+                    delta: crate::ai::security::redact_secrets(answer),
+                });
+            }
+            // Reasoning: EXACTLY ONE event per chunk by structural precedence:
+            // reasoning_details[] (non-empty text found) → reasoning_content
+            // (non-empty string) → reasoning (non-empty string) → content-array
+            // reasoning blocks. First non-empty shape wins; the rest are
+            // duplicate echoes of the same token and are dropped.
+            let details_text: String = delta
+                .get("reasoning_details")
+                .and_then(|d| d.as_array())
+                .map(|details| {
+                    details
+                        .iter()
+                        .filter_map(|entry| {
+                            ["text", "reasoning", "content", "summary"]
+                                .into_iter()
+                                .find_map(|key| entry.get(key).and_then(|v| v.as_str()))
+                                .filter(|s| !s.is_empty())
+                        })
+                        .collect::<Vec<&str>>()
+                        .concat()
+                })
+                .unwrap_or_default();
+            if !details_text.is_empty() {
+                events.push(GatewayEvent::Reasoning {
+                    delta: crate::ai::security::redact_secrets(&details_text),
+                });
+            } else if let Some(text) = delta
+                .get("reasoning_content")
+                .and_then(|c| c.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                events.push(GatewayEvent::Reasoning {
+                    delta: crate::ai::security::redact_secrets(text),
+                });
+            } else if let Some(text) = delta
+                .get("reasoning")
+                .and_then(|c| c.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                events.push(GatewayEvent::Reasoning {
+                    delta: crate::ai::security::redact_secrets(text),
+                });
+            } else if !array_reasoning_texts.is_empty() {
+                let combined = array_reasoning_texts.concat();
+                if !combined.is_empty() {
                     events.push(GatewayEvent::Reasoning {
-                        delta: crate::ai::security::redact_secrets(text),
+                        delta: crate::ai::security::redact_secrets(&combined),
                     });
-                }
-            }
-            // Newer OpenRouter reasoning models stream thinking as
-            // `reasoning_details: [{type:"reasoning.text", text:"…"}]`
-            // INSTEAD of a `reasoning` string. The old code only read the
-            // string keys, so every thinking token from these models was
-            // discarded and a reasoning-only run looked exactly like an empty
-            // response. Any `text`/`reasoning`/`content` string found on an
-            // array entry counts as a reasoning delta.
-            if let Some(details) = delta.get("reasoning_details").and_then(|d| d.as_array()) {
-                for entry in details {
-                    let text = ["text", "reasoning", "content", "summary"]
-                        .into_iter()
-                        .find_map(|key| entry.get(key).and_then(|v| v.as_str()))
-                        .filter(|s| !s.is_empty());
-                    if let Some(text) = text {
-                        events.push(GatewayEvent::Reasoning {
-                            delta: crate::ai::security::redact_secrets(text),
-                        });
-                    }
                 }
             }
             if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
@@ -301,7 +363,7 @@ mod tests {
         ]));
         assert_eq!(events.len(), 1);
         match &events[0] {
-            GatewayEvent::Error { message } => {
+            GatewayEvent::Error { message, .. } => {
                 assert!(!message.contains("sk-abcdefghijklmnop1234"))
             }
             other => panic!("unexpected {other:?}"),
@@ -357,9 +419,9 @@ mod tests {
 
     /// OpenRouter streams thinking for newer reasoning models as
     /// `reasoning_details: [{type:"reasoning.text", text:"…"}]` with NO
-    /// `reasoning` string. These used to be discarded, so a reasoning-only
-    /// run (usage + stop, nothing else) surfaced as AI_EMPTY_RESPONSE even
-    /// though the provider was talking the whole time.
+    /// `reasoning` string. Structure-level dedup combines the entries of one
+    /// chunk into EXACTLY ONE reasoning event (concatenated in order) so a
+    /// multi-entry chunk never fans out into stutter downstream.
     #[test]
     fn reasoning_details_arrays_become_reasoning_events() {
         let events = sse_payload_to_events(
@@ -372,7 +434,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(deltas, vec!["Weighing", " options"]);
+        assert_eq!(deltas, vec!["Weighing options"]);
     }
 
     /// Some providers stream `content` as an array of blocks. A non-string
@@ -404,5 +466,73 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, GatewayEvent::Done { finish_reason } if finish_reason == "stop")));
+    }
+
+    /// (a) A chunk echoing one token in BOTH `delta` and `message` shapes is
+    /// one token, not two: `delta` wins structurally, `message` is ignored.
+    #[test]
+    fn delta_wins_over_message_without_double_counting() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"content":"Hello"},"message":{"content":"Hello"}}]}"#,
+        );
+        let texts: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::TextDelta { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, vec!["Hello"]);
+    }
+
+    /// (b) One thinking token echoed as both `reasoning` and
+    /// `reasoning_details[]` yields EXACTLY ONE reasoning event
+    /// (`reasoning_details` wins by precedence).
+    #[test]
+    fn reasoning_string_and_details_echo_yields_single_event() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning":"X","reasoning_details":[{"type":"reasoning.text","text":"X"}]}}]}"#,
+        );
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::Reasoning { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, vec!["X"]);
+    }
+
+    /// (c) Dedup is per-chunk structure only: legitimate repeats across two
+    /// chunks ("to" then " to") are preserved as two events.
+    #[test]
+    fn repeated_text_across_chunks_is_preserved() {
+        let first =
+            sse_payload_to_events(r#"{"choices":[{"delta":{"content":"to"}}]}"#);
+        let second =
+            sse_payload_to_events(r#"{"choices":[{"delta":{"content":" to"}}]}"#);
+        let mut texts: Vec<String> = Vec::new();
+        for e in first.into_iter().chain(second) {
+            if let GatewayEvent::TextDelta { delta } = e {
+                texts.push(delta);
+            }
+        }
+        assert_eq!(texts, vec!["to".to_string(), " to".to_string()]);
+    }
+
+    /// (d) A `reasoning_content`-only chunk yields exactly one reasoning event.
+    #[test]
+    fn reasoning_content_only_yields_single_event() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"reasoning_content":"thinking"}}]}"#,
+        );
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                GatewayEvent::Reasoning { delta } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, vec!["thinking"]);
     }
 }
