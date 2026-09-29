@@ -33,7 +33,14 @@ export type GatewayEvent =
 			arguments: string;
 	  }
 	| { type: "usage"; input_tokens: number; output_tokens: number }
-	| { type: "error"; message: string }
+	| {
+			type: "error";
+			message: string;
+			/** Structured AgentError code (always set by Rust; defaults to AI_PROVIDER for old payloads). */
+			code?: string | null;
+			status?: number | null;
+			retry_after_secs?: number | null;
+	  }
 	| { type: "done"; finish_reason: string }
 	/**
 	 * Unrecognized channel payload. Produced locally by `registerChannel`
@@ -65,6 +72,8 @@ export interface GatewayConnectionTest {
 	category: string;
 	message?: string | null;
 	rate_limited: boolean;
+	status?: number | null;
+	retry_after_secs?: number | null;
 }
 
 /** Two-turn agent-path probe report (P0-B). Every step is independently set. */
@@ -88,6 +97,9 @@ export interface GatewayAgentProbeReport {
 		| "round_trip"
 		| "final_text"
 		| null;
+	error_message?: string | null;
+	status?: number | null;
+	retry_after_secs?: number | null;
 }
 
 export interface GatewayStatus {
@@ -228,9 +240,42 @@ export function normalizeGatewayEvent(data: unknown): GatewayEvent {
 			case "reasoning":
 			case "tool_call_delta":
 			case "usage":
-			case "error":
 			case "done":
 				return data as GatewayEvent;
+			case "error": {
+				// Structured AgentError contract: Rust always sets `code`
+				// (e.g. AI_AUTH, AI_RATELIMIT, AI_MODEL...). Old payloads
+				// without code/status still work — default to AI_PROVIDER.
+				const message =
+					typeof record.message === "string" && record.message.length > 0
+						? record.message
+						: "AI_PROVIDER: unknown gateway error";
+				const code =
+					typeof record.code === "string" && record.code.length > 0
+						? record.code
+						: "AI_PROVIDER";
+				const status =
+					typeof record.status === "number" && Number.isFinite(record.status)
+						? record.status
+						: record.status === null
+							? null
+							: undefined;
+				const retryAfter =
+					typeof record.retry_after_secs === "number" &&
+					Number.isFinite(record.retry_after_secs) &&
+					(record.retry_after_secs as number) >= 0
+						? (record.retry_after_secs as number)
+						: record.retry_after_secs === null
+							? null
+							: undefined;
+				return {
+					type: "error",
+					message,
+					code,
+					...(status !== undefined ? { status } : {}),
+					...(retryAfter !== undefined ? { retry_after_secs: retryAfter } : {}),
+				};
+			}
 			default:
 				break;
 		}
@@ -312,10 +357,21 @@ export function gatewayGenerate(
 		providerId: string;
 		baseUrl?: string;
 		headers?: Record<string, string>;
+		runId?: string | null;
+		requestId?: string;
+		generation?: number | null;
 	},
 	transport: GatewayTransport = nativeTransport,
 ): Promise<GatewayLlmResponse> | null {
-	const { providerId, baseUrl, headers, ...rest } = body;
+	const {
+		providerId,
+		baseUrl,
+		headers,
+		runId,
+		requestId,
+		generation,
+		...rest
+	} = body;
 	return transport.invoke<GatewayLlmResponse>("octavius_ai_generate", {
 		request: {
 			provider_id: providerId,
@@ -324,6 +380,9 @@ export function gatewayGenerate(
 			max_tokens: rest.max_tokens ?? null,
 			temperature: rest.temperature ?? null,
 			stream_id: null,
+			run_id: runId ?? null,
+			request_id: requestId ?? null,
+			generation: generation ?? null,
 			...rest,
 		},
 	});
@@ -358,6 +417,9 @@ export function gatewayStream(
 		baseUrl?: string;
 		headers?: Record<string, string>;
 		streamId?: string;
+		runId?: string | null;
+		requestId?: string;
+		generation?: number | null;
 	},
 	onEvent: (event: GatewayEvent) => void,
 	transport: GatewayTransport = nativeTransport,
@@ -415,7 +477,16 @@ export function gatewayStream(
 		channel.dispose();
 	};
 	settleRef = settle;
-	const { providerId, baseUrl, headers, streamId: _ignored, ...rest } = body;
+	const {
+		providerId,
+		baseUrl,
+		headers,
+		streamId: _ignored,
+		runId,
+		requestId,
+		generation,
+		...rest
+	} = body;
 	// Rust's `octavius_ai_stream` returns ONLY after its read loop has ended, so
 	// the invoke resolution is AUTHORITATIVE: the provider is done. Any channel
 	// event it emitted before returning is already queued for the webview, so a
@@ -447,6 +518,7 @@ export function gatewayStream(
 					type: "error",
 					message:
 						"AI_EMPTY_STREAM: the provider returned no events at all. The free tier may be rejecting or queuing this model.",
+					code: "AI_EMPTY_STREAM",
 				});
 				return;
 			}
@@ -468,6 +540,9 @@ export function gatewayStream(
 					max_tokens: rest.max_tokens ?? null,
 					temperature: rest.temperature ?? null,
 					stream_id: streamId,
+					run_id: runId ?? null,
+					request_id: requestId ?? null,
+					generation: generation ?? null,
 					...rest,
 				},
 				// Tauri maps top-level args camelCase → snake_case (`onEvent` →
