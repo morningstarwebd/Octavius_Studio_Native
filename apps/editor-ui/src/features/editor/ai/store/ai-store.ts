@@ -26,6 +26,11 @@ import {
  * Deliberately NOT persisted (no zustand `persist`, no localStorage, no
  * IndexedDB). On reload the vault session is empty unless the user opted
  * into OS-store persistence ("Remember on this PC").
+ *
+ * There is deliberately NO tool/capability state here. Agent X is always an
+ * agent: the registry is built unconditionally and model capability (probed
+ * automatically, cached per provider+model) decides whether tool calling can
+ * actually occur. The user never configures the agent's internals.
  */
 interface AIStoreState {
 	connection: AIConnectionConfig | null;
@@ -33,15 +38,6 @@ interface AIStoreState {
 	gateway: GatewayStatus | null;
 	busy: boolean;
 	lastError: string | null;
-	/**
-	 * Whether Agent X sends the full editor tool set (~150 schemas) to the
-	 * model. Small/free models routinely stall or return nothing on that
-	 * payload, while working fine in a plain chat client. Turning this off
-	 * gives a text-only agent — the fastest way to confirm a model works at
-	 * all before blaming the editor.
-	 */
-	sendTools: boolean;
-	setSendTools: (value: boolean) => void;
 	setConnection: (cfg: AIConnectionConfig | null) => void;
 	clearConnection: () => void;
 	/**
@@ -106,8 +102,6 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 	gateway: null,
 	busy: false,
 	lastError: null,
-	sendTools: true,
-	setSendTools: (value) => set({ sendTools: value }),
 	setConnection: (cfg) => {
 		if (!cfg) {
 			set({ connection: null });
