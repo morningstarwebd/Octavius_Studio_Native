@@ -157,7 +157,7 @@ export class BrowserUsePiAdapter {
     return Array.isArray(value) ? value : [];
   }
 
-  // GATE 9: bounded structural page source for Makra extraction. Read-only
+  // Bounded structural page source for structured extraction. Read-only
   // snapshot (outerHTML + rendered text); never navigates, never inputs.
   // Credential values cannot appear: input value attributes are stripped
   // (mirroring observe()'s credential exclusion) and innerText never
