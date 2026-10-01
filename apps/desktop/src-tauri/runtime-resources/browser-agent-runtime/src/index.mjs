@@ -64,6 +64,18 @@ async function handle(request) {
     if (t === "page.forward") return respond("operation.ok", request.requestId, { observation: await adapter.forward(tabOf(request)) });
     if (t === "page.reload") return respond("operation.ok", request.requestId, { observation: await adapter.reload(tabOf(request)) });
     if (t === "page.observe") return respond("operation.ok", request.requestId, { observation: await adapter.observe(tabOf(request)) });
+    // GATE 9: read-only structural page source (outerHTML + rendered text)
+    // for structured extraction. No navigation, no input, no credentials.
+    if (t === "page.source") {
+      try { return respond("operation.ok", request.requestId, { source: await adapter.pageSource(tabOf(request)) }); }
+      catch (error) { return fail(request.requestId, "EXTRACTION_UNAVAILABLE", error.message); }
+    }
+    // GATE 8: structural link extraction (resolved hrefs + block context)
+    // for browser-grounded search cards. Read-only; no navigation.
+    if (t === "page.links") {
+      try { return respond("operation.ok", request.requestId, { links: await adapter.links(tabOf(request)) }); }
+      catch (error) { return fail(request.requestId, "EXTRACTION_UNAVAILABLE", error.message); }
+    }
     if (t === "input.click") {
       try {
         const observation = await adapter.click(tabOf(request), request.element_id ?? request.elementId, request.ref ?? null);
