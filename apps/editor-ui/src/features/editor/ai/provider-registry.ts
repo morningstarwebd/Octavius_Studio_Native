@@ -8,7 +8,10 @@ import {
 	gatewayTest,
 	nativeTransport,
 } from "./gateway/gateway-client";
-import { setToolSupport } from "./runtime/model-capabilities";
+import {
+	getToolSupport,
+	setToolSupport,
+} from "./runtime/model-capabilities";
 import { redactSecrets } from "./security/credentials";
 import type { AIConnectionConfig } from "./types";
 
@@ -366,4 +369,45 @@ export async function probeAgentPath(
 			realMessage ??
 			`Agent path failed at step "${step ?? "unknown"}" (${code}).`,
 	};
+}
+
+/** Injection seam so the readiness gate is testable without a live gateway. */
+export interface AgentPathProbeDeps {
+	probe?: (
+		cfg: AIConnectionConfig,
+		signal?: AbortSignal,
+		transport?: GatewayTransport,
+	) => Promise<AgentProbeResult>;
+}
+
+/**
+ * INVARIANT C + D: automatic, silent agent-path readiness.
+ *
+ * The user never runs a probe and never sees a diagnostics screen. When a
+ * provider/model pair is unknown, this establishes L3 (tool calling) once,
+ * caches the verdict, and lets the run proceed. A transport failure throws
+ * (it says nothing about tool support and must not poison the cache); a
+ * tool-capability failure resolves to `false` so the caller can fall back to
+ * plain chat with a natural-language explanation.
+ *
+ * `probeAgentPath` returns `AgentProbeResult` with `steps` directly on the
+ * result — there is no nested `report` wrapper.
+ */
+export async function ensureAgentPathProbed(
+	cfg: AIConnectionConfig,
+	deps: AgentPathProbeDeps = {},
+): Promise<boolean> {
+	const cached = getToolSupport(cfg.id, cfg.model);
+	if (cached !== null) return cached;
+
+	const probe = deps.probe ?? probeAgentPath;
+	const res = await probe(cfg);
+
+	if (!res.steps?.stream) {
+		throw new Error(
+			res.error ?? res.detail ?? "Agent transport failed before tool calling.",
+		);
+	}
+
+	return res.steps.tool_call === true;
 }
