@@ -65,7 +65,7 @@ async function handle(request) {
     if (t === "page.reload") return respond("operation.ok", request.requestId, { observation: await adapter.reload(tabOf(request)) });
     if (t === "page.observe") return respond("operation.ok", request.requestId, { observation: await adapter.observe(tabOf(request)) });
     // GATE 9: read-only structural page source (outerHTML + rendered text)
-    // for Makra extraction. No navigation, no input, no credentials.
+    // for structured extraction. No navigation, no input, no credentials.
     if (t === "page.source") {
       try { return respond("operation.ok", request.requestId, { source: await adapter.pageSource(tabOf(request)) }); }
       catch (error) { return fail(request.requestId, "EXTRACTION_UNAVAILABLE", error.message); }
