@@ -11,8 +11,8 @@ export {
  * GATE 6: deterministic capability planner (locked plan §9).
  *
  * A COARSE pre-selector, not a semantic interpreter: it grants tool CLASSES
- * per request. Agent X decides the actual calls (including whether Makra is
- * needed) within the grant. It is never LLM-selected and runs inside
+ * per request. Agent X decides the actual calls (including whether structured
+ * extraction is needed) within the grant. It is never LLM-selected and runs inside
  * `prepareStep` BEFORE each model call — the SDK-native ordering of the
  * locked "Planner → Composer → ToolLoopAgent" topology.
  *
@@ -308,6 +308,70 @@ function mediaScore(text: string): number {
 	return score;
 }
 
+/**
+ * Does an external-media request need the VISIBLE browser, or is the fast
+ * structured stock provider enough?
+ *
+ * The locked plan (06.1) forbids routing on the literal word "browser": the
+ * canonical request "Find me some scenic city sunset skyline footage" contains
+ * no such word yet the agent must be able to research it in the browser the
+ * user can see. This predicate only decides whether the browser path is
+ * AVAILABLE; the LLM still chooses between the two paths inside the grant.
+ *
+ * Browser-worthy: an explicit site/platform, "online"/"on the web", a request
+ * to download or place the result, or a visibly-inspectable gallery.
+ */
+const NAMED_SITES =
+	/\b(youtube|vimeo|pexels|pixabay|unsplash|instagram|tiktok|reddit|twitter|x\.com|facebook|linkedin|github|dailymotion|imgur|stock footage site|archive\.org)\b/i;
+const EXTERNAL_MARKERS =
+	/\b(online|on the web|from the web|on the internet|somewhere online|off the web|download (it|this|them)|from (a )?site)\b/i;
+const INSPECT_MARKERS =
+	/\b(look (at|through|for)|browse|scroll through|see (the )?results|what'?s available|show me what)\b/i;
+
+/**
+ * A named site only implies browser research when the user is RETRIEVING from
+ * it. "Export this for YouTube" names a destination, not a source, so the
+ * site name alone must not open a browser.
+ */
+const RETRIEVAL_OR_BROWSER_VERBS =
+	/\b(find|search|look|browse|open|go to|visit|navigate|see|show|check|download|get|fetch|grab)\b/i;
+
+function browserWorthyResearch(text: string): boolean {
+	if (NAMED_SITES.test(text) && RETRIEVAL_OR_BROWSER_VERBS.test(text)) return true;
+	if (EXTERNAL_MARKERS.test(text)) return true;
+	if (INSPECT_MARKERS.test(text)) return true;
+	// Placing a RETRIEVED asset on the timeline implies the visible download
+	// chain. Guarded by a retrieval/placement verb so a pure local edit
+	// ("Render the timeline") never opens a browser.
+	if (
+		RETRIEVAL_OR_BROWSER_VERBS.test(text) &&
+		/\b(timeline|import (it|this|them)|add it to|put it)\b/i.test(text)
+	)
+		return true;
+	return false;
+}
+
+/**
+ * An explicit structured-provider cue: the user named a stock library, so the
+ * fast path is unambiguously the right one and no browser window is needed.
+ */
+const STRUCTURED_MEDIA_CUES =
+	/\b(stock|pexels|pixabay|shutterstock|getty images?|adobe stock|artgrid|envato)\b/i;
+
+/**
+ * Should the browser path be added to an external-media request?
+ *
+ * Locked plan 06.1: a bare "find me a video of …" is the AGENT's decision —
+ * it may pick the fast structured provider OR visible browser research
+ * depending on specificity and whether results need visual inspection. For
+ * that choice to exist at all, BOTH paths must be inside the grant. Only an
+ * explicit stock-library cue narrows it to the structured path, because there
+ * the user has already named where the footage should come from.
+ */
+function grantBrowserForMedia(text: string): boolean {
+	return !STRUCTURED_MEDIA_CUES.test(text);
+}
+
 /** Locked slash → profile mapping (target state; consumed by GATE 11). */
 function slashPlan(slash: string): Plan {
 	const name = slash.replace(/^\//, "").toLowerCase();
@@ -392,12 +456,11 @@ export function planCapabilities(text: string, slash: string | null): Plan {
 	);
 	if (
 		on("deep_browser") ||
-		(on("media") &&
-			!localMediaLibrary &&
-			/timeline|import|download/i.test(text))
+		browserWorthyResearch(text) ||
+		(on("media") && !localMediaLibrary && grantBrowserForMedia(text))
 	) {
 		set.add("deep_browser");
-		reasons.push("deep_browser: open/download/place intent");
+		reasons.push("deep_browser: external research / place intent");
 	}
 	// Pointing at the PROJECT media panel/library is a local-asset intent, not
 	// a stock-search intent — never route it to the Pexels search profile.
