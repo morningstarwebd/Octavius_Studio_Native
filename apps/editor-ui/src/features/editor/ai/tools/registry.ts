@@ -93,7 +93,7 @@ BROWSER:
 - Do not request arbitrary JavaScript, browser evaluation, or browser scripts. Do not control a second hidden browser.
 - For sensitive clicks, call browser_authorize_action first and pass its one-time token to browser_click. Downloads are approved and receive a native one-time capability before execution.
 - Browser downloads, imports, and timeline placement use native approval and opaque download ids; never invent local paths.
-- Makra is optional and extracts structured data from an explicit URL; it never controls the browser or editor.
+- Structured extraction is local and free: the owned browser reads the page and a dependency-free DOM parse shapes it. It never controls the browser or editor.
 
 MEDIA SEARCH (Pexels, session BYOK key in Media Sources — stays in memory, never persisted):
 - find media / stock footage / b-roll / "horses by the sea" -> search_media (visual: query typing, skeletons → real thumbnails → previews)
