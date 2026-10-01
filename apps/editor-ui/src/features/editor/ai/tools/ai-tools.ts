@@ -9,10 +9,13 @@ import { applyAutoCutSilence } from "@/features/editor/engine/silence-apply";
 import { engineStore } from "@/features/editor/engine";
 import { runTranscription } from "../utils/transcribe";
 import type { AnalysisMode } from "@/features/editor/engine/silence-types";
-import { resolveClipStrict, resolveUploadStrict, getClipSourceUrl, resolveUploadFile, resolutionError } from "./resolve";
+import { resolveClipStrict, resolveUploadStrict, getClipSourceUrl, resolveUploadFile, resolutionError, resolveUploadCandidates } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { needsInputResult } from "./preconditions";
+import { SILENCE_INTENSITIES } from "./silence-modes";
+import { near, verifyPostcondition } from "./verification";
 
-const INTENSITIES = ["conservative", "balanced", "aggressive"] as const;
+const INTENSITIES = SILENCE_INTENSITIES;
 const LANGS = ["hi", "en", "hinglish"] as const;
 const TRANSCRIBE_INTENSITIES = ["light", "medium", "aggressive"] as const;
 
@@ -20,7 +23,7 @@ export function buildAITools() {
   return {
     transcribe_media: tool({
       description:
-        "Transcribe a media asset into word-level captions. Identify the asset by fileId or fileName. Set applyToTimeline=true to write captions onto the subtitle track. ROUTING: the AI work runs through the user's configured agent provider when it has an audio transcription endpoint; otherwise it falls back to the caption backend's own pipeline automatically. May take a while for long files.",
+        "Transcribe a media asset into word-level captions using the LOCAL CAPTION BACKEND (it is started automatically; the audio never leaves this machine and the agent provider is NOT used for transcription). Identify the asset by fileId or fileName. Set applyToTimeline=true to write the captions onto the subtitle track. language: pass it when the user states one; otherwise omit and the backend auto-detects, asking only if detection is not confident. May take a while for long files.",
       inputSchema: zodSchema(
         z.object({
           fileId: z.string().optional(),
@@ -42,7 +45,30 @@ export function buildAITools() {
       }) => {
         const r = resolveUploadStrict(fileId ?? fileName);
         if (r.status === "ambiguous") return resolutionError(r, "media assets");
-        if (!r.match) return { ok: false, error: "Media asset not found." };
+        if (!r.match) {
+          // Locked plan 05.4: several plausible assets are a QUESTION, never
+          // "Media asset not found." Listing them lets "the second one" resume.
+          const state = engineStore.getState();
+          const ask = resolveUploadCandidates(
+            state.uploads,
+            state.ui?.selection?.[0] ?? null,
+          );
+          if (ask) {
+            return needsInputResult({
+              tool: "transcribe_media",
+              kind: "selection",
+              resolved: {},
+              missing: ["fileId"],
+              question: ask.question,
+              candidates: ask.candidates,
+            });
+          }
+          return {
+            ok: false,
+            error:
+              "I could not find that media asset. It may not be imported yet — import it into Project Media first, or name an existing file.",
+          };
+        }
         const upload = r.match;
         const file = await resolveUploadFile(upload);
         if (!file) {
@@ -68,7 +94,7 @@ export function buildAITools() {
 
     analyze_silence: tool({
       description:
-        "Analyze a clip for silent / dead-air regions. Identify the clip by clipId or use the selected clip. Returns the silence gaps and how much time could be removed.",
+        "Analyze a clip for silent / dead-air regions WITHOUT modifying the timeline. Identify the clip by clipId or use the selected clip. Returns the silence gaps and how much time could be removed. `mode` is a USER DECISION: if missing, this tool asks how aggressively to measure instead of guessing.",
       inputSchema: zodSchema(
         z.object({
           clipId: z.string().optional(),
@@ -79,8 +105,27 @@ export function buildAITools() {
       execute: async ({ clipId, mode }) => {
         const r = resolveClipStrict(clipId);
         if (r.status === "ambiguous") return resolutionError(r, "clips");
-        if (!r.match) return { ok: false, error: "Clip not found." };
+        if (!r.match) {
+          return {
+            ok: false,
+            error:
+              "Clip not found. Select a clip on the timeline or name one (e.g. \"the second clip on V2\").",
+          };
+        }
         const clip = r.match;
+        // Read-only: asking costs nothing and keeps the same contract as
+        // remove_silence, but this tool never mutates in any case.
+        if (mode == null) {
+          return needsInputResult({
+            tool: "analyze_silence",
+            kind: "clarification",
+            resolved: { clipId: clip.id },
+            missing: ["mode"],
+            question:
+              "How aggressively should I measure silence — conservative, balanced, or aggressive?",
+            choices: [...INTENSITIES],
+          });
+        }
         const sourceUrl = await getClipSourceUrl(clip);
         if (!sourceUrl) {
           return {
@@ -91,11 +136,14 @@ export function buildAITools() {
         const result = await analyzeClipSpeechIslands(
           clip.id,
           sourceUrl,
-          (mode ?? "balanced") as AnalysisMode,
+          mode as AnalysisMode,
         );
         return {
           ok: true,
+          verified: true,
+          changed: false,
           clipId: clip.id,
+          mode,
           totalDurationMs: result.totalDurationMs,
           removableDurationMs: result.removableDurationMs,
           removablePercentage: Math.round(result.removablePercentage),
@@ -110,7 +158,7 @@ export function buildAITools() {
 
     remove_silence: tool({
       description:
-        "Remove silent / dead-air regions from a clip by cutting and rippling the timeline. Identify the clip by clipId or use the selected clip. Destructive.",
+        "Remove silent / dead-air regions from a clip by cutting and rippling the timeline. Identify the clip by clipId or use the selected clip. `mode` is a USER DECISION: if it is missing, this tool returns needsInput and asks how aggressively to cut instead of guessing. Destructive.",
       inputSchema: zodSchema(
         z.object({
           clipId: z.string().optional(),
@@ -121,8 +169,28 @@ export function buildAITools() {
       execute: async ({ clipId, mode }) => {
         const r = resolveClipStrict(clipId);
         if (r.status === "ambiguous") return resolutionError(r, "clips");
-        if (!r.match) return { ok: false, error: "Clip not found." };
+        if (!r.match) {
+          return {
+            ok: false,
+            error:
+              "Clip not found. Select a clip on the timeline or name one (e.g. \"the second clip on V2\").",
+          };
+        }
         const clip = r.match;
+        // INVARIANT E: `mode` is a user-choice field. Never default it — a
+        // wrong aggressiveness setting silently destroys pauses the editor
+        // wanted. Ask instead, and let the run resume with the answer.
+        if (mode == null) {
+          return needsInputResult({
+            tool: "remove_silence",
+            kind: "clarification",
+            resolved: { clipId: clip.id },
+            missing: ["mode"],
+            question:
+              "How aggressively should I remove the silence — conservative, balanced, or aggressive?",
+            choices: [...INTENSITIES],
+          });
+        }
         const sourceUrl = await getClipSourceUrl(clip);
         if (!sourceUrl) {
           return {
@@ -133,7 +201,7 @@ export function buildAITools() {
         const analysis = await analyzeClipSpeechIslands(
           clip.id,
           sourceUrl,
-          (mode ?? "balanced") as AnalysisMode,
+          mode as AnalysisMode,
         );
         const previewRegions = buildPreviewRegions(
           analysis,
@@ -149,9 +217,17 @@ export function buildAITools() {
         } finally {
           engineStore.endBatch();
         }
+        // INVARIANT I: verify by RE-READING state, never by declaration.
+        const after = engineStore.getState().clips[clip.id];
+        const v = verifyPostcondition(after, (c) =>
+          near(c.display.to - c.display.from, cutPlan.finalDurationMs, 1),
+        );
         return {
           ok: true,
+          verified: v.verified,
+          changed: cutPlan.cutCount > 0,
           clipId: clip.id,
+          mode,
           finalDurationMs: cutPlan.finalDurationMs,
           removedMs: cutPlan.originalDurationMs - cutPlan.finalDurationMs,
           cutCount: cutPlan.cutCount,
