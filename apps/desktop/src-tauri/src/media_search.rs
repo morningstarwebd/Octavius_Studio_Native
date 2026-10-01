@@ -433,8 +433,8 @@ pub fn extract_video_file(_page_url: &str, html: &str) -> Option<(String, Option
         thumb = Some(html[abs..end].to_owned());
         break;
     }
-    let title = crate::makra::dom_fallback::first_block(html, "title")
-        .map(|inner| crate::makra::dom_fallback::inner_text(&inner));
+    let title = crate::html_dom::first_block(html, "title")
+    .map(|inner| crate::html_dom::inner_text(&inner));
     Some((file, thumb, title))
 }
 
