@@ -36,12 +36,13 @@ use ai::streaming::GatewayEvent;
 
 pub mod ai;
 pub mod browser;
-pub mod makra;
+pub mod html_dom;
 pub mod media_fetch;
 pub mod media_providers;
 pub mod media_search;
 pub mod preview_pipeline;
 pub mod preview_sink;
+pub mod research;
 mod startup_probe;
 use media_providers::MediaProviderCache;
 use preview_pipeline::{
@@ -1654,14 +1655,19 @@ fn octavius_browser_add_to_timeline(
     })
 }
 
+/// Structured extraction from ONE explicit https:// URL.
+///
+/// Local and free: the owned Chromium reads the page, a dependency-free DOM
+/// parse shapes it to the requested schema. No LLM call, no network request,
+/// no API key. Fields the page does not expose come back in `missing` with
+/// `partial: true`.
 #[tauri::command]
 async fn octavius_research_extract(
     state: State<'_, AppState>,
     url: String,
     schema: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    // GATE 9: validate → browser PageSource → DOM → Local → Hosted.
-    makra::research_extract(&state.ai, &state.browser, url, schema).await
+    research::research_extract(&state.ai, &state.browser, url, schema).await
 }
 
 /// Undo the last undoable gesture on the managed store.
