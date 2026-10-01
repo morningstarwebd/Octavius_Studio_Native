@@ -16,6 +16,7 @@ import {
 import {
 	beginAgentRun,
 	endAgentRun,
+	getActiveAgentRun,
 	recordAgentStep,
 	withAgentTaskEnvelope,
 } from "../runtime/agent-tasks";
@@ -25,12 +26,29 @@ import {
 	type QueuedVisionFrame,
 	useVisionQueue,
 } from "../runtime/frame-capture";
-import { getToolSupport } from "../runtime/model-capabilities";
+import { resolveAgentReadiness } from "../runtime/agent-readiness";
+import {
+	escalateGrant,
+	initRunGrant,
+	releaseRunGrant,
+} from "../runtime/capability-grant";
+import { clearPendingForRun } from "../runtime/pending-tasks";
+import {
+	type PendingTask,
+	consumePending,
+	getPendingForRun,
+	resolvePendingAnswer,
+} from "../runtime/pending-tasks";
+import {
+	getTaskContext,
+	renderTaskContextBlock,
+} from "../runtime/task-context";
 import { recordAgentPlan, recordUsageStep } from "../runtime/usage-store";
 import { safeError } from "../security/credentials";
 import { composePersonalization } from "../skills/skills-store";
 import { useAIStore } from "../store/ai-store";
 import {
+	composeToolNames,
 	extractPlanningText,
 	isActionableRequest,
 	isTrivialIntent,
@@ -38,6 +56,7 @@ import {
 	planCapabilities,
 	planRequest,
 } from "../tools/capability-planner";
+import type { ToolProfileId } from "../tools/tool-profiles";
 import {
 	MAX_AGENT_STEPS,
 	SYSTEM_PROMPT,
@@ -74,22 +93,88 @@ function visionMessage(frame: QueuedVisionFrame) {
 	};
 }
 
+/** The most recent user-authored text, used to answer a pending question. */
+function latestUserText(messages: unknown): string {
+	if (!Array.isArray(messages)) return "";
+	for (let i = messages.length - 1; i >= 0; i -= 1) {
+		const m = messages[i] as { role?: string; content?: unknown };
+		if (m?.role !== "user") continue;
+		const text = extractPlanningText([m]);
+		if (text) return text;
+	}
+	return "";
+}
+
+/**
+ * Fold the user's answer into the pending task's already-resolved arguments so
+ * the ORIGINAL tool can be re-invoked with a complete input.
+ */
+function mergePendingAnswer(
+	pending: PendingTask,
+	value: string,
+): Record<string, unknown> {
+	const args: Record<string, unknown> = { ...pending.resolved };
+	for (const field of pending.missing) {
+		// A selection answer is an object id; a clarification answer is a value.
+		args[field] = value;
+	}
+	return args;
+}
+
+/**
+ * The instruction block for a pending question.
+ *
+ * The LLM phrases the question naturally — this text only supplies the machine
+ * facts (which task, which tool, what was already decided) so it does not have
+ * to reconstruct them from chat history.
+ */
+function renderPendingInstruction(
+	pending: PendingTask,
+	answer: string | null,
+): string {
+	if (answer === null) {
+		return [
+			`OPEN QUESTION — the previous reply did not answer it. Ask it again, naturally, and do NOT perform any action:`,
+			`question: ${pending.question}`,
+			...(pending.candidates?.length
+				? [
+						`candidates: ${pending.candidates
+							.map((c, i) => `${i + 1}. ${c.name}`)
+							.join("; ")}`,
+					]
+				: []),
+			...(pending.choices?.length ? [`options: ${pending.choices.join(", ")}`] : []),
+		].join("\n");
+	}
+	return [
+		`RESUME THE OPEN TASK — do not start a new one.`,
+		`task: ${pending.intent}`,
+		`next action: call ${pending.tool} with ${JSON.stringify(
+			mergePendingAnswer(pending, answer),
+		)}`,
+		`then verify the result and report what actually happened.`,
+	].join("\n");
+}
+
 export function useAgentChat() {
 	const connection = useAIStore((s) => s.connection);
-	const sendTools = useAIStore((s) => s.sendTools);
 	// P0-B: generation owned by the latest sendWithRun. prepareStep reads it
 	// at STEP time (not memo time), so a superseded or cancelled run aborts
 	// instead of transmitting another provider request.
 	const activeGeneration = useRef<number | null>(null);
 
+	// Agent X is always an agent. The tool registry is built unconditionally:
+	// there is no user-facing switch that can turn the agent into a plain chat
+	// client. Whether tool calling can actually OCCUR is decided by model
+	// capability (auto-probed, cached per provider+model) inside prepareStep,
+	// never by product settings.
 	const tools = useMemo(() => {
-		if (!sendTools) return {};
 		const cfg = useAIStore.getState().connection;
 		return withAgentTaskEnvelope(buildEditorTools(), {
 			model: cfg?.model ?? null,
 			provider: cfg?.id ?? null,
 		});
-	}, [connection, sendTools]);
+	}, [connection]);
 
 	const agent = useMemo(() => {
 		const cfg: AIConnectionConfig | null = connection ?? null;
@@ -114,6 +199,18 @@ export function useAgentChat() {
 					if (gen == null || !isCurrentRun(gen)) {
 						throw new DOMException("Aborted", "AbortError");
 					}
+					// Set only when this step resumes an answered PendingTask, so
+					// the caller can carry the completed arguments to the tool.
+					let pendingResume: {
+						tool: string;
+						args: Record<string, unknown>;
+					} | null = null;
+					// Task-scoped memory (intent, chosen candidate, download id,
+					// placement) so a resumed step does not re-derive the task from
+					// chat history.
+					const currentTaskContext = getTaskContext(
+						getActiveAgentRun()?.id ?? null,
+					);
 					// ── LAYER 1+2: classify and plan FIRST (pure string work,
 					// no I/O). The control plane decides what the request is
 					// before it pays to build anything for it.
@@ -136,29 +233,71 @@ export function useAgentChat() {
 						profiles = [];
 					} else {
 						const planningText = extractPlanningText(messages);
-						// P2: deterministic trivial-intent fast path. Pure
-						// chatter ("hi", "thanks") runs the SAME ToolLoopAgent
-						// with zero tools — no planner scoring, no tool
-						// payload, no reasoning essay. Anything ambiguous
-						// falls through.
-						if (isTrivialIntent(planningText)) {
+						// INVARIANT F: a pending question is resumed, not restarted.
+						// The user's next message is interpreted against the open
+						// task, and the same tool is re-invoked with the completed
+						// arguments instead of the agent re-deriving the whole task
+						// from chat history.
+						const liveRun = getRunTelemetry();
+						const pending = getPendingForRun(liveRun?.runId ?? null);
+						if (pending) {
+							const answer = resolvePendingAnswer(
+								pending,
+								latestUserText(messages),
+							);
+							if (answer) {
+								// Re-invoke the ORIGINAL tool with the answer folded
+								// into its already-resolved arguments.
+								const merged = mergePendingAnswer(pending, answer.value);
+								notice = renderPendingInstruction(pending, answer.value);
+								const request = planRequest(planningText, null, tools);
+								profiles = escalateGrant(
+									liveRun?.runId ?? null,
+									request.profiles as ToolProfileId[],
+								);
+								activeTools = composeToolNames(
+									profiles as ToolProfileId[],
+								).filter((name) => name in tools);
+								consumePending(pending.id);
+								if (liveRun) {
+									onTransition(liveRun.runId, "streaming");
+								}
+								recordAgentPlan(profiles, activeTools.length);
+								pendingResume = { tool: pending.tool, args: merged };
+							} else {
+								// The reply did not resolve the question: re-ask and
+								// send no tools, so nothing can mutate.
+								mode = "chat-only";
+								activeTools = [];
+								notice = renderPendingInstruction(pending, null);
+								recordAgentPlan(profiles, 0);
+							}
+						} else if (isTrivialIntent(planningText)) {
 							mode = "trivial";
 							profiles = ["editor_core"];
 							activeTools = [];
 							// GATE 7: ledger the zero-tool grant.
 							recordAgentPlan(profiles, 0);
 						} else {
-							// P1: known tool-less model — the session cache
-							// (probe + observed 400s) says this model cannot
-							// call functions. Never build a tool payload;
-							// classify intent so an actionable ask gets the
-							// cannot-execute notice instead of fake success,
-							// while chatter answers normally.
+							// INVARIANT C+D: tool capability is model-derived and
+							// established AUTOMATICALLY. An unknown provider/model
+							// pair is probed once here (cached per provider+model by
+							// `resolveAgentReadiness`); the user never runs a probe
+							// and never sees a diagnostics screen. A known tool-less
+							// model never gets a tool payload: an actionable ask gets
+							// the cannot-execute notice instead of fake success, while
+							// chatter answers normally.
 							const liveCfg = useAIStore.getState().connection;
-							const toolSupport = liveCfg
-								? getToolSupport(liveCfg.id, liveCfg.model)
-								: null;
-							if (toolSupport === false) {
+							const readiness = await resolveAgentReadiness(liveCfg);
+							if (!readiness.ready) {
+								// Transport/stream failure: report the real reason and
+								// do NOT poison the tool-support cache with `false`.
+								toast.error(readiness.error);
+								mode = "chat-only";
+								profiles = [];
+								activeTools = [];
+								recordAgentPlan([], 0);
+							} else if (readiness.toolSupport === false) {
 								mode = "chat-only";
 								const pre = planCapabilities(planningText, null);
 								profiles = pre.profiles;
@@ -171,11 +310,23 @@ export function useAgentChat() {
 								// GATE 7: ledger the zero-tool grant.
 								recordAgentPlan([], 0);
 							} else {
+								// INVARIANT G: the grant is MONOTONIC within a run.
+								// Re-planning from the latest text alone used to shrink
+								// it — "the second one" contains no browser words, so a
+								// browser workflow lost the ability to keep clicking.
+								// The fresh plan is merged into the run grant (grow
+								// only) and released when the run ends.
 								const request = planRequest(planningText, null, tools);
-								profiles = request.profiles;
-								activeTools = request.activeTools;
+								const runId = getRunTelemetry()?.runId ?? null;
+								profiles = escalateGrant(
+									runId,
+									request.profiles as ToolProfileId[],
+								);
+								activeTools = composeToolNames(
+									profiles as ToolProfileId[],
+								).filter((name) => name in tools);
 								// GATE 7: ledger what this provider request carries.
-								recordAgentPlan(request.profiles, request.activeTools.length);
+								recordAgentPlan(profiles, activeTools.length);
 							}
 						}
 					}
@@ -188,6 +339,9 @@ export function useAgentChat() {
 					const digest = ctx.digest ? buildProjectDigest() : "";
 					const browserContext = ctx.browser ? await buildBrowserContext() : "";
 					const block = [
+						pendingResume
+							? `RESUMING TASK CONTEXT:\n${renderTaskContextBlock(currentTaskContext)}`
+							: "",
 						personal ? `ACTIVE PERSONALIZATION:\n${personal}` : "",
 						digest
 							? `LIVE PROJECT DIGEST (auto-injected, current as of this step):\n${digest}`
@@ -200,7 +354,11 @@ export function useAgentChat() {
 						? `${SYSTEM_PROMPT}\n\n${block}\n\n${notice}`.trimEnd()
 						: `${SYSTEM_PROMPT}\n\n${notice}`.trimEnd();
 					if (activeTools === undefined) return { instructions };
-					return { instructions, activeTools };
+					return {
+						instructions,
+						activeTools,
+						...(pendingResume ? { toolChoice: pendingResume.tool as never } : {}),
+					};
 				},
 				onStepFinish: (step: unknown) => {
 					const usage = (
@@ -252,7 +410,13 @@ export function useAgentChat() {
 			// P0-B: close the run lifecycle so later gates read idle. The
 			// terminal transition also releases the vision drain.
 			const telemetry = getRunTelemetry();
-			if (telemetry) onTransition(telemetry.runId, "done");
+			if (telemetry) {
+				// INVARIANT G: the grant is scoped to one run. Release it so the
+				// NEXT task re-plans from its own text.
+				releaseRunGrant(telemetry.runId);
+				clearPendingForRun(telemetry.runId);
+				onTransition(telemetry.runId, "done");
+			}
 			activeGeneration.current = null;
 			// Safety net for aborts that did not originate in stopRun, and for a
 			// snapshot that landed between abort and the Stop sweep. A no-op when
@@ -268,7 +432,11 @@ export function useAgentChat() {
 		onError: () => {
 			endAgentRun("error");
 			const telemetry = getRunTelemetry();
-			if (telemetry) onTransition(telemetry.runId, "done");
+			if (telemetry) {
+				releaseRunGrant(telemetry.runId);
+				clearPendingForRun(telemetry.runId);
+				onTransition(telemetry.runId, "done");
+			}
 			activeGeneration.current = null;
 		},
 	});
@@ -318,8 +486,11 @@ export function useAgentChat() {
 		}
 		// P0-B: every send owns a fresh run generation. Stale steps and the
 		// vision drain compare against it and abort when superseded.
-		const { generation } = beginRun();
+		const { runId, generation } = beginRun();
 		activeGeneration.current = generation;
+		// INVARIANT G: seed this run's capability grant so it only ever grows
+		// for the lifetime of the task (released in onFinish/onError).
+		initRunGrant(runId, planCapabilities(params.text, null).profiles);
 		beginAgentRun(params.text, {
 			model: connection?.model ?? null,
 			provider: connection?.id ?? null,
@@ -337,6 +508,8 @@ export function useAgentChat() {
 		const closeRun = () => {
 			const telemetry = getRunTelemetry();
 			if (!telemetry) return;
+			releaseRunGrant(telemetry.runId);
+			clearPendingForRun(telemetry.runId);
 			endAgentRun("error");
 			onTransition(telemetry.runId, "done");
 			activeGeneration.current = null;
