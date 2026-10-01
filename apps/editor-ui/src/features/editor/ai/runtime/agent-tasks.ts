@@ -9,6 +9,11 @@
  */
 import { type Project, engineStore } from "@/features/editor/engine";
 import type { ToolSet } from "ai";
+import {
+	type PendingCandidate,
+	type PendingKind,
+	createPending,
+} from "./pending-tasks";
 
 export type AgentToolMetadata = {
 	mutatesEditor: boolean;
@@ -370,6 +375,44 @@ function toolMetadata(name: string): AgentToolMetadata {
 	return TOOL_METADATA[name] ?? { mutatesEditor: !READ_ONLY_TOOLS.has(name), mutatesBrowser: false, requiresFreshObservation: false };
 }
 
+/** The machine-readable shape a tool returns when it needs an answer. */
+interface NeedsInputResult {
+	ok?: boolean;
+	needsInput?: boolean;
+	kind?: PendingKind;
+	missing?: string[];
+	question?: string;
+	intent?: string;
+	resolved?: Record<string, unknown>;
+	choices?: string[];
+	candidates?: PendingCandidate[];
+}
+
+/**
+ * INVARIANT E/F: a tool that answers with `needsInput` opens a PendingTask so
+ * the NEXT user message resumes this exact task instead of starting a new one.
+ * Registration happens here (the single choke point every tool passes
+ * through), so no tool can forget it.
+ */
+function registerPending(
+	runId: string | null,
+	tool: string,
+	result: NeedsInputResult,
+): void {
+	if (!runId || !result.question || !result.missing?.length) return;
+	createPending({
+		runId,
+		kind: result.kind ?? "clarification",
+		tool,
+		intent: result.intent ?? tool,
+		resolved: result.resolved ?? {},
+		missing: result.missing,
+		question: result.question,
+		...(result.choices ? { choices: result.choices } : {}),
+		...(result.candidates ? { candidates: result.candidates } : {}),
+	});
+}
+
 /**
  * Wrap a ToolSet so every execute() is tracked by the active task. The first
  * mutating tool opens the engine batch; task end commits it as one undo entry.
@@ -394,21 +437,46 @@ export function withAgentTaskEnvelope<T extends ToolSet>(
 					endAgentTask("completed");
 				}
 				if (!runtime.activeTask) {
-					beginAgentTask("Agent edit", meta);
+					// The run id is read LIVE, not from the memo-time `meta`: the
+					// envelope is built once per connection, long before any run
+					// exists, so a captured runId would always be null and a
+					// PendingTask could never be attached to its run.
+					beginAgentTask("Agent edit", {
+						...meta,
+						runId: runtime.activeRun?.id ?? null,
+					});
 				}
 				const task = runtime.activeTask;
 				if (!task) throw new Error("agent-tasks: failed to open a task");
-				if (metadata.mutatesEditor && !runtime.batchOpen) {
+				// INVARIANT J: a mutating tool may open the batch BEFORE it knows
+				// whether it will actually mutate (the precondition check lives
+				// inside execute). If the tool comes back with needsInput, the
+				// batch is CANCELLED so the question the agent asks leaves zero
+				// undo entries — asking must never be undoable.
+				const openedBatch = metadata.mutatesEditor && !runtime.batchOpen;
+				if (openedBatch) {
 					engineStore.beginBatch();
 					runtime.batchOpen = true;
 					runtime.editorMutated = true;
 					if (!task.before) task.before = engineStore.getState();
 				}
 				try {
-					const result = await (tool.execute as (a: unknown, b: unknown) => unknown)(args[0], args[1]);
-					const ok = (result as { ok?: boolean })?.ok !== false;
+					const raw = await (
+						tool.execute as (a: unknown, b: unknown) => unknown
+					)(args[0], args[1]);
+					const result = raw as NeedsInputResult | undefined;
+					if (openedBatch && result?.needsInput === true) {
+						// Nothing was mutated: discard the batch entirely.
+						engineStore.cancelBatch(task.before ?? undefined);
+						runtime.batchOpen = false;
+						runtime.editorMutated = false;
+						task.ops.push({ tool: name, ok: true, at: Date.now() });
+						registerPending(task.runId, name, result);
+						return result as never;
+					}
+					const ok = result?.ok !== false;
 					task.ops.push({ tool: name, ok, at: Date.now() });
-					return result;
+					return result as never;
 				} catch (err) {
 					task.ops.push({ tool: name, ok: false, at: Date.now() });
 					throw err;
