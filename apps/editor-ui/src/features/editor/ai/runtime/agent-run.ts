@@ -24,6 +24,17 @@ export type AgentRunState =
 	| "streaming"
 	| "tool-executing"
 	| "awaiting-approval"
+	/**
+	 * A parameter decision the agent must not invent (mode, language, …).
+	 * The run stays live so the next user message resumes the same task.
+	 */
+	| "awaiting-clarification"
+	/** An object choice is missing (which clip / asset / browser candidate). */
+	| "awaiting-selection"
+	/** The human must act in the browser (login), then tell the agent to continue. */
+	| "awaiting-user-auth"
+	/** Postcondition is being re-read from real state before reporting. */
+	| "verifying"
 	| "done"
 	| "cancelled";
 
@@ -34,18 +45,90 @@ export interface AgentRun {
 	aborted: boolean;
 }
 
+/** States where a run is blocked on the human but NOT finished. */
+export const AWAITING_STATES: readonly AgentRunState[] = [
+	"awaiting-approval",
+	"awaiting-clarification",
+	"awaiting-selection",
+	"awaiting-user-auth",
+];
+
 /** Legal transitions. Terminal states (`done`, `cancelled`) have no exits. */
 const TRANSITIONS: Record<AgentRunState, readonly AgentRunState[]> = {
 	planning: [
 		"streaming",
 		"tool-executing",
 		"awaiting-approval",
+		"awaiting-clarification",
+		"awaiting-selection",
+		"awaiting-user-auth",
+		"verifying",
 		"done",
 		"cancelled",
 	],
-	streaming: ["tool-executing", "awaiting-approval", "done", "cancelled"],
-	"tool-executing": ["streaming", "awaiting-approval", "done", "cancelled"],
-	"awaiting-approval": ["streaming", "tool-executing", "done", "cancelled"],
+	streaming: [
+		"tool-executing",
+		"awaiting-approval",
+		"awaiting-clarification",
+		"awaiting-selection",
+		"awaiting-user-auth",
+		"verifying",
+		"done",
+		"cancelled",
+	],
+	"tool-executing": [
+		"streaming",
+		"awaiting-approval",
+		"awaiting-clarification",
+		"awaiting-selection",
+		"awaiting-user-auth",
+		"verifying",
+		"done",
+		"cancelled",
+	],
+	"awaiting-approval": [
+		"streaming",
+		"tool-executing",
+		"awaiting-clarification",
+		"awaiting-selection",
+		"awaiting-user-auth",
+		"verifying",
+		"done",
+		"cancelled",
+	],
+	// Any pending question can escalate into another kind of wait (picking a
+	// candidate can reveal a login wall) and can always reach verification.
+	"awaiting-clarification": [
+		"streaming",
+		"tool-executing",
+		"awaiting-approval",
+		"awaiting-selection",
+		"awaiting-user-auth",
+		"verifying",
+		"done",
+		"cancelled",
+	],
+	"awaiting-selection": [
+		"streaming",
+		"tool-executing",
+		"awaiting-approval",
+		"awaiting-clarification",
+		"awaiting-user-auth",
+		"verifying",
+		"done",
+		"cancelled",
+	],
+	"awaiting-user-auth": [
+		"streaming",
+		"tool-executing",
+		"awaiting-approval",
+		"awaiting-clarification",
+		"awaiting-selection",
+		"verifying",
+		"done",
+		"cancelled",
+	],
+	verifying: ["streaming", "tool-executing", "done", "cancelled"],
 	done: [],
 	cancelled: [],
 };
