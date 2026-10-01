@@ -10,18 +10,37 @@ const tool = readFileSync(
 	"src/features/editor/ai/tools/research-tools.ts",
 	"utf8",
 );
-const worker = readFileSync("../../services/makra/src/index.mjs", "utf8");
 const extractionCommand = "octavius_research_extract";
 
-test("research extraction is optional, schema-bound, and separate from browser control", () => {
+test("research extraction is schema-bound and separate from browser control", () => {
 	assert.match(tool, new RegExp(extractionCommand));
 	assert.match(tool, /untrusted-web-content/);
-	assert.match(worker, /https:/);
-	assert.match(worker, /EXTRACTION_SCHEMA_TOO_LARGE/);
-	assert.doesNotMatch(
-		worker,
-		/Page\.navigate|Input\.dispatch|document\.querySelector|\.click\(/,
+	// The native pipeline is DOM-only: it parses, it never acts. This is
+	// asserted against the Rust source so a future change cannot quietly give
+	// extraction a navigation or input capability.
+	const rust = readFileSync(
+		"../../apps/desktop/src-tauri/src/research.rs",
+		"utf8",
 	);
+	assert.doesNotMatch(
+		rust,
+		/Input\.dispatch|Page\.navigate|\.click\(|document\.querySelector/,
+	);
+	assert.match(rust, /EXTRACTION_SCHEMA_TOO_LARGE/);
+	assert.match(rust, /https:/);
+});
+
+test("extraction is local: no cloud endpoint, no API key, no LLM call", () => {
+	const rust = readFileSync(
+		"../../apps/desktop/src-tauri/src/research.rs",
+		"utf8",
+	);
+	// The retired hosted service and the gateway-LLM extraction pass are gone.
+	assert.doesNotMatch(rust, /makralabs|MAKRA_API_KEY|api_key/i);
+	assert.doesNotMatch(rust, /octavius_ai_generate|extract_local/);
+	// Exactly one extraction method remains, and it is local.
+	assert.match(rust, /BrowserDom/);
+	assert.doesNotMatch(rust, /MakraHosted|MakraLocal/);
 });
 
 test("GATE9: extraction budget caps L3 calls per agent run", () => {
@@ -58,7 +77,7 @@ test("GATE9: exhausted budget fails before any native call", async () => {
 });
 
 test("GATE9: tool describes progressive use and budget", () => {
-	assert.match(tool, /MAX_MAKRA_EXTRACTIONS_PER_RUN/);
+	assert.match(tool, /MAX_EXTRACTIONS_PER_RUN/);
 	assert.match(tool, /EXTRACTION_BUDGET_EXCEEDED/);
 	assert.match(tool, /L3|progressive/i);
 });
