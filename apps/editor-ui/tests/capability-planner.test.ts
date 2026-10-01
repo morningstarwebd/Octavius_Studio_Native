@@ -52,6 +52,8 @@ test("GATE6-NL: documentary + trailer + timeline composes web + browser + media"
 });
 
 test("GATE6-NL: stock footage request is media-only", () => {
+	// "stock" is an explicit structured-provider cue: the user named where the
+	// footage should come from, so no browser window is granted.
 	assert.deepEqual(profilesOf("Find a stock video of Mumbai."), [
 		"editor_core",
 		"media",
@@ -120,10 +122,22 @@ test("GATE6-NL: export/render intents compose export", () => {
 	]);
 });
 
-test("GATE6-NL: drone footage request is media-only", () => {
-	assert.deepEqual(
-		profilesOf("Find me a cinematic drone shot of the city at night."),
-		["editor_core", "media"],
+test("GATE6-NL: a generic media request grants BOTH paths for the agent to choose", () => {
+	// CONTRACT CHANGE (locked plan 06.1): this used to be media-only. Routing a
+	// descriptive request with no stock cue forced the fast provider, so the
+	// canonical "Find me some scenic city sunset skyline footage." could never
+	// reach the visible browser. The planner is a coarse firewall, not a second
+	// LLM: for the agent to choose between structured search and browser
+	// research, both must be inside the grant. An explicit stock cue still
+	// narrows to the structured path.
+	const plan = planCapabilities(
+		"Find me a cinematic drone shot of the city at night.",
+		null,
+	);
+	assert.ok(plan.profiles.includes("media"), "fast provider stays available");
+	assert.ok(
+		plan.profiles.includes("deep_browser"),
+		"browser research stays available",
 	);
 });
 
@@ -150,8 +164,14 @@ test("GATE6-NL: timeline nouns alone are not media intent", () => {
 		"audio",
 	]);
 	assert.deepEqual(profilesOf("Export this video."), ["editor_core", "export"]);
+	// CONTRACT CHANGE (locked plan 06.1): a generic retrieval with no stock
+	// cue now grants BOTH media and deep_browser so the agent can choose
+	// between the fast provider and visible browser research. Only an explicit
+	// stock-library cue narrows the grant to `media` alone.
 	assert.deepEqual(profilesOf("Find clips of ocean waves."), [
 		"editor_core",
+		"web",
+		"deep_browser",
 		"media",
 	]);
 	assert.deepEqual(profilesOf("Download background music for the intro."), [
@@ -430,7 +450,7 @@ test("GATE14-E2E: Kolkata media workflow routes to web + browser + media", () =>
 
 test("GATE15-E2E: pricing-table workflow routes to web + browser + extract", () => {
 	// Runnable half of E2E acceptance 2 (live extraction needs Mode A +
-	// browser). Pins the Makra-motivating utterance to the extract chain.
+	// browser). Pins the structured-extraction utterance to the extract chain.
 	assert.deepEqual(
 		profilesOf(
 			"Open this webpage, read its pricing table, and tell me the three plans and their prices.",
