@@ -1,7 +1,10 @@
 import { browserService } from "@/features/browser-agent";
+import { type Clip, engineStore } from "@/features/editor/engine";
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
+import { needsInputResult } from "./preconditions";
+import { resolvePlacementInput } from "./placement";
 
 function failure(error: unknown) {
 	return {
@@ -360,12 +363,15 @@ export function buildBrowserTools() {
 		}),
 		browser_add_to_timeline: tool({
 			description:
-				"Import an approved browser download and place it on the timeline through the native one-transaction drop path. Approval is required.",
+				"Import an approved browser download and place it on the timeline through the native one-transaction drop path. Approval is required. PLACEMENT: pass STRUCTURED intent, not English — targetTrackId (e.g. \"V2\"), placement: \"playhead\" | \"end\" | \"time\", and dropTimeMs (required only when placement is \"time\"). This tool never guesses a track or a position: if either is missing it returns needsInput and asks.",
 			needsApproval: requiresApproval("browser_add_to_timeline"),
 			inputSchema: zodSchema(
 				z.object({
 					downloadId: z.string().min(1),
 					targetTrackId: z.string().optional(),
+					// Structured placement (locked plan 05.3). Optional on the wire
+					// for compatibility; enforced in execute().
+					placement: z.enum(["playhead", "end", "time"]).optional(),
 					dropTimeMs: z.number().min(0).optional(),
 					expectedRevision: z.number().int().optional(),
 				}),
@@ -373,18 +379,84 @@ export function buildBrowserTools() {
 			execute: async ({
 				downloadId,
 				targetTrackId,
+				placement,
 				dropTimeMs,
 				expectedRevision,
 			}) => {
 				try {
-					return result({
-						placed: await browserService.addToTimeline(
-							downloadId,
-							targetTrackId,
-							dropTimeMs,
-							expectedRevision,
-						),
-					});
+					// Resolve the real editor state at execute time so an
+					// end/playhead placement reflects the CURRENT timeline.
+					const state = engineStore.getState();
+					const tracks = Object.values(state.tracks ?? {}).map((t) => ({
+						id: t.id,
+						kind: t.type,
+					}));
+					const playheadMs = state.ui?.playheadTime ?? 0;
+					const ends: Record<string, number> = {};
+					for (const clip of Object.values(state.clips ?? {})) {
+						if (clip.type !== "video" && clip.type !== "audio") continue;
+						const cur = ends[clip.trackId];
+						const stop = clip.display?.to ?? 0;
+						if (cur === undefined || stop > cur) ends[clip.trackId] = stop;
+					}
+					const resolved = resolvePlacementInput(
+						{ targetTrackId, placement, dropTimeMs },
+						tracks,
+						playheadMs,
+						ends,
+					);
+					if ("needsQuestion" in resolved) {
+						// Nothing was imported and nothing was placed.
+						return needsInputResult({
+							tool: "browser_add_to_timeline",
+							kind: resolved.kind,
+							resolved: { downloadId },
+							missing: resolved.missing,
+							question: resolved.question,
+							...(resolved.candidates ? { candidates: resolved.candidates } : {}),
+						});
+					}
+					// The native command returns the authoritative outcome AND the
+					// post-mutation project, so verification reads real state.
+					const placed = (await browserService.addToTimeline(
+						downloadId,
+						resolved.targetTrackId,
+						resolved.dropTimeMs,
+						expectedRevision,
+					)) as {
+						success?: boolean;
+						error?: string | null;
+						clip_id?: string | null;
+						track_id?: string | null;
+						project?: { clips?: Record<string, Clip> };
+					} | null;
+					if (placed?.success === false) {
+						return {
+							ok: false,
+							error:
+								placed.error ??
+								"The native timeline drop did not succeed; nothing was placed.",
+						};
+					}
+					// INVARIANT I: re-read the landed clip from the returned project
+					// instead of trusting the success flag.
+					const landed = placed?.clip_id
+						? (placed.project?.clips?.[placed.clip_id] ?? null)
+						: null;
+					const landedTrack = landed?.trackId ?? placed?.track_id ?? null;
+					const landedFrom = landed?.display?.from ?? null;
+					return {
+						ok: true,
+						verified:
+							landedTrack === resolved.targetTrackId &&
+							typeof landedFrom === "number" &&
+							Math.abs(landedFrom - resolved.dropTimeMs) <= 1,
+						changed: Boolean(landed),
+						clipId: placed?.clip_id ?? null,
+						trackId: landedTrack,
+						from: landedFrom,
+						placement: placement ?? null,
+					};
 				} catch (error) {
 					return failure(error);
 				}
