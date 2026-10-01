@@ -11,7 +11,7 @@
 //!    environment variable.
 //! 4. Two namespaces share the infrastructure but never each other's secrets:
 //!    `Llm` (the ONE Agent X inference credential) and `Service(name)`
-//!    (Pexels / Makra service credentials, when genuinely required).
+//!    (Pexels stock-media credentials, when genuinely required).
 //! 5. Boot restore never loads a secret to check existence: `configure`
 //!    with `persist=true` also writes the non-secret `llm/active` marker
 //!    (`provider + model` only), and `status()` on an empty session reports
@@ -280,7 +280,7 @@ impl CredentialStore {
         Ok(self.status())
     }
 
-    /// Service-namespace credential (Pexels / Makra). Same vault, separate
+    /// Service-namespace credential (Pexels stock media). Same vault, separate
     /// account — never readable as the LLM key and vice versa.
     pub fn service_set(&mut self, name: &str, key: String, persist: bool) -> Result<(), String> {
         let name = name.trim().to_owned();
@@ -438,7 +438,8 @@ mod tests {
             vault.secret_for("openai").unwrap().as_str(),
             "sk-llm-secret-value-0001"
         );
-        assert!(vault.service_secret_for("makra").is_err());
+        // Service namespaces stay isolated from the active LLM credential.
+        assert!(vault.service_secret_for("unrelated-service").is_err());
         restore_active_meta_guard(saved);
     }
 
