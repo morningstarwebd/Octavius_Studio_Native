@@ -113,6 +113,52 @@ function resolveSelectedUpload(): Resolution<UploadedFile> {
 	return { status: "none", match: null, candidates: [] };
 }
 
+/** Upper bound on how many candidates a single question lists. */
+const MAX_ASK_CANDIDATES = 10;
+
+export interface UploadCandidateAsk {
+	kind: "selection";
+	candidates: Array<{ id: string; name: string }>;
+	question: string;
+}
+
+/**
+ * Locked plan 05.4: several plausible assets must become a QUESTION, not a
+ * dead end.
+ *
+ * Previously "Import the video into the timeline" with three videos and no
+ * selection fell through to `{status:"none"}`, which tools reported as
+ * "Media asset not found." — technically true, uselessly. Returns `null`
+ * whenever the target is already unambiguous (exactly one asset, or one
+ * selected), so complete requests are never interrupted.
+ */
+export function resolveUploadCandidates(
+	uploads: Array<Pick<UploadedFile, "id"> & { fileName?: string }>,
+	selectedId: string | null,
+): UploadCandidateAsk | null {
+	// An explicit selection is a decision the human already made.
+	if (selectedId && uploads.some((u) => u.id === selectedId)) return null;
+	if (uploads.length === 1) return null;
+	if (uploads.length === 0) return null;
+
+	const shown = uploads.slice(0, MAX_ASK_CANDIDATES);
+	const names = shown.map((u) => u.fileName ?? u.id);
+	const total = uploads.length;
+	const list = names.map((n, i) => `${i + 1}. ${n}`).join("\n");
+	const question =
+		total > shown.length
+			? `I found ${total} videos in Project Media. Which one should I use? (showing the first ${shown.length})\n${list}`
+			: total === 2
+				? `I found two videos in Project Media. Which one should I use?\n${list}`
+				: `I found ${total} videos in Project Media. Which one should I use?\n${list}`;
+
+	return {
+		kind: "selection",
+		candidates: shown.map((u) => ({ id: u.id, name: u.fileName ?? u.id })),
+		question,
+	};
+}
+
 /**
  * Bridge a project-library row into the upload shape timeline placement
  * needs. The bytes are NOT copied: playable-source resolution at placement
