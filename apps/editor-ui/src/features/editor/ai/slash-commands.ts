@@ -16,6 +16,7 @@ import { ANIM_KEYS } from "./tools/animation-tools";
  */
 import { parseTimeMs } from "./tools/semantic-resolve";
 import { BLEND_MODES } from "./tools/style-tools";
+import { isSilenceIntensity } from "./tools/silence-modes";
 
 /**
  * Current playhead in ms, for commands where "no time given" means "here".
@@ -166,10 +167,23 @@ const TOOLS: Record<
 			args: names.length ? { fileNames: names } : {},
 		};
 	},
-	silence: (rest) => ({
-		name: "remove_silence",
-		args: { clipId: rest || undefined },
-	}),
+	// Locked plan 05.2 / Phase 19: slash converges on the SAME tool contract
+	// as natural language. `/silence aggressive` and "Remove silence
+	// aggressively." both reach remove_silence(mode="aggressive"); a bare
+	// `/silence` omits `mode` and therefore produces the same clarification
+	// question instead of silently defaulting to balanced.
+	silence: (rest) => {
+		const [head, ...tail] = rest.split(/\s+/).filter(Boolean);
+		const mode = isSilenceIntensity(head) ? head.toLowerCase() : undefined;
+		const clipRef = mode ? tail.join(" ") : rest.trim();
+		return {
+			name: "remove_silence",
+			args: {
+				...(mode ? { mode } : {}),
+				...(clipRef ? { clipId: clipRef } : {}),
+			},
+		};
+	},
 	captions: (rest) => ({
 		name: "transcribe_media",
 		args: { fileId: rest || undefined },
