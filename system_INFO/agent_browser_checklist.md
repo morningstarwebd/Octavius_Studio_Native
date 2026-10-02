@@ -783,4 +783,4 @@ baseline with no new failures.
 | C45 | Live smoke + historical doc | ✅ COMPLETE |
 | C46 | FINAL end-to-end verification | ✅ COMPLETE (live browser unverified - see note) |
 
-**46 items. 11 complete. 0 in progress.**
+**46 items. 46 complete. 0 in progress.**
