@@ -298,6 +298,27 @@ export const CAPABILITIES: Capability[] = [
   { id: "download_and_import", category: "research", label: "Download & import media", description: "Download a media search result by ref and import into the project (native save when available, OPFS + reference). Approval required.", engineApi: "/api/research/download + handleFileUpload (+ File System Access)", resolver: "none", destructive: false, approval: true, slash: null, nl: true, verify: true, undo: false, status: "implemented" },
 
 
+
+  // ── BROWSER (34 tools, C28–C33) ── Agent X drives a real, owned Chromium: one
+  // session shared with the human, structural perception only (AX + DOM + geometry),
+  // no screenshots and no second browser. `browser_upload` reads the local
+  // filesystem, so it alone carries `approval: true`.
+
+  // ── BROWSER, added in C28–C33 ── These 11 join the 23 above to make the
+  // 34-tool surface. All act through `octavius_browser_act` on a ref the
+  // agent got from `browser_perceive`; `browser_upload` is the only one with
+  // `approval: true`, because it is the only one that reads the filesystem.
+	{ id: "browser_perceive", category: "research", label: "Perceive page", description: "Read the page as a structured model (AX + DOM + geometry). The only source of element refs; no screenshots, ever.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: false, undo: false, status: "implemented" },
+	{ id: "browser_double_click", category: "research", label: "Double-click browser element", description: "Double-click a current semantic element reference.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_hover", category: "research", label: "Hover browser element", description: "Move the pointer over an element without clicking it.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: false, undo: false, status: "implemented" },
+	{ id: "browser_select", category: "research", label: "Select dropdown option", description: "Choose an option in a dropdown by ref.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_check", category: "research", label: "Tick browser checkbox", description: "Tick or untick a checkbox or switch by ref. The runtime verifies the control actually flipped.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_radio", category: "research", label: "Select browser radio", description: "Select a radio button by ref. Exactly one radio in the group must end up selected.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_set_slider", category: "research", label: "Set browser slider", description: "Move a slider to a value by ref; the value is snapped to its step.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_set_date", category: "research", label: "Set browser date field", description: "Set a date field by ref and read it back to confirm.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_drag", category: "research", label: "Drag browser element", description: "Drag one element onto another by ref, verified at the drop point.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_upload", category: "research", label: "Upload file", description: "Attach a local file to a file input by ref. Reads the local filesystem, so it is the one browser tool that needs approval.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: true, slash: null, nl: false, verify: true, undo: false, status: "implemented" },
+	{ id: "browser_keyboard", category: "research", label: "Send browser keystroke", description: "Send a key chord to the focused element without a ref.", engineApi: "octavius_browser_act", resolver: "none", destructive: false, approval: false, slash: null, nl: false, verify: false, undo: false, status: "implemented" },
 ];
 
 // ── Derived helpers (single source of truth) ──────────────────────────────────
