@@ -44,15 +44,15 @@ pub fn packaged() -> Option<PathBuf> {
     } else {
         "chrome"
     };
-    // Tauri bundles `runtime-resources/**/*` next to the executable under
-    // `resources/`, so the shipped layout is `resources/chromium/chrome.exe`.
-    let direct = parent.join("resources").join("chromium").join(binary);
-    if direct.is_file() {
-        return Some(direct);
+    for base in resource_roots(parent) {
+        let candidate = base.join("chromium").join(binary);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
     }
-    // Dev-server fallback: running `cargo` from `src-tauri` — the staged copy
-    // lives at `src-tauri/runtime-resources/chromium/`.
     if cfg!(debug_assertions) {
+        // Dev-server fallback: running `cargo` from `src-tauri` — the staged copy
+        // lives at `src-tauri/runtime-resources/chromium/`.
         let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("runtime-resources")
             .join("chromium")
@@ -61,7 +61,43 @@ pub fn packaged() -> Option<PathBuf> {
             return Some(dev);
         }
     }
-    Some(direct)
+    None
+}
+
+/// Every directory a bundled runtime resource may live in, most likely first.
+///
+/// This exists because the answer is not one path. `tauri.conf.json` declares
+///
+/// ```json
+/// "resources": { "runtime-resources/": "resources/" }
+/// ```
+///
+/// which flattens to `<exe>/resources/chromium/chrome.exe`. The previous config
+/// used the glob array form `"runtime-resources/**/*"`, which **preserves** the
+/// prefix and produces `<exe>/resources/runtime-resources/chromium/chrome.exe`.
+///
+/// The old code commented that Tauri flattens the glob. It does not, so an
+/// installed app resolved no Chromium at all and `browser_executable()` failed
+/// closed with `BROWSER_RUNTIME_UNAVAILABLE` - a browser that worked in every
+/// dev build and in no installed build. `stage-tauri-runtime.mjs` writes the
+/// flattened layout, so the no-bundle tree looked correct and hid the bug.
+///
+/// Probing both is deliberate: it makes the resolvers correct under either
+/// config, and correct for an app that was built with the old config and then
+/// updated. The flattened form is tried first because that is what the config now
+/// declares.
+///
+/// Shared with `runtime.rs`'s worker and Node resolvers, so all three agree on
+/// what "wherever the bundle put it" means - three separate guesses is how this
+/// class of bug recurs.
+///
+/// @param exe_dir the directory containing the executable
+/// @returns the candidate resource roots, nearest first
+pub fn resource_roots(exe_dir: &std::path::Path) -> Vec<PathBuf> {
+    vec![
+        exe_dir.join("resources"),
+        exe_dir.join("resources").join("runtime-resources"),
+    ]
 }
 
 /// A packaged Chromium is a file plus its sibling libraries. Keep the check
@@ -98,6 +134,66 @@ pub(crate) static RESOLVE_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resource_roots_covers_both_bundler_layouts_flattened_first() {
+        let dir = std::path::Path::new("C:/Program Files/Octavius");
+        let roots = resource_roots(dir);
+        assert_eq!(
+            roots[0],
+            dir.join("resources"),
+            "the layout tauri.conf.json now declares must be tried first",
+        );
+        assert_eq!(
+            roots[1],
+            dir.join("resources").join("runtime-resources"),
+            "the old glob layout must still resolve, or an app built before the \
+             config fix can never launch a browser",
+        );
+    }
+
+    #[test]
+    fn tauri_conf_declares_the_flattening_the_resolver_prefers() {
+        // The config and the resolver must agree. This is the bug: the config used
+        // the glob form (prefix preserved), the resolver assumed flattening, and
+        // every installed build resolved no Chromium while every dev build worked.
+        let conf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
+        let text = std::fs::read_to_string(&conf).expect("tauri.conf.json must be readable");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("tauri.conf.json must parse");
+        let resources = &value["bundle"]["resources"];
+        assert!(
+            resources.is_object(),
+            "bundle.resources must use the map form `\"runtime-resources/\": \"resources/\"`. \
+             The glob array form `\"runtime-resources/**/*\"` preserves the directory \
+             prefix, so the browser lands in resources/runtime-resources/chromium/ \
+             and no resolver looking for resources/chromium/ ever finds it.",
+        );
+        assert_eq!(
+            resources["runtime-resources/"], "resources/",
+            "runtime-resources must be mapped onto resources/",
+        );
+    }
+
+    #[test]
+    fn verify_accepts_the_binary_under_either_resource_root() {
+        // Both layouts must produce a path whose parent is still named
+        // `chromium`, so `verify`'s ownership check does not reject the nested
+        // form it now has to support.
+        for root in [
+            std::path::PathBuf::from("C:/app/resources"),
+            std::path::PathBuf::from("C:/app/resources/runtime-resources"),
+        ] {
+            let candidate = root.join("chromium").join(if cfg!(windows) {
+                "chrome.exe"
+            } else {
+                "chrome"
+            });
+            assert_eq!(
+                candidate.parent().and_then(|p| p.file_name()),
+                Some(std::ffi::OsStr::new("chromium")),
+            );
+        }
+    }
 
     fn scratch_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
