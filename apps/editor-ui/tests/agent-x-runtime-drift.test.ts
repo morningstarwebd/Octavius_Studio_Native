@@ -44,10 +44,30 @@ function sha256(file: string): string {
 test("both worker copies exist (the duplicate is real, not hypothetical)", () => {
 	assert.ok(existsSync(SRC), `missing source worker: ${SRC}`);
 	assert.ok(existsSync(STAGED), `missing staged worker: ${STAGED}`);
-	for (const f of ["index.mjs", "adapter.mjs", "cdp.mjs", "observe.mjs"]) {
+	// Phase 1 (C11) replaced the flat `cdp.mjs` with the `cdp/` directory holding
+	// `transport.mjs` and `targets.mjs`. The guard walks recursively, so the
+	// nested copies must be staged too — a release that shipped the new worker
+	// without `cdp/transport.mjs` would fail at runtime with a missing module.
+	for (const f of [
+		"index.mjs",
+		"adapter.mjs",
+		"observe.mjs",
+		join("cdp", "transport.mjs"),
+		join("cdp", "targets.mjs"),
+	]) {
 		assert.ok(existsSync(join(SRC, f)), `source is missing ${f}`);
 		assert.ok(existsSync(join(STAGED, f)), `staged is missing ${f}`);
 	}
+	// The replaced file must be gone from both trees, or the deletion was partial.
+	assert.ok(!existsSync(join(SRC, "cdp.mjs")), "source still has the replaced cdp.mjs");
+	assert.ok(!existsSync(join(STAGED, "cdp.mjs")), "staged still has cdp.mjs");
+});
+
+test("the source and staged trees have the same file set", () => {
+	// A file present in one tree and absent in the other is drift the
+	// byte-comparison below cannot see, because it only walks the source.
+	const rel = (base: string) => walk(base).map((f) => relative(base, f)).sort();
+	assert.deepEqual(rel(STAGED), rel(SRC), "the two worker trees hold different files");
 });
 
 test("the staged worker is byte-identical to the source today", () => {
@@ -101,15 +121,70 @@ test("the staging script ships a drift guard", () => {
 });
 
 test("the worker advertises the protocol version Rust expects", () => {
+	// Read BOTH constants and compare them to each other. The previous version
+	// hardcoded "1.1" on each side, so bumping the version in one file and
+	// forgetting the other still passed — the assertion was the same string
+	// written twice, not a cross-file check.
 	const index = readFileSync(join(SRC, "index.mjs"), "utf8");
-	assert.match(
-		index,
-		/protocolVersion\s*=\s*["']1\.1["']/,
-		"worker protocolVersion must match PROTOCOL_VERSION in protocol.rs",
-	);
 	const rust = readFileSync(
 		join(repo, "apps", "desktop", "src-tauri", "src", "browser", "protocol.rs"),
 		"utf8",
 	);
-	assert.match(rust, /PROTOCOL_VERSION: &str = "1\.1"/);
+	const workerVersion = /const protocolVersion\s*=\s*["']([^"']+)["']/.exec(
+		index,
+	)?.[1];
+	const rustVersion = /PROTOCOL_VERSION:\s*&str\s*=\s*"([^"]+)"/.exec(rust)?.[1];
+	assert.ok(workerVersion, "worker protocolVersion literal not found in index.mjs");
+	assert.ok(rustVersion, "PROTOCOL_VERSION literal not found in protocol.rs");
+	assert.equal(
+		workerVersion,
+		rustVersion,
+		"worker protocolVersion must match PROTOCOL_VERSION in protocol.rs",
+	);
+});
+
+test("PROTOCOL_VERSION is declared in exactly one place in Rust", () => {
+	// runtime.rs used to carry a second private copy of the constant. Phase 0
+	// (C5) deleted it; a reintroduced duplicate is a drift bug.
+	const runtime = readFileSync(
+		join(repo, "apps", "desktop", "src-tauri", "src", "browser", "runtime.rs"),
+		"utf8",
+	);
+	// Anchored to a line start so the doc comment that *mentions* the removed
+	// declaration does not trip the check.
+	assert.doesNotMatch(
+		runtime,
+		/^const PROTOCOL_VERSION/m,
+		"runtime.rs must import PROTOCOL_VERSION rather than redeclare it",
+	);
+	assert.match(runtime, /use super::protocol::PROTOCOL_VERSION/);
+});
+
+test("every Rust WorkerRequest variant exists in the documented tag set", () => {
+	// The v1.2 additions must be declared in protocol.rs's own test constants,
+	// so a new command cannot be added without also being documented.
+	const rust = readFileSync(
+		join(repo, "apps", "desktop", "src-tauri", "src", "browser", "protocol.rs"),
+		"utf8",
+	);
+	for (const tag of [
+		"page.perceive",
+		"input.act",
+		"input.doubleClick",
+		"input.hover",
+		"input.select",
+		"input.check",
+		"input.radio",
+		"input.slider",
+		"input.setDate",
+		"input.upload",
+		"input.drag",
+		"input.keyboard",
+	]) {
+		assert.match(
+			rust,
+			new RegExp(`#\\[serde\\(rename = "${tag.replace(".", "\\.")}"\\)\\]`),
+			`missing v1.2 variant ${tag}`,
+		);
+	}
 });
