@@ -263,7 +263,11 @@ function familiesFor(cap: Capability): CapabilityFamily[] {
 				if (id === "browser_import") return ["browser", "media_library"];
 				if (id === "browser_add_to_timeline")
 					return ["browser", "timeline_edit"];
-				if (id === "browser_observe" || id === "browser_wait") {
+				// `browser_perceive` is read-only and is the source of every ref,
+				// so it belongs to the same family as `browser_observe` rather
+				// than with the actions. A profile that could click but not
+				// perceive could not produce a ref to click.
+				if (id === "browser_observe" || id === "browser_wait" || id === "browser_perceive") {
 					return ["browser", "project_validate"];
 				}
 				return ["browser"];
@@ -282,7 +286,14 @@ function readOnlyFor(cap: Capability, families: CapabilityFamily[]): boolean {
 	const id = cap.id;
 	if (/^(get_|list_|search_|analyze_|goto_)/.test(id)) return true;
 	if (id === "explain_editor") return true;
-	if (id === "browser_observe" || id === "browser_wait") return true;
+	// `browser_perceive` reads the page without changing anything, and
+	// `browser_hover` only moves the pointer - neither mutates the page. Getting
+	// this wrong in the permissive direction lets a profile treat an action as
+	// safe; getting it wrong the other way makes the catalog useless.
+	if (id === "browser_observe" || id === "browser_wait" || id === "browser_perceive") {
+		return true;
+	}
+	if (id === "browser_hover") return true;
 	if (id === "preview_media" || id === "get_media_details") return true;
 	if (families.includes("project_read")) return true;
 	if (families.includes("visual_inspection")) return true;
