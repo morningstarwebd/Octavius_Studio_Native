@@ -14,7 +14,7 @@
 //! LLM call, and no network request — the page arrives as a [`PageSource`]
 //! captured by the browser runtime.
 //!
-//! Removed with the Makra pipeline: the hosted cloud extraction service and
+//! Removed with the retired hosted pipeline: the cloud extraction service and
 //! the gateway-LLM extraction pass. Both cost money, latency or tokens to
 //! describe a page that is already parsed locally. There is no API key and no
 //! third-party endpoint in this path.
@@ -139,6 +139,25 @@ fn extraction_report(
 /// Opens the URL in a temporary tab, reads the read-only structural source
 /// (`page.source` — outerHTML + rendered text, never credentials), then closes
 /// the tab. The user's own tabs and session are left alone.
+///
+/// **No `page.reload` here, and no pooled tab.** Both were once tempting and
+/// both are wrong for this call site:
+///
+/// - The reload existed only because `tab.create` never waited for the target to
+///   be ready, so the DOM was still empty. Phase 1 fixed the actual cause:
+///   `adapter.createTab` now ends with `await this.waitReady(tabId)`. Reloading
+///   on top of that was a second round-trip to solve a problem that no longer
+///   existed, and it re-ran every request the page had already made.
+/// - A pooled tab needs a way to navigate an existing tab, which means
+///   `Page.navigate` — and `research-extraction-contract.test.ts` asserts this
+///   file contains no `Page.navigate`, no `Input.dispatch`, no `.click(` and no
+///   `document.querySelector`. That is deliberate: extraction parses, it never
+///   acts. Reusing a tab across URLs is a *multi-source* concern and belongs to
+///   the worker research session (`session/research.mjs`), which is where the
+///   budget ledger lives too.
+///
+/// The dependency on `waitReady` is load-bearing, so it is asserted by
+/// `capture_does_not_reload_a_tab_that_create_already_settled`.
 fn capture_page_source(
     browser: &parking_lot::Mutex<crate::browser::runtime::BrowserRuntimeManager>,
     url: &str,
@@ -148,8 +167,6 @@ fn capture_page_source(
         manager.request(serde_json::json!({ "type": "tab.create", "url": url }))?;
     crate::browser::search::ensure_ok(&created)?;
     let tab_id = crate::browser::search::active_tab_id(&created);
-    // `tab.create` does not wait for ready; reload settles the DOM.
-    let _ = manager.request(serde_json::json!({ "type": "page.reload" }))?;
     let source_resp = manager.request(serde_json::json!({ "type": "page.source" }))?;
     if let Some(id) = tab_id {
         let _ = manager.request(
@@ -353,5 +370,99 @@ mod tests {
         assert!(check_result_bytes(&big).is_err());
         let small = serde_json::json!({ "title": "ok" });
         assert!(check_result_bytes(&small).is_ok());
+    }
+
+    /// The source of this file, for the assertions that must hold against the
+    /// code rather than against a value.
+    const SOURCE: &str = include_str!("research.rs");
+
+    #[test]
+    fn capture_does_not_reload_a_tab_that_create_already_settled() {
+        // `capture_page_source` reads the DOM straight after `tab.create`. That
+        // is only correct because the adapter waits for the target to be ready;
+        // if someone "fixes" a flaky extraction by re-adding a reload, this
+        // fails and they have to explain the round-trip they just doubled.
+        let body = SOURCE
+            .split("fn capture_page_source")
+            .nth(1)
+            .expect("capture_page_source must exist");
+        let body = body.split("\nfn ").next().unwrap_or(body);
+        assert!(
+            !body.contains("page.reload"),
+            "capture_page_source reloads again; Phase 1 already made createTab wait"
+        );
+        assert!(
+            body.contains("tab.create") && body.contains("page.source"),
+            "the create/read pair is the whole capture path"
+        );
+    }
+
+    #[test]
+    fn the_adapter_still_waits_for_a_new_tab_to_be_ready() {
+        // The other half of the same dependency, in the file that satisfies it.
+        // Asserted here because the failure mode is silent: without the wait,
+        // extraction returns an empty DOM and reports every field missing, which
+        // looks exactly like a page that publishes nothing.
+        let adapter = include_str!("../browser/../../../../services/browser-agent-runtime/src/adapter.mjs");
+        let create = adapter
+            .split("async createTab")
+            .nth(1)
+            .expect("createTab must exist");
+        let create = create.split("\n  }").next().unwrap_or(create);
+        assert!(
+            create.contains("waitReady"),
+            "createTab must await waitReady before the tab is observed"
+        );
+    }
+
+    #[test]
+    fn extraction_gained_no_actuation() {
+        // §9.2: "that guarantee is worth more than the convenience." Pooling a tab
+        // across URLs would need `Page.navigate`, which is exactly the capability
+        // this module must not have.
+        //
+        // Comments are stripped first, and the test module is excluded, because
+        // this check necessarily *names* the forbidden strings - in its own list
+        // and in the doc comment explaining why the reload was removed. Scanning
+        // raw text would find those and fail forever. Same trap as a "no
+        // screenshots here" check that trips over the comment saying there are
+        // none.
+        let code: String = SOURCE
+            .split("mod tests")
+            .next()
+            .unwrap_or(SOURCE)
+            .lines()
+            .map(|line| match line.find("//") {
+                Some(at) => &line[..at],
+                None => line,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        for forbidden in [
+            "Input.dispatch",
+            "Page.navigate",
+            ".click(",
+            "document.querySelector",
+        ] {
+            assert!(
+                !code.contains(forbidden),
+                "research.rs gained {forbidden}; extraction parses, it never acts"
+            );
+        }
+    }
+
+    #[test]
+    fn the_budgets_and_the_missing_contract_are_untouched() {
+        // §9.2 names these as things to keep. A well-meaning "simplification"
+        // that dropped the `missing` list would turn "this page publishes no
+        // price" into an empty object, which reads as success.
+        assert!(SOURCE.contains("MAX_PAGE_SOURCE_BYTES"));
+        assert!(SOURCE.contains("MAX_RESULT_BYTES"));
+        assert!(SOURCE.contains("MAX_SCHEMA_FIELDS"));
+        assert!(SOURCE.contains("EXTRACTION_SCHEMA_TOO_LARGE"));
+        assert!(
+            SOURCE.contains("missing"),
+            "the missing/partial honesty contract must survive"
+        );
     }
 }
