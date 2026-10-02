@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Forms — Octavius E2E fixture</title>
+		<link rel="stylesheet" href="/fixture.css" />
+	</head>
+	<body>
+		<h1>Forms</h1>
+		<p>
+			Every control here has a <em>readable</em> postcondition: after the
+			agent sets it, a human can tell from the page whether it worked. That
+			is the requirement on <code>verify</code> - a settled click is not a
+			successful one.
+		</p>
+
+		<form id="controls">
+			<fieldset>
+				<legend>Select</legend>
+				<label for="colour">Colour</label>
+				<select id="colour" name="colour">
+					<option value="red">Red</option>
+					<option value="green">Green</option>
+					<option value="blue">Blue</option>
+				</select>
+				<p id="colour-out">colour: red</p>
+			</fieldset>
+
+			<fieldset>
+				<legend>Checkbox</legend>
+				<label><input type="checkbox" id="terms" name="terms" /> Accept terms</label>
+				<p id="terms-out">terms: off</p>
+			</fieldset>
+
+			<fieldset>
+				<legend>Radio group</legend>
+				<label><input type="radio" name="plan" value="free" /> Free</label>
+				<label><input type="radio" name="plan" value="pro" /> Pro</label>
+				<label><input type="radio" name="plan" value="team" /> Team</label>
+				<p id="plan-out">plan: none</p>
+			</fieldset>
+
+			<fieldset>
+				<legend>Slider</legend>
+				<label for="volume">Volume</label>
+				<!-- step=5 so the snapped value is unambiguous. A slider on a
+				     fractional step would make "did it land exactly?" depend on
+				     rounding, which is a test flake, not a finding. -->
+				<input type="range" id="volume" name="volume" min="0" max="100" step="5" value="0" />
+				<p id="volume-out">volume: 0</p>
+			</fieldset>
+
+			<fieldset>
+				<legend>Date</legend>
+				<label for="start">Start date</label>
+				<input type="date" id="start" name="start" value="2026-01-01" />
+				<p id="start-out">start: 2026-01-01</p>
+			</fieldset>
+		</form>
+
+		<script src="/fixture.js"></script>
+		<script>
+			// Read back through the *property*, not the attribute. A slider writes
+			// its value as a property; reading `getAttribute("value")` returns the
+			// markup default forever, which is precisely the bug the extraction
+			// tests in `source.mjs` were written to fix.
+			const bind = (id, out, format) => {
+				const input = document.getElementById(id);
+				const target = document.getElementById(out);
+				const read = () => {
+					target.textContent = `${id}: ${format(input)}`;
+				};
+				input.addEventListener("input", read);
+				input.addEventListener("change", read);
+				read();
+				return read;
+			};
+			bind("colour", "colour-out", (el) => el.value);
+			bind("terms", "terms-out", (el) => (el.checked ? "on" : "off"));
+			bind("volume", "volume-out", (el) => el.value);
+			bind("start", "start-out", (el) => el.value);
+			document.querySelectorAll('input[name="plan"]').forEach((radio) => {
+				radio.addEventListener("change", () => {
+					const picked = document.querySelector('input[name="plan"]:checked');
+					document.getElementById("plan-out").textContent = `plan: ${picked ? picked.value : "none"}`;
+				});
+			});
+		</script>
+	</body>
+</html>
