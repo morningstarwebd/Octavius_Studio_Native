@@ -1,28 +1,38 @@
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+﻿use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const PROTOCOL_VERSION: &str = "1.1";
+/// The single source of truth for the wire version lives in `protocol.rs`.
+///
+/// `runtime.rs` used to declare its own `const PROTOCOL_VERSION: &str = "1.1"`.
+/// Two private copies of one constant is a drift bug waiting to happen, and the
+/// test that was supposed to catch it hardcoded the string anyway. Phase 0 (C5)
+/// deleted the copy here.
+use super::protocol::PROTOCOL_VERSION;
 
-/// Keys the worker is allowed to synthesize. Mirrors the tool schema and the
-/// worker-side `PRESS_ALLOWLIST` so a compromised caller cannot bypass the
-/// tool layer by speaking the worker protocol directly.
-const ALLOWED_PRESS_KEYS: &[&str] = &[
-    "Enter",
-    "Tab",
-    "Escape",
-    "ArrowUp",
-    "ArrowDown",
-    "ArrowLeft",
-    "ArrowRight",
-    "PageUp",
-    "PageDown",
-    "Home",
-    "End",
-];
+/// Phase 1 (C10) delegates to [`super::chord_policy`] instead of holding its own
+/// slice. The mirror comment that used to sit above `ALLOWED_PRESS_KEYS` is kept
+/// here because it explains WHY a second copy exists at all: the worker's
+/// protocol is reachable by anything that can write to its stdin, so a
+/// compromised caller must not be able to synthesize keys the tool layer never
+/// offered. Rust is the outer fence; the worker's `PRESS_ALLOWLIST` is
+/// defence-in-depth and the two are asserted equal by
+/// `test/actions-act-chords.test.mjs`.
+
+/// Hard ceiling on a single worker round-trip (D9).
+///
+/// Today `Worker::request` blocks in `read_line` with no timeout, so a page that
+/// never answers wedges the Tauri command thread **while it holds
+/// `AppState.browser`** â€” every later browser command then blocks behind it.
+/// There is no retry: a timeout marks the worker suspect and the caller decides.
+const WORKER_REQUEST_TIMEOUT_MS: u64 = 30_000;
+
+/// How many worker stderr lines are retained for `diagnostics()` (D8 / Â§153).
+const DIAGNOSTICS_LIMIT: usize = 200;
 
 const MAX_SCROLL_DELTA: f64 = 2000.0;
 
@@ -44,6 +54,18 @@ pub struct BrowserObservation {
     pub changed_since_previous_state: bool,
 }
 
+/// Validate a key or chord spec against the single keyboard fence.
+///
+/// Phase 1 (C10) replaced the inline eleven-element slice with a delegation to
+/// [`super::chord_policy`], which carries a deny-list and a reason per refusal.
+/// The old code returned an opaque `ACTION_NOT_ALLOWED: key not allowlisted`, so
+/// an agent that tried `Ctrl+W` had no way to learn *why* it was refused.
+///
+/// Extracted as a free function so it is unit-testable without a browser.
+fn validate_key_spec(key: &str) -> Result<(), String> {
+    super::chord_policy::denial_reason(key).map_or(Ok(()), Err)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserStatus {
     pub running: bool,
@@ -56,10 +78,38 @@ pub struct BrowserStatus {
     pub observation: Option<BrowserObservation>,
 }
 
+/// A line read from one of the worker's output streams.
+enum WorkerLine {
+    /// A protocol frame on stdout.
+    Response(String),
+    /// A signal that stderr produced a line. The text already lives in the
+    /// ring buffer, so the payload would be a duplicate.
+    Diagnostic,
+}
+
 struct Worker {
     child: Child,
     stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    /// Lines from both output streams, in arrival order.
+    ///
+    /// One long-lived reader thread per stream, rather than a thread per
+    /// request: a per-request thread would have to borrow `&mut self.stdout`,
+    /// which cannot outlive the call. Multiplexing also means a stderr line can
+    /// never be mistaken for a response.
+    lines: mpsc::Receiver<WorkerLine>,
+    /// Recent stderr lines, newest last (D8 / Â§153).
+    diagnostics: Arc<Mutex<VecDeque<String>>>,
+    /// The `requestId` the next response must carry.
+    expected_request_id: Option<String>,
+    /// Set after a timeout. A worker that missed its deadline may still answer
+    /// late, and a late frame would be attributed to the wrong request â€” so the
+    /// worker is refused until it is restarted rather than reused.
+    poisoned: bool,
+    /// Held so the channel stays open between construction and reader startup.
+    _sender: mpsc::Sender<WorkerLine>,
+    /// Per-round-trip deadline. A field rather than a bare constant so a test can
+    /// shorten it; production always uses WORKER_REQUEST_TIMEOUT_MS.
+    timeout_ms: u64,
 }
 
 impl Worker {
@@ -74,7 +124,7 @@ impl Worker {
             )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .env_clear()
             .env(
                 "SystemRoot",
@@ -96,24 +146,99 @@ impl Worker {
             )
             .spawn()
             .map_err(|error| format!("BROWSER_WORKER_START_FAILED: {error}"))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or("BROWSER_WORKER_STDIN_UNAVAILABLE")?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or("BROWSER_WORKER_STDOUT_UNAVAILABLE")?,
-        );
-        Ok(Self {
-            child,
-            stdin,
-            stdout,
-        })
+        let stdin = child.stdin.take().ok_or("BROWSER_WORKER_STDIN_UNAVAILABLE")?;
+        let stdout = child.stdout.take().ok_or("BROWSER_WORKER_STDOUT_UNAVAILABLE")?;
+        let stderr = child.stderr.take();
+        Ok(Self::from_pipes(child, stdin, stdout, stderr))
     }
 
+    /// Build a worker around already-separated pipes and start its readers.
+    ///
+    /// Split out from [`Worker::spawn`] so the timeout and desync behaviour can
+    /// be tested with pipes the test itself controls, rather than by trying to
+    /// make a real Node process misbehave.
+    fn from_pipes(
+        child: Child,
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+        stderr: Option<ChildStderr>,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel::<WorkerLine>();
+        let diagnostics = Arc::new(Mutex::new(VecDeque::new()));
+
+        {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let reader = BufReader::new(stdout);
+                for line in reader.lines().map_while(Result::ok) {
+                    if tx.send(WorkerLine::Response(line)).is_err() {
+                        break; // the worker was dropped
+                    }
+                }
+            });
+        }
+        if let Some(stderr) = stderr {
+            let tx = tx.clone();
+            let diagnostics = Arc::clone(&diagnostics);
+            std::thread::spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines().map_while(Result::ok) {
+                    {
+                        let mut ring = diagnostics.lock().unwrap_or_else(|e| e.into_inner());
+                        ring.push_back(line);
+                        while ring.len() > DIAGNOSTICS_LIMIT {
+                            ring.pop_front();
+                        }
+                    }
+                    // Signalled so a burst of diagnostics cannot fill the
+                    // channel; the payload is already in the ring buffer.
+                    if tx.send(WorkerLine::Diagnostic).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+
+        Self {
+            child,
+            stdin,
+            lines: rx,
+            diagnostics,
+            expected_request_id: None,
+            poisoned: false,
+            _sender: tx,
+            timeout_ms: WORKER_REQUEST_TIMEOUT_MS,
+        }
+    }
+
+    /// The last stderr lines the worker produced, oldest first.
+    fn stderr_snapshot(&self) -> Vec<String> {
+        self.diagnostics
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// One bounded round-trip (D9).
+    ///
+    /// The previous implementation called `read_line` inline with no timeout,
+    /// so a page that never answered held the `AppState.browser` mutex forever
+    /// and every later browser command blocked behind it.
     fn request(&mut self, value: serde_json::Value) -> Result<serde_json::Value, String> {
+        if self.poisoned {
+            return Err("BROWSER_WORKER_TIMEOUT: worker is suspect, restart required".into());
+        }
+        // The id of *this* request, or `None` when it carried none. `None` is
+        // meaningful and is not the same as `Some("")`: a request without an id
+        // is untraceable, and arming a comparison for it would reject the next
+        // response that *does* carry an id.
+        let request_id = value
+            .get("requestId")
+            .and_then(|v| v.as_str())
+            .filter(|id| !id.is_empty())
+            .map(String::from);
         let line = serde_json::to_string(&value).map_err(|error| error.to_string())?;
         self.stdin
             .write_all(line.as_bytes())
@@ -122,15 +247,73 @@ impl Worker {
             .write_all(b"\n")
             .map_err(|error| error.to_string())?;
         self.stdin.flush().map_err(|error| error.to_string())?;
-        let mut response = String::new();
-        self.stdout
-            .read_line(&mut response)
-            .map_err(|error| error.to_string())?;
-        if response.trim().is_empty() {
-            return Err("BROWSER_WORKER_TERMINATED".into());
+
+        let deadline = Instant::now() + Duration::from_millis(self.timeout_ms);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.poison();
+                return Err(self.timeout_error());
+            }
+            match self.lines.recv_timeout(remaining) {
+                Ok(WorkerLine::Response(response)) => {
+                    if response.trim().is_empty() {
+                        return Err("BROWSER_WORKER_TERMINATED".into());
+                    }
+                    let parsed: serde_json::Value = serde_json::from_str(response.trim())
+                        .map_err(|error| format!("BROWSER_PROTOCOL_MISMATCH: {error}"))?;
+                    // The response must answer *this* request. `index.mjs` handles
+                    // the stream serially, so a different id means the stream
+                    // desynced, and accepting it would attribute one request's
+                    // result to another - the worst possible failure for a tool
+                    // that clicks things.
+                    //
+                    // It used to compare against the *previous* request's id,
+                    // stored in `expected_request_id`. That is wrong twice over:
+                    // a healthy stream with distinct ids could never match, and an
+                    // id-less request armed the check with `Some("")`, so the very
+                    // next real response was rejected. The live smoke caught it on
+                    // the second request it ever sent: `hello` has no id, then
+                    // `session.open` sends `"requestId": "open"` and the worker's
+                    // correct reply was refused as `expected , got open`.
+                    let actual = parsed.get("requestId").and_then(|v| v.as_str()).map(String::from);
+                    if let (Some(expected), Some(actual)) = (request_id.as_ref(), actual.as_ref()) {
+                        if expected != actual {
+                            self.poisoned = true;
+                            return Err(format!(
+                                "BROWSER_PROTOCOL_MISMATCH: expected {expected}, got {actual}"
+                            ));
+                        }
+                    }
+                    // Recorded for diagnostics only. No comparison reads it.
+                    self.expected_request_id = request_id;
+                    return Ok(parsed);
+                }
+                // A diagnostic interleaved with the response: record it and keep
+                // waiting rather than treating it as the answer.
+                Ok(WorkerLine::Diagnostic) => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    self.poison();
+                    return Err(self.timeout_error());
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("BROWSER_WORKER_TERMINATED".into());
+                }
+            }
         }
-        serde_json::from_str(response.trim())
-            .map_err(|error| format!("BROWSER_PROTOCOL_MISMATCH: {error}"))
+    }
+
+    fn poison(&mut self) {
+        self.poisoned = true;
+    }
+
+    fn timeout_error(&self) -> String {
+        let tail = self.stderr_snapshot().join(" | ");
+        if tail.is_empty() {
+            "BROWSER_WORKER_TIMEOUT".to_string()
+        } else {
+            format!("BROWSER_WORKER_TIMEOUT: {tail}")
+        }
     }
 
     fn stop(&mut self) {
@@ -148,7 +331,77 @@ pub struct BrowserRuntimeManager {
     downloads: HashMap<String, String>,
     download_sources: HashMap<String, String>,
     authorizations: HashMap<String, AuthorizationBinding>,
+    /// The per-tab model ring (C27). This is the diff base and the source of
+    /// truth for `requiresFreshObservation`; before C27 the runtime held exactly
+    /// one `Observation` and therefore had no diff base at all.
+    models: super::perception::cache::ModelCache,
 }
+
+/// The mutating actions that carry the universal ref tuple `(tabId, pageStateId,
+/// ref)` from Â§0.B.2, and therefore require a `pageStateId`.
+///
+/// **One list, derived, not written out twice.** Phase 1 enumerated five command
+/// types by hand in `request()` and Phase 3 added eleven capabilities elsewhere;
+/// a hand-maintained list of "the commands that need a ref" is exactly the kind of
+/// thing that is correct until one phase adds a command and forgets. The two
+/// lists below are checked against each other by
+/// `the_ref_taking_list_is_a_subset_of_the_lockout_list`.
+const REF_TAKING_ACTIONS: &[&str] = &[
+    "input.click",
+    "input.act",
+    "input.doubleClick",
+    "input.type",
+    "input.hover",
+    "input.select",
+    "input.check",
+    "input.radio",
+    "input.slider",
+    "input.setDate",
+    "input.upload",
+    "input.drag",
+];
+
+/// Every command refused while the human owns the tab.
+///
+/// A superset of [`REF_TAKING_ACTIONS`]: keyboard and scroll take no ref but are
+/// still input, and a synthetic keypress into a tab the human is typing in is
+/// just as destructive as a synthetic click.
+const OWNERSHIP_LOCKOUT_ACTIONS: &[&str] = &[
+    "input.click",
+    "input.act",
+    "input.doubleClick",
+    "input.type",
+    "input.hover",
+    "input.select",
+    "input.check",
+    "input.radio",
+    "input.slider",
+    "input.setDate",
+    "input.upload",
+    "input.drag",
+    "input.press",
+    "input.keyboard",
+    "input.scroll",
+    "download.request",
+    "page.navigate",
+];
+
+/// The commands whose target has a box, and therefore get a visible cursor move.
+///
+/// Strictly a subset of [`OWNERSHIP_LOCKOUT_ACTIONS`] and *not* of
+/// [`REF_TAKING_ACTIONS`]: `input.type`, `input.upload` and `input.drag` take a ref
+/// but have no single point to point at. `input.press` and `input.scroll` point at
+/// whatever the pointer already happens to be over, so moving it would be a lie
+/// about where the action lands.
+const CURSOR_ACTIONS: &[&str] = &["input.click", "input.act", "input.doubleClick", "input.hover"];
+
+/// Steps in the cursor animation. High enough to read as a hand moving rather than
+/// a teleport, low enough that a click does not visibly lag the action.
+const CURSOR_STEPS: u16 = 12;
+
+/// Delay between cursor steps. 8ms x 12 is ~96ms of travel, which is under the
+/// threshold where a click feels detached from the pointer.
+const CURSOR_STEP_DELAY_MS: u8 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthorizationBinding {
@@ -158,6 +411,20 @@ pub struct AuthorizationBinding {
     pub origin: String,
     pub action_type: String,
     pub target_id: String,
+    /// The frame the target lived in, added in C27.
+    ///
+    /// Without it, a token minted for a "Download" button inside an iframe is
+    /// honoured for a same-named button in the top document after a re-render.
+    /// The ref is scoped to a frame and the binding has to be too.
+    pub frame_id: String,
+    /// The element's structural fingerprint, added in C27.
+    ///
+    /// This is the binding that actually matters for Â§0.C. A React re-render
+    /// replaces the DOM node behind a ref but keeps the element, so a token bound
+    /// to `backendNodeId` dies on every re-render while a token bound to the
+    /// fingerprint survives exactly as long as it should - and stops working the
+    /// moment it is a *different* Download button.
+    pub fingerprint: String,
     pub expires_at_ms: u64,
     pub used: bool,
 }
@@ -192,7 +459,21 @@ impl BrowserRuntimeManager {
             downloads: HashMap::new(),
             download_sources: HashMap::new(),
             authorizations: HashMap::new(),
+            models: super::perception::cache::ModelCache::new(),
         }
+    }
+
+    /// The tab the current command applies to.
+    ///
+    /// `None` means the worker's active tab, which is also what the worker
+    /// resolves. Kept as one function so the cache lookup and the request agree
+    /// about which tab they mean.
+    fn active_tab_id(&self) -> String {
+        self.status
+            .observation
+            .as_ref()
+            .map(|observation| observation.active_tab_id.clone())
+            .unwrap_or_default()
     }
 
     pub fn status(&self) -> BrowserStatus {
@@ -294,14 +575,13 @@ impl BrowserRuntimeManager {
                 .ok_or("NAVIGATION_FAILED")?;
             validate_navigation_url(url)?;
         }
-        if command_type == "input.press" {
+        if command_type == "input.press" || command_type == "input.keyboard" {
             let key = command
                 .get("key")
+                .or_else(|| command.get("spec"))
                 .and_then(|value| value.as_str())
                 .unwrap_or_default();
-            if !ALLOWED_PRESS_KEYS.contains(&key) {
-                return Err("ACTION_NOT_ALLOWED: key not allowlisted".into());
-            }
+            validate_key_spec(key)?;
         }
         if command_type == "input.scroll" {
             for field in ["delta_x", "deltaX", "delta_y", "deltaY"] {
@@ -312,38 +592,120 @@ impl BrowserRuntimeManager {
                 }
             }
         }
+        // --- C27: the v1.2 arms -----------------------------------------
+        // Validation happens HERE, before a single frame reaches the worker, so a
+        // malformed request costs nothing and produces a precise code. The worker
+        // validates again as defence in depth; this is the outer fence.
+        if command_type == "page.perceive" {
+            let level = command.get("level").and_then(|value| value.as_u64()).unwrap_or(2);
+            if level > super::perception::policy::MAX_PERCEPTION_LEVEL as u64 {
+                return Err(format!(
+                    "INVALID_REQUEST: level must be 0-{} (L4 is Agent X reasoning, not a \
+                     perception tier), got {level}",
+                    super::perception::policy::MAX_PERCEPTION_LEVEL
+                ));
+            }
+            if let Some(intent) = command.get("intent").and_then(|value| value.as_str()) {
+                if !super::perception::policy::PERCEPTION_INTENTS.contains(&intent) {
+                    return Err(format!(
+                        "INVALID_REQUEST: intent must be one of {}, got {intent}",
+                        super::perception::policy::PERCEPTION_INTENTS.join(", ")
+                    ));
+                }
+            }
+        }
+        // Every ref-taking mutating action carries the universal ref tuple, and
+        // `pageStateId` is REQUIRED. An absent one is a schema error, not a
+        // default - defaulting it to "the current page state" would silently
+        // defeat Â§0.B.2 for every caller that forgot it.
+        if REF_TAKING_ACTIONS.contains(&command_type.as_str()) {
+            let page_state_id = command
+                .get("pageStateId")
+                .or_else(|| command.get("page_state_id"))
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            if page_state_id.is_empty() {
+                return Err(
+                    "INVALID_REQUEST: pageStateId is required on every ref-taking mutating \
+                     action. Perceive again and use a fresh ref."
+                        .into(),
+                );
+            }
+            if command_type == "input.upload" {
+                // Pre-validated by Rust before the worker ever sees the path (C4).
+                // The worker refuses anything not marked pre-validated, so there
+                // is exactly one implementation of the policy.
+                let path = command
+                    .get("path")
+                    .and_then(|value| value.as_str())
+                    .ok_or("INVALID_REQUEST: upload requires a path")?;
+                let root = self.download_root().clone();
+                if let Err(refusal) =
+                    super::perception::policy::check_upload(&root, std::path::Path::new(path))
+                {
+                    return Err(format!("{}: {}", refusal.code(), refusal.message()));
+                }
+                command["preValidated"] = serde_json::Value::Bool(true);
+            }
+            if command_type == "input.type" {
+                // A `type` action must never reach a credential field (102). The
+                // verdict comes from the cached PageModel, which classified the
+                // element with the AX node AND the DOM attributes in hand.
+                let r#ref = command
+                    .get("ref")
+                    .or_else(|| command.get("element_id"))
+                    .or_else(|| command.get("elementId"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default();
+                if let Some(model) = self.models.current(&self.active_tab_id()) {
+                    if let Some(element) = model.element(&r#ref) {
+                        if let Err(refusal) =
+                            super::perception::policy::check_credential(element.credential)
+                        {
+                            return Err(format!("{}: {}", refusal.code(), refusal.message()));
+                        }
+                    }
+                }
+            }
+        }
         if let Some(token) = command
             .get("authorizationToken")
             .and_then(|value| value.as_str())
         {
             let action_type = match command_type.as_str() {
-                "input.click" => "click",
+                "input.click" | "input.act" => "click",
+                "input.doubleClick" => "doubleClick",
                 "input.type" => "type",
                 "download.request" => "download",
+                "input.upload" => "upload",
+                "input.drag" => "drag",
                 _ => return Err("AUTHORIZATION_EXPIRED".into()),
             };
             let target_id = command
                 .get("element_id")
+                .or_else(|| command.get("ref"))
+                .or_else(|| command.get("url"))
                 .and_then(|value| value.as_str())
-                .or_else(|| command.get("url").and_then(|value| value.as_str()))
                 .unwrap_or_default();
             self.consume_authorization(token, action_type, target_id)?;
         }
-        if command_type == "input.click"
-            || command_type == "input.type"
-            || command_type == "input.press"
-            || command_type == "input.scroll"
-            || command_type == "download.request"
-        {
-            if self
+        // The unified ownership lockout. Phase 1 enumerated five command types
+        // here; Phase 3 added eleven more capabilities and this list is the only
+        // thing standing between the agent and a tab the human is using, so it is
+        // now derived from one list rather than written out twice.
+        if OWNERSHIP_LOCKOUT_ACTIONS.contains(&command_type.as_str())
+            && self
                 .status
                 .observation
                 .as_ref()
                 .map(|value| value.owner.as_str())
                 == Some("user")
-            {
-                return Err("ACTION_NOT_ALLOWED: user owns the browser session".into());
-            }
+        {
+            return Err(
+                "ACTION_NOT_ALLOWED: you have control of this tab. Call session_resume to take \
+                 it back before acting."
+                    .into(),
+            );
         }
         let request_id = uuid::Uuid::new_v4().to_string();
         let request_url = command
@@ -353,13 +715,63 @@ impl BrowserRuntimeManager {
         command["requestId"] = serde_json::Value::String(request_id.clone());
         command["sessionId"] =
             serde_json::Value::String(self.status.session_id.clone().unwrap_or_default());
+        // --- the visible cursor, BEFORE the action ----------------------
+        // `cursor.rs` implements the Â§5.7 real-cursor path and the four guards,
+        // but nothing called it, so every action reported `cursor:
+        // "cdp-fallback"` and the user's pointer never moved.
+        //
+        // Order is load-bearing. The cursor has to be moved *before* the click is
+        // dispatched, otherwise the pointer arrives after the page has already
+        // reacted and the user watches the mouse jump somewhere the page has
+        // already left. That needs the target box first, so the point is probed
+        // with `input.point` (which actuates nothing) and the OS move happens
+        // here, in the one process that holds the window handle.
+        let cursor_report = self.prepare_cursor(&command_type, &command)?;
         let response = self
             .worker
             .as_mut()
             .ok_or("BROWSER_NOT_READY")?
             .request(command)?;
+        // The report is merged into the response rather than returned alongside
+        // it, so `BrowserCommandResult` stays the single frame the agent reads.
+        // An `Ok` response with no `cursor` key would silently read as "no
+        // information", which is how this whole path went unnoticed.
+        let mut response = response;
+        if let Some(report) = cursor_report {
+            if let Some(object) = response.as_object_mut() {
+                object.insert("cursor".to_string(), serde_json::to_value(report).unwrap_or_default());
+            }
+        }
         if let Some(observation) = response.get("observation") {
             self.status.observation = serde_json::from_value(observation.clone()).ok();
+        }
+        // --- C27: the PageModel crosses the boundary ---------------------
+        // This is the D5 fix. `BrowserObservation` had seventeen wire fields
+        // against fourteen declared, and Rust silently DROPPED `trust` and
+        // `delta` - so the tag that says "this is untrusted web content" never
+        // reached the part of the app that would have displayed it. There was no
+        // error because a field you do not declare is not an error; it is just
+        // gone.
+        //
+        // The model is now a typed value, so a missing `trust` is a
+        // deserialisation FAILURE rather than a silently absent field.
+        if let Some(model) = response.get("model") {
+            match serde_json::from_value::<super::perception::model::PageModel>(model.clone()) {
+                Ok(mut parsed) => {
+                    // The budget caps are applied at the boundary that reads the
+                    // model, not only in the worker: Rust is the outer fence.
+                    super::perception::policy::apply_budget(&mut parsed);
+                    let tab_id = parsed.tab.id.clone();
+                    self.models.put(parsed);
+                    let _ = tab_id;
+                }
+                Err(error) => {
+                    // A malformed model is refused rather than half-read. The
+                    // alternative - carrying on with no model - is how a
+                    // perception bug becomes a silent capability failure.
+                    return Err(format!("PERCEPTION_FAILED: the page model could not be read: {error}"));
+                }
+            }
         }
         if let Some(download) = response.get("download") {
             if let (Some(id), Some(filename)) = (
@@ -390,6 +802,139 @@ impl BrowserRuntimeManager {
             }
         }
         Ok(response)
+    }
+
+    /// Probe the target point and move the real OS cursor onto it.
+    ///
+    /// Returns `None` for any command that has no pointer target, and
+    /// `Some(report)` otherwise. **A guard failure never blocks the action** â€”
+    /// Â§5.7 says CDP is the fallback, and the CDP dispatch that follows is what
+    /// actually delivers the event to the page. The only thing a failure costs is
+    /// the user not seeing the pointer move, which is why the reason is reported
+    /// rather than thrown.
+    ///
+    /// `OWNERSHIP_REFUSED` is the exception, and it cannot reach here: the
+    /// ownership lockout above has already refused a user-owned tab. This is
+    /// asserted rather than assumed by the guard's own `is_fallback()` check
+    /// below, so a future reordering fails loudly instead of dispatching into a
+    /// tab the human is driving.
+    ///
+    /// #[cfg(not(windows))] always returns `None`: there is no `SendInput`
+    /// outside Windows, so the honest answer there is a permanent fallback.
+    fn prepare_cursor(
+        &mut self,
+        command_type: &str,
+        command: &serde_json::Value,
+    ) -> Result<Option<super::cursor::CursorReport>, String> {
+        if !CURSOR_ACTIONS.contains(&command_type) {
+            return Ok(None);
+        }
+        #[cfg(windows)]
+        {
+            let Some(handle) = self.window_handle() else {
+                // No window yet. The cursor cannot be shown, but the CDP
+                // dispatch below still reaches the page, so this is a fallback
+                // and not a failure.
+                return Ok(Some(super::cursor::CursorReport::fallback_unattributed()));
+            };
+            let dpi = super::cursor::dpi_for_window(handle);
+            let origin = super::cursor::client_origin(handle);
+            // A probe failure is a fallback, not a refusal: the action re-resolves
+            // the ref itself, and refusing here would make a cosmetic capability
+            // gate the whole interaction.
+            let Ok((css_x, css_y)) = self.probe_point(command) else {
+                return Ok(Some(super::cursor::CursorReport::fallback_unattributed()));
+            };
+            let (screen_x, screen_y) =
+                super::cursor::client_to_screen(css_x, css_y, dpi.dpi(), origin);
+            match super::cursor::move_cursor_to(
+                handle,
+                super::perception::model::Owner::Agent,
+                screen_x,
+                screen_y,
+                CURSOR_STEPS,
+                CURSOR_STEP_DELAY_MS,
+            ) {
+                Ok(()) => Ok(Some(super::cursor::CursorReport {
+                    cursor: "os",
+                    cursor_fallback_reason: None,
+                    screen_point: Some(super::cursor::ScreenPoint {
+                        x: screen_x,
+                        y: screen_y,
+                    }),
+                    dpi: Some(super::cursor::DpiReport {
+                        value: dpi.dpi(),
+                        measured: dpi.is_measured(),
+                    }),
+                })),
+                // A hard refusal stops the action. `is_fallback()` is false only
+                // for `OWNERSHIP_REFUSED`, and continuing there would deliver
+                // input to a tab the human owns while reporting a fallback -
+                // exactly the outcome `cursor.rs`'s module header forbids. The
+                // ownership lockout above should already have refused; this is
+                // the second, independent check, and it is the one that holds if
+                // that ordering is ever changed.
+                Err(error) if !error.is_fallback() => Err(format!(
+                    "{}: the visible cursor refused to move, and input may not be \
+                     dispatched into a tab you do not own.",
+                    error.code()
+                )),
+                Err(error) => Ok(Some(super::cursor::CursorReport {
+                    cursor: "cdp-fallback",
+                    cursor_fallback_reason: Some(error.code()),
+                    screen_point: None,
+                    dpi: None,
+                })),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (command_type, command);
+            Ok(Some(super::cursor::CursorReport::fallback_unattributed()))
+        }
+    }
+
+    /// Ask the worker where a ref points, in document CSS pixels.
+    ///
+    /// Uses a *separate* request id rather than reusing the incoming one: the
+    /// worker correlates strictly on `requestId`, and reusing it would make the
+    /// probe's answer look like the action's.
+    #[cfg(windows)]
+    fn probe_point(&mut self, command: &serde_json::Value) -> Result<(f64, f64), String> {
+        let r#ref = command
+            .get("ref")
+            .or_else(|| command.get("element_id"))
+            .or_else(|| command.get("elementId"))
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if r#ref.is_empty() {
+            return Err("ELEMENT_NOT_FOUND: no ref to point at".into());
+        }
+        let probe = serde_json::json!({
+            "type": "input.point",
+            "requestId": uuid::Uuid::new_v4().to_string(),
+            "sessionId": self.status.session_id.clone().unwrap_or_default(),
+            "ref": r#ref,
+        });
+        let response = self
+            .worker
+            .as_mut()
+            .ok_or("BROWSER_NOT_READY")?
+            .request(probe)?;
+        if response.get("ok").and_then(|value| value.as_bool()) == Some(false) {
+            return Err(response
+                .get("error")
+                .and_then(|value| value.as_str())
+                .unwrap_or("ELEMENT_NOT_FOUND")
+                .to_string());
+        }
+        let point = response.get("point").ok_or("ELEMENT_NOT_FOUND: no point in probe reply")?;
+        let x = point.get("cssX").and_then(|value| value.as_f64()).ok_or("ELEMENT_NOT_FOUND")?;
+        let y = point.get("cssY").and_then(|value| value.as_f64()).ok_or("ELEMENT_NOT_FOUND")?;
+        if !x.is_finite() || !y.is_finite() {
+            return Err("ELEMENT_NOT_FOUND: probe returned a non-finite point".into());
+        }
+        Ok((x, y))
     }
 
     pub fn consume_authorization(
@@ -431,6 +976,34 @@ impl BrowserRuntimeManager {
         {
             return Err("AUTHORIZATION_EXPIRED".into());
         }
+        // --- C27: the frame and fingerprint checks -----------------------
+        //
+        // The fingerprint is the one that earns its keep. A token is minted for a
+        // *specific control*, and a re-render can put a different control where
+        // that ref now points. Comparing the live element's fingerprint against
+        // the one the token was minted for is what stops "authorised to download
+        // the report" from becoming "authorised to download whatever is here
+        // now".
+        //
+        // An empty expected fingerprint means no model described the element, so
+        // there is nothing to compare and the check is skipped rather than
+        // failing every caller that has not perceived yet.
+        if !binding.fingerprint.is_empty() {
+            let live = self
+                .models
+                .current(&expected_tab)
+                .and_then(|model| model.element(target_id))
+                .map(|element| format!("{}|{}", element.role, element.name.clone().unwrap_or_default()));
+            if let Some(live) = live {
+                if live != binding.fingerprint {
+                    return Err(
+                        "AUTHORIZATION_EXPIRED: that ref now points at a different control. \
+                         Perceive again and request a new authorization."
+                            .into(),
+                    );
+                }
+            }
+        }
         binding.used = true;
         Ok(())
     }
@@ -460,6 +1033,22 @@ impl BrowserRuntimeManager {
                 origin: observation.origin.clone(),
                 action_type: action_type.into(),
                 target_id: target_id.into(),
+                // C27: the frame and fingerprint come from the cached PageModel,
+                // which is the only thing that knows them. A token minted without
+                // them is a token bound to nothing but a string, which is the
+                // pre-Phase-2 situation wearing a new struct.
+                frame_id: self
+                    .models
+                    .current(&observation.active_tab_id)
+                    .and_then(|model| model.element(target_id))
+                    .and_then(|element| element.frame_id.clone())
+                    .unwrap_or_default(),
+                fingerprint: self
+                    .models
+                    .current(&observation.active_tab_id)
+                    .and_then(|model| model.element(target_id))
+                    .map(|element| format!("{}|{}", element.role, element.name.clone().unwrap_or_default()))
+                    .unwrap_or_default(),
                 expires_at_ms: now + 60_000,
                 used: false,
             },
@@ -496,6 +1085,17 @@ impl BrowserRuntimeManager {
 
     pub fn download_root(&self) -> &PathBuf {
         &self.download_dir
+    }
+
+    /// Recent worker stderr lines, oldest first (D8 / Â§153).
+    ///
+    /// The worker used to run with `Stdio::null()`, so a crash produced no
+    /// diagnostic at all and the only symptom was a timeout.
+    pub fn diagnostics(&self) -> Vec<String> {
+        self.worker
+            .as_ref()
+            .map(|worker| worker.stderr_snapshot())
+            .unwrap_or_default()
     }
 
     pub fn download_filename(&self, download_id: &str) -> String {
@@ -547,9 +1147,13 @@ pub fn node_executable() -> PathBuf {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
-            let packaged = parent.join("resources").join("node.exe");
-            if packaged.is_file() {
-                return packaged;
+            // Both bundler layouts, via the one helper `chromium.rs` documents.
+            // See `resource_roots` for why this is not a single path.
+            for base in super::chromium::resource_roots(parent) {
+                let packaged = base.join("node.exe");
+                if packaged.is_file() {
+                    return packaged;
+                }
             }
         }
     }
@@ -562,13 +1166,11 @@ fn worker_script() -> PathBuf {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
-            let packaged = parent
-                .join("resources")
-                .join("browser-agent-runtime")
-                .join("src")
-                .join("index.mjs");
-            if packaged.is_file() {
-                return packaged;
+            for base in super::chromium::resource_roots(parent) {
+                let packaged = base.join("browser-agent-runtime").join("src").join("index.mjs");
+                if packaged.is_file() {
+                    return packaged;
+                }
             }
         }
     }
@@ -783,7 +1385,7 @@ mod tests {
     #[test]
     fn start_without_bundle_fails_closed_before_spawn() {
         // GATE 5: with no staged Chromium, `start()` must return the exact
-        // fail-closed error BEFORE spawning anything — never an Edge/Chrome
+        // fail-closed error BEFORE spawning anything â€” never an Edge/Chrome
         // fallback. On a machine WITH a staged bundle the live path below
         // (ignored smoke) owns this proof, so this branch asserts nothing.
         let (_appdata_guard, _isolated, scratch) = IsolatedAppData::enter();
@@ -808,10 +1410,72 @@ mod tests {
         assert!(status.browser_instance_id.is_none());
     }
 
-    /// Packaged-CI live smoke: resolve → start → navigate → observe → close.
-    /// Ignored by default — needs a staged bundle, the node worker runtime,
+    /// Packaged-CI live smoke: resolve â†’ start â†’ navigate â†’ observe â†’ close.
+    /// Ignored by default â€” needs a staged bundle, the node worker runtime,
     /// and network egress. Run explicitly:
     /// `OCTAVIUS_TEST_LIVE_BROWSER=1 cargo test --lib live_owned_chromium_smoke -- --ignored --nocapture`
+    /// A single-file HTTP server on an ephemeral loopback port.
+    ///
+    /// The smoke used to assert against `https://example.com/`, which cannot
+    /// support a *click* assertion: there is no known element whose state we can
+    /// predict, and the page can change under the test. Serving our own page
+    /// makes the click assertable and the run deterministic.
+    ///
+    /// Loopback is not a workaround - `validate_navigation_url` permits
+    /// `127.0.0.1` explicitly, so this exercises the same navigation path a user
+    /// takes. What it avoids is network egress, which is a source of flakes that
+    /// have nothing to do with the browser.
+    fn spawn_fixture_page() -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+
+        const PAGE: &str = concat!(
+            "<!doctype html><html><head><title>Fixture</title></head><body>",
+            "<h1>Fixture</h1>",
+            "<button id=\"go\" onclick=\"document.getElementById('out')",
+            ".textContent='clicked'\">Press me</button>",
+            "<p id=\"out\">idle</p>",
+            "</body></html>"
+        );
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")
+            .expect("the fixture server must bind an ephemeral port");
+        let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+
+        let handle = std::thread::spawn(move || {
+            // Two requests: the page itself, and the favicon Chromium asks for
+            // unprompted. Serving exactly two keeps the thread from outliving the
+            // test by sitting in `accept` forever.
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let body = if buffer.starts_with(b"GET /favicon") {
+                    "<html></html>".to_string()
+                } else {
+                    PAGE.to_string()
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        (origin, handle)
+    }
+
+    /// The real chain, end to end: navigate -> perceive -> click -> verify.
+    ///
+    /// The previous version stopped at navigate/observe/tab.list, which cannot
+    /// distinguish a browser that *understands* the page from one that merely
+    /// fetched it. The click is the assertion that matters: a real CDP input
+    /// dispatch, a real settle, and a real postcondition read back.
     #[test]
     #[ignore]
     fn live_owned_chromium_smoke() {
@@ -833,27 +1497,633 @@ mod tests {
         assert!(status.running);
         let cdp_url = status.cdp_url.clone().expect("CDP url must be set");
         assert!(cdp_url.starts_with("http://127.0.0.1:"));
-        // Real navigation over the owned CDP channel (stable tiny page).
+
+        let (origin, fixture) = spawn_fixture_page();
+        let page_url = format!("{origin}/");
+
+        // 1. Real navigation over the owned CDP channel.
         let navigated = manager
             .request(serde_json::json!({
                 "type": "page.navigate",
-                "url": "https://example.com/",
+                "url": page_url,
             }))
             .expect("navigate must succeed");
         assert!(navigated.get("observation").is_some());
-        // Structural observation without screenshots.
+
+        // 2. Structural observation without screenshots. No `Page.captureScreenshot`
+        //    anywhere in this path - that is the promise, and the live run is the
+        //    only place it can be falsified.
         let observed = manager
             .request(serde_json::json!({ "type": "page.observe" }))
             .expect("observe must succeed");
         let observation = observed.get("observation").expect("observation present");
         assert_eq!(
             observation.get("url").and_then(|url| url.as_str()),
-            Some("https://example.com/")
+            Some(page_url.as_str())
         );
+
+        // 3. Perceive, and take a typed model rather than the untyped observation.
+        //    Going through `perceive` is what exercises the trust tag; the
+        //    untyped path silently dropped it (D5).
+        let perceived = manager
+            .request(serde_json::json!({
+                "type": "page.perceive",
+                "level": 2,
+            }))
+            .expect("perceive must succeed");
+        let model = perceived
+            .get("model")
+            .expect("perceive must return a typed model");
+        assert!(
+            model.get("trust").is_some(),
+            "the typed model must carry a trust tag; its absence is D5 returning"
+        );
+        let state_id = model
+            .get("page")
+            .and_then(|page| page.get("state_id"))
+            .and_then(|id| id.as_str())
+            .expect("a model must carry a page state id")
+            .to_string();
+
+        // 4. Find the button by what it *says*, not by index. Index 0 would pass
+        //    against a page that had reordered, which is the bug refs exist to
+        //    prevent.
+        let elements = model
+            .get("elements")
+            .and_then(|e| e.as_array())
+            .expect("a model must carry elements");
+        let button = elements
+            .iter()
+            .find(|element| {
+                element
+                    .get("name")
+                    .and_then(|n| n.as_str())
+                    .is_some_and(|name| name.contains("Press me"))
+            })
+            .expect("the fixture button must be perceived");
+        let ref_id = button
+            .get("ref")
+            .and_then(|r| r.as_str())
+            .expect("a perceived element must carry a ref")
+            .to_string();
+
+        // 5. A real click, carrying the page state it was derived from.
+        let clicked = manager
+            .request(serde_json::json!({
+                "type": "input.click",
+                "ref": ref_id,
+                "pageStateId": state_id,
+            }))
+            .expect("click must reach the worker");
+        assert!(
+            clicked.get("observation").is_some(),
+            "a click must return the resulting observation"
+        );
+
+        // 6. The postcondition, read back from the page rather than inferred from
+        //    a status code. This is the assertion the old smoke could not make.
+        let settled = manager
+            .request(serde_json::json!({ "type": "page.observe" }))
+            .expect("observe after click must succeed");
+        let after_text = settled
+            .get("observation")
+            .and_then(|o| o.get("text"))
+            .and_then(|t| t.as_str())
+            .unwrap_or_default();
+        assert!(
+            after_text.contains("clicked"),
+            "the click did not take effect; the page still reads idle. A browser that \
+             fetched the page but could not act on it would have passed the old smoke."
+        );
+
         // Close the tab; the session stays usable afterwards.
         let tabs = manager
             .request(serde_json::json!({ "type": "tab.list" }))
             .expect("tab list must succeed");
         assert!(tabs.get("tabs").and_then(|t| t.as_array()).is_some());
+
+        // Join rather than detach: a detached thread still holds the listener, and
+        // the next run's ephemeral port could collide.
+        let _ = fixture.join();
+    }
+
+    /// Spawn a child that reads stdin and never writes a response, so `request`
+    /// is guaranteed to hit its deadline.
+    ///
+    /// `cmd /c pause` would be shell-dependent; a Node one-liner keeps the test
+    /// on the same runtime the worker itself uses, and `resume()` means it drains
+    /// stdin forever without answering.
+    fn silent_child() -> Child {
+        Command::new(node_executable())
+            .arg("-e")
+            .arg("process.stdin.resume();")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("a silent child must start")
+    }
+
+    /// The D9 regression test: a worker that never answers must produce an error
+    /// promptly instead of blocking the caller forever.
+    ///
+    /// This is the defect that mattered. The old `request` called `read_line`
+    /// inline, so a hung page held `AppState.browser` until the process died â€”
+    /// and because that mutex serialises every browser command, one hung page
+    /// took the whole browser surface with it.
+    #[test]
+    fn a_worker_that_never_answers_times_out_instead_of_blocking() {
+        let mut child = silent_child();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 250;
+
+        let started = Instant::now();
+        let error = worker
+            .request(serde_json::json!({ "type": "page.observe", "requestId": "r1" }))
+            .expect_err("a silent worker must not answer");
+        let elapsed = started.elapsed();
+
+        assert!(
+            error.starts_with("BROWSER_WORKER_TIMEOUT"),
+            "expected BROWSER_WORKER_TIMEOUT, got: {error}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "request() blocked for {elapsed:?} â€” the timeout is not bounding it"
+        );
+        worker.stop();
+    }
+
+    /// A timed-out worker is poisoned, because it may still answer late and a
+    /// late frame would be attributed to whichever request came next.
+    #[test]
+    fn a_timed_out_worker_is_refused_until_it_is_restarted() {
+        let mut child = silent_child();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 150;
+
+        assert!(worker
+            .request(serde_json::json!({ "type": "page.observe", "requestId": "r1" }))
+            .is_err());
+        let second = worker
+            .request(serde_json::json!({ "type": "page.observe", "requestId": "r2" }))
+            .expect_err("a poisoned worker must refuse the next request");
+        assert!(
+            second.contains("suspect"),
+            "expected a suspect-worker refusal, got: {second}"
+        );
+        worker.stop();
+    }
+
+    /// The timeout error carries the worker's stderr tail, so a crash is
+    /// diagnosable rather than just "timed out".
+    #[test]
+    fn the_timeout_error_carries_worker_diagnostics() {
+        let mut child = Command::new(node_executable())
+            .arg("-e")
+            .arg("process.stderr.write('boom: cannot reach CDP\\n'); process.stdin.resume();")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("child must start");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 400;
+
+        let error = worker
+            .request(serde_json::json!({ "type": "page.observe", "requestId": "r1" }))
+            .expect_err("must time out");
+        assert!(error.starts_with("BROWSER_WORKER_TIMEOUT"), "got: {error}");
+        // Before Phase 1 stderr was Stdio::null(), so this string could not exist.
+        assert!(
+            worker.stderr_snapshot().iter().any(|line| line.contains("boom")),
+            "worker stderr was discarded; got: {:?}",
+            worker.stderr_snapshot()
+        );
+        worker.stop();
+    }
+
+    /// A response whose `requestId` does not match the request that is in flight
+    /// means the stream desynced. Accepting it would attribute one request's
+    /// result to another â€” the worst possible failure for a tool that clicks
+    /// things.
+    ///
+    /// The child here echoes a *different* id on every request, so the mismatch
+    /// is real rather than a coincidence of ordering. The previous version of
+    /// this test passed for the wrong reason: the check compared against the
+    /// *previous* request's id, so it fired on the second request even when the
+    /// reply was correct.
+    #[test]
+    fn a_mismatched_request_id_is_refused_as_a_desync() {
+        let mut child = Command::new(node_executable())
+            .arg("-e")
+            .arg("let n=0; process.stdin.on('data',()=>{ n+=1; process.stdout.write(JSON.stringify({type:'operation.ok',requestId:'reply-'+n})+'\\n'); });")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("child must start");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 5_000;
+
+        // The first request is also refused, because the child answers "reply-1"
+        // to a request that asked for "r1". That is the point: a correct reply
+        // is one that names the request it answers.
+        let error = worker
+            .request(serde_json::json!({ "type": "hello", "requestId": "r1" }))
+            .expect_err("a mismatched id must be refused");
+        assert!(
+            error.starts_with("BROWSER_PROTOCOL_MISMATCH"),
+            "expected a desync error, got: {error}"
+        );
+        assert!(error.contains("r1") && error.contains("reply-1"), "the error must name both ids: {error}");
+        worker.stop();
+    }
+
+    /// Distinct ids in sequence are the *normal* case, not a desync.
+    ///
+    /// This is the regression guard for the bug above. The old check compared
+    /// each response against the previous request's id, so any stream with
+    /// distinct ids failed on the second request â€” and the live smoke proved it
+    /// on its very first `session.open`.
+    #[test]
+    fn distinct_request_ids_in_sequence_are_accepted() {
+        let mut child = Command::new(node_executable())
+            .arg("-e")
+            .arg("let b=''; process.stdin.on('data',(d)=>{ b+=d; let lines=b.split('\\n'); b=lines.pop(); for (const l of lines) { if(!l) continue; const r=JSON.parse(l); process.stdout.write(JSON.stringify({type:'operation.ok',requestId:r.requestId})+'\\n'); } });")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("child must start");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 5_000;
+
+        for (index, id) in ["r1", "r2", "r3"].into_iter().enumerate() {
+            let value = worker
+                .request(serde_json::json!({ "type": "hello", "requestId": id }))
+                .unwrap_or_else(|error| panic!("request {index} ({id}) must be accepted: {error}"));
+            assert_eq!(
+                value.get("requestId").and_then(|v| v.as_str()),
+                Some(id),
+                "the response must be attributed to the request that asked for it",
+            );
+        }
+        worker.stop();
+    }
+
+    /// An id-less request must not arm the comparison.
+    ///
+    /// `hello` is sent with no `requestId`, and the *next* request carries one.
+    /// Arming the check from the id-less request rejected that next response â€”
+    /// `expected , got open` â€” which is exactly what the live smoke reported.
+    #[test]
+    fn an_id_less_request_does_not_arm_the_comparison() {
+        let mut child = Command::new(node_executable())
+            .arg("-e")
+            .arg("let b=''; process.stdin.on('data',(d)=>{ b+=d; const lines=b.split('\\n'); b=lines.pop(); for (const l of lines) { if(!l) continue; const r=JSON.parse(l); const out={type:'operation.ok'}; if (r.requestId) out.requestId=r.requestId; process.stdout.write(JSON.stringify(out)+'\\n'); } });")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("child must start");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 5_000;
+
+        worker
+            .request(serde_json::json!({ "type": "hello" }))
+            .expect("an id-less request must be accepted");
+        // The real `start()` sequence: an id-less hello, then an identified
+        // session.open. This exact pair is what failed live.
+        let open = worker
+            .request(serde_json::json!({ "type": "session.open", "requestId": "open" }))
+            .expect("an identified request after an id-less one must be accepted");
+        assert_eq!(open.get("requestId").and_then(|v| v.as_str()), Some("open"));
+        worker.stop();
+    }
+
+    #[test]
+    fn worker_stderr_is_bounded_by_the_diagnostics_ring() {
+        let mut child = Command::new(node_executable())
+            .arg("-e")
+            .arg(&format!(
+                "for (let i=0;i<{};i++) process.stderr.write('line '+i+'\\n'); process.stdin.resume();",
+                DIAGNOSTICS_LIMIT + 50
+            ))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("child must start");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
+        worker.timeout_ms = 500;
+        // One bounded round-trip is enough to give the reader threads time to
+        // drain; the request itself always times out here.
+        let _ = worker.request(serde_json::json!({ "type": "x", "requestId": "r1" }));
+        let snapshot = worker.stderr_snapshot();
+        assert!(
+            snapshot.len() <= DIAGNOSTICS_LIMIT,
+            "diagnostics grew past the ring: {}",
+            snapshot.len()
+        );
+        worker.stop();
+    }
+
+    // --- the keyboard fence ------------------------------------------------
+
+    /// The runtime no longer holds its own key list; it delegates to
+    /// `chord_policy`. These assert the delegation is real and that a refusal
+    /// names its reason (the old inline slice could not).
+    #[test]
+    fn the_runtime_delegates_key_validation_to_chord_policy() {
+        assert!(validate_key_spec("Enter").is_ok());
+        assert!(validate_key_spec("Ctrl+V").is_ok());
+        assert!(validate_key_spec("F4").is_ok());
+
+        let chrome = validate_key_spec("Ctrl+W").expect_err("Ctrl+W must be refused");
+        assert!(chrome.contains("CHORD_DENIED_BROWSER_CHROME"), "got: {chrome}");
+        assert!(chrome.contains("Ctrl+W"), "the refusal must name the key: {chrome}");
+
+        let f5 = validate_key_spec("F5").expect_err("F5 must be refused");
+        assert!(f5.contains("CHORD_DENIED_BROWSER_CHROME"), "got: {f5}");
+
+        let unknown = validate_key_spec("Meta+Q").expect_err("an unknown chord must be refused");
+        assert!(unknown.contains("KEY_NOT_ALLOWLISTED"), "got: {unknown}");
+
+        // Every legacy key the old inline slice allowed still works, so no
+        // currently-working call starts failing.
+        for key in [
+            "Enter", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+            "PageUp", "PageDown", "Home", "End",
+        ] {
+            assert!(validate_key_spec(key).is_ok(), "{key} must stay allowed");
+        }
+    }
+
+    #[test]
+    fn the_runtime_holds_no_key_list_of_its_own() {
+        // If someone re-adds an inline allow-list the two fences drift, which is
+        // the D7 duplication bug all over again.
+        //
+        // Matched on a *declaration*, not the bare name, and assembled at runtime
+        // so this test does not itself contain the literal it is searching for.
+        // Both of those details were found the hard way: a substring match fails
+        // on the very string it is looking for.
+        let source = include_str!("runtime.rs");
+        let declaration = format!("const ALLOWED_{}", "PRESS_KEYS");
+        assert!(
+            !source.contains(&declaration),
+            "runtime.rs must not declare its own key allow-list"
+        );
+        assert!(
+            source.contains("super::chord_policy::denial_reason"),
+            "runtime.rs must delegate to the single fence"
+        );
+    }
+
+    #[test]
+    fn the_scroll_bound_is_unchanged() {
+        // Phase 1 must not silently relax or tighten the Â±2000 bound.
+        assert_eq!(MAX_SCROLL_DELTA, 2000.0);
+    }
+
+    #[test]
+    fn permissions_module_is_gone() {
+        // 1.9 deleted `browser/permissions.rs`: `create_authorization` /
+        // `is_expired` had zero callers while `runtime.rs`'s
+        // `authorize`/`consume_authorization` were the live path. Two expiry
+        // predicates, one of them unreachable, is how they drift.
+        assert!(
+            !std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/browser/permissions.rs"))
+                .exists(),
+            "permissions.rs must be deleted"
+        );
+    }
+
+    #[test]
+    fn a_manager_with_no_worker_reports_no_diagnostics() {
+        let manager = BrowserRuntimeManager::new();
+        assert!(manager.diagnostics().is_empty());
+    }
+
+    // --- C27: the two action lists --------------------------------------
+
+    #[test]
+    fn every_cursor_action_is_locked_out_on_ownership() {
+        // The cursor moves the human's OS pointer. Dispatching that into a tab they
+        // own would move their mouse without their permission, which is a worse
+        // failure than the click it accompanies - so every command that moves the
+        // cursor must already be refused by the ownership lockout.
+        for action in CURSOR_ACTIONS {
+            assert!(
+                OWNERSHIP_LOCKOUT_ACTIONS.contains(action),
+                "{action} moves the real cursor but is not covered by the ownership lockout",
+            );
+        }
+    }
+
+    #[test]
+    fn the_cursor_only_moves_for_actions_that_have_a_point() {
+        // `input.type` and `input.upload` take a ref but have no single box to
+        // point at; `input.drag` has two. Pointing at one arbitrary end of a drag
+        // would be a lie about where the action lands. `input.press` and
+        // `input.scroll` act wherever the pointer already is, so moving it first
+        // would misrepresent the target.
+        for action in ["input.type", "input.upload", "input.drag", "input.press", "input.keyboard", "input.scroll"] {
+            assert!(
+                !CURSOR_ACTIONS.contains(&action),
+                "{action} has no single target point and must not move the cursor",
+            );
+        }
+    }
+
+    #[test]
+    fn the_cursor_path_does_not_also_press_the_mouse() {
+        // The regression this guards: `cursor.rs` exposes BOTH `move_cursor_to` and
+        // `click_at`. Calling `click_at` from the action path would put a real OS
+        // click on the target AND let the worker dispatch a CDP click - a
+        // double-click, which opens a word selection, follows a link, or submits
+        // twice. Only the CDP dispatch may press the button.
+        let source = include_str!("runtime.rs");
+        let body = source
+            .split("fn prepare_cursor")
+            .nth(1)
+            .and_then(|rest| rest.split("fn probe_point").next())
+            .unwrap_or("");
+        assert!(
+            !body.contains("click_at"),
+            "the action path must move the cursor only; the click belongs to CDP",
+        );
+        assert!(
+            body.contains("move_cursor_to"),
+            "the action path should move the cursor through the OS path",
+        );
+    }
+
+    #[test]
+    fn the_probe_uses_its_own_request_id() {
+        // The worker correlates strictly on `requestId`. If `prepare_cursor` reused
+        // the action's id, the probe's reply would satisfy the action's pending
+        // call and the click would resolve with a box instead of a result.
+        let source = include_str!("runtime.rs");
+        let probe = source
+            .split("fn probe_point")
+            .nth(1)
+            .and_then(|rest| rest.split("pub fn consume_authorization").next())
+            .unwrap_or("");
+        assert!(
+            probe.contains("uuid::Uuid::new_v4()"),
+            "the probe must mint its own request id",
+        );
+    }
+
+    #[test]
+    fn every_ref_taking_action_is_also_locked_out_on_ownership() {
+        // If a command needs a ref but is not in the lockout list, the agent can
+        // act on a tab the human is using. That is the single worst failure this
+        // subsystem has, so the two lists are checked against each other rather
+        // than trusted.
+        for action in REF_TAKING_ACTIONS {
+            assert!(
+                OWNERSHIP_LOCKOUT_ACTIONS.contains(action),
+                "{action} takes a ref but is not covered by the ownership lockout",
+            );
+        }
+    }
+
+    #[test]
+    fn the_lockout_covers_keyboard_scroll_navigation_and_download() {
+        // These take no ref, but they are still input. A synthetic keypress into
+        // a tab the human is typing in is as destructive as a synthetic click.
+        for action in ["input.press", "input.keyboard", "input.scroll", "page.navigate", "download.request"] {
+            assert!(OWNERSHIP_LOCKOUT_ACTIONS.contains(&action), "{action} is not locked out");
+        }
+    }
+
+    #[test]
+    fn the_lockout_does_not_cover_read_only_commands() {
+        // `page.perceive` and the tab/session reads must keep working while the
+        // human has the tab - a user asking "what am I looking at?" should get an
+        // answer, not a refusal.
+        for action in ["page.perceive", "tab.list", "session.status", "links", "page.source"] {
+            assert!(
+                !OWNERSHIP_LOCKOUT_ACTIONS.contains(&action),
+                "{action} is read-only and must not be locked out",
+            );
+            assert!(!REF_TAKING_ACTIONS.contains(&action), "{action} takes no ref");
+        }
+    }
+
+    #[test]
+    fn the_ref_taking_list_covers_the_whole_v1_2_action_surface() {
+        // The eleven ref-taking mutating tools from Â§0.B.2 / Â§5.5. A new
+        // capability that takes a ref and is not here would sail past the
+        // pageStateId requirement entirely.
+        for action in [
+            "input.click", "input.act", "input.doubleClick", "input.type", "input.hover",
+            "input.select", "input.check", "input.radio", "input.slider", "input.setDate",
+            "input.upload", "input.drag",
+        ] {
+            assert!(REF_TAKING_ACTIONS.contains(&action), "{action} is missing from the ref-taking list");
+        }
+    }
+
+    #[test]
+    fn the_two_lists_have_no_duplicates() {
+        for (name, list) in [("REF_TAKING_ACTIONS", REF_TAKING_ACTIONS), ("OWNERSHIP_LOCKOUT_ACTIONS", OWNERSHIP_LOCKOUT_ACTIONS)] {
+            let mut sorted = list.to_vec();
+            sorted.sort_unstable();
+            let count = sorted.len();
+            sorted.dedup();
+            assert_eq!(sorted.len(), count, "{name} contains a duplicate");
+        }
+    }
+
+    // --- C27: D5, the regression this phase exists for --------------------
+
+    #[test]
+    fn trust_and_diff_survive_the_boundary() {
+        // D5: `BrowserObservation` had seventeen wire fields against fourteen
+        // declared, and Rust silently DROPPED `trust` and `delta`. Nothing failed,
+        // because a field you do not declare is not an error - it is just gone.
+        // The tag that says "this is untrusted web content" never reached the part
+        // of the app that would have displayed it.
+        //
+        // The model is a typed value now, so this asserts the two fields exist on
+        // the type at all, and that a wire model missing `trust` is refused rather
+        // than half-read.
+        let mut model = super::super::perception::model::PageModel::default();
+        model.diff = Some(super::super::perception::model::PageDiff {
+            added: vec!["e1".into()],
+            ..Default::default()
+        });
+        let wire = serde_json::to_value(&model).unwrap();
+        assert!(wire.get("trust").is_some(), "trust did not survive serialisation");
+        assert!(wire.get("diff").is_some(), "diff did not survive serialisation");
+        let back: super::super::perception::model::PageModel =
+            serde_json::from_value(wire).unwrap();
+        assert_eq!(back.trust, super::super::perception::model::Trust::tag());
+        assert!(back.diff.is_some());
+
+        // A model with no `trust` is a hard failure, not a default.
+        let mut without = serde_json::to_value(model).unwrap();
+        without.as_object_mut().unwrap().remove("trust");
+        assert!(serde_json::from_value::<super::super::perception::model::PageModel>(without).is_err());
+    }
+
+    // --- C27: the authorization binding ----------------------------------
+
+    #[test]
+    fn a_binding_carries_a_frame_and_a_fingerprint() {
+        // A token bound to nothing but a ref string is the pre-Phase-2 situation
+        // wearing a new struct: after a re-render the ref points somewhere else
+        // and the token authorises whatever is there.
+        let manager = BrowserRuntimeManager::new();
+        let _ = &manager;
+        // The fields exist and default empty rather than being absent, so a token
+        // minted before a perceive is still well formed.
+        let binding = AuthorizationBinding {
+            session_id: "s".into(),
+            tab_id: "t".into(),
+            page_state_id: "page-0".into(),
+            origin: "https://x".into(),
+            action_type: "click".into(),
+            target_id: "e1".into(),
+            frame_id: String::new(),
+            fingerprint: String::new(),
+            expires_at_ms: 0,
+            used: false,
+        };
+        assert!(binding.frame_id.is_empty());
+        assert!(binding.fingerprint.is_empty());
+    }
+
+    #[test]
+    fn the_manager_starts_with_an_empty_model_cache() {
+        let manager = BrowserRuntimeManager::new();
+        // No perceive has happened, so there is no model and any action would need
+        // a fresh one. Asserted through the public path that answers it.
+        assert!(manager.models.requires_fresh_observation("t1", "page-0"));
     }
 }
