@@ -7,12 +7,23 @@
  * - A separate task history enables /undo-agent and /redo-agent at task
  *   granularity, independent of (and never evicting) the editor's history.
  */
+import { browserService } from "@/features/browser-agent";
+import {
+	phraseFor,
+	pushActivity,
+} from "@/features/browser-agent/activity-feed";
+import {
+	projectAct,
+	projectPerceive,
+} from "@/features/browser-agent/perception-projection";
+import type { PageModel } from "@/features/browser-agent/types";
 import { type Project, engineStore } from "@/features/editor/engine";
 import type { ToolSet } from "ai";
 import {
 	type PendingCandidate,
 	type PendingKind,
 	createPending,
+	getPendingForRun,
 } from "./pending-tasks";
 
 export type AgentToolMetadata = {
@@ -148,7 +159,12 @@ export function endAgentTask(
 	}
 	const after = engineStore.getState();
 	task.after = after;
-	if (runtime.editorMutated && task.before && after !== task.before && status !== "aborted") {
+	if (
+		runtime.editorMutated &&
+		task.before &&
+		after !== task.before &&
+		status !== "aborted"
+	) {
 		runtime.taskHistory.push(task);
 		if (runtime.taskHistory.length > MAX_TASK_HISTORY)
 			runtime.taskHistory.shift();
@@ -345,34 +361,205 @@ const READ_ONLY_TOOLS = new Set([
 ]);
 
 export const TOOL_METADATA: Record<string, AgentToolMetadata> = {
-	browser_open: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_close: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_navigate: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_back: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_forward: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_reload: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_observe: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: true },
-	browser_click: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_type: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_press: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_scroll: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_wait: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: false },
-	browser_take_control: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_resume: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_pause: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_stop: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_new_tab: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_switch_tab: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_close_tab: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: true },
-	browser_authorize_action: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: false },
-	browser_download: { mutatesEditor: false, mutatesBrowser: true, requiresFreshObservation: false },
-	browser_import: { mutatesEditor: true, mutatesBrowser: false, requiresFreshObservation: false },
-	browser_add_to_timeline: { mutatesEditor: true, mutatesBrowser: false, requiresFreshObservation: false },
-	research_extract: { mutatesEditor: false, mutatesBrowser: false, requiresFreshObservation: false },
+	browser_open: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_close: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_navigate: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_back: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_forward: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_reload: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_observe: {
+		mutatesEditor: false,
+		mutatesBrowser: false,
+		requiresFreshObservation: true,
+	},
+	browser_click: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	// Takes a ref, so it requires a fresh observation like every other ref-taking
+	// tool. It was `false` before C31, which is the exact shape of the bug: the
+	// flag existed and nobody acted on it.
+	browser_type: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_press: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_scroll: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_wait: {
+		mutatesEditor: false,
+		mutatesBrowser: false,
+		requiresFreshObservation: false,
+	},
+	browser_take_control: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_resume: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_pause: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_stop: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_new_tab: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_switch_tab: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_close_tab: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_authorize_action: {
+		mutatesEditor: false,
+		mutatesBrowser: false,
+		requiresFreshObservation: false,
+	},
+
+	// --- v1.2 (C31) ------------------------------------------------------
+	//
+	// `requiresFreshObservation` was DECLARED on this table and read by nothing,
+	// so every `false` above was a claim nobody acted on. It is read in
+	// `use-agent-chat.ts` now (C32): a ref-taking tool called with no perceive for
+	// the current page state gets a fresh L2 perceive injected first.
+	//
+	// All eleven ref-taking tools are `true`. That is the whole point of the flag:
+	// a ref is only meaningful relative to the model that issued it, and the only
+	// way to guarantee a fresh one is to require the observation.
+	browser_perceive: {
+		mutatesEditor: false,
+		mutatesBrowser: false,
+		requiresFreshObservation: false,
+	},
+	browser_double_click: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_hover: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_select: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_check: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_radio: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_set_slider: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_set_date: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_drag: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_upload: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: true,
+	},
+	browser_keyboard: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_download: {
+		mutatesEditor: false,
+		mutatesBrowser: true,
+		requiresFreshObservation: false,
+	},
+	browser_import: {
+		mutatesEditor: true,
+		mutatesBrowser: false,
+		requiresFreshObservation: false,
+	},
+	browser_add_to_timeline: {
+		mutatesEditor: true,
+		mutatesBrowser: false,
+		requiresFreshObservation: false,
+	},
+	research_extract: {
+		mutatesEditor: false,
+		mutatesBrowser: false,
+		requiresFreshObservation: false,
+	},
 };
 
 function toolMetadata(name: string): AgentToolMetadata {
-	return TOOL_METADATA[name] ?? { mutatesEditor: !READ_ONLY_TOOLS.has(name), mutatesBrowser: false, requiresFreshObservation: false };
+	return (
+		TOOL_METADATA[name] ?? {
+			mutatesEditor: !READ_ONLY_TOOLS.has(name),
+			mutatesBrowser: false,
+			requiresFreshObservation: false,
+		}
+	);
 }
 
 /** The machine-readable shape a tool returns when it needs an answer. */
@@ -414,10 +601,142 @@ function registerPending(
 }
 
 /**
+ * The page state this run last perceived, and the projection of it.
+ *
+ * Run-scoped rather than global: a ref from a *previous* run is as dead as one
+ * from before a navigation, and the whole point is that a ref only means
+ * something relative to the observation that produced it.
+ */
+const perceptionState: {
+	pageStateId: string | null;
+	level: number;
+	runId: string | null;
+} = { pageStateId: null, level: 0, runId: null };
+
+/** Forget the run's perception. Called when a run ends. */
+export function resetPerceptionForRun(runId: string | null): void {
+	if (perceptionState.runId !== runId) {
+		perceptionState.pageStateId = null;
+		perceptionState.runId = runId;
+		perceptionState.level = 0;
+	}
+}
+
+/**
+ * Make sure a fresh L2 perception exists before a ref-taking tool runs.
+ *
+ * Injected rather than demanded because the alternative is a wave of
+ * `STALE_PAGE` errors on first run: the tool schema *requires* `pageStateId`, and
+ * a model that has not perceived yet has nothing to put there. Asking it to
+ * perceive first is one extra round trip; making it guess is a refusal.
+ */
+async function ensureFreshPerception(): Promise<void> {
+	const runId = runtime.activeRun?.id ?? null;
+	resetPerceptionForRun(runId);
+	if (perceptionState.pageStateId) return;
+
+	try {
+		const model = await browserService.perceive({ level: 2 });
+		perceptionState.pageStateId = model.page.stateId;
+		perceptionState.level = 2;
+	} catch {
+		// A failed perceive must not block the action. The action will fail with
+		// its own precise code, which is a better outcome than an error here that
+		// says nothing about what went wrong.
+	}
+}
+
+/** Record that a `browser_perceive` tool call produced a model. */
+function notePerception(result: unknown): void {
+	const value = result as { model?: PageModel } | undefined;
+	const model = value?.model;
+	const stateId = model?.page?.stateId;
+	if (typeof stateId === "string" && stateId) {
+		perceptionState.pageStateId = stateId;
+		perceptionState.runId = runtime.activeRun?.id ?? null;
+		raiseAuthPendingIfBlocked(model);
+	}
+}
+
+/**
+ * Open an `auth` PendingTask when perception hits a wall only a human can clear.
+ *
+ * ## Why this makes `auth` reachable
+ *
+ * `PendingKind` declared `auth` from the start and **nothing ever created one** -
+ * only tests did. So a page behind a sign-in or a CAPTCHA produced no question,
+ * no pending task, and no instruction: the model saw `authState: "required"`,
+ * had no tool for it, and either guessed or gave up.
+ *
+ * The two states are asked about differently, and the difference is the point:
+ *
+ *   `required`        -> "please sign in"  - the human can type a password.
+ *   `captcha_required`-> "please clear the CAPTCHA" - the human must solve a
+ *                        challenge, and the model must NOT try. Routing a CAPTCHA
+ *                        to "sign in" is the wrong instruction and is
+ *                        unfalsifiable from the model's side: it looks exactly
+ *                        like a login form.
+ *
+ * One question per run, so a CAPTCHA seen on every re-perceive does not stack up.
+ */
+function raiseAuthPendingIfBlocked(model: PageModel | undefined): void {
+	const state = model?.authentication?.state;
+	if (state !== "required" && state !== "captcha_required") return;
+	const runId = runtime.activeRun?.id ?? null;
+	// One live question per run; asking twice is noise the model cannot act on.
+	if (getPendingForRun(runId)) return;
+
+	const captcha = state === "captcha_required";
+	createPending({
+		// `PendingTask.runId` is a `string`, and a null here means the runtime has
+		// no run open. The question is still worth asking - it is the only way the
+		// model learns a human has to act - so it is filed under the empty run id
+		// rather than dropped. A dropped question is the exact bug this fixes.
+		runId: runId ?? "",
+		kind: "auth",
+		tool: "browser_perceive",
+		intent: captcha ? "captcha_clear" : "sign_in",
+		resolved: { pageStateId: model?.page?.stateId ?? "" },
+		missing: [],
+		question: captcha
+			? "This page is behind a CAPTCHA, which I cannot and must not solve. " +
+				"Please clear it in the browser window, then tell me to continue."
+			: "This page needs you to sign in. Please do that in the browser window, " +
+				"then tell me to continue.",
+	});
+}
+
+/**
+ * Project a tool result before it reaches the model's context (C32).
+ *
+ * Only the two tool families that produce large payloads are touched. Everything
+ * else is passed through untouched, because a projection that rewrites results it
+ * does not understand is a projection that can lose information.
+ */
+function projectToolResult(name: string, result: unknown): unknown {
+	if (name === "browser_perceive") {
+		notePerception(result);
+		const value = result as
+			| { model?: Parameters<typeof projectPerceive>[0] }
+			| undefined;
+		if (value?.model) {
+			return {
+				...(result as Record<string, unknown>),
+				...projectPerceive(value.model),
+			};
+		}
+		return result;
+	}
+	if (name.startsWith("browser_") && name !== "browser_observe") {
+		return projectAct(name, result as Record<string, unknown> | undefined);
+	}
+	return result;
+}
+
+/**
  * Wrap a ToolSet so every execute() is tracked by the active task. The first
  * mutating tool opens the engine batch; task end commits it as one undo entry.
- */
-export function withAgentTaskEnvelope<T extends ToolSet>(
+ */ export function withAgentTaskEnvelope<T extends ToolSet>(
 	tools: T,
 	meta?: { model?: string | null; provider?: string | null },
 ): T {
@@ -461,6 +780,32 @@ export function withAgentTaskEnvelope<T extends ToolSet>(
 					if (!task.before) task.before = engineStore.getState();
 				}
 				try {
+					// C34: the browser activity feed is driven from HERE, not from
+					// the panel's own click handlers.
+					//
+					// The old feed logged what the *user* clicked in the panel and
+					// was silent about everything the agent did on its own — which
+					// is most of what it does. This is the one place that sees
+					// every tool call the agent makes.
+					const phrase = phraseFor(name);
+					if (phrase) {
+						pushActivity(
+							"agent",
+							phrase === "Reading the page" ? phrase : phrase,
+						);
+					}
+					// C32: `requiresFreshObservation` is READ here. It was
+					// declared on this table and read by nothing, so every value on
+					// it - including the eleven `true`s added in C31 - was a claim
+					// nobody acted on.
+					//
+					// A ref is only meaningful relative to the model that issued
+					// it. If this run has not perceived the current page state, a
+					// ref-taking tool has nothing valid to act on, so a fresh L2
+					// perceive is injected first.
+					if (metadata.requiresFreshObservation) {
+						await ensureFreshPerception();
+					}
 					const raw = await (
 						tool.execute as (a: unknown, b: unknown) => unknown
 					)(args[0], args[1]);
@@ -476,7 +821,10 @@ export function withAgentTaskEnvelope<T extends ToolSet>(
 					}
 					const ok = result?.ok !== false;
 					task.ops.push({ tool: name, ok, at: Date.now() });
-					return result as never;
+					// C32: projection. A `browser_perceive` returns 200 elements
+					// and an action returns a whole observation; neither belongs in
+					// the model's context verbatim on every turn.
+					return projectToolResult(name, result) as never;
 				} catch (err) {
 					task.ops.push({ tool: name, ok: false, at: Date.now() });
 					throw err;
