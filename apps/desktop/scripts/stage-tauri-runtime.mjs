@@ -103,20 +103,41 @@ if (drift.length) {
 	);
 }
 
-rmSync(resources, { recursive: true, force: true });
+// Stage surgically rather than wiping `resources/` first.
+//
+// The old order was `rmSync(resources, {recursive:true})` and then rebuild,
+// which made the downloaded `chromium/` cache a hard prerequisite: delete the
+// cache and the very next staging run destroyed the staged browser along with
+// everything else, so the app failed with BROWSER_RUNTIME_UNAVAILABLE until a
+// 350 MB re-download. The cache is a *convenience* — the staged copy is what
+// actually runs — so removing it must not be able to take the runtime with it.
+//
+// Only the three things this script owns are replaced. Chromium is refreshed when
+// the cache is present and left completely alone when it is not.
 mkdirSync(resources, { recursive: true });
+for (const owned of ["browser-agent-runtime", "node.exe", "chromium.manifest.json"]) {
+	rmSync(join(resources, owned), { recursive: true, force: true });
+}
 cpSync(process.execPath, join(resources, process.platform === "win32" ? "node.exe" : "node"));
 cpSync(join(browserSource, "src"), join(resources, "browser-agent-runtime", "src"), { recursive: true });
 cpSync(join(browserSource, "package.json"), join(resources, "browser-agent-runtime", "package.json"));
+const stagedChromium = join(resources, "chromium");
+const hasStagedChromium =
+	existsSync(stagedChromium) && existsSync(join(stagedChromium, "chrome.exe"));
 if (existsSync(chromiumSource)) {
-	cpSync(chromiumSource, join(resources, "chromium"), { recursive: true });
+	rmSync(stagedChromium, { recursive: true, force: true });
+	cpSync(chromiumSource, stagedChromium, { recursive: true });
+} else if (hasStagedChromium) {
+	console.log(
+		"Tauri runtime resources: no chromium/ cache, keeping the staged browser (re-fetch with `pnpm fetch:chromium` to refresh it).",
+	);
 } else if (process.env.OCTAVIUS_REQUIRE_CHROMIUM === "1") {
 	throw new Error(
-		"Owned Chromium is missing (chromium/ not staged). Run pnpm fetch:chromium first.",
+		"Owned Chromium is missing (neither chromium/ nor a staged copy). Run pnpm fetch:chromium first.",
 	);
 } else {
 	console.warn(
-		"Tauri runtime resources: owned Chromium not staged yet (chromium/ missing) — browser will report BROWSER_RUNTIME_UNAVAILABLE until `pnpm fetch:chromium` runs.",
+		"Tauri runtime resources: owned Chromium missing and none staged — browser will report BROWSER_RUNTIME_UNAVAILABLE until `pnpm fetch:chromium` runs.",
 	);
 }
 if (existsSync(chromiumManifest)) {
