@@ -418,6 +418,18 @@
       "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
       "wiredOn": "2026-09-24"
     },
+    "octavius_browser_perceive": {
+      "reason": "Typed perception surface. Returns a PageModel Rust has already validated, including the \"trust\" tag and the per-tab budget, so the panel cannot be handed a model the worker never checked. Kept separate from octavius_browser_command because the untyped passthrough silently drops those fields.",
+      "ledger": "agent_browser_work.md \u00a75.3 (PageModel v2)",
+      "contractTest": "apps/editor-ui/tests/browser-client-model.test.ts",
+      "wiredOn": "2026-10-02"
+    },
+    "octavius_browser_act": {
+      "reason": "Typed action surface. Returns a BrowserCommandResult carrying the verification evidence for what the action actually did, plus the cursor report distinguishing a visible OS pointer move from a CDP fallback. A caller that cannot see that difference will describe a fallback as an interaction the user watched.",
+      "ledger": "agent_browser_work.md \u00a75.3 (PageModel v2)",
+      "contractTest": "apps/editor-ui/tests/browser-client-model.test.ts",
+      "wiredOn": "2026-10-02"
+    },
     "octavius_browser_stop": {
       "reason": "Stops the current browser action while preserving the visible browser session.",
       "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30",
