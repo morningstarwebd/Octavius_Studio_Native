@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Search results — Octavius E2E fixture</title>
+		<meta name="description" content="A search results page with twenty cards." />
+		<meta property="og:title" content="Search results — Octavius E2E fixture" />
+		<link rel="stylesheet" href="/fixture.css" />
+	</head>
+	<body>
+		<h1>Search results</h1>
+
+		<form role="search" action="/search.html" method="get">
+			<label for="q">Query</label>
+			<input id="q" name="q" type="search" value="structural perception" />
+			<button type="submit">Search</button>
+		</form>
+
+		<p id="result-count" data-total="20">Showing 20 results</p>
+
+		<!-- Twenty cards, identical structure and distinct text. Identical
+		     structure is what makes them one repeated group, which is the whole
+		     basis of card detection; distinct text is what makes "the second one"
+		     resolvable later by Agent X (C44). The titles are numbered so a test
+		     can assert on a specific card by content rather than by position. -->
+		<ul class="results" id="results">
+			<li><article><h3><a href="/item-01.html">Result 01 — alpha bridge</a></h3><p class="meta">Site 01 · 4 min</p></article></li>
+			<li><article><h3><a href="/item-02.html">Result 02 — beta canopy</a></h3><p class="meta">Site 02 · 6 min</p></article></li>
+			<li><article><h3><a href="/item-03.html">Result 03 — gamma delta</a></h3><p class="meta">Site 03 · 2 min</p></article></li>
+			<li><article><h3><a href="/item-04.html">Result 04 — epsilon field</a></h3><p class="meta">Site 04 · 9 min</p></article></li>
+			<li><article><h3><a href="/item-05.html">Result 05 — zeta ridge</a></h3><p class="meta">Site 05 · 7 min</p></article></li>
+			<li><article><h3><a href="/item-06.html">Result 06 — eta hollow</a></h3><p class="meta">Site 06 · 3 min</p></article></li>
+			<li><article><h3><a href="/item-07.html">Result 07 — theta vale</a></h3><p class="meta">Site 07 · 5 min</p></article></li>
+			<li><article><h3><a href="/item-08.html">Result 08 — iota slope</a></h3><p class="meta">Site 08 · 8 min</p></article></li>
+			<li><article><h3><a href="/item-09.html">Result 09 — kappa basin</a></h3><p class="meta">Site 09 · 1 min</p></article></li>
+			<li><article><h3><a href="/item-10.html">Result 10 — lambda crest</a></h3><p class="meta">Site 10 · 6 min</p></article></li>
+			<li><article><h3><a href="/item-11.html">Result 11 — mu terrace</a></h3><p class="meta">Site 11 · 4 min</p></article></li>
+			<li><article><h3><a href="/item-12.html">Result 12 — nu plateau</a></h3><p class="meta">Site 12 · 2 min</p></article></li>
+			<li><article><h3><a href="/item-13.html">Result 13 — xi hollow</a></h3><p class="meta">Site 13 · 7 min</p></article></li>
+			<li><article><h3><a href="/item-14.html">Result 14 — omicron shelf</a></h3><p class="meta">Site 14 · 5 min</p></article></li>
+			<li><article><h3><a href="/item-15.html">Result 15 — pi gully</a></h3><p class="meta">Site 15 · 3 min</p></article></li>
+			<li><article><h3><a href="/item-16.html">Result 16 — rho summit</a></h3><p class="meta">Site 16 · 9 min</p></article></li>
+			<li><article><h3><a href="/item-17.html">Result 17 — sigma dell</a></h3><p class="meta">Site 17 · 1 min</p></article></li>
+			<li><article><h3><a href="/item-18.html">Result 18 — tau rise</a></h3><p class="meta">Site 18 · 6 min</p></article></li>
+			<li><article><h3><a href="/item-19.html">Result 19 — ups hollow</a></h3><p class="meta">Site 19 · 8 min</p></article></li>
+			<li><article><h3><a href="/item-20.html">Result 20 — phi meadow</a></h3><p class="meta">Site 20 · 2 min</p></article></li>
+		</ul>
+
+		<!-- The infinite-scroll sentinel. Empty and attribute-free on purpose: a
+		     test that needs to find it should find it by role or by text, the same
+		     way a person would. -->
+		<div id="sentinel" aria-hidden="true"></div>
+		<p id="more" hidden>20 more results loaded</p>
+
+		<script src="/fixture.js"></script>
+		<script>
+			window.__OCTAVIUS_FIXTURE__.infiniteScroll({
+				sentinel: "#sentinel",
+				grid: "#results",
+				marker: "#more",
+				count: "#result-count",
+				batchSize: 20,
+				total: 40,
+				label: "Result",
+			});
+		</script>
+	</body>
+</html>
