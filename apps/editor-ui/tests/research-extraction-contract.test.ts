@@ -18,15 +18,27 @@ test("research extraction is schema-bound and separate from browser control", ()
 	// The native pipeline is DOM-only: it parses, it never acts. This is
 	// asserted against the Rust source so a future change cannot quietly give
 	// extraction a navigation or input capability.
+	//
+	// Comments are stripped, and the Rust test module is excluded, before the
+	// scan. `research.rs` now has its own tests that assert this same rule, and
+	// they necessarily *name* the forbidden strings in their list and in the doc
+	// comment explaining why the tab reload was removed. Scanning raw text finds
+	// those and fails forever — the same trap as a "no screenshots here" check
+	// that trips over the comment saying there are none.
 	const rust = readFileSync(
 		"../../apps/desktop/src-tauri/src/research.rs",
 		"utf8",
-	);
+	)
+		.split("mod tests")[0]
+		.replace(/\/\/.*$/gm, "");
 	assert.doesNotMatch(
 		rust,
 		/Input\.dispatch|Page\.navigate|\.click\(|document\.querySelector/,
 	);
-	assert.match(rust, /EXTRACTION_SCHEMA_TOO_LARGE/);
+	assert.match(
+		readFileSync("../../apps/desktop/src-tauri/src/research.rs", "utf8"),
+		/EXTRACTION_SCHEMA_TOO_LARGE/,
+	);
 	assert.match(rust, /https:/);
 });
 
