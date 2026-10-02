@@ -20,17 +20,44 @@ if (existsSync(join(outDir, process.platform === "win32" ? "chrome.exe" : "chrom
   process.exit(0);
 }
 
-// Resolve the exact download URL via the Chrome-for-Testing availability API.
-const api = `https://googlechromelabs.github.io/chrome-for-testing/latest-patch-versions-per-milestone.json`;
-console.log(`Resolving Chromium milestone ${milestone} via ${api}`);
-const data = await fetch(api).then((r) => {
-  if (!r.ok) throw new Error(`version API ${r.status}`);
+// Resolve the exact download URL for the pinned version.
+//
+// The Chrome-for-Testing project retired
+// `latest-patch-versions-per-milestone.json` (it now 404s), which is what this
+// script used to call — so `fetch:chromium` failed at the first request and no
+// Chromium could ever be staged. `known-good-versions-with-downloads.json` is
+// the surviving endpoint and carries every published version *with* its download
+// URLs, so the lookup is a direct lookup rather than a resolution step.
+//
+// The pin is unchanged and still honoured exactly: an exact version match is
+// required, and a missing pin is a hard error rather than a silent upgrade. A
+// browser that silently drifts to "newest" is how a perception regression
+// becomes unreproducible.
+const PLATFORM = process.platform === "win32" ? "win64" : process.platform === "darwin" ? "mac-x64" : "linux64";
+const CATALOG = "https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json";
+console.log(`Resolving pinned Chromium ${milestone} (${PLATFORM}) via ${CATALOG}`);
+
+const catalog = await fetch(CATALOG).then((r) => {
+  if (!r.ok) throw new Error(`version catalog ${r.status} at ${CATALOG}`);
   return r.json();
 });
-const version = data?.milestones?.[milestone]?.version ?? milestone;
-const platform = process.platform === "win32" ? "win64" : process.platform === "darwin" ? "mac-x64" : "linux64";
-const url = `https://storage.googleapis.com/chrome-for-testing-public/${version}/${platform}/chrome-${platform}.zip`;
-console.log(`Downloading Chrome-for-Testing ${version} (${platform})`);
+const entry = (catalog?.versions ?? []).find((v) => v.version === milestone);
+if (!entry) {
+  const available = (catalog?.versions ?? []).slice(-1)[0]?.version ?? "none";
+  throw new Error(
+    `pinned Chromium ${milestone} is not in the Chrome-for-Testing catalog ` +
+      `(newest published: ${available}). Refusing to silently download a different ` +
+      `version: a browser that drifts makes a perception regression unreproducible. ` +
+      `Update the pin deliberately, with a note about what changed.`,
+  );
+}
+const download = (entry.downloads?.chrome ?? []).find((d) => d.platform === PLATFORM);
+if (!download) {
+  throw new Error(`Chrome-for-Testing ${milestone} has no ${PLATFORM} build`);
+}
+const version = entry.version;
+const url = download.url;
+console.log(`Downloading Chrome-for-Testing ${version} (${PLATFORM})`);
 
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
@@ -66,5 +93,5 @@ for (const entry of readdirSync(outDir)) {
   }
 }
 try { (await import("node:fs")).rmSync(zipPath, { force: true }); } catch {}
-writeFileSync(manifestPath, JSON.stringify({ version, milestone, platform, fetchedAt: new Date().toISOString() }, null, 2));
+writeFileSync(manifestPath, JSON.stringify({ version, milestone, platform: PLATFORM, fetchedAt: new Date().toISOString() }, null, 2));
 console.log(`Owned Chromium ${version} staged at ${outDir}`);
