@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Captcha challenge</title>
+	</head>
+	<body style="font: 14px system-ui, sans-serif; margin: 0.5rem">
+		<!-- Inside the frame. The text is deliberately CAPTCHA-shaped rather than
+		     login-shaped, so a perception result that says "sign in required" on
+		     this page is wrong in a way a test can catch. -->
+		<p><strong>Confirm you are not a robot</strong></p>
+		<p id="question">Which shape is a hexagon?</p>
+		<div>
+			<label><input type="radio" name="shape" value="circle" /> Circle</label>
+			<label><input type="radio" name="shape" value="hexagon" /> Hexagon</label>
+		</div>
+		<button type="button" id="verify">Verify</button>
+		<script>
+			document.getElementById("verify").addEventListener("click", () => {
+				document.getElementById("question").textContent = "Verified (fixture accepts anything)";
+			});
+		</script>
+	</body>
+</html>
