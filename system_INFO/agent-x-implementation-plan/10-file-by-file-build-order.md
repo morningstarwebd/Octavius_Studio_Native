@@ -118,5 +118,17 @@ Phases 1–3 are hard gates: no Phase 4+ work counts until T2/T5 live traces exi
 
 `ToolLoopAgent` rewrite; all-tools-always; LLM→React clicks;
 navigation; Playwright; simulated UI clicks; resolver removal; LLM-per-slash;
-`browser-agent-runtime` rewrite; `search_and_download_and_import_video()`
-mega-tool; capability/config UI of any kind.
+`search_and_download_and_import_video()` mega-tool; capability/config UI of any
+kind.
+
+**Superseded in part (2026-10).** This list previously also contained
+`browser-agent-runtime` rewrite. The runtime's *internals* have since been
+rebuilt — the transport was single-target, input was synthetic, and perception
+was a string diff rather than a model. The non-goal it was protecting is
+unchanged and still test-locked, and is the reason the rewrite was safe: one
+owned Chromium on one profile, Agent X as the only reasoner, and local
+no-API-key extraction. See `06-browser-media-orchestration.md` §6.3.
+
+This is recorded as a supersession rather than a silent edit. A locked plan
+whose locks quietly disappear is worse than one that is wrong on its face,
+because the next reader has no way to tell which parts still bind.
