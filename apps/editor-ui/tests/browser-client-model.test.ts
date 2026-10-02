@@ -84,8 +84,34 @@ test("a credential's value is dropped here regardless of what the wire claims", 
 });
 
 test("the two new commands are wired", () => {
-	assert.match(client, /octavius_browser_perceive/);
-	assert.match(client, /octavius_browser_act/);
+	// Asserted as quoted literals rather than bare substrings.
+	//
+	// A regex like /octavius_browser_act/ is satisfied by a comment or a doc
+	// string, so it proves nothing about wiring. The bridge-wiring gate
+	// (verify/bridge-wiring-gate.mjs, rule 6) requires the contract test to
+	// reference the surface as a real literal in code for exactly this reason,
+	// and `octavius_browser_act` had no such test - so the surface was wired
+	// without provable backing until now.
+	assert.ok(
+		client.includes('"octavius_browser_perceive"'),
+		"octavius_browser_perceive is not invoked as a command literal",
+	);
+	assert.ok(
+		client.includes('"octavius_browser_act"'),
+		"octavius_browser_act is not invoked as a command literal",
+	);
+});
+
+test("act goes through the TYPED command, not the untyped passthrough", () => {
+	// Same reasoning as the perceive case: a caller asking for an action result
+	// should get the typed `BrowserCommandResult`, which carries the verification
+	// evidence and the `trust` tag that the untyped path drops.
+	const act = /act:[\s\S]{0,1600}?octavius_browser_act/.exec(client);
+	assert.ok(act, "act does not call octavius_browser_act");
+	assert.ok(
+		!/act:[\s\S]{0,1600}?octavius_browser_command/.test(client),
+		"act is going through the untyped passthrough",
+	);
 });
 
 test("perceive goes through the TYPED command, not the untyped passthrough", () => {
