@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Interactive — Octavius E2E fixture</title>
+		<link rel="stylesheet" href="/fixture.css" />
+	</head>
+	<body>
+		<h1>Interactive</h1>
+
+		<h2>A node that replaces itself every 2 seconds</h2>
+		<p>
+			The text below is regenerated as a <em>new DOM node</em> every 2
+			seconds. The number is the proof: if it does not advance, the re-render
+			did not happen and a passing staleness test means nothing.
+		</p>
+		<div id="churn-host"><div id="churn" data-generation="0">churn generation 0</div></div>
+		<button type="button" id="churn-now">Replace it now</button>
+
+		<h2>Drag to reorder</h2>
+		<p>Press and drag a row past another. The order is logged below.</p>
+		<ul class="reorder" id="reorder">
+			<li id="row-a" data-id="a">Row A</li>
+			<li id="row-b" data-id="b">Row B</li>
+			<li id="row-c" data-id="c">Row C</li>
+			<li id="row-d" data-id="d">Row D</li>
+		</ul>
+
+		<h2>Drop upload</h2>
+		<div id="dropzone">
+			<p>Drop a file here</p>
+			<!-- The input is visible and labelled, not hidden. A fixture whose only
+			     affordance is a JavaScript drop handler cannot be driven by the
+			     `browser_upload` tool at all, which would make the tool untestable. -->
+			<label for="file">or choose one</label>
+			<input type="file" id="file" name="file" />
+			<p id="drop-out">no file</p>
+		</div>
+
+		<h2>Download</h2>
+		<p>
+			<a id="download" href="/fixture-download.txt" download="fixture-download.txt">
+				Download the fixture file
+			</a>
+		</p>
+
+		<h2>Log</h2>
+		<pre id="log"></pre>
+
+		<script src="/fixture.js"></script>
+		<script>
+			const fixture = window.__OCTAVIUS_FIXTURE__;
+			const churn = fixture.selfReplacing({ selector: "#churn", label: "churn" });
+			document
+				.getElementById("churn-now")
+				.addEventListener("click", () => churn.now());
+
+			fixture.reorder({ list: "#reorder" });
+			fixture.dropzone({
+				selector: "#dropzone",
+				input: "#file",
+				output: "#drop-out",
+			});
+
+			// Exposed so a test can force a re-render without waiting two seconds.
+			window.__CHURN__ = churn;
+		</script>
+	</body>
+</html>
