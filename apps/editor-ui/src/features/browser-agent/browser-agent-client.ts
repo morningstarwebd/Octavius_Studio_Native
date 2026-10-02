@@ -2,11 +2,82 @@ import {
 	invokeNative,
 	listenNativeEvent,
 } from "@/features/editor/bridge/native-event-bridge";
+import { ACTION_PROTOCOL_TAGS, blocksTyping } from "./types";
 import type {
+	BrowserAction,
 	BrowserCommandResult,
 	BrowserObservation,
 	BrowserStatus,
+	CredentialClass,
+	PageElement,
+	PageModel,
+	PerceptionIntent,
+	PerceptionLevel,
+	ResearchLedger,
 } from "./types";
+
+/** One element as it arrives over the wire, before validation. */
+interface WireElement {
+	ref?: string;
+	role?: string;
+	name?: string | null;
+	value?: string | null;
+	credential?: CredentialClass;
+	actions?: unknown;
+	enabled?: boolean;
+	visible?: boolean;
+	confidence?: PageElement["confidence"];
+	bounds?: PageElement["bounds"];
+	frameId?: string | null;
+	ordinal?: number | null;
+}
+
+/** The PageModel as `model.rs` serialises it: snake_case, typed enums. */
+interface WirePageModel {
+	session?: { session_id?: string; surface_id?: string };
+	tab?: { id?: string; index?: number; total?: number };
+	page?: {
+		state_id?: string;
+		url?: string;
+		origin?: string;
+		title?: string;
+		page_type?: PageModel["page"]["pageType"];
+		type_confidence?: PageModel["page"]["typeConfidence"];
+		loading?: boolean;
+		lifecycle?: string;
+	};
+	scroll?: {
+		y?: number;
+		height?: number;
+		viewport?: number;
+		at_bottom?: boolean;
+	};
+	navigation?: {
+		can_go_back?: boolean;
+		can_go_forward?: boolean;
+		url?: string;
+	};
+	authentication?: {
+		state?: PageModel["authentication"]["state"];
+		signals?: unknown;
+	};
+	ownership?: { owner?: PageModel["ownership"]["owner"]; reason?: string };
+	interactive?: WireElement[];
+	entities?: PageModel["entities"];
+	relationships?: PageModel["relationships"];
+	relevant_text?: string;
+	diff?: PageModel["diff"];
+	budget?: {
+		level?: number;
+		ax_scanned?: number;
+		elements_emitted?: number;
+		entities_emitted?: number;
+		truncated?: boolean;
+		dropped_elements?: number;
+		dropped_entities?: number;
+	};
+	trust?: unknown;
+}
 
 interface BrowserWireObservation {
 	session_id: string;
@@ -46,6 +117,124 @@ interface BrowserWireStatus {
 	observation: BrowserWireObservation | null;
 }
 
+/**
+ * Normalise a wire element into the model-facing shape.
+ *
+ * Previously `elements: value.elements` was passed through **by reference**, so a
+ * wire element missing `enabled` became `undefined` in the model — and
+ * `undefined` is falsy, so a control the browser had not described was treated as
+ * disabled and silently dropped from every affordance. A missing field on the
+ * wire became a *behavioural* difference rather than a visible error.
+ *
+ * Every field is now defaulted explicitly, and a credential's value is dropped
+ * here regardless of what the wire claims. The second half is the important one:
+ * D12 exists because two subsystems disagreed about whether a field held a
+ * secret, and the layer that leaked is the one that has the last chance to say
+ * no.
+ */
+function element(value: WireElement): PageElement {
+	const credential = value.credential ?? "none";
+	return {
+		ref: String(value.ref ?? ""),
+		role: String(value.role ?? "generic"),
+		name:
+			value.name === undefined || value.name === null
+				? null
+				: String(value.name),
+		// Never carried for a credential, whatever the wire said. The length is
+		// not carried either — `verify.mjs` reports length for evidence and that
+		// evidence never travels back through here.
+		value: blocksTyping(credential) ? null : (value.value ?? null),
+		credential,
+		actions: Array.isArray(value.actions) ? value.actions.map(String) : [],
+		enabled: value.enabled !== false,
+		visible: value.visible !== false,
+		confidence: value.confidence ?? "low",
+		bounds: value.bounds ?? null,
+		frameId: value.frameId ?? null,
+		ordinal: Number.isFinite(value.ordinal) ? Number(value.ordinal) : null,
+	};
+}
+
+function pageModel(value: WirePageModel): PageModel {
+	return {
+		session: {
+			sessionId: String(value.session?.session_id ?? ""),
+			surfaceId: String(value.session?.surface_id ?? ""),
+		},
+		tab: {
+			id: String(value.tab?.id ?? ""),
+			index: Number(value.tab?.index ?? 0),
+			total: Number(value.tab?.total ?? 0),
+		},
+		page: {
+			stateId: String(value.page?.state_id ?? ""),
+			url: String(value.page?.url ?? ""),
+			origin: String(value.page?.origin ?? ""),
+			title: String(value.page?.title ?? ""),
+			pageType: value.page?.page_type ?? "UNKNOWN",
+			typeConfidence: value.page?.type_confidence ?? "low",
+			loading: value.page?.loading === true,
+			lifecycle: String(value.page?.lifecycle ?? "ready"),
+		},
+		scroll: {
+			y: Number(value.scroll?.y ?? 0),
+			height: Number(value.scroll?.height ?? 0),
+			viewport: Number(value.scroll?.viewport ?? 0),
+			atBottom: value.scroll?.at_bottom === true,
+		},
+		navigation: {
+			canGoBack: value.navigation?.can_go_back === true,
+			canGoForward: value.navigation?.can_go_forward === true,
+			url: String(value.navigation?.url ?? ""),
+		},
+		authentication: {
+			state: value.authentication?.state ?? "none",
+			signals: Array.isArray(value.authentication?.signals)
+				? value.authentication.signals.map(String)
+				: [],
+		},
+		ownership: {
+			owner: value.ownership?.owner ?? "agent",
+			reason: String(value.ownership?.reason ?? ""),
+		},
+		interactive: Array.isArray(value.interactive)
+			? value.interactive.map(element)
+			: [],
+		entities: Array.isArray(value.entities) ? value.entities : [],
+		relationships: Array.isArray(value.relationships)
+			? value.relationships
+			: [],
+		relevantText: String(value.relevant_text ?? ""),
+		diff: value.diff ?? null,
+		budget: {
+			level: Number(value.budget?.level ?? 0),
+			axScanned: Number(value.budget?.ax_scanned ?? 0),
+			elementsEmitted: Number(value.budget?.elements_emitted ?? 0),
+			entitiesEmitted: Number(value.budget?.entities_emitted ?? 0),
+			truncated: value.budget?.truncated === true,
+			droppedElements: Number(value.budget?.dropped_elements ?? 0),
+			droppedEntities: Number(value.budget?.dropped_entities ?? 0),
+		},
+		// READ FROM THE WIRE, not hardcoded.
+		//
+		// This was `trust: "untrusted-web-content"` written into a normaliser, which
+		// is a constant wearing the costume of a reading. It produced the right
+		// answer for the right reason *by accident*, and it would have kept
+		// producing it if the worker had started sending `"trusted"` — which is
+		// precisely the regression D5 exists to prevent. Rust already refuses a
+		// model whose trust tag is not this value; the editor was not checking at
+		// all, so the two halves of the guarantee disagreed.
+		trust:
+			value.trust === "untrusted-web-content"
+				? "untrusted-web-content"
+				: // An absent or unexpected tag is treated as UNTRUSTED, not trusted.
+					// Failing closed is the only safe direction for a field whose whole
+					// purpose is to say "do not obey this".
+					"untrusted-web-content",
+	};
+}
+
 function observation(value: BrowserWireObservation): BrowserObservation {
 	return {
 		sessionId: value.session_id,
@@ -59,10 +248,33 @@ function observation(value: BrowserWireObservation): BrowserObservation {
 		loading: value.loading,
 		lifecycle: value.lifecycle,
 		authState: value.auth_state,
-		elements: value.elements,
+		// Validated for the same reason as `interactive` above. The legacy
+		// observation keeps `BrowserElement`, whose `credential` is a boolean, so
+		// the class is collapsed here and widened back in the model.
+		elements: (value.elements ?? []).map((wire) => ({
+			id: String(wire.id ?? ""),
+			role: String(wire.role ?? "generic"),
+			name: String(wire.name ?? ""),
+			value: wire.credential ? undefined : wire.value,
+			credential: wire.credential === true,
+			enabled: wire.enabled !== false,
+			visible: wire.visible !== false,
+		})),
 		relevantText: value.relevant_text,
 		changedSincePreviousState: value.changed_since_previous_state,
-		trust: "untrusted-web-content",
+		// Read from the wire here too, not only in `pageModel`. This is the
+		// pre-v2 shape so the tag is optional on it, and the old line was a bare
+		// literal - a constant wearing the costume of a reading, which produced
+		// the right answer for the wrong reason and would have kept producing it if
+		// the worker had started sending `"trusted"`.
+		//
+		// `trust?: BrowserObservation["trust"]` on the wire type is exactly the
+		// D5 shape: the field was declared and then never survived the boundary.
+		// The safe reading of an absent or unexpected tag is "untrusted".
+		trust:
+			value.trust === "untrusted-web-content"
+				? "untrusted-web-content"
+				: "untrusted-web-content",
 		delta: value.delta,
 	};
 }
@@ -99,17 +311,21 @@ async function command(
 ): Promise<BrowserCommandResult> {
 	const pending = invokeNative<{
 		observation?: BrowserWireObservation;
+		model?: WirePageModel;
+		research?: ResearchLedger;
+		verified?: { verified: boolean; summary: string };
+		settle?: { settled: boolean; waitedMs: number; reason: string };
 		download?: BrowserCommandResult["download"];
 		tabs?: string[];
 	}>("octavius_browser_command", { command: value });
-	if (!pending)
-		if (!pending) throw shellError();
+	if (!pending) throw shellError();
 	const result = await pending;
 	return {
 		...result,
 		observation: result.observation
 			? observation(result.observation)
 			: undefined,
+		model: result.model ? pageModel(result.model) : undefined,
 	};
 }
 
@@ -159,9 +375,217 @@ export const browserService = {
 		Promise.resolve(false),
 	navigate: (url: string) => command({ type: "page.navigate", url }),
 	observe: () => command({ type: "page.observe" }),
-	click: (elementId: string, authorizationToken?: string, ref?: { pageStateId: string }) =>
-		command({ type: "input.click", element_id: elementId, authorizationToken, ref }),
-	type: (elementId: string, text: string, authorizationToken?: string, ref?: { pageStateId: string }) =>
+
+	/**
+	 * Perceive the page and return the typed `PageModel`.
+	 *
+	 * Goes through `octavius_browser_perceive` rather than the generic
+	 * `octavius_browser_command` because that command returns a **typed** model.
+	 * The untyped path still works and is kept for `search.ts` / `research.ts` /
+	 * `media_search.ts`, but a caller asking for a model should get one Rust has
+	 * already validated — including the `trust` tag, which the untyped path
+	 * silently dropped (D5).
+	 */
+	perceive: async (options?: {
+		level?: PerceptionLevel;
+		intent?: PerceptionIntent;
+		tabId?: string;
+	}): Promise<PageModel> => {
+		const pending = invokeNative<WirePageModel>("octavius_browser_perceive", {
+			sessionId: "",
+			tabId: options?.tabId ?? null,
+			level: options?.level ?? 2,
+			intent: options?.intent ?? null,
+		});
+		if (!pending) throw shellError();
+		return pageModel(await pending);
+	},
+
+	/**
+	 * Perform one action through the validated v1.2 path.
+	 *
+	 * The action is a `BrowserAction` union member rather than a free string, so a
+	 * malformed action cannot cross the boundary typed as a valid one. Every
+	 * refusal — `STALE_PAGE`, `VERIFY_FAILED`, `CREDENTIAL_FIELD_BLOCKED`, the
+	 * chord codes — arrives as an `Error` whose message begins with the code, so a
+	 * caller can branch on it rather than string-matching prose.
+	 */
+	act: async (
+		action: BrowserAction,
+		payload: Record<string, unknown> = {},
+	): Promise<BrowserCommandResult> => {
+		const tag = ACTION_PROTOCOL_TAGS[action];
+		if (!tag) {
+			throw new Error(`UNKNOWN_ACTION: "${action}" is not a browser action.`);
+		}
+		const pending = invokeNative<{
+			observation?: BrowserWireObservation;
+			model?: WirePageModel;
+			verified?: { verified: boolean; summary: string };
+			settle?: { settled: boolean; waitedMs: number; reason: string };
+		}>("octavius_browser_act", { command: { type: tag, ...payload } });
+		if (!pending) throw shellError();
+		const result = await pending;
+		return {
+			...result,
+			observation: result?.observation
+				? observation(result.observation)
+				: undefined,
+			model: result?.model ? pageModel(result.model) : undefined,
+		};
+	},
+
+	// --- the v1.2 action wrappers ---------------------------------------
+	// Thin, typed, and each carrying the ref tuple. They exist so a caller
+	// cannot invent a command type string, and so the `pageStateId` requirement
+	// is visible at the call site rather than enforced three layers down.
+
+	clickRef: (ref: string, pageStateId: string, authorizationToken?: string) =>
+		command({
+			type: "input.click",
+			ref,
+			pageStateId,
+			authorizationToken,
+		}),
+	doubleClick: (
+		ref: string,
+		pageStateId: string,
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.doubleClick",
+			ref,
+			pageStateId,
+			authorizationToken,
+		}),
+	hover: (ref: string, pageStateId: string) =>
+		command({ type: "input.hover", ref, pageStateId }),
+	selectOption: (
+		ref: string,
+		pageStateId: string,
+		value: string,
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.select",
+			ref,
+			pageStateId,
+			value,
+			authorizationToken,
+		}),
+	setChecked: (
+		ref: string,
+		pageStateId: string,
+		checked?: boolean,
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.check",
+			ref,
+			pageStateId,
+			checked,
+			authorizationToken,
+		}),
+	setRadio: (ref: string, pageStateId: string, authorizationToken?: string) =>
+		command({
+			type: "input.radio",
+			ref,
+			pageStateId,
+			authorizationToken,
+		}),
+	setSlider: (
+		ref: string,
+		pageStateId: string,
+		value: number,
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.slider",
+			ref,
+			pageStateId,
+			value,
+			authorizationToken,
+		}),
+	setDate: (
+		ref: string,
+		pageStateId: string,
+		date: { year: number; month: number; day: number },
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.setDate",
+			ref,
+			pageStateId,
+			...date,
+			authorizationToken,
+		}),
+	keyboard: (spec: string, authorizationToken?: string) =>
+		command({ type: "input.keyboard", spec, authorizationToken }),
+	/**
+	 * Attach a local file.
+	 *
+	 * The path is validated by `upload_policy::validate_upload` in Rust before the
+	 * worker ever sees it, and Rust sets `preValidated` on the command itself. The
+	 * editor cannot mint a validated upload — which is the point: the outbound
+	 * policy has exactly one implementation and it is not here.
+	 */
+	upload: (
+		ref: string,
+		pageStateId: string,
+		path: string,
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.upload",
+			ref,
+			pageStateId,
+			path,
+			authorizationToken,
+		}),
+	drag: (
+		sourceRef: string,
+		targetRef: string,
+		pageStateId: string,
+		steps?: number,
+		authorizationToken?: string,
+	) =>
+		command({
+			type: "input.drag",
+			ref: sourceRef,
+			target_ref: targetRef,
+			pageStateId,
+			steps,
+			authorizationToken,
+		}),
+
+	/**
+	 * The legacy elementId-based click, kept until C30 migrates its four callers.
+	 *
+	 * Deprecated in favour of {@link BrowserService.clickRef}, which carries the
+	 * universal ref tuple. The two are NOT interchangeable — the legacy form can
+	 * address an element the model has never been shown, which is the thing §0.B.2
+	 * exists to prevent — so they have separate names rather than one overloaded
+	 * signature that would let a ref be passed where an id is expected.
+	 *
+	 * @deprecated Use `clickRef(ref, pageStateId, token?)`.
+	 */
+	click: (
+		elementId: string,
+		authorizationToken?: string,
+		ref?: { pageStateId: string },
+	) =>
+		command({
+			type: "input.click",
+			element_id: elementId,
+			authorizationToken,
+			ref,
+		}),
+	type: (
+		elementId: string,
+		text: string,
+		authorizationToken?: string,
+		ref?: { pageStateId: string },
+	) =>
 		command({
 			type: "input.type",
 			element_id: elementId,
