@@ -28,7 +28,7 @@ import { useAudioMeterFeed } from "./player/lib/use-audio-meter-feed";
 import { getRMS, toDecibel, range, clamp } from "./player/items/audio-bars/audio-utils";
 import { selectFps } from "./engine/selectors";
 import type { ReactNode, RefObject } from "react";
-import { BrowserAgentMount, BrowserAgentWindow } from "@/features/browser-agent";
+import { BrowserAgentWindow } from "@/features/browser-agent";
 
 // Engine
 import { EngineProvider } from "./engine/engine-provider";
@@ -1823,7 +1823,7 @@ export default function Editor() {
 			<PanelVisibilityProvider>
 				<MaskDrawingProvider>
 					<HSLEyedropperProvider>
-					<AudioGraphMount /><EditorShell /><BrowserAgentMount /><BrowserAgentWindow />
+					<AudioGraphMount /><EditorShell /><BrowserAgentWindow />
 				</HSLEyedropperProvider>
 				</MaskDrawingProvider>
 			</PanelVisibilityProvider>
