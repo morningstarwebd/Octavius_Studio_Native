@@ -1,10 +1,11 @@
 import { browserService } from "@/features/browser-agent";
+import { isStaleRefusal } from "@/features/browser-agent/types";
 import { type Clip, engineStore } from "@/features/editor/engine";
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
-import { needsInputResult } from "./preconditions";
 import { resolvePlacementInput } from "./placement";
+import { needsInputResult } from "./preconditions";
 
 function failure(error: unknown) {
 	return {
@@ -15,6 +16,106 @@ function failure(error: unknown) {
 
 function result(value: unknown) {
 	return { ok: true, ...(value as Record<string, unknown>) };
+}
+
+/**
+ * The universal ref tuple (§0.B.2), shared by all eleven ref-taking tools.
+ *
+ * `pageStateId` is **REQUIRED**, not `.optional()`. That single `.optional()` was
+ * the defect: with it, a caller who omitted the field got a request that sailed
+ * past the outer fence and acted on whatever happened to hold that ref. §0.B.2
+ * makes `STALE_PAGE` a universal boundary rather than a per-tool convention, and
+ * a boundary you can walk through by omitting a field is not a boundary.
+ *
+ * The ref itself is `ref`, not `elementId`. The elementId form could address an
+ * element the model had never been shown, which is the thing the ref lifecycle
+ * exists to prevent.
+ */
+const refSchema = z.object({
+	ref: z
+		.string()
+		.min(1)
+		.describe(
+			"The element ref from your most recent browser_perceive. Refs die on ANY page change.",
+		),
+	pageStateId: z
+		.string()
+		.min(1)
+		.describe(
+			"The pageStateId from the same browser_perceive call. Must match exactly; a mismatch means the page changed and the ref is dead.",
+		),
+	authorizationToken: z
+		.string()
+		.min(32)
+		.optional()
+		.describe(
+			"One-time token from browser_authorize_action, for a sensitive target.",
+		),
+});
+
+/**
+ * Shared description clause for every ref-taking tool.
+ *
+ * A model that does not know a ref dies on navigation will try to reuse it, get
+ * `STALE_PAGE`, and try again. Saying it up front is cheaper than the retry.
+ */
+const REF_LIFECYCLE =
+	"The ref and pageStateId must both come from your most recent browser_perceive. " +
+	"Any navigation, click that changes the page, or form submit kills every ref from " +
+	"the previous page state - if you get STALE_PAGE, perceive again rather than retrying.";
+
+/**
+ * Run an action with **exactly one** stale-recovery attempt.
+ *
+ * `maxRetriesPerAction: 1` is not a tuning knob. A React re-render usually settles
+ * on the second look, so one retry recovers the common case. A page that does not
+ * settle would loop forever, and a loop is strictly worse than an error: the user
+ * watches a cursor move and nothing happens.
+ *
+ * The two stale codes are handled differently, and the difference matters:
+ *
+ *   - `STALE_ELEMENT` / `TAB_MISMATCH` -> the *element* moved. Re-perceive and
+ *     retry **once**, with the same ref (the adapter re-acquires by fingerprint).
+ *   - `STALE_PAGE` -> the whole document is new. Every ref is dead. Retrying the
+ *     same ref is guaranteed to fail again, so this returns a directive telling the
+ *     model to perceive. That is the difference between recovering and looping.
+ */
+async function withStaleRecovery(
+	run: () => Promise<unknown>,
+	options: {
+		/** Re-run after a stale element. Called at most once. */
+		retry?: () => Promise<unknown>;
+		/** What the model should do instead, when retrying cannot help. */
+		perceiveDirective?: string;
+	} = {},
+): Promise<unknown> {
+	try {
+		return await run();
+	} catch (error) {
+		const code = codeOf(error);
+		if (!isStaleRefusal(code)) throw error;
+
+		if (code === "STALE_PAGE" || !options.retry) {
+			// A new document, or a refusal we have no second attempt for.
+			throw new Error(
+				`${code}: ${
+					options.perceiveDirective ??
+					"The page changed, so every ref from the previous page state is dead. " +
+						"Call browser_perceive again and use a fresh ref from it."
+				}`,
+			);
+		}
+
+		// One retry, and only one. A second failure propagates.
+		return await options.retry();
+	}
+}
+
+/** Pull the wire code out of an adapter error message. */
+function codeOf(error: unknown): string {
+	const message = error instanceof Error ? error.message : String(error);
+	const head = message.split(":")[0]?.trim() ?? "";
+	return head;
 }
 
 export function buildBrowserTools() {
@@ -101,23 +202,77 @@ export function buildBrowserTools() {
 				}
 			},
 		}),
-		browser_click: tool({
+		browser_perceive: tool({
 			description:
-				"Click a current semantic browser element reference returned by browser_observe. Stale references are rejected by the runtime. For a sensitive target, obtain a one-time token with browser_authorize_action first.",
+				"Read the page as a structured model. This is the only source of refs - every other browser action takes one. " +
+				"Levels: 0 = page identity and owner (no CDP calls), 1 = links and page meta (1 call), " +
+				"2 = elements, refs, bounds and actions (3 calls, the workhorse), 3 = adds classification, entities and relations (no extra calls). " +
+				"There is no level 4: deciding what the page MEANS is your job, not the browser layer's. " +
+				"Pass an `intent` (search, media_research, auth, navigation) to get the controls that matter for it " +
+				"instead of a flat list of everything on the page.",
 			inputSchema: zodSchema(
 				z.object({
-					elementId: z.string().min(1),
-					pageStateId: z.string().min(1).optional(),
-					authorizationToken: z.string().min(32).optional(),
+					level: z
+						.number()
+						.int()
+						.min(0)
+						.max(3)
+						.optional()
+						.describe(
+							"0-3. Defaults to 2. Escalate only when a lower level did not tell you enough.",
+						),
+					intent: z
+						.enum(["generic", "search", "media_research", "auth", "navigation"])
+						.optional()
+						.describe(
+							"What you are doing. Drives which controls are surfaced first.",
+						),
+					tabId: z
+						.string()
+						.min(1)
+						.optional()
+						.describe("Defaults to the active tab."),
 				}),
 			),
-			execute: async ({ elementId, pageStateId, authorizationToken }) => {
+			execute: async ({ level, intent, tabId }) => {
+				try {
+					// Zod validates the 0-3 range; the cast narrows the `number` it
+					// produces to the union, which is the same fact stated twice
+					// rather than a claim the type system has to take on trust.
+					const model = await browserService.perceive({
+						level: level as 0 | 1 | 2 | 3 | undefined,
+						intent,
+						tabId,
+					});
+					return result({
+						model,
+						// The stateId is echoed at the top level because EVERY ref-taking
+						// tool needs it and burying it inside the model is how callers
+						// end up omitting it.
+						pageStateId: model.page.stateId,
+						refCount: model.interactive.length,
+						coverage: model.budget.truncated
+							? `truncated: ${model.budget.droppedElements} element(s) and ${model.budget.droppedEntities} entit(ies) were not shown`
+							: "complete",
+					});
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_click: tool({
+			description: `Click an element by ref. ${REF_LIFECYCLE} For a sensitive target, obtain a one-time token with browser_authorize_action first.`,
+			inputSchema: zodSchema(refSchema),
+			execute: async ({ ref, pageStateId, authorizationToken }) => {
 				try {
 					return result(
-						await browserService.click(
-							elementId,
-							authorizationToken,
-							pageStateId ? { pageStateId } : undefined,
+						await withStaleRecovery(
+							() =>
+								browserService.clickRef(ref, pageStateId, authorizationToken),
+							{
+								retry: () =>
+									browserService.clickRef(ref, pageStateId, authorizationToken),
+							},
 						),
 					);
 				} catch (error) {
@@ -126,25 +281,340 @@ export function buildBrowserTools() {
 			},
 		}),
 		browser_type: tool({
+			description: `Type into a text field by ref. ${REF_LIFECYCLE} Credential fields (password, one-time code, card, CVC) are REFUSED by the runtime - ask the user to fill those in rather than trying to type them.`,
+			inputSchema: zodSchema(refSchema.extend({ text: z.string().max(10000) })),
+			execute: async ({ ref, text, pageStateId, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.act("type", {
+									ref,
+									text,
+									pageStateId,
+									authorizationToken,
+								}),
+							{
+								retry: () =>
+									browserService.act("type", {
+										ref,
+										text,
+										pageStateId,
+										authorizationToken,
+									}),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_double_click: tool({
+			description: `Double-click an element by ref. ${REF_LIFECYCLE}`,
+			inputSchema: zodSchema(refSchema),
+			execute: async ({ ref, pageStateId, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.doubleClick(
+									ref,
+									pageStateId,
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.doubleClick(
+										ref,
+										pageStateId,
+										authorizationToken,
+									),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_hover: tool({
+			description: `Move the pointer over an element without clicking it. ${REF_LIFECYCLE} Use this to open a menu or reveal a tooltip before clicking something inside it.`,
+			inputSchema: zodSchema(refSchema),
+			execute: async ({ ref, pageStateId }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() => browserService.hover(ref, pageStateId),
+							{ retry: () => browserService.hover(ref, pageStateId) },
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_select: tool({
+			description: `Choose an option in a dropdown by ref. ${REF_LIFECYCLE} \`value\` is the option's value, which browser_perceive reports on the element.`,
+			inputSchema: zodSchema(refSchema.extend({ value: z.string().min(1) })),
+			execute: async ({ ref, pageStateId, value, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.selectOption(
+									ref,
+									pageStateId,
+									value,
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.selectOption(
+										ref,
+										pageStateId,
+										value,
+										authorizationToken,
+									),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_check: tool({
+			description: `Tick or untick a checkbox or switch by ref. ${REF_LIFECYCLE} Omit \`checked\` to toggle. The runtime VERIFIES the control actually flipped and returns VERIFY_FAILED if it did not - something may be covering it.`,
+			inputSchema: zodSchema(
+				refSchema.extend({ checked: z.boolean().optional() }),
+			),
+			execute: async ({ ref, pageStateId, checked, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.setChecked(
+									ref,
+									pageStateId,
+									checked,
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.setChecked(
+										ref,
+										pageStateId,
+										checked,
+										authorizationToken,
+									),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_radio: tool({
+			description: `Select a radio button by ref. ${REF_LIFECYCLE} The runtime asserts that EXACTLY ONE radio in the group ends up selected.`,
+			inputSchema: zodSchema(refSchema),
+			execute: async ({ ref, pageStateId, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.setRadio(ref, pageStateId, authorizationToken),
+							{
+								retry: () =>
+									browserService.setRadio(ref, pageStateId, authorizationToken),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_set_slider: tool({
+			description: `Move a slider to a value by ref. ${REF_LIFECYCLE} The value is snapped to the slider's step, and the applied value is reported back.`,
+			inputSchema: zodSchema(refSchema.extend({ value: z.number() })),
+			execute: async ({ ref, pageStateId, value, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.setSlider(
+									ref,
+									pageStateId,
+									value,
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.setSlider(
+										ref,
+										pageStateId,
+										value,
+										authorizationToken,
+									),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_set_date: tool({
+			description: `Set a date field by ref. ${REF_LIFECYCLE} Pass year, month and day as numbers. The runtime reads the field back and fails rather than reporting a date the field does not actually hold.`,
+			inputSchema: zodSchema(
+				refSchema.extend({
+					year: z.number().int(),
+					month: z.number().int().min(1).max(12),
+					day: z.number().int().min(1).max(31),
+				}),
+			),
+			execute: async ({
+				ref,
+				pageStateId,
+				year,
+				month,
+				day,
+				authorizationToken,
+			}) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.setDate(
+									ref,
+									pageStateId,
+									{ year, month, day },
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.setDate(
+										ref,
+										pageStateId,
+										{ year, month, day },
+										authorizationToken,
+									),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_drag: tool({
 			description:
-				"Type into a current text field reference returned by browser_observe. Credential fields are blocked by the runtime.",
+				"Drag one element onto another. Both refs must come from the same browser_perceive call. " +
+				"The pointer genuinely travels between them, because drop targets track movement - " +
+				"a jump is received as a click, not a drag.",
 			inputSchema: zodSchema(
 				z.object({
-					elementId: z.string().min(1),
-					text: z.string().max(10000),
-					pageStateId: z.string().min(1).optional(),
+					sourceRef: z.string().min(1).describe("The element to drag."),
+					targetRef: z.string().min(1).describe("Where to drop it."),
+					pageStateId: z
+						.string()
+						.min(1)
+						.describe("From the same browser_perceive call."),
+					steps: z.number().int().min(2).max(200).optional(),
 					authorizationToken: z.string().min(32).optional(),
 				}),
 			),
-			execute: async ({ elementId, text, pageStateId, authorizationToken }) => {
+			execute: async ({
+				sourceRef,
+				targetRef,
+				pageStateId,
+				steps,
+				authorizationToken,
+			}) => {
 				try {
 					return result(
-						await browserService.type(
-							elementId,
-							text,
-							authorizationToken,
-							pageStateId ? { pageStateId } : undefined,
+						await withStaleRecovery(
+							() =>
+								browserService.drag(
+									sourceRef,
+									targetRef,
+									pageStateId,
+									steps,
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.drag(
+										sourceRef,
+										targetRef,
+										pageStateId,
+										steps,
+										authorizationToken,
+									),
+							},
 						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_upload: tool({
+			description: `Attach a local file to a file input by ref. ${REF_LIFECYCLE} The path is checked against the outbound upload allowlist in Rust before anything is sent - an extension that is safe to download is NOT automatically safe to hand to a remote site. This needs user approval.`,
+			inputSchema: zodSchema(refSchema.extend({ path: z.string().min(1) })),
+			execute: async ({ ref, pageStateId, path, authorizationToken }) => {
+				try {
+					return result(
+						await withStaleRecovery(
+							() =>
+								browserService.upload(
+									ref,
+									pageStateId,
+									path,
+									authorizationToken,
+								),
+							{
+								retry: () =>
+									browserService.upload(
+										ref,
+										pageStateId,
+										path,
+										authorizationToken,
+									),
+							},
+						),
+					);
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_keyboard: tool({
+			description:
+				"Press a key combination. The allowlist is CLOSED - nothing outside it is dispatchable. " +
+				"Single keys: Enter, Tab, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, PageUp, " +
+				"PageDown, Home, End, Space, F1-F12. " +
+				"Chords: Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Y, Ctrl+S, Shift+Tab, Ctrl+Enter, " +
+				"Alt+ArrowLeft, Alt+ArrowRight. " +
+				"DELIBERATELY REFUSED as browser-chrome shortcuts, because they would let the agent " +
+				"escape the page or open an untracked tab: Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Shift+N, " +
+				"Ctrl+Shift+T, Ctrl+L, F5. Use browser_new_tab / browser_switch_tab / browser_close_tab " +
+				"or browser_navigate instead.",
+			inputSchema: zodSchema(
+				z.object({
+					spec: z
+						.string()
+						.min(1)
+						.describe('A single key ("Enter") or one chord ("Ctrl+V").'),
+					authorizationToken: z.string().min(32).optional(),
+				}),
+			),
+			execute: async ({ spec, authorizationToken }) => {
+				try {
+					return result(
+						await browserService.keyboard(spec, authorizationToken),
 					);
 				} catch (error) {
 					return failure(error);
@@ -363,7 +833,7 @@ export function buildBrowserTools() {
 		}),
 		browser_add_to_timeline: tool({
 			description:
-				"Import an approved browser download and place it on the timeline through the native one-transaction drop path. Approval is required. PLACEMENT: pass STRUCTURED intent, not English — targetTrackId (e.g. \"V2\"), placement: \"playhead\" | \"end\" | \"time\", and dropTimeMs (required only when placement is \"time\"). This tool never guesses a track or a position: if either is missing it returns needsInput and asks.",
+				'Import an approved browser download and place it on the timeline through the native one-transaction drop path. Approval is required. PLACEMENT: pass STRUCTURED intent, not English — targetTrackId (e.g. "V2"), placement: "playhead" | "end" | "time", and dropTimeMs (required only when placement is "time"). This tool never guesses a track or a position: if either is missing it returns needsInput and asks.',
 			needsApproval: requiresApproval("browser_add_to_timeline"),
 			inputSchema: zodSchema(
 				z.object({
@@ -413,7 +883,9 @@ export function buildBrowserTools() {
 							resolved: { downloadId },
 							missing: resolved.missing,
 							question: resolved.question,
-							...(resolved.candidates ? { candidates: resolved.candidates } : {}),
+							...(resolved.candidates
+								? { candidates: resolved.candidates }
+								: {}),
 						});
 					}
 					// The native command returns the authoritative outcome AND the
