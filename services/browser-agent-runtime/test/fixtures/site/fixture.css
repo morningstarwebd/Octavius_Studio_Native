@@ -1,0 +1,137 @@
+/* Fixture styling.
+ *
+ * Kept deliberately plain. The perception tests assert on *structure* - card
+ * counts, roles, text - and elaborate CSS would only add ways for a layout to
+ * shift between runs without changing any of the things under test.
+ *
+ * The one rule that matters: cards are visibly separate blocks. `detectCards`
+ * works from repeated structure, and a page where every card visually merges into
+ * one is a page where the perception result legitimately would not be 20 cards.
+ */
+
+:root {
+	--ink: #16161a;
+	--muted: #5b5b66;
+	--line: #d9d9e0;
+	--accent: #2f5bd7;
+}
+
+body {
+	font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+	color: var(--ink);
+	margin: 0 auto;
+	max-width: 60rem;
+	padding: 1.5rem;
+}
+
+h1 {
+	font-size: 1.5rem;
+}
+
+h2 {
+	font-size: 1.1rem;
+	margin-top: 2rem;
+}
+
+a {
+	color: var(--accent);
+}
+
+.index li {
+	margin: 0.35rem 0;
+}
+
+/* The results grid. `display: grid` with a gap makes each card its own box, and
+ * the `article` wrapper is what the card detector groups on. */
+.results {
+	display: grid;
+	gap: 0.75rem;
+	grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.results > li {
+	border: 1px solid var(--line);
+	border-radius: 0.5rem;
+	padding: 0.75rem;
+}
+
+.results h3 {
+	font-size: 1rem;
+	margin: 0 0 0.25rem;
+}
+
+.results .meta {
+	color: var(--muted);
+	font-size: 0.85rem;
+}
+
+/* The self-replacing node. The outline is the *only* way a test can tell the
+ * re-render happened, so it is driven by the script rather than by CSS. */
+#churn {
+	border: 1px dashed var(--accent);
+	border-radius: 0.375rem;
+	padding: 0.5rem;
+	font-variant-numeric: tabular-nums;
+}
+
+fieldset {
+	border: 1px solid var(--line);
+	border-radius: 0.5rem;
+	margin: 1rem 0;
+}
+
+legend {
+	color: var(--muted);
+	font-size: 0.85rem;
+	padding: 0 0.35rem;
+}
+
+label {
+	display: block;
+	margin: 0.35rem 0;
+}
+
+.reorder {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	max-width: 22rem;
+}
+
+.reorder > li {
+	border: 1px solid var(--line);
+	border-radius: 0.375rem;
+	cursor: grab;
+	margin: 0.3rem 0;
+	padding: 0.5rem;
+	user-select: none;
+}
+
+.reorder > li.dragging {
+	opacity: 0.5;
+}
+
+#dropzone {
+	border: 2px dashed var(--line);
+	border-radius: 0.5rem;
+	padding: 1.25rem;
+	text-align: center;
+}
+
+#dropzone.over {
+	border-color: var(--accent);
+}
+
+#log {
+	border: 1px solid var(--line);
+	border-radius: 0.375rem;
+	font-family: ui-monospace, monospace;
+	font-size: 0.8rem;
+	margin-top: 1rem;
+	min-height: 4rem;
+	padding: 0.5rem;
+	white-space: pre-wrap;
+}
