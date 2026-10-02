@@ -1,6 +1,11 @@
 use std::path::{Path, PathBuf};
 
-const ALLOWED_EXTENSIONS: &[&str] = &[
+/// Extensions accepted for **inbound** downloads into the controlled root.
+///
+/// `pub(crate)` so `upload_policy`'s tests can assert the outbound list is
+/// genuinely a separate fence rather than a copy. Not public: nothing outside
+/// this module should reach for the download list.
+pub(crate) const ALLOWED_EXTENSIONS: &[&str] = &[
     "mp4", "mov", "webm", "mkv", "mp3", "wav", "m4a", "png", "jpg", "jpeg", "webp", "gif", "pdf",
 ];
 
