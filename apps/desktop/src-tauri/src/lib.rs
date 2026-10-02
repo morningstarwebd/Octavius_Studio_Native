@@ -1322,6 +1322,78 @@ fn octavius_browser_command(
     Ok(result)
 }
 
+/// Perceive the page and return the typed `PageModel` (C27).
+///
+/// Separate from `octavius_browser_command` because it returns a **typed** value
+/// rather than `serde_json::Value`. The legacy passthrough above is kept so
+/// `search.rs`, `research.rs` and `media_search.rs` keep working, but a caller
+/// that asks for a model should get one Rust has already validated - including
+/// the `trust` tag, which the old untyped path silently dropped (D5).
+#[tauri::command]
+fn octavius_browser_perceive(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    session_id: String,
+    tab_id: Option<String>,
+    level: Option<u8>,
+    intent: Option<String>,
+) -> Result<browser::perception::model::PageModel, String> {
+    let mut command = serde_json::json!({ "type": "page.perceive" });
+    if let Some(level) = level {
+        command["level"] = serde_json::json!(level);
+    }
+    if let Some(intent) = intent {
+        command["intent"] = serde_json::json!(intent);
+    }
+    if let Some(tab_id) = tab_id {
+        command["tabId"] = serde_json::json!(tab_id);
+    }
+    let result = state.browser.lock().request(command)?;
+    let model = result
+        .get("model")
+        .cloned()
+        .ok_or("PERCEPTION_FAILED: the worker returned no model")?;
+    // A malformed model is refused here rather than handed on half-read.
+    let parsed: browser::perception::model::PageModel =
+        serde_json::from_value(model).map_err(|error| {
+            format!("PERCEPTION_FAILED: the page model could not be read: {error}")
+        })?;
+    app.emit("octavius://browser-model", &parsed)
+        .map_err(|error| error.to_string())?;
+    Ok(parsed)
+}
+
+/// Perform one action through the validated v1.2 path (C27).
+///
+/// Every refusal the worker can produce - `STALE_PAGE`, `VERIFY_FAILED`,
+/// `CREDENTIAL_FIELD_BLOCKED`, the chord codes - arrives here as a typed error
+/// string with its code intact, so the editor can branch on the code rather than
+/// string-matching a message.
+#[tauri::command]
+fn octavius_browser_act(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    command: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let result = state.browser.lock().request(command)?;
+    if let Some(observation) = result.get("observation") {
+        app.emit("octavius://browser-event", observation)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(result)
+}
+
+/// Worker stderr plus the protocol version and model-cache state (C27).
+#[tauri::command]
+fn octavius_browser_diagnostics(state: State<AppState>) -> serde_json::Value {
+    let manager = state.browser.lock();
+    serde_json::json!({
+        "stderr": manager.diagnostics(),
+        "protocolVersion": browser::protocol::PROTOCOL_VERSION,
+        "running": manager.status().running,
+    })
+}
+
 #[tauri::command]
 fn octavius_browser_stop(state: State<AppState>) -> Result<bool, String> {
     let mut manager = state.browser.lock();
@@ -5707,6 +5779,9 @@ pub fn run() {
         octavius_browser_open,
         octavius_browser_close,
         octavius_browser_command,
+        octavius_browser_perceive,
+        octavius_browser_act,
+        octavius_browser_diagnostics,
         octavius_browser_stop,
         octavius_browser_authorize,
         octavius_browser_list_sessions,
@@ -9707,3 +9782,4 @@ mod tests {
         assert!(fx[1].params.get("__preset").is_none());
     }
 }
+
