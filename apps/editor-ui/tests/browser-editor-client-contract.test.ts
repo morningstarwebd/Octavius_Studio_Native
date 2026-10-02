@@ -20,7 +20,10 @@ test("browser downloads enter native media and timeline authority", () => {
 });
 
 test("owned chromium is fail-closed with provenance", () => {
-	const runtime = readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8");
+	const runtime = readFileSync(
+		"../desktop/src-tauri/src/browser/runtime.rs",
+		"utf8",
+	);
 	assert.match(runtime, /chromium::resolve/);
 	assert.match(runtime, /BROWSER_RUNTIME_UNAVAILABLE/);
 	assert.match(shell, /browser_asset_provenance/);
