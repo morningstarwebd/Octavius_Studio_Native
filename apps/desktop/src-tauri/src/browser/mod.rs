@@ -1,8 +1,13 @@
 pub mod chromium;
+pub mod cursor;
 pub mod downloads;
 pub mod path_policy;
-pub mod permissions;
+pub mod perception;
 pub mod protocol;
 pub mod runtime;
 pub mod search;
 pub mod session;
+pub mod chord_policy;
+pub mod research_budget;
+pub mod upload_policy;
+pub mod window_state;
