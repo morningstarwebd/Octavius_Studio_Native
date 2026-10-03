@@ -4,14 +4,11 @@
 //! - [`cache`] is the per-tab ring of recent models, which is the diff base and
 //!   the source of truth for `requiresFreshObservation`.
 //! - [`policy`] is the outer fence: level and intent validation, ownership,
-//!   credential refusals, budget caps, and delegation to the keyboard and upload
-//!   policies.
-//!
-//! Rust is the outer fence and the worker's copy of every rule is defence in
-//! depth. The two copies are asserted equal by
-//! `services/browser-agent-runtime/test/actions-act-chords.test.mjs`, which parses
-//! `chord_policy.rs` and compares it against the worker's lists.
+//!   credential refusals, budget caps, and delegation to the keyboard and
+//!   upload policies.
+//! - [`cdp`] translates raw CDP payloads into [`model`].
 
 pub mod cache;
+pub mod cdp;
 pub mod model;
 pub mod policy;
