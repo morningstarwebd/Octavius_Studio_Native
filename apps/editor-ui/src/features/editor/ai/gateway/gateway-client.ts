@@ -437,6 +437,15 @@ export function gatewayStream(
 	let cancelled = false;
 	let seenEvents = 0;
 	let lastEventAt = Date.now();
+	// Assigned from the channel's OWN id. Reading the `channel` binding from
+	// inside this callback is a temporal-dead-zone ReferenceError for any
+	// transport that delivers an event synchronously during
+	// registerChannel (every injected test transport does), and because the
+	// throw happens BEFORE the try below it silently DROPS that event — the
+	// stream then reports AI_EMPTY_RESPONSE with a provider that did answer.
+	// Tauri delivers asynchronously so this stayed latent; the number is only
+	// diagnostic, so read it from a variable that is always initialised.
+	let channelId = -1;
 	const channel = transport.registerChannel((event) => {
 		seenEvents += 1;
 		lastEventAt = Date.now();
@@ -457,7 +466,7 @@ export function gatewayStream(
 				);
 			} else if (seenEvents === 1) {
 				console.log(
-					`[ai] first gateway event: ${event.type} (channel callback id ${channel?.id ?? -1})`,
+					`[ai] first gateway event: ${event.type} (channel callback id ${channelId})`,
 				);
 			}
 		}
@@ -469,6 +478,7 @@ export function gatewayStream(
 		if (isTerminal) settleRef();
 	});
 	if (!channel) return null;
+	channelId = channel.id;
 	const streamId = body.streamId ?? randomStreamId();
 	const settle = () => {
 		if (settled) return;
