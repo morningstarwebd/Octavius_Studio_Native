@@ -1,10 +1,10 @@
 ﻿use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The single source of truth for the wire version lives in `protocol.rs`.
 ///
@@ -35,6 +35,87 @@ const WORKER_REQUEST_TIMEOUT_MS: u64 = 30_000;
 const DIAGNOSTICS_LIMIT: usize = 200;
 
 const MAX_SCROLL_DELTA: f64 = 2000.0;
+
+/// The operation name for a worker command, for trace lines. Purely
+/// diagnostic: never used for control flow.
+fn command_kind(value: &serde_json::Value) -> &str {
+    value
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or("<untyped>")
+}
+
+/// Poll the CDP HTTP endpoint until it answers, or name the failure.
+///
+/// A browser that crashed on start-up writes `DevToolsActivePort` and then
+/// exits, so "port file exists" proves nothing. Probing `/json/version`
+/// distinguishes:
+///   - the process is gone            -> `BROWSER_START_EXITED`
+///   - alive but not serving yet      -> `BROWSER_CDP_UNREACHABLE`
+///   - serving, but no debugger URL   -> `BROWSER_NOT_READY`
+/// All three used to reach the UI as the worker's bare `fetch failed`.
+///
+/// Deliberately a raw `TcpStream` HTTP/1.0 GET rather than reqwest: this runs
+/// inside the synchronous `start()`, and a one-shot loopback probe does not
+/// justify pulling an async client or the blocking feature into the shell.
+fn wait_for_cdp(
+    cdp_url: &str,
+    browser: &mut std::process::Child,
+) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+
+    let host_port = cdp_url
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_owned();
+    let address = host_port
+        .to_socket_addrs()
+        .map_err(|error| format!("BROWSER_CDP_UNREACHABLE: bad CDP address {host_port}: {error}"))?
+        .next()
+        .ok_or_else(|| format!("BROWSER_CDP_UNREACHABLE: no address for {host_port}"))?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut last_error;
+    loop {
+        if let Some(status) = browser.try_wait().ok().flatten() {
+            return Err(format!(
+                "BROWSER_START_EXITED: the owned Chromium crashed on launch (exit {status}). Its stderr is in the ai trace under `browser-stderr`; the browser profile is the usual cause."
+            ));
+        }
+        match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
+            Ok(mut stream) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                // HTTP/1.1, and it must be. Chromium's CDP HTTP server
+                // REJECTS HTTP/1.0 outright (`http_server.cc: Cannot handle
+                // request with protocol: HTTP/1.0`) and returns zero bytes, so
+                // an HTTP/1.0 probe makes a perfectly healthy browser look
+                // dead — it then got killed and reported BROWSER_NOT_READY.
+                // `Connection: close` still makes the body end deterministically.
+                let request = format!(
+                    "GET /json/version HTTP/1.1\r\nHost: {host_port}\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+                );
+                if let Err(error) = stream.write_all(request.as_bytes()) {
+                    last_error = error.to_string();
+                } else {
+                    let mut body = String::new();
+                    let _ = stream.read_to_string(&mut body);
+                    return if body.contains("webSocketDebuggerUrl") {
+                        Ok(())
+                    } else {
+                        Err("BROWSER_NOT_READY: the browser is serving CDP but advertised no debugger URL".into())
+                    };
+                }
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "BROWSER_CDP_UNREACHABLE: the browser is running but {cdp_url}/json/version did not answer within 15s ({last_error})"
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserObservation {
@@ -258,6 +339,10 @@ impl Worker {
             match self.lines.recv_timeout(remaining) {
                 Ok(WorkerLine::Response(response)) => {
                     if response.trim().is_empty() {
+                        crate::ai::trace::ai_trace(
+                            "browser-worker-empty-response",
+                            format!("op={}", command_kind(&value)),
+                        );
                         return Err("BROWSER_WORKER_TERMINATED".into());
                     }
                     let parsed: serde_json::Value = serde_json::from_str(response.trim())
@@ -287,6 +372,26 @@ impl Worker {
                     }
                     // Recorded for diagnostics only. No comparison reads it.
                     self.expected_request_id = request_id;
+                    // A worker `operation.error` is an ordinary Ok payload, so
+                    // without this the UI sees only the bare message it carries
+                    // (e.g. "fetch failed") with no indication of which step or
+                    // which engine produced it.
+                    if parsed.get("type").and_then(|t| t.as_str()) == Some("operation.error") {
+                        crate::ai::trace::ai_trace(
+                            "browser-worker-operation-error",
+                            format!(
+                                "op={} code={} message={}",
+                                command_kind(&value),
+                                parsed.get("code").and_then(|c| c.as_str()).unwrap_or("-"),
+                                parsed.get("message").and_then(|m| m.as_str()).unwrap_or("-"),
+                            ),
+                        );
+                    } else {
+                        crate::ai::trace::ai_trace(
+                            "browser-worker-ok",
+                            format!("op={}", command_kind(&value)),
+                        );
+                    }
                     return Ok(parsed);
                 }
                 // A diagnostic interleaved with the response: record it and keep
@@ -328,6 +433,8 @@ pub struct BrowserRuntimeManager {
     status: BrowserStatus,
     profile_dir: PathBuf,
     download_dir: PathBuf,
+    /// When this launch attempt began, for the CDP readiness timing.
+    startup_started: Instant,
     downloads: HashMap<String, String>,
     download_sources: HashMap<String, String>,
     authorizations: HashMap<String, AuthorizationBinding>,
@@ -456,6 +563,7 @@ impl BrowserRuntimeManager {
             },
             profile_dir: root.join("browser-profile"),
             download_dir: root.join("browser-downloads"),
+            startup_started: Instant::now(),
             downloads: HashMap::new(),
             download_sources: HashMap::new(),
             authorizations: HashMap::new(),
@@ -484,6 +592,7 @@ impl BrowserRuntimeManager {
         if self.status.running {
             return Ok(self.status.clone());
         }
+        self.startup_started = Instant::now();
         std::fs::create_dir_all(&self.profile_dir)
             .map_err(|error| format!("BROWSER_PROFILE_CREATE_FAILED: {error}"))?;
         std::fs::create_dir_all(&self.download_dir)
@@ -492,6 +601,122 @@ impl BrowserRuntimeManager {
         let port_file = self.profile_dir.join("DevToolsActivePort");
         let _ = std::fs::remove_file(&port_file);
         let profile = self.profile_dir.to_string_lossy().into_owned();
+        // ONE bounded self-heal. A corrupted `Default/` reliably kills
+        // Chromium on launch (reproduced 3/3: real profile dies with AND
+        // without `--no-sandbox`, fresh profile survives both — so it is the
+        // profile, not the sandbox). `Default/` holds only agent-owned
+        // browsing state; no project data. It is RENAMED, never deleted, so
+        // the previous state is recoverable by hand.
+        let mut quarantined = false;
+        loop {
+            match self.launch_and_verify(&browser_path, &profile) {
+                Ok(launched) => {
+                    let (mut browser, port, cdp_url) = launched;
+                    let script = worker_script();
+                    let mut worker = Worker::spawn(&script)?;
+                    let hello = worker.request(serde_json::json!({ "type": "hello", "protocolVersion": PROTOCOL_VERSION, "workerVersion": env!("CARGO_PKG_VERSION") }))?;
+                    if hello.get("type").and_then(|value| value.as_str()) != Some("hello.ok") {
+                        let _ = browser.kill();
+                        return Err("BROWSER_PROTOCOL_MISMATCH".into());
+                    }
+                    let session_id = uuid::Uuid::new_v4().to_string();
+                    let surface_id = uuid::Uuid::new_v4().to_string();
+                    let open = worker.request(serde_json::json!({
+                        "type": "session.open", "requestId": "open", "protocolVersion": PROTOCOL_VERSION,
+                        "sessionId": session_id, "surfaceId": surface_id, "profileId": "octavius-browser",
+                        "cdpUrl": cdp_url, "downloadPath": self.download_dir.to_string_lossy()
+                    }))?;
+                    let observation = open
+                        .get("observation")
+                        .and_then(|value| serde_json::from_value(value.clone()).ok());
+                    if open.get("type").and_then(|value| value.as_str()) == Some("operation.error") {
+                        // The browser answered CDP but the worker's own fetch of
+                        // it failed — i.e. the browser died between the probe and
+                        // the session handshake. Same root cause, same remedy.
+                        let reason = open
+                            .get("message")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("BROWSER_NOT_READY")
+                            .to_owned();
+                        let _ = browser.kill();
+                        if quarantined || !self.quarantine_default_profile() {
+                            return Err(reason);
+                        }
+                        quarantined = true;
+                        continue;
+                    }
+                    self.browser = Some(browser);
+                    self.worker = Some(worker);
+                    self.status = BrowserStatus {
+                        running: true,
+                        protocol_version: PROTOCOL_VERSION.into(),
+                        session_id: Some(session_id),
+                        surface_id: Some(surface_id),
+                        browser_instance_id: Some(port),
+                        profile_id: Some("octavius-browser".into()),
+                        cdp_url: Some(cdp_url),
+                        observation,
+                    };
+                    return Ok(self.status.clone());
+                }
+                Err(reason) => {
+                    // Retry exactly once against a fresh `Default/`.
+                    if quarantined || !self.quarantine_default_profile() {
+                        return Err(reason);
+                    }
+                    quarantined = true;
+                }
+            }
+        }
+    }
+
+    /// Move `profile/Default` aside so Chromium rebuilds it.
+    ///
+    /// Renamed, never removed: the user can put it back. Returns false when
+    /// there is nothing to quarantine or the move failed, which keeps the
+    /// caller from looping.
+    fn quarantine_default_profile(&self) -> bool {
+        let default = self.profile_dir.join("Default");
+        if !default.is_dir() {
+            return false;
+        }
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let target = self
+            .profile_dir
+            .join(format!("Default.quarantine-{stamp}"));
+        match std::fs::rename(&default, &target) {
+            Ok(()) => {
+                crate::ai::trace::ai_trace(
+                    "browser-profile-quarantined",
+                    format!(
+                        "moved={} to={} (agent browsing state only, reversible)",
+                        default.display(),
+                        target.display()
+                    ),
+                );
+                true
+            }
+            Err(error) => {
+                crate::ai::trace::ai_trace(
+                    "browser-profile-quarantine-failed",
+                    format!("path={} err={error}", default.display()),
+                );
+                false
+            }
+        }
+    }
+
+    /// Spawn Chromium and block until its CDP endpoint really answers.
+    fn launch_and_verify(
+        &mut self,
+        browser_path: &Path,
+        profile: &str,
+    ) -> Result<(std::process::Child, String, String), String> {
+        let port_file = self.profile_dir.join("DevToolsActivePort");
+        let _ = std::fs::remove_file(&port_file);
         let mut browser = Command::new(browser_path)
             .args([
                 "--remote-debugging-port=0",
@@ -504,9 +729,22 @@ impl BrowserRuntimeManager {
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("BROWSER_START_FAILED: {error}"))?;
+        // Drain stderr on a thread: an unread pipe fills its buffer and blocks
+        // the browser, and we need the text anyway.
+        let stderr_drain = browser.stderr.take().map(|mut pipe| {
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut text = String::new();
+                if pipe.read_to_string(&mut text).is_ok() {
+                    for line in text.lines().take(40) {
+                        crate::ai::trace::ai_trace("browser-stderr", line.to_owned());
+                    }
+                }
+            })
+        });
         let deadline = Instant::now() + Duration::from_secs(20);
         let port = loop {
             if let Ok(content) = std::fs::read_to_string(&port_file) {
@@ -523,42 +761,27 @@ impl BrowserRuntimeManager {
             std::thread::sleep(Duration::from_millis(100));
         };
         let cdp_url = format!("http://127.0.0.1:{port}");
-        let script = worker_script();
-        let mut worker = Worker::spawn(&script)?;
-        let hello = worker.request(serde_json::json!({ "type": "hello", "protocolVersion": PROTOCOL_VERSION, "workerVersion": env!("CARGO_PKG_VERSION") }))?;
-        if hello.get("type").and_then(|value| value.as_str()) != Some("hello.ok") {
-            return Err("BROWSER_PROTOCOL_MISMATCH".into());
+        crate::ai::trace::ai_trace(
+            "browser-start",
+            format!("pid={} port={port} profile={profile}", browser.id()),
+        );
+        // `DevToolsActivePort` is written BEFORE the browser is ready to serve
+        // it, and on a crash it is written by a process that then exits. Ask
+        // the endpoint directly, with a bounded retry.
+        if let Err(reason) = wait_for_cdp(&cdp_url, &mut browser) {
+            let _ = browser.kill();
+            let _ = stderr_drain.map(|handle| handle.join());
+            crate::ai::trace::ai_trace(
+                "browser-start-failed",
+                format!("port={port} reason={reason}"),
+            );
+            return Err(reason);
         }
-        let session_id = uuid::Uuid::new_v4().to_string();
-        let surface_id = uuid::Uuid::new_v4().to_string();
-        let open = worker.request(serde_json::json!({
-            "type": "session.open", "requestId": "open", "protocolVersion": PROTOCOL_VERSION,
-            "sessionId": session_id, "surfaceId": surface_id, "profileId": "octavius-browser",
-            "cdpUrl": cdp_url, "downloadPath": self.download_dir.to_string_lossy()
-        }))?;
-        if open.get("type").and_then(|value| value.as_str()) == Some("operation.error") {
-            return Err(open
-                .get("message")
-                .and_then(|value| value.as_str())
-                .unwrap_or("BROWSER_NOT_READY")
-                .into());
-        }
-        let observation = open
-            .get("observation")
-            .and_then(|value| serde_json::from_value(value.clone()).ok());
-        self.browser = Some(browser);
-        self.worker = Some(worker);
-        self.status = BrowserStatus {
-            running: true,
-            protocol_version: PROTOCOL_VERSION.into(),
-            session_id: Some(session_id),
-            surface_id: Some(surface_id),
-            browser_instance_id: Some(port),
-            profile_id: Some("octavius-browser".into()),
-            cdp_url: Some(cdp_url),
-            observation,
-        };
-        Ok(self.status.clone())
+        crate::ai::trace::ai_trace(
+            "browser-cdp-ready",
+            format!("port={port} t_ms={}", self.startup_started.elapsed().as_millis()),
+        );
+        Ok((browser, port, cdp_url))
     }
 
     pub fn request(&mut self, mut command: serde_json::Value) -> Result<serde_json::Value, String> {
