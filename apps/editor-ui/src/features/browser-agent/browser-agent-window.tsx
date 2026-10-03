@@ -1,6 +1,5 @@
 "use client";
 
-import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	clearActivity,
@@ -162,14 +161,6 @@ export function BrowserAgentWindow() {
 		[],
 	);
 
-	const open = () =>
-		run("Opening the browser", async () => {
-			const s = await browserService.open();
-			setStatus(s);
-			await perceive().catch(() => undefined);
-			return { observation: s.observation ?? undefined };
-		});
-
 	const observation = status?.observation;
 	const ownership = ownershipView(model, observation?.owner);
 	const activeTabId = model?.tab.id ?? observation?.activeTabId ?? "";
@@ -217,41 +208,16 @@ export function BrowserAgentWindow() {
 		);
 	}
 
+	// The browser is started manually, outside this panel. When it is not
+	// running there is deliberately NOTHING to render: the old stopped-state
+	// card, with its manual Open button and its "open it to let the agent
+	// drive the web" prompt, was an affordance the product does not want — the
+	// user opens the browser themselves and the agent drives it from then on. A
+	// prompt that can only ever offer the one action the user has already
+	// decided against is noise, and it was also the surface that surfaced a bare
+	// `fetch failed` with no other context.
 	if (!status?.running) {
-		return (
-			<section
-				aria-label="Agent X browser workspace"
-				className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-2xl border border-white/15 bg-[#17161c]/97 px-4 py-3 shadow-2xl"
-			>
-				<div className="mb-1 text-xs font-semibold text-white">
-					Agent X Browser
-				</div>
-				<div className="mb-2 max-w-72 text-[11px] text-white/50">
-					{!isNativeShell() ? (
-						<>
-							Not running inside the Tauri shell — the native browser is
-							unavailable from a plain browser tab. Open the Octavius Studio
-							desktop app.
-						</>
-					) : status ? (
-						"Browser stopped. Open it to let the agent drive the web."
-					) : (
-						"Browser status unknown — opening retries the check."
-					)}
-				</div>
-				{error ? (
-					<div className="mb-2 max-w-64 text-[11px] text-red-200">{error}</div>
-				) : null}
-				<button
-					type="button"
-					onClick={open}
-					disabled={busy}
-					className="w-full rounded-md bg-[#b9a3ff] px-3 py-1.5 text-xs font-semibold text-[#17121f] disabled:opacity-50"
-				>
-					{busy ? "Opening…" : "Open browser"}
-				</button>
-			</section>
-		);
+		return null;
 	}
 
 	if (minimized) {
