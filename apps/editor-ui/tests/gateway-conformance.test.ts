@@ -256,6 +256,8 @@ test("doStream replays split tool-call arguments in order", async () => {
 		"tool-input-delta",
 		"tool-input-end",
 		"tool-input-end",
+		"tool-call",
+		"tool-call",
 		"finish",
 	]);
 	const start = parts[3] as { id: string; toolName: string };
@@ -309,6 +311,7 @@ test("P0-A case A: tool-call-only stream (finish_reason=tool_calls) is NOT empty
 		"tool-input-delta",
 		"tool-input-delta",
 		"tool-input-end",
+		"tool-call",
 		"finish",
 	]);
 	const finish = parts[parts.length - 1] as {
@@ -343,7 +346,10 @@ test("P0-A case B: genuinely empty stream still reports AI_EMPTY_RESPONSE", asyn
 	const types = parts.map((part) => (part as { type: string }).type);
 	assert.deepEqual(types, ["error"]);
 	const error = parts[0] as { error: Error };
-	assert.match(String(error.error?.message ?? error.error), /AI_EMPTY_RESPONSE/);
+	assert.match(
+		String(error.error?.message ?? error.error),
+		/AI_EMPTY_RESPONSE/,
+	);
 });
 
 test("P0-A case C: parallel tool-only calls are all preserved", async () => {
@@ -391,6 +397,8 @@ test("P0-A case C: parallel tool-only calls are all preserved", async () => {
 		"tool-input-delta",
 		"tool-input-end",
 		"tool-input-end",
+		"tool-call",
+		"tool-call",
 		"finish",
 	]);
 });
