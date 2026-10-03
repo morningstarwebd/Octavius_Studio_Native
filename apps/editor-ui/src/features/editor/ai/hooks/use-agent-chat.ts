@@ -6,6 +6,7 @@ import { DirectChatTransport, ToolLoopAgent, stepCountIs } from "ai";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { createAgentModel } from "../model-client";
+import { resolveAgentReadiness } from "../runtime/agent-readiness";
 import {
 	beginRun,
 	cancelRun,
@@ -20,18 +21,18 @@ import {
 	recordAgentStep,
 	withAgentTaskEnvelope,
 } from "../runtime/agent-tasks";
+import { aiTrace, byteSize, kv } from "../runtime/ai-trace";
+import {
+	escalateGrant,
+	initRunGrant,
+	releaseRunGrant,
+} from "../runtime/capability-grant";
 import { buildProjectDigest } from "../runtime/context-digest";
 import { type ContextMode, planContext } from "../runtime/context-plan";
 import {
 	type QueuedVisionFrame,
 	useVisionQueue,
 } from "../runtime/frame-capture";
-import { resolveAgentReadiness } from "../runtime/agent-readiness";
-import {
-	escalateGrant,
-	initRunGrant,
-	releaseRunGrant,
-} from "../runtime/capability-grant";
 import { clearPendingForRun } from "../runtime/pending-tasks";
 import {
 	type PendingTask,
@@ -143,7 +144,9 @@ function renderPendingInstruction(
 							.join("; ")}`,
 					]
 				: []),
-			...(pending.choices?.length ? [`options: ${pending.choices.join(", ")}`] : []),
+			...(pending.choices?.length
+				? [`options: ${pending.choices.join(", ")}`]
+				: []),
 		].join("\n");
 	}
 	return [
@@ -278,6 +281,16 @@ export function useAgentChat() {
 							activeTools = [];
 							// GATE 7: ledger the zero-tool grant.
 							recordAgentPlan(profiles, 0);
+							aiTrace(
+								"plan-trivial",
+								kv({
+									run: getRunTelemetry()?.runId ?? "-",
+									gen: getRunTelemetry()?.generation ?? "-",
+									text_len: planningText.length,
+									tools: 0,
+									note: "no readiness probe, no tools — this is why greetings work",
+								}),
+							);
 						} else {
 							// INVARIANT C+D: tool capability is model-derived and
 							// established AUTOMATICALLY. An unknown provider/model
@@ -288,7 +301,37 @@ export function useAgentChat() {
 							// the cannot-execute notice instead of fake success, while
 							// chatter answers normally.
 							const liveCfg = useAIStore.getState().connection;
+							// INVARIANT C+D probe. This is TWO full provider
+							// round-trips (`octavius_ai_stream_probe`), awaited
+							// HERE — before the user's own request is sent and
+							// before a single token can stream. Nothing on this
+							// side bounds it. A query that is "stuck thinking
+							// with no output" spends its time right here, so the
+							// duration is measured and recorded on every call.
+							const probeAt = Date.now();
+							aiTrace(
+								"probe-begin",
+								kv({
+									run: getRunTelemetry()?.runId ?? "-",
+									gen: getRunTelemetry()?.generation ?? "-",
+									provider: liveCfg?.id ?? "-",
+									model: liveCfg?.model ?? "-",
+									text_len: planningText.length,
+									note: "2 upstream round-trips before any visible output",
+								}),
+							);
 							const readiness = await resolveAgentReadiness(liveCfg);
+							aiTrace(
+								"probe-end",
+								kv({
+									run: getRunTelemetry()?.runId ?? "-",
+									gen: getRunTelemetry()?.generation ?? "-",
+									elapsed_ms: Date.now() - probeAt,
+									ready: readiness.ready,
+									tool_support: readiness.toolSupport,
+									error: readiness.ready ? undefined : readiness.error,
+								}),
+							);
 							if (!readiness.ready) {
 								// Transport/stream failure: report the real reason and
 								// do NOT poison the tool-support cache with `false`.
@@ -327,6 +370,23 @@ export function useAgentChat() {
 								).filter((name) => name in tools);
 								// GATE 7: ledger what this provider request carries.
 								recordAgentPlan(profiles, activeTools.length);
+								// The single most useful planning fact when a run
+								// stalls: how large the payload actually was. A
+								// small-context / rate-limited model sees this
+								// number long before it produces anything.
+								aiTrace(
+									"plan-decided",
+									kv({
+										run: runId ?? "-",
+										gen: getRunTelemetry()?.generation ?? "-",
+										mode,
+										profiles: profiles.join("+"),
+										tools: activeTools.length,
+										tools_bytes: byteSize(activeTools.map((n) => tools[n])),
+										system_prompt_bytes: SYSTEM_PROMPT.length,
+										context_bytes: 0,
+									}),
+								);
 							}
 						}
 					}
@@ -357,7 +417,9 @@ export function useAgentChat() {
 					return {
 						instructions,
 						activeTools,
-						...(pendingResume ? { toolChoice: pendingResume.tool as never } : {}),
+						...(pendingResume
+							? { toolChoice: pendingResume.tool as never }
+							: {}),
 					};
 				},
 				onStepFinish: (step: unknown) => {
@@ -368,6 +430,19 @@ export function useAgentChat() {
 					const output = usage?.outputTokens ?? 0;
 					recordAgentStep({ inputTokens: input, outputTokens: output });
 					recordUsageStep(connection?.model ?? null, input, output);
+					aiTrace(
+						"step-finish",
+						kv({
+							run: getRunTelemetry()?.runId ?? "-",
+							gen: getRunTelemetry()?.generation ?? "-",
+							tok_in: input,
+							tok_out: output,
+							steps: getActiveAgentRun()?.steps ?? "-",
+							tool_calls: getActiveAgentRun()?.toolCalls ?? "-",
+							run_tok_in: getActiveAgentRun()?.inputTokens ?? "-",
+							run_tok_out: getActiveAgentRun()?.outputTokens ?? "-",
+						}),
+					);
 				},
 			});
 		} catch (e) {
@@ -406,6 +481,26 @@ export function useAgentChat() {
 			isAbort,
 			isError,
 		}: { isAbort?: boolean; isError?: boolean }) => {
+			// Outcome first, before the ledger is torn down: this is the line
+			// that says whether a run ENDED or was cut off, and a run that
+			// never reaches here is the actual bug.
+			aiTrace(
+				"run-finish",
+				kv({
+					run: getRunTelemetry()?.runId ?? "-",
+					gen: getRunTelemetry()?.generation ?? "-",
+					is_abort: Boolean(isAbort),
+					is_error: Boolean(isError),
+					run_status: getActiveAgentRun()?.status ?? "-",
+					steps: getActiveAgentRun()?.steps ?? "-",
+					tool_calls: getActiveAgentRun()?.toolCalls ?? "-",
+					tok_in: getActiveAgentRun()?.inputTokens ?? "-",
+					tok_out: getActiveAgentRun()?.outputTokens ?? "-",
+					elapsed_ms: getActiveAgentRun()?.startedAt
+						? Date.now() - (getActiveAgentRun()?.startedAt ?? Date.now())
+						: "-",
+				}),
+			);
 			endAgentRun(isAbort ? "aborted" : isError ? "error" : "completed");
 			// P0-B: close the run lifecycle so later gates read idle. The
 			// terminal transition also releases the vision drain.
@@ -429,7 +524,15 @@ export function useAgentChat() {
 				}
 			}
 		},
-		onError: () => {
+		onError: (error) => {
+			aiTrace(
+				"run-error",
+				kv({
+					run: getRunTelemetry()?.runId ?? "-",
+					gen: getRunTelemetry()?.generation ?? "-",
+					message: error instanceof Error ? error.message : String(error),
+				}),
+			);
 			endAgentRun("error");
 			const telemetry = getRunTelemetry();
 			if (telemetry) {
@@ -488,6 +591,16 @@ export function useAgentChat() {
 		// vision drain compare against it and abort when superseded.
 		const { runId, generation } = beginRun();
 		activeGeneration.current = generation;
+		aiTrace(
+			"run-begin",
+			kv({
+				run: runId,
+				gen: generation,
+				provider: connection?.id ?? "-",
+				model: connection?.model ?? "-",
+				text_len: params.text.length,
+			}),
+		);
 		// INVARIANT G: seed this run's capability grant so it only ever grows
 		// for the lifetime of the task (released in onFinish/onError).
 		initRunGrant(runId, planCapabilities(params.text, null).profiles);
