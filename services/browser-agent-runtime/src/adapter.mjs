@@ -508,16 +508,61 @@ export class CdpBrowserAdapter {
     return result.result?.value;
   }
 
-  /** @param {string | null | undefined} [tabId] @param {number} [timeoutMs] */
-  async waitReady(tabId, timeoutMs = 10000) {
+  /**
+   * Stamp the current document so a later wait can tell "new page" from
+   * "the page that was already loaded".
+   * @param {string | null | undefined} [tabId]
+   */
+  async stampDocument(tabId) {
+    const token = `nav-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    await this.#evaluate(
+      `window.__octaviusNavToken = ${JSON.stringify(token)}; true`,
+      tabId,
+    ).catch(() => undefined);
+    return token;
+  }
+
+  /**
+   * Wait until the document identified by `token` has been REPLACED and the
+   * new one has finished parsing.
+   *
+   * `document.readyState` alone is not a navigation signal: immediately after
+   * `Page.reload` / `Page.navigate` the previous document is still current, so
+   * readyState is still `"complete"` and a readyState poll returns on its first
+   * iteration (~40ms in practice). Link extraction then read the stale DOM and
+   * a real search engine page came back as "0 results". Comparing a token that
+   * only exists in the old document is what makes the wait mean something.
+   *
+   * @param {string | null | undefined} tabId
+   * @param {string} token
+   * @param {number} [timeoutMs]
+   */
+  async waitForNavigation(tabId, token, timeoutMs = 15000) {
     const deadline = Date.now() + timeoutMs;
+    let replaced = false;
     for (;;) {
-      const state = await this.#evaluate("document.readyState", tabId);
-      if (state === "complete" || state === "interactive") return;
-      if (Date.now() > deadline) throw new Error("ACTION_TIMEOUT");
+      const stillOld = await this.#evaluate(
+        `window.__octaviusNavToken === ${JSON.stringify(token)}`,
+        tabId,
+      ).catch(() => false);
+      if (stillOld === false) replaced = true;
+      if (replaced) {
+        const state = await this.#evaluate("document.readyState", tabId).catch(
+          () => "loading",
+        );
+        if (state === "complete") return;
+      }
+      if (Date.now() > deadline) {
+        // A page that never reported completion must not hang the caller; the
+        // DOM is readable even if some subresource is still in flight.
+        if (replaced) return;
+        throw new Error("ACTION_TIMEOUT");
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
   }
+
+
 
   /**
    * @param {string | null | undefined} tabId
@@ -711,8 +756,9 @@ export class CdpBrowserAdapter {
     const safe = assertTopLevelUrl(url);
     const id = tabId ?? this.activeTabId;
     const tab = this.#tab(id);
+    const token = await this.stampDocument(id);
     await this.transport.send("Page.navigate", { url: safe }, tab.sessionId);
-    await this.waitReady(id);
+    await this.waitForNavigation(id, token);
     tab.pageState += 1;
     return this.observe(id);
   }
@@ -721,8 +767,9 @@ export class CdpBrowserAdapter {
   async back(tabId) {
     const id = tabId ?? this.activeTabId;
     const tab = this.#tab(id);
+    const token = await this.stampDocument(id);
     await this.transport.send("Page.goBack", {}, tab.sessionId);
-    await this.waitReady(id);
+    await this.waitForNavigation(id, token);
     // D2: these three never bumped pageState, so every ref minted before a
     // back/forward/reload stayed "valid" against a page that no longer existed.
     tab.pageState += 1;
@@ -733,8 +780,9 @@ export class CdpBrowserAdapter {
   async forward(tabId) {
     const id = tabId ?? this.activeTabId;
     const tab = this.#tab(id);
+    const token = await this.stampDocument(id);
     await this.transport.send("Page.goForward", {}, tab.sessionId);
-    await this.waitReady(id);
+    await this.waitForNavigation(id, token);
     tab.pageState += 1;
     return this.observe(id);
   }
@@ -743,8 +791,9 @@ export class CdpBrowserAdapter {
   async reload(tabId) {
     const id = tabId ?? this.activeTabId;
     const tab = this.#tab(id);
+    const token = await this.stampDocument(id);
     await this.transport.send("Page.reload", {}, tab.sessionId);
-    await this.waitReady(id);
+    await this.waitForNavigation(id, token);
     tab.pageState += 1;
     return this.observe(id);
   }
@@ -1167,9 +1216,14 @@ export class CdpBrowserAdapter {
     this.tabs.set(tabId, tab);
     await this.#enableDomains(tab);
     this.activeTabId = tabId;
-    // Wait for the new target to be ready before observing it; observing
-    // immediately reads about:blank and reports the wrong url.
-    await this.waitReady(tabId).catch(() => undefined);
+    // `Target.createTarget(url)` navigates as part of the call, so the tab is
+    // sitting on about:blank with readyState "complete" when we get here. A
+    // readyState wait therefore returns instantly and the next `observe()` /
+    // `page.links` reads about:blank — the exact reason a search engine came
+    // back as "0 results". Stamp the placeholder document and wait for it to be
+    // replaced. Best-effort: a tab that never commits must still be usable.
+    const token = await this.stampDocument(tabId);
+    await this.waitForNavigation(tabId, token).catch(() => undefined);
     return this.observe(tabId);
   }
 
