@@ -100,23 +100,17 @@ pub struct ConnectionTest {
 ///   outcome). A stalled agent is otherwise completely invisible, and a silent
 ///   "Thinking…" is the single hardest bug class to diagnose from the outside.
 ///   Bounded, redacted, and cheap.
-fn ai_debug_enabled() -> bool {
+///
+/// Both tiers now land in a real file (see [`crate::ai::trace`]); they used to
+/// go to `println!` only, which a console-less Windows GUI process discards.
+pub(crate) fn ai_debug_enabled() -> bool {
     std::env::var("OCTAVIUS_AI_DEBUG")
         .map(|v| v == "1")
         .unwrap_or(false)
 }
 
-fn ai_trace(event: &str, detail: String) {
-    println!("[ai] {event}: {detail}");
-}
-
-fn ai_debug_log(label: &str, body: &str) {
-    if !ai_debug_enabled() {
-        return;
-    }
-    let head: String = body.chars().take(600).collect();
-    println!("[ai-debug] {label}: {}", redact_secrets(&head));
-}
+/// Re-exported so call sites keep their existing short names.
+pub(crate) use crate::ai::trace::{ai_debug_log, ai_trace};
 
 fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
@@ -803,8 +797,30 @@ async fn stream_into_sink(
         )
         .await
         {
-            PreStreamOutcome::Ready(response) => response,
+            PreStreamOutcome::Ready(response) => {
+                ai_trace(
+                    "pre-stream-ready",
+                    format!(
+                        "run={} status={} wait_ms={}",
+                        request.run_id.as_deref().unwrap_or("-"),
+                        response.status().as_u16(),
+                        first_byte_at.elapsed().as_millis()
+                    ),
+                );
+                response
+            }
             PreStreamOutcome::TerminalEvent(fault) => {
+                ai_trace(
+                    "pre-stream-terminal",
+                    format!(
+                        "run={} code={} status={:?} wait_ms={} msg={}",
+                        request.run_id.as_deref().unwrap_or("-"),
+                        fault.code,
+                        fault.status,
+                        first_byte_at.elapsed().as_millis(),
+                        fault.message
+                    ),
+                );
                 send(fault.event());
                 return Ok(StreamStats {
                     event_total: 0,
@@ -813,7 +829,17 @@ async fn stream_into_sink(
                     unmapped_frames: 0,
                 });
             }
-            PreStreamOutcome::Reject(error) => return Err(error),
+            PreStreamOutcome::Reject(error) => {
+                ai_trace(
+                    "pre-stream-reject",
+                    format!(
+                        "run={} wait_ms={} err={error}",
+                        request.run_id.as_deref().unwrap_or("-"),
+                        first_byte_at.elapsed().as_millis()
+                    ),
+                );
+                return Err(error);
+            }
         };
         ai_debug_log("response-ok", &format!("status={}", response.status().as_u16()));
         let mut stream = response.bytes_stream();
@@ -827,6 +853,16 @@ async fn stream_into_sink(
         // content is a parse-shape gap, not a provider stall — and that
         // distinction decides whether the fix is here or in AI settings.
         let mut unmapped_frames: u64 = 0;
+        // Token + per-kind event accounting. `stream-end` previously reported
+        // only a total, which cannot distinguish "answered in 40 tokens" from
+        // "reasoned for 12k tokens and emitted no answer" — the exact
+        // distinction the empty-response guard needs to explain itself.
+        let mut usage_input: u64 = 0;
+        let mut usage_output: u64 = 0;
+        let mut n_text: u64 = 0;
+        let mut n_reasoning: u64 = 0;
+        let mut n_tool: u64 = 0;
+        let mut n_usage: u64 = 0;
         // Set when a terminal event is emitted so the OUTER loop stops too.
         // Previously only the inner `for` broke, so after a finish_reason frame
         // the loop went straight back to `stream.next().await` and could block
@@ -846,6 +882,17 @@ async fn stream_into_sink(
             if last_bytes.elapsed() > Duration::from_secs(120)
                 || last_token.elapsed() > Duration::from_secs(120)
             {
+                ai_trace(
+                    "stream-idle-timeout",
+                    format!(
+                        "run={} since_bytes_ms={} since_token_ms={} events={event_total} \
+                         text={n_text} reasoning={n_reasoning} tool_calls={n_tool} \
+                         tok_in={usage_input} tok_out={usage_output}",
+                        request.run_id.as_deref().unwrap_or("-"),
+                        last_bytes.elapsed().as_millis(),
+                        last_token.elapsed().as_millis(),
+                    ),
+                );
                 send(crate::ai::streaming::error_event(
                     "AI_TIMEOUT",
                     "ACTION_TIMEOUT".into(),
@@ -858,6 +905,20 @@ async fn stream_into_sink(
             let next = match tokio::time::timeout(Duration::from_secs(15), stream.next()).await {
                 Ok(next) => next,
                 Err(_) => {
+                    // A 15s gap with no chunk at all. Distinct from the 120s
+                    // idle watchdog above: this is the socket going silent
+                    // mid-request, which is what a rate-limited/queued free
+                    // tier looks like from this side.
+                    ai_trace(
+                        "stream-chunk-timeout",
+                        format!(
+                            "run={} waited_ms={} events={event_total} text={n_text} \
+                             reasoning={n_reasoning} tool_calls={n_tool} \
+                             tok_in={usage_input} tok_out={usage_output}",
+                            request.run_id.as_deref().unwrap_or("-"),
+                            15_000,
+                        ),
+                    );
                     send(crate::ai::streaming::error_event(
                         "AI_TIMEOUT",
                         "ACTION_TIMEOUT".into(),
@@ -884,6 +945,14 @@ async fn stream_into_sink(
                             ai_debug_log("sse-unmapped", &frame);
                         }
                         for event in events {
+                            // A provider can frame a terminal event and then keep
+                            // sending (an explicit finish_reason frame followed by
+                            // a usage tail). The first terminal wins; everything
+                            // after it is dropped so a single stream can never
+                            // report two outcomes.
+                            if terminal_sent {
+                                break;
+                            }
                             let terminal = matches!(event, GatewayEvent::Error { .. })
                                 || matches!(event, GatewayEvent::Done { .. });
                             if !saw_first {
@@ -906,10 +975,24 @@ async fn stream_into_sink(
                             }
                             event_total += 1;
                             let kind = match &event {
-                                GatewayEvent::TextDelta { .. } => "text",
-                                GatewayEvent::Reasoning { .. } => "reasoning",
-                                GatewayEvent::ToolCallDelta { .. } => "tool_call",
-                                GatewayEvent::Usage { .. } => "usage",
+                                GatewayEvent::TextDelta { .. } => {
+                                    n_text += 1;
+                                    "text"
+                                }
+                                GatewayEvent::Reasoning { .. } => {
+                                    n_reasoning += 1;
+                                    "reasoning"
+                                }
+                                GatewayEvent::ToolCallDelta { .. } => {
+                                    n_tool += 1;
+                                    "tool_call"
+                                }
+                                GatewayEvent::Usage { input_tokens, output_tokens } => {
+                                    n_usage += 1;
+                                    usage_input = *input_tokens as u64;
+                                    usage_output = *output_tokens as u64;
+                                    "usage"
+                                }
                                 GatewayEvent::Error { .. } => "error",
                                 GatewayEvent::Done { .. } => "done",
                             };
@@ -918,7 +1001,16 @@ async fn stream_into_sink(
                                 terminal_sent = true;
                                 ai_trace(
                                     "stream-terminal",
-                                    format!("kind={kind} event_no={event_total}"),
+                                    format!(
+                                        // run/req/gen included: without them two
+                                        // concurrent streams (a run plus a probe,
+                                        // or the vision drain) emit byte-identical
+                                        // lines and an interleaved log cannot be read.
+                                        "run={} req={} gen={} kind={kind} event_no={event_total}",
+                                        request.run_id.as_deref().unwrap_or("-"),
+                                        request.request_id.as_deref().unwrap_or("-"),
+                                        request.generation.map(|g| g.to_string()).unwrap_or_else(|| "-".into()),
+                                    ),
                                 );
                                 break;
                             }
@@ -957,15 +1049,35 @@ async fn stream_into_sink(
         // One line per stream, always on: a stall is otherwise invisible from
         // outside, and "0 events" vs "N events" is the single most useful
         // signal for telling a queue apart from a parse failure.
+        //
+        // `outcome` is the first thing to read when a run "hangs": it names
+        // which loop branch ended the stream, so `idle-timeout` vs `chunk-
+        // timeout` vs `cancelled` vs a clean `terminal` needs no other line.
+        let outcome = if terminal_sent {
+            "terminal"
+        } else if cancel.load(Ordering::Relaxed) {
+            "cancelled"
+        } else if event_total == 0 {
+            "no-events"
+        } else if unmapped_frames > 0 && n_text == 0 && n_tool == 0 {
+            "unmapped-only"
+        } else {
+            "socket-closed"
+        };
         ai_trace(
             "stream-end",
             format!(
-                "events={} elapsed_ms={} saw_first={} terminal_sent={} unmapped={}",
+                "run={} req={} gen={} outcome={} events={} text={n_text} reasoning={n_reasoning} \
+                 tool_calls={n_tool} usage_frames={n_usage} tok_in={usage_input} tok_out={usage_output} \
+                 elapsed_ms={} saw_first={} terminal_sent={} unmapped={unmapped_frames}",
+                request.run_id.as_deref().unwrap_or("-"),
+                request.request_id.as_deref().unwrap_or("-"),
+                request.generation.map(|g| g.to_string()).unwrap_or_else(|| "-".into()),
+                outcome,
                 event_total,
                 first_byte_at.elapsed().as_millis(),
                 saw_first,
                 terminal_sent,
-                unmapped_frames
             ),
         );
         Ok(StreamStats {
@@ -1371,19 +1483,52 @@ pub async fn octavius_ai_stream_probe(
     };
     validate_request(&turn1)?;
     let sid1 = uuid::Uuid::new_v4().to_string();
+    // The probe is TWO full provider round-trips executed inside the webview's
+    // `prepareStep`, before the user's own request is even sent — and nothing
+    // on the JS side bounds it. It is therefore the most likely place for a
+    // query to sit in "Thinking…" with zero output. These lines are what make
+    // that measurable instead of a guess.
+    ai_trace(
+        "probe-start",
+        format!(
+            "provider={provider_id} model={model} base={} turn1_tools=1 max_tokens=128 temp=0.0",
+            base_url.as_deref().unwrap_or("(preset default)")
+        ),
+    );
+    let turn1_at = Instant::now();
     let mut events1 = Vec::new();
     stream_into_sink(&turn1, &endpoint, &secret, &cancel, &sid1, &mut |event| {
         events1.push(event);
     })
     .await?;
+    ai_trace(
+        "probe-turn1-end",
+        format!(
+            "elapsed_ms={} events={}",
+            turn1_at.elapsed().as_millis(),
+            events1.len()
+        ),
+    );
     if let Some(fault) = first_transport_error(&events1) {
+        ai_trace(
+            "probe-turn1-transport-error",
+            format!("code={} status={:?} msg={}", fault.code, fault.status, fault.message),
+        );
         return Ok(fail(steps, "stream", fault));
     }
     let mut steps = steps;
     steps.stream = true;
     let (call_id, args) = match find_ping_call(&events1) {
         Some(call) => call,
-        None => return Ok(fail_code(steps, "tool_call", "AI_EMPTY_RESPONSE")),
+        None => {
+            // Streamed fine but never emitted the tool call: the model has no
+            // function-calling ability. This verdict IS cached by the caller.
+            ai_trace(
+                "probe-turn1-no-tool-call",
+                "the provider streamed but produced no tool call; model is tool-less",
+            );
+            return Ok(fail_code(steps, "tool_call", "AI_EMPTY_RESPONSE"));
+        }
     };
     steps.tool_call = true;
 
@@ -1411,11 +1556,21 @@ pub async fn octavius_ai_stream_probe(
     };
     validate_request(&turn2)?;
     let sid2 = uuid::Uuid::new_v4().to_string();
+    let turn2_at = Instant::now();
     let mut events2 = Vec::new();
     stream_into_sink(&turn2, &endpoint, &secret, &cancel, &sid2, &mut |event| {
         events2.push(event);
     })
     .await?;
+    ai_trace(
+        "probe-turn2-end",
+        format!(
+            "elapsed_ms={} events={} total_ms={}",
+            turn2_at.elapsed().as_millis(),
+            events2.len(),
+            latency_ms()
+        ),
+    );
     if let Some(fault) = first_transport_error(&events2) {
         return Ok(fail(steps, "round_trip", fault));
     }
@@ -1428,6 +1583,13 @@ pub async fn octavius_ai_stream_probe(
         return Ok(fail_code(steps, "final_text", "AI_EMPTY_RESPONSE"));
     }
     steps.final_text = true;
+    ai_trace(
+        "probe-end",
+        format!(
+            "ok=true total_ms={} (this cost the user's first visible token)",
+            latency_ms()
+        ),
+    );
     Ok(ProbeReport {
         ok: true,
         steps,
