@@ -403,6 +403,13 @@ mod tests {
         // Asserted here because the failure mode is silent: without the wait,
         // extraction returns an empty DOM and reports every field missing, which
         // looks exactly like a page that publishes nothing.
+        //
+        // The mechanism is now stronger than the `waitReady` this test used to
+        // name. `Target.createTarget(url)` leaves the tab on about:blank with
+        // readyState "complete", so a readyState poll returned instantly and
+        // `observe()` read about:blank — the reason a live search page came
+        // back as "0 results". The adapter stamps the placeholder document and
+        // waits for that stamp to disappear.
         let adapter = include_str!("../browser/../../../../services/browser-agent-runtime/src/adapter.mjs");
         let create = adapter
             .split("async createTab")
@@ -410,8 +417,16 @@ mod tests {
             .expect("createTab must exist");
         let create = create.split("\n  }").next().unwrap_or(create);
         assert!(
-            create.contains("waitReady"),
-            "createTab must await waitReady before the tab is observed"
+            create.contains("stampDocument"),
+            "createTab must stamp the placeholder document before waiting"
+        );
+        assert!(
+            create.contains("waitForNavigation"),
+            "createTab must wait for the new document before the tab is observed"
+        );
+        assert!(
+            !create.contains("waitReady"),
+            "the stale readyState wait must not return to createTab"
         );
     }
 
