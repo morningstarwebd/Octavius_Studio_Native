@@ -24,6 +24,7 @@ import type {
 	SharedV3Warning,
 } from "@ai-sdk/provider";
 import { getRunTelemetry } from "../runtime/agent-run";
+import { aiTrace, kv } from "../runtime/ai-trace";
 import { setToolSupport } from "../runtime/model-capabilities";
 import {
 	type GatewayEvent,
@@ -352,6 +353,26 @@ function dataToDataUrl(
 }
 
 /** V3 prompt → OpenAI-compatible messages. Returns dropped-part warnings. */
+/**
+ * Coerce a tool call's input into the JSON **string** the OpenAI chat
+ * completions wire format demands for `tool_calls[].function.arguments`.
+ *
+ * `input` arrives as a string when it came straight off the provider, and as a
+ * parsed object once the SDK has validated it against the tool schema (which is
+ * exactly what happens when an assistant message is replayed on the next step).
+ * Providers reject the object form with HTTP 400. Anything unserializable
+ * degrades to `{}` rather than throwing mid-request.
+ */
+export function serializeToolArguments(input: unknown): string {
+	if (typeof input === "string") return input;
+	if (input === null || input === undefined) return "{}";
+	try {
+		return JSON.stringify(input) ?? "{}";
+	} catch {
+		return "{}";
+	}
+}
+
 export function translatePrompt(prompt: LanguageModelV3Prompt): {
 	messages: OpenAIMessage[];
 	warnings: SharedV3Warning[];
@@ -387,7 +408,20 @@ export function translatePrompt(prompt: LanguageModelV3Prompt): {
 					toolCalls.push({
 						id: part.toolCallId,
 						type: "function",
-						function: { name: part.toolName, arguments: part.input },
+						function: {
+							name: part.toolName,
+							// The OpenAI wire format requires
+							// `tool_calls[].function.arguments` to be a JSON
+							// STRING. By the time an assistant message is
+							// replayed, the SDK has already parsed `input` into
+							// an object, so passing it through verbatim makes
+							// every follow-up request a HTTP 400 ("invalid
+							// type for tool_calls[].function.arguments"). This
+							// path is only reachable once `doStream` emits
+							// `tool-call` parts at all, which is why it never
+							// showed before.
+							arguments: serializeToolArguments(part.input),
+						},
 					});
 				} else if (part.type === "reasoning") {
 					warnings.push({
@@ -663,10 +697,14 @@ export function createGatewayModel(
 					let textOpen = false;
 					let usage: { input_tokens: number; output_tokens: number } | null =
 						null;
-					// Provider `index` → V3 call id. First sighting emits
-					// tool-input-start; arguments stream as deltas; finish
-					// closes every open call.
-					const openCalls = new Map<number, string>();
+					// Provider `index` → call id + name + accumulated raw argument JSON. The
+					// argument string is what `tool-call.input` must carry, so it
+					// is accumulated across every delta for that index rather
+					// than reconstructed from the display stream.
+					const openCalls = new Map<
+						number,
+						{ id: string; name: string; args: string }
+					>();
 					const textId = "text-0";
 					const reasoningId = "reasoning-0";
 					let reasoningOpen = false;
@@ -701,9 +739,50 @@ export function createGatewayModel(
 							controller.enqueue({ type: "reasoning-end", id: reasoningId });
 						}
 					};
-					const closeCalls = () => {
-						for (const id of openCalls.values()) {
-							controller.enqueue({ type: "tool-input-end", id });
+					/**
+					 * Close every open tool input, then emit the `tool-call`
+					 * part that actually EXECUTES it.
+					 *
+					 * This is the fix for "the agent reasons correctly and then
+					 * does nothing". `tool-input-start/delta/end` are progressive
+					 * DISPLAY parts only — the SDK's
+					 * `generate-text/execute-tools-from-stream.ts` switches on
+					 * `case 'tool-call'` and nothing else, so a stream that
+					 * only ever emits the input parts ends the step with the
+					 * arguments fully displayed and no tool ever run. That is
+					 * exactly the observed shape: the provider finished with
+					 * `finish_reason=tool_calls`, the gateway counted dozens of
+					 * `tool_call_delta` events, and the run still closed at
+					 * step 1 with zero tool executions.
+					 *
+					 * `input` is the RAW accumulated JSON string, not a parsed
+					 * object: the SDK calls `.trim()` on it and routes it through
+					 * `safeParseJSON` against the tool's schema. Passing an
+					 * object here would throw, and an empty string is handled as
+					 * `{}` for no-argument tools.
+					 *
+					 * `emitToolCalls` is false on the error path: a failed stream's
+					 * accumulated arguments are truncated, and executing a
+					 * half-parsed call would be worse than not executing it at all.
+					 */
+					const closeCalls = (emitToolCalls = true) => {
+						// All input streams close first, then the executable parts.
+						// Interleaving them per call produces an
+						// end/call/end/call sequence that is valid but reads as
+						// malformed in a transcript and makes the contract harder
+						// to assert.
+						for (const call of openCalls.values()) {
+							controller.enqueue({ type: "tool-input-end", id: call.id });
+						}
+						if (emitToolCalls) {
+							for (const call of openCalls.values()) {
+								controller.enqueue({
+									type: "tool-call",
+									toolCallId: call.id,
+									toolName: call.name,
+									input: call.args,
+								});
+							}
 						}
 						openCalls.clear();
 					};
@@ -713,6 +792,12 @@ export function createGatewayModel(
 					// the nudge copy); the hard cap aborts and errors the stream.
 					let settled = false;
 					let firstTokenAt: number | null = null;
+					// How many tools THIS request actually carried, so an
+					// error can name the payload size that caused it.
+					const activeToolCount = body.tools?.length ?? 0;
+					// Request-start baseline so `first_token_ms` can be reported
+					// for every finished stream, not just slow ones.
+					const streamStartedAt = Date.now();
 					let slowTimer: ReturnType<typeof setTimeout> | null = null;
 					let capTimer: ReturnType<typeof setTimeout> | null = null;
 					const settle = () => {
@@ -732,7 +817,26 @@ export function createGatewayModel(
 						closeReasoning();
 						closeText();
 						closeCalls();
-						if (!sawText && !hadToolCalls && !sawReasoning) {
+						const summary =
+							Object.entries(eventCounts)
+								.map(([kind, count]) => `${kind}=${count}`)
+								.join(" ") || "none";
+						const unknownDetail =
+							unknownShapes.size > 0
+								? ` Unknown shapes: ${[...unknownShapes.entries()]
+										.map(([shape, count]) => `${shape}×${count}`)
+										.join(", ")}.`
+								: "";
+						// REASONING-ONLY STEP. A reasoning model can finish a step
+						// with `finish_reason=stop` having emitted reasoning but NO
+						// text and NO tool call. The old guard treated any reasoning
+						// as progress, so this counted as a successful step: the user
+						// saw only a "Reasoning" block, the answer never arrived, and
+						// the loop burned its whole step budget re-deriving the same
+						// plan (observed: steps 1→9 over ~40s, ending in silence).
+						// Reasoning is not an answer — surface it.
+						const reasoningOnly = sawReasoning && !sawText && !hadToolCalls;
+						if (!sawText && !hadToolCalls) {
 							// The provider finished without producing a single token we
 							// could show. Report it instead of ending the run silently.
 							// The event breakdown is the diagnosis: `usage done` with
@@ -744,28 +848,36 @@ export function createGatewayModel(
 							// guess the shape. Provider HTTP/model/auth errors arrive
 							// as `error` events and keep their own classification —
 							// they are never converted into AI_EMPTY_RESPONSE.
-							const summary =
-								Object.entries(eventCounts)
-									.map(([kind, count]) => `${kind}=${count}`)
-									.join(" ") || "none";
-							const unknownDetail =
-								unknownShapes.size > 0
-									? ` Unknown shapes: ${[...unknownShapes.entries()]
-											.map(([shape, count]) => `${shape}×${count}`)
-											.join(", ")}.`
-									: "";
-							console.warn(
-								"[ai] gateway stream produced no output",
-								eventCounts,
-								unknownShapes.size > 0 ? Object.fromEntries(unknownShapes) : "",
+							aiTrace(
+								reasoningOnly ? "stream-reasoning-only" : "stream-empty",
+								kv({
+									run: body.runId ?? "-",
+									gen: body.generation ?? "-",
+									req: body.requestId,
+									finish_reason: raw ?? "unknown",
+									events: summary,
+									unknown_shapes:
+										[...unknownShapes.entries()]
+											.map(([shape, n]) => `${shape}x${n}`)
+											.join(",") || "none",
+									note: reasoningOnly
+										? "model reasoned then produced no answer and no tool call"
+										: undefined,
+								}),
 							);
 							controller.enqueue({
 								type: "error",
 								error: withAgentErrorCause(
 									new Error(
-										`AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}.${unknownDetail} Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
+										reasoningOnly
+											? `AI_REASONING_ONLY: the model thought (reason=${raw ?? "unknown"}) but produced neither an answer nor a tool call (gateway events: ${summary}).${unknownDetail} This model is struggling with the ${activeToolCount}-tool request it was sent — try a model with a larger context window, or a smaller task.`
+											: `AI_EMPTY_RESPONSE: the model finished (reason=${raw ?? "unknown"}) with no text, tool calls, or reasoning. Gateway events: ${summary}.${unknownDetail} Free models often stall on the large editor tool set — try turning OFF 'Send editor tools' in AI settings, or pick another model.`,
 									),
-									{ code: "AI_EMPTY_RESPONSE" },
+									{
+										code: reasoningOnly
+											? "AI_REASONING_ONLY"
+											: "AI_EMPTY_RESPONSE",
+									},
 								),
 							});
 							controller.close();
@@ -776,6 +888,23 @@ export function createGatewayModel(
 							usage: mapUsage(usage),
 							finishReason: mapFinishReason(raw),
 						});
+						aiTrace(
+							"stream-finish",
+							kv({
+								run: body.runId ?? "-",
+								gen: body.generation ?? "-",
+								req: body.requestId,
+								finish_reason: raw ?? "unknown",
+								saw_text: sawText,
+								saw_tool: hadToolCalls,
+								saw_reasoning: sawReasoning,
+								tok_in: usage?.input_tokens ?? 0,
+								tok_out: usage?.output_tokens ?? 0,
+								first_token_ms: firstTokenAt
+									? firstTokenAt - streamStartedAt
+									: "never",
+							}),
+						);
 						controller.close();
 					};
 
@@ -821,20 +950,32 @@ export function createGatewayModel(
 									sawToolCall = true;
 									closeReasoning();
 									closeText();
-									let id = openCalls.get(event.index);
-									if (!id) {
-										id = event.id ?? `tool-${event.index}`;
-										openCalls.set(event.index, id);
+									let call = openCalls.get(event.index);
+									if (!call) {
+										call = {
+											id: event.id ?? `tool-${event.index}`,
+											name: event.name ?? "unknown",
+											args: "",
+										};
+										openCalls.set(event.index, call);
 										controller.enqueue({
 											type: "tool-input-start",
-											id,
-											toolName: event.name ?? "unknown",
+											id: call.id,
+											toolName: call.name,
 										});
 									}
+									// Providers sometimes repeat the tool name on a later
+									// delta for the same index; keep the first, which is
+									// the authoritative one, so a mid-stream empty name
+									// cannot turn into `unknown`.
+									if (!call.name || call.name === "unknown") {
+										if (event.name) call.name = event.name;
+									}
 									if (event.arguments.length > 0) {
+										call.args += event.arguments;
 										controller.enqueue({
 											type: "tool-input-delta",
-											id,
+											id: call.id,
 											delta: event.arguments,
 										});
 									}
@@ -864,7 +1005,9 @@ export function createGatewayModel(
 									settle();
 									closeReasoning();
 									closeText();
-									closeCalls();
+									// Arguments accumulated before the failure are truncated:
+									// close the display stream, execute nothing.
+									closeCalls(false);
 									// Forward the structured AgentError contract: the
 									// message stays intact (tests + logs match on the
 									// AI_* prefix) and code/status/retry_after travel
