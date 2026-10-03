@@ -5638,6 +5638,27 @@ async fn octavius_ai_stream_probe(
     ai::gateway::octavius_ai_stream_probe(&state.ai, provider_id, base_url, model).await
 }
 
+/// Append one structured line from the webview to the same ai-trace.log the
+/// native gateway writes, so planner decisions, probe verdicts and per-step
+/// token usage can be read in one chronologically ordered file.
+///
+/// The webview cannot reach the file itself, and native-only logging cannot see
+/// a planner stall — the failure mode this exists to diagnose happens entirely
+/// before the first provider byte. Returns the log path so the UI can tell the
+/// user exactly which file to open.
+#[tauri::command]
+fn octavius_ai_trace(event: String, detail: String) -> String {
+    ai::trace::ai_trace_from_webview(&event, &detail);
+    ai::trace::ai_trace_path()
+}
+
+/// The ai-trace.log path, so the UI can show it without duplicating the
+/// platform-lookup logic.
+#[tauri::command]
+fn octavius_ai_trace_path() -> String {
+    ai::trace::ai_trace_path()
+}
+
 #[tauri::command]
 fn octavius_ai_activate_provider(
     state: State<AppState>,
@@ -5806,6 +5827,8 @@ pub fn run() {
         octavius_ai_discover,
         octavius_ai_test,
         octavius_ai_stream_probe,
+            octavius_ai_trace,
+            octavius_ai_trace_path,
         octavius_ai_activate_provider,
     ]);
     probe.stage(Stage::HandlerRegistered);
