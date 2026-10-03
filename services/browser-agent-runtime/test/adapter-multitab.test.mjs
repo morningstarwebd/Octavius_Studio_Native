@@ -27,7 +27,11 @@ const ADAPTER_URL = new URL("../src/adapter.mjs", import.meta.url).href;
  * makes the regression detectable instead of accidentally passing.
  */
 async function twoTabs() {
-  /** @type {Record<string, {location: string, document: {title: string, readyState: string}}>} */
+  /**
+ * `navToken` models the outgoing-document stamp the navigation wait compares
+ * against; it is absent on a document that has never been stamped.
+ * @type {Record<string, {location: string, document: {title: string, readyState: string}, navToken?: string | null}>}
+ */
   const documents = {
     "sess-T1": { location: "https://one.example/", document: { title: "One", readyState: "complete" } },
     "sess-T2": { location: "https://two.example/", document: { title: "Two", readyState: "complete" } },
@@ -78,6 +82,20 @@ async function twoTabs() {
         const doc = documents[sessionId] ?? { location: "about:blank", document: { title: "", readyState: "complete" } };
         const expression = String(params?.expression ?? "");
         if (expression.includes("__octaviusUserInput === true")) return { result: { value: false } };
+        // Navigation-wait token. A real navigation replaces the document, so
+        // the outgoing token disappears; the fake models that on the CDP
+        // command that triggers it (`Page.navigate` / `Page.goBack` /
+        // `Page.reload` / `Target.createTarget` with a real url).
+        // `===` must be tested BEFORE `=`: the comparison expression contains
+        // "__octaviusNavToken =" as a prefix, and matching it first would
+        // re-stamp the token forever so the wait could never complete.
+        if (expression.includes("__octaviusNavToken ===")) {
+          return { result: { value: doc.navToken != null } };
+        }
+        if (expression.includes("__octaviusNavToken =")) {
+          doc.navToken = /__octaviusNavToken = "([^"]+)"/.exec(expression)?.[1] ?? null;
+          return { result: { value: true } };
+        }
         // The scraper also contains `document.readyState`, so the scraper test
         // must come FIRST or every observe would be answered with "complete".
         if (expression.includes("querySelectorAll")) {
@@ -104,6 +122,24 @@ async function twoTabs() {
   });
   const mod = await import(ADAPTER_URL);
   const adapter = new mod.CdpBrowserAdapter();
+  // A navigation replaces the document, so the outgoing nav token must vanish.
+  // Modelling that here is what lets the navigation wait mean anything.
+  for (const method of ["Page.navigate", "Page.goBack", "Page.goForward", "Page.reload"]) {
+    transport.setResponse(method, (/** @type {any} */ _params, /** @type {string} */ sessionId) => {
+      const doc = documents[sessionId];
+      if (doc) doc.navToken = null;
+      return {};
+    });
+  }
+  transport.setResponse("Target.createTarget", (/** @type {any} */ params) => {
+    const targetId = `T${Object.keys(documents).length + 10}`;
+    documents[`sess-${targetId}`] = {
+      location: String(params?.url ?? "about:blank"),
+      document: { title: "", readyState: "complete" },
+      navToken: null,
+    };
+    return { targetId };
+  });
   // Swap in the fake transport and target manager seams.
   adapter.transport = /** @type {any} */ (transport);
   const targetsMod = await import(new URL("../src/cdp/targets.mjs", import.meta.url).href);
