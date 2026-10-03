@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
 use super::runtime::BrowserRuntimeManager;
+use crate::ai::trace::ai_trace;
 use base64::Engine as _;
 
 /// One normalized result. `snippet` is best-effort (block context minus the
@@ -323,19 +324,49 @@ fn search_one_engine(
     url: &str,
     max: usize,
 ) -> Result<Vec<SearchCard>, String> {
+    // Each worker step is traced: a bare "fetch failed" from the UI cannot say
+    // whether tab.create, the reload, or link extraction failed, and that is
+    // the difference between "engine blocked" and "browser not running".
+    ai_trace("browser-search-step", format!("op=tab.create url={url}"));
     let created = manager.request(serde_json::json!({ "type": "tab.create", "url": url }))?;
     ensure_ok(&created)?;
     let tab_id = active_tab_id(&created);
     // `tab.create` does not wait for ready; reload settles the DOM so link
     // extraction reads the rendered results, not a half-loaded page.
-    let _ = manager.request(serde_json::json!({ "type": "page.reload" }))?;
+    // The result was discarded with `let _ =`, so a failed reload looked
+    // identical to a successful one and extraction then read an empty page.
+    // It is now checked.
+    ai_trace("browser-search-step", format!("op=page.reload tab_id={}", tab_id.as_deref().unwrap_or("-")));
+    let reloaded = manager.request(serde_json::json!({ "type": "page.reload" }))?;
+    ensure_ok(&reloaded).map_err(|error| {
+        ai_trace(
+            "browser-search-step-error",
+            format!("op=page.reload tab_id={} err={error}", tab_id.as_deref().unwrap_or("-")),
+        );
+        error
+    })?;
+    ai_trace("browser-search-step", "op=page.links");
     let links_resp = manager.request(serde_json::json!({ "type": "page.links" }))?;
-    ensure_ok(&links_resp)?;
+    ensure_ok(&links_resp).map_err(|error| {
+        ai_trace(
+            "browser-search-step-error",
+            format!("op=page.links err={error}"),
+        );
+        error
+    })?;
     let links: Vec<PageLink> = links_resp
         .get("links")
         .and_then(|value| serde_json::from_value(value.clone()).ok())
         .unwrap_or_default();
     let cards = parse_search_cards(&links, max);
+    ai_trace(
+        "browser-search-parsed",
+        format!(
+            "url={url} links={} cards={} max={max}",
+            links.len(),
+            cards.len()
+        ),
+    );
     if let Some(id) = tab_id {
         let _ = manager.request(
             serde_json::json!({ "type": "tab.close", "tab_id": id }),
@@ -362,8 +393,12 @@ pub fn web_search(
         return Err("AI_SEARCH_QUERY_TOO_LONG".into());
     }
     let max = count.unwrap_or(6).clamp(1, 10) as usize;
+    ai_trace(
+        "browser-search-begin",
+        format!("query_len={} max={max} primary=duckduckgo fallback=bing", query.chars().count()),
+    );
 
-    match search_one_engine(manager, &duckduckgo_url(&query), max) {
+    let outcome = match search_one_engine(manager, &duckduckgo_url(&query), max) {
         Ok(cards) if !cards.is_empty() => Ok(WebSearchReport {
             query,
             engine: "duckduckgo".into(),
@@ -371,34 +406,63 @@ pub fn web_search(
             latency_ms: started.elapsed().as_millis() as u64,
             retrieved_at_ms: now_ms(),
         }),
-        Ok(_) => match search_one_engine(manager, &bing_url(&query), max) {
-            Ok(cards) if !cards.is_empty() => Ok(WebSearchReport {
-                query,
-                engine: "bing".into(),
-                results: cards,
-                latency_ms: started.elapsed().as_millis() as u64,
-                retrieved_at_ms: now_ms(),
-            }),
-            Ok(_) => Err(
-                "AI_SEARCH_UNAVAILABLE: neither search engine returned usable results".into(),
-            ),
-            Err(error) => Err(error),
-        },
-        Err(error) if error.starts_with("BROWSER_") => Err(error),
-        Err(_) => match search_one_engine(manager, &bing_url(&query), max) {
-            Ok(cards) if !cards.is_empty() => Ok(WebSearchReport {
-                query,
-                engine: "bing".into(),
-                results: cards,
-                latency_ms: started.elapsed().as_millis() as u64,
-                retrieved_at_ms: now_ms(),
-            }),
-            Ok(_) => Err(
-                "AI_SEARCH_UNAVAILABLE: neither search engine returned usable results".into(),
-            ),
-            Err(fallback_error) => Err(fallback_error),
-        },
-    }
+        Ok(cards) => {
+            ai_trace("browser-search-engine-empty", format!("engine=duckduckgo cards={}", cards.len()));
+            match search_one_engine(manager, &bing_url(&query), max) {
+                Ok(fallback) if !fallback.is_empty() => Ok(WebSearchReport {
+                    query,
+                    engine: "bing".into(),
+                    results: fallback,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    retrieved_at_ms: now_ms(),
+                }),
+                Ok(fallback) => Err(
+                    "AI_SEARCH_UNAVAILABLE: neither search engine returned usable results".into(),
+                ),
+                Err(error) => Err(error),
+            }
+        }
+        // A `BROWSER_*` failure is systemic (worker dead, not running) and must
+        // not be papered over by a second engine attempt.
+        Err(error) if error.starts_with("BROWSER_") => {
+            ai_trace("browser-search-failed", format!("engine=duckduckgo systemic={error}"));
+            Err(error)
+        }
+        Err(error) => {
+            ai_trace(
+                "browser-search-failed",
+                format!("engine=duckduckgo retrying_bing={error}"),
+            );
+            match search_one_engine(manager, &bing_url(&query), max) {
+                Ok(fallback) if !fallback.is_empty() => Ok(WebSearchReport {
+                    query,
+                    engine: "bing".into(),
+                    results: fallback,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    retrieved_at_ms: now_ms(),
+                }),
+                Ok(fallback) => Err(
+                    "AI_SEARCH_UNAVAILABLE: neither search engine returned usable results".into(),
+                ),
+                Err(fallback_error) => {
+                    ai_trace(
+                        "browser-search-failed",
+                        format!("engine=bing err={fallback_error}"),
+                    );
+                    Err(fallback_error)
+                }
+            }
+        }
+    };
+    ai_trace(
+        "browser-search-end",
+        format!(
+            "ok={} elapsed_ms={}",
+            outcome.is_ok(),
+            started.elapsed().as_millis()
+        ),
+    );
+    outcome
 }
 
 #[cfg(test)]
