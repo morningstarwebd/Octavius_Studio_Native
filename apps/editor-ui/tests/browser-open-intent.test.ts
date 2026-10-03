@@ -4,20 +4,23 @@
  * "Can you please open the browser for me" must grant the deep_browser
  * profile (which carries browser_open) — the bare conversational phrasing
  * scores on the G4 browser signals, not only on URL/site/download patterns.
- * And the floating browser workspace must offer a manual Open entry when the
- * browser is not running instead of rendering nothing.
+ *
+ * The floating workspace deliberately renders NOTHING while the browser is
+ * stopped: the user starts the browser themselves and the agent drives it, so
+ * a manual "Open browser" button was an affordance for an action the product
+ * does not offer from the UI.
  *
  * RUN: node --import tsx --test tests/browser-open-intent.test.ts
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { buildEditorTools } from "../src/features/editor/ai/tools/registry";
 import {
 	planCapabilities,
 	planRequest,
 } from "../src/features/editor/ai/tools/capability-planner";
 import { TOOL_PROFILES } from "../src/features/editor/ai/tools/tool-profiles";
-import { buildEditorTools } from "../src/features/editor/ai/tools/registry";
 
 const UTTERANCE = "Can you please open the browser for me";
 
@@ -42,21 +45,24 @@ test("OPEN-INTENT: the granted tools include browser_open", () => {
 	);
 });
 
-test("OPEN-INTENT: the workspace offers Open when the browser is stopped", () => {
-	// Regression for `if (!status?.running) return null` sitting above the
-	// only rendered Open button: with the browser closed the component
-	// rendered NOTHING, so neither the user nor the agent's status read
-	// could ever trigger an open from the UI.
+test("OPEN-INTENT: a stopped browser renders no manual Open affordance", () => {
+	// The browser is opened outside this panel. The stopped-state card and its
+	// "Open browser" button were removed, so the agent must still be the only
+	// way an open happens from inside the workspace.
 	const src = readFileSync(
 		"src/features/browser-agent/browser-agent-window.tsx",
 		"utf8",
 	);
 	assert.ok(
-		!/if\s*\(!status\?\.running\)\s*return null;/.test(src),
-		"the window must not bail out with bare `return null` before an Open entry",
+		!/Open browser/.test(src),
+		"the manual Open button must not come back — the user opens the browser",
 	);
 	assert.ok(
-		src.includes("Open browser"),
-		"a stopped browser must render an Open entry",
+		!/Browser stopped\./.test(src),
+		"the stopped-state prompt must not come back",
+	);
+	assert.ok(
+		/if\s*\(!status\?\.running\)\s*\{\s*return null;\s*\}/.test(src),
+		"a stopped browser must return null, not render some other surface",
 	);
 });
