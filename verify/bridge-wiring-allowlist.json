@@ -622,11 +622,23 @@
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-28"
     },
-    "octavius_ai_stream_probe": {
+"octavius_ai_stream_probe": {
       "reason": "P0-B two-turn agent-path probe. gatewayAgentProbe runs the real agent contract server-side (streaming + tool-call emission + side-effect-free ping execution + tool-result round-trip + final text) and returns a per-step report; backs the settings agent-path probe that proves Agent X inference, not just reachability.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AI Gateway P0-B (two-turn agent probe)",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; AI Gateway P0-B (two-turn agent probe)",
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-28"
+    },
+    "octavius_ai_trace": {
+      "reason": "Append one structured diagnostic line from the webview to the same ai-trace.log the native gateway writes (src/ai/trace.rs). Needed because the half of a run that decides whether the provider is ever reached - planner mode, tool payload size, the two-turn readiness probe, per-step token usage - executes entirely in the webview, where native-only logging cannot observe it, and the previous sink was println!, which a console-less Windows GUI process discards. Fire-and-forget, never awaited on a request path; writes only k=v shape data, never message text or key material (redacted natively before write).",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; AI Gateway diagnostics (run observability)",
+      "contractTest": "apps/editor-ui/tests/ai-trace-contract.test.ts",
+      "wiredOn": "2026-10-02"
+    },
+    "octavius_ai_trace_path": {
+      "reason": "Read-only accessor returning the resolved ai-trace.log absolute path so the UI can tell the user which file to open instead of the user hunting for it. Returns a string; performs no IO of its own and mutates nothing.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; AI Gateway diagnostics (run observability)",
+      "contractTest": "apps/editor-ui/tests/ai-trace-contract.test.ts",
+      "wiredOn": "2026-10-02"
     },
     "octavius_media_search": {
       "reason": "GATE 10 native stock-media search. streamMediaSearch invokes it with (query, page_size, page, api_key) where api_key is a transient per-call BYOK string, never persisted; an empty key falls back to keyless browser-first Pexels discovery. Native-first: precedes the /api/media-search dev fallback.",
