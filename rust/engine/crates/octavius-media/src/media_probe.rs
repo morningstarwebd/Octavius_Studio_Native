@@ -24,6 +24,14 @@ pub struct MediaProbe {
     pub fps: Option<f64>,
     pub sample_rate: Option<u32>,
     pub channels: Option<u16>,
+    /// ffprobe `format.format_name` (e.g. "mov,mp4,m4a,3gp,3g2,mj2").
+    /// Names the container the decoder actually saw — never the extension.
+    pub format_name: Option<String>,
+    /// First video stream's `codec_name` (e.g. "h264"), when a video
+    /// stream exists.
+    pub video_codec: Option<String>,
+    /// First audio stream's `codec_name`, when one exists.
+    pub audio_codec: Option<String>,
 }
 
 /// Run `ffprobe -v error -print_format json -show_format -show_streams <path>`.
@@ -76,12 +84,14 @@ struct FfprobeReport {
 #[serde(default)]
 struct FfprobeFormat {
     duration: Option<String>,
+    format_name: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct FfprobeStream {
     codec_type: Option<String>,
+    codec_name: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
     avg_frame_rate: Option<String>,
@@ -97,6 +107,7 @@ fn extract_metadata(report: &FfprobeReport) -> MediaProbe {
             out.duration_ms = Some(d * 1000.0);
         }
     }
+    out.format_name = report.format.format_name.clone();
     for s in &report.streams {
         match s.codec_type.as_deref() {
             Some("video") => {
@@ -105,6 +116,9 @@ fn extract_metadata(report: &FfprobeReport) -> MediaProbe {
                     out.height = Some(h);
                 }
                 out.fps = parse_rate(s.r_frame_rate.as_deref().or(s.avg_frame_rate.as_deref()));
+                if out.video_codec.is_none() {
+                    out.video_codec = s.codec_name.clone();
+                }
             }
             Some("audio") => {
                 if let Some(rate) = s.sample_rate.as_deref().and_then(parse_int) {
@@ -112,6 +126,9 @@ fn extract_metadata(report: &FfprobeReport) -> MediaProbe {
                 }
                 if let Some(c) = s.channels {
                     out.channels = Some(c);
+                }
+                if out.audio_codec.is_none() {
+                    out.audio_codec = s.codec_name.clone();
                 }
             }
             _ => {}
