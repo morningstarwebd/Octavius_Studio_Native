@@ -118,6 +118,39 @@ interface BrowserWireStatus {
 }
 
 /**
+ * The embedded browser's placement, as the host reports it: device pixels
+ * relative to the Octavius window's client area. This is what `SetWindowPos`
+ * was actually given, including any clamp `region::plan` applied — not the
+ * CSS rectangle React sent.
+ */
+export interface EmbeddedBounds {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+/** The placement the host applied for one reported region. */
+export interface EmbeddedPlan {
+	bounds: EmbeddedBounds;
+	visible: boolean;
+}
+
+/**
+ * Everything React can learn about the embedded browser. `live: false` is a
+ * normal state — "the browser is not up yet" — not an error.
+ */
+export interface EmbeddedSession {
+	live: boolean;
+	childHandle: number | null;
+	profileDir: string | null;
+	bounds: EmbeddedBounds;
+	visible: boolean;
+	url: string | null;
+	title: string | null;
+}
+
+/**
  * Normalise a wire element into the model-facing shape.
  *
  * Previously `elements: value.elements` was passed through **by reference**, so a
@@ -309,6 +342,18 @@ function status(value: BrowserWireStatus): BrowserStatus {
 async function command(
 	value: Record<string, unknown>,
 ): Promise<BrowserCommandResult> {
+	// Explicit lifecycle: issued -> acknowledged -> completed/rejected ->
+	// result delivered. A vanished TAURI callback must NEVER read as success:
+	// `invokeNative` bounds the round-trip (60s) so a dropped callback rejects,
+	// and the rejection below propagates — callers see ok:false/exception,
+	// never a silent no-op the agent continues past.
+	const requestId = `bc-${Date.now().toString(36)}-${Math.random()
+		.toString(36)
+		.slice(2, 8)}`;
+	const type = typeof value.type === "string" ? value.type : "unknown";
+	if (typeof console !== "undefined" && console.debug) {
+		console.debug(`[browser] issued ${requestId} ${type}`);
+	}
 	const pending = invokeNative<{
 		observation?: BrowserWireObservation;
 		model?: WirePageModel;
@@ -317,9 +362,20 @@ async function command(
 		settle?: { settled: boolean; waitedMs: number; reason: string };
 		download?: BrowserCommandResult["download"];
 		tabs?: string[];
-	}>("octavius_browser_command", { command: value });
+	}>("octavius_browser_command", { command: { ...value, requestId } });
 	if (!pending) throw shellError();
-	const result = await pending;
+	let result: Awaited<typeof pending>;
+	try {
+		result = await pending;
+	} catch (error) {
+		if (typeof console !== "undefined" && console.warn) {
+			console.warn(`[browser] rejected ${requestId} ${type}`, error);
+		}
+		throw error;
+	}
+	if (typeof console !== "undefined" && console.debug) {
+		console.debug(`[browser] completed ${requestId} ${type}`);
+	}
 	return {
 		...result,
 		observation: result.observation
@@ -375,6 +431,53 @@ export const browserService = {
 		Promise.resolve(false),
 	navigate: (url: string) => command({ type: "page.navigate", url }),
 	observe: () => command({ type: "page.observe" }),
+	/**
+	 * Research-start coordinator: one call runs the whole ghost-user opening
+	 * (research tab → engine home → visible click/type/submit → results poll)
+	 * natively through the embedded funnel. Returns the report JSON verbatim:
+	 * query/engine/state/tab_id/url/title/results/ledger + observation.
+	 */
+	researchStart: async (query: string, count?: number): Promise<unknown> => {
+		const pending = invokeNative<unknown>(
+			"octavius_browser_research_start",
+			count === undefined ? { query } : { query, count },
+		);
+		if (!pending) throw shellError();
+		return await pending;
+	},
+	/**
+	 * Open the next discovered lead in its own persistent tab. One lead per
+	 * call: a wall on the third site must not cost the other nine.
+	 */
+	researchExpand: async (taskId: string): Promise<unknown> => {
+		const pending = invokeNative<unknown>("octavius_browser_research_expand", {
+			taskId,
+		});
+		if (!pending) throw shellError();
+		return await pending;
+	},
+	/** Re-read a task's measured progress (never the model's own count). */
+	researchStatus: async (taskId: string): Promise<unknown> => {
+		const pending = invokeNative<unknown>("octavius_browser_research_status", {
+			taskId,
+		});
+		if (!pending) throw shellError();
+		return await pending;
+	},
+	/** Hand a wall to the human, keeping tab/session/task intact. */
+	researchTakeover: async (
+		taskId: string,
+		reason: string,
+		tabId?: string,
+	): Promise<unknown> => {
+		const pending = invokeNative<unknown>("octavius_browser_research_takeover", {
+			taskId,
+			reason,
+			tabId: tabId ?? null,
+		});
+		if (!pending) throw shellError();
+		return await pending;
+	},
 
 	/**
 	 * Perceive the page and return the typed `PageModel`.
@@ -616,26 +719,102 @@ export const browserService = {
 		if (!pending) throw shellError();
 		return pending;
 	},
-	importDownload: (downloadId: string, expectedRevision?: number) =>
-		invokeNative<unknown>("octavius_browser_import_download", {
+	importDownload: (downloadId: string, expectedRevision?: number) => {
+		const pending = invokeNative<unknown>("octavius_browser_import_download", {
 			downloadId,
 			expectedRevision,
-		}) ?? Promise.resolve(null),
+		});
+		if (!pending) throw shellError();
+		return pending;
+	},
 	addToTimeline: (
 		downloadId: string,
 		targetTrackId?: string,
 		dropTimeMs?: number,
 		expectedRevision?: number,
-	) =>
-		invokeNative<unknown>("octavius_browser_add_to_timeline", {
+	) => {
+		const pending = invokeNative<unknown>("octavius_browser_add_to_timeline", {
 			downloadId,
 			targetTrackId,
 			dropTimeMs,
 			expectedRevision,
-		}) ?? Promise.resolve(null),
+		});
+		if (!pending) throw shellError();
+		return pending;
+	},
 	listen: (handler: (payload: BrowserObservation) => void) =>
 		listenNativeEvent<BrowserWireObservation>(
 			"octavius://browser-event",
 			(payload) => handler(observation(payload)),
 		),
+
+	// --- the embedded browser host ------------------------------------
+	// The five commands are the whole native surface of the child WebView2,
+	// and their split is the ownership contract made visible at the boundary:
+	// React owns layout (it reports a rectangle), native owns lifetime (it
+	// creates, positions, hides and destroys the window). A React unmount must
+	// call `setEmbeddedVisible(false)` — never the destroy command — so the
+	// session survives the panel being closed and reopened.
+	ensureEmbedded: async (): Promise<EmbeddedSession> => {
+		const pending = invokeNative<EmbeddedSession>(
+			"octavius_browser_host_ensure",
+		);
+		if (!pending) throw shellError();
+		return pending;
+	},
+	setEmbeddedBounds: async (
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+	): Promise<EmbeddedPlan> => {
+		const pending = invokeNative<EmbeddedPlan>(
+			"octavius_browser_host_set_bounds",
+			{ x, y, width, height },
+		);
+		if (!pending) throw shellError();
+		return pending;
+	},
+	setEmbeddedVisible: async (visible: boolean): Promise<boolean> => {
+		const pending = invokeNative<boolean>("octavius_browser_host_set_visible", {
+			visible,
+		});
+		if (!pending) throw shellError();
+		return pending;
+	},
+	embeddedSession: async (): Promise<EmbeddedSession> => {
+		const pending = invokeNative<EmbeddedSession>(
+			"octavius_browser_host_session_info",
+		);
+		if (!pending) throw shellError();
+		return pending;
+	},
+	/**
+	 * Installed WebView2 Runtime version, without creating anything.
+	 *
+	 * The discriminator for a dead browser: if this answers, the runtime is
+	 * present and an environment failure is in our call or our state (move
+	 * the profile dir aside); if it fails too, the runtime needs repair.
+	 */
+	runtimeVersion: async (): Promise<string> => {
+		const pending = invokeNative<string>(
+			"octavius_browser_host_runtime_version",
+		);
+		if (!pending) throw shellError();
+		return pending;
+	},
+	/**
+	 * Tear the embedded browser down for good: child window, controller,
+	 * session.
+	 *
+	 * An explicit user action only — application shutdown or a "reset this
+	 * browser" affordance. It must NEVER be called from a React unmount or
+	 * from the surface hook's cleanup: unmount hides (`setEmbeddedVisible`)
+	 * precisely so the session survives the panel being closed and reopened.
+	 */
+	destroyEmbedded: async (): Promise<boolean> => {
+		const pending = invokeNative<boolean>("octavius_browser_host_destroy");
+		if (!pending) throw shellError();
+		return pending;
+	},
 };
