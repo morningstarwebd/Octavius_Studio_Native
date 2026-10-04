@@ -19,11 +19,11 @@ function result(value: unknown) {
 }
 
 /**
- * The universal ref tuple (§0.B.2), shared by all eleven ref-taking tools.
+ * The universal ref tuple (Â§0.B.2), shared by all eleven ref-taking tools.
  *
  * `pageStateId` is **REQUIRED**, not `.optional()`. That single `.optional()` was
  * the defect: with it, a caller who omitted the field got a request that sailed
- * past the outer fence and acted on whatever happened to hold that ref. §0.B.2
+ * past the outer fence and acted on whatever happened to hold that ref. Â§0.B.2
  * makes `STALE_PAGE` a universal boundary rather than a per-tool convention, and
  * a boundary you can walk through by omitting a field is not a boundary.
  *
@@ -122,7 +122,7 @@ export function buildBrowserTools() {
 	return {
 		browser_open: tool({
 			description:
-				"Open/ensure the embedded Agent X browser inside Octavius (persistent WebView2 child, same session the user sees). Never launches an external Chrome window. First step of any browser-first research run. On BROWSER_HOST_RUNTIME_BROKEN, stop and tell the user to restart Octavius — never retry-loop a broken runtime.",
+				"Open/ensure the embedded Agent X browser inside Octavius (persistent WebView2 child, same session the user sees). Never launches an external Chrome window. First step of any browser-first research run. On BROWSER_HOST_RUNTIME_BROKEN, stop and tell the user to restart Octavius â€” never retry-loop a broken runtime.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
@@ -135,8 +135,11 @@ export function buildBrowserTools() {
 		browser_research_expand: tool({
 			description:
 				"Open the NEXT discovered research lead in its own persistent tab (multi-source expansion). One lead per call so a Cloudflare wall on one site cannot cost the others. Call browser_research_status between steps for the measured coverage. " +
-				"stops: target_met (10 distinct domains inspected — present candidates), no_leads_left (the search simply found fewer sites; report coverage honestly, never inflate it), tab_ceiling (8 research tabs are open — close nothing, the tabs ARE the trail). " +
-				"skipped: auth_required (a wall — call browser_research_takeover for the human; the domain is now blocked permanently for this task), no_media (read but no usable media). The tab stays open in every case.",
+				"stops: target_met (the breadth objective is satisfied - present the candidates), tab_ceiling (8 research tabs are open - close nothing, the tabs ARE the trail). " +
+				"NOT a stop: no_leads_left. That only means this search's pool ran dry; the response then carries next_discovery, so call browser_research_discover and keep expanding. The run is only finished at target_met or discovery_exhausted - never stop just because one round found nothing new. " +
+				"skipped: auth_required (a wall - call browser_research_takeover for the human; the domain stays blocked until a human clears it AND browser_research_resume verifies the live page, so never retry it yourself), no_media (read but no usable media), not_found (the page itself is missing - dead URL consumed, domain stays eligible for other URLs, tab recycled; never present a 404 as a candidate). The tab stays open in every case. " +
+				"Read progress (usable_candidates, distinct_domains) from the response - never count the domains yourself. " +
+				"When the response carries recycled_from_domain, say so plainly: you reused the tab because that domain's inspection was already committed, e.g. 'Reusing tab 4 (Getty committed), now inspecting Pixabay'. A tab changing sites without explanation reads as you wandering off.",
 			inputSchema: zodSchema(
 				z.object({
 					taskId: z
@@ -147,7 +150,35 @@ export function buildBrowserTools() {
 			),
 			execute: async ({ taskId }) => {
 				try {
-					return result({ report: await browserService.researchExpand(taskId) });
+					return result({
+						report: await browserService.researchExpand(taskId),
+					});
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_discover: tool({
+			description:
+				"Continue a research task when browser_research_expand returns next_discovery. Asks the NEXT RELATED question on the SAME search tab and folds any new domains into the SAME task_id, ledger and candidates - no new tab, no new search from scratch. " +
+				"You do not choose the query: it is derived from what this task already asked, and the response echoes the query that actually ran. " +
+				"Read new_domains in the response. If it is 0 the search genuinely found nothing new; call browser_research_expand again to spend the new leads it did return. " +
+				"After a discovery round, go straight back to browser_research_expand - do not re-search by hand. " +
+				"Stopping is decided by browser_research_expand's stop field: target_met means present the candidates, discovery_exhausted means report the measured coverage honestly rather than calling it a success at 10. " +
+				"Discovery is bounded, so this call can also fail with RESEARCH_DISCOVERY_EXHAUSTED when the query family is spent. That is a genuine end, not a failure to work around.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+				}),
+			),
+			execute: async ({ taskId }) => {
+				try {
+					return result({
+						round: await browserService.researchDiscover(taskId),
+					});
 				} catch (error) {
 					return failure(error);
 				}
@@ -155,7 +186,7 @@ export function buildBrowserTools() {
 		}),
 		browser_research_status: tool({
 			description:
-				"Re-read one research task's MEASURED progress: sources inspected, distinct domains vs the 10 required, candidates found, blocked domains, leads remaining. The numbers are runtime counters, not your claims — never report a count you did not read from here.",
+				"Re-read one research task's MEASURED progress: sources inspected, distinct domains vs the 10 required, candidates found, blocked domains, leads remaining. The numbers are runtime counters, not your claims â€” never report a count you did not read from here.",
 			inputSchema: zodSchema(
 				z.object({
 					taskId: z
@@ -166,7 +197,9 @@ export function buildBrowserTools() {
 			),
 			execute: async ({ taskId }) => {
 				try {
-					return result({ status: await browserService.researchStatus(taskId) });
+					return result({
+						status: await browserService.researchStatus(taskId),
+					});
 				} catch (error) {
 					return failure(error);
 				}
@@ -174,8 +207,8 @@ export function buildBrowserTools() {
 		}),
 		browser_research_takeover: tool({
 			description:
-				"Hand an authentication/Cloudflare wall to the human WITHOUT losing the research task. Keeps the same tab, session, URL and the task's ledger — no new browser, no new tab, no restart, no re-search. " +
-				"After they finish: browser_resume + a fresh browser_perceive, require evidence the wall cleared, then CONTINUE the same task_id with browser_research_expand. The blocked domain is marked permanently for this task, so never retry it. " +
+				"Hand an authentication/Cloudflare wall to the human WITHOUT losing the research task. Keeps the same tab, session, URL and the task's ledger â€” no new browser, no new tab, no restart, no re-search. " +
+				"After they finish AND explicitly confirm they are done, call browser_research_resume on the SAME task_id: it re-reads the exact tab and only recovers the source when the live page proves the wall is gone. Then STOP and wait for that confirmation - never poll browser_research_resume to check whether they finished; resume verifies evidence, it does not wait for the human. Never resume a research wall with browser_resume + browser_perceive by hand, and never declare it cleared yourself — the verdict belongs to the resume report's wall_cleared field, not to your impression of what the user did. " +
 				"Use this instead of browser_take_control when the wall happened during a research run, so the task knows which domain is finished.",
 			inputSchema: zodSchema(
 				z.object({
@@ -199,7 +232,43 @@ export function buildBrowserTools() {
 			execute: async ({ taskId, reason, tabId }) => {
 				try {
 					return result({
-						status: await browserService.researchTakeover(taskId, reason, tabId),
+						status: await browserService.researchTakeover(
+							taskId,
+							reason,
+							tabId,
+						),
+					});
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_resume: tool({
+			description:
+				"Verify a research wall ONLY after the human explicitly confirms they finished with it. Re-reads the exact takeover tab and classifies the LIVE page: wall still present (or tab unreadable) changes nothing - the block, the ownership and the tab stay as they are. Wall gone lifts the block, returns the tab to you, and admits the recovered page like an expansion lead. " +
+				"Never call this speculatively and never poll it to check on the human: every authentication and every verification challenge is solved by the human, never by you - this tool only verifies what they already did. " +
+				"Read wall_cleared in the response, never decide it yourself: true means continue the same task_id with browser_research_expand; false means leave the domain alone and research other sites. " +
+				"Takes the SAME task_id as the takeover. Pass the tabId from the takeover/expand report when you have it; omit it and the task's most recent unrecovered wall is used. " +
+				"RESEARCH_NO_WALL_TO_RESUME means the task has no wall waiting — do not invent one, just continue expanding.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+					tabId: z
+						.string()
+						.min(1)
+						.optional()
+						.describe(
+							"The wall tab. Omit it to resume the task's most recent unrecovered wall.",
+						),
+				}),
+			),
+			execute: async ({ taskId, tabId }) => {
+				try {
+					return result({
+						resume: await browserService.researchResume(taskId, tabId),
 					});
 				} catch (error) {
 					return failure(error);
@@ -222,7 +291,7 @@ export function buildBrowserTools() {
 		browser_research_start: tool({
 			description:
 				"Start a browser-first research run: ONE call opens (or reuses) a persistent research tab, loads the search-engine HOME page, visibly clicks the search box, types the query, submits, waits for results, and returns the tab + first result cards + measured ledger. " +
-				"Call this FIRST for any web/media research task instead of hand-driving open/navigate/perceive/type — the recipe is deterministic and the tab stays open as a visible artifact. " +
+				"Call this FIRST for any web/media research task instead of hand-driving open/navigate/perceive/type â€” the recipe is deterministic and the tab stays open as a visible artifact. " +
 				"States: ready (continue from tab_id with browser_new_tab per candidate), auth_required (STOP, browser_take_control, never retry this call), no_search_box / no_results (perceive the live tab yourself and continue by hand). " +
 				"Result links are leads, not sources: admit them to your count only after opening and reading them.",
 			inputSchema: zodSchema(
@@ -784,7 +853,7 @@ export function buildBrowserTools() {
 		}),
 		browser_take_control: tool({
 			description:
-				"AUTH HARD-PAUSE: pause agent input so the user can complete Cloudflare/CAPTCHA/login visibly. KEEP the same tab, session, URL and browser state — do NOT navigate, refresh, retry, or open another tab while the user authenticates. After they finish, call browser_resume + browser_perceive and require evidence the challenge cleared.",
+				"AUTH HARD-PAUSE: pause agent input so the user can complete Cloudflare/CAPTCHA/login visibly. KEEP the same tab, session, URL and browser state â€” do NOT navigate, refresh, retry, or open another tab while the user authenticates. After they finish, call browser_resume + browser_perceive and require evidence the challenge cleared.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
@@ -796,7 +865,7 @@ export function buildBrowserTools() {
 		}),
 		browser_resume: tool({
 			description:
-				"Resume agent control after the user has interacted, forcing a fresh observation. Verify the auth/challenge state actually changed; if still blocked, mark that source unavailable and research other sites instead of retrying.",
+				"Resume agent control after the user has interacted, forcing a fresh observation. Verify the auth/challenge state actually changed; if still blocked, mark that source unavailable and research other sites instead of retrying. Not for research walls: a tab holding an unrecovered research wall refuses this call, because ownership of a challenge returns through browser_research_resume after the human confirms, never through here.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
@@ -870,7 +939,7 @@ export function buildBrowserTools() {
 		}),
 		browser_close_tab: tool({
 			description:
-				"Close a visible browser tab. Do NOT close the search tab or candidate tabs during research — they stay alive until the user picks a candidate or the task ends.",
+				"Close a visible browser tab. Do NOT close the search tab or candidate tabs during research â€” they stay alive until the user picks a candidate or the task ends.",
 			inputSchema: zodSchema(z.object({ tabId: z.string().min(1) })),
 			execute: async ({ tabId }) => {
 				try {
@@ -910,7 +979,7 @@ export function buildBrowserTools() {
 		}),
 		browser_download: tool({
 			description:
-				"Request a real browser download from an explicit HTTPS URL. Approval is required; the runtime returns an opaque download id, never an arbitrary filesystem path. RESEARCH RULE: only call AFTER the user picks a candidate AND says download/import — never speculatively during SEARCH->FIND->SHOW.",
+				"Request a real browser download from an explicit HTTPS URL. Approval is required; the runtime returns an opaque download id, never an arbitrary filesystem path. RESEARCH RULE: only call AFTER the user picks a candidate AND says download/import â€” never speculatively during SEARCH->FIND->SHOW.",
 			needsApproval: requiresApproval("browser_download"),
 			inputSchema: zodSchema(
 				z.object({
@@ -955,7 +1024,7 @@ export function buildBrowserTools() {
 		}),
 		browser_add_to_timeline: tool({
 			description:
-				'Import an approved browser download and place it on the timeline through the native one-transaction drop path. Approval is required. PLACEMENT: pass STRUCTURED intent, not English — targetTrackId (e.g. "V2"), placement: "playhead" | "end" | "time", and dropTimeMs (required only when placement is "time"). This tool never guesses a track or a position: if either is missing it returns needsInput and asks.',
+				'Import an approved browser download and place it on the timeline through the native one-transaction drop path. Approval is required. PLACEMENT: pass STRUCTURED intent, not English â€” targetTrackId (e.g. "V2"), placement: "playhead" | "end" | "time", and dropTimeMs (required only when placement is "time"). This tool never guesses a track or a position: if either is missing it returns needsInput and asks.',
 			needsApproval: requiresApproval("browser_add_to_timeline"),
 			inputSchema: zodSchema(
 				z.object({
