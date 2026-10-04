@@ -485,16 +485,22 @@ test("AUDIT-1: media-panel import grants add_to_timeline + import_media", () => 
  * Bug 2 — "open the web browser and search for videos" matched NO deep_browser
  * and NO web signal, so the model received zero browser tools and answered
  * conversationally ("hi hello").
+ *
+ * Slice 6: this phrasing now enters browser-first web-research mode — the
+ * persistent visible browser is the ONLY retrieval mechanism, so the ephemeral
+ * `web_search` helper is deliberately NOT granted (no external Chrome).
  */
-test("AUDIT-2: browser phrasing grants browser + web_search", () => {
+test("AUDIT-2: browser phrasing grants browser (browser-first, no web_search)", () => {
 	const text = "open the web browser and search for some videos online";
 	const plan = planCapabilities(text, null);
 	assert.ok(plan.profiles.includes("deep_browser"), "browser profile");
-	assert.ok(plan.profiles.includes("web"), "web profile");
+	assert.ok(!plan.profiles.includes("web"), "no ephemeral web_search profile");
+	assert.ok(!plan.profiles.includes("media"), "no Pexels profile");
 	const names = new Set(planActiveTools(text, null));
 	assert.ok(names.has("browser_open"), "browser_open must be granted");
 	assert.ok(names.has("browser_observe"), "browser_observe must be granted");
-	assert.ok(names.has("web_search"), "web_search must be granted");
+	assert.ok(!names.has("web_search"), "web_search must NOT be granted");
+	assert.ok(!names.has("search_media"), "search_media must NOT be granted");
 });
 
 /** Bug 2b — direct web research phrasing. */
