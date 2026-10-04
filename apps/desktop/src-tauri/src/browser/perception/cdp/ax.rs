@@ -107,6 +107,8 @@ impl Default for TranslateOptions {
 enum Affordance {
     Click,
     Type,
+    /// An editable combobox: free text *and* a popup choice.
+    TypeAndSelect,
     Select,
     Scroll,
     None,
@@ -121,7 +123,14 @@ fn affordance(role: &str) -> Affordance {
         "button" | "link" | "tab" | "menuitem" | "menuitemcheckbox" | "menuitemradio"
         | "checkbox" | "radio" | "switch" | "option" | "treeitem" => Affordance::Click,
         "textbox" | "searchbox" => Affordance::Type,
-        "combobox" | "listbox" => Affordance::Select,
+        // ARIA 1.2 `combobox` is an *editable* text input with a popup attached;
+        // `listbox` is the select-only widget. DuckDuckGo's home search field is
+        // a combobox, so mapping combobox to select-only meant the one element
+        // the research coordinator must click and type into had no `type`
+        // affordance, and `research_start` reported `no_search_box` on a page
+        // with a perfectly good search box.
+        "combobox" => Affordance::TypeAndSelect,
+        "listbox" => Affordance::Select,
         "slider" | "spinbutton" => Affordance::Type,
         "scrollbar" => Affordance::Scroll,
         _ => Affordance::None,
@@ -136,6 +145,11 @@ fn actions_for(affordance: Affordance) -> Vec<String> {
         Affordance::Type => {
             actions.push("click".to_string());
             actions.push("type".to_string());
+        }
+        Affordance::TypeAndSelect => {
+            actions.push("click".to_string());
+            actions.push("type".to_string());
+            actions.push("select".to_string());
         }
         Affordance::Select => actions.push("select".to_string()),
         Affordance::Click => actions.push("click".to_string()),
@@ -180,6 +194,16 @@ fn classify_credential(node: &AxNode, hint: Option<&DomHint>) -> CredentialClass
     .map(str::to_lowercase)
     .collect::<Vec<_>>()
     .join(" ");
+
+    // Name-based classification only means something for something a person
+    // could actually type a secret into. DuckDuckGo's home page ships a
+    // marketing button named "A simple, secure password manager"; matching the
+    // word "password" in it reported an auth wall on a page with no wall at
+    // all, and `research_start` refused to type into a perfectly usable search
+    // box. A button, link or heading is never a credential field.
+    if !matches!(node.role.as_str(), "textbox" | "searchbox" | "combobox") {
+        return CredentialClass::None;
+    }
 
     // One-time codes before passwords: an MFA box is often labelled "Code" or
     // "Verification" and would otherwise be missed entirely.
@@ -577,8 +601,25 @@ mod tests {
         };
         assert_eq!(actions("button"), vec!["click"]);
         assert_eq!(actions("textbox"), vec!["click", "type"]);
-        assert_eq!(actions("combobox"), vec!["select"]);
+        assert_eq!(actions("combobox"), vec!["click", "type", "select"]);
         assert_eq!(actions("link"), vec!["click"]);
+    }
+
+    /// The live blocker for `research_start`: DuckDuckGo's home search field is
+    /// an ARIA combobox, and a select-only mapping left it with no `type`
+    /// affordance, so the coordinator refused to search a page that had a search
+    /// box in plain sight.
+    #[test]
+    fn an_editable_combobox_is_typable() {
+        let t = translate_tree(
+            r#"{"nodes":[{"nodeId":"1","role":"combobox","name":"Search"}]}"#,
+        );
+        let field = &t.interactive[0];
+        assert!(
+            field.actions.contains(&"type".to_string()),
+            "an editable combobox must accept text: {:?}",
+            field.actions
+        );
     }
 
     #[test]
@@ -728,6 +769,29 @@ mod tests {
     }
 
     // ---- credential classification -------------------------------------
+
+    /// The live false positive that stopped `research_start` on DuckDuckGo's
+    /// home page: a marketing *button* whose accessible name happens to contain
+    /// the word "password". Matching the word anywhere on the page reported an
+    /// auth wall where there is none, so the run refused before typing.
+    #[test]
+    fn a_marketing_button_named_after_a_password_manager_is_not_a_credential() {
+        let t = translate_tree(
+            r#"{"nodes":[{"nodeId":"1","role":"button","name":"A simple, secure password manager"},
+                        {"nodeId":"2","role":"textbox","name":"Search"}]}"#,
+        );
+        let promo = t.interactive.iter().find(|e| e.name.as_deref() == Some("A simple, secure password manager"));
+        assert!(promo.is_some(), "the promo button should still be a clickable element");
+        assert_eq!(promo.expect("checked above").credential, CredentialClass::None);
+        assert!(!is_credential(promo.expect("checked above")));
+        // The real search box is untouched and still typable.
+        let box_field = t
+            .interactive
+            .iter()
+            .find(|e| e.role == "textbox")
+            .expect("the search box is still interactive");
+        assert_eq!(box_field.credential, CredentialClass::None);
+    }
 
     #[test]
     fn password_value_never_enters_the_model() {
