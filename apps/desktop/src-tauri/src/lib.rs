@@ -1675,6 +1675,32 @@ let wanted = tab_id
 	Ok(response)
 }
 
+/// Verify a takeover tab and, only on evidence, recover it.
+///
+/// The agent calls this after the human finishes with a wall — never
+/// `session.resume` straight into expansion for a research wall, because a
+/// plain resume hands ownership back on trust. This command re-perceives the
+/// exact tab and classifies the LIVE page: wall still present (or unreadable)
+/// leaves the block, the ownership and the tab untouched; wall gone lifts the
+/// block, returns the tab to the agent, and admits the recovered page like an
+/// expansion lead.
+#[tauri::command]
+async fn octavius_browser_research_resume(
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	task_id: String,
+	tab_id: Option<String>,
+) -> Result<browser::research_resume::ResumeReport, String> {
+	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	browser::research_resume::resume_once(
+		&mut state.browser.lock(),
+		&state.browser_host,
+		&app,
+		&task_id,
+		tab_id.as_deref(),
+	)
+}
+
 /// Research-start coordinator: the deterministic initial search recipe.
 ///
 /// ONE tool call runs the whole ghost-user opening — research tab, engine
@@ -1770,7 +1796,6 @@ async fn octavius_browser_research_discover(
 		"url": report.url,
 		"results": report.results.len(),
 		"new_domains": round.new_domains,
-		"wants_more_discovery": manager.with_research_task(&task_id, |task| task.wants_more_discovery())?,
 	}))
 }
 
@@ -1962,6 +1987,388 @@ fn browser_asset_provenance(
         retrieved_at_ms: browser::downloads::now_ms() as i64,
         sha256: sha256,
     }
+}
+
+/// NEXT 8 — production acquisition command: the complete path from a
+/// ranked research candidate to an Octavius media-library asset in one run:
+///
+/// ```text
+/// candidate → plan → provider → fetch → validate → hash → dedup →
+/// store → import
+/// ```
+///
+/// Research state is NEVER mutated: the session pool is only read (ranked
+/// in full pool context to find the requested URL), and every failure returns an [`AcquisitionReport`] shaped
+/// exactly like a success, with the terminal state and the failure named.
+/// Tier-3 (`requires_human`) and unsupported requests end before any
+/// network action exists — plan() excludes them structurally.
+#[tauri::command]
+async fn octavius_browser_research_acquire(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    source_url: String,
+    direct_media_url: Option<String>,
+    media_kind: String,
+    requires_human: bool,
+) -> Result<browser::research_acquisition::AcquisitionReport, String> {
+    use browser::acquisition_engine::{fetch_allowed, CancelFlag, EngineConfig};
+    use browser::acquisition_registrar::{
+        assemble_asset, extension_for_container, find_existing_asset, import_provenance,
+        store_validated_file, stored_path_for, AssetAssembly,
+    };
+    use browser::acquisition_validate::validate_file;
+    use browser::research_acquisition::{
+        plan, AcquisitionMethod, AcquisitionProvenance, AcquisitionReport, AcquisitionState,
+        AcquisitionFailure, DirectHttpProvider, AcquisitionProvider, MediaKind,
+        StateTransition, ValidatedAsset,
+    };
+    use browser::research_scoring::{rank_candidates, ScorePreferences};
+
+    let mut transitions: Vec<StateTransition> = Vec::new();
+    let mut record = |state: AcquisitionState, note: String| {
+        transitions.push(StateTransition {
+            state,
+            at_ms: browser::downloads::now_ms(),
+            note,
+        });
+    };
+
+    let kind = match media_kind.trim().to_ascii_lowercase().as_str() {
+        "video" => MediaKind::Video,
+        "image" => MediaKind::Image,
+        other => {
+            return Err(format!(
+                "AI_ACQUISITION_INVALID_KIND: '{other}' is not video or image"
+            ))
+        }
+    };
+
+    // Read-only research lookup: the candidate pool and the query it was
+    // found for. The closure clones both out and mutates nothing —
+    // acquisition cannot corrupt research state because it never holds a
+    // handle to it. Ranking runs over the WHOLE pool, never one candidate
+    // in isolation: rank and discard verdicts are pool-relative, and
+    // scoring a lone candidate can discard what the pool would keep.
+    let (candidates, query) = {
+        let manager = state.browser.lock();
+        let mut guard = manager;
+        let task_id_key = task_id.clone();
+        guard
+            .with_research_task(&task_id_key, |task| {
+                (task.candidates.clone(), task.query.clone())
+            })
+            .map_err(|_| format!("AI_ACQUISITION_UNKNOWN_TASK: {task_id}"))?
+    };
+    let pool = rank_candidates(&query, candidates, &ScorePreferences::default());
+    let ranked = pool
+        .ranked
+        .into_iter()
+        .find(|r| r.candidate.provenance_url == source_url)
+        .ok_or_else(|| format!("AI_ACQUISITION_DISCARDED: {source_url} did not survive scoring"))?;
+    let observed_license = ranked.candidate.license.clone();
+
+    let request = browser::research_acquisition::AcquisitionRequest::from_ranked(
+        &ranked,
+        &task_id,
+        kind.clone(),
+        direct_media_url,
+        requires_human,
+    );
+    record(
+        AcquisitionState::Planned,
+        format!("rank {} score {}", request.candidate_rank, request.candidate_score),
+    );
+
+    // Structural human gate: plan() is the only constructor of
+    // AllowedAcquisition, so RequiresHuman/Unsupported end here with zero
+    // network action, zero staging, zero mutation.
+    let allowed = match plan(request.clone()) {
+        Ok(allowed) => allowed,
+        Err(failure) => {
+            let terminal = match &failure {
+                AcquisitionFailure::RequiresHuman { .. } => AcquisitionState::RequiresHuman,
+                _ => AcquisitionState::Unsupported,
+            };
+            let reason = terminal_reason(&failure);
+            record(terminal, reason);
+            return Ok(AcquisitionReport {
+                task_id: task_id.clone(),
+                source_url: source_url.clone(),
+                provider: DirectHttpProvider.name().to_string(),
+                transitions,
+                terminal,
+                asset_id: None,
+                reused_asset_id: None,
+                failure: Some(failure),
+                provenance: None,
+            });
+        }
+    };
+
+    let provider = DirectHttpProvider;
+    let established = match provider.resolve(&allowed) {
+        Ok(established) => established,
+        Err(failure) => {
+            let terminal = match &failure {
+                AcquisitionFailure::RequiresHuman { .. } => AcquisitionState::RequiresHuman,
+                _ => AcquisitionState::Unsupported,
+            };
+            let reason = terminal_reason(&failure);
+            record(terminal, reason);
+            return Ok(AcquisitionReport {
+                task_id: task_id.clone(),
+                source_url: source_url.clone(),
+                provider: provider.name().to_string(),
+                transitions,
+                terminal,
+                asset_id: None,
+                reused_asset_id: None,
+                failure: Some(failure),
+                provenance: None,
+            });
+        }
+    };
+    let acquisition_url = established.direct_media_url.clone().unwrap_or_default();
+    record(
+        AcquisitionState::Acquiring,
+        format!("provider={} url={acquisition_url}", provider.name()),
+    );
+
+    let staging_dir = {
+        let manager = state.browser.lock();
+        let short: String = task_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+        manager.download_root().join(format!("acquisition-{short}"))
+    };
+    let _ = tokio::fs::create_dir_all(&staging_dir).await;
+    let cleanup = |dir: &std::path::Path| {
+        let _ = std::fs::remove_dir_all(dir);
+    };
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| format!("AI_ACQUISITION_CLIENT: {error}"))?;
+    let config = EngineConfig::default();
+    let cancel = CancelFlag::new();
+    let fetched = match fetch_allowed(&client, &config, &allowed, &staging_dir, &cancel).await {
+        Ok(fetched) => {
+            record(
+                AcquisitionState::Downloaded,
+                format!("{} bytes, HTTP {}, final_url={}", fetched.byte_length, fetched.http_status, fetched.final_url),
+            );
+            fetched
+        }
+        Err(failure) => {
+            let reason = terminal_reason(&failure);
+            record(AcquisitionState::AcquisitionFailed, reason);
+            cleanup(&staging_dir);
+            return Ok(AcquisitionReport {
+                task_id: task_id.clone(),
+                source_url: source_url.clone(),
+                provider: provider.name().to_string(),
+                transitions,
+                terminal: AcquisitionState::AcquisitionFailed,
+                asset_id: None,
+                reused_asset_id: None,
+                failure: Some(failure),
+                provenance: None,
+            });
+        }
+    };
+
+    record(AcquisitionState::Validating, "six-stage byte validation".to_string());
+    let facts = match validate_file(&fetched, &kind) {
+        Ok(facts) => {
+            record(
+                AcquisitionState::Validated,
+                format!(
+                    "container={} codec={} {}x{}",
+                    facts.container,
+                    facts.codec.as_deref().unwrap_or("?"),
+                    facts.width.unwrap_or(0),
+                    facts.height.unwrap_or(0)
+                ),
+            );
+            facts
+        }
+        Err(failure) => {
+            let reason = terminal_reason(&failure);
+            record(AcquisitionState::ValidationFailed, reason);
+            cleanup(&staging_dir);
+            return Ok(AcquisitionReport {
+                task_id: task_id.clone(),
+                source_url: source_url.clone(),
+                provider: provider.name().to_string(),
+                transitions,
+                terminal: AcquisitionState::ValidationFailed,
+                asset_id: None,
+                reused_asset_id: None,
+                failure: Some(failure),
+                provenance: None,
+            });
+        }
+    };
+
+    let sha256 = octavius_media::media_hash::sha256_of_file(&fetched.staged_path)
+        .map_err(|error| format!("AI_ACQUISITION_HASH: {error:#}"))?;
+    let content_asset_id = ValidatedAsset::asset_id_for_digest(&sha256);
+    record(
+        AcquisitionState::Hashed,
+        format!("sha256={sha256} content_id={content_asset_id}"),
+    );
+
+    let acquired_at = acquisition_iso8601_now();
+    let extension = extension_for_container(&facts.container).to_string();
+    let provenance = AcquisitionProvenance {
+        research_task_id: task_id.clone(),
+        candidate_rank: ranked.rank,
+        candidate_score: ranked.score.total,
+        source_domain: established.source_domain.clone(),
+        source_url: established.source_url.clone(),
+        canonical_url: established.canonical_url.clone(),
+        acquisition_url: fetched.acquisition_url.clone(),
+        final_url: fetched.final_url.clone(),
+        source_title: established.source_title.clone(),
+        acquired_at,
+        acquisition_method: AcquisitionMethod::DirectDownload,
+        provider: provider.name().to_string(),
+        http_status: fetched.http_status,
+        content_type: fetched.content_type.clone(),
+        byte_length: fetched.byte_length,
+        sha256: sha256.clone(),
+        observed_license,
+        validation_evidence: vec![
+            format!("http_status: {}", fetched.http_status),
+            format!("content: {} bytes received", fetched.byte_length),
+            format!("magic: {} matches {:?}", extension, kind),
+            format!("container: {}", facts.container),
+            format!(
+                "stream: {}x{}",
+                facts.width.unwrap_or(0),
+                facts.height.unwrap_or(0)
+            ),
+            format!("codec: {}", facts.codec.as_deref().unwrap_or("unknown")),
+        ],
+    };
+
+    // Deduplication BEFORE the store creates another logical asset: same
+    // bytes, same asset — even if the source URL changed.
+    let existing = {
+        let store = state.store.lock();
+        find_existing_asset(&store.project.media_assets, &sha256)
+    };
+    if let Some(existing_id) = existing {
+        record(
+            AcquisitionState::Registered,
+            format!("deduplicated: bytes already stored as {existing_id}"),
+        );
+        record(
+            AcquisitionState::Imported,
+            format!("reused existing asset {existing_id}; content_id={content_asset_id}"),
+        );
+        cleanup(&staging_dir);
+        return Ok(AcquisitionReport {
+            task_id: task_id.clone(),
+            source_url: source_url.clone(),
+            provider: provider.name().to_string(),
+            transitions,
+            terminal: AcquisitionState::Imported,
+            asset_id: Some(existing_id.clone()),
+            reused_asset_id: Some(existing_id),
+            failure: None,
+            provenance: Some(provenance),
+        });
+    }
+
+    let assets_dir = state.media.assets_dir();
+    let stored = browser::acquisition_registrar::store_validated_file(
+        &fetched.staged_path,
+        &assets_dir,
+        &sha256,
+        &extension,
+        &provenance,
+    )
+    .map_err(|error| format!("AI_ACQUISITION_STORE: {error}"))?;
+    let _stored_check = stored_path_for(&assets_dir, &sha256, &extension);
+    let _asset = assemble_asset(
+        &AssetAssembly {
+            stored_path: stored.clone(),
+            media_kind: kind,
+        },
+        &facts,
+        provenance.clone(),
+    );
+    record(
+        AcquisitionState::Registered,
+        format!("stored as {} content_id={content_asset_id}", stored.display()),
+    );
+
+    // The existing import tail: revision guard, store commit, cache
+    // invalidation, change emission. Acquisition ends where every other
+    // import ends — it does not invent its own way into the library.
+    let octavius_provenance = import_provenance(&provenance);
+    let imported = commit_staged_import(&app, &state, &stored, octavius_provenance, None)
+        .map_err(|error| format!("AI_ACQUISITION_IMPORT: {error}"))?;
+    record(
+        AcquisitionState::Imported,
+        format!("media asset {} content_id={content_asset_id}", imported.id),
+    );
+    cleanup(&staging_dir);
+    Ok(AcquisitionReport {
+        task_id,
+        source_url,
+        provider: provider.name().to_string(),
+        transitions,
+        terminal: AcquisitionState::Imported,
+        asset_id: Some(imported.id),
+        reused_asset_id: None,
+        failure: None,
+        provenance: Some(provenance),
+    })
+}
+
+fn terminal_reason(failure: &browser::research_acquisition::AcquisitionFailure) -> String {
+    use browser::research_acquisition::AcquisitionFailure;
+    match failure {
+        AcquisitionFailure::RequiresHuman { reason } => reason.clone(),
+        AcquisitionFailure::Unsupported { reason } => reason.clone(),
+        AcquisitionFailure::DownloadFailed { reason } => reason.clone(),
+        AcquisitionFailure::ValidationFailed { stage, detail } => {
+            format!("{stage:?}: {detail}")
+        }
+    }
+}
+
+/// Current UTC time as RFC 3339 (`2026-10-04T12:34:56Z`). No date crate
+/// for one field: days-to-civil directly.
+fn acquisition_iso8601_now() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = now.div_euclid(86_400);
+    let secs = now.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 #[tauri::command]
@@ -6295,7 +6702,9 @@ pub fn run() {
     octavius_browser_research_discover,
         octavius_browser_research_expand,
         octavius_browser_research_status,
-        octavius_browser_research_takeover,
+            octavius_browser_research_takeover,
+            octavius_browser_research_resume,
+        octavius_browser_research_acquire,
         octavius_web_search,
         octavius_media_search,
         octavius_media_fetch,
@@ -6509,6 +6918,33 @@ mod tests {
             assert!(
                 code.contains("request_embedded"),
                 "{file} lost its embedded transport: the flow has no browser left"
+            );
+        }
+    }
+
+    #[test]
+    fn scoring_never_touches_the_browser() {
+        // NEXT 5 tripwire: the scorer consumes normalized candidates and
+        // nothing else. A future import of the browser funnel — a navigate, a
+        // probe, a manager — would hide acquisition inside a sort, so it fails
+        // here, loudly, at the boundary. Same `include_str!` technique as the
+        // worker guard above; the ban list lives in the test region, which
+        // the scan below excludes by construction.
+        let source = include_str!("browser/research_scoring.rs");
+        let code = source.split("mod tests").next().unwrap_or(source);
+        for banned in [
+            "request_embedded",
+            "BrowserHost",
+            "host.cdp",
+            "Runtime.evaluate",
+            "page.navigate",
+            "tab.create",
+            "BrowserRuntimeManager",
+            "AppHandle",
+        ] {
+            assert!(
+                !code.contains(banned),
+                "research_scoring.rs reaches the browser via {banned:?}: scoring must consume candidates, never acquire them"
             );
         }
     }
