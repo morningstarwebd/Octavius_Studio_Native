@@ -86,6 +86,24 @@ impl ResearchBudget {
         max_research_time_ms: 180_000,
         min_sources_before_present: 3,
     };
+
+    /// The media-web research budget: minimum 10 DISTINCT DOMAINS inspected.
+    ///
+    /// General web research may speak after 3 sources; media discovery across
+    /// the web may not. Ten URLs from one gallery are one publisher wearing a
+    /// hat — `coverage` already counts domains, and this budget raises the bar
+    /// `coverage` is measured against. Below 10 distinct domains the report is
+    /// `Thin` and the agent must say so, never claim "research across 10
+    /// sources". Ceilings stay identical: the breadth requirement changes, the
+    /// cost limits do not.
+    pub const MEDIA_WEB: Self = ResearchBudget {
+        max_sources: 20,
+        max_pages: 30,
+        max_tabs: 8,
+        max_search_queries: 5,
+        max_research_time_ms: 180_000,
+        min_sources_before_present: 10,
+    };
 }
 
 /// Why a source was refused. Never opaque: each names the ceiling.
@@ -206,6 +224,18 @@ impl ResearchLedger {
     /// Record a tab closing.
     pub fn close_tab(&mut self) {
         self.tabs_open = self.tabs_open.saturating_sub(1);
+    }
+
+    /// Force the recorded count to the physical truth.
+    ///
+    /// `tabs_open` used to be a counter incremented on creation and never
+    /// checked against reality, so the two could disagree: a `tab.create` that
+    /// succeeded while the ledger refused the increment left a real browser tab
+    /// the budget could not see. The count is now derived from live tabs this
+    /// task owns, and this keeps the reported number equal to that truth rather
+    /// than to a tally of intentions.
+    pub fn reconcile_tabs(&mut self, physical: usize) {
+        self.tabs_open = physical;
     }
 
     /// Record a search query, refusing past the ceiling.
@@ -356,6 +386,40 @@ mod tests {
         assert_eq!(locked.min_sources_before_present, 3);
         // ...and the default IS the locked set, so neither can drift from the other.
         assert_eq!(ResearchBudget::default(), ResearchBudget::LOCKED);
+    }
+
+    #[test]
+    fn the_media_web_budget_demands_ten_distinct_domains() {
+        // Media discovery across the web speaks about the landscape only after
+        // 10 distinct domains — 9 admitted domains are still Thin, and 10
+        // pages from one gallery never count as 10.
+        let media = ResearchBudget::MEDIA_WEB;
+        assert_eq!(media.min_sources_before_present, 10);
+        // Same ceilings as the default: breadth changes, cost does not.
+        assert_eq!(media.max_sources, ResearchBudget::LOCKED.max_sources);
+        assert_eq!(media.max_pages, ResearchBudget::LOCKED.max_pages);
+        assert_eq!(media.max_tabs, ResearchBudget::LOCKED.max_tabs);
+        assert_eq!(media.max_search_queries, ResearchBudget::LOCKED.max_search_queries);
+        assert_eq!(media.max_research_time_ms, ResearchBudget::LOCKED.max_research_time_ms);
+
+        let mut ledger = ResearchLedger::new();
+        for i in 0..9 {
+            ledger
+                .admit(&format!("https://site{i}.example/{i}"), &media)
+                .unwrap();
+        }
+        assert_eq!(ledger.coverage(&media), Coverage::Thin);
+        ledger.admit("https://tenth.example/x", &media).unwrap();
+        assert_eq!(ledger.coverage(&media), Coverage::Present);
+
+        let mut single = ResearchLedger::new();
+        for i in 0..10 {
+            single
+                .admit(&format!("https://gallery{i}.only.org/x"), &media)
+                .unwrap();
+        }
+        assert_eq!(single.distinct_domains(), 1);
+        assert_eq!(single.coverage(&media), Coverage::Thin);
     }
 
     // --- sources_inspected is measured, never claimed --------------------
