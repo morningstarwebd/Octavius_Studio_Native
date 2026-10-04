@@ -82,6 +82,8 @@ tokio-util = "0.7"
 # PNG/base64 for shipping rendered preview frames over the IPC boundary.
 png = "0.17"
 base64 = "0.21"
+sha2 = "0.11.0"
+hex = "0.4.3"
 
 # Windows-only live presentation bridge. WebView2 exposes no safe SharedBuffer
 # API through Tauri/wry, so the sink uses `webview2-com` + `windows-core`
