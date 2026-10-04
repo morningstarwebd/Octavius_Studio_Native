@@ -267,7 +267,14 @@ function familiesFor(cap: Capability): CapabilityFamily[] {
 				// so it belongs to the same family as `browser_observe` rather
 				// than with the actions. A profile that could click but not
 				// perceive could not produce a ref to click.
-				if (id === "browser_observe" || id === "browser_wait" || id === "browser_perceive") {
+				if (
+					id === "browser_observe" ||
+					id === "browser_wait" ||
+					id === "browser_perceive" ||
+					// Reads the runtime's own ledger; it opens nothing, so it
+					// belongs with the observers rather than the actions.
+					id === "browser_research_status"
+				) {
 					return ["browser", "project_validate"];
 				}
 				return ["browser"];
