@@ -11,6 +11,7 @@ import { browserService } from "@/features/browser-agent";
 import {
 	phraseFor,
 	pushActivity,
+	recycledTabMessage,
 } from "@/features/browser-agent/activity-feed";
 import {
 	projectAct,
@@ -821,6 +822,41 @@ function projectToolResult(name: string, result: unknown): unknown {
 					}
 					const ok = result?.ok !== false;
 					task.ops.push({ tool: name, ok, at: Date.now() });
+					// The recycling milestone: a reused tab changing sites with no
+					// explanation reads as the agent wandering off. The expand
+					// report names the retired domain, so the feed can say what
+					// happened while the intent is still known.
+					if (
+						name === "browser_research_expand" &&
+						typeof result === "object" &&
+						result !== null
+					) {
+						const report = (result as { report?: unknown }).report as
+							| {
+									tab_id?: unknown;
+									opened_domain?: unknown;
+									recycled_from_domain?: unknown;
+							  }
+							| undefined;
+						if (
+							typeof report?.recycled_from_domain === "string" &&
+							report.recycled_from_domain.length > 0
+						) {
+							const tab =
+								typeof report.tab_id === "string" && report.tab_id.length > 0
+									? report.tab_id
+									: "tab-?";
+							const next =
+								typeof report.opened_domain === "string" &&
+								report.opened_domain.length > 0
+									? report.opened_domain
+									: "the next source";
+							pushActivity(
+								"agent",
+								recycledTabMessage(tab, report.recycled_from_domain, next),
+							);
+						}
+					}
 					// C32: projection. A `browser_perceive` returns 200 elements
 					// and an action returns a whole observation; neither belongs in
 					// the model's context verbatim on every turn.
