@@ -158,6 +158,8 @@ const PHRASES: Record<string, string> = {
 	browser_close_tab: "Closing a tab",
 	browser_take_control: "You took control",
 	browser_resume: "Agent resumed",
+	browser_research_discover: "Searching for more sources",
+	browser_research_resume: "Checking whether the block is gone",
 	browser_pause: "Paused",
 	browser_authorize_action: "Authorising an action",
 	browser_import: "Importing a download",
@@ -167,4 +169,19 @@ const PHRASES: Record<string, string> = {
 
 export function phraseFor(tool: string): string | null {
 	return PHRASES[tool] ?? null;
+}
+
+/**
+ * The recycling milestone: a reused tab changing sites with no explanation
+ * reads as the agent wandering off. Names the retired domain (its inspection
+ * is committed evidence, not abandoned work) and the domain now loading.
+ * Pure prose, no tab ids in `tab-N` form — the number is what a person sees.
+ */
+export function recycledTabMessage(
+	tabId: string,
+	fromDomain: string,
+	nextDomain: string,
+): string {
+	const tab = tabId.replace(/^tab-/, "tab ");
+	return `Reusing ${tab} (${fromDomain} inspection committed), now inspecting ${nextDomain}`;
 }
