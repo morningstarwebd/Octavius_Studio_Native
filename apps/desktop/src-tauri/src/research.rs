@@ -10,9 +10,9 @@
 //! ```
 //!
 //! This module is L3: a dependency-free structural parse of the page the
-//! OWNED CHROMIUM already has open. It performs no navigation of its own, no
+//! embedded browser already has open. It performs no navigation of its own, no
 //! LLM call, and no network request — the page arrives as a [`PageSource`]
-//! captured by the browser runtime.
+//! captured over the embedded transport.
 //!
 //! Removed with the retired hosted pipeline: the cloud extraction service and
 //! the gateway-LLM extraction pass. Both cost money, latency or tokens to
@@ -24,8 +24,8 @@
 
 use crate::html_dom::dom_extract;
 
-/// Upper bound on the captured page source (defense in depth; the browser
-/// worker already bounds its own output).
+/// Upper bound on the captured page source (defense in depth; the embedded
+/// transport already bounds its own output).
 pub const MAX_PAGE_SOURCE_BYTES: usize = 500_000;
 /// Upper bound on extracted page text.
 pub const MAX_PAGE_TEXT_BYTES: usize = 100_000;
@@ -134,11 +134,13 @@ fn extraction_report(
     })
 }
 
-/// Capture the page for extraction from the owned Chromium.
+/// Capture the page for extraction from the embedded browser.
 ///
-/// Opens the URL in a temporary tab, reads the read-only structural source
-/// (`page.source` — outerHTML + rendered text, never credentials), then closes
-/// the tab. The user's own tabs and session are left alone.
+/// Opens the URL in a persistent visible tab and reads the read-only
+/// structural source (`page.source` — outerHTML + rendered text, never
+/// credentials). The tab STAYS OPEN as a research artifact: the
+/// create→read→close cycle per source is banned, and an extraction tab the
+/// user can see is the candidate page itself.
 ///
 /// **No `page.reload` here, and no pooled tab.** Both were once tempting and
 /// both are wrong for this call site:
@@ -160,30 +162,47 @@ fn extraction_report(
 /// `capture_does_not_reload_a_tab_that_create_already_settled`.
 fn capture_page_source(
     browser: &parking_lot::Mutex<crate::browser::runtime::BrowserRuntimeManager>,
+    host: &crate::browser::host::BrowserHost,
+    app: &tauri::AppHandle,
     url: &str,
 ) -> Result<PageSource, String> {
     let mut manager = browser.lock();
-    let created =
-        manager.request(serde_json::json!({ "type": "tab.create", "url": url }))?;
+    let created = manager.request_embedded(
+        serde_json::json!({ "type": "tab.create", "url": url }),
+        host,
+        app,
+    )?;
     crate::browser::search::ensure_ok(&created)?;
-    let tab_id = crate::browser::search::active_tab_id(&created);
-    let source_resp = manager.request(serde_json::json!({ "type": "page.source" }))?;
-    if let Some(id) = tab_id {
-        let _ = manager.request(
-            serde_json::json!({ "type": "tab.close", "tab_id": id }),
-        );
-    }
+    let source_resp = manager.request_embedded(
+        serde_json::json!({ "type": "page.source" }),
+        host,
+        app,
+    )?;
     crate::browser::search::ensure_ok(&source_resp)?;
     let source = source_resp.get("source").cloned().unwrap_or_default();
+    // The embedded source probe returns html+text only (no url/title); the
+    // observation riding alongside names the page. Requested URL first, then
+    // the observation, then empty — never fabricated.
+    let observation = source_resp.get("observation");
     let mut snapshot = PageSource {
         url: source
             .get("url")
             .and_then(|v| v.as_str())
+            .or_else(|| {
+                observation
+                    .and_then(|o| o.get("url"))
+                    .and_then(|v| v.as_str())
+            })
             .unwrap_or(url)
             .to_owned(),
         title: source
             .get("title")
             .and_then(|v| v.as_str())
+            .or_else(|| {
+                observation
+                    .and_then(|o| o.get("title"))
+                    .and_then(|v| v.as_str())
+            })
             .unwrap_or_default()
             .to_owned(),
         html: source
@@ -210,6 +229,8 @@ fn capture_page_source(
 pub async fn research_extract(
     _gateway: &crate::ai::credentials::AiGatewayState,
     browser: &parking_lot::Mutex<crate::browser::runtime::BrowserRuntimeManager>,
+    host: &crate::browser::host::BrowserHost,
+    app: &tauri::AppHandle,
     url: String,
     schema: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -229,7 +250,7 @@ pub async fn research_extract(
         ));
     }
 
-    let mut source = match capture_page_source(browser, &url) {
+    let mut source = match capture_page_source(browser, host, app, &url) {
         Ok(source) => Some(source),
         Err(error) => {
             return Err(format!(
