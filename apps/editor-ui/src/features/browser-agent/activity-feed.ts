@@ -162,6 +162,7 @@ const PHRASES: Record<string, string> = {
 	browser_authorize_action: "Authorising an action",
 	browser_import: "Importing a download",
 	browser_add_to_timeline: "Adding to the timeline",
+	browser_runtime_version: "Checking the browser runtime",
 };
 
 export function phraseFor(tool: string): string | null {
