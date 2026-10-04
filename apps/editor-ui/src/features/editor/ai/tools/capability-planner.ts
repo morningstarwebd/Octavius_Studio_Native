@@ -372,6 +372,85 @@ function grantBrowserForMedia(text: string): boolean {
 	return !STRUCTURED_MEDIA_CUES.test(text);
 }
 
+/**
+ * Browser-first web research (Slice 6).
+ *
+ * When the user explicitly asks to open the web/browser and search, the run
+ * must use ONLY the persistent visible browser. No Pexels API, no legacy
+ * `web_search` (DDG/Bing ephemeral tab), no ephemeral `browser-search` helper.
+ * This is an internal tool-projection decision, not a UI toggle.
+ *
+ * Explicit stock-library cues win ("Search Pexels for ...") — there the user
+ * named where the footage should come from, so the structured path applies.
+ */
+const OPEN_BROWSER_MARKERS =
+	/\b(open|launch|start|show)\b[^.]{0,60}\b(browser|web)\b/i;
+
+const RESEARCH_MARKERS =
+	/\b(search|find|look|browse|research|footage|videos?|clips?|skyline)\b/i;
+
+export function isBrowserFirstResearchRequest(text: string): boolean {
+	if (STRUCTURED_MEDIA_CUES.test(text)) return false;
+	if (!OPEN_BROWSER_MARKERS.test(text)) return false;
+	return RESEARCH_MARKERS.test(text);
+}
+
+/**
+ * An explicit stock PROVIDER name. Unlike the bare word "stock" (which also
+ * describes what the user wants to find), a provider name says WHERE the
+ * footage must come from — and that wins over every browser doorway.
+ */
+const NAMED_MEDIA_PROVIDERS =
+	/\b(pexels|pixabay|shutterstock|getty images?|adobe stock|artgrid|envato)\b/i;
+
+/**
+ * Explicit web/browser retrieval intent: the user said the answer lives on
+ * the web, not in a named library.
+ */
+const WEB_RETRIEVAL_INTENT =
+	/\b(search the web|search on the web|search the internet|on the web|from the web|off the web|go on the web|open the browser|in the browser|on the internet|from the internet|online)\b/i;
+
+/**
+ * Media/content discovery: the user is looking for footage or images to USE,
+ * not asking about a timeline object.
+ */
+const MEDIA_DISCOVERY =
+	/\b(footage|videos?|clips?|skyline|stock|b-?roll|trailers?|teasers?|commercials?|drone shots?|aerial|movies?|films?|scenes?|visuals?|photos?|images?|4k)\b/i;
+
+/**
+ * Explicit timeline/download placement: the user named where the asset must
+ * END UP, not just where to look. That shape keeps the locked composition
+ * grant (web + deep_browser + media — the agent chooses the retrieval path
+ * and owns the download+import chain), so it is carved out of the
+ * deterministic mode below.
+ */
+const PLACEMENT_INTENT =
+	/\b(put .* on .*timeline|add .*to.*timeline|download (it|this|them|the)|import (it|this|them))\b/i;
+
+/**
+ * WEB_MEDIA_RESEARCH: the deterministic research mode.
+ *
+ * Explicit web intent + media discovery enters the SAME visible-browser-only
+ * mode as `isBrowserFirstResearchRequest`, no matter how the sentence is
+ * phrased ("search the web for skyline footage", "find clips online", "go on
+ * the web and find…"). Only a NAMED provider ("Search Pexels for…") escapes
+ * it — the bare word "stock" does not, because paired with an explicit web
+ * intent it describes WHAT to find, not WHERE.
+ *
+ * Two shapes stay out, deliberately:
+ * - a bare media ask with no web intent ("Find me skyline footage") stays the
+ *   agent's choice between the structured provider and the browser, per the
+ *   locked 06.1 rule;
+ * - an explicit placement ("put the trailer on my timeline") keeps the locked
+ *   composition grant, because the download+import chain is named in the ask.
+ */
+export function isWebMediaResearchRequest(text: string): boolean {
+	if (NAMED_MEDIA_PROVIDERS.test(text)) return false;
+	if (PLACEMENT_INTENT.test(text)) return false;
+	if (!WEB_RETRIEVAL_INTENT.test(text)) return false;
+	return MEDIA_DISCOVERY.test(text);
+}
+
 /** Locked slash → profile mapping (target state; consumed by GATE 11). */
 function slashPlan(slash: string): Plan {
 	const name = slash.replace(/^\//, "").toLowerCase();
@@ -436,6 +515,32 @@ const DIRECT_PROFILE_SIGNALS: ReadonlyArray<{
 
 export function planCapabilities(text: string, slash: string | null): Plan {
 	if (slash) return finalize(slashPlan(slash));
+	// Slice 6: explicit "open the browser/web and search" enters browser-first
+	// web-research mode. Only the persistent visible browser may retrieve.
+	// No `web_search` (ephemeral DDG/Bing tab), no `media` (Pexels API), no
+	// legacy browser-search helper. Deep-browser tools only.
+	if (isBrowserFirstResearchRequest(text)) {
+		return {
+			profiles: ["editor_core", "deep_browser"],
+			reasons: [
+				"editor_core: always",
+				"deep_browser: browser-first web research (explicit open-browser + search; Pexels/web_search suppressed)",
+			],
+		};
+	}
+	// WEB_MEDIA_RESEARCH: explicit web intent + media discovery enters the SAME
+	// mode regardless of phrasing. The bypass returns directly (no `finalize`):
+	// the `web` profile carries `web_search`, and granting it would hand the
+	// model the exact ephemeral shortcut this mode exists to remove.
+	if (isWebMediaResearchRequest(text)) {
+		return {
+			profiles: ["editor_core", "deep_browser"],
+			reasons: [
+				"editor_core: always",
+				"deep_browser: WEB_MEDIA_RESEARCH (explicit web intent + media discovery; Pexels/web_search suppressed)",
+			],
+		};
+	}
 	const score: Record<string, number> = {};
 	for (const signal of SIGNALS) {
 		for (const pattern of signal.patterns) {
