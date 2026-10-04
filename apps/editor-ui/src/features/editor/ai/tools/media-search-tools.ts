@@ -227,7 +227,7 @@ export function buildMediaSearchTools() {
 	return {
 		search_media: tool({
 			description:
-				"Search for stock media (video) via Pexels using natural language. The UI will visibly show the agent typing the query, skeletons, thumbnails and previews — do NOT narrate per-source activity in text, the MediaSearchPanel shows it. Use when the user asks for stock footage, b-roll, or media discovery.",
+				"Search for stock media (video) via Pexels using natural language. The UI will visibly show the agent typing the query, skeletons, thumbnails and previews — do NOT narrate per-source activity in text, the MediaSearchPanel shows it. Use when the user asks for stock footage, b-roll, or media discovery. NEVER use when the user explicitly asked to open the web/browser and search — there the persistent visible browser is the only retrieval mechanism (browser-first research).",
 			inputSchema: zodSchema(
 				z.object({
 					query: z
