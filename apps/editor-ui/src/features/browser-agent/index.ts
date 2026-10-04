@@ -7,6 +7,8 @@ export { browserService } from "./browser-agent-client";
 //
 // `BrowserAgentWindow` is the only mount point.
 export { BrowserAgentWindow } from "./browser-agent-window";
+export { useEmbeddedBrowserSurface } from "./embedded-surface";
+export type { EmbeddedSession } from "./browser-agent-client";
 export { ownershipView } from "./ownership";
 export type { OwnershipState, OwnershipView } from "./ownership";
 export {
