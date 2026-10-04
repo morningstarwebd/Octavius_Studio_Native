@@ -32,6 +32,20 @@ test("browser client wires the controlled same-session commands", () => {
 	assert.match(client, new RegExp(eventName));
 });
 
+test("browser client wires the embedded host commands", () => {
+	// The child-WebView2 surface: ensure / place / hide-or-show / describe /
+	// destroy. `setEmbeddedVisible(false)` is what a React unmount calls — the
+	// destroy command must exist here but must never be called from unmount.
+	for (const command of [
+		"octavius_browser_host_ensure",
+		"octavius_browser_host_set_bounds",
+		"octavius_browser_host_set_visible",
+		"octavius_browser_host_session_info",
+		"octavius_browser_host_destroy",
+	])
+		assert.match(client, new RegExp(command));
+});
+
 test("browser tools expose constrained operations without arbitrary JavaScript", () => {
 	for (const name of [
 		"browser_open",
