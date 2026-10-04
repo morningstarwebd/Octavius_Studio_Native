@@ -336,8 +336,11 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Keyless browser-first discovery: Pexels.com search pages browsed like a
-/// user (no API key), video pages opened, direct file URLs extracted.
+/// Browser-first Pexels discovery over the embedded browser.
+/// Opens the search page like a user would see it (no API key), opens video
+/// pages for direct file URLs. Every tab STAYS OPEN as a visible research
+/// artifact — the open→read→close cycle per page is banned, and closing the
+/// search tab before opening video pages would hide where results came from.
 /// Best-effort by design — bot mitigations may yield zero cards, which the
 /// caller reports honestly (never fabricated).
 pub fn pexels_search_url(query: &str) -> String {
@@ -438,25 +441,36 @@ pub fn extract_video_file(_page_url: &str, html: &str) -> Option<(String, Option
     Some((file, thumb, title))
 }
 
-/// Browser-first Pexels discovery over `manager` (owned Chromium).
-/// Opens at most `max_pages` video pages; closes every tab it opens.
+/// Browser-first Pexels discovery over the embedded browser (no API key).
+/// Opens at most `max_pages` video pages as persistent visible tabs; closes
+/// nothing. Each command goes through `request_embedded`, so this function
+/// can never boot the external Chromium.
 pub fn pexels_browser_search(
     manager: &mut crate::browser::runtime::BrowserRuntimeManager,
+    host: &crate::browser::host::BrowserHost,
+    app: &tauri::AppHandle,
     query: &str,
     max_results: usize,
 ) -> Result<MediaSearchResponse, String> {
-    use crate::browser::search::{active_tab_id, ensure_ok};
+    use crate::browser::search::ensure_ok;
     let cleaned = clean_query(query);
-    let created =
-        manager.request(serde_json::json!({ "type": "tab.create", "url": pexels_search_url(&cleaned) }))?;
+    let created = manager.request_embedded(
+        serde_json::json!({ "type": "tab.create", "url": pexels_search_url(&cleaned) }),
+        host,
+        app,
+    )?;
     ensure_ok(&created)?;
-    let search_tab = active_tab_id(&created);
-    let _ = manager.request(serde_json::json!({ "type": "page.reload" }))?;
-    let links_resp = manager.request(serde_json::json!({ "type": "page.links" }))?;
-    // Close the search tab before opening video pages (one tab at a time).
-    if let Some(id) = search_tab {
-        let _ = manager.request(serde_json::json!({ "type": "tab.close", "tab_id": id }));
-    }
+    let _ = manager.request_embedded(
+        serde_json::json!({ "type": "page.reload" }),
+        host,
+        app,
+    )?;
+    let links_resp = manager.request_embedded(
+        serde_json::json!({ "type": "page.links" }),
+        host,
+        app,
+    )?;
+    // No close: the search page stays open while its results are inspected.
     ensure_ok(&links_resp)?;
     let hrefs: Vec<String> = links_resp
         .get("links")
@@ -471,8 +485,10 @@ pub fn pexels_browser_search(
     let pages = extract_video_page_urls(&hrefs);
     let mut results = Vec::new();
     for page_url in pages.into_iter().take(max_results.max(1).min(6)) {
-        let opened = manager.request(
+        let opened = manager.request_embedded(
             serde_json::json!({ "type": "tab.create", "url": page_url }),
+            host,
+            app,
         );
         let Ok(opened) = opened else {
             continue;
@@ -480,12 +496,17 @@ pub fn pexels_browser_search(
         if ensure_ok(&opened).is_err() {
             continue;
         }
-        let tab_id = active_tab_id(&opened);
-        let _ = manager.request(serde_json::json!({ "type": "page.reload" }))?;
-        let source_resp = manager.request(serde_json::json!({ "type": "page.source" }));
-        if let Some(id) = tab_id {
-            let _ = manager.request(serde_json::json!({ "type": "tab.close", "tab_id": id }));
-        }
+        let _ = manager.request_embedded(
+            serde_json::json!({ "type": "page.reload" }),
+            host,
+            app,
+        )?;
+        let source_resp = manager.request_embedded(
+            serde_json::json!({ "type": "page.source" }),
+            host,
+            app,
+        );
+        // No close: each candidate page stays open as a persistent tab.
         let Ok(source_resp) = source_resp else {
             continue;
         };
