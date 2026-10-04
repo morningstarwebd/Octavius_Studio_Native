@@ -74,6 +74,13 @@ pub struct ExpandReport {
     /// The tab the page lives in. Persistent, never closed here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tab_id: Option<String>,
+    /// Set when this call reused a committed tab instead of opening a new one:
+    /// the domain whose inspection was already committed there. The agent must
+    /// tell the user about the reuse ("reusing tab 4 — Getty committed, now
+    /// inspecting Pixabay"), because a tab silently changing sites reads as
+    /// the agent wandering off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recycled_from_domain: Option<String>,
     /// Present only when a candidate was normalized from the opened page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidate: Option<MediaCandidate>,
@@ -116,8 +123,10 @@ fn drive(
 }
 
 /// Read the media probe from a tab. One `Runtime.evaluate`, the same path
-/// every other probe in the browser layer uses.
-fn probe_media(
+/// every other probe in the browser layer uses. Shared with resume: a
+/// recovered page is inspected with the same probe as an expansion lead, so a
+/// cleared wall and a fresh lead produce comparable evidence.
+pub(crate) fn probe_media(
     host: &BrowserHost,
     app: &tauri::AppHandle,
     tab_id: &str,
@@ -151,6 +160,30 @@ fn json_string(value: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Classify a freshly perceived page as a wall or not.
+///
+/// An unreadable page is a wall, and a wall is decided BEFORE normalization.
+///
+/// A Cloudflare challenge (`title: "Just a moment…"`) previously reached
+/// `normalize`, which found it perfectly presentable and returned it as a
+/// media candidate — so a run reported a candidate from a page it had never
+/// read, and counted a domain toward coverage on the strength of a wall.
+/// After normalization the evidence is already lost, so the check has to be
+/// here.
+///
+/// Shared with resume so "is the wall gone" is answered by the same definition
+/// that declared the wall in the first place. Two definitions would eventually
+/// disagree about the same page, and the disagreement would be silent.
+pub(crate) fn classify_wall(model: &PageModel) -> Option<SkipReason> {
+    if model.authentication.state != AuthState::None {
+        Some(SkipReason::AuthRequired)
+    } else if research_candidates::wall_title(&model.page.title) {
+        Some(SkipReason::WallBlocked)
+    } else {
+        None
+    }
 }
 
 /// Open the next lead for `task_id` in its own persistent tab.
@@ -200,8 +233,9 @@ pub fn expand_once(
             task_id: task_id.to_string(),
             opened_domain: None,
             opened_url: None,
-            tab_id: None,
-            candidate: None,
+              tab_id: None,
+              recycled_from_domain: None,
+              candidate: None,
             skipped: None,
             stop,
             next_discovery,
@@ -257,8 +291,9 @@ pub fn expand_once(
             task_id: task_id.to_string(),
             opened_domain: None,
             opened_url: None,
-            tab_id: None,
-            candidate: None,
+              tab_id: None,
+              recycled_from_domain: None,
+              candidate: None,
             skipped: None,
             stop: Some(ExpandStop::TabCeiling),
         next_discovery: None,
@@ -273,11 +308,19 @@ pub fn expand_once(
     // Reuse takes precedence over creation: a recycled tab keeps its id, so the
     // ledger's record of what was inspected there is untouched and only the
     // working set changes.
-    let (tab_id, recycled) = match reusable {
+    let (tab_id, recycled, recycled_from) = match reusable {
         Some(existing) => {
+            // Read BEFORE `open_tab_for` overwrites the record: this is the
+            // domain whose committed inspection the reuse retires.
+            let previous = manager.with_research_task(task_id, |task| {
+                task.tabs.get(&existing).map(|tab| tab.domain.clone())
+            })?;
             ai_trace(
                 "research-expand-recycle",
-                format!("tab={existing} -> {domain}"),
+                format!(
+                    "tab={existing} {} -> {domain}",
+                    previous.as_deref().unwrap_or("unknown")
+                ),
             );
             let navigated = drive(
                 manager,
@@ -287,7 +330,7 @@ pub fn expand_once(
                 serde_json::json!({ "type": "page.navigate", "url": url, "tabId": existing }),
             )?;
             let landed = super::search::active_tab_id(&navigated).unwrap_or(existing);
-            (landed, true)
+            (landed, true, previous)
         }
         None => {
             let created = drive(
@@ -300,7 +343,7 @@ pub fn expand_once(
             let fresh = super::search::active_tab_id(&created).ok_or_else(|| {
                 format!("BROWSER_HOST_CONTROLLER_FAILED: expansion created no addressable tab for {url}")
             })?;
-            (fresh, false)
+            (fresh, false, None)
         }
     };
     manager.with_research_task(task_id, |task| {
@@ -328,25 +371,12 @@ pub fn expand_once(
         .and_then(|value| value.get("model").cloned())
         .and_then(|value| serde_json::from_value(value).ok());
 
-    // An unreadable page is a wall, and a wall is decided BEFORE normalization.
-    //
-    // A Cloudflare challenge (`title: "Just a moment…"`) previously reached
-    // `normalize`, which found it perfectly presentable and returned it as a
-    // media candidate — so a run reported a candidate from a page it had never
-    // read, and counted a domain toward coverage on the strength of a wall.
-    // After normalization the evidence is already lost, so the check has to be
-    // here.
-    let wall = model.as_ref().and_then(|model| {
-        if model.authentication.state != AuthState::None {
-            Some(SkipReason::AuthRequired)
-        } else if research_candidates::wall_title(&model.page.title) {
-            Some(SkipReason::WallBlocked)
-        } else {
-            None
-        }
+    let wall = model.as_ref().and_then(classify_wall);
+    let missing = model.as_ref().is_some_and(|model| {
+        research_candidates::not_found_title(&model.page.title)
     });
 
-    if let (Some(model), Some(reason)) = (model.as_ref(), wall) {
+    if let (Some(model), Some(reason)) = (model.as_ref(), wall.clone()) {
         let label = match reason {
             SkipReason::AuthRequired => "auth_required",
             _ => "wall_blocked",
@@ -367,8 +397,39 @@ pub fn expand_once(
             opened_domain: Some(domain),
             opened_url: Some(url),
             tab_id: Some(tab_id),
+            recycled_from_domain: recycled_from.clone(),
             candidate: None,
             skipped: Some(reason),
+            stop: None,
+            next_discovery: None,
+            progress: None,});
+    }
+
+    // A missing page is decided BEFORE normalization, in the same position as
+    // a wall — but with the opposite tab treatment. The live alamy run showed
+    // why: "Alamy | Page not found" reached `normalize`, which found the 404
+    // page's footer icons perfectly presentable and returned them as a media
+    // candidate. Unlike a wall, a 404 needs no human and no protection: the
+    // domain stays eligible (other URLs on it may work), the URL is consumed
+    // so it is never re-offered, and the tab is committed so the slot flows
+    // back into the working set.
+    // A wall takes precedence: a page matching both readings is treated as
+    // the challenge it is, and the wall branch above already returned.
+    let missing = missing && wall.is_none();
+    if missing {
+        ai_trace("research-expand-skip", format!("domain={domain} reason=not_found"));
+        manager.with_research_task(task_id, |task| {
+            task.record_skip(&url, Some(tab_id.as_str()), SkipReason::NotFound);
+            task.commit_tab(&tab_id);
+        })?;
+        return Ok(ExpandReport {
+            task_id: task_id.to_string(),
+            opened_domain: Some(domain),
+            opened_url: Some(url),
+            tab_id: Some(tab_id),
+            recycled_from_domain: recycled_from.clone(),
+            candidate: None,
+            skipped: Some(SkipReason::NotFound),
             stop: None,
             next_discovery: None,
             progress: None,});
@@ -429,6 +490,7 @@ pub fn expand_once(
         opened_domain: Some(domain),
         opened_url: Some(url),
         tab_id: Some(tab_id),
+        recycled_from_domain: recycled_from,
         candidate: candidate.filter(|c| c.is_presentable()),
         skipped,
         stop: None,
@@ -476,8 +538,9 @@ mod tests {
             task_id: "research-1".into(),
             opened_domain: None,
             opened_url: None,
-            tab_id: None,
-            candidate: None,
+              tab_id: None,
+              recycled_from_domain: None,
+              candidate: None,
             skipped: None,
             stop: Some(ExpandStop::TargetMet),
             next_discovery: None,
