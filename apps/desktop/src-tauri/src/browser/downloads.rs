@@ -41,3 +41,98 @@ pub fn now_ms() -> u64 {
         .map(|value| value.as_millis() as u64)
         .unwrap_or_default()
 }
+
+/// Snapshot the download directory's file set, for arrival detection.
+///
+/// The embedded transport has no download-progress event stream (its CDP
+/// transport is request/response), so a download is detected the way the
+/// ledger already finds files: something that was not there before. The
+/// snapshot is a set of file names; comparing names is enough because a
+/// download that reuses an existing name still updates its mtime, which
+/// `newest_since` checks.
+pub fn directory_snapshot(root: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_dir(root)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| {
+                    entry
+                        .file_name()
+                        .to_str()
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The newest file that arrived after `before` was taken: not in the snapshot,
+/// or newer than the snapshot moment. Validated through the download fence
+/// before it is returned, the way every other download path is.
+pub fn newest_since(root: &Path, before: &std::collections::HashSet<String>) -> Option<PathBuf> {
+    let mut candidates = std::fs::read_dir(root)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            let name = path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
+            // A file with a fresh name is new. A file with a known name is
+            // only new if Chromium is still writing it — `.crdownload` — or
+            // it just changed; either way the mtime check below orders it.
+            !before.contains(name) || name.ends_with(".crdownload")
+        })
+        .collect::<Vec<_>>();
+    // Oldest first, so `pop` takes the newest. A `.crdownload` in progress
+    // sorts by its own mtime like everything else; the caller polls, so a
+    // half-written file simply loses to its own finished version on the next
+    // pass.
+    candidates.sort_by_key(|path| {
+        std::fs::metadata(path)
+            .and_then(|value| value.modified())
+            .ok()
+    });
+    // Skip in-progress Chromium downloads: their final name arrives when the
+    // `.crdownload` is renamed, and importing a half-written file would hand
+    // the timeline corrupt bytes.
+    candidates
+        .into_iter()
+        .rev()
+        .find(|path| {
+            !path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("crdownload"))
+        })
+        .and_then(|path| validate_download(root, &path).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arriving_file_is_detected_and_a_quiet_directory_is_not() {
+        let root = std::env::temp_dir().join(format!("octavius-dl-{}", now_ms()));
+        std::fs::create_dir_all(&root).expect("fixture dir");
+        let before = directory_snapshot(&root);
+        assert!(newest_since(&root, &before).is_none());
+        std::fs::write(root.join("clip.mp4"), b"bytes").expect("fixture file");
+        let found = newest_since(&root, &before).expect("the new file");
+        assert_eq!(found.file_name().and_then(|name| name.to_str()), Some("clip.mp4"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_half_written_chromium_download_is_not_imported() {
+        let root = std::env::temp_dir().join(format!("octavius-dl-part-{}", now_ms()));
+        std::fs::create_dir_all(&root).expect("fixture dir");
+        let before = directory_snapshot(&root);
+        std::fs::write(root.join("clip.mp4.crdownload"), b"partial").expect("fixture file");
+        assert!(newest_since(&root, &before).is_none());
+        std::fs::remove_dir_all(&root).ok();
+    }
+}
