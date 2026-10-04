@@ -1187,6 +1187,26 @@ impl BrowserRuntimeManager {
         self.embedded_owner(tab)
     }
 
+    /// Refuse a plain resume aimed at a research wall tab.
+    ///
+    /// Returns the refusal when `tab_id` is holding some task's unrecovered
+    /// wall (`AwaitingHuman`), `None` otherwise. A separate method — rather
+    /// than inline code in the `session.resume` arm — so the boundary is
+    /// unit-tested without a browser: the test that pins it constructs a
+    /// manager, protects a tab, and asserts the exact refusal.
+    pub fn refuse_wall_resume(&self, tab_id: &str) -> Option<String> {
+        self.research_sessions
+            .task_protecting_tab(tab_id)
+            .map(|task_id| self.wall_resume_refusal(tab_id, &task_id))
+    }
+
+    fn wall_resume_refusal(&self, tab_id: &str, task_id: &str) -> String {
+        format!(
+            "{}: {tab_id} holds {task_id}'s unrecovered wall; ownership returns through browser_research_resume after the human confirms, never through session.resume",
+            super::research_session::RESEARCH_WALL_PROTECTED
+        )
+    }
+
     fn transport_context(
         &mut self,
         host: &super::host::BrowserHost,
@@ -1409,6 +1429,15 @@ impl BrowserRuntimeManager {
                         .ok_or_else(|| {
                             format!("{}: no embedded tab", super::host::HOST_UNAVAILABLE)
                         })?;
+                // A research wall tab is AwaitingHuman: ownership returns
+                // through the verified resume only, never through a plain
+                // resume on trust. Without this, the agent could reclaim a
+                // challenge tab mid-takeover and act on it while the human is
+                // solving it — ending the human's exclusive hold with a
+                // programmatic event and no user confirmation.
+                if let Some(refusal) = self.refuse_wall_resume(&active) {
+                    return Err(refusal);
+                }
                 // The refs do not need an artificial epoch bump here: the
                 // state id is content-derived, so anything the human changed
                 // while holding the tab already reads as STALE_PAGE. What
@@ -2291,6 +2320,58 @@ mod tests {
                 None => std::env::remove_var("APPDATA"),
             }
         }
+    }
+
+    #[test]
+    fn a_plain_resume_cannot_reclaim_a_wall_tab() {
+        // The AwaitingHuman boundary, pinned without a browser: while a tab
+        // holds some task's unrecovered wall, `session.resume` refuses and
+        // names the verified path. The agent cannot end the human's exclusive
+        // hold with a programmatic event — only fresh-perception evidence in
+        // the verified resume moves the tab off Protected first.
+        let mut manager = BrowserRuntimeManager::new();
+        let task_id = manager
+            .research_sessions
+            .create("city skyline footage".to_string(), "duckduckgo".to_string());
+        manager
+            .research_sessions
+            .get_mut(&task_id)
+            .expect("task just created")
+            .open_tab_for("tab-3", "https://walled.example/clip");
+        // An ordinary inspecting tab resumes fine.
+        assert_eq!(manager.refuse_wall_resume("tab-3"), None);
+        assert_eq!(manager.refuse_wall_resume("tab-9"), None);
+        // Protect it: now it is AwaitingHuman.
+        manager
+            .research_sessions
+            .get_mut(&task_id)
+            .expect("task just created")
+            .protect_tab("tab-3");
+        let refusal = manager
+            .refuse_wall_resume("tab-3")
+            .expect("a protected wall tab must refuse plain resume");
+        assert!(
+            refusal.contains(crate::browser::research_session::RESEARCH_WALL_PROTECTED),
+            "refusal must carry the code: {refusal}"
+        );
+        assert!(
+            refusal.contains("browser_research_resume"),
+            "refusal must name the verified path: {refusal}"
+        );
+        assert!(
+            refusal.contains(&task_id),
+            "refusal must name the holding task: {refusal}"
+        );
+        // A second task's ordinary tab is unaffected by the first task's wall.
+        let other = manager
+            .research_sessions
+            .create("forest footage".to_string(), "duckduckgo".to_string());
+        manager
+            .research_sessions
+            .get_mut(&other)
+            .expect("task just created")
+            .open_tab_for("tab-4", "https://fine.example/clip");
+        assert_eq!(manager.refuse_wall_resume("tab-4"), None);
     }
 
     #[test]
