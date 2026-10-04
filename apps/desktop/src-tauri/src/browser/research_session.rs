@@ -44,6 +44,11 @@ use super::search::SearchCard;
 
 /// Refusal code: no research task with that id.
 pub const RESEARCH_TASK_NOT_FOUND: &str = "RESEARCH_TASK_NOT_FOUND";
+/// Refusal code: a plain resume was aimed at a tab holding an unrecovered
+/// research wall. Ownership of that tab returns through the verified resume
+/// only — after fresh perception proves the challenge gone — never through
+/// `session.resume`, which hands ownership back on trust.
+pub const RESEARCH_WALL_PROTECTED: &str = "RESEARCH_WALL_PROTECTED";
 
 /// One candidate page that could not be read, with the reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +62,11 @@ pub enum SkipReason {
     /// situation as `AuthRequired` — the content was never readable — but a
     /// different remedy, so it is reported separately.
     WallBlocked,
+    /// The page is a missing-page interstitial (HTTP 404/410, "Page not
+    /// found"). The page never loaded, so there is nothing to normalize —
+    /// but unlike a wall, the domain stays eligible: other URLs on it may
+    /// work fine. Never blocks, never protects.
+    NotFound,
     /// The page carried no presentable media.
     NoMedia,
     /// A ceiling refused it (`Refusal::code()`).
@@ -336,6 +346,41 @@ impl ResearchSession {
         }
     }
 
+    /// Lift a block, and only on evidence: the resume path calls this after a
+    /// fresh perception proves the challenge is gone from the page. Returns
+    /// whether anything was actually blocked, so the report can distinguish "a
+    /// wall cleared" from "there was never a wall here".
+    pub fn clear_blocked(&mut self, url: &str) -> bool {
+        registrable_domain(url)
+            .map(|domain| self.blocked.remove(&domain).is_some())
+            .unwrap_or(false)
+    }
+
+    /// The tab holding the most recent wall this task has not recovered from:
+    /// a wall-skipped outcome whose domain is still blocked. `None` means there
+    /// is no wall to resume — either the task never hit one, or every wall
+    /// already cleared. The resume command uses this when the agent does not
+    /// name a tab, so "resume the wall" never needs a tab id the agent might
+    /// get wrong.
+    pub fn wall_outcome_tab(&self) -> Option<(String, String)> {
+        self.outcomes
+            .iter()
+            .rev()
+            .filter(|outcome| {
+                matches!(
+                    outcome.skipped,
+                    Some(SkipReason::AuthRequired) | Some(SkipReason::WallBlocked)
+                ) && self.blocked.contains_key(&outcome.domain)
+            })
+            .filter_map(|outcome| {
+                outcome
+                    .tab_id
+                    .clone()
+                    .map(|tab_id| (tab_id, outcome.url.clone()))
+            })
+            .next()
+    }
+
     /// Record that a tab has been opened or recycled for a new lead.
 ///
 /// Recycling keeps the SAME tab id on purpose. Minting a replacement id "for
@@ -365,12 +410,24 @@ pub fn commit_tab(&mut self, tab_id: &str) {
     }
 }
 
-/// The tab is a wall or a human takeover. Protected until proven otherwise.
-pub fn protect_tab(&mut self, tab_id: &str) {
-    if let Some(tab) = self.tabs.get_mut(tab_id) {
-        tab.state = TabState::Protected;
+    /// The tab is a wall or a human takeover. Protected until proven otherwise.
+    pub fn protect_tab(&mut self, tab_id: &str) {
+        if let Some(tab) = self.tabs.get_mut(tab_id) {
+            tab.state = TabState::Protected;
+        }
     }
-}
+
+    /// Is this tab holding an unrecovered wall for this task — the
+    /// `AwaitingHuman` state, in other words. A protected tab leaves through
+    /// exactly one door: the verified resume, after fresh perception proves
+    /// the challenge gone. Everything else (recycling, plain resume, another
+    /// lead) must treat it as untouchable.
+    pub fn is_wall_protected(&self, tab_id: &str) -> bool {
+        matches!(
+            self.tabs.get(tab_id),
+            Some(tab) if tab.state == TabState::Protected
+        )
+    }
 
 /// Forget a tab that is genuinely gone from the browser.
 pub fn forget_tab(&mut self, tab_id: &str) {
@@ -563,16 +620,6 @@ pub fn asked_queries(&self) -> Vec<String> {
         .collect()
 }
 
-/// Is another discovery round worth running?
-///
-/// False only when the query family is exhausted. It is deliberately *not*
-/// false merely because the current pool is thin: a thin pool is the reason to
-/// discover again, and treating thin as "done" is what ended the last live run
-/// at seven domains with ten unopened leads.
-pub fn wants_more_discovery(&self) -> bool {
-    next_variant(&self.query, &self.asked_queries()).is_some()
-}
-
 /// The next query to discover with, if any remain.
 pub fn next_discovery_query(&self) -> Option<String> {
     next_variant(&self.query, &self.asked_queries())
@@ -754,6 +801,17 @@ impl ResearchSessions {
         self.tasks.get(id)
     }
 
+    /// The task holding `tab_id` as an unrecovered wall, if any. The guard on
+    /// plain resume uses this: a protected wall tab is `AwaitingHuman`, and no
+    /// programmatic event may end that state except the verified resume after
+    /// fresh-perception evidence.
+    pub fn task_protecting_tab(&self, tab_id: &str) -> Option<String> {
+        self.tasks
+            .iter()
+            .find(|(_, task)| task.is_wall_protected(tab_id))
+            .map(|(id, _)| id.clone())
+    }
+
     pub fn remove(&mut self, id: &str) -> bool {
         self.tasks.remove(id).is_some()
     }
@@ -911,6 +969,115 @@ mod tests {
             session.select_next_lead(&budget()).is_none(),
             "a blocked domain must not be re-offered after the others are read"
         );
+    }
+
+    #[test]
+    fn clearing_a_block_is_evidence_gated_not_a_toggle() {
+        // `clear_blocked` exists for exactly one caller: resume, after a fresh
+        // perception proves the challenge gone. It reports whether anything was
+        // blocked so the resume report can tell "a wall cleared" apart from
+        // "there was never a wall here".
+        let mut session = session_with(&["https://walled.example/1"]);
+        session.record_skip(
+            "https://walled.example/1",
+            Some("tab-3"),
+            SkipReason::WallBlocked,
+        );
+        assert!(session.blocked.contains_key("walled.example"));
+        assert!(session.clear_blocked("https://walled.example/1"));
+        assert!(!session.blocked.contains_key("walled.example"));
+        // Second clear, and a URL that was never blocked: both say nothing was
+        // there, rather than succeeding vacuously.
+        assert!(!session.clear_blocked("https://walled.example/1"));
+        assert!(!session.clear_blocked("https://never.example/1"));
+    }
+
+    #[test]
+    fn a_missing_page_consumes_its_url_without_blocking_its_domain() {
+        // The 404 contract: the dead URL must never be re-offered (it sits in
+        // outcomes, which select_next_lead excludes), but the domain stays
+        // eligible — other URLs on it may work fine. Blocking the domain
+        // would condemn a whole publisher for one dead page.
+        let mut session = session_with(&[
+            "https://flaky.example/dead",
+            "https://flaky.example/live",
+        ]);
+        session.record_skip(
+            "https://flaky.example/dead",
+            Some("tab-3"),
+            SkipReason::NotFound,
+        );
+        assert!(
+            !session.blocked.contains_key("flaky.example"),
+            "a 404 must never block its domain"
+        );
+        let next = session
+            .select_next_lead(&budget())
+            .expect("the live URL on the same domain remains");
+        assert_eq!(session.leads[next].url, "https://flaky.example/live");
+        session.record_source("https://flaky.example/live", Some("tab-3"), None).unwrap();
+        assert!(
+            session.select_next_lead(&budget()).is_none(),
+            "the dead URL must not come back around"
+        );
+    }
+
+    #[test]
+    fn only_a_protected_tab_counts_as_awaiting_human() {
+        // The guard's lookup, at the session level: Reusable and Inspecting
+        // tabs are never walls-in-waiting, and clearing a block drops the tab
+        // from the protected set.
+        let mut session = session_with(&["https://walled.example/1"]);
+        session.open_tab_for("tab-3", "https://walled.example/1");
+        assert!(!session.is_wall_protected("tab-3"));
+        assert!(!session.is_wall_protected("tab-9"));
+        session.protect_tab("tab-3");
+        assert!(session.is_wall_protected("tab-3"));
+        session.commit_tab("tab-3");
+        assert!(!session.is_wall_protected("tab-3"));
+    }
+
+    #[test]
+    fn resume_finds_the_newest_unrecovered_wall_without_a_tab_id() {
+        let mut session = session_with(&[
+            "https://old-wall.example/1",
+            "https://new-wall.example/1",
+            "https://fine.example/1",
+        ]);
+        session.record_skip(
+            "https://old-wall.example/1",
+            Some("tab-3"),
+            SkipReason::AuthRequired,
+        );
+        session.record_skip(
+            "https://fine.example/1",
+            Some("tab-4"),
+            SkipReason::NoMedia,
+        );
+        session.record_skip(
+            "https://new-wall.example/1",
+            Some("tab-5"),
+            SkipReason::WallBlocked,
+        );
+        // Most recent wall first; a NoMedia skip is not a wall.
+        assert_eq!(
+            session.wall_outcome_tab(),
+            Some((
+                "tab-5".to_string(),
+                "https://new-wall.example/1".to_string()
+            ))
+        );
+        // A recovered wall stops being offered: resume already cleared it.
+        session.clear_blocked("https://new-wall.example/1");
+        assert_eq!(
+            session.wall_outcome_tab(),
+            Some((
+                "tab-3".to_string(),
+                "https://old-wall.example/1".to_string()
+            ))
+        );
+        session.clear_blocked("https://old-wall.example/1");
+        assert_eq!(session.wall_outcome_tab(), None);
     }
 
     #[test]
@@ -1074,12 +1241,13 @@ mod tests {
     fn a_thin_pool_is_a_reason_to_discover_again_not_to_stop() {
         let mut session = session_with(&["https://a.example/1"]);
         assert!(session.leads.len() < 10);
-        assert!(
-            session.wants_more_discovery(),
-            "a thin lead pool must never read as 'discovery exhausted'"
-        );
-        let next = session.next_discovery_query().expect("a variant remains");
-        assert_ne!(next, session.query);
+        // The authoritative answer comes from the stopping policy, not from a
+        // "is a variant left" flag: a thin pool with variants remaining must
+        // ask another question.
+        match session.discovery_decision(&ResearchObjective::default()) {
+            DiscoveryDecision::Discover(next) => assert_ne!(next, session.query),
+            other => panic!("a thin pool must discover again, got {other:?}"),
+        }
     }
 
     #[test]
@@ -1119,11 +1287,14 @@ mod tests {
         for query in asked {
             session.absorb_leads(Vec::new(), &query);
         }
-        assert!(
-            !session.wants_more_discovery(),
+        assert!(session.next_discovery_query().is_none());
+        // Every round was empty, so the stopping policy — not a leftover
+        // "variant exists" flag — is what ends the run.
+        assert_eq!(
+            session.discovery_decision(&ResearchObjective::default()),
+            DiscoveryDecision::NoProgress,
             "an exhausted family must say so rather than loop"
         );
-        assert!(session.next_discovery_query().is_none());
     }
 
     #[test]
