@@ -428,18 +428,22 @@ test("there is no script-evaluation tool exposed to the agent", () => {
 	}
 });
 
-test("the browser tool surface is exactly 34 tools", () => {
+test("the browser tool surface is exactly 39 tools", () => {
 	// A count, not a list, so adding a tool without updating the perception
 	// contract fails here. Eleven of them require a ref and a `pageStateId`; the
 	// stale-boundary tests in `browser-stale-recovery.test.ts` cover those.
+	// 39 = 36 + the three multi-source research stages: `browser_research_start`
+	// (coordinator: tab, engine home, visible search, results + ledger),
+	// `browser_research_expand` (one lead per call, persistent tabs, 10 domains)
+	// and `browser_research_takeover` (wall → human, task kept).
 	const source = readFileSync(join(EDITOR_TOOLS, "browser-tools.ts"), "utf8");
 	const tools = [...source.matchAll(/^\t\t(browser_[a-z_]+): tool\(\{/gm)].map(
 		(m) => m[1],
 	);
 	assert.equal(
 		tools.length,
-		34,
-		`expected 34 browser tools, found ${tools.length}`,
+		39,
+		`expected 39 browser tools, found ${tools.length}`,
 	);
 	assert.equal(
 		new Set(tools).size,
