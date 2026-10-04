@@ -355,6 +355,30 @@ mod tests {
         }));
     }
 
+    /// `unmapped=1` in `stream-end` is this chunk, not a dropped tool call:
+    /// OpenAI-shaped providers open every stream with a role-only preamble
+    /// (`delta` carries just `role`, no content/tool calls/finish reason),
+    /// which maps to zero gateway events by design. Pinned so a future
+    /// `unmapped=1` is read as "preamble seen" unless the count grows.
+    #[test]
+    fn role_only_preamble_maps_to_no_events() {
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}"#,
+        );
+        assert!(
+            events.is_empty(),
+            "role-only preamble must stay silent, got: {events:?}"
+        );
+        // A null finish reason alone is not terminal either.
+        let events = sse_payload_to_events(
+            r#"{"choices":[{"delta":{},"finish_reason":null}]}"#,
+        );
+        assert!(
+            events.is_empty(),
+            "null finish_reason must not end the stream, got: {events:?}"
+        );
+    }
+
     #[test]
     fn maps_provider_errors_and_ignores_heartbeats() {
         let events = feed(&strs(&[
