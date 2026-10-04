@@ -428,22 +428,25 @@ test("there is no script-evaluation tool exposed to the agent", () => {
 	}
 });
 
-test("the browser tool surface is exactly 39 tools", () => {
+test("the browser tool surface is exactly 41 tools", () => {
 	// A count, not a list, so adding a tool without updating the perception
 	// contract fails here. Eleven of them require a ref and a `pageStateId`; the
 	// stale-boundary tests in `browser-stale-recovery.test.ts` cover those.
-	// 39 = 36 + the three multi-source research stages: `browser_research_start`
+	// 41 = 36 + the FIVE multi-source research stages: `browser_research_start`
 	// (coordinator: tab, engine home, visible search, results + ledger),
-	// `browser_research_expand` (one lead per call, persistent tabs, 10 domains)
-	// and `browser_research_takeover` (wall → human, task kept).
+	// `browser_research_expand` (one lead per call, persistent tabs),
+	// `browser_research_discover` (the next related query on the SAME search tab,
+	// so the agent can close the discovery loop itself when a pool runs dry),
+	// `browser_research_takeover` (wall -> human, task kept) and
+	// `browser_research_resume` (wall -> verified recovery, on evidence only).
 	const source = readFileSync(join(EDITOR_TOOLS, "browser-tools.ts"), "utf8");
 	const tools = [...source.matchAll(/^\t\t(browser_[a-z_]+): tool\(\{/gm)].map(
 		(m) => m[1],
 	);
 	assert.equal(
 		tools.length,
-		39,
-		`expected 39 browser tools, found ${tools.length}`,
+		41,
+		`expected 41 browser tools, found ${tools.length}`,
 	);
 	assert.equal(
 		new Set(tools).size,
