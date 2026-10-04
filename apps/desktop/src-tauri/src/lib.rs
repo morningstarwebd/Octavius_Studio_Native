@@ -28,7 +28,7 @@ use tauri::State;
 
 // Rust AI Gateway shell surface (bridge-wiring gate §1): every registered
 // command must be DEFINED in this file. These eight thin endpoints take
-// `State<AppState>` — the one managed state — and delegate to the single
+// `State<'_, AppState>` — the one managed state — and delegate to the single
 // implementation in `ai::gateway`, re-rooting to the vault at `&state.ai`.
 use ai::credentials::AiStatus;
 use ai::gateway::{ConnectionTest, LlmRequest, LlmResponse};
@@ -204,6 +204,20 @@ pub struct AppState {
     /// must not become an 8 ms render cadence.
     pub preview_waker: PreviewWaker,
     pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
+    /// The **embedded** browser: a child `WS_CHILD` window with a WebView2
+    /// controller, parented to the Octavius window.
+    ///
+    /// Deliberately a separate field from `browser` above. That manager drives
+    /// the legacy external Chrome-for-Testing process and is what the agent
+    /// still talks to today; this one is the architecture the gates proved,
+    /// being brought into the product one slice at a time. Keeping them apart
+    /// means the transport swap (slice 5) is a change of what `browser` points
+    /// at, not a rewrite of it.
+    ///
+    /// Not a `Mutex`: the host is internally synchronised and is meant to be
+    /// reachable from any thread, because every one of its operations dispatches
+    /// onto the WebView2 UI thread itself.
+    pub browser_host: browser::host::BrowserHost,
     /// Rust AI Gateway state: the ONE LLM credential vault + in-flight
     /// inference streams. Agent X reaches providers only through here.
     pub ai: ai::credentials::AiGatewayState,
@@ -236,6 +250,7 @@ impl AppState {
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
             preview_waker: PreviewWaker::new(),
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
+            browser_host: browser::host::BrowserHost::new(),
             ai: ai::credentials::AiGatewayState::default(),
         }
     }
@@ -706,7 +721,7 @@ fn octavius_versions() -> Versions {
 #[tauri::command]
 fn octavius_new_project(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     name: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let (revision, changed) = {
@@ -810,7 +825,7 @@ fn octavius_pick_media() -> Option<String> {
 /// client-supplied string is no longer trusted — the store is the source of
 /// truth (plan §N12: native FS is the project store).
 #[tauri::command]
-fn octavius_project_save(state: State<AppState>, path: String) -> Result<ProjectIo, String> {
+fn octavius_project_save(state: State<'_, AppState>, path: String) -> Result<ProjectIo, String> {
     let store = state.store.lock();
     persistence_ops::save_project_to_file(&store.project, Path::new(&path))
         .map_err(|e| format!("{e:#}"))?;
@@ -827,7 +842,7 @@ fn octavius_project_save(state: State<AppState>, path: String) -> Result<Project
 #[tauri::command]
 fn octavius_project_load(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     path: String,
 ) -> Result<serde_json::Value, String> {
     let (project, _meta) =
@@ -866,7 +881,7 @@ fn octavius_project_load(
 #[tauri::command]
 fn octavius_project_hydrate(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     project: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let (project, _meta) =
@@ -893,7 +908,7 @@ fn octavius_project_hydrate(
 /// directory. Fails loudly when the platform reports no app-data directory —
 /// falling back to the CWD silently is how media becomes unresolvable.
 #[tauri::command]
-fn octavius_assets_init(app: tauri::AppHandle, state: State<AppState>) -> Result<String, String> {
+fn octavius_assets_init(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     use tauri::Manager;
     let base = app
         .path()
@@ -960,7 +975,7 @@ fn import_stored_media(state: &AppState, stored: &Path) -> Result<ImportResult, 
 /// `path` names the stored copy, which is what the timeline clip's
 /// `details.src` must carry so the native resolver can decode it.
 #[tauri::command]
-fn octavius_import_media(state: State<AppState>, path: String) -> Result<ImportResult, String> {
+fn octavius_import_media(state: State<'_, AppState>, path: String) -> Result<ImportResult, String> {
     let stored = project_ingest_source(&state, Path::new(&path))?;
     import_stored_media(&state, &stored)
 }
@@ -993,7 +1008,7 @@ fn blob_upload_start(state: &AppState, file_name: String) -> Result<String, Stri
 }
 
 #[tauri::command]
-fn octavius_ingest_blob_start(state: State<AppState>, file_name: String) -> Result<String, String> {
+fn octavius_ingest_blob_start(state: State<'_, AppState>, file_name: String) -> Result<String, String> {
     blob_upload_start(&state, file_name)
 }
 
@@ -1036,7 +1051,7 @@ fn blob_upload_chunk(state: &AppState, upload_id: &str, bytes: &[u8]) -> Result<
 /// Append one base64-encoded chunk to an in-flight migration upload.
 #[tauri::command]
 fn octavius_ingest_blob_chunk(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     upload_id: String,
     chunk_base64: String,
 ) -> Result<u64, String> {
@@ -1058,7 +1073,7 @@ fn blob_upload_abort(state: &AppState, upload_id: &str) -> bool {
 }
 
 #[tauri::command]
-fn octavius_ingest_blob_abort(state: State<AppState>, upload_id: String) -> Result<bool, String> {
+fn octavius_ingest_blob_abort(state: State<'_, AppState>, upload_id: String) -> Result<bool, String> {
     Ok(blob_upload_abort(&state, &upload_id))
 }
 
@@ -1099,7 +1114,7 @@ fn blob_upload_finish(state: &AppState, upload_id: &str) -> Result<PathBuf, Stri
 /// a `blob:` reference becomes a Rust-resolvable file in one transaction.
 #[tauri::command]
 fn octavius_ingest_blob_finish(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     upload_id: String,
 ) -> Result<ImportResult, String> {
     // `import_stored_media` registers the stored copy, so `result.path`
@@ -1114,7 +1129,7 @@ fn octavius_ingest_blob_finish(
 /// via `media_thumb` (ffmpeg resolver now canonical — divergence #5 closed).
 #[tauri::command]
 fn octavius_extract_thumbnail(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     asset_id: String,
     time_ms: f64,
     out_dir: String,
@@ -1172,7 +1187,7 @@ fn is_render_relevant(changed: &[String]) -> bool {
 #[tauri::command]
 fn octavius_dispatch(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     command: serde_json::Value,
 ) -> Result<bool, String> {
     let cmd: EditorCommand =
@@ -1250,7 +1265,7 @@ fn octavius_dispatch(
 #[tauri::command]
 fn octavius_drop_media(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     intent: serde_json::Value,
 ) -> Result<DropMediaResult, String> {
     let intent: DropIntent =
@@ -1286,16 +1301,81 @@ fn octavius_drop_media(
 }
 
 #[tauri::command]
-fn octavius_browser_status(state: State<AppState>) -> browser::runtime::BrowserStatus {
+fn octavius_browser_status(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> browser::runtime::BrowserStatus {
+    if state.browser_host.is_live() {
+        return state.browser.lock().embedded_status(&state.browser_host);
+    }
     state.browser.lock().status()
 }
 
+/// Opens the embedded browser.
+///
+/// **Async on purpose.** A sync Tauri command runs on the main thread — the same
+/// thread that must service the WebView2 message pump. Blocking that thread on
+/// the controller-creation channel starves the very callback the caller is
+/// waiting for: the completion could not be delivered until the 60s timeout
+/// released the waiter, which then arrived with nobody to receive it. Running
+/// the body on the async runtime keeps the pump free, so the controller callback
+/// is delivered the moment WebView2 produces it.
 #[tauri::command]
-fn octavius_browser_open(
+async fn octavius_browser_open(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
 ) -> Result<browser::runtime::BrowserStatus, String> {
-    let status = state.browser.lock().start()?;
+    // The embedded browser is the product browser. Opening it ensures the
+    // child WebView2, never an external Chrome window. The legacy worker
+    // launch path (`BrowserRuntimeManager::start`) has no production callers
+    // left — not from Agent X, not from the internal search/research/media
+    // flows, which all ensure and drive the embedded host. It is retained for
+    // unit tests and the ignored live smoke only.
+    let was_live = state.browser_host.is_live();
+    let profile = browser_host_profile_dir(&app);
+    if let Err(error) = state.browser_host.ensure(&app, profile) {
+        // Terminal-observable: a tool failure only reaches the model, so
+        // without this line the next debugging session starts from "it didn't
+        // open" with the HRESULT nowhere in the log. The full string (code +
+        // HRESULT + profile dir) is what distinguishes a broken runtime from
+        // a bad call — and the profile dir is the folder to move aside when
+        // the failure survives restarts and rebuilds.
+        crate::ai::trace::ai_trace("browser-open-failed", &error);
+        return Err(error);
+    }
+    if !was_live {
+        // A fresh ensure always leaves a blank tab behind
+        // (`host::ensure` creates one with no URL). Land it on a real search
+        // engine so the agent — and the user watching — sees a search box,
+        // not void. Resumed sessions are never touched: their tabs, cookies
+        // and auth survive intact. A failed landing (offline, slow first
+        // paint) must not fail the open itself, so the error is dropped.
+        let _ = agent_browser_request(
+            &app,
+            &state,
+            serde_json::json!({ "type": "page.navigate", "url": DEFAULT_SEARCH_ENGINE }),
+        );
+    }
+    // One observation, so the status below carries the page the browser
+    // actually opened on — the way the worker's `session.open` answers with an
+    // observation rather than an empty status.
+    let _ = agent_browser_request(
+        &app,
+        &state,
+        serde_json::json!({ "type": "page.observe" }),
+    );
+    let status = state.browser.lock().embedded_status(&state.browser_host);
+    crate::ai::trace::ai_trace(
+        "browser-open",
+        format!(
+            "transport=embedded-webview2 url={}",
+            status
+                .observation
+                .as_ref()
+                .map(|observation| observation.url.as_str())
+                .unwrap_or("-")
+        ),
+    );
     if let Some(observation) = &status.observation {
         app.emit("octavius://browser-event", observation)
             .map_err(|error| error.to_string())?;
@@ -1304,17 +1384,59 @@ fn octavius_browser_open(
 }
 
 #[tauri::command]
-fn octavius_browser_close(state: State<AppState>) -> Result<bool, String> {
+async fn octavius_browser_close(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    // Hide, never destroy: closing parks the browser exactly the way a React
+    // unmount does. The session — cookies, auth, tabs, takeover state —
+    // survives, and the teardown itself stays an explicit destroy.
+    if state.browser_host.is_live() {
+        state.browser_host.hide(&app)?;
+    }
     state.browser.lock().clear().map(|_| true)
 }
 
-#[tauri::command]
-fn octavius_browser_command(
-    app: tauri::AppHandle,
-    state: State<AppState>,
+/// Agent X browser transport: the embedded BrowserHost ONLY.
+///
+/// There is deliberately no worker fallback here. The previous shape routed to
+/// `BrowserRuntimeManager::request` when the host was not live, and `request`
+/// boots an external Chromium via `start()` — which is exactly how production
+/// Agent X runs kept producing `browser-start` / `browser-cdp-ready` /
+/// `browser-worker-ok` and a taskbar Chrome icon instead of the WebView2 child.
+/// When the host is not live this returns the embedded path's own
+/// `HOST_UNAVAILABLE` refusal (`request_embedded` fails closed before touching
+/// the worker) and the caller must open the browser first.
+///
+/// The same rule covers the internal flows: `octavius_web_search`,
+/// `octavius_media_search` (keyless) and `octavius_research_extract` ensure
+/// the host and drive it — no Agent X-reachable command can boot the legacy
+/// worker anymore. `BrowserRuntimeManager::request` is retained for unit
+/// tests and the ignored live smoke only.
+fn agent_browser_request(
+    app: &tauri::AppHandle,
+    state: &State<'_, AppState>,
     command: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let result = state.browser.lock().request(command)?;
+    state
+        .browser
+        .lock()
+        .request_embedded(command, &state.browser_host, app)
+}
+
+/// One browser command (navigate / click / type / perceive / …).
+///
+/// Async for the same reason as [`octavius_browser_open`]: the embedded CDP path
+/// blocks on WebView2 completion channels, and a sync command would do that
+/// blocking on the main thread — the thread whose message pump delivers those
+/// completions. Self-starvation, bounded by exactly the timeout being waited on.
+#[tauri::command]
+async fn octavius_browser_command(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    command: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let result = agent_browser_request(&app, &state, command)?;
     if let Some(observation) = result.get("observation") {
         app.emit("octavius://browser-event", observation)
             .map_err(|error| error.to_string())?;
@@ -1325,14 +1447,16 @@ fn octavius_browser_command(
 /// Perceive the page and return the typed `PageModel` (C27).
 ///
 /// Separate from `octavius_browser_command` because it returns a **typed** value
-/// rather than `serde_json::Value`. The legacy passthrough above is kept so
-/// `search.rs`, `research.rs` and `media_search.rs` keep working, but a caller
-/// that asks for a model should get one Rust has already validated - including
+/// rather than `serde_json::Value`. Like every other Agent X entry point it
+/// goes through `agent_browser_request` (embedded only): the internal
+/// search/research flows reach the worker by calling
+/// `BrowserRuntimeManager::request` directly, never through here. A caller
+/// that asks for a model gets one Rust has already validated - including
 /// the `trust` tag, which the old untyped path silently dropped (D5).
 #[tauri::command]
-fn octavius_browser_perceive(
+async fn octavius_browser_perceive(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     session_id: String,
     tab_id: Option<String>,
     level: Option<u8>,
@@ -1348,11 +1472,11 @@ fn octavius_browser_perceive(
     if let Some(tab_id) = tab_id {
         command["tabId"] = serde_json::json!(tab_id);
     }
-    let result = state.browser.lock().request(command)?;
+    let result = agent_browser_request(&app, &state, command)?;
     let model = result
         .get("model")
         .cloned()
-        .ok_or("PERCEPTION_FAILED: the worker returned no model")?;
+        .ok_or("PERCEPTION_FAILED: the browser returned no model")?;
     // A malformed model is refused here rather than handed on half-read.
     let parsed: browser::perception::model::PageModel =
         serde_json::from_value(model).map_err(|error| {
@@ -1365,17 +1489,17 @@ fn octavius_browser_perceive(
 
 /// Perform one action through the validated v1.2 path (C27).
 ///
-/// Every refusal the worker can produce - `STALE_PAGE`, `VERIFY_FAILED`,
+/// Every refusal either transport can produce - `STALE_PAGE`, `VERIFY_FAILED`,
 /// `CREDENTIAL_FIELD_BLOCKED`, the chord codes - arrives here as a typed error
 /// string with its code intact, so the editor can branch on the code rather than
 /// string-matching a message.
 #[tauri::command]
-fn octavius_browser_act(
+async fn octavius_browser_act(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     command: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let result = state.browser.lock().request(command)?;
+    let result = agent_browser_request(&app, &state, command)?;
     if let Some(observation) = result.get("observation") {
         app.emit("octavius://browser-event", observation)
             .map_err(|error| error.to_string())?;
@@ -1385,7 +1509,7 @@ fn octavius_browser_act(
 
 /// Worker stderr plus the protocol version and model-cache state (C27).
 #[tauri::command]
-fn octavius_browser_diagnostics(state: State<AppState>) -> serde_json::Value {
+fn octavius_browser_diagnostics(state: State<'_, AppState>) -> serde_json::Value {
     let manager = state.browser.lock();
     serde_json::json!({
         "stderr": manager.diagnostics(),
@@ -1395,16 +1519,21 @@ fn octavius_browser_diagnostics(state: State<AppState>) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn octavius_browser_stop(state: State<AppState>) -> Result<bool, String> {
-    let mut manager = state.browser.lock();
-    manager
-        .request(serde_json::json!({ "type": "session.pause" }))
-        .map(|_| true)
+async fn octavius_browser_stop(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    agent_browser_request(
+        &app,
+        &state,
+        serde_json::json!({ "type": "session.pause" }),
+    )
+    .map(|_| true)
 }
 
 #[tauri::command]
-fn octavius_browser_authorize(
-    state: State<AppState>,
+async fn octavius_browser_authorize(
+    state: State<'_, AppState>,
     action_type: String,
     target_id: String,
 ) -> Result<String, String> {
@@ -1412,30 +1541,247 @@ fn octavius_browser_authorize(
 }
 
 #[tauri::command]
-fn octavius_browser_list_sessions(state: State<AppState>) -> Vec<browser::runtime::BrowserStatus> {
-	vec![state.browser.lock().status()]
+fn octavius_browser_list_sessions(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Vec<browser::runtime::BrowserStatus> {
+    // Embedded only. A non-live host means no sessions — never a worker
+    // status, which would imply an external Chromium owns the session.
+    if state.browser_host.is_live() {
+        return vec![state.browser.lock().embedded_status(&state.browser_host)];
+    }
+    Vec::new()
 }
 
 /// GATE 8: browser-grounded web search (DDG primary + Bing fallback, no key).
-/// Uses an ephemeral tab; intermediate observations are NOT emitted — the UI
-/// receives the normalized report only.
+/// Runs over the embedded browser: the command ensures the host, the search
+/// runs in persistent visible tabs, and intermediate observations are NOT
+/// emitted — the UI receives the normalized report only (the tabs themselves
+/// are the visible evidence). The legacy worker is unreachable from here by
+/// construction: `web_search` takes the host, not a fallback.
 #[tauri::command]
 fn octavius_web_search(
-	state: State<AppState>,
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
 	query: String,
 	count: Option<u8>,
 ) -> Result<browser::search::WebSearchReport, String> {
-	browser::search::web_search(&mut state.browser.lock(), query, count)
+	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	browser::search::web_search(
+		&mut state.browser.lock(),
+		&state.browser_host,
+		&app,
+		query,
+		count,
+	)
+}
+
+/// Report one research task's measured progress.
+///
+/// Read-only. Exists so the agent can re-read coverage between expansion
+/// steps without having to keep its own count — which would be a claim, not a
+/// measurement.
+#[tauri::command]
+async fn octavius_browser_research_status(
+	state: State<'_, AppState>,
+	task_id: String,
+) -> Result<browser::research_session::TaskReport, String> {
+	let budget = browser::research_budget::ResearchBudget::MEDIA_WEB;
+	state
+		.browser
+		.lock()
+		.with_research_task(&task_id, |task| task.report(&budget))
+}
+
+/// Open the next discovered lead in its own persistent tab.
+///
+/// One lead per call, deliberately: a wall on the third site must not cost the
+/// other nine, and the agent stays able to steer between sites. The tab stays
+/// open — this is the visible trail.
+#[tauri::command]
+async fn octavius_browser_research_expand(
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	task_id: String,
+) -> Result<browser::research_expand::ExpandReport, String> {
+	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	browser::research_expand::expand_once(
+		&mut state.browser.lock(),
+		&state.browser_host,
+		&app,
+		&task_id,
+	)
+}
+
+/// Hand a tab to the human, keeping the tab, the session and the URL.
+///
+/// The deterministic half of the AUTH HARD-PAUSE. `browser_take_control` already
+/// does this; this command additionally records WHY (so the agent's next move
+/// is takeover rather than a retry) and leaves the research task untouched —
+/// no new tab, no new task, no lost session.
+#[tauri::command]
+async fn octavius_browser_research_takeover(
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	task_id: String,
+	tab_id: Option<String>,
+	reason: String,
+) -> Result<serde_json::Value, String> {
+let wanted = tab_id
+		.clone()
+		.or_else(|| state.browser_host.active_tab_id())
+		.ok_or_else(|| format!("{}: no embedded tab", browser::host::HOST_UNAVAILABLE))?;
+// Mark the domain blocked BEFORE the human touches anything, and only if it
+	// is genuinely one of this task's walls — a page the agent was reading when
+	// it hit a login is a source to come back to, not one to abandon.
+	//
+	// Both wall kinds count. A bot-protection interstitial is exactly as final
+	// as a login, and matching only `AuthRequired` meant a `wall_blocked` tab
+	// found nothing here.
+	let wall_url = {
+		let mut manager = state.browser.lock();
+		manager.with_research_task(&task_id, |task| {
+			task.outcomes
+				.iter()
+				.rev()
+				.find(|outcome| {
+					outcome.tab_id.as_deref() == Some(wanted.as_str())
+						&& matches!(
+							outcome.skipped,
+							Some(browser::research_session::SkipReason::AuthRequired)
+								| Some(browser::research_session::SkipReason::WallBlocked)
+						)
+				})
+				.map(|outcome| outcome.url.clone())
+		})?
+	};
+	if let Some(url) = wall_url {
+		let mut manager = state.browser.lock();
+		manager.with_research_task(&task_id, |task| {
+			task.mark_blocked(&url);
+			// The tab IS the challenge the human must solve. It must never be
+			// recycled into another site, whatever else the working set says.
+			task.protect_tab(&wanted);
+		})?;
+	}
+// Always address the tab we just resolved and possibly blocked, so ownership
+	// moves on exactly the surface the ledger recorded as the wall.
+	let mut command = serde_json::json!({ "type": "session.take_control", "tabId": serde_json::json!(wanted) });
+	let response = agent_browser_request(&app, &state, command)?;
+	crate::ai::trace::ai_trace(
+		"research-takeover",
+		format!("task={task_id} tab={wanted} reason={reason}"),
+	);
+	Ok(response)
+}
+
+/// Research-start coordinator: the deterministic initial search recipe.
+///
+/// ONE tool call runs the whole ghost-user opening — research tab, engine
+/// HOME, visible click/type/submit, results poll — through the same embedded
+/// funnel the agent drives by hand. The command ensures the host first (no
+/// worker fallback exists anywhere on this path), then emits the final
+/// observation so the panel shows the page the recipe actually landed on.
+#[tauri::command]
+async fn octavius_browser_research_start(
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	query: String,
+	count: Option<u8>,
+) -> Result<browser::research_start::ResearchStartReport, String> {
+	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	let mut manager = state.browser.lock();
+	// The task is minted BEFORE the search, so a failure mid-recipe still
+	// leaves a task holding the query: the agent can then report what was
+	// attempted, and a retry threads the same task instead of starting from
+	// nothing with a reset count.
+	let task_id = manager.create_research_task(query.clone(), "duckduckgo".to_string());
+	let mut report = match browser::research_start::begin(
+		&mut manager,
+		&state.browser_host,
+		&app,
+		query,
+		count,
+	) {
+		Ok(report) => report,
+		Err(error) => {
+			crate::ai::trace::ai_trace("research-start-aborted", format!("task={task_id} err={error}"));
+			return Err(error);
+		}
+	};
+	manager.with_research_task(&task_id, |task| {
+		task.search_tab = report.tab_id.clone();
+		task.record_leads(report.results.clone());
+	})?;
+	report.task_id = task_id;
+	drop(manager);
+	if !report.observation.is_null() {
+		app.emit("octavius://browser-event", &report.observation)
+			.map_err(|error| error.to_string())?;
+	}
+	Ok(report)
+}
+
+/// One adaptive discovery round for an existing research task.
+///
+/// The missing behaviour behind "thin coverage": a single result page cannot
+/// contain ten publishers, so a run that stops when its first page is exhausted
+/// stops at whatever that page happened to hold. This asks the next related
+/// question on the SAME search tab and folds whatever new domains it finds into
+/// the same task — same `task_id`, same ledger, same candidates.
+#[tauri::command]
+async fn octavius_browser_research_discover(
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	task_id: String,
+) -> Result<serde_json::Value, String> {
+	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	let mut manager = state.browser.lock();
+	let query = manager
+		.with_research_task(&task_id, |task| task.next_discovery_query())?
+		.ok_or_else(|| {
+			"RESEARCH_DISCOVERY_EXHAUSTED: every related query for this task has already been asked"
+				.to_string()
+		})?;
+	crate::ai::trace::ai_trace(
+		"research-discover",
+		format!("task={task_id} query={query:?}"),
+	);
+	let report = browser::research_start::discover_round(
+		&mut manager,
+		&state.browser_host,
+		&app,
+		&task_id,
+		query.clone(),
+		None,
+	)?;
+	let round = manager.with_research_task(&task_id, |task| {
+		task.search_tab = report.tab_id.clone();
+		task.absorb_leads(report.results.clone(), &query)
+	})?;
+	crate::ai::trace::ai_trace(
+		"research-discover-done",
+		format!("task={task_id} new_domains={}", round.new_domains),
+	);
+	Ok(serde_json::json!({
+		"task_id": task_id,
+		"query": query,
+		"state": report.state,
+		"url": report.url,
+		"results": report.results.len(),
+		"new_domains": round.new_domains,
+		"wants_more_discovery": manager.with_research_task(&task_id, |task| task.wants_more_discovery())?,
+	}))
 }
 
 #[tauri::command]
-fn octavius_browser_clear_session(state: State<AppState>) -> Result<bool, String> {
+async fn octavius_browser_clear_session(state: State<'_, AppState>) -> Result<bool, String> {
     state.browser.lock().clear().map(|_| true)
 }
 
 #[tauri::command]
-fn octavius_browser_window_set_bounds(
-    state: State<AppState>,
+async fn octavius_browser_window_set_bounds(
+    state: State<'_, AppState>,
     x: i32,
     y: i32,
     width: u32,
@@ -1449,23 +1795,144 @@ fn octavius_browser_window_set_bounds(
 }
 
 #[tauri::command]
-fn octavius_browser_window_minimize(state: State<AppState>) -> Result<bool, String> {
+async fn octavius_browser_window_minimize(state: State<'_, AppState>) -> Result<bool, String> {
     state.browser.lock().minimize().map(|_| true)
 }
 
 #[tauri::command]
-fn octavius_browser_window_maximize(state: State<AppState>) -> Result<bool, String> {
+async fn octavius_browser_window_maximize(state: State<'_, AppState>) -> Result<bool, String> {
     state.browser.lock().maximize().map(|_| true)
 }
 
 #[tauri::command]
-fn octavius_browser_window_close(state: State<AppState>) -> Result<bool, String> {
+async fn octavius_browser_window_close(state: State<'_, AppState>) -> Result<bool, String> {
     state.browser.lock().close_window().map(|_| true)
 }
 
 #[tauri::command]
-fn octavius_browser_window_front(state: State<AppState>) -> Result<bool, String> {
+async fn octavius_browser_window_front(state: State<'_, AppState>) -> Result<bool, String> {
     state.browser.lock().bring_to_front().map(|_| true)
+}
+
+// ---------------------------------------------------------------------------
+// Embedded browser host.
+//
+// These five commands are the whole native surface of the embedded browser, and
+// their split is the ownership contract from `browser::host` made visible at the
+// boundary:
+//
+//   ensure       → create the environment, the WS_CHILD window and the
+//                  controller. Idempotent, because a React remount must NOT
+//                  produce a second browser.
+//   set_bounds   → React reports the region it laid out. Native converts units,
+//                  reads the real viewport and webview origin, clamps, and
+//                  moves the child. Returns the plan it actually applied.
+//   set_visible  → hide or show. Hiding preserves the session; it is what a React
+//                  unmount calls. Destroying is a different, explicit command.
+//   session_info → what is alive, where, and on what URL. Never fails.
+//   destroy      → the real teardown. App shutdown and an explicit user reset
+//                  only.
+//
+// Note there is deliberately NO `set_window_*` pair for the embedded host: the
+// child has no title bar, no taskbar entry, and nothing to minimize, so the five
+// window commands above remain the legacy external-Chrome surface and keep
+// behaving exactly as they do today.
+// ---------------------------------------------------------------------------
+
+/// Where the embedded browser keeps its user data.
+///
+/// A dedicated folder rather than the legacy browser profile: that profile
+/// belongs to the external Chrome-for-Testing process and its lock file, and
+/// sharing it would mean two browsers fighting over one profile directory. This
+/// folder *is* the session, so it is deliberately stable across launches.
+fn browser_host_profile_dir(app: &tauri::AppHandle) -> PathBuf {
+    use tauri::Manager as _;
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("webview2-profile")
+}
+
+/// Where a freshly opened embedded browser lands.
+///
+/// Browser-first research starts on a real search engine, never on a blank
+/// tab and never on a provider site: the agent must discover sources through
+/// search, not jump to Pexels because an API named it. DuckDuckGo is the
+/// default because it needs no account and throws the fewest auth walls at an
+/// automation-shaped client — the exact friction the Cloudflare loop taught us
+/// to avoid. Only used on a fresh `browser_open` (the host was not live, so
+/// the tab is necessarily blank); resumed sessions are never navigated.
+const DEFAULT_SEARCH_ENGINE: &str = "https://duckduckgo.com/";
+
+#[tauri::command]
+async fn octavius_browser_host_ensure(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<browser::host::HostSessionInfo, String> {
+    let profile = browser_host_profile_dir(&app);
+    if let Err(error) = state.browser_host.ensure(&app, profile) {
+        crate::ai::trace::ai_trace("browser-host-ensure-failed", &error);
+        return Err(error);
+    }
+    Ok(state.browser_host.session_info(&app))
+}
+
+#[tauri::command]
+async fn octavius_browser_host_set_bounds(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<browser::region::RegionPlan, String> {
+    use tauri::Manager as _;
+    let scale = app
+        .get_webview_window("main")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    let rect = browser::region::CssRect::new(x, y, width, height);
+    state.browser_host.set_region(&app, rect, scale)
+}
+
+#[tauri::command]
+async fn octavius_browser_host_set_visible(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    visible: bool,
+) -> Result<bool, String> {
+    if visible {
+        state.browser_host.show(&app)?;
+    } else {
+        state.browser_host.hide(&app)?;
+    }
+    Ok(visible)
+}
+
+#[tauri::command]
+fn octavius_browser_host_session_info(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> browser::host::HostSessionInfo {
+    state.browser_host.session_info(&app)
+}
+
+#[tauri::command]
+async fn octavius_browser_host_destroy(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    state.browser_host.destroy(&app).map(|_| true)
+}
+
+/// Installed WebView2 Runtime version, without creating an environment, tab,
+/// or window. The discriminator for `BROWSER_HOST_RUNTIME_BROKEN`: if this
+/// answers, the runtime is present and the environment failure is in our call
+/// or our state (prime suspect: the profile dir named on the error); if this
+/// fails too, repair or reinstall the runtime.
+#[tauri::command]
+fn octavius_browser_host_runtime_version() -> Result<String, String> {
+    browser::host::webview2_runtime_version()
 }
 
 fn browser_asset_provenance(
@@ -1498,9 +1965,9 @@ fn browser_asset_provenance(
 }
 
 #[tauri::command]
-fn octavius_browser_import_download(
+async fn octavius_browser_import_download(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     download_id: String,
     expected_revision: Option<u64>,
 ) -> Result<ImportResult, String> {
@@ -1530,7 +1997,7 @@ fn octavius_browser_import_download(
 /// (including the content hash); the file on disk is imported as-is.
 fn commit_staged_import(
     app: &tauri::AppHandle,
-    state: &State<AppState>,
+    state: &State<'_, AppState>,
     path: &std::path::PathBuf,
     provenance: AssetProvenance,
     expected_revision: Option<u64>,
@@ -1573,6 +2040,7 @@ fn commit_staged_import(
 /// is ever required end to end.
 #[tauri::command]
 async fn octavius_media_search(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     query: String,
     page_size: Option<u32>,
@@ -1583,8 +2051,14 @@ async fn octavius_media_search(
         return Err("AI_MEDIA_INVALID_INTENT: search query is empty".into());
     }
     if api_key.trim().is_empty() {
+        // Keyless discovery runs over the embedded browser (persistent
+        // visible tabs), never the legacy worker. Ensuring first means the
+        // external Chromium is unreachable from here by construction.
+        state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
         return media_search::pexels_browser_search(
             &mut state.browser.lock(),
+            &state.browser_host,
+            &app,
             query.trim(),
             media_search::clamp_page_size(page_size.unwrap_or(12)) as usize,
         );
@@ -1645,9 +2119,9 @@ async fn octavius_media_fetch(
 }
 
 #[tauri::command]
-fn octavius_browser_add_to_timeline(
+async fn octavius_browser_add_to_timeline(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     download_id: String,
     target_track_id: Option<String>,
     drop_time_ms: Option<f64>,
@@ -1729,22 +2203,33 @@ fn octavius_browser_add_to_timeline(
 
 /// Structured extraction from ONE explicit https:// URL.
 ///
-/// Local and free: the owned Chromium reads the page, a dependency-free DOM
-/// parse shapes it to the requested schema. No LLM call, no network request,
-/// no API key. Fields the page does not expose come back in `missing` with
-/// `partial: true`.
+/// Local and free: the embedded browser reads the page into a persistent
+/// visible tab and a dependency-free DOM parse shapes it to the requested
+/// schema. No LLM call, no network request, no API key. Fields the page does
+/// not expose come back in `missing` with `partial: true`. The legacy worker
+/// is unreachable from here by construction: extraction takes the host.
 #[tauri::command]
 async fn octavius_research_extract(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     url: String,
     schema: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    research::research_extract(&state.ai, &state.browser, url, schema).await
+    state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+    research::research_extract(
+        &state.ai,
+        &state.browser,
+        &state.browser_host,
+        &app,
+        url,
+        schema,
+    )
+    .await
 }
 
 /// Undo the last undoable gesture on the managed store.
 #[tauri::command]
-fn octavius_undo(app: tauri::AppHandle, state: State<AppState>) -> bool {
+fn octavius_undo(app: tauri::AppHandle, state: State<'_, AppState>) -> bool {
     let (ok, revision, changed) = {
         let mut store = state.store.lock();
         let ok = store.undo();
@@ -1761,7 +2246,7 @@ fn octavius_undo(app: tauri::AppHandle, state: State<AppState>) -> bool {
 
 /// Redo the last undone gesture on the managed store.
 #[tauri::command]
-fn octavius_redo(app: tauri::AppHandle, state: State<AppState>) -> bool {
+fn octavius_redo(app: tauri::AppHandle, state: State<'_, AppState>) -> bool {
     let (ok, revision, changed) = {
         let mut store = state.store.lock();
         let ok = store.redo();
@@ -1781,7 +2266,7 @@ fn octavius_redo(app: tauri::AppHandle, state: State<AppState>) -> bool {
 /// `beginBatch`; Store::begin_batch nests, so re-entrant callers are safe).
 /// Infallible by construction — batching only arms depth bookkeeping.
 #[tauri::command]
-fn octavius_batch_begin(state: State<AppState>) {
+fn octavius_batch_begin(state: State<'_, AppState>) {
     state.store.lock().begin_batch();
 }
 
@@ -1791,7 +2276,7 @@ fn octavius_batch_begin(state: State<AppState>) {
 /// `octavius://project-changed` only when the close actually recorded a
 /// gesture (an empty batch changes nothing).
 #[tauri::command]
-fn octavius_batch_end(app: tauri::AppHandle, state: State<AppState>) {
+fn octavius_batch_end(app: tauri::AppHandle, state: State<'_, AppState>) {
     let (before, after, changed) = {
         let mut store = state.store.lock();
         let before = store.revision();
@@ -1811,7 +2296,7 @@ fn octavius_batch_end(app: tauri::AppHandle, state: State<AppState>) {
 /// pre-batch snapshot (TS `cancelBatch(restore)`); `false` drops the
 /// bookkeeping and keeps whatever the batch already applied.
 #[tauri::command]
-fn octavius_batch_cancel(app: tauri::AppHandle, state: State<AppState>, restore: bool) {
+fn octavius_batch_cancel(app: tauri::AppHandle, state: State<'_, AppState>, restore: bool) {
     let (before, after, changed) = {
         let mut store = state.store.lock();
         let before = store.revision();
@@ -1840,7 +2325,7 @@ fn octavius_batch_cancel(app: tauri::AppHandle, state: State<AppState>, restore:
 /// Content edit through the store: dispatch, then drop every cached frame
 /// (identical invalidation rule to `octavius_dispatch`) and publish
 /// `octavius://project-changed` when the store actually advanced.
-fn dispatch_content(app: &tauri::AppHandle, state: &State<AppState>, cmd: EditorCommand) -> bool {
+fn dispatch_content(app: &tauri::AppHandle, state: &State<'_, AppState>, cmd: EditorCommand) -> bool {
     let (applied, before, after, changed) = {
         let mut store = state.store.lock();
         let before = store.revision();
@@ -1864,7 +2349,7 @@ fn dispatch_content(app: &tauri::AppHandle, state: &State<AppState>, cmd: Editor
 /// `COPY_SELECTION` — buffer deep copies of `clip_ids` (empty ⇒ current
 /// selection). Store-local: never touches history or the project.
 #[tauri::command]
-fn octavius_clipboard_copy(state: State<AppState>, clip_ids: Vec<String>) -> bool {
+fn octavius_clipboard_copy(state: State<'_, AppState>, clip_ids: Vec<String>) -> bool {
     state.store.lock().copy_to_clipboard(&clip_ids)
 }
 
@@ -1873,7 +2358,7 @@ fn octavius_clipboard_copy(state: State<AppState>, clip_ids: Vec<String>) -> boo
 #[tauri::command]
 fn octavius_clipboard_paste(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     playhead_ms: Option<f64>,
 ) -> bool {
     dispatch_content(
@@ -1889,7 +2374,7 @@ fn octavius_clipboard_paste(
 #[tauri::command]
 fn octavius_clipboard_cut(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_ids: Vec<String>,
 ) -> bool {
     dispatch_content(
@@ -1901,7 +2386,7 @@ fn octavius_clipboard_cut(
 
 /// `EFFECT_COPY` — buffer the named effects of one clip.
 #[tauri::command]
-fn octavius_effect_copy(state: State<AppState>, clip_id: String, effect_ids: Vec<String>) -> bool {
+fn octavius_effect_copy(state: State<'_, AppState>, clip_id: String, effect_ids: Vec<String>) -> bool {
     state
         .store
         .lock()
@@ -1910,13 +2395,13 @@ fn octavius_effect_copy(state: State<AppState>, clip_id: String, effect_ids: Vec
 
 /// `EFFECT_COPY_ALL` — buffer every effect of one clip.
 #[tauri::command]
-fn octavius_effect_copy_all(state: State<AppState>, clip_id: String) -> bool {
+fn octavius_effect_copy_all(state: State<'_, AppState>, clip_id: String) -> bool {
     state.store.lock().copy_effects_to_clipboard(&clip_id, None)
 }
 
 /// `EFFECT_PASTE` — append the buffered effects with fresh ids (force-enabled).
 #[tauri::command]
-fn octavius_effect_paste(app: tauri::AppHandle, state: State<AppState>, clip_id: String) -> bool {
+fn octavius_effect_paste(app: tauri::AppHandle, state: State<'_, AppState>, clip_id: String) -> bool {
     dispatch_content(&app, &state, EditorCommand::EffectPaste { clipId: clip_id })
 }
 
@@ -1924,7 +2409,7 @@ fn octavius_effect_paste(app: tauri::AppHandle, state: State<AppState>, clip_id:
 #[tauri::command]
 fn octavius_keyframe_add(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     property: String,
     time_ms: f64,
@@ -1950,7 +2435,7 @@ fn octavius_keyframe_add(
 #[tauri::command]
 fn octavius_keyframe_update(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     property: String,
     keyframe_id: String,
@@ -1974,7 +2459,7 @@ fn octavius_keyframe_update(
 #[tauri::command]
 fn octavius_keyframe_remove(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     property: String,
     keyframe_id: String,
@@ -1994,7 +2479,7 @@ fn octavius_keyframe_remove(
 #[tauri::command]
 fn octavius_keyframe_move(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     property: String,
     keyframe_id: String,
@@ -2016,7 +2501,7 @@ fn octavius_keyframe_move(
 #[tauri::command]
 fn octavius_mask_add(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     mask: serde_json::Value,
     effect_id: Option<String>,
@@ -2036,7 +2521,7 @@ fn octavius_mask_add(
 #[tauri::command]
 fn octavius_mask_update(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     mask_id: String,
     mask: serde_json::Value,
@@ -2058,7 +2543,7 @@ fn octavius_mask_update(
 #[tauri::command]
 fn octavius_mask_remove(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip_id: String,
     mask_id: String,
     effect_id: Option<String>,
@@ -2079,7 +2564,7 @@ fn octavius_mask_remove(
 #[tauri::command]
 fn octavius_shape_add(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     clip: serde_json::Value,
     track_id: Option<String>,
 ) -> Result<bool, String> {
@@ -2097,7 +2582,7 @@ fn octavius_shape_add(
 
 /// Current undo/redo availability (drives the UI's disabled-state, like TS/// `canUndo`/`canRedo`).
 #[tauri::command]
-fn octavius_undo_redo_state(state: State<AppState>) -> UndoRedoState {
+fn octavius_undo_redo_state(state: State<'_, AppState>) -> UndoRedoState {
     let store = state.store.lock();
     UndoRedoState {
         can_undo: store.can_undo(),
@@ -2107,7 +2592,7 @@ fn octavius_undo_redo_state(state: State<AppState>) -> UndoRedoState {
 
 /// Return the entire current project (for UI hydration / diff / persistence UI).
 #[tauri::command]
-fn octavius_get_project(state: State<AppState>) -> Result<serde_json::Value, String> {
+fn octavius_get_project(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
@@ -2118,13 +2603,13 @@ fn octavius_get_project(state: State<AppState>) -> Result<serde_json::Value, Str
 /// Cheap (one integer under one lock), so gesture boundaries can poll it
 /// instead of re-serializing the whole project to detect drift.
 #[tauri::command]
-fn octavius_store_revision(state: State<AppState>) -> u64 {
+fn octavius_store_revision(state: State<'_, AppState>) -> u64 {
     state.store.lock().revision()
 }
 
 /// Return the project's media library as panel rows, newest first.
 #[tauri::command]
-fn octavius_get_media(state: State<AppState>) -> Vec<MediaRowView> {
+fn octavius_get_media(state: State<'_, AppState>) -> Vec<MediaRowView> {
     let store = state.store.lock();
     media_rows(&store)
         .into_iter()
@@ -2592,37 +3077,37 @@ impl AppState {
 
 /// Play. Restarts from 0 when parked at/past the end (TS play-after-end).
 #[tauri::command]
-fn octavius_playback_play(state: State<AppState>) -> PlaybackTransport {
+fn octavius_playback_play(state: State<'_, AppState>) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_play())
 }
 
 /// Pause (transport truth).
 #[tauri::command]
-fn octavius_playback_pause(state: State<AppState>) -> PlaybackTransport {
+fn octavius_playback_pause(state: State<'_, AppState>) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_pause())
 }
 
 /// Stop: pause + return playhead to 0.
 #[tauri::command]
-fn octavius_playback_stop(state: State<AppState>) -> PlaybackTransport {
+fn octavius_playback_stop(state: State<'_, AppState>) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_stop())
 }
 
 /// Seek to an absolute time (ms). Clamps into content and pauses (TS SEEK).
 #[tauri::command]
-fn octavius_playback_seek(state: State<AppState>, time_ms: f64) -> PlaybackTransport {
+fn octavius_playback_seek(state: State<'_, AppState>, time_ms: f64) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_seek(time_ms))
 }
 
 /// Frame step: ±1 frame (±1000/fps). A seek, so it pauses.
 #[tauri::command]
-fn octavius_playback_step_frame(state: State<AppState>, direction: i32) -> PlaybackTransport {
+fn octavius_playback_step_frame(state: State<'_, AppState>, direction: i32) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_step_frame(direction))
 }
 
 /// Set playback rate (clamped to [0.1, 4] like the SET_PLAYBACK_RATE reducer).
 #[tauri::command]
-fn octavius_playback_set_rate(state: State<AppState>, rate: f64) -> PlaybackTransport {
+fn octavius_playback_set_rate(state: State<'_, AppState>, rate: f64) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_set_rate(rate))
 }
 
@@ -2630,7 +3115,7 @@ fn octavius_playback_set_rate(state: State<AppState>, rate: f64) -> PlaybackTran
 /// loop, so it is intentionally not mirrored into the project.
 #[tauri::command]
 fn octavius_playback_set_loop(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     enabled: bool,
     in_ms: f64,
     out_ms: f64,
@@ -2640,7 +3125,7 @@ fn octavius_playback_set_loop(
 
 /// Read the current transport (UI hydration / polling fallback).
 #[tauri::command]
-fn octavius_playback_get_transport(state: State<AppState>) -> PlaybackTransport {
+fn octavius_playback_get_transport(state: State<'_, AppState>) -> PlaybackTransport {
     PlaybackTransport::from(state.playback.lock().transport)
 }
 
@@ -2681,12 +3166,12 @@ struct PreviewDiagnosticsView {
 }
 
 #[tauri::command]
-fn octavius_preview_diagnostics(state: State<AppState>) -> PreviewDiagnosticsView {
+fn octavius_preview_diagnostics(state: State<'_, AppState>) -> PreviewDiagnosticsView {
     preview_diagnostics_view(state.inner())
 }
 
 /// Body split out from the `#[tauri::command]` wrapper so tests can exercise
-/// the real logic. A `State<AppState>` cannot be constructed outside a running
+/// the real logic. A `State<'_, AppState>` cannot be constructed outside a running
 /// Tauri app, so a test that restates this body would keep passing while the
 /// command drifts — the same trap `cached_frame_rgba` was extracted to avoid.
 fn preview_diagnostics_view(state: &AppState) -> PreviewDiagnosticsView {
@@ -2720,7 +3205,7 @@ fn preview_diagnostics_view(state: &AppState) -> PreviewDiagnosticsView {
 /// Manual clock tick the UI can drive from its own rAF (alternative to the
 /// native clock thread). Advances and pauses at content end, mirrors to store.
 #[tauri::command]
-fn octavius_playback_tick(state: State<AppState>, dt_ms: f64) -> PlaybackTransport {
+fn octavius_playback_tick(state: State<'_, AppState>, dt_ms: f64) -> PlaybackTransport {
     PlaybackTransport::from(state.transport_tick(dt_ms).1)
 }
 
@@ -2728,7 +3213,7 @@ fn octavius_playback_tick(state: State<AppState>, dt_ms: f64) -> PlaybackTranspo
 /// directly) into the native clock so the two cannot diverge.
 #[tauri::command]
 fn octavius_playback_sync_from_store(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     playhead_ms: f64,
     playing: bool,
     rate: f64,
@@ -2904,7 +3389,7 @@ fn evaluated_frame_to_view(frame: &EvaluatedFrame) -> EvaluatedSceneView {
 /// ner-evaluation → EvaluatedFrame`) already applies N6 effects and N7
 /// transitions, so the view reflects the full chain state at that instant.
 #[tauri::command]
-fn octavius_evaluate_scene(state: State<AppState>, time_ms: f64) -> EvaluatedSceneView {
+fn octavius_evaluate_scene(state: State<'_, AppState>, time_ms: f64) -> EvaluatedSceneView {
     let frame = {
         let s = state.store.lock();
         evaluate_scene(&s.project, time_ms)
@@ -2914,7 +3399,7 @@ fn octavius_evaluate_scene(state: State<AppState>, time_ms: f64) -> EvaluatedSce
 
 /// Evaluate at the current store playhead (mirrors the native transport clock).
 #[tauri::command]
-fn octavius_evaluate_scene_at_playhead(state: State<AppState>) -> EvaluatedSceneView {
+fn octavius_evaluate_scene_at_playhead(state: State<'_, AppState>) -> EvaluatedSceneView {
     let frame = {
         let s = state.store.lock();
         evaluate_scene(&s.project, s.project.ui.playhead_time)
@@ -3192,7 +3677,7 @@ fn preview_readback_view(state: &AppState) -> Result<PreviewReadbackView, String
 }
 
 #[tauri::command]
-fn octavius_preview_readback(state: State<AppState>) -> Result<PreviewReadbackView, String> {
+fn octavius_preview_readback(state: State<'_, AppState>) -> Result<PreviewReadbackView, String> {
     preview_readback_view(&state)
 }
 
@@ -3210,7 +3695,7 @@ fn octavius_preview_readback(state: State<AppState>) -> Result<PreviewReadbackVi
 /// action, never a compiled-in default.
 #[tauri::command]
 fn octavius_preview_config(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     enabled: bool,
     width: u32,
     height: u32,
@@ -3220,7 +3705,7 @@ fn octavius_preview_config(
 
 /// Read the current preview configuration.
 #[tauri::command]
-fn octavius_preview_get_config(state: State<AppState>) -> PreviewConfig {
+fn octavius_preview_get_config(state: State<'_, AppState>) -> PreviewConfig {
     *state.preview.lock()
 }
 
@@ -3252,7 +3737,7 @@ fn octavius_preview_get_config(state: State<AppState>) -> PreviewConfig {
 /// Best-effort: on any error the sink stays silent and playback continues
 /// without audio.
 #[tauri::command]
-fn octavius_audio_load(state: State<AppState>, assets_dir: String) -> Result<(), String> {
+fn octavius_audio_load(state: State<'_, AppState>, assets_dir: String) -> Result<(), String> {
     // Phase 0: the live caller
     // passes "" — and "" now means the active project's asset directory, not
     // the process working directory. Audio and preview resolve against the
@@ -3345,7 +3830,7 @@ pub struct AudioSourceReport {
 
 /// Read the last audio media-resolution report.
 #[tauri::command]
-fn octavius_audio_diagnose(state: State<AppState>) -> Vec<AudioSourceReport> {
+fn octavius_audio_diagnose(state: State<'_, AppState>) -> Vec<AudioSourceReport> {
     state.audio_sources.lock().clone()
 }
 
@@ -3390,7 +3875,7 @@ fn waveform_mime(path: &std::path::Path) -> &'static str {
 /// A missing waveform therefore still means missing audio, not a 403.
 #[tauri::command]
 fn octavius_audio_waveform_bytes(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     native_path: String,
 ) -> Result<WaveformBytesView, String> {
     // Same base the mixer resolves against: one interpretation of storage.
@@ -3414,25 +3899,25 @@ fn octavius_audio_waveform_bytes(
 
 /// Start (or resume) native audio from the sink's current read position.
 #[tauri::command]
-fn octavius_audio_play(state: State<AppState>) {
+fn octavius_audio_play(state: State<'_, AppState>) {
     state.audio.lock().play();
 }
 
 /// Pause native audio (the device keeps running and emits silence).
 #[tauri::command]
-fn octavius_audio_pause(state: State<AppState>) {
+fn octavius_audio_pause(state: State<'_, AppState>) {
     state.audio.lock().pause();
 }
 
 /// Seek the native audio sink to an absolute playhead (ms).
 #[tauri::command]
-fn octavius_audio_seek(state: State<AppState>, time_ms: f64) {
+fn octavius_audio_seek(state: State<'_, AppState>, time_ms: f64) {
     state.audio.lock().seek(time_ms);
 }
 
 /// Set native audio output volume (0..1; clamped up to 4× inside the sink).
 #[tauri::command]
-fn octavius_audio_set_volume(state: State<AppState>, volume_0_1: f32) {
+fn octavius_audio_set_volume(state: State<'_, AppState>, volume_0_1: f32) {
     state.audio.lock().set_volume(volume_0_1);
 }
 
@@ -3440,19 +3925,19 @@ fn octavius_audio_set_volume(state: State<AppState>, volume_0_1: f32) {
 /// Linear in/out applied per frame on pull — the native side of the TS
 /// `audio-renderer` `linearRamp` preview fades. Rack DSP stays parked.
 #[tauri::command]
-fn octavius_audio_set_fade(state: State<AppState>, fade_in_ms: f64, fade_out_ms: f64) {
+fn octavius_audio_set_fade(state: State<'_, AppState>, fade_in_ms: f64, fade_out_ms: f64) {
     state.audio.lock().set_fade(fade_in_ms, fade_out_ms);
 }
 
 /// Current audio playhead in ms (the sink's device-derived clock).
 #[tauri::command]
-fn octavius_audio_playhead(state: State<AppState>) -> f64 {
+fn octavius_audio_playhead(state: State<'_, AppState>) -> f64 {
     state.audio.lock().current_playhead_ms()
 }
 
 /// Whether a real PCM buffer is loaded (so the UI can show an audio meter).
 #[tauri::command]
-fn octavius_audio_is_active(state: State<AppState>) -> bool {
+fn octavius_audio_is_active(state: State<'_, AppState>) -> bool {
     state.audio.lock().is_active()
 }
 
@@ -3485,19 +3970,19 @@ fn cache_stats_of(cache: &FrameCache) -> CacheStats {
 
 /// Current frame-cache usage.
 #[tauri::command]
-fn octavius_cache_stats(state: State<AppState>) -> CacheStats {
+fn octavius_cache_stats(state: State<'_, AppState>) -> CacheStats {
     cache_stats_of(&state.frame_cache.lock())
 }
 
 /// Drop every cached frame (project swap / undo / redo / revision bump).
 #[tauri::command]
-fn octavius_cache_clear(state: State<AppState>) {
+fn octavius_cache_clear(state: State<'_, AppState>) {
     state.frame_cache.lock().clear();
 }
 
 /// Resize the cache; shrinking evicts the oldest frames immediately.
 #[tauri::command]
-fn octavius_cache_set_capacity(state: State<AppState>, capacity: usize) -> CacheStats {
+fn octavius_cache_set_capacity(state: State<'_, AppState>, capacity: usize) -> CacheStats {
     state.frame_cache.lock().set_capacity(capacity);
     cache_stats_of(&state.frame_cache.lock())
 }
@@ -3505,14 +3990,14 @@ fn octavius_cache_set_capacity(state: State<AppState>, capacity: usize) -> Cache
 /// Invalidate cached coverage at/after `from_ms` — the TS edit-invalidation
 /// rule ("any clip edit drops baked/cached coverage at/after the edit time").
 #[tauri::command]
-fn octavius_cache_invalidate(state: State<AppState>, from_ms: f64) {
+fn octavius_cache_invalidate(state: State<'_, AppState>, from_ms: f64) {
     let fps = select_fps(&state.store.lock().project);
     state.frame_cache.lock().invalidate_from_ms(from_ms, fps);
 }
 
 /// Cache tier at a time — `"baked" | "cached" | "uncached"` (N4 cache-bar colors).
 #[tauri::command]
-fn octavius_cache_tier(state: State<AppState>, time_ms: f64) -> String {
+fn octavius_cache_tier(state: State<'_, AppState>, time_ms: f64) -> String {
     match state.frame_cache.lock().tier_at(time_ms) {
         octavius_playback::frame_cache::CacheTier::Baked => "baked".to_string(),
         octavius_playback::frame_cache::CacheTier::Cached => "cached".to_string(),
@@ -3681,7 +4166,7 @@ impl ner_runtime::EventSink for WorkerSink {
 #[tauri::command]
 fn octavius_export_start(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     output_path: String,
     asset_dir: String,
     fps: u32,
@@ -3865,19 +4350,19 @@ fn spawn_export_worker(app: tauri::AppHandle) {
 /// Ask a queued or running export to stop. A queued job never starts; a running
 /// one stops at the next frame boundary.
 #[tauri::command]
-fn octavius_export_cancel(state: State<AppState>, job_id: String) -> bool {
+fn octavius_export_cancel(state: State<'_, AppState>, job_id: String) -> bool {
     state.export.lock().manager.request_cancel(&job_id)
 }
 
 /// All export jobs, oldest first (render-queue panel rows).
 #[tauri::command]
-fn octavius_export_status(state: State<AppState>) -> Vec<ExportJob> {
+fn octavius_export_status(state: State<'_, AppState>) -> Vec<ExportJob> {
     state.export.lock().manager.jobs().to_vec()
 }
 
 /// Drop finished/failed/cancelled rows from the queue panel.
 #[tauri::command]
-fn octavius_export_clear(state: State<AppState>) {
+fn octavius_export_clear(state: State<'_, AppState>) {
     state.export.lock().manager.clear_finished();
 }
 
@@ -5379,7 +5864,7 @@ pub(crate) fn trace_counter(state: &AppState, counter: &'static str) {
 /// while `playing = 1` with a stalled `scheduler.desired_frame` means the
 /// clock stopped publishing.
 #[tauri::command]
-fn octavius_perf_snapshot(state: State<AppState>) -> std::collections::HashMap<String, u64> {
+fn octavius_perf_snapshot(state: State<'_, AppState>) -> std::collections::HashMap<String, u64> {
     /// Saturating float-millis → u64 for the gauge map (negative clamps to 0,
     /// huge values saturate instead of wrapping).
     fn millis_rounded(ms: f64) -> u64 {
@@ -5564,16 +6049,16 @@ fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> FrameKey {
 
 // ── Rust AI Gateway shell surface ────────────────────────────────────────
 // Thin `#[tauri::command]` endpoints (see imports note above): all logic
-// lives in `ai::gateway`; each wrapper only re-roots `State<AppState>` to
+// lives in `ai::gateway`; each wrapper only re-roots `State<'_, AppState>` to
 // the vault. Wire contract is unchanged (identical names + arg shapes).
 #[tauri::command]
-fn octavius_ai_status(state: State<AppState>) -> AiStatus {
+fn octavius_ai_status(state: State<'_, AppState>) -> AiStatus {
     ai::gateway::octavius_ai_status(&state.ai)
 }
 
 #[tauri::command]
 fn octavius_ai_configure(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     provider_id: String,
     model: String,
     api_key: String,
@@ -5583,7 +6068,7 @@ fn octavius_ai_configure(
 }
 
 #[tauri::command]
-fn octavius_ai_clear(state: State<AppState>, wipe_vault: bool) -> Result<bool, String> {
+fn octavius_ai_clear(state: State<'_, AppState>, wipe_vault: bool) -> Result<bool, String> {
     ai::gateway::octavius_ai_clear(&state.ai, wipe_vault)
 }
 
@@ -5605,7 +6090,7 @@ async fn octavius_ai_stream(
 }
 
 #[tauri::command]
-fn octavius_ai_cancel(state: State<AppState>, stream_id: String) -> Result<bool, String> {
+fn octavius_ai_cancel(state: State<'_, AppState>, stream_id: String) -> Result<bool, String> {
     ai::gateway::octavius_ai_cancel(&state.ai, stream_id)
 }
 
@@ -5661,7 +6146,7 @@ fn octavius_ai_trace_path() -> String {
 
 #[tauri::command]
 fn octavius_ai_activate_provider(
-    state: State<AppState>,
+    state: State<'_, AppState>,
     provider_id: String,
     model: String,
 ) -> Result<crate::ai::credentials::AiStatus, String> {
@@ -5806,6 +6291,11 @@ pub fn run() {
         octavius_browser_stop,
         octavius_browser_authorize,
         octavius_browser_list_sessions,
+        octavius_browser_research_start,
+    octavius_browser_research_discover,
+        octavius_browser_research_expand,
+        octavius_browser_research_status,
+        octavius_browser_research_takeover,
         octavius_web_search,
         octavius_media_search,
         octavius_media_fetch,
@@ -5817,6 +6307,12 @@ pub fn run() {
         octavius_browser_window_maximize,
         octavius_browser_window_close,
         octavius_browser_window_front,
+        octavius_browser_host_ensure,
+        octavius_browser_host_set_bounds,
+        octavius_browser_host_set_visible,
+        octavius_browser_host_session_info,
+        octavius_browser_host_destroy,
+        octavius_browser_host_runtime_version,
         octavius_research_extract,
         octavius_ai_status,
         octavius_ai_configure,
@@ -5883,6 +6379,138 @@ mod tests {
     #[test]
     fn ping_is_stable() {
         assert_eq!(octavius_ping(), "octavius-ok");
+    }
+
+    #[test]
+    fn agent_browser_commands_never_touch_the_worker() {
+        // Hard cutover tripwire for the production `browser-start` regression:
+        // Agent X runs kept booting the external Chromium worker
+        // (`browser-start` / `browser-cdp-ready` / `browser-worker-ok` +
+        // taskbar icon) because the old router fell back to
+        // `BrowserRuntimeManager::request` whenever the embedded host was not
+        // live yet. Every Agent X browser entry point must now go through
+        // `agent_browser_request` (embedded `BrowserHost` only, fails closed
+        // with `HOST_UNAVAILABLE` otherwise); the worker stays reachable ONLY
+        // from the internal flows that own it (`search.rs`, `research.rs`,
+        // `media_search.rs`, which call the manager directly).
+        //
+        // Same `include_str!` technique as
+        // `no_statement_acquires_the_preview_lock_twice` below: deliberately
+        // NOT a parser, scoped to the production region before this crate's
+        // single `mod tests`.
+        let src = include_str!("lib.rs");
+        let (production, _) = src
+            .split_once("mod tests {")
+            .unwrap_or_else(|| {
+                panic!("no `mod tests` found in lib.rs; update this guard's scope")
+            });
+        // The single embedded-only funnel exists.
+        assert!(
+            production.contains("fn agent_browser_request("),
+            "agent_browser_request is gone; Agent X browser commands lost their embedded-only funnel"
+        );
+        // The old fallback shapes are gone: the router name itself, and any
+        // direct manager call (which boots Chromium via `start()`). Note
+        // `.lock().request_embedded(` does NOT match the banned needle — the
+        // `(` must follow `request` immediately.
+        for banned in ["routed_browser_request", ".lock().request("] {
+            assert!(
+                !production.contains(banned),
+                "`{banned}` is back in lib.rs production: an Agent X path can reach the legacy worker again"
+            );
+        }
+        // Every Agent X entry point routes through the funnel. Each slice runs
+        // from its `fn NAME(` to the next top-level `fn ` (top-level fns start
+        // at column 0; methods are indented, closures never start a line).
+        fn body<'a>(production: &'a str, name: &str) -> &'a str {
+            let anchor = format!("fn {name}(");
+            let start = production.find(&anchor).unwrap_or_else(|| {
+                panic!("`{name}` not found in lib.rs production; guard is stale")
+            });
+            let rest = &production[start..];
+            match rest[anchor.len()..].find("\nfn ") {
+                Some(end) => &rest[..anchor.len() + end],
+                None => rest,
+            }
+        }
+        for entry in [
+            "octavius_browser_open",
+            "octavius_browser_command",
+            "octavius_browser_perceive",
+            "octavius_browser_act",
+            "octavius_browser_stop",
+        ] {
+            assert!(
+                body(production, entry).contains("agent_browser_request"),
+                "`{entry}` bypasses agent_browser_request: it can reach the legacy worker"
+            );
+        }
+        // Sessions never report a worker status: no live host means no
+        // sessions, not an external Chromium owning one.
+        let sessions = body(production, "octavius_browser_list_sessions");
+        assert!(
+            sessions.contains("embedded_status"),
+            "list_sessions lost its embedded status path"
+        );
+        assert!(
+            !sessions.contains(".lock().status()"),
+            "list_sessions reports worker status again"
+        );
+        // A fresh open lands on a real search engine (browser-first research
+        // starts at search, never on a blank tab or a provider site); resumed
+        // sessions are never navigated.
+        let open = body(production, "octavius_browser_open");
+        assert!(
+            open.contains("DEFAULT_SEARCH_ENGINE"),
+            "browser_open no longer lands a fresh browser on the default search engine"
+        );
+        assert!(
+            open.contains("was_live"),
+            "browser_open lost its fresh-vs-resumed distinction; resumed sessions could be navigated away"
+        );
+        // The internal flows moved with the cutover: web_search,
+        // keyless media search, research extraction and the research-start
+        // coordinator ensure the host and drive it. A successful run must
+        // contain no `browser-start`, so none of them may reach the worker
+        // either.
+        for entry in [
+            "octavius_web_search",
+            "octavius_media_search",
+            "octavius_research_extract",
+            "octavius_browser_research_start",
+        ] {
+            assert!(
+                body(production, entry).contains("browser_host.ensure"),
+                "`{entry}` does not ensure the embedded host: it can reach the legacy worker"
+            );
+        }
+        // Backend tripwire: the internal flows drive the embedded
+        // transport directly. The banned needle is the worker call shape
+        // (`.request(serde_json` — note `request_embedded(serde_json` does
+        // NOT match it: `_`, not `(`, follows `request`).
+        for (file, source) in [
+            ("browser/search.rs", include_str!("browser/search.rs")),
+            ("research.rs", include_str!("research.rs")),
+            ("media_search.rs", include_str!("media_search.rs")),
+            (
+                "browser/research_start.rs",
+                include_str!("browser/research_start.rs"),
+            ),
+            (
+                "browser/research_expand.rs",
+                include_str!("browser/research_expand.rs"),
+            ),
+        ] {
+            let code = source.split("mod tests").next().unwrap_or(source);
+            assert!(
+                !code.contains(".request(serde_json"),
+                "{file} calls the legacy worker again: an Agent X run can boot external Chromium"
+            );
+            assert!(
+                code.contains("request_embedded"),
+                "{file} lost its embedded transport: the flow has no browser left"
+            );
+        }
     }
 
     #[test]
