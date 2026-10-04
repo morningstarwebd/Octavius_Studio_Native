@@ -150,6 +150,26 @@ pub fn scroll_model(viewport: &Viewport) -> Scroll {
     }
 }
 
+/// A coarse band for a count, so ordinary churn cannot move the page id.
+///
+/// Exact counts made the id hypersensitive: DuckDuckGo's home page rotates
+/// promotional tiles, so `element_count`/`entity_count` fluctuated by a couple
+/// between two perceives seconds apart. Every ref then read as `STALE_PAGE` and
+/// the research coordinator could not click a search box it had just found on a
+/// page that had not meaningfully changed. Powers of two keep the property the
+/// id exists for — a real structural change (10 → 40 elements) still crosses a
+/// band and moves the id — while absorbing the noise a live page produces.
+fn band(count: usize) -> usize {
+    if count < 2 {
+        return count;
+    }
+    let mut edge = 1usize;
+    while edge.saturating_mul(2) <= count {
+        edge *= 2;
+    }
+    edge
+}
+
 /// A page identity that changes when the page meaningfully changes.
 ///
 /// Deliberately derived from observable page state rather than a CDP loader id:
@@ -157,7 +177,11 @@ pub fn scroll_model(viewport: &Viewport) -> Scroll {
 /// on navigation so [`crate::browser::perception::cache`] treats the next
 /// observation as mandatory rather than optional.
 pub fn state_id(url: &str, loading: bool, element_count: usize, entity_count: usize) -> String {
-    format!("{url}|{loading}|{element_count}|{entity_count}")
+    format!(
+        "{url}|{loading}|{}|{}",
+        band(element_count),
+        band(entity_count)
+    )
 }
 
 /// Bounded page prose, for the agent to read when elements are not enough.
@@ -410,6 +434,24 @@ mod tests {
         assert_ne!(
             state_id("https://a.com", false, 10, 2),
             state_id("https://a.com", true, 10, 2)
+        );
+    }
+
+    #[test]
+    fn page_churn_does_not_invalidate_refs() {
+        // The live failure: a page whose promotional tiles rotate changed its
+        // element count by a couple between two perceives, and every ref read
+        // as stale. Identity must survive ordinary churn…
+        let before = state_id("https://duckduckgo.com/", false, 131, 44);
+        let after = state_id("https://duckduckgo.com/", false, 133, 45);
+        assert_eq!(
+            before, after,
+            "a couple of elements coming and going is not a page change"
+        );
+        // …while a real structural change still moves it.
+        assert_ne!(
+            before,
+            state_id("https://duckduckgo.com/", false, 400, 90)
         );
     }
 
