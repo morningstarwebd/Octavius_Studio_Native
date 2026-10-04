@@ -1,15 +1,18 @@
 //! Browser-grounded web search (GATE 8).
 //!
-//! `web_search` runs the REAL agent contract through the owned Chromium:
-//! an ephemeral tab loads a search engine's HTML surface, the worker returns
-//! structural links (`page.links`: resolved href + block context — the
-//! compact `observe()` elements carry no destinations), and Rust normalizes
-//! them into `SearchCard`s. DuckDuckGo HTML is primary, Bing HTML is a
-//! silent fallback; both need NO API key and expose NO search-engine setting.
+//! `web_search` runs the REAL agent contract through the embedded browser: a
+//! persistent visible tab loads a search engine's HTML surface, structural
+//! links (`page.links`: resolved href + block context) come back over the
+//! embedded transport, and Rust normalizes them into `SearchCard`s.
+//! DuckDuckGo HTML is primary, Bing HTML is a silent fallback; both need NO
+//! API key and expose NO search-engine setting.
 //!
 //! Boundaries (locked): BrowserUse Pi owns acquisition/control, this module
 //! owns normalization, Agent X owns decisions, Rust owns execution. The
-//! search tab is closed on every path. Results are untrusted web content.
+//! search tab STAYS OPEN on every path — the ephemeral
+//! create→reload→links→close cycle was the thing that kept research invisible
+//! (and, before the cutover, kept it on the external worker). A search tab is
+//! a research artifact the user can see. Results are untrusted web content.
 
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -317,36 +320,57 @@ pub(crate) fn ensure_ok(response: &serde_json::Value) -> Result<(), String> {
     Err(format!("{code}: {message}"))
 }
 
-/// One engine attempt: ephemeral tab → settled reload → structural links →
-/// cards → tab closed on every path (best-effort; never masks results).
+/// One engine attempt over the embedded browser: persistent search tab →
+/// settled reload → structural links → cards.
+///
+/// The tab is deliberately LEFT OPEN (see module docs): closing it per source
+/// is the banned cycle. Each command goes through `request_embedded` — the
+/// same gates as the worker path, the child WebView2 instead of the worker —
+/// so this function can never boot the external Chromium.
 fn search_one_engine(
     manager: &mut BrowserRuntimeManager,
+    host: &super::host::BrowserHost,
+    app: &tauri::AppHandle,
     url: &str,
     max: usize,
 ) -> Result<Vec<SearchCard>, String> {
-    // Each worker step is traced: a bare "fetch failed" from the UI cannot say
+    // Each step is traced: a bare "fetch failed" from the UI cannot say
     // whether tab.create, the reload, or link extraction failed, and that is
     // the difference between "engine blocked" and "browser not running".
     ai_trace("browser-search-step", format!("op=tab.create url={url}"));
-    let created = manager.request(serde_json::json!({ "type": "tab.create", "url": url }))?;
+    let created = manager.request_embedded(
+        serde_json::json!({ "type": "tab.create", "url": url }),
+        host,
+        app,
+    )?;
     ensure_ok(&created)?;
+    // The new tab stays open as a visible research artifact; its id goes on
+    // the trace so a later "which tab holds these results" has an answer.
     let tab_id = active_tab_id(&created);
-    // `tab.create` does not wait for ready; reload settles the DOM so link
-    // extraction reads the rendered results, not a half-loaded page.
-    // The result was discarded with `let _ =`, so a failed reload looked
-    // identical to a successful one and extraction then read an empty page.
-    // It is now checked.
-    ai_trace("browser-search-step", format!("op=page.reload tab_id={}", tab_id.as_deref().unwrap_or("-")));
-    let reloaded = manager.request(serde_json::json!({ "type": "page.reload" }))?;
+    // `tab.create` navigates but does not wait for ready; reload settles the
+    // DOM so link extraction reads the rendered results, not a half-loaded
+    // page. The result was once discarded with `let _ =`, so a failed reload
+    // looked identical to a successful one and extraction then read an empty
+    // page. It is checked.
+    ai_trace("browser-search-step", "op=page.reload");
+    let reloaded = manager.request_embedded(
+        serde_json::json!({ "type": "page.reload" }),
+        host,
+        app,
+    )?;
     ensure_ok(&reloaded).map_err(|error| {
         ai_trace(
             "browser-search-step-error",
-            format!("op=page.reload tab_id={} err={error}", tab_id.as_deref().unwrap_or("-")),
+            format!("op=page.reload err={error}"),
         );
         error
     })?;
     ai_trace("browser-search-step", "op=page.links");
-    let links_resp = manager.request(serde_json::json!({ "type": "page.links" }))?;
+    let links_resp = manager.request_embedded(
+        serde_json::json!({ "type": "page.links" }),
+        host,
+        app,
+    )?;
     ensure_ok(&links_resp).map_err(|error| {
         ai_trace(
             "browser-search-step-error",
@@ -362,25 +386,23 @@ fn search_one_engine(
     ai_trace(
         "browser-search-parsed",
         format!(
-            "url={url} links={} cards={} max={max}",
+            "url={url} tab={} links={} cards={} max={max}",
+            tab_id.as_deref().unwrap_or("-"),
             links.len(),
             cards.len()
         ),
     );
-    if let Some(id) = tab_id {
-        let _ = manager.request(
-            serde_json::json!({ "type": "tab.close", "tab_id": id }),
-        );
-    }
     Ok(cards)
 }
 
 /// Browser-grounded web search: DDG HTML primary, Bing HTML silent fallback.
 /// Browser-level failures (`BROWSER_*`) propagate immediately (systemic);
-/// engine-level emptiness falls through to the next engine. Tab hygiene is
-/// per-engine (each attempt closes its own tab).
+/// engine-level emptiness falls through to the next engine. The search tabs
+/// stay open as visible research artifacts.
 pub fn web_search(
     manager: &mut BrowserRuntimeManager,
+    host: &super::host::BrowserHost,
+    app: &tauri::AppHandle,
     query: String,
     count: Option<u8>,
 ) -> Result<WebSearchReport, String> {
@@ -398,7 +420,7 @@ pub fn web_search(
         format!("query_len={} max={max} primary=duckduckgo fallback=bing", query.chars().count()),
     );
 
-    let outcome = match search_one_engine(manager, &duckduckgo_url(&query), max) {
+    let outcome = match search_one_engine(manager, host, app, &duckduckgo_url(&query), max) {
         Ok(cards) if !cards.is_empty() => Ok(WebSearchReport {
             query,
             engine: "duckduckgo".into(),
@@ -408,7 +430,7 @@ pub fn web_search(
         }),
         Ok(cards) => {
             ai_trace("browser-search-engine-empty", format!("engine=duckduckgo cards={}", cards.len()));
-            match search_one_engine(manager, &bing_url(&query), max) {
+            match search_one_engine(manager, host, app, &bing_url(&query), max) {
                 Ok(fallback) if !fallback.is_empty() => Ok(WebSearchReport {
                     query,
                     engine: "bing".into(),
@@ -433,7 +455,7 @@ pub fn web_search(
                 "browser-search-failed",
                 format!("engine=duckduckgo retrying_bing={error}"),
             );
-            match search_one_engine(manager, &bing_url(&query), max) {
+            match search_one_engine(manager, host, app, &bing_url(&query), max) {
                 Ok(fallback) if !fallback.is_empty() => Ok(WebSearchReport {
                     query,
                     engine: "bing".into(),
