@@ -8,6 +8,7 @@ import {
 	useActivity,
 } from "./activity-feed";
 import { browserService } from "./browser-agent-client";
+import { useEmbeddedBrowserSurface } from "./embedded-surface";
 import {
 	ACTION_GROUPS,
 	type ActionGroup,
@@ -32,8 +33,10 @@ const MAX_SHOWN = 60;
 /**
  * Agent X Browser — floating Octavius-owned browser workspace.
  *
- * The real webpage renders in the Octavius-owned Chromium window (the same session
- * Agent X drives over CDP). This shell is the Octavius chrome around it.
+ * The real webpage renders in the embedded child WebView2 (the same session
+ * Agent X drives over CDP), positioned over the surface below by the native
+ * host. This shell is the Octavius chrome around it: tabs, address, takeover
+ * controls, and the structured model Agent X acts on.
  *
  * **It never renders screenshots or a fake DOM.** The panel below is the same
  * structured model Agent X acts on — the same refs, the same entity grouping, the
@@ -50,7 +53,11 @@ export function BrowserAgentWindow() {
 	const [address, setAddress] = useState("");
 	const [typeText, setTypeText] = useState("");
 	const [selectedRef, setSelectedRef] = useState("");
-	const [intent, setIntent] = useState<PerceptionIntent>("generic");
+	// The panel's own refresh intent. Fixed: the user expresses intent through
+	// Agent X; the panel never picks the capability. Agent X's own perceive
+	// calls carry their own intent through the tool — this state only feeds
+	// the manual refresh below.
+	const [intent] = useState<PerceptionIntent>("generic");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [minimized, setMinimized] = useState(false);
@@ -59,6 +66,16 @@ export function BrowserAgentWindow() {
 	const [cursor, setCursor] = useState<"os" | "cdp-fallback" | null>(null);
 	const activity = useActivity();
 	const booted = useRef(false);
+	/**
+	 * The rectangle native paints the embedded browser into. React only ever
+	 * reports this element's geometry (see `embedded-surface.ts`); the child
+	 * `WS_CHILD` window, its session, and its lifetime are all native-owned.
+	 * Reporting is active exactly while this panel is on screen: unmounting
+	 * hides the browser but never destroys it.
+	 */
+	const surfaceRef = useRef<HTMLDivElement | null>(null);
+	const { session: embeddedSession, error: embeddedError } =
+		useEmbeddedBrowserSurface(surfaceRef, !hidden && !minimized);
 
 	const perceive = useCallback(
 		async (nextIntent: PerceptionIntent = intent) => {
@@ -165,13 +182,25 @@ export function BrowserAgentWindow() {
 	const ownership = ownershipView(model, observation?.owner);
 	const activeTabId = model?.tab.id ?? observation?.activeTabId ?? "";
 
-	// Group, filter by the declared intent, then cap — the same three steps the
+	// What the panel filters by is DERIVED from agent-owned state, never picked
+	// by the user: an auth wall narrows to the auth groups, everything else
+	// shows the generic slice. The locked rule is "the user expresses intent;
+	// Agent X chooses the internal capability" — a "What the agent is doing"
+	// picker inverts it, so there is no picker. The read-only status line
+	// below reports; it never decides.
+	const viewIntent: PerceptionIntent =
+		ownership.state === "auth_required" ||
+		ownership.state === "captcha_required"
+			? "auth"
+			: "generic";
+
+	// Group, filter by the derived intent, then cap — the same three steps the
 	// worker runs, in the same order. `grouping.ts` explains why this is a
 	// mirrored copy and which test proves the two agree.
 	const grouped = useMemo(() => {
 		if (!model) return null;
-		return filterGroups(groupElements(model.interactive, 40), intent);
-	}, [model, intent]);
+		return filterGroups(groupElements(model.interactive, 40), viewIntent);
+	}, [model, viewIntent]);
 
 	// A hide that preserved the session would be a lie if it called `close()`.
 	// §78: hide ≠ cancel. The session, its tabs and its page state all survive.
@@ -436,24 +465,12 @@ export function BrowserAgentWindow() {
 					{model?.page.title || observation?.title || "New tab"}
 				</span>
 				{model ? (
-					<select
-						value={intent}
-						onChange={(e) => {
-							const next = e.target.value as PerceptionIntent;
-							setIntent(next);
-							void run(`Reading the page for ${next.replace("_", " ")}`, () =>
-								perceive(next),
-							);
-						}}
+					<span
 						aria-label="What the agent is doing"
 						className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-white/60"
 					>
-						<option value="generic">generic</option>
-						<option value="search">search</option>
-						<option value="media_research">media research</option>
-						<option value="auth">auth</option>
-						<option value="navigation">navigation</option>
-					</select>
+						{ownership.label}
+					</span>
 				) : null}
 				{ownership.action === "resume" ? (
 					<button
@@ -483,6 +500,34 @@ export function BrowserAgentWindow() {
 					>
 						Take Control
 					</button>
+				)}
+			</div>
+
+			{/*
+			 * The embedded browser surface. Native paints the child WebView2 into
+			 * exactly this rectangle; React only reports its geometry (see
+			 * `embedded-surface.ts`). When the host is live the placeholder below is
+			 * covered by the real page — it is what a screenshot-less web preview,
+			 * a test renderer, or a shell without the host sees instead.
+			 */}
+			<div
+				ref={surfaceRef}
+				data-testid="embedded-browser-surface"
+				aria-label="Live browser page"
+				className="h-[38%] min-h-52 shrink-0 border-b border-white/10 bg-black/45"
+			>
+				{embeddedSession?.live ? null : (
+					<div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
+						<div className="text-[11px] text-white/55">
+							Live page renders here — inside Octavius, no separate window
+						</div>
+						<div className="max-w-full truncate font-mono text-[10px] text-white/35">
+							{embeddedError ??
+								(embeddedSession
+									? "Starting the embedded browser…"
+									: "Waiting for the browser surface…")}
+						</div>
+					</div>
 				)}
 			</div>
 
