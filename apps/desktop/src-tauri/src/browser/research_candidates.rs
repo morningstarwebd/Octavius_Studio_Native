@@ -221,6 +221,48 @@ const WALL_TITLES: &[&str] = &[
     "too many requests",
 ];
 
+/// Title fragments of an objective page-state failure: the server or the app
+/// itself says the page is not there. Matched against the **title only**,
+/// never the body, for the same reason as [`wall_title`]: body text would
+/// turn prose about missing things into a verdict about the page.
+///
+/// Deliberately narrow: HTTP 404/410 and obvious missing-page
+/// interstitials. NOT a quality judgment — "Video unavailable", "private
+/// video", "removed for terms of service" are all real states of real pages,
+/// and deciding those takes context this layer does not have. A title this
+/// matches is a page that never loaded, and admitting it as a candidate is
+/// how a 404 ends up ranked as footage.
+const NOT_FOUND_TITLES: &[&str] = &[
+    "page not found",
+    "error 404",
+    "404 error",
+    "404 not found",
+    "page cannot be found",
+    "page could not be found",
+    "page doesn't exist",
+    "page does not exist",
+    "content not found",
+    "video not found",
+    "file not found",
+];
+
+/// Is this page a missing-page interstitial rather than content?
+pub fn not_found_title(title: &str) -> bool {
+    let needle: String = title
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '.' && *c != '!' && *c != '?')
+        .collect();
+    NOT_FOUND_TITLES.iter().any(|fragment| {
+        let folded: String = fragment
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace() && *c != '.' && *c != '!' && *c != '?')
+            .collect();
+        !folded.is_empty() && needle.contains(&folded)
+    })
+}
+///
 /// Is this page an anti-bot interstitial rather than content?
 ///
 /// A Cloudflare challenge rendered as `title: "Just a moment…"` was normalized
@@ -249,7 +291,7 @@ pub fn wall_title(title: &str) -> bool {
 
 #[cfg(test)]
 mod wall_tests {
-    use super::wall_title;
+    use super::{not_found_title, wall_title};
 
     #[test]
     fn a_cloudflare_challenge_is_a_wall() {
@@ -271,6 +313,32 @@ mod wall_tests {
         assert!(!wall_title("Cloudflare CDN status: all systems operational"));
         assert!(!wall_title("Login - Example Account"));
         assert!(!wall_title(""));
+    }
+
+    #[test]
+    fn a_missing_page_is_not_found_not_footage() {
+        // The exact live case: alamy admitted "Alamy | Page not found" as a
+        // presentable candidate, and scoring could only rank it last.
+        assert!(not_found_title("Alamy | Page not found"));
+        assert!(not_found_title("404 Not Found"));
+        assert!(not_found_title("Error 404 - Page cannot be found"));
+        assert!(not_found_title("This page doesn't exist"));
+        assert!(not_found_title("Video not found"));
+    }
+
+    #[test]
+    fn missing_page_detection_stays_narrow() {
+        // The failure mode this rule must avoid: prose ABOUT missing things,
+        // creative titles, and error-adjacent pages must not match. "Video
+        // unavailable" and "private video" are real states of real pages and
+        // are deliberately NOT matched — deciding those takes context this
+        // layer does not have.
+        assert!(!not_found_title("City Skyline Stock Video Footage"));
+        assert!(!not_found_title("Not Found (Official Music Video)"));
+        assert!(!not_found_title("Video unavailable"));
+        assert!(!not_found_title("This video is private"));
+        assert!(!not_found_title("Finding Nemo - 404 deleted scenes"));
+        assert!(!not_found_title(""));
     }
 }
 
