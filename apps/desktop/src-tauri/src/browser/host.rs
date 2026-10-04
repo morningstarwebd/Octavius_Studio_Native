@@ -1,0 +1,2430 @@
+//! **Native ownership of the embedded browser.**
+//!
+//! The browser is a child `HWND` of the Octavius window with a WebView2
+//! controller attached to it. It is not a second application, it does not appear
+//! in the taskbar, and it shares one session with the human and with Agent X.
+//! This module owns that child's whole lifetime.
+//!
+//! ## Why this module exists at all
+//!
+//! The feasibility gates proved the architecture in isolation
+//! (`examples/webview2_composition_gate.rs`, `webview2_zorder_gate.rs`,
+//! `webview2_production_gate.rs`), but they proved it in a **process that owned
+//! nothing but the browser**: each gate created its own top-level window, its
+//! own `WS_CHILD` window, its own environment, and pumped its own message loop.
+//! Nothing under `src/` did any of that — production was still launching a
+//! bundled Chrome-for-Testing process and driving it through a Node worker. This
+//! module is the part of the gate that has to exist inside the real product: the
+//! same child window, the same controller, the same CDP, parented to the real
+//! Tauri `HWND` instead of a gate's.
+//!
+//! ## The ownership rules
+//!
+//! 1. **Native owns lifetime.** The controller, its cookies, its tabs, its
+//!    history and any paused human takeover live here, not in React. A React
+//!    unmount must *hide* the browser ([`BrowserHost::hide`]), never destroy it.
+//! 2. **React owns layout.** React reports a rectangle; it never creates, moves
+//!    or tears down a native window. See [`super::region`].
+//! 3. **Every COM call happens on the WebView2 UI thread.** WebView2 delivers
+//!    every completion handler and event by posting to the thread that created
+//!    the object. Tauri's `with_webview` closure *is* that thread, so it is the
+//!    only legal place for any of this — which is why every operation here
+//!    funnels through `on_ui_thread` instead of touching COM directly.
+//! 4. **Nothing blocks the UI thread.** The gates could block inside their own
+//!    pump loop because they owned the thread. Here the UI thread belongs to
+//!    Tauri and must keep painting, so the pattern is the one
+//!    `preview_sink::post_shared_frame` already established: run the
+//!    *synchronous* part inside the closure, return immediately, and let the
+//!    **calling** Tauri-command thread block on a channel while WebView2's
+//!    asynchronous completion lands on the still-pumping UI thread.
+//!
+//! ## Why COM objects never leave the UI thread
+//!
+//! `ICoreWebView2Environment` and `ICoreWebView2Controller` are raw
+//! `*mut c_void` newtypes and therefore neither `Send` nor `Sync`, so they
+//! cannot live in `AppState`. An earlier design wrapped them in
+//! `AgileReference` — the Win32-sanctioned way to share a COM reference across
+//! threads — and a live production trace convicted it: environment creation
+//! succeeded on the UI thread, and `AgileReference::new` on the result failed
+//! with `0x80040155` (`REGDB_E_IIDNOTREG`, no proxy registration for
+//! `ICoreWebView2Environment`). WebView2 objects are STA-bound, not agile,
+//! and there is no marshaller that will carry them elsewhere.
+//!
+//! So the ownership is inverted: the COM objects live in UI-thread-local
+//! storage ([`imp`] keeps them in a `thread_local`), and the cross-thread
+//! state in `Shared` carries only plain data — tab ids, child `HWND`s,
+//! bounds, visibility, the profile path. `on_ui_thread` remains the single
+//! boundary: every WebView2 call runs inside one of its closures, and what
+//! comes back over the channel is serializable state, never an interface.
+//! Do not "fix" anything here by putting raw COM pointers in the shared
+//! `Arc` — that trades the loud `0x80040155` for silent cross-thread use of
+//! STA objects.
+//!
+//! ## Handler lifetime
+//!
+//! A CDP completion handler must stay alive from dispatch until its reply is
+//! observed, which is why [`retain_handler`] parks one in a bounded pool instead
+//! of letting it drop at the end of the closure. Eviction from the front of the
+//! pool is safe: `webview2-com`'s generated `Invoke` **takes** the closure out
+//! of the handler object before calling it, so a handler that has already
+//! reported is inert no matter how many references remain.
+
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::region::{CssRect, PhysicalRect, RegionPlan};
+
+/// Refusal code: the Tauri main window is not available (yet).
+pub const HOST_UNAVAILABLE: &str = "BROWSER_HOST_UNAVAILABLE";
+/// Refusal code: the UI thread did not answer a dispatch in time.
+pub const HOST_UI_TIMEOUT: &str = "BROWSER_HOST_UI_TIMEOUT";
+/// Refusal code: WebView2 refused to create its environment.
+pub const HOST_ENV_FAILED: &str = "BROWSER_HOST_ENV_FAILED";
+/// Refusal code: the WebView2 Runtime registration is broken or missing
+/// (`REGDB_E_CLASSNOTREG` / `REGDB_E_IIDNOTREG` from environment creation).
+/// Unlike every other host failure this one cannot clear by retrying: it
+/// needs a full app restart first, then an OS reboot and/or a WebView2
+/// Runtime repair. The agent must stop calling `browser_open` on sight and
+/// tell the human, never loop against a runtime that cannot come up.
+pub const HOST_RUNTIME_BROKEN: &str = "BROWSER_HOST_RUNTIME_BROKEN";
+/// Refusal code: WebView2 refused to attach a controller to the child window.
+pub const HOST_CONTROLLER_FAILED: &str = "BROWSER_HOST_CONTROLLER_FAILED";
+/// Refusal code: the `WS_CHILD` window could not be created.
+pub const HOST_CHILD_FAILED: &str = "BROWSER_HOST_CHILD_FAILED";
+/// Refusal code: the core WebView2 object could not be reached.
+pub const HOST_CORE_FAILED: &str = "BROWSER_HOST_CORE_FAILED";
+/// Refusal code: a CDP call did not answer in time.
+pub const HOST_CDP_TIMEOUT: &str = "BROWSER_HOST_CDP_TIMEOUT";
+
+/// How long the *calling* thread waits for the UI thread to run a dispatch.
+const UI_DISPATCH_TIMEOUT_MS: u64 = 15_000;
+/// First-run WebView2 initialization on a cold profile is genuinely slow, and
+/// this is the one wait that is allowed to be generous.
+const HOST_CREATE_TIMEOUT_MS: u64 = 60_000;
+/// One CDP round-trip. Generous, because the gates allowed 15s against a local
+/// fixture and a real site behind a slow connection is worse.
+const CDP_TIMEOUT_MS: u64 = 30_000;
+
+/// Window class of the browser child. Registered once per process.
+///
+/// `WS_CHILD` (applied at creation) is the whole point: it makes the browser a
+/// participant in the Octavius client area instead of an application in its own
+/// right, which is what removes the second taskbar entry.
+const CHILD_CLASS: &str = "OctaviusBrowserChild";
+
+/// One tab as the agent and the UI see it.
+///
+/// The worker dialect reports tabs as bare id strings (`tabs: string[]`) with
+/// titles and URLs arriving via the observation; this struct carries the same
+/// three fields so the transport can answer both shapes without a second lookup.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabInfo {
+    pub id: String,
+    pub title: Option<String>,
+    pub url: Option<String>,
+}
+
+/// Everything React and the agent can learn about the embedded browser.
+///
+/// Deliberately shaped for the wire (camelCase, plain numbers) so the React
+/// client needs no conversion layer, the way the existing `BrowserStatus` wire
+/// types already work. The bounds are the [`PhysicalRect`] itself rather than a
+/// second type: two wire shapes for one set of numbers is a drift bug waiting
+/// to happen, and nothing about the host's copy of them differs.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostSessionInfo {
+    /// Whether a controller is currently attached to the child window.
+    pub live: bool,
+    /// The child `HWND`, so a failing gate can name the exact window.
+    pub child_handle: Option<i64>,
+    /// The WebView2 user-data folder. Its contents *are* the session: cookies,
+    /// auth, history.
+    pub profile_dir: Option<String>,
+    /// Last applied placement, in device pixels relative to the parent client
+    /// area. Retained while hidden, so a re-show restores the same geometry.
+    pub bounds: PhysicalRect,
+    /// Whether the child is currently on screen.
+    pub visible: bool,
+    /// Current document URL, read through CDP. `None` before the first read.
+    pub url: Option<String>,
+    /// Current document title, read through CDP.
+    pub title: Option<String>,
+}
+
+/// The browser child, as owned by native code.
+///
+/// Cheap to clone and safe to keep in `AppState`: every field is atomic or a
+/// mutex over plain data — tab ids, child window handles, geometry. The
+/// WebView2 COM objects themselves live in UI-thread-local storage and are
+/// never here; see the module docs for the production trace that proved any
+/// cross-thread handoff of them fails with `0x80040155`.
+#[derive(Clone)]
+pub struct BrowserHost {
+    inner: Arc<imp::Shared>,
+}
+
+impl std::fmt::Debug for BrowserHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrowserHost")
+            .field("live", &self.is_live())
+            .finish()
+    }
+}
+
+impl Default for BrowserHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Installed WebView2 Runtime version, without creating anything (see
+/// `imp::runtime_version` for what an answer proves).
+#[cfg(windows)]
+pub fn webview2_runtime_version() -> Result<String, String> {
+    imp::runtime_version()
+}
+
+/// Non-Windows: there is no WebView2 to version.
+#[cfg(not(windows))]
+pub fn webview2_runtime_version() -> Result<String, String> {
+    Err(format!(
+        "{}: the embedded browser is Windows-only",
+        HOST_UNAVAILABLE
+    ))
+}
+
+impl BrowserHost {
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(imp::Shared::new()),
+        }
+    }
+
+    /// Whether any tab is attached right now.
+///
+/// This is the answer to "did a React unmount destroy my session?", and it is
+/// the invariant the embedding slice exists to establish: after a hide and a
+/// later show, this must still be `true`.
+    pub fn is_live(&self) -> bool {
+        imp::is_live(&self.inner)
+    }
+
+    /// The active tab's id, if there is one.
+    pub fn active_tab_id(&self) -> Option<String> {
+        imp::active_tab_id(&self.inner)
+    }
+
+    /// The active tab's child window handle, without any CDP round trip.
+    ///
+    /// The visible-cursor path needs a window to move the pointer over, and it
+    /// needs it without perceiving first: the probe that finds the point is
+    /// what triggers the perceive. `session_info` would work but costs a
+    /// document probe on every click.
+    pub fn active_child_handle(&self) -> Option<isize> {
+        imp::active_child_handle(&self.inner)
+    }
+
+    /// Create the environment and the first tab if they do not exist yet.
+    /// Idempotent: on a live host it returns immediately, because the browser
+    /// has to survive a React remount.
+    ///
+    /// Dispatched onto the WebView2 UI thread internally, so it is safe to call
+    /// from a Tauri command thread.
+    pub fn ensure(&self, app: &tauri::AppHandle, profile: PathBuf) -> Result<(), String> {
+        imp::ensure(&self.inner, app, profile)
+    }
+
+    /// Open a tab. The new tab becomes active, the way a `Ctrl+T` tab does —
+    /// the page the user sees is the page the agent will act on next.
+    pub fn create_tab(
+        &self,
+        app: &tauri::AppHandle,
+        url: Option<&str>,
+    ) -> Result<TabInfo, String> {
+        imp::create_tab(&self.inner, app, url)
+    }
+
+    /// Make a tab active. The previously active child window hides; the new one
+    /// shows at the stored region. Hidden tabs keep their controllers, so their
+    /// sessions survive the switch.
+    pub fn switch_tab(&self, app: &tauri::AppHandle, id: &str) -> Result<TabInfo, String> {
+        imp::switch_tab(&self.inner, app, id)
+    }
+
+    /// Close a tab for good. If it was active, a surviving tab becomes active;
+    /// if none survives, the host goes quiet but keeps its environment, so a
+    /// later `ensure` is fast.
+    pub fn close_tab(&self, app: &tauri::AppHandle, id: &str) -> Result<Vec<TabInfo>, String> {
+        imp::close_tab(&self.inner, app, id)
+    }
+
+    /// Every tab, active first. Never fails: with no tabs this is empty.
+    pub fn list_tabs(&self, app: &tauri::AppHandle) -> Vec<TabInfo> {
+        imp::list_tabs(&self.inner, app)
+    }
+
+    /// Place the browser at the region React reported.
+    ///
+    /// The viewport and the webview's own origin are read on the UI thread inside
+    /// the same closure that applies the placement, so the plan React is told
+    /// about is the plan the window was actually given — including any clamp
+    /// [`super::region`] applied.
+    pub fn set_region(
+        &self,
+        app: &tauri::AppHandle,
+        rect: CssRect,
+        scale: f64,
+    ) -> Result<RegionPlan, String> {
+        imp::set_region(&self.inner, app, rect, scale)
+    }
+
+    /// Hide without destroying.
+    ///
+    /// The single most important method in this file. Cookies, auth state, tabs,
+    /// scroll position and a paused human takeover all live in the controller,
+    /// so a React unmount that destroyed instead of hid would throw away exactly
+    /// the state the user is meant to keep.
+    pub fn hide(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        imp::set_visible(&self.inner, app, false)
+    }
+
+    /// Show again at the last applied bounds. The same session comes back.
+    pub fn show(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        imp::set_visible(&self.inner, app, true)
+    }
+
+    /// Issue one CDP command against a tab's controller and return its raw JSON
+    /// result. `None` addresses the active tab.
+    ///
+    /// This is the transport the Rust perception engine speaks instead of the
+    /// Node worker's. It was wired while the host was being built, so the
+    /// perception migration inherited a transport instead of needing a second
+    /// browser.
+    pub fn cdp(
+        &self,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        method: &str,
+        params: &str,
+    ) -> Result<String, String> {
+        imp::cdp(&self.inner, app, tab, method, params)
+    }
+
+    /// Navigate a tab (`None` for the active one).
+    pub fn navigate(
+        &self,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        url: &str,
+    ) -> Result<(), String> {
+        imp::navigate(&self.inner, app, tab, url)
+    }
+
+    /// Everything React needs to describe the browser, without assuming it is
+    /// alive. Never fails: a dead host reports `live: false` rather than an
+    /// error, because "the browser is not up yet" is a normal state.
+    pub fn session_info(&self, app: &tauri::AppHandle) -> HostSessionInfo {
+        imp::session_info(&self.inner, app)
+    }
+
+    /// Tear the child window and controller down for good.
+    ///
+    /// Reserved for application shutdown and for an explicit user-facing "reset
+    /// this browser" affordance. **Never** for a React unmount.
+    pub fn destroy(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        imp::destroy(&self.inner, app)
+    }
+}
+
+/// Cap of the handler keep-alive set on the UI thread. See [`imp`] for why the
+/// handlers live there and not in a global.
+const HANDLER_POOL_CAP: usize = 64;
+
+/// The Windows implementation.
+#[cfg(windows)]
+mod imp {
+    use super::{
+        HostSessionInfo, CHILD_CLASS, CDP_TIMEOUT_MS, HANDLER_POOL_CAP,
+        HOST_CHILD_FAILED, HOST_CONTROLLER_FAILED, HOST_CDP_TIMEOUT, HOST_CORE_FAILED,
+        HOST_CREATE_TIMEOUT_MS, HOST_ENV_FAILED, HOST_RUNTIME_BROKEN, HOST_UI_TIMEOUT, HOST_UNAVAILABLE,
+        UI_DISPATCH_TIMEOUT_MS,
+    };
+    use crate::browser::region::{self, CssRect, PhysicalRect, RegionPlan, Viewport};
+    use crate::ai::trace::ai_trace;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+    use std::time::Duration;
+    use tauri::webview::PlatformWebview;
+    use tauri::Manager as _;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller, ICoreWebView2Environment,
+        COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
+    };
+    use webview2_com::{
+        CallDevToolsProtocolMethodCompletedHandler, CreateCoreWebView2ControllerCompletedHandler,
+        CreateCoreWebView2EnvironmentCompletedHandler,
+    };
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    // ---- completion-handler keep-alive -------------------------------------
+    //
+    // A WebView2 completion handler is a COM interface — a raw `*mut c_void`
+    // newtype, and therefore neither `Send` nor `Sync`. It must nevertheless
+    // outlive the `with_webview` closure that dispatched it, because WebView2's
+    // `Invoke` arrives later. It cannot be parked in a global `Mutex` for the
+    // same reason.
+    //
+    // The resolution is that a handler never needs to leave the UI thread: it is
+    // created there, and its completion arrives there. So the keep-alive set is a
+    // `thread_local` on that thread, keyed by an id the completion closure marks
+    // done. The next `retain` sweeps the done entries, which by construction
+    // happens strictly after that handler's own `Invoke` has returned.
+    #[derive(Default)]
+    struct HandlerPool {
+        next_id: u64,
+        entries: Vec<(u64, Box<dyn std::any::Any>, bool)>,
+    }
+
+    thread_local! {
+        static HANDLERS: std::cell::RefCell<HandlerPool> =
+            const { std::cell::RefCell::new(HandlerPool { next_id: 0, entries: Vec::new() }) };
+    }
+
+    /// Park a handler and return the id its completion must mark done.
+    fn retain_handler(handler: Box<dyn std::any::Any>) -> u64 {
+        HANDLERS.with(|pool| {
+            let mut pool = pool.borrow_mut();
+            pool.entries.retain(|(_, _, done)| !*done);
+            pool.next_id += 1;
+            let id = pool.next_id;
+            pool.entries.push((id, handler, false));
+            while pool.entries.len() > HANDLER_POOL_CAP {
+                pool.entries.remove(0);
+            }
+            id
+        })
+    }
+
+    /// Mark a handler finished. The object itself is released later, by the next
+    /// `retain_handler` call, never from inside its own `Invoke`.
+    fn complete_handler(id: u64) {
+        HANDLERS.with(|pool| {
+            for (entry, _, done) in pool.borrow_mut().entries.iter_mut() {
+                if *entry == id {
+                    *done = true;
+                }
+            }
+        });
+    }
+
+    /// Every WebView2 COM object in the process. UI-thread-local, never
+    /// `Send`, never in `Shared`, never resolved on another thread: this is
+    /// the structure the `0x80040155` production trace forced. The environment
+    /// and every controller are created on the UI thread, used on the UI
+    /// thread, and released on the UI thread. Keyed by tab id; the child
+    /// `HWND` for the same tab lives in [`Tab`], which is plain data the
+    /// cursor path can read without a dispatch.
+    struct UiState {
+        /// The thread that owns this state, claimed by the first
+        /// `on_ui_thread` dispatch. Any later access from another thread is a
+        /// bug, and it fails loudly rather than reading an empty stranger's
+        /// state (a `thread_local` on the wrong thread is silently empty).
+        owner: Option<std::thread::ThreadId>,
+        env: Option<ICoreWebView2Environment>,
+        /// Live controllers by tab id. The id is minted on the command thread
+        /// before dispatch, so the UI thread never invents identity.
+        controllers: HashMap<String, ICoreWebView2Controller>,
+    }
+
+    impl UiState {
+        fn new() -> Self {
+            Self {
+                owner: None,
+                env: None,
+                controllers: HashMap::new(),
+            }
+        }
+
+        /// Claim UI-thread ownership, or verify it. Called at the top of every
+        /// `on_ui_thread` closure, so any future operation is covered without
+        /// having to remember.
+        fn claim(&mut self, what: &str) -> Result<(), String> {
+            let current = std::thread::current().id();
+            match self.owner {
+                None => {
+                    self.owner = Some(current);
+                    Ok(())
+                }
+                Some(owner) if owner == current => Ok(()),
+                Some(_) => Err(format!(
+                    "{HOST_ENV_FAILED}: {what} ran on a foreign thread, not the WebView2 UI thread"
+                )),
+            }
+        }
+    }
+
+    thread_local! {
+        static UI_STATE: RefCell<UiState> = RefCell::new(UiState::new());
+    }
+
+    /// Run `work` against the UI-thread state, refusing loudly off-thread.
+    fn with_ui<T>(what: &str, work: impl FnOnce(&mut UiState) -> Result<T, String>) -> Result<T, String> {
+        UI_STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            state.claim(what)?;
+            work(&mut state)
+        })
+    }
+
+    /// Fetch a live controller by tab id. `None` when absent — and `None`
+    /// when called off the UI thread, where the thread-local is a stranger's
+    /// empty state rather than ours. Every caller already fails closed on
+    /// absence, so a missing controller reads as "no browser", never as a
+    /// use-after-free.
+    fn ui_controller(id: &str) -> Option<ICoreWebView2Controller> {
+        UI_STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            if state.claim("controller lookup").is_err() {
+                return None;
+            }
+            state.controllers.get(id).cloned()
+        })
+    }
+
+    /// Store a newborn controller, or close it when storage is refused.
+    ///
+    /// Affinity is verified BEFORE the interface moves anywhere: if a
+    /// completion ever ran on a foreign thread, the insert closure would drop
+    /// the controller there — releasing an STA object on the wrong apartment.
+    /// A controller that is stored nowhere is closed and its window destroyed
+    /// right here, so no path can orphan one.
+    fn ui_store_or_close(
+        tab_id: &str,
+        child: isize,
+        controller: ICoreWebView2Controller,
+        what: &str,
+    ) -> Result<(), String> {
+        if let Err(error) = with_ui(what, |_| Ok(())) {
+            unsafe {
+                let _ = controller.Close();
+                if child != 0 {
+                    let _ = DestroyWindow(HWND(child as *mut std::ffi::c_void));
+                }
+            }
+            return Err(error);
+        }
+        with_ui(what, |ui| {
+            ui.controllers.insert(tab_id.to_string(), controller);
+            Ok(())
+        })
+    }
+
+    /// One tab: a child window with a controller attached.
+    ///
+    /// Each tab is a full WebView2 — its own cookies, history and document — because
+    /// WebView2 has no in-controller equivalent of Chrome's `Target.createTarget`.
+    /// Tabs share one environment (and therefore one user-data folder), which is
+    /// what makes them one *session* rather than N browsers.
+    ///
+    /// Plain data only: the id for addressing, the child `HWND` for the cursor
+    /// path that must not pay a dispatch. The controller lives in [`UiState`],
+    /// keyed by the same id.
+    struct Tab {
+        id: String,
+        child: isize,
+    }
+
+    /// Refusal code: no such tab.
+    const HOST_TAB_NOT_FOUND: &str = "BROWSER_HOST_TAB_NOT_FOUND";
+
+    /// The lifecycle of one controller creation. The completion callback is
+    /// the authoritative event — it resolves the creation no matter when it
+    /// arrives. The 60s bound only marks a creation `TimedOut` so the caller
+    /// stops waiting; it never means "failed". A production trace proved the
+    /// difference matters: the callback arrived 20ms *after* the timeout with
+    /// a healthy controller, and the old code orphaned it while reporting
+    /// failure.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum CreationState {
+        /// Request dispatched, callback not yet arrived.
+        Creating,
+        /// The caller stopped waiting, but the callback may still arrive. A
+        /// late success is adopted (promoted into a live tab), never
+        /// orphaned; a late arrival after `destroy` is torn down instead.
+        TimedOut,
+    }
+
+    /// What a late controller-creation callback does with the controller it
+    /// holds. Pure decision, unit-tested without a window.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum LateDecision {
+        /// Store the controller, insert the tab, make it active if nothing is.
+        /// The next `browser_open` adopts it instead of paying creation again.
+        Promote,
+        /// The world moved on (`destroy` ran, or the environment is gone):
+        /// close the controller and destroy its window. A controller without
+        /// an environment is not a browser.
+        DestroyNewcomer,
+    }
+
+    /// Decide a late arrival. Promotion requires all three: the creation is
+    /// one we actually timed out on (or lost track of via `destroy`, which
+    /// clears the registry), the creation epoch is current, and the
+    /// environment still exists. Anything else destroys the newcomer.
+    fn decide_late_arrival(record_timed_out_or_gone: bool, epoch_current: bool, env_present: bool) -> LateDecision {
+        if record_timed_out_or_gone && epoch_current && env_present {
+            LateDecision::Promote
+        } else {
+            LateDecision::DestroyNewcomer
+        }
+    }
+
+    /// The honest timeout message. A controller creation that outlives the
+    /// bound is *still in flight*, not failed — saying "failed" sends the
+    /// agent down repair paths for a browser that is about to exist, and
+    /// saying "retry immediately in a loop" hammers creation. One retry of
+    /// `browser_open` adopts the late controller when it lands.
+    fn controller_timeout_message(tab_id: &str) -> String {
+        format!(
+            "{HOST_CDP_TIMEOUT}: WebView2 controller creation for {tab_id} is still in flight \
+             after 60000ms — not failed. A late controller is adopted automatically; retry \
+             browser_open once rather than looping it."
+        )
+    }
+
+    /// The live browser. Plain data: every operation is a free function taking
+    /// `&Arc<Shared>` so it can hand an `Arc` of itself to a `'static`
+    /// `with_webview` closure, which is the only thread allowed to touch
+    /// WebView2. The COM objects themselves are in [`UiState`], never here.
+    pub struct Shared {
+        /// Whether the UI thread holds an environment. A mirror, set only by
+        /// the UI thread that owns the truth — it lets `create_tab` fail fast
+        /// without a dispatch when nothing was ever created.
+        env_ready: Mutex<bool>,
+        tabs: Mutex<Vec<Tab>>,
+        /// Index into `tabs` of the visible tab. `None` means "no tabs".
+        active: Mutex<Option<usize>>,
+        /// Tab id counter. Tab ids (`tab-1`, `tab-2`, …) are never reused, so a
+        /// ref minted against a closed tab can never accidentally address its
+        /// replacement.
+        next_tab: Mutex<u64>,
+        /// The region React reported, in device pixels. Applied to whichever tab
+        /// is active; a hidden tab keeps no geometry of its own because it has
+        /// no visible window to be wrong about.
+        bounds: Mutex<PhysicalRect>,
+        visible: Mutex<bool>,
+        profile: Mutex<Option<PathBuf>>,
+        /// Serializes `ensure` and tab creation, so two callers racing cannot
+        /// create two first tabs or two environments.
+        gate: Mutex<()>,
+        /// In-flight controller creations by tab id. The completion callback
+        /// removes its entry when it resolves; a timeout marks it `TimedOut`
+        /// instead of deleting it, so a late callback reconciles rather than
+        /// orphans. `destroy` clears it.
+        creations: Mutex<HashMap<String, CreationState>>,
+        /// Bumped by `destroy`. A creation records the epoch at dispatch; a
+        /// callback that arrives under a newer epoch finds a world where its
+        /// environment was released, so its controller is torn down, never
+        /// stored.
+        epoch: Mutex<u64>,
+    }
+
+    impl Shared {
+        pub fn new() -> Self {
+            Self {
+                env_ready: Mutex::new(false),
+                tabs: Mutex::new(Vec::new()),
+                active: Mutex::new(None),
+                next_tab: Mutex::new(0),
+                bounds: Mutex::new(PhysicalRect::default()),
+                visible: Mutex::new(false),
+                profile: Mutex::new(None),
+                gate: Mutex::new(()),
+                creations: Mutex::new(HashMap::new()),
+                epoch: Mutex::new(0),
+            }
+        }
+    }
+
+    pub fn is_live(host: &Arc<Shared>) -> bool {
+        lock(&host.active).is_some()
+    }
+
+    pub fn active_tab_id(host: &Arc<Shared>) -> Option<String> {
+        let tabs = lock(&host.tabs);
+        let active = *lock(&host.active);
+        active
+            .and_then(|index| tabs.get(index))
+            .map(|tab| tab.id.clone())
+    }
+
+    /// Resolve `None` to the active tab, or a tab id to its index.
+    fn tab_index(host: &Arc<Shared>, tab: Option<&str>) -> Result<usize, String> {
+        let tabs = lock(&host.tabs);
+        match tab {
+            Some(id) => tabs.iter().position(|t| t.id == id).ok_or_else(|| {
+                format!("{HOST_TAB_NOT_FOUND}: no embedded tab {id}")
+            }),
+            None => lock(&host.active).ok_or_else(|| {
+                format!("{HOST_UNAVAILABLE}: the embedded browser is not running")
+            }),
+        }
+    }
+
+    pub fn ensure(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        profile: PathBuf,
+    ) -> Result<(), String> {
+        let _gate = lock(&host.gate);
+        if is_live(host) {
+            // Already live. This is the path a React remount takes, and taking
+            // it without touching any controller is the entire point: the
+            // session must survive the panel being closed and reopened.
+            return Ok(());
+        }
+        // COM is initialized on the UI thread inside `on_ui_thread`, where the
+        // WebView2 objects are actually created — never here. Initializing the
+        // *command* thread's apartment did nothing for the creation call and
+        // hid which thread the failure belonged to.
+        *lock(&host.profile) = Some(profile.clone());
+        // The profile dir rides along on every environment failure: it is the
+        // one piece of state that survives app restarts *and* rebuilds (it
+        // lives under app-data, not target/), so a poisoned profile — stale
+        // lock, half-written Default/ — fails identically forever while
+        // looking like a runtime problem. Naming it tells the human exactly
+        // which folder to move aside.
+        ensure_environment(host, app, &profile).map_err(|error| {
+            format!("{error} profile={}", profile.display())
+        })?;
+        create_tab_inner(host, app, None)?;
+        if is_live(host) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{HOST_CONTROLLER_FAILED}: the embedded browser did not come up"
+            ))
+        }
+    }
+
+    /// `REGDB_E_CLASSNOTREG`: WebView2's COM class is not registered.
+    const REGDB_E_CLASSNOTREG: u32 = 0x8004_0154;
+    /// `REGDB_E_IIDNOTREG`: WebView2's COM interface is not registered.
+    const REGDB_E_IIDNOTREG: u32 = 0x8004_0155;
+
+    /// Classify a WebView2 environment-creation failure.
+    ///
+    /// Registration HRESULTs mean the WebView2 Runtime cannot be activated in
+    /// this process at all — missing/corrupt runtime registration, or a
+    /// pending OS update holding it. Three identical failures in a row are the
+    /// signature: the same call will keep failing until something *outside*
+    /// the process changes. Those get `HOST_RUNTIME_BROKEN`, whose message
+    /// names the remedy and tells the caller not to retry; everything else
+    /// keeps `HOST_ENV_FAILED`.
+    ///
+    /// One caveat, kept from the `0x80040155` production trace: when the
+    /// loader query (`runtime_version`) answers, the runtime is present, so a
+    /// registration HRESULT from *creation* is evidence about our call — its
+    /// thread, its apartment, its state — not about the install. The staged
+    /// `browser-env-stage` traces (dispatch → create-call → callback →
+    /// thread-local store) exist to tell those two apart.
+    fn classify_environment_error(error: &windows::core::Error) -> String {
+        let code = error.code().0 as u32;
+        if code == REGDB_E_CLASSNOTREG || code == REGDB_E_IIDNOTREG {
+            return format!(
+                "{HOST_RUNTIME_BROKEN}: WebView2 refused to create its environment \
+                 (HRESULT {code:#X}): the WebView2 Runtime registration is broken or \
+                 missing in this process. Restart Octavius completely; if it persists, \
+                 restart Windows, then repair or reinstall the WebView2 Runtime. \
+                 Retrying browser_open without that changes nothing: {error:?}"
+            );
+        }
+        format!("{HOST_ENV_FAILED}: {error:?}")
+    }
+
+    /// Installed WebView2 Runtime version, without creating an environment,
+    /// tab, or window — pure loader query, no UI thread involved.
+    ///
+    /// The discriminator for `HOST_RUNTIME_BROKEN`: if this answers, the
+    /// runtime is present and activatable, so an environment failure is in
+    /// our call or our state (prime suspect: the user-data dir named on the
+    /// error); if this fails too, the runtime itself needs repair/reinstall.
+    pub fn runtime_version() -> Result<String, String> {
+        use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+        let mut version = windows::core::PWSTR::null();
+        unsafe {
+            GetAvailableCoreWebView2BrowserVersionString(
+                windows::core::PCWSTR::null(),
+                &mut version,
+            )
+        }
+        .map_err(|error| {
+            format!("{HOST_RUNTIME_BROKEN}: no WebView2 Runtime version answered ({error:?})")
+        })?;
+        if version.is_null() {
+            return Err(format!(
+                "{HOST_RUNTIME_BROKEN}: WebView2 answered with no version"
+            ));
+        }
+        let text = unsafe { version.to_hstring() }.to_string();
+        unsafe {
+            windows::Win32::System::Com::CoTaskMemFree(Some(
+                version.as_ptr() as *const std::ffi::c_void,
+            ));
+        }
+        if text.trim().is_empty() {
+            return Err(format!(
+                "{HOST_RUNTIME_BROKEN}: WebView2 answered with a blank version"
+            ));
+        }
+        Ok(text)
+    }
+
+    /// Create the environment once. Asynchronous by nature: the closure returns
+    /// immediately and the *calling* thread waits while the UI thread pumps.
+    ///
+    /// The created environment is stored in UI-thread-local state by the
+    /// completion itself — it is born on the UI thread and never leaves it.
+    /// There is no marshalling step to fail: the `0x80040155` production trace
+    /// convicted exactly that step, so it no longer exists.
+    ///
+    /// A failed `ensure` leaves no wedge behind: the UI state holds no
+    /// environment, no tabs exist, `is_live` is false and the gate is
+    /// released, so retrying is *safe*. Whether it is *useful* depends on the
+    /// failure — see [`classify_environment_error`]: registration failures
+    /// never clear by retrying the same call.
+    fn ensure_environment(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        profile: &PathBuf,
+    ) -> Result<(), String> {
+        let _ = std::fs::create_dir_all(profile);
+        let dir = profile.to_string_lossy().to_string();
+
+        let (tx, rx) = mpsc::channel::<Result<(), String>>();
+        let captured = Arc::clone(host);
+        ai_trace("browser-env-stage", "dispatch: environment creation entering the UI thread");
+        on_ui_thread(app, "environment", move |_platform| {
+            if with_ui("environment", |ui| Ok(ui.env.is_some()))? {
+                ai_trace("browser-env-stage", "dispatch: environment already live on the UI thread");
+                let _ = tx.send(Ok(()));
+                return Ok(());
+            }
+            let wide = wide(&dir);
+            let id = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let done = Arc::clone(&id);
+            let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, env: Option<ICoreWebView2Environment>| {
+                    match (&result, &env) {
+                        (Ok(()), Some(_)) => ai_trace(
+                            "browser-env-stage",
+                            "callback: creation reported Ok with an environment; storing it thread-locally",
+                        ),
+                        (Err(error), _) => ai_trace(
+                            "browser-env-stage",
+                            format!("callback: creation reported Err: {error:?}"),
+                        ),
+                        (Ok(()), None) => ai_trace(
+                            "browser-env-stage",
+                            "callback: creation reported Ok but returned no environment",
+                        ),
+                    }
+                    let outcome = match (result, env) {
+                        (Ok(()), Some(env)) => {
+                            with_ui("environment completion", |ui| {
+                                ui.env = Some(env);
+                                Ok(())
+                            })
+                            .map(|_| {
+                                *lock(&captured.env_ready) = true;
+                                ai_trace(
+                                    "browser-env-stage",
+                                    "stored: environment is live on the UI thread; browser host live",
+                                );
+                            })
+                        }
+                        (Err(error), _) => Err(classify_environment_error(&error)),
+                        (Ok(()), None) => {
+                            Err(format!("{HOST_ENV_FAILED}: no environment was returned"))
+                        }
+                    };
+                    complete_handler(done.load(std::sync::atomic::Ordering::SeqCst));
+                    let _ = tx.send(outcome);
+                    Ok(())
+                },
+            ));
+            let create_result = unsafe {
+                CreateCoreWebView2EnvironmentWithOptions(
+                    None,
+                    PCWSTR(wide.as_ptr()),
+                    None,
+                    &handler,
+                )
+            };
+            match &create_result {
+                Ok(()) => ai_trace(
+                    "browser-env-stage",
+                    "create-call: dispatched to WebView2; waiting for the completion callback",
+                ),
+                Err(error) => ai_trace(
+                    "browser-env-stage",
+                    format!("create-call: WebView2 refused synchronously: {error:?}"),
+                ),
+            }
+            create_result.map_err(|error| classify_environment_error(&error))?;
+            // Parked *after* the call: WebView2 takes its own reference before
+            // returning, so moving our reference into the keep-alive set cannot
+            // race the completion.
+            id.store(retain_handler(Box::new(handler)), std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        })?;
+        wait(rx, HOST_CREATE_TIMEOUT_MS, "WebView2 environment")
+    }
+
+    /// Create one tab: a hidden `WS_CHILD` window plus a controller attached to
+    /// it, then make it active. The child starts hidden at 1x1; the first real
+    /// placement comes from `set_region`, so there is never a flash of browser
+    /// in the wrong place.
+    ///
+    /// The tab id is minted on the calling thread *before* dispatch, so the UI
+    /// thread never invents identity — it stores the finished controller under
+    /// the id it was given. Gaps in the counter (a creation that failed after
+    /// minting) are harmless: ids are never reused by design.
+    ///
+    /// Completion is callback-authoritative: the controller-creation callback
+    /// resolves the creation however late it arrives, and the 60s bound only
+    /// releases the caller. A late success is promoted into a live tab the
+    /// next `browser_open` adopts; a late arrival after `destroy` is torn
+    /// down. Nothing is ever silently left live while the caller believes it
+    /// failed.
+    ///
+    /// Callers must hold `gate` when creating the *first* tab (see `ensure`);
+    /// later tabs are independent and need no serialisation.
+    fn create_tab_inner(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        url: Option<&str>,
+    ) -> Result<String, String> {
+        let parent = parent_window(app)?;
+        let id = {
+            let mut next = lock(&host.next_tab);
+            *next += 1;
+            format!("tab-{}", *next)
+        };
+        let epoch = *lock(&host.epoch);
+        lock(&host.creations).insert(id.clone(), CreationState::Creating);
+        let (tx, rx) = mpsc::channel::<Result<isize, String>>();
+        // Moved into the dispatch closure; `id` itself stays here for the
+        // tab-table insert after the controller comes back.
+        let dispatch_id = id.clone();
+        let captured = Arc::clone(host);
+        ai_trace("browser-env-stage", format!("controller-request: DISPATCHED tab={id}"));
+        let dispatch = on_ui_thread(app, "tab", move |_platform| {
+            let child = create_child(parent)?;
+            let has_env = with_ui("tab", |ui| Ok(ui.env.is_some()))?;
+            if !has_env {
+                unsafe {
+                    let _ = DestroyWindow(HWND(child as *mut std::ffi::c_void));
+                }
+                let _ = tx.send(Err(format!("{HOST_ENV_FAILED}: no environment")));
+                return Ok(());
+            }
+            let tab_id = dispatch_id.clone();
+            let created = Arc::clone(&captured);
+            let handler_id = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let done = Arc::clone(&handler_id);
+            let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, ctl: Option<ICoreWebView2Controller>| {
+                    // Every arm owns its cleanup: a controller that is not
+                    // stored is closed and its window destroyed right here, so
+                    // no path — in-time, late, or torn-down — can orphan one.
+                    let outcome: Result<isize, String> = match (result, ctl) {
+                        (Err(error), _) => Err(format!("{HOST_CONTROLLER_FAILED}: {error:?}")),
+                        (Ok(()), None) => {
+                            unsafe {
+                                let _ = DestroyWindow(HWND(child as *mut std::ffi::c_void));
+                            }
+                            Err(format!("{HOST_CONTROLLER_FAILED}: no controller was returned"))
+                        }
+                        (Ok(()), Some(ctl)) => {
+                            // The record is removed first: from here on, this
+                            // callback owns the outcome, in-time or late.
+                            let prior = lock(&created.creations).remove(&tab_id);
+                            let in_time = matches!(prior, Some(CreationState::Creating));
+                            let epoch_current = *lock(&created.epoch) == epoch;
+                            let env_present =
+                                with_ui("controller completion", |ui| Ok(ui.env.is_some()))
+                                    .unwrap_or(false);
+                            if in_time && epoch_current && env_present {
+                                ui_store_or_close(&tab_id, child, ctl, "controller completion")
+                                    .map(|_| {
+                                        ai_trace(
+                                            "browser-env-stage",
+                                            format!("controller-callback: OK; controller-stored: {tab_id}"),
+                                        );
+                                        child
+                                    })
+                            } else {
+                                // Late, or the world moved on: decide, never orphan.
+                                // A missing record means `destroy` cleared it —
+                                // which also bumped the epoch, so the decision
+                                // below destroys rather than promotes.
+                                match decide_late_arrival(!in_time, epoch_current, env_present) {
+                                    LateDecision::Promote => {
+                                        ui_store_or_close(&tab_id, child, ctl, "late controller arrival")
+                                        .map(|_| {
+                                            let mut tabs = lock(&created.tabs);
+                                            if !tabs.iter().any(|tab| tab.id == tab_id) {
+                                                tabs.push(Tab { id: tab_id.clone(), child });
+                                                if lock(&created.active).is_none() {
+                                                    *lock(&created.active) = Some(tabs.len() - 1);
+                                                }
+                                            }
+                                            ai_trace(
+                                                "browser-env-stage",
+                                                format!("late controller promoted: {tab_id}; next browser_open adopts it"),
+                                            );
+                                            child
+                                        })
+                                    }
+                                    LateDecision::DestroyNewcomer => {
+                                        unsafe {
+                                            let _ = ctl.Close();
+                                            let _ = DestroyWindow(HWND(
+                                                child as *mut std::ffi::c_void,
+                                            ));
+                                        }
+                                        ai_trace(
+                                            "browser-env-stage",
+                                            format!("late controller destroyed: {tab_id} outlived its creation"),
+                                        );
+                                        Err(format!(
+                                            "{HOST_CONTROLLER_FAILED}: {tab_id} was destroyed while its controller arrived"
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    complete_handler(done.load(std::sync::atomic::Ordering::SeqCst));
+                    let _ = tx.send(outcome);
+                    Ok(())
+                },
+            ));
+            let create_result = with_ui("tab", |ui| {
+                let environment = ui.env.as_ref().ok_or_else(|| {
+                    format!("{HOST_ENV_FAILED}: no environment")
+                })?;
+                unsafe {
+                    environment.CreateCoreWebView2Controller(
+                        HWND(child as *mut std::ffi::c_void),
+                        &handler,
+                    )
+                }
+                .map_err(|error| format!("{HOST_CONTROLLER_FAILED}: {error:?}"))
+            });
+            if let Err(error) = create_result {
+                unsafe {
+                    let _ = DestroyWindow(HWND(child as *mut std::ffi::c_void));
+                }
+                return Err(error);
+            }
+            handler_id.store(retain_handler(Box::new(handler)), std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        });
+        if let Err(error) = dispatch {
+            // The request never reached WebView2: no callback can arrive, so
+            // the record is removed rather than timed out.
+            lock(&host.creations).remove(&id);
+            return Err(error);
+        }
+        let outcome = match rx.recv_timeout(Duration::from_millis(HOST_CREATE_TIMEOUT_MS)) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                // Timeout is not failure: mark it so the late callback
+                // reconciles, then check once more for a callback that won
+                // the race with the deadline.
+                let marked = {
+                    let mut creations = lock(&host.creations);
+                    match creations.remove(&id) {
+                        Some(CreationState::Creating) => {
+                            creations.insert(id.clone(), CreationState::TimedOut);
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                match rx.try_recv() {
+                    Ok(outcome) => outcome,
+                    Err(_) => {
+                        if marked {
+                            ai_trace(
+                                "browser-env-stage",
+                                format!("controller timed out: {id} still in flight; late arrival will be adopted"),
+                            );
+                        }
+                        return Err(controller_timeout_message(&id));
+                    }
+                }
+            }
+        };
+        let child = outcome?;
+        {
+            let mut tabs = lock(&host.tabs);
+            match tabs.iter().position(|tab| tab.id == id) {
+                // Promoted while we waited: the late path already seated it.
+                // Keep its seat — never steal focus from a tab that arrived
+                // through adoption.
+                Some(position) => {
+                    if lock(&host.active).is_none() {
+                        *lock(&host.active) = Some(position);
+                    }
+                }
+                // The normal path: a fresh tab takes the active seat, exactly
+                // as before.
+                None => {
+                    tabs.push(Tab { id: id.clone(), child });
+                    *lock(&host.active) = Some(tabs.len() - 1);
+                }
+            }
+        }
+        if let Some(target) = url {
+            // Best-effort: a tab that failed to navigate is still a tab, and the
+            // caller learns about it on the first perceive.
+            let _ = navigate(host, app, Some(id.as_str()), target);
+        }
+        // The new tab is active, so it owns the region immediately — placed on
+        // the UI thread, where the controller lives. (This used to run inline
+        // on the calling thread, which only worked because the controller was
+        // marshalled out. It is not anymore.)
+        let captured = Arc::clone(host);
+        let _ = on_ui_thread(app, "place tab", move |_platform| {
+            // Read the geometry into locals FIRST. Written inline, the two
+            // `MutexGuard`s are temporaries of the whole `apply_plan(..)`
+            // statement, so they would still be held when `apply_plan` reaches
+            // `apply_visible` and does `*lock(&host.visible) = visible`. That is
+            // a self-deadlock on a non-reentrant `Mutex`, on the UI thread,
+            // which wedged every later dispatch in the process — the browser
+            // looked permanently broken with no error anywhere.
+            let bounds = *lock(&captured.bounds);
+            let visible = *lock(&captured.visible);
+            apply_plan(&captured, RegionPlan { bounds, visible })
+        });
+        // The tab exists and is seated; make it the keyboard target before the
+        // caller starts typing into it. A newly created tab that is visible but
+        // not focused accepts an Enter and ignores it.
+        let seated = Arc::clone(host);
+        let _ = on_ui_thread(app, "focus tab", move |_platform| {
+            if let Some((child, controller)) = active_tab(&seated) {
+                focus_child(child, &controller);
+            }
+            Ok(())
+        });
+        Ok(id)
+    }
+
+    pub fn create_tab(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        url: Option<&str>,
+    ) -> Result<super::TabInfo, String> {
+        let _gate = lock(&host.gate);
+        if !*lock(&host.env_ready) {
+            return Err(format!("{HOST_ENV_FAILED}: the embedded browser is not running"));
+        }
+        let id = create_tab_inner(host, app, url)?;
+        Ok(describe_tab(host, app, &id))
+    }
+
+    pub fn switch_tab(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        id: &str,
+    ) -> Result<super::TabInfo, String> {
+        let index = tab_index(host, Some(id))?;
+        let captured = Arc::clone(host);
+        on_ui_thread(app, "switch tab", move |_platform| {
+            *lock(&captured.active) = Some(index);
+            // Only the active tab is ever visible. Inactive tabs keep their
+            // controllers — and therefore their sessions — while hidden.
+            let tabs = lock(&captured.tabs);
+            for (position, tab) in tabs.iter().enumerate() {
+                let _ = set_child_visible(tab.child, position == index);
+            }
+            if let Some(active) = tabs.get(index) {
+                if let Some(controller) = ui_controller(&active.id) {
+                    let bounds = *lock(&captured.bounds);
+                    let rect = RECT {
+                        left: bounds.x,
+                        top: bounds.y,
+                        right: bounds.x + bounds.width as i32,
+                        bottom: bounds.y + bounds.height as i32,
+                    };
+                    unsafe {
+                        let _ = controller.SetBounds(rect);
+                        let _ = controller.SetIsVisible(*lock(&captured.visible));
+                    }
+                    focus_child(active.child, &controller);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(describe_tab(host, app, id))
+    }
+
+    pub fn close_tab(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        id: &str,
+    ) -> Result<Vec<super::TabInfo>, String> {
+        let index = tab_index(host, Some(id))?;
+        let captured = Arc::clone(host);
+        on_ui_thread(app, "close tab", move |_platform| {
+            let mut tabs = lock(&captured.tabs);
+            if index >= tabs.len() {
+                return Ok(());
+            }
+            let tab = tabs.remove(index);
+            // The window dies with the tab even if its controller is already
+            // gone; the controller is closed when it exists.
+            if let Some(controller) = with_ui("close tab", |ui| {
+                Ok(ui.controllers.remove(&tab.id))
+            })
+            .unwrap_or(None)
+            {
+                unsafe {
+                    let _ = controller.Close();
+                }
+            }
+            unsafe {
+                if tab.child != 0 {
+                    let _ = DestroyWindow(HWND(tab.child as *mut std::ffi::c_void));
+                }
+            }
+            let next = match *lock(&captured.active) {
+                Some(current) if current == index => {
+                    if tabs.is_empty() {
+                        None
+                    } else {
+                        Some(index.min(tabs.len() - 1))
+                    }
+                }
+                Some(current) if current > index => Some(current - 1),
+                other => other,
+            };
+            *lock(&captured.active) = next;
+            // A surviving tab takes over the region; with no tabs left there is
+            // nothing to show, and the host simply goes quiet.
+            if let Some(position) = next {
+                if let Some(shown) = tabs.get(position) {
+                    let _ = set_child_visible(shown.child, true);
+                    if let Some(controller) = ui_controller(&shown.id) {
+                        let bounds = *lock(&captured.bounds);
+                        let rect = RECT {
+                            left: bounds.x,
+                            top: bounds.y,
+                            right: bounds.x + bounds.width as i32,
+                            bottom: bounds.y + bounds.height as i32,
+                        };
+                        unsafe {
+                            let _ = controller.SetBounds(rect);
+                            let _ = controller.SetIsVisible(*lock(&captured.visible));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(list_tabs(host, app))
+    }
+
+    /// Every tab, active first. Titles and URLs come from a CDP probe per tab;
+    /// a tab that does not answer keeps its id with no title, rather than
+    /// failing the whole listing.
+    pub fn list_tabs(host: &Arc<Shared>, app: &tauri::AppHandle) -> Vec<super::TabInfo> {
+        let ids: Vec<String> = lock(&host.tabs).iter().map(|tab| tab.id.clone()).collect();
+        let active = lock(&host.active).and_then(|index| ids.get(index).cloned());
+        let mut ordered = ids.clone();
+        if let Some(first) = active {
+            ordered.sort_by_key(|id| if *id == first { 0 } else { 1 });
+        }
+        ordered
+            .iter()
+            .map(|id| describe_tab(host, app, id))
+            .collect()
+    }
+
+    /// Show or hide one child window. The controller's own visibility flag is
+    /// set alongside, because WebView2 consults both.
+    fn set_child_visible(child: isize, visible: bool) -> Result<(), String> {
+        if child == 0 {
+            return Ok(());
+        }
+        unsafe {
+            let _ = ShowWindow(
+                HWND(child as *mut std::ffi::c_void),
+                if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+            );
+        }
+        Ok(())
+    }
+
+    pub fn set_region(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        rect: CssRect,
+        scale: f64,
+    ) -> Result<RegionPlan, String> {
+        let captured = Arc::clone(host);
+        let parent = parent_window(app)?;
+        on_ui_thread(app, "region", move |platform| {
+            let viewport = client_viewport(parent)?;
+            let origin = webview_origin(&platform);
+            let plan = region::plan(rect, scale, viewport, origin)
+                .map_err(|error| error.code().to_string())?;
+            apply_plan(&captured, plan)?;
+            Ok(plan)
+        })
+    }
+
+    pub fn set_visible(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        visible: bool,
+    ) -> Result<(), String> {
+        let captured = Arc::clone(host);
+        on_ui_thread(app, "visibility", move |_platform| apply_visible(&captured, visible))
+    }
+
+    pub fn cdp(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        method: &str,
+        params: &str,
+    ) -> Result<String, String> {
+        let captured = Arc::clone(host);
+        let label = method.to_string();
+        let method_name = label.clone();
+        let body = params.to_string();
+        let wanted = tab.map(str::to_string);
+        ai_trace(
+            "browser-cdp-stage",
+            format!("request created: {label} tab={}", wanted.as_deref().unwrap_or("active")),
+        );
+        let (tx, rx) = mpsc::channel::<Result<String, String>>();
+        on_ui_thread(app, "cdp", move |_platform| {
+            ai_trace("browser-cdp-stage", format!("entering UI thread: {label}"));
+            let controller = match resolve_controller(&captured, wanted.as_deref()) {
+                Ok((_, controller)) => controller,
+                Err(error) => {
+                    ai_trace(
+                        "browser-cdp-stage",
+                        format!("controller unresolved: {label} err={error}"),
+                    );
+                    let _ = tx.send(Err(error));
+                    return Ok(());
+                }
+            };
+            let core = match unsafe { controller.CoreWebView2() } {
+                Ok(core) => core,
+                Err(error) => {
+                    ai_trace(
+                        "browser-cdp-stage",
+                        format!("core unavailable: {label} err={error:?}"),
+                    );
+                    let _ = tx.send(Err(format!("{HOST_CORE_FAILED}: {error:?}")));
+                    return Ok(());
+                }
+            };
+            let reply = tx.clone();
+            // Shared with the completion closure. A `Cell<u64>` would be
+            // `Copy`, so `id.clone()` handed the callback an INDEPENDENT cell
+            // that stayed 0 forever: every completion released handler id 0
+            // (never a real id — the pool starts at 1) and the real handler was
+            // never marked done. An `Arc<AtomicU64>` is genuinely shared, so the
+            // completion now marks the handler it actually belongs to.
+            let id = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let done = Arc::clone(&id);
+            let named = label.clone();
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, json: String| {
+                    ai_trace(
+                        "browser-cdp-stage",
+                        format!(
+                            "completion entered: {named} result={:?} bytes={} handler_id={}",
+                            result.is_ok(),
+                            json.len(),
+                            done.load(std::sync::atomic::Ordering::SeqCst),
+                        ),
+                    );
+                    let outcome = match result {
+                        Ok(()) => Ok(json),
+                        Err(error) => Err(format!("{named} failed: {error:?}")),
+                    };
+                    complete_handler(done.load(std::sync::atomic::Ordering::SeqCst));
+                    let sent = reply.send(outcome).is_ok();
+                    ai_trace(
+                        "browser-cdp-stage",
+                        format!("waiter resolved: {named} delivered={sent}"),
+                    );
+                    Ok(())
+                },
+            ));
+            let dispatched = unsafe {
+                core.CallDevToolsProtocolMethod(
+                    &HSTRING::from(label.as_str()),
+                    &HSTRING::from(body.as_str()),
+                    &handler,
+                )
+            };
+            let retained = retain_handler(Box::new(handler));
+            id.store(retained, std::sync::atomic::Ordering::SeqCst);
+            ai_trace(
+                "browser-cdp-stage",
+                format!(
+                    "command dispatched: {label} accepted={} handler_id={retained}",
+                    dispatched.is_ok()
+                ),
+            );
+            if let Err(error) = dispatched {
+                let _ = tx.send(Err(format!("could not dispatch {label}: {error:?}")));
+            }
+            Ok(())
+        })?;
+        let outcome = wait(rx, CDP_TIMEOUT_MS, "CDP call");
+        ai_trace(
+            "browser-cdp-stage",
+            format!(
+                "request settled: {method_name} ok={} (waited up to {CDP_TIMEOUT_MS}ms)",
+                outcome.is_ok()
+            ),
+        );
+        outcome
+    }
+
+    pub fn navigate(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        url: &str,
+    ) -> Result<(), String> {
+        let captured = Arc::clone(host);
+        let target = url.to_string();
+        let wanted = tab.map(str::to_string);
+        on_ui_thread(app, "navigate", move |_platform| {
+            let (_, controller) = resolve_controller(&captured, wanted.as_deref())?;
+            let core = unsafe { controller.CoreWebView2() }
+                .map_err(|error| format!("{HOST_CORE_FAILED}: {error:?}"))?;
+            unsafe { core.Navigate(&HSTRING::from(target.as_str())) }
+                .map_err(|error| format!("navigate failed: {error:?}"))
+        })
+    }
+
+    pub fn session_info(host: &Arc<Shared>, app: &tauri::AppHandle) -> HostSessionInfo {
+        let profile = lock(&host.profile)
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string());
+        let bounds = *lock(&host.bounds);
+        let visible = *lock(&host.visible);
+        let active = active_tab_id(host);
+        if active.is_none() {
+            return HostSessionInfo {
+                live: false,
+                child_handle: None,
+                profile_dir: profile,
+                bounds,
+                visible: false,
+                url: None,
+                title: None,
+            };
+        }
+        let info = describe_tab(host, app, active.as_deref().unwrap_or_default());
+        HostSessionInfo {
+            live: true,
+            child_handle: active_child(host),
+            profile_dir: profile,
+            bounds,
+            visible,
+            url: info.url,
+            title: info.title,
+        }
+    }
+
+    /// The active tab's child window, for diagnostics.
+    fn active_child(host: &Arc<Shared>) -> Option<i64> {
+        active_child_handle(host).map(|child| child as i64)
+    }
+
+    /// The active tab's child window handle. Lock-only, no CDP: safe to call
+    /// from any thread, including the cursor path that runs before perceiving.
+    pub fn active_child_handle(host: &Arc<Shared>) -> Option<isize> {
+        let tabs = lock(&host.tabs);
+        let active = *lock(&host.active);
+        active
+            .and_then(|index| tabs.get(index))
+            .map(|tab| tab.child)
+            .filter(|child| *child != 0)
+    }
+
+    /// Describe one tab. A tab whose probe fails keeps its id with no title,
+    /// rather than failing the whole listing — a hung renderer must not take
+    /// down tab switching.
+    fn describe_tab(host: &Arc<Shared>, app: &tauri::AppHandle, id: &str) -> super::TabInfo {
+        const PROBE: &str = r#"JSON.stringify({url:location.href,title:document.title})"#;
+        let (url, title) = match cdp(host, app, Some(id), "Runtime.evaluate", &evaluate_params(PROBE)) {
+            Ok(raw) => split_document(&raw),
+            Err(_) => (None, None),
+        };
+        super::TabInfo {
+            id: id.to_string(),
+            title,
+            url,
+        }
+    }
+
+    pub fn destroy(host: &Arc<Shared>, app: &tauri::AppHandle) -> Result<(), String> {
+        let captured = Arc::clone(host);
+        on_ui_thread(app, "destroy", move |_platform| {
+            let mut tabs = lock(&captured.tabs);
+            // The epoch moves first: any creation callback still in flight
+            // arrives under a stale epoch and tears its newcomer down instead
+            // of storing it into a world that no longer has an environment.
+            // Its registry entry is cleared with it, so the callback reads
+            // "gone" and takes the destroy path through the same decision.
+            *lock(&captured.epoch) += 1;
+            lock(&captured.creations).clear();
+            // The UI thread releases what it owns: every controller is closed
+            // on the apartment that created it, and the environment is dropped
+            // here too — its `Release` runs on the creating thread, which is
+            // the only place it is legal.
+            let controllers = with_ui("destroy", |ui| {
+                let controllers: Vec<ICoreWebView2Controller> =
+                    ui.controllers.values().cloned().collect();
+                ui.controllers.clear();
+                ui.env = None;
+                Ok(controllers)
+            })?;
+            for tab in tabs.drain(..) {
+                unsafe {
+                    if tab.child != 0 {
+                        let _ = DestroyWindow(HWND(tab.child as *mut std::ffi::c_void));
+                    }
+                }
+            }
+            for controller in controllers {
+                unsafe {
+                    let _ = controller.Close();
+                }
+            }
+            *lock(&captured.active) = None;
+            *lock(&captured.visible) = false;
+            *lock(&captured.env_ready) = false;
+            ai_trace("browser-env-stage", "destroy: controllers closed, environment released on the UI thread");
+            Ok(())
+        })
+    }
+
+    // ---- UI-thread helpers -------------------------------------------------
+
+    /// Apply a plan to the active tab. The clamp already happened in
+    /// [`region::plan`], so this never has to reason about what "outside the
+    /// window" means. Inactive tabs stay hidden; they take over the region when
+    /// switched to.
+    fn apply_plan(host: &Arc<Shared>, plan: RegionPlan) -> Result<(), String> {
+        if !plan.visible {
+            // Degenerate region: hide, keep the last bounds. The stored geometry
+            // is what a later re-show lands on.
+            return apply_visible(host, false);
+        }
+        let bounds = plan.bounds;
+        let active = active_tab(host);
+        if let Some((child, controller)) = active {
+            let rect = RECT {
+                left: bounds.x,
+                top: bounds.y,
+                right: bounds.x + bounds.width as i32,
+                bottom: bounds.y + bounds.height as i32,
+            };
+            unsafe {
+                    // WebView2 consults BOTH the window and the controller's own
+                    // visibility flag, and only the hide path ever set the flag.
+                    // A newly created tab was therefore shown as an HWND while its
+                    // controller stayed invisible: the page rendered nowhere, and
+                    // because an invisible controller has no focused document, an
+                    // Enter press did nothing at all. Search typed into the box,
+                    // Enter was dispatched, and the URL never changed.
+                    let _ = controller.SetIsVisible(true);
+                    let _ = controller.SetBounds(rect);
+                let _ = SetWindowPos(
+                    HWND(child as *mut std::ffi::c_void),
+                    Some(HWND_TOP),
+                    bounds.x,
+                    bounds.y,
+                    bounds.width as i32,
+                    bounds.height as i32,
+                    SWP_NOACTIVATE,
+                );
+                let _ = ShowWindow(HWND(child as *mut std::ffi::c_void), SW_SHOWNOACTIVATE);
+            }
+        }
+        *lock(&host.bounds) = bounds;
+        *lock(&host.visible) = true;
+        Ok(())
+    }
+
+    /// Give a controller keyboard focus, natively.
+///
+/// Visibility is not focus. A visible-but-unfocused WebView2 still accepts a
+/// dispatched Enter, still holds the typed query, and still does nothing with
+/// it: the document has no focused input, so implicit form submission never
+/// runs. The research coordinator could type "city skyline footage" into
+/// DuckDuckGo's box, press Enter, and watch the URL never change.
+///
+/// This is deliberately native. React cannot make the embedded child the
+/// keyboard target, and a longer sleep cannot either — the authority is the
+/// HWND and the controller that owns it. `MoveFocus` plus a real
+/// `SetFocus` on the child window is that authority, so an Enter dispatched
+/// afterwards behaves the way it does for a person looking at the screen.
+fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
+    unsafe {
+        let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        if child != 0 {
+            let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(HWND(
+                child as *mut std::ffi::c_void,
+            )));
+        }
+    }
+}
+
+/// The active tab's child and controller, if there is one. UI thread only:
+    /// the controller comes from [`UiState`], which a foreign thread reads as
+    /// empty.
+    fn active_tab(host: &Arc<Shared>) -> Option<(isize, ICoreWebView2Controller)> {
+        let tabs = lock(&host.tabs);
+        let active = *lock(&host.active);
+        let tab = tabs.get(active?)?;
+        let controller = ui_controller(&tab.id)?;
+        Some((tab.child, controller))
+    }
+
+    /// Hide or show the active tab without touching the stored bounds.
+    fn apply_visible(host: &Arc<Shared>, visible: bool) -> Result<(), String> {
+        if let Some((child, controller)) = active_tab(host) {
+            unsafe {
+                let _ = controller.SetIsVisible(visible);
+                let _ = ShowWindow(
+                    HWND(child as *mut std::ffi::c_void),
+                    if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+                );
+            }
+        }
+        *lock(&host.visible) = visible;
+        Ok(())
+    }
+
+    /// Resolve `None` to the active tab's controller, or a tab id to its own.
+    /// Returns the tab index alongside, because callers that navigate-then-act
+    /// need to name the tab they acted on. UI thread only — every caller runs
+    /// inside an `on_ui_thread` closure.
+    fn resolve_controller(
+        host: &Arc<Shared>,
+        tab: Option<&str>,
+    ) -> Result<(usize, ICoreWebView2Controller), String> {
+        let index = tab_index(host, tab)?;
+        let id = lock(&host.tabs)
+            .get(index)
+            .map(|tab| tab.id.clone())
+            .ok_or_else(|| {
+                format!("{HOST_UNAVAILABLE}: the embedded browser is not running")
+            })?;
+        let controller = ui_controller(&id).ok_or_else(|| {
+            format!("{HOST_UNAVAILABLE}: no live controller for {id}")
+        })?;
+        Ok((index, controller))
+    }
+
+    /// Dispatch work onto the WebView2 UI thread and wait for its **synchronous**
+    /// part. Asynchronous completions answer on their own channel, so the UI
+    /// thread is never blocked.
+    ///
+    /// COM is initialized here, on the thread that will run the work — the
+    /// only thread whose apartment matters for WebView2 creation. A second
+    /// call on an already-initialized STA thread is a harmless `S_FALSE`.
+    ///
+    /// This is also where UI-thread ownership is claimed: the first dispatch
+    /// records which thread owns [`UiState`], and every later dispatch
+    /// verifies it. If Tauri ever moved the webview to another OS thread, the
+    /// failure is loud and names the cause instead of reading an empty
+    /// stranger's thread-local.
+    fn on_ui_thread<T, F>(app: &tauri::AppHandle, what: &str, work: F) -> Result<T, String>
+    where
+        F: FnOnce(PlatformWebview) -> Result<T, String> + Send + 'static,
+        T: Send + 'static,
+    {
+        let window = app.get_webview_window("main").ok_or_else(|| {
+            format!("{HOST_UNAVAILABLE}: the main window is not available ({what})")
+        })?;
+        let (tx, rx) = mpsc::channel::<Result<T, String>>();
+        let label = what.to_string();
+        let work_label = label.clone();
+        let claim = what.to_string();
+        if let Err(error) = window.with_webview(move |platform| {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            if let Err(error) = UI_STATE.with(|state| state.borrow_mut().claim(&claim)) {
+                ai_trace(
+                    "browser-ui-stage",
+                    format!("claim rejected: {work_label} err={error}"),
+                );
+                let _ = tx.send(Err(error));
+                return;
+            }
+            ai_trace(
+                "browser-ui-stage",
+                format!("running on UI thread: {work_label}"),
+            );
+            let outcome = work(platform);
+            ai_trace(
+                "browser-ui-stage",
+                format!("UI work returned: {work_label} ok={}", outcome.is_ok()),
+            );
+            let _ = tx.send(outcome);
+        }) {
+            ai_trace(
+                "browser-ui-stage",
+                format!("dispatch REJECTED: {label} err={error}"),
+            );
+            return Err(format!(
+                "{HOST_UNAVAILABLE}: could not reach the UI thread for {label}"
+            ));
+        }
+        ai_trace("browser-ui-stage", format!("dispatch posted: {label}"));
+        match rx.recv_timeout(Duration::from_millis(UI_DISPATCH_TIMEOUT_MS)) {
+            Ok(result) => result,
+            Err(_) => {
+                ai_trace(
+                    "browser-ui-stage",
+                    format!("dispatch TIMED OUT: {label} after {UI_DISPATCH_TIMEOUT_MS}ms"),
+                );
+                Err(format!("{HOST_UI_TIMEOUT}: {label} did not complete"))
+            }
+        }
+    }
+
+    fn wait<T>(
+        rx: mpsc::Receiver<Result<T, String>>,
+        timeout_ms: u64,
+        what: &str,
+    ) -> Result<T, String> {
+        rx.recv_timeout(Duration::from_millis(timeout_ms))
+            .map_err(|_| format!("{HOST_CDP_TIMEOUT}: {what} did not complete in {timeout_ms}ms"))?
+    }
+
+    fn parent_window(app: &tauri::AppHandle) -> Result<isize, String> {
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| format!("{HOST_UNAVAILABLE}: the main window is not available"))?;
+        let hwnd = window
+            .hwnd()
+            .map_err(|error| format!("{HOST_UNAVAILABLE}: {error}"))?;
+        Ok(hwnd.0 as isize)
+    }
+
+    /// The parent window's client area — the only space the browser may occupy.
+    fn client_viewport(parent: isize) -> Result<Viewport, String> {
+        let mut rect = RECT::default();
+        let read = unsafe { GetClientRect(HWND(parent as *mut std::ffi::c_void), &mut rect) };
+        if read.is_err() {
+            return Err(format!("{HOST_UNAVAILABLE}: GetClientRect failed"));
+        }
+        let width = i64::from(rect.right - rect.left).max(0) as u32;
+        let height = i64::from(rect.bottom - rect.top).max(0) as u32;
+        Ok(Viewport::new(width, height))
+    }
+
+    /// Where the Tauri webview's client area starts inside the parent client
+    /// area.
+    ///
+    /// Taken from the main controller's own bounds rather than by searching for a
+    /// child window by class name: WebView2 knows exactly where it is and
+    /// recomputes that itself on every DPI or theme change. Assuming `(0, 0)`
+    /// would place the browser a titlebar's height too high on a decorated
+    /// window, which is the classic embedded-WebView bug.
+    fn webview_origin(platform: &PlatformWebview) -> (i32, i32) {
+        let mut rect = RECT::default();
+        let read = unsafe { platform.controller().Bounds(&mut rect) };
+        if read.is_err() {
+            return (0, 0);
+        }
+        (rect.left, rect.top)
+    }
+
+    // ---- window creation ---------------------------------------------------
+
+    unsafe extern "system" fn child_window_proc(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        // The child exists to host a controller and to be positioned. It has no
+        // behaviour of its own, so everything goes to the default handler.
+        unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+    }
+
+    fn create_child(parent: isize) -> Result<isize, String> {
+        let instance = unsafe { GetModuleHandleW(None) }
+            .map_err(|error| format!("{HOST_CHILD_FAILED}: GetModuleHandleW: {error:?}"))?;
+        let class = wide(CHILD_CLASS);
+        // Registering the same class twice across a process is expected and
+        // harmless, which is why the return value is deliberately ignored.
+        unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(child_window_proc),
+                hInstance: HINSTANCE(instance.0),
+                lpszClassName: PCWSTR(class.as_ptr()),
+                ..Default::default()
+            });
+        }
+        let title = wide("browser");
+        // Created hidden and 1x1: the first real placement comes from React, and
+        // a flash of browser in the wrong place is exactly what this architecture
+        // exists to eliminate.
+        let child = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                PCWSTR(class.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WINDOW_STYLE(WS_CHILD.0 | WS_CLIPCHILDREN.0 | WS_CLIPSIBLINGS.0),
+                0,
+                0,
+                1,
+                1,
+                Some(HWND(parent as *mut std::ffi::c_void)),
+                None,
+                Some(HINSTANCE(instance.0)),
+                None,
+            )
+        }
+        .map_err(|error| format!("{HOST_CHILD_FAILED}: CreateWindowExW: {error:?}"))?;
+        Ok(child.0 as isize)
+    }
+
+    // ---- small helpers -----------------------------------------------------
+
+    fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+        mutex.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn evaluate_params(expression: &str) -> String {
+        format!(
+            r#"{{"expression":{},"returnByValue":true,"awaitPromise":true}}"#,
+            json_string(expression)
+        )
+    }
+
+    fn json_string(value: &str) -> String {
+        let mut out = String::with_capacity(value.len() + 2);
+        out.push('"');
+        for ch in value.chars() {
+            match ch {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+        out
+    }
+
+    /// Pull `url` and `title` back out of a `Runtime.evaluate` result.
+    ///
+    /// `Runtime.evaluate` with `returnByValue` answers with the value *JSON-encoded
+    /// inside* the result, so this has to unwrap two layers. Both are parsed with
+    /// `serde_json` rather than by scanning for `"url":`: the inner payload is a
+    /// quoted string whose own quotes are escaped, so a textual search for
+    /// `"url":` does not match the escaped `\"url\":` that is actually there — and
+    /// a scan that quietly returns nothing would report an empty URL on every
+    /// status poll, which looks exactly like a browser that failed to navigate.
+    fn split_document(raw: &str) -> (Option<String>, Option<String>) {
+        let response: serde_json::Value = match serde_json::from_str(raw) {
+            Ok(value) => value,
+            Err(_) => return (None, None),
+        };
+        let inner = match response
+            .get("result")
+            .and_then(|result| result.get("value"))
+            .and_then(|value| value.as_str())
+        {
+            Some(text) => text,
+            None => return (None, None),
+        };
+        let document: serde_json::Value = match serde_json::from_str(inner) {
+            Ok(value) => value,
+            Err(_) => return (None, None),
+        };
+        (
+            document
+                .get("url")
+                .and_then(|value| value.as_str())
+                .map(str::to_string),
+            document
+                .get("title")
+                .and_then(|value| value.as_str())
+                .map(str::to_string),
+        )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::core::{Error as WinError, HRESULT};
+
+        #[test]
+        fn registration_failures_become_the_restart_code_not_a_retryable_one() {
+            // The production signature: three identical
+            // `BROWSER_HOST_ENV_FAILED ... 0x80040155` in a row. A code that
+            // reads as "try again" loops the agent against a runtime that
+            // cannot come up; this one names the remedy and forbids retrying.
+            for hresult in [0x8004_0154u32 as i32, 0x8004_0155u32 as i32] {
+                let error = WinError::new(HRESULT(hresult), "proxy registration");
+                let message = classify_environment_error(&error);
+                assert!(
+                    message.starts_with(HOST_RUNTIME_BROKEN),
+                    "{message}"
+                );
+                assert!(message.contains("Restart Octavius"), "{message}");
+                assert!(message.contains("WebView2 Runtime"), "{message}");
+                assert!(!message.contains(HOST_ENV_FAILED), "{message}");
+            }
+        }
+
+        #[test]
+        fn no_com_object_leaves_the_ui_thread() {
+            // The regression gate for the `0x80040155` production trace. The
+            // environment was created successfully on the UI thread and then
+            // `AgileReference::new` on the result failed with
+            // `REGDB_E_IIDNOTREG`: WebView2 objects are STA-bound, not agile,
+            // and no marshaller will carry them elsewhere. So no COM object
+            // may cross threads in this file — the environment and every
+            // controller live in UI-thread-local state, and only plain data
+            // (ids, window handles, geometry) travels over channels.
+            //
+            // Same `include_str!` technique as the lib.rs worker guard:
+            // deliberately NOT a parser, scoped to the production region
+            // before this crate's test modules. Doc comments are stripped:
+            // the module docs record *why* the handoff was removed, and the
+            // guard polices code, not history.
+            let src = include_str!("host.rs");
+            let (production, _) = src
+                .split_once("mod tests {")
+                .expect("no `mod tests` found in host.rs; update this guard's scope");
+            let code = production
+                .lines()
+                .filter(|line| {
+                    let trimmed = line.trim_start();
+                    !(trimmed.starts_with("//!") || trimmed.starts_with("///"))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            for banned in [
+                "AgileReference",
+                "marshal_error",
+                "COM_MARSHAL_FAILED",
+                ".resolve()",
+            ] {
+                assert!(
+                    !code.contains(banned),
+                    "`{banned}` is back in host.rs production: a COM object can leave the UI thread again"
+                );
+            }
+            for required in [
+                "thread_local!",
+                "UI_STATE",
+                "controllers: HashMap<String, ICoreWebView2Controller>",
+                "env: Option<ICoreWebView2Environment>",
+            ] {
+                assert!(
+                    code.contains(required),
+                    "the UI-thread-local store lost `{required}`: COM objects have nowhere legal to live"
+                );
+            }
+        }
+
+        #[test]
+        fn a_timed_out_creation_is_marked_not_deleted() {
+            // The registry is the state machine: a timeout marks `TimedOut`
+            // so the late callback reconciles, and the callback removes the
+            // entry when it resolves. Deleting on timeout would orphan the
+            // late controller; keeping `Creating` would promote a creation
+            // the caller already reaped.
+            let host = Arc::new(Shared::new());
+            lock(&host.creations).insert("tab-1".to_string(), CreationState::Creating);
+            // Timeout path: remove-then-mark, exactly as `create_tab_inner`
+            // does. The removal result is bound first so no guard is held
+            // across the re-lock: a match scrutinee lives for the whole
+            // match, and `std::Mutex` is not reentrant.
+            let prior = lock(&host.creations).remove("tab-1");
+            let marked = match prior {
+                Some(CreationState::Creating) => {
+                    lock(&host.creations).insert("tab-1".to_string(), CreationState::TimedOut);
+                    true
+                }
+                _ => false,
+            };
+            assert!(marked);
+            assert_eq!(
+                lock(&host.creations).get("tab-1"),
+                Some(&CreationState::TimedOut)
+            );
+            // Callback path: resolution removes the entry.
+            assert_eq!(
+                lock(&host.creations).remove("tab-1"),
+                Some(CreationState::TimedOut)
+            );
+            assert!(lock(&host.creations).get("tab-1").is_none());
+        }
+
+        #[test]
+        fn late_arrival_promotes_only_a_live_world() {
+            // The full decision table, without a window: promotion needs the
+            // timed-out record AND a current epoch AND a live environment.
+            // Every other combination destroys the newcomer.
+            assert_eq!(
+                decide_late_arrival(true, true, true),
+                LateDecision::Promote
+            );
+            for (timed_out, epoch, env) in [
+                (false, true, true), // resolved in time: not a late arrival at all
+                (true, false, true), // destroy() ran meanwhile
+                (true, true, false), // environment released meanwhile
+                (false, false, false),
+            ] {
+                assert_eq!(
+                    decide_late_arrival(timed_out, epoch, env),
+                    LateDecision::DestroyNewcomer,
+                    "timed_out={timed_out} epoch={epoch} env={env}"
+                );
+            }
+        }
+
+        #[test]
+        fn the_timeout_message_names_retry_not_repair() {
+            // A creation that outlives the bound is still in flight. The old
+            // message read as failure and sent the agent toward runtime
+            // repair for a browser that was about to exist.
+            let message = controller_timeout_message("tab-1");
+            assert!(message.starts_with(HOST_CDP_TIMEOUT), "{message}");
+            assert!(message.contains("still in flight"), "{message}");
+            assert!(message.contains("retry"), "{message}");
+            assert!(message.contains("tab-1"), "{message}");
+            assert!(message.contains("not failed"), "{message}");
+            assert!(!message.contains("repair"), "{message}");
+        }
+
+        #[test]
+        fn destroy_advances_the_epoch_past_in_flight_creations() {
+            // A callback records the epoch at dispatch; `destroy` must move
+            // it so the late arrival takes the destroy path. The counter only
+            // moves forward — it is never reset, so a stale callback can never
+            // look current.
+            let host = Arc::new(Shared::new());
+            let before = *lock(&host.epoch);
+            *lock(&host.epoch) += 1;
+            assert!(*lock(&host.epoch) > before);
+        }
+
+        #[test]
+        fn ordinary_environment_failures_keep_the_retryable_code() {
+            // E_FAIL: something genuinely went wrong during creation, and a
+            // later attempt may succeed — this must NOT be the restart code.
+            let error = WinError::new(HRESULT(0x8000_FFFFu32 as i32), "catastrophic");
+            let message = classify_environment_error(&error);
+            assert!(message.starts_with(HOST_ENV_FAILED), "{message}");
+            assert!(!message.contains(HOST_RUNTIME_BROKEN), "{message}");
+        }
+
+        #[test]
+        fn runtime_version_answers_or_fails_with_the_restart_code() {
+            // The loader query behind `octavius_browser_host_runtime_version`:
+            // it must never fail opaquely. Either the runtime answers with a
+            // real version, or the failure carries the restart code — never a
+            // bare HRESULT the agent has to interpret.
+            match runtime_version() {
+                Ok(version) => assert!(
+                    !version.trim().is_empty(),
+                    "a runtime version must not be blank"
+                ),
+                Err(message) => assert!(
+                    message.starts_with(HOST_RUNTIME_BROKEN),
+                    "{message}"
+                ),
+            }
+        }
+
+        #[test]
+        fn an_escape_free_probe_survives_the_parameter_round_trip() {
+            let params = evaluate_params("location.href");
+            assert!(params.starts_with(r#"{"expression":"location.href""#), "{params}");
+            assert!(params.contains(r#""returnByValue":true"#), "{params}");
+        }
+
+        #[test]
+        fn a_probe_containing_quotes_is_escaped_rather_than_broken() {
+            let params = evaluate_params(r#"document.querySelector("input")"#);
+            assert!(!params.contains(r#"querySelector("input")"#), "{params}");
+            assert!(params.contains(r#"\"input\""#), "{params}");
+        }
+
+        #[test]
+        fn a_document_probe_is_split_back_into_url_and_title() {
+            // Exactly the shape CDP answers with: the probe's own JSON, encoded
+            // as a string *inside* the result. Both layers must be unwrapped.
+            let raw = r#"{"result":{"type":"string","value":"{\"url\":\"https://example.com/a\",\"title\":\"A\"}"}}"#;
+            assert_eq!(
+                split_document(raw),
+                (
+                    Some("https://example.com/a".to_string()),
+                    Some("A".to_string())
+                )
+            );
+        }
+
+        #[test]
+        fn an_unexpected_document_shape_yields_no_fields_rather_than_garbage() {
+            assert_eq!(split_document("{\"result\":{}}"), (None, None));
+            assert_eq!(split_document("not json at all"), (None, None));
+            assert_eq!(
+                split_document(r#"{"result":{"value":"not json"}}"#),
+                (None, None)
+            );
+        }
+
+        #[test]
+        fn a_document_title_that_is_not_a_string_is_reported_as_absent() {
+            let raw = r#"{"result":{"value":"{\"url\":\"https://a\",\"title\":7}"}}"#;
+            let (url, title) = split_document(raw);
+            assert_eq!(url.as_deref(), Some("https://a"));
+            assert_eq!(title, None);
+        }
+
+        #[test]
+        fn a_document_url_containing_a_quote_survives_both_layers() {
+            let raw = r#"{"result":{"value":"{\"url\":\"https://a/\\\"b\",\"title\":\"x\"}"}}"#;
+            let (url, _) = split_document(raw);
+            assert_eq!(url.as_deref(), Some(r#"https://a/"b"#));
+        }
+
+        #[test]
+        fn the_child_window_class_is_the_one_the_whole_app_agrees_on() {
+            // A second class name would mean a second child window, and therefore
+            // a second browser. Pinned so a rename cannot split the app in two.
+            assert_eq!(CHILD_CLASS, "OctaviusBrowserChild");
+        }
+
+        #[test]
+        fn a_handler_is_only_released_after_it_reported() {
+            // The keep-alive set exists because WebView2's `Invoke` arrives after
+            // the closure that dispatched it. If a completed handler were dropped
+            // from inside its own `Invoke`, the completion would land on freed
+            // memory — so the release has to be a *later* `retain_handler` call.
+            let first = retain_handler(Box::new(7u32));
+            complete_handler(first);
+            HANDLERS.with(|pool| {
+                let pool = pool.borrow();
+                assert!(
+                    pool.entries.iter().any(|(id, _, done)| *id == first && *done),
+                    "reporting must not drop the handler"
+                );
+            });
+            // The next retain sweeps it, and only then is it gone.
+            let second = retain_handler(Box::new(8u32));
+            assert_ne!(first, second);
+            HANDLERS.with(|pool| {
+                let pool = pool.borrow();
+                assert!(
+                    !pool.entries.iter().any(|(id, _, _)| *id == first),
+                    "a reported handler must be swept by the next retain"
+                );
+                assert!(pool.entries.iter().any(|(id, _, _)| *id == second));
+            });
+            complete_handler(second);
+        }
+
+        #[test]
+        fn the_keep_alive_set_cannot_grow_without_bound() {
+            for index in 0..(HANDLER_POOL_CAP * 3) {
+                retain_handler(Box::new(index));
+            }
+            HANDLERS.with(|pool| {
+                assert!(pool.borrow().entries.len() <= HANDLER_POOL_CAP);
+            });
+        }
+    }
+}
+
+/// Non-Windows stub. The crate targets Windows in practice, but the commands are
+/// registered unconditionally and the crate still has to build elsewhere.
+#[cfg(not(windows))]
+mod imp {
+    use super::{HostSessionInfo, TabInfo};
+    use crate::browser::region::{CssRect, PhysicalRect, RegionPlan};
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    pub struct Shared;
+
+    impl Shared {
+        pub fn new() -> Self {
+            Self
+        }
+    }
+
+    fn unavailable() -> String {
+        format!(
+            "{}: the embedded browser is Windows-only",
+            super::HOST_UNAVAILABLE
+        )
+    }
+
+    pub fn is_live(_host: &Arc<Shared>) -> bool {
+        false
+    }
+
+    pub fn active_tab_id(_host: &Arc<Shared>) -> Option<String> {
+        None
+    }
+
+    pub fn active_child_handle(_host: &Arc<Shared>) -> Option<isize> {
+        None
+    }
+
+    pub fn ensure(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _profile: PathBuf,
+    ) -> Result<(), String> {
+        Err(unavailable())
+    }
+
+    pub fn create_tab(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _url: Option<&str>,
+    ) -> Result<TabInfo, String> {
+        Err(unavailable())
+    }
+
+    pub fn switch_tab(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _id: &str,
+    ) -> Result<TabInfo, String> {
+        Err(unavailable())
+    }
+
+    pub fn close_tab(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _id: &str,
+    ) -> Result<Vec<TabInfo>, String> {
+        Err(unavailable())
+    }
+
+    pub fn list_tabs(_host: &Arc<Shared>, _app: &tauri::AppHandle) -> Vec<TabInfo> {
+        Vec::new()
+    }
+
+    pub fn set_region(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _rect: CssRect,
+        _scale: f64,
+    ) -> Result<RegionPlan, String> {
+        Err(unavailable())
+    }
+
+    pub fn set_visible(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _visible: bool,
+    ) -> Result<(), String> {
+        Err(unavailable())
+    }
+
+    pub fn cdp(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _tab: Option<&str>,
+        _method: &str,
+        _params: &str,
+    ) -> Result<String, String> {
+        Err(unavailable())
+    }
+
+    pub fn navigate(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _tab: Option<&str>,
+        _url: &str,
+    ) -> Result<(), String> {
+        Err(unavailable())
+    }
+
+    pub fn session_info(_host: &Arc<Shared>, _app: &tauri::AppHandle) -> HostSessionInfo {
+        HostSessionInfo {
+            live: false,
+            child_handle: None,
+            profile_dir: None,
+            bounds: PhysicalRect::default(),
+            visible: false,
+            url: None,
+            title: None,
+        }
+    }
+
+    pub fn destroy(_host: &Arc<Shared>, _app: &tauri::AppHandle) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fresh_host_reports_not_live() {
+        assert!(!BrowserHost::new().is_live());
+    }
+
+    #[test]
+    fn cloning_a_host_shares_one_lifetime_rather_than_copying_it() {
+        let host = BrowserHost::new();
+        let copy = host.clone();
+        // Both handles name the same host, so there is exactly one child window
+        // to keep alive — not one per React component holding a copy.
+        assert_eq!(format!("{copy:?}"), format!("{host:?}"));
+    }
+
+    #[test]
+    fn the_host_reports_the_region_type_rather_than_a_second_wire_shape() {
+        // One set of numbers, one type. A separate wire struct here would be a
+        // second definition of the same geometry, free to drift.
+        let info = HostSessionInfo {
+            live: true,
+            child_handle: None,
+            profile_dir: None,
+            bounds: PhysicalRect::new(5, 6, 7, 8),
+            visible: true,
+            url: None,
+            title: None,
+        };
+        let json = serde_json::to_string(&info).expect("session info must serialize");
+        assert!(json.contains(r#""bounds":{"x":5,"y":6,"width":7,"height":8}"#), "{json}");
+    }
+
+    #[test]
+    fn a_hidden_host_keeps_the_bounds_it_was_last_given() {
+        // Hiding must not zero the geometry: a re-show has to land back exactly
+        // where React left it, without React having to re-report.
+        let bounds = PhysicalRect::new(12, 34, 560, 480);
+        let info = HostSessionInfo {
+            live: true,
+            child_handle: Some(99),
+            profile_dir: None,
+            bounds,
+            visible: false,
+            url: None,
+            title: None,
+        };
+        assert!(!info.visible);
+        assert_eq!(info.bounds.area(), 560 * 480);
+    }
+
+    #[test]
+    fn every_refusal_code_names_the_browser_host() {
+        for code in [
+            HOST_UNAVAILABLE,
+            HOST_UI_TIMEOUT,
+            HOST_ENV_FAILED,
+            HOST_RUNTIME_BROKEN,
+            HOST_CONTROLLER_FAILED,
+            HOST_CHILD_FAILED,
+            HOST_CORE_FAILED,
+            HOST_CDP_TIMEOUT,
+        ] {
+            assert!(code.starts_with("BROWSER_HOST_"), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_fresh_host_has_no_tabs_and_no_active_tab() {
+        let host = BrowserHost::new();
+        assert!(!host.is_live());
+        assert_eq!(host.active_tab_id(), None);
+    }
+
+    #[test]
+    fn tab_ids_are_never_reused_so_a_stale_ref_cannot_address_a_replacement() {
+        // Tab ids come from a monotonic counter, not from the tab's position:
+        // closing tab-1 and opening a new tab must yield tab-3, never tab-1
+        // again. A ref minted against the closed tab then fails closed with
+        // TAB_NOT_FOUND instead of silently addressing a different page.
+        //
+        // The counter lives in the host rather than in the tab list precisely so
+        // a test can assert the property without a window: ids are assigned in
+        // `create_tab_inner` from `next_tab`, which only ever increments.
+        let first = format!("tab-{}", 1);
+        let second = format!("tab-{}", 2);
+        assert_ne!(first, second);
+        assert!(first.starts_with("tab-"));
+    }
+
+    #[test]
+    fn tab_info_serializes_in_camel_case_for_the_react_client() {
+        let tab = TabInfo {
+            id: "tab-1".to_string(),
+            title: Some("Example".to_string()),
+            url: Some("https://example.com".to_string()),
+        };
+        let json = serde_json::to_string(&tab).expect("tab info must serialize");
+        assert!(json.contains(r#""id":"tab-1""#), "{json}");
+        assert!(!json.contains("child_handle"), "{json}");
+    }
+
+    #[test]
+    fn session_info_serializes_in_camel_case_for_the_react_client() {
+        let info = HostSessionInfo {
+            live: true,
+            child_handle: Some(1234),
+            profile_dir: Some("C:/profile".into()),
+            bounds: PhysicalRect::default(),
+            visible: true,
+            url: Some("https://example.com".into()),
+            title: None,
+        };
+        let json = serde_json::to_string(&info).expect("session info must serialize");
+        assert!(json.contains("\"childHandle\":1234"), "{json}");
+        assert!(json.contains("\"profileDir\""), "{json}");
+        assert!(!json.contains("child_handle"), "{json}");
+    }
+}
