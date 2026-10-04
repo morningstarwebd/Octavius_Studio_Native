@@ -122,11 +122,85 @@ export function buildBrowserTools() {
 	return {
 		browser_open: tool({
 			description:
-				"Open the real Agent X browser session. The user sees the same Chromium window that the agent controls.",
+				"Open/ensure the embedded Agent X browser inside Octavius (persistent WebView2 child, same session the user sees). Never launches an external Chrome window. First step of any browser-first research run. On BROWSER_HOST_RUNTIME_BROKEN, stop and tell the user to restart Octavius — never retry-loop a broken runtime.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
 					return result({ status: await browserService.open() });
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_expand: tool({
+			description:
+				"Open the NEXT discovered research lead in its own persistent tab (multi-source expansion). One lead per call so a Cloudflare wall on one site cannot cost the others. Call browser_research_status between steps for the measured coverage. " +
+				"stops: target_met (10 distinct domains inspected — present candidates), no_leads_left (the search simply found fewer sites; report coverage honestly, never inflate it), tab_ceiling (8 research tabs are open — close nothing, the tabs ARE the trail). " +
+				"skipped: auth_required (a wall — call browser_research_takeover for the human; the domain is now blocked permanently for this task), no_media (read but no usable media). The tab stays open in every case.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+				}),
+			),
+			execute: async ({ taskId }) => {
+				try {
+					return result({ report: await browserService.researchExpand(taskId) });
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_status: tool({
+			description:
+				"Re-read one research task's MEASURED progress: sources inspected, distinct domains vs the 10 required, candidates found, blocked domains, leads remaining. The numbers are runtime counters, not your claims — never report a count you did not read from here.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+				}),
+			),
+			execute: async ({ taskId }) => {
+				try {
+					return result({ status: await browserService.researchStatus(taskId) });
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_takeover: tool({
+			description:
+				"Hand an authentication/Cloudflare wall to the human WITHOUT losing the research task. Keeps the same tab, session, URL and the task's ledger — no new browser, no new tab, no restart, no re-search. " +
+				"After they finish: browser_resume + a fresh browser_perceive, require evidence the wall cleared, then CONTINUE the same task_id with browser_research_expand. The blocked domain is marked permanently for this task, so never retry it. " +
+				"Use this instead of browser_take_control when the wall happened during a research run, so the task knows which domain is finished.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+					reason: z
+						.string()
+						.min(1)
+						.describe(
+							"What the wall is (captcha, login, cloudflare). Shown to the user in the activity feed.",
+						),
+					tabId: z
+						.string()
+						.min(1)
+						.optional()
+						.describe("The tab with the wall. Defaults to the active tab."),
+				}),
+			),
+			execute: async ({ taskId, reason, tabId }) => {
+				try {
+					return result({
+						status: await browserService.researchTakeover(taskId, reason, tabId),
+					});
 				} catch (error) {
 					return failure(error);
 				}
@@ -140,6 +214,38 @@ export function buildBrowserTools() {
 				try {
 					await browserService.close();
 					return result({ closed: true });
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_start: tool({
+			description:
+				"Start a browser-first research run: ONE call opens (or reuses) a persistent research tab, loads the search-engine HOME page, visibly clicks the search box, types the query, submits, waits for results, and returns the tab + first result cards + measured ledger. " +
+				"Call this FIRST for any web/media research task instead of hand-driving open/navigate/perceive/type — the recipe is deterministic and the tab stays open as a visible artifact. " +
+				"States: ready (continue from tab_id with browser_new_tab per candidate), auth_required (STOP, browser_take_control, never retry this call), no_search_box / no_results (perceive the live tab yourself and continue by hand). " +
+				"Result links are leads, not sources: admit them to your count only after opening and reading them.",
+			inputSchema: zodSchema(
+				z.object({
+					query: z
+						.string()
+						.min(1)
+						.max(300)
+						.describe("The research query to visibly type into the engine."),
+					count: z
+						.number()
+						.int()
+						.min(1)
+						.max(10)
+						.optional()
+						.describe("How many first-page cards to return. Defaults to 6."),
+				}),
+			),
+			execute: async ({ query, count }) => {
+				try {
+					return result({
+						report: await browserService.researchStart(query, count),
+					});
 				} catch (error) {
 					return failure(error);
 				}
@@ -678,7 +784,7 @@ export function buildBrowserTools() {
 		}),
 		browser_take_control: tool({
 			description:
-				"Pause agent input so the user can interact with the visible browser.",
+				"AUTH HARD-PAUSE: pause agent input so the user can complete Cloudflare/CAPTCHA/login visibly. KEEP the same tab, session, URL and browser state — do NOT navigate, refresh, retry, or open another tab while the user authenticates. After they finish, call browser_resume + browser_perceive and require evidence the challenge cleared.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
@@ -690,7 +796,7 @@ export function buildBrowserTools() {
 		}),
 		browser_resume: tool({
 			description:
-				"Resume agent control after the user has interacted, forcing a fresh observation.",
+				"Resume agent control after the user has interacted, forcing a fresh observation. Verify the auth/challenge state actually changed; if still blocked, mark that source unavailable and research other sites instead of retrying.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
@@ -725,8 +831,23 @@ export function buildBrowserTools() {
 				}
 			},
 		}),
+		browser_runtime_version: tool({
+			description:
+				"Report the installed WebView2 Runtime version without creating anything. Call this FIRST when browser_open fails: a version means the runtime is present (suspect the profile dir or a zombie browser process); no version means repair/reinstall the runtime. Report the exact error string, never paraphrase it.",
+			inputSchema: zodSchema(z.object({})),
+			execute: async () => {
+				try {
+					return result({
+						version: await browserService.runtimeVersion(),
+					});
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
 		browser_new_tab: tool({
-			description: "Create a tab in the same visible browser session.",
+			description:
+				"Open a persistent research tab in the same visible browser session (search tab + candidate tabs stay alive). NEVER use create->extract->close per source; keep tabs open so the user sees the research.",
 			inputSchema: zodSchema(z.object({ url: z.string().url().optional() })),
 			execute: async ({ url }) => {
 				try {
@@ -748,7 +869,8 @@ export function buildBrowserTools() {
 			},
 		}),
 		browser_close_tab: tool({
-			description: "Close a visible browser tab.",
+			description:
+				"Close a visible browser tab. Do NOT close the search tab or candidate tabs during research — they stay alive until the user picks a candidate or the task ends.",
 			inputSchema: zodSchema(z.object({ tabId: z.string().min(1) })),
 			execute: async ({ tabId }) => {
 				try {
@@ -788,7 +910,7 @@ export function buildBrowserTools() {
 		}),
 		browser_download: tool({
 			description:
-				"Request a real browser download from an explicit HTTPS URL. Approval is required; the runtime returns an opaque download id, never an arbitrary filesystem path.",
+				"Request a real browser download from an explicit HTTPS URL. Approval is required; the runtime returns an opaque download id, never an arbitrary filesystem path. RESEARCH RULE: only call AFTER the user picks a candidate AND says download/import — never speculatively during SEARCH->FIND->SHOW.",
 			needsApproval: requiresApproval("browser_download"),
 			inputSchema: zodSchema(
 				z.object({
@@ -810,7 +932,7 @@ export function buildBrowserTools() {
 		}),
 		browser_import: tool({
 			description:
-				"Import an approved browser download into the Octavius media library. Approval is required.",
+				"Import an approved browser download into the Octavius media library. Approval is required. Only call AFTER the user picks a candidate AND says download/import.",
 			needsApproval: requiresApproval("browser_import"),
 			inputSchema: zodSchema(
 				z.object({
