@@ -456,6 +456,20 @@ export const browserService = {
 		if (!pending) throw shellError();
 		return await pending;
 	},
+	/**
+	 * Ask the SAME search tab the next related question, folding any new domains
+	 * into the same task. Deliberately takes no query argument: native derives
+	 * the next variant from the task's own history, so the agent cannot claim
+	 * it chose a query the coordinator never ran.
+	 */
+	researchDiscover: async (taskId: string): Promise<unknown> => {
+		const pending = invokeNative<unknown>(
+			"octavius_browser_research_discover",
+			{ taskId },
+		);
+		if (!pending) throw shellError();
+		return await pending;
+	},
 	/** Re-read a task's measured progress (never the model's own count). */
 	researchStatus: async (taskId: string): Promise<unknown> => {
 		const pending = invokeNative<unknown>("octavius_browser_research_status", {
@@ -470,9 +484,27 @@ export const browserService = {
 		reason: string,
 		tabId?: string,
 	): Promise<unknown> => {
-		const pending = invokeNative<unknown>("octavius_browser_research_takeover", {
+		const pending = invokeNative<unknown>(
+			"octavius_browser_research_takeover",
+			{
+				taskId,
+				reason,
+				tabId: tabId ?? null,
+			},
+		);
+		if (!pending) throw shellError();
+		return await pending;
+	},
+	/**
+	 * Verify a takeover tab and recover it on evidence. The native side
+	 * re-perceives the exact tab and classifies the LIVE page: still a wall
+	 * (or unreadable) changes nothing, cleared lifts the block and admits the
+	 * page. Takes no verdict argument — there is nothing for the agent to
+	 * assert here, only a tab to re-check.
+	 */
+	researchResume: async (taskId: string, tabId?: string): Promise<unknown> => {
+		const pending = invokeNative<unknown>("octavius_browser_research_resume", {
 			taskId,
-			reason,
 			tabId: tabId ?? null,
 		});
 		if (!pending) throw shellError();
