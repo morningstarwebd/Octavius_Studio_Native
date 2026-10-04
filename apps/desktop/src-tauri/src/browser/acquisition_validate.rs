@@ -1,0 +1,324 @@
+//! Media validator: consumes BYTES, not websites. Runs the six contract
+//! stages in order against a staged file:
+//!
+//! ```text
+//! HTTP status → content → magic signature → container → stream → codec
+//! ```
+//!
+//! Trust posture: the extension, the Content-Type, the status code, and
+//! the page metadata prove nothing. An HTML error page served with HTTP
+//! 200 and `video/mp4` is still HTML — the magic stage catches it before
+//! any parser runs, and a real parser (ffprobe, the same one Octavius
+//! imports through) confirms container, stream, and codec after that.
+//!
+//! Every failure names its stage. "Invalid file" explains nothing;
+//! "magic signature mismatch after HTTP 200 with text/html" does.
+
+use std::path::Path;
+
+use super::acquisition_engine::FetchedFile;
+use super::research_acquisition::{AcquisitionFailure, MediaKind, ValidationStage};
+
+/// The confirmed facts about a validated file. Container and codec name
+/// what the decoder saw — never the extension, never the header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaFacts {
+    pub container: String,
+    pub codec: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+}
+
+/// What the first bytes say. Pure, dependency-free, and total: short or
+/// empty input is `Unknown`, never a panic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MagicKind {
+    Mp4,
+    WebM,
+    Png,
+    Jpeg,
+    Gif,
+    WebP,
+    Unknown,
+}
+
+/// Recognized MP4 compatible-brand markers (the `ftyp` box's major brand).
+const MP4_BRANDS: &[&[u8]] = &[
+    b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"mmp4",
+    b"dash", b"msdh", b"msix",
+];
+
+pub fn detect_magic(bytes: &[u8]) -> MagicKind {
+    if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && MP4_BRANDS.iter().any(|brand| &bytes[8..12] == *brand)
+    {
+        return MagicKind::Mp4;
+    }
+    if bytes.len() >= 4 && &bytes[0..4] == [0x1A, 0x45, 0xDF, 0xA3] {
+        return MagicKind::WebM;
+    }
+    if bytes.len() >= 8 && &bytes[0..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
+        return MagicKind::Png;
+    }
+    if bytes.len() >= 3 && &bytes[0..3] == [0xFF, 0xD8, 0xFF] {
+        return MagicKind::Jpeg;
+    }
+    if bytes.len() >= 6 && (bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return MagicKind::Gif;
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return MagicKind::WebP;
+    }
+    MagicKind::Unknown
+}
+
+fn magic_matches_kind(magic: MagicKind, kind: &MediaKind) -> bool {
+    match kind {
+        MediaKind::Video => matches!(magic, MagicKind::Mp4 | MagicKind::WebM),
+        MediaKind::Image => matches!(
+            magic,
+            MagicKind::Png | MagicKind::Jpeg | MagicKind::Gif | MagicKind::WebP
+        ),
+    }
+}
+
+fn magic_name(magic: MagicKind) -> &'static str {
+    match magic {
+        MagicKind::Mp4 => "mp4",
+        MagicKind::WebM => "webm",
+        MagicKind::Png => "png",
+        MagicKind::Jpeg => "jpeg",
+        MagicKind::Gif => "gif",
+        MagicKind::WebP => "webp",
+        MagicKind::Unknown => "unknown",
+    }
+}
+
+/// Read at most the first 64 KiB for magic detection. Streaming the whole
+/// file for a header check would be wasteful; 64 KiB covers every magic
+/// this validator knows.
+fn read_head(path: &Path) -> Result<Vec<u8>, AcquisitionFailure> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).map_err(|error| {
+        AcquisitionFailure::ValidationFailed {
+            stage: ValidationStage::ContentReceived,
+            detail: format!("cannot read staged file: {error}"),
+        }
+    })?;
+    let mut head = vec![0u8; 65536];
+    let n = file.read(&mut head).map_err(|error| {
+        AcquisitionFailure::ValidationFailed {
+            stage: ValidationStage::ContentReceived,
+            detail: format!("cannot read staged file: {error}"),
+        }
+    })?;
+    head.truncate(n);
+    Ok(head)
+}
+
+/// Run all six stages. `expected` is what the acquisition claimed — a
+/// mismatch fails at the magic stage, loudly, with both sides named.
+pub fn validate_file(
+    fetched: &FetchedFile,
+    expected: &MediaKind,
+) -> Result<MediaFacts, AcquisitionFailure> {
+    let fail = |stage: ValidationStage, detail: String| AcquisitionFailure::ValidationFailed {
+        stage,
+        detail,
+    };
+
+    // Stage 1 — HTTP status. The engine only returns success statuses, so
+    // this is a belt-and-braces assertion at the validator boundary: the
+    // validator never assumes its caller checked.
+    if !(200..300).contains(&fetched.http_status) {
+        return Err(fail(
+            ValidationStage::HttpStatus,
+            format!("HTTP {} is not a success status", fetched.http_status),
+        ));
+    }
+
+    // Stage 2 — content. Zero bytes validate nothing.
+    if fetched.byte_length == 0 {
+        return Err(fail(
+            ValidationStage::ContentReceived,
+            "zero bytes received".to_string(),
+        ));
+    }
+
+    // Stage 3 — magic signature. The HTML-pretending-to-be-video case dies
+    // here: text has no media magic, whatever the headers claimed.
+    let head = read_head(&fetched.staged_path)?;
+    let magic = detect_magic(&head);
+    if !magic_matches_kind(magic, expected) {
+        return Err(fail(
+            ValidationStage::MagicSignature,
+            format!(
+                "magic signature is {} but expected {:?}; claimed content type was '{}'",
+                magic_name(magic),
+                expected,
+                fetched.content_type
+            ),
+        ));
+    }
+
+    // Stages 4–6 — container, stream, codec. One ffprobe invocation, the
+    // same prober Octavius imports through: ffprobe either decodes the
+    // streams or it errors, and an error here means the bytes are not
+    // playable media no matter what the magic said.
+    let probe = octavius_media::media_probe::probe_file(&fetched.staged_path).map_err(|error| {
+        fail(
+            ValidationStage::Container,
+            format!("media parser rejected the container: {error:#}"),
+        )
+    })?;
+    match expected {
+        MediaKind::Video => {
+            let (width, height) = (probe.width, probe.height);
+            if width.is_none() || height.is_none() {
+                return Err(fail(
+                    ValidationStage::StreamPresent,
+                    "container carries no video stream with dimensions".to_string(),
+                ));
+            }
+            let codec = probe.video_codec.clone();
+            if codec.as_deref().unwrap_or("").trim().is_empty() {
+                return Err(fail(
+                    ValidationStage::CodecReadable,
+                    "video stream has no identifiable codec".to_string(),
+                ));
+            }
+            Ok(MediaFacts {
+                container: probe
+                    .format_name
+                    .clone()
+                    .unwrap_or_else(|| magic_name(magic).to_string()),
+                codec,
+                width,
+                height,
+                duration_ms: probe.duration_ms.map(|ms| ms as u64),
+            })
+        }
+        MediaKind::Image => {
+            // ffprobe decodes stills through the same path; dimensions
+            // prove the image stream is present and readable.
+            let (width, height) = (probe.width, probe.height);
+            if width.is_none() || height.is_none() {
+                return Err(fail(
+                    ValidationStage::StreamPresent,
+                    "no decodable image stream".to_string(),
+                ));
+            }
+            Ok(MediaFacts {
+                container: probe
+                    .format_name
+                    .clone()
+                    .unwrap_or_else(|| magic_name(magic).to_string()),
+                codec: Some(magic_name(magic).to_string()),
+                width,
+                height,
+                duration_ms: None,
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod acquisition_validate_tests {
+    use super::*;
+
+    #[test]
+    fn magic_detects_real_signatures() {
+        let mut mp4 = vec![0u8; 12];
+        mp4[4..8].copy_from_slice(b"ftyp");
+        mp4[8..12].copy_from_slice(b"isom");
+        assert_eq!(detect_magic(&mp4), MagicKind::Mp4);
+
+        assert_eq!(
+            detect_magic(&[0x1A, 0x45, 0xDF, 0xA3, 0x00]),
+            MagicKind::WebM
+        );
+        assert_eq!(
+            detect_magic(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+            MagicKind::Png
+        );
+        assert_eq!(detect_magic(&[0xFF, 0xD8, 0xFF, 0xE0]), MagicKind::Jpeg);
+        assert_eq!(detect_magic(b"GIF89a..."), MagicKind::Gif);
+        let mut webp = vec![0u8; 12];
+        webp[0..4].copy_from_slice(b"RIFF");
+        webp[8..12].copy_from_slice(b"WEBP");
+        assert_eq!(detect_magic(&webp), MagicKind::WebP);
+    }
+
+    #[test]
+    fn magic_is_total_on_short_and_hostile_input() {
+        // Truncated downloads and text pages are Unknown, never a panic.
+        assert_eq!(detect_magic(&[]), MagicKind::Unknown);
+        assert_eq!(detect_magic(b"<"), MagicKind::Unknown);
+        assert_eq!(
+            detect_magic(b"<!DOCTYPE html><html>not a video</html>"),
+            MagicKind::Unknown
+        );
+        assert_eq!(detect_magic(b"ftyp"), MagicKind::Unknown);
+    }
+
+    #[test]
+    fn kind_matching_is_strict_across_media_types() {
+        assert!(magic_matches_kind(MagicKind::Mp4, &MediaKind::Video));
+        assert!(magic_matches_kind(MagicKind::WebM, &MediaKind::Video));
+        assert!(!magic_matches_kind(MagicKind::Mp4, &MediaKind::Image));
+        assert!(!magic_matches_kind(MagicKind::Png, &MediaKind::Video));
+        assert!(magic_matches_kind(MagicKind::Jpeg, &MediaKind::Image));
+        assert!(!magic_matches_kind(MagicKind::Unknown, &MediaKind::Video));
+    }
+
+    #[test]
+    fn an_html_page_fails_at_magic_with_both_sides_named() {
+        let dir = std::env::temp_dir().join("octavius-acq-test-html");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("fake.mp4");
+        std::fs::write(&path, b"<!DOCTYPE html><html><body>Error</body></html>").unwrap();
+        let fetched = FetchedFile {
+            staged_path: path.clone(),
+            byte_length: 48,
+            http_status: 200,
+            content_type: "video/mp4".to_string(),
+            acquisition_url: "https://cdn.example/fake.mp4".to_string(),
+            final_url: "https://cdn.example/fake.mp4".to_string(),
+        };
+        // The exact production lie: HTTP 200, video/mp4, .mp4 URL — HTML bytes.
+        let failure = validate_file(&fetched, &MediaKind::Video)
+            .expect_err("HTML must not validate as video");
+        match failure {
+            AcquisitionFailure::ValidationFailed { stage, detail } => {
+                assert_eq!(stage, ValidationStage::MagicSignature);
+                assert!(detail.contains("unknown"), "got {detail}");
+                assert!(detail.contains("video/mp4"), "got {detail}");
+            }
+            other => panic!("wrong failure shape: {other:?}"),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn zero_bytes_fail_at_content_not_magic() {
+        let fetched = FetchedFile {
+            staged_path: std::path::PathBuf::from("nonexistent"),
+            byte_length: 0,
+            http_status: 200,
+            content_type: "video/mp4".to_string(),
+            acquisition_url: "https://cdn.example/empty.mp4".to_string(),
+            final_url: "https://cdn.example/empty.mp4".to_string(),
+        };
+        let failure = validate_file(&fetched, &MediaKind::Video)
+            .expect_err("zero bytes must fail");
+        assert!(matches!(
+            failure,
+            AcquisitionFailure::ValidationFailed {
+                stage: ValidationStage::ContentReceived,
+                ..
+            }
+        ));
+    }
+}
