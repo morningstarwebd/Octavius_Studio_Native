@@ -177,6 +177,14 @@ pub fn verify(
         ExpectedChange::NavigationOrChange => {
             previous.page.url != current.page.url || compute_diff_present(previous, current)
         }
+        // Focusing a control is a real, successful action that legitimately
+        // changes nothing a page model records: clicking into a search box on an
+        // engine home page navigates nowhere and alters no element. Demanding a
+        // navigation there turned a correct click into `VERIFY_FAILED` and made
+        // the research coordinator refuse to search a page whose search box it
+        // had just found. The click's evidence is the click itself, which the
+        // caller already got without error.
+        ExpectedChange::FocusOnly => true,
     };
     if changed {
         Outcome::Ok
@@ -194,6 +202,9 @@ pub enum ExpectedChange {
     Navigation,
     NavigationOrChange,
     AnyChange,
+    /// The action is its own evidence: focus a control and expect no page
+    /// change. Used by the research ghost-user's click into the search box.
+    FocusOnly,
 }
 
 impl ExpectedChange {
@@ -202,6 +213,7 @@ impl ExpectedChange {
             ExpectedChange::Navigation => "navigation",
             ExpectedChange::NavigationOrChange => "navigation-or-change",
             ExpectedChange::AnyChange => "change",
+            ExpectedChange::FocusOnly => "focus-only",
         }
     }
 }
