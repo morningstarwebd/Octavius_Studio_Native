@@ -1,4 +1,4 @@
-﻿use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -27,11 +27,11 @@ use super::protocol::PROTOCOL_VERSION;
 ///
 /// Today `Worker::request` blocks in `read_line` with no timeout, so a page that
 /// never answers wedges the Tauri command thread **while it holds
-/// `AppState.browser`** â€” every later browser command then blocks behind it.
+/// `AppState.browser`** — every later browser command then blocks behind it.
 /// There is no retry: a timeout marks the worker suspect and the caller decides.
 const WORKER_REQUEST_TIMEOUT_MS: u64 = 30_000;
 
-/// How many worker stderr lines are retained for `diagnostics()` (D8 / Â§153).
+/// How many worker stderr lines are retained for `diagnostics()` (D8 / §153).
 const DIAGNOSTICS_LIMIT: usize = 200;
 
 const MAX_SCROLL_DELTA: f64 = 2000.0;
@@ -178,12 +178,12 @@ struct Worker {
     /// which cannot outlive the call. Multiplexing also means a stderr line can
     /// never be mistaken for a response.
     lines: mpsc::Receiver<WorkerLine>,
-    /// Recent stderr lines, newest last (D8 / Â§153).
+    /// Recent stderr lines, newest last (D8 / §153).
     diagnostics: Arc<Mutex<VecDeque<String>>>,
     /// The `requestId` the next response must carry.
     expected_request_id: Option<String>,
     /// Set after a timeout. A worker that missed its deadline may still answer
-    /// late, and a late frame would be attributed to the wrong request â€” so the
+    /// late, and a late frame would be attributed to the wrong request — so the
     /// worker is refused until it is restarted rather than reused.
     poisoned: bool,
     /// Held so the channel stays open between construction and reader startup.
@@ -442,10 +442,26 @@ pub struct BrowserRuntimeManager {
     /// truth for `requiresFreshObservation`; before C27 the runtime held exactly
     /// one `Observation` and therefore had no diff base at all.
     models: super::perception::cache::ModelCache,
+    /// Who owns each embedded tab. The worker tracks ownership itself; the
+    /// embedded transport is stateless, so the manager holds it. Absent means
+    /// `Agent` — a tab nobody took control of belongs to the agent.
+    embedded_owners: HashMap<String, super::perception::model::Owner>,
+    /// The session id for the embedded transport. Authorization tokens bind to
+    /// `status.session_id`, so the embedded path mints and keeps exactly one —
+    /// the way `start()` mints one for the worker path.
+    embedded_session: Option<String>,
+    /// Runtime-owned research tasks, keyed by a minted `task_id`.
+    ///
+    /// This is where the ledger finally has an owner. `research_start` returns
+    /// its measurements and used to drop the ledger on the floor, so a
+    /// multi-source continuation could not know which domains were already read
+    /// — and a count supplied by the model is a claim, not a measurement. The
+    /// agent holds the id and nothing else.
+    research_sessions: super::research_session::ResearchSessions,
 }
 
 /// The mutating actions that carry the universal ref tuple `(tabId, pageStateId,
-/// ref)` from Â§0.B.2, and therefore require a `pageStateId`.
+/// ref)` from §0.B.2, and therefore require a `pageStateId`.
 ///
 /// **One list, derived, not written out twice.** Phase 1 enumerated five command
 /// types by hand in `request()` and Phase 3 added eleven capabilities elsewhere;
@@ -526,7 +542,7 @@ pub struct AuthorizationBinding {
     pub frame_id: String,
     /// The element's structural fingerprint, added in C27.
     ///
-    /// This is the binding that actually matters for Â§0.C. A React re-render
+    /// This is the binding that actually matters for §0.C. A React re-render
     /// replaces the DOM node behind a ref but keeps the element, so a token bound
     /// to `backendNodeId` dies on every re-render while a token bound to the
     /// fingerprint survives exactly as long as it should - and stops working the
@@ -568,7 +584,31 @@ impl BrowserRuntimeManager {
             download_sources: HashMap::new(),
             authorizations: HashMap::new(),
             models: super::perception::cache::ModelCache::new(),
+            embedded_owners: HashMap::new(),
+            embedded_session: None,
+            research_sessions: super::research_session::ResearchSessions::new(),
         }
+    }
+
+    // ---- research tasks ---------------------------------------------------
+    //
+    // Thin delegation, on purpose: the store is the owner, and the coordinator
+    // is the only thing that mutates a task's ledger. Exposing the store itself
+    // would let any caller reach a ledger without recording a page.
+
+    /// Mint a research task and return its id. The only handle the agent gets.
+    pub fn create_research_task(&mut self, query: String, engine: String) -> String {
+        self.research_sessions.create(query, engine)
+    }
+
+    /// Run `work` against one task, failing closed on an unknown id.
+    pub fn with_research_task<R>(
+        &mut self,
+        task_id: &str,
+        work: impl FnOnce(&mut super::research_session::ResearchSession) -> R,
+    ) -> Result<R, String> {
+        let task = self.research_sessions.get_mut(task_id)?;
+        Ok(work(task))
     }
 
     /// The tab the current command applies to.
@@ -784,13 +824,17 @@ impl BrowserRuntimeManager {
         Ok((browser, port, cdp_url))
     }
 
-    pub fn request(&mut self, mut command: serde_json::Value) -> Result<serde_json::Value, String> {
-        self.start()?;
-        let command_type = command
-            .get("type")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default()
-            .to_string();
+    /// The outer fence: URL, key/chord, scroll, perceive, ref-tuple, upload,
+    /// credential, authorization-token and ownership gates.
+    ///
+    /// Shared by the worker path and the embedded path. There is exactly one
+    /// implementation of each policy, and this is it — a transport must never
+    /// decide the security boundary.
+    fn gate_command(
+        &mut self,
+        command: &mut serde_json::Value,
+        command_type: &str,
+    ) -> Result<(), String> {
         if command_type == "page.navigate" || command_type == "download.request" {
             let url = command
                 .get("url")
@@ -840,8 +884,8 @@ impl BrowserRuntimeManager {
         // Every ref-taking mutating action carries the universal ref tuple, and
         // `pageStateId` is REQUIRED. An absent one is a schema error, not a
         // default - defaulting it to "the current page state" would silently
-        // defeat Â§0.B.2 for every caller that forgot it.
-        if REF_TAKING_ACTIONS.contains(&command_type.as_str()) {
+        // defeat §0.B.2 for every caller that forgot it.
+        if REF_TAKING_ACTIONS.contains(&command_type) {
             let page_state_id = command
                 .get("pageStateId")
                 .or_else(|| command.get("page_state_id"))
@@ -895,7 +939,7 @@ impl BrowserRuntimeManager {
             .get("authorizationToken")
             .and_then(|value| value.as_str())
         {
-            let action_type = match command_type.as_str() {
+            let action_type = match command_type {
                 "input.click" | "input.act" => "click",
                 "input.doubleClick" => "doubleClick",
                 "input.type" => "type",
@@ -916,20 +960,50 @@ impl BrowserRuntimeManager {
         // here; Phase 3 added eleven more capabilities and this list is the only
         // thing standing between the agent and a tab the human is using, so it is
         // now derived from one list rather than written out twice.
-        if OWNERSHIP_LOCKOUT_ACTIONS.contains(&command_type.as_str())
-            && self
-                .status
-                .observation
-                .as_ref()
-                .map(|value| value.owner.as_str())
-                == Some("user")
-        {
-            return Err(
-                "ACTION_NOT_ALLOWED: you have control of this tab. Call session_resume to take \
-                 it back before acting."
-                    .into(),
-            );
+        //
+        // Per-TAB, resolved from `embedded_owners` — never from the single-slot
+        // `status.observation`. That slot is overwritten by every response, so
+        // reading it here keyed the lockout on whichever tab was observed last:
+        // an agent-owned tab A plus a user-owned tab B refused actions on A and
+        // permitted them on B until the next observation moved. During a
+        // takeover that is exactly backwards — the wall the human is solving
+        // must be frozen while every other research tab stays drivable.
+        if OWNERSHIP_LOCKOUT_ACTIONS.contains(&command_type) {
+            let target = command
+                .get("tabId")
+                .or_else(|| command.get("tab_id"))
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| self.active_tab_id());
+            if !self.embedded_owner(&target).may_act() {
+                return Err(
+                    "ACTION_NOT_ALLOWED: you have control of this tab. Call session_resume to \
+                     take it back before acting."
+                        .into(),
+                );
+            }
         }
+        Ok(())
+    }
+
+    /// Legacy worker transport: boots the external Chromium via `start()`.
+    ///
+    /// NO production path calls this anymore: every `octavius_browser_*`
+    /// command goes through `agent_browser_request` (embedded only) and the
+    /// internal flows (`search.rs`, `research.rs`, `media_search.rs`) drive
+    /// the embedded transport directly — both fail closed without ever
+    /// reaching here. Retained for unit tests (fail-closed `start()`, the
+    /// request/timeout guards) and the ignored live smoke. The `lib.rs`
+    /// structural guard `agent_browser_commands_never_touch_the_worker`
+    /// fails the build if a production caller reappears.
+    pub fn request(&mut self, mut command: serde_json::Value) -> Result<serde_json::Value, String> {
+        self.start()?;
+        let command_type = command
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+        self.gate_command(&mut command, &command_type)?;
         let request_id = uuid::Uuid::new_v4().to_string();
         let request_url = command
             .get("url")
@@ -939,7 +1013,7 @@ impl BrowserRuntimeManager {
         command["sessionId"] =
             serde_json::Value::String(self.status.session_id.clone().unwrap_or_default());
         // --- the visible cursor, BEFORE the action ----------------------
-        // `cursor.rs` implements the Â§5.7 real-cursor path and the four guards,
+        // `cursor.rs` implements the §5.7 real-cursor path and the four guards,
         // but nothing called it, so every action reported `cursor:
         // "cdp-fallback"` and the user's pointer never moved.
         //
@@ -955,6 +1029,21 @@ impl BrowserRuntimeManager {
             .as_mut()
             .ok_or("BROWSER_NOT_READY")?
             .request(command)?;
+        self.post_response(response, cursor_report, request_url)
+    }
+
+    /// Merge the cursor report and record the observation, model and downloads.
+    ///
+    /// Shared by the worker path and the embedded path: status tracking, the
+    /// model cache and the download ledger must move together no matter which
+    /// transport served the command, or the two transports diverge into two
+    /// browsers' worth of state.
+    fn post_response(
+        &mut self,
+        response: serde_json::Value,
+        cursor_report: Option<super::cursor::CursorReport>,
+        request_url: Option<String>,
+    ) -> Result<serde_json::Value, String> {
         // The report is merged into the response rather than returned alongside
         // it, so `BrowserCommandResult` stays the single frame the agent reads.
         // An `Ok` response with no `cursor` key would silently read as "no
@@ -1027,11 +1116,601 @@ impl BrowserRuntimeManager {
         Ok(response)
     }
 
+    /// The embedded path: the same gates, the child WebView2 instead of the
+    /// worker. Everything the agent and the panel drive goes through here,
+    /// including the internal search/research/media flows — the legacy
+    /// `request()` (external Chromium) has no production callers left.
+    pub fn request_embedded(
+        &mut self,
+        mut command: serde_json::Value,
+        host: &super::host::BrowserHost,
+        app: &tauri::AppHandle,
+    ) -> Result<serde_json::Value, String> {
+        if !host.is_live() {
+            return Err(format!(
+                "{}: the embedded browser is not running",
+                super::host::HOST_UNAVAILABLE
+            ));
+        }
+        let command_type = command
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+        self.gate_command(&mut command, &command_type)?;
+        // The embedded session id binds authorization tokens the way the
+        // worker's session id does. Minted once, kept for the process.
+        let session_id = self.embedded_session_id();
+        self.status.session_id = Some(session_id.clone());
+        self.status.surface_id = Some(
+            command
+                .get("tabId")
+                .or_else(|| command.get("tab_id"))
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .or_else(|| host.active_tab_id())
+                .unwrap_or_default(),
+        );
+        self.status.running = true;
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let request_url = command
+            .get("url")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned);
+        command["requestId"] = serde_json::Value::String(request_id.clone());
+        command["sessionId"] = serde_json::Value::String(session_id);
+        let cursor_report = self.prepare_cursor_embedded(host, app, &command_type, &command)?;
+        let response = self.dispatch_embedded(command, host, app)?;
+        self.post_response(response, cursor_report, request_url)
+    }
+
+    fn embedded_session_id(&mut self) -> String {
+        if self.embedded_session.is_none() {
+            self.embedded_session = Some(format!("embedded-{}", uuid::Uuid::new_v4()));
+        }
+        self.embedded_session.clone().unwrap_or_default()
+    }
+
+    fn embedded_owner(&self, tab: &str) -> super::perception::model::Owner {
+        self.embedded_owners
+            .get(tab)
+            .cloned()
+            .unwrap_or(super::perception::model::Owner::Agent)
+    }
+
+    /// Who owns a tab right now, for callers outside the transport.
+    ///
+    /// The recycling allocator must never hand a human's tab back to the agent,
+    /// and the authority for that is this map, not the research session's own
+    /// bookkeeping: a takeover can arrive from the UI at any time.
+    pub fn owner_of(&self, tab: &str) -> super::perception::model::Owner {
+        self.embedded_owner(tab)
+    }
+
+    fn transport_context(
+        &mut self,
+        host: &super::host::BrowserHost,
+        tab: Option<&str>,
+    ) -> super::embedded::TransportContext {
+        let tab_id = tab
+            .map(str::to_string)
+            .or_else(|| host.active_tab_id())
+            .unwrap_or_default();
+        let owner = self.embedded_owner(&tab_id);
+        let reason = match owner {
+            super::perception::model::Owner::Agent => "agent initiated".to_string(),
+            super::perception::model::Owner::User => "user took control".to_string(),
+            super::perception::model::Owner::Paused => "session paused".to_string(),
+        };
+        super::embedded::TransportContext::new(
+            self.embedded_session_id(),
+            tab_id,
+            owner,
+            reason,
+        )
+    }
+
+    /// Route one gated command to the embedded transport.
+    fn dispatch_embedded(
+        &mut self,
+        command: serde_json::Value,
+        host: &super::host::BrowserHost,
+        app: &tauri::AppHandle,
+    ) -> Result<serde_json::Value, String> {
+        let command_type = command
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let tab = command
+            .get("tabId")
+            .or_else(|| command.get("tab_id"))
+            .and_then(|value| value.as_str())
+            .map(str::to_string);
+        let transport = super::embedded::EmbeddedTransport::new(host, app);
+        let context = self.transport_context(host, tab.as_deref());
+        match command_type.as_str() {
+            "page.perceive" => {
+                let level = command
+                    .get("level")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(2) as u8;
+                let intent = command
+                    .get("intent")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string);
+                let model =
+                    transport.perceive(&mut self.models, &context, tab.as_deref(), level, intent)?;
+                Ok(super::embedded::EmbeddedTransport::perceive_response(&model))
+            }
+            "page.observe" => {
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::observation_response(&observation))
+            }
+            "page.navigate" => {
+                let url = command
+                    .get("url")
+                    .and_then(|value| value.as_str())
+                    .ok_or("NAVIGATION_FAILED")?;
+                let model = transport.navigate(
+                    &mut self.models,
+                    &context,
+                    tab.as_deref(),
+                    url,
+                )?;
+                let observation = super::embedded::legacy_observation(
+                    &model,
+                    &tab
+                        .clone()
+                        .or_else(|| host.active_tab_id())
+                        .unwrap_or_default(),
+                );
+                Ok(super::embedded::EmbeddedTransport::observation_and_model(
+                    &observation,
+                    &model,
+                ))
+            }
+            "page.back" => {
+                let model = transport.back(&mut self.models, &context, tab.as_deref())?;
+                Ok(self.embedded_observation_response(host, &model, tab.as_deref()))
+            }
+            "page.forward" => {
+                let model = transport.forward(&mut self.models, &context, tab.as_deref())?;
+                Ok(self.embedded_observation_response(host, &model, tab.as_deref()))
+            }
+            "page.reload" => {
+                let model = transport.reload(&mut self.models, &context, tab.as_deref())?;
+                Ok(self.embedded_observation_response(host, &model, tab.as_deref()))
+            }
+            "page.source" => {
+                let source = transport.source(tab.as_deref())?;
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::extraction_response(
+                    &observation,
+                    "source",
+                    source,
+                ))
+            }
+            "page.links" => {
+                let links = transport.links(tab.as_deref())?;
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::extraction_response(
+                    &observation,
+                    "links",
+                    links,
+                ))
+            }
+            "input.point" => super::act::act(host, app, &mut self.models, &context, &command),
+            "input.click" | "input.act" | "input.doubleClick" | "input.hover" | "input.type"
+            | "input.press" | "input.keyboard" | "input.scroll" | "input.select" | "input.check"
+            | "input.radio" | "input.slider" | "input.setDate" | "input.upload" | "input.drag" => {
+                super::act::act(host, app, &mut self.models, &context, &command)
+            }
+            "tab.create" => {
+                let url = command
+                    .get("url")
+                    .and_then(|value| value.as_str());
+                transport.create_tab(url)?;
+                let observation =
+                    transport.observe(&mut self.models, &context, None)?;
+                Ok(super::embedded::EmbeddedTransport::tabs_response(
+                    &observation,
+                    &transport.tab_ids(),
+                ))
+            }
+            "tab.list" => {
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::tabs_response(
+                    &observation,
+                    &transport.tab_ids(),
+                ))
+            }
+            "tab.switch" => {
+                let id = command
+                    .get("tab_id")
+                    .or_else(|| command.get("tabId"))
+                    .and_then(|value| value.as_str())
+                    .ok_or("TAB_NOT_FOUND: tab.switch needs a tab id")?;
+                transport.switch_tab(id)?;
+                let observation =
+                    transport.observe(&mut self.models, &context, Some(id))?;
+                Ok(super::embedded::EmbeddedTransport::tabs_response(
+                    &observation,
+                    &transport.tab_ids(),
+                ))
+            }
+            "tab.close" => {
+                let id = command
+                    .get("tab_id")
+                    .or_else(|| command.get("tabId"))
+                    .and_then(|value| value.as_str())
+                    .ok_or("TAB_NOT_FOUND: tab.close needs a tab id")?;
+                let tabs = transport.close_tab(id)?;
+                self.embedded_owners.remove(id);
+                // The cached models describe a window that no longer exists.
+                // Leaving them means a re-created `tab-N`… `tab-N` ids are
+                // monotonic so it cannot be reused, but the ring is a
+                // per-tab cache and a dead tab must not keep one.
+                self.models.forget(id);
+                let ids: Vec<String> = tabs.iter().map(|tab| tab.id.clone()).collect();
+                if ids.is_empty() {
+                    // No tabs left: there is no page to observe. A null
+                    // observation clears the status (see `post_response`)
+                    // rather than leaving it pointing at a closed tab.
+                    Ok(serde_json::json!({ "observation": null, "tabs": [] }))
+                } else {
+                    let observation =
+                        transport.observe(&mut self.models, &context, None)?;
+                    Ok(super::embedded::EmbeddedTransport::tabs_response(&observation, &ids))
+                }
+            }
+// `session.take_control` and `session.pause` differ in what they leave
+                // behind: a takeover hands the tab to the HUMAN, a pause only
+                // stops the agent. Both previously stored `Owner::User`, which
+                // made a pause indistinguishable from a takeover in the UI and
+                // in every downstream message.
+                //
+                // Both honor an explicit `tabId`. Only the active tab was
+                // addressable before, so a takeover during multi-source
+                // research froze whichever tab happened to be active rather
+                // than the wall the agent had actually hit.
+                "session.take_control" | "session.pause" => {
+                    let owner = if command_type == "session.take_control" {
+                        super::perception::model::Owner::User
+                    } else {
+                        super::perception::model::Owner::Paused
+                    };
+                    let target = command
+                        .get("tabId")
+                        .or_else(|| command.get("tab_id"))
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string)
+                        .or_else(|| host.active_tab_id())
+                        .ok_or_else(|| {
+                            format!("{}: no embedded tab", super::host::HOST_UNAVAILABLE)
+                        })?;
+                    self.embedded_owners.insert(target.clone(), owner);
+                    let context = self.transport_context(host, Some(target.as_str()));
+                    let observation =
+                        transport.observe(&mut self.models, &context, Some(target.as_str()))?;
+                    Ok(super::embedded::EmbeddedTransport::observation_response(&observation))
+                }
+                "session.resume" => {
+                    let active = command
+                        .get("tabId")
+                        .or_else(|| command.get("tab_id"))
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string)
+                        .or_else(|| host.active_tab_id())
+                        .ok_or_else(|| {
+                            format!("{}: no embedded tab", super::host::HOST_UNAVAILABLE)
+                        })?;
+                // The refs do not need an artificial epoch bump here: the
+                // state id is content-derived, so anything the human changed
+                // while holding the tab already reads as STALE_PAGE. What
+                // resume must do is hand ownership back and drop the cached
+                // models that describe the pre-human page.
+                self.embedded_owners
+                    .insert(active.clone(), super::perception::model::Owner::Agent);
+                self.models.forget(&active);
+                let context = self.transport_context(host, Some(active.as_str()));
+                let observation =
+                    transport.observe(&mut self.models, &context, Some(active.as_str()))?;
+                Ok(super::embedded::EmbeddedTransport::observation_response(&observation))
+            }
+            "session.open" => {
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::observation_response(&observation))
+            }
+            "session.close" => {
+                // Hide, never destroy: closing the session parks the browser
+                // exactly the way a React unmount does. The teardown itself
+                // stays an explicit destroy.
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::observation_response(&observation))
+            }
+            "session.status" => {
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                Ok(super::embedded::EmbeddedTransport::observation_response(&observation))
+            }
+            "download.request" => {
+                let url = command
+                    .get("url")
+                    .and_then(|value| value.as_str())
+                    .ok_or("DOWNLOAD_FAILED: download.request needs a url")?;
+                let filename = command
+                    .get("filename")
+                    .and_then(|value| value.as_str());
+                let download = self.download_request_embedded(host, app, tab.as_deref(), url, filename)?;
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                let mut response = super::embedded::EmbeddedTransport::observation_response(&observation);
+                if let Some(object) = response.as_object_mut() {
+                    object.insert("download".to_string(), download);
+                }
+                Ok(response)
+            }
+            "download.status" => {
+                let id = command
+                    .get("download_id")
+                    .or_else(|| command.get("downloadId"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default();
+                let record = self.downloads.get(&id.to_string()).cloned().map(|filename| {
+                    let status = if super::downloads::newest_download(self.download_root(), &filename).is_ok() {
+                        "complete"
+                    } else {
+                        "pending"
+                    };
+                    serde_json::json!({
+                        "id": id,
+                        "filename": filename,
+                        "status": status,
+                        "url": self.download_sources.get(&id.to_string()),
+                    })
+                });
+                let observation =
+                    transport.observe(&mut self.models, &context, tab.as_deref())?;
+                let mut response = super::embedded::EmbeddedTransport::observation_response(&observation);
+                if let Some(object) = response.as_object_mut() {
+                    object.insert(
+                        "download".to_string(),
+                        record.unwrap_or(serde_json::Value::Null),
+                    );
+                }
+                Ok(response)
+            }
+            other => Err(format!("ACTION_NOT_ALLOWED: unsupported browser operation {other}")),
+        }
+    }
+
+    /// `{observation, model}` for a navigation-class command, naming the tab
+    /// the model actually describes.
+    fn embedded_observation_response(
+        &self,
+        host: &super::host::BrowserHost,
+        model: &super::perception::model::PageModel,
+        tab: Option<&str>,
+    ) -> serde_json::Value {
+        let wanted = tab
+            .map(str::to_string)
+            .or_else(|| host.active_tab_id())
+            .unwrap_or_default();
+        let observation = super::embedded::legacy_observation(model, &wanted);
+        super::embedded::EmbeddedTransport::observation_and_model(&observation, model)
+    }
+
+    /// Download a URL through the embedded browser.
+    ///
+    /// The page that triggers the download runs in a background tab: it is
+    /// created, navigated while hidden, and closed again, so the download
+    /// never steals the visible tab the way the worker's active-tab navigate
+    /// does. Detection is by directory watch — a file that was not there
+    /// before, within a bounded wait — because the request/response CDP
+    /// transport carries no download-progress events.
+    fn download_request_embedded(
+        &self,
+        host: &super::host::BrowserHost,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        url: &str,
+        filename: Option<&str>,
+    ) -> Result<serde_json::Value, String> {
+        let before = super::downloads::directory_snapshot(self.download_root());
+        // Tell Chromium where downloads go. Without this the browser shows its
+        // own save dialog — or its default directory — and the ledger below
+        // watches the wrong folder.
+        host.cdp(
+            app,
+            tab,
+            "Browser.setDownloadBehavior",
+            &format!(
+                r#"{{"behavior":"allow","downloadPath":{}}}"#,
+                serde_json::Value::String(
+                    self.download_root().to_string_lossy().to_string()
+                )
+            ),
+        )
+        .map_err(|error| format!("DOWNLOAD_FAILED: cannot set the download directory: {error}"))?;
+        // A background tab, not the visible one. Created (which activates it),
+        // then immediately switched back, so the user sees at most a flicker —
+        // and usually not even that, because the switch-back lands before the
+        // next paint.
+        let home = host.active_tab_id();
+        let created = host
+            .create_tab(app, None)
+            .map_err(|error| format!("DOWNLOAD_FAILED: {error}"))?;
+        if let Some(home) = home {
+            let _ = host.switch_tab(app, &home);
+        }
+        host.navigate(app, Some(created.id.as_str()), url)
+            .map_err(|error| format!("DOWNLOAD_FAILED: {error}"))?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let found = loop {
+            if let Some(path) = super::downloads::newest_since(self.download_root(), &before) {
+                break Some(path);
+            }
+            if std::time::Instant::now() > deadline {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        };
+        let _ = host.close_tab(app, &created.id);
+        let path = found.ok_or_else(|| {
+            format!("DOWNLOAD_FAILED: no file arrived for {url} within 30s")
+        })?;
+        let name = filename
+            .map(str::to_string)
+            .or_else(|| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "download".to_string());
+        let id = format!("dl-{}", std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis())
+            .unwrap_or(0));
+        Ok(serde_json::json!({
+            "id": id,
+            "filename": name,
+            "status": "complete",
+            "url": url,
+        }))
+    }
+
+    /// Status for the embedded browser: running, sessioned, and observed.
+    ///
+    /// `octavius_browser_open` and `octavius_browser_status` answer from here
+    /// when the host is live, so the agent never sees a worker-shaped status
+    /// for an embedded browser.
+    pub fn embedded_status(&mut self, host: &super::host::BrowserHost) -> BrowserStatus {
+        let session_id = self.embedded_session_id();
+        self.status.running = true;
+        self.status.session_id = Some(session_id);
+        self.status.surface_id = host.active_tab_id();
+        self.status.cdp_url = None;
+        self.status.browser_instance_id = Some("embedded-webview2".to_string());
+        self.status.clone()
+    }
+
+    /// Probe the target point through the embedded transport and move the real
+    /// OS cursor onto it. Same contract as `probe_point`: a failure is a
+    /// fallback, never a refusal.
+    fn probe_point_embedded(
+        &mut self,
+        host: &super::host::BrowserHost,
+        app: &tauri::AppHandle,
+        command: &serde_json::Value,
+    ) -> Result<(f64, f64), String> {
+        let r#ref = command
+            .get("ref")
+            .or_else(|| command.get("element_id"))
+            .or_else(|| command.get("elementId"))
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if r#ref.is_empty() {
+            return Err("ELEMENT_NOT_FOUND: no ref to point at".into());
+        }
+        let tab = command
+            .get("tabId")
+            .or_else(|| command.get("tab_id"))
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+            .or_else(|| host.active_tab_id());
+        let context = self.transport_context(host, tab.as_deref());
+        let mut probe = serde_json::json!({ "type": "input.point", "ref": r#ref });
+        if let Some(tab) = tab {
+            probe["tabId"] = serde_json::Value::String(tab);
+        }
+        let response = super::act::act(host, app, &mut self.models, &context, &probe)
+            .map_err(|_| "ELEMENT_NOT_FOUND: probe failed".to_string())?;
+        let point = response.get("point").ok_or("ELEMENT_NOT_FOUND: no point in probe reply")?;
+        let x = point.get("cssX").and_then(|value| value.as_f64()).ok_or("ELEMENT_NOT_FOUND")?;
+        let y = point.get("cssY").and_then(|value| value.as_f64()).ok_or("ELEMENT_NOT_FOUND")?;
+        if !x.is_finite() || !y.is_finite() {
+            return Err("ELEMENT_NOT_FOUND: probe returned a non-finite point".into());
+        }
+        Ok((x, y))
+    }
+
+    /// The cursor move for the embedded path. Mirrors `prepare_cursor`: same
+    /// actions get a cursor, same fallback semantics, but the window handle is
+    /// the embedded child and the probe is the embedded one.
+    fn prepare_cursor_embedded(
+        &mut self,
+        host: &super::host::BrowserHost,
+        app: &tauri::AppHandle,
+        command_type: &str,
+        command: &serde_json::Value,
+    ) -> Result<Option<super::cursor::CursorReport>, String> {
+        if !CURSOR_ACTIONS.contains(&command_type) {
+            return Ok(None);
+        }
+        #[cfg(windows)]
+        {
+            let Some(child) = host.active_child_handle() else {
+                return Ok(Some(super::cursor::CursorReport::fallback_unattributed()));
+            };
+            let dpi = super::cursor::dpi_for_window(child);
+            let origin = super::cursor::client_origin(child);
+            let Ok((css_x, css_y)) = self.probe_point_embedded(host, app, command) else {
+                return Ok(Some(super::cursor::CursorReport::fallback_unattributed()));
+            };
+            let (screen_x, screen_y) =
+                super::cursor::client_to_screen(css_x, css_y, dpi.dpi(), origin);
+            match super::cursor::move_cursor_to(
+                child,
+                super::perception::model::Owner::Agent,
+                screen_x,
+                screen_y,
+                CURSOR_STEPS,
+                CURSOR_STEP_DELAY_MS,
+            ) {
+                Ok(()) => Ok(Some(super::cursor::CursorReport {
+                    cursor: "os",
+                    cursor_fallback_reason: None,
+                    screen_point: Some(super::cursor::ScreenPoint {
+                        x: screen_x,
+                        y: screen_y,
+                    }),
+                    dpi: Some(super::cursor::DpiReport {
+                        value: dpi.dpi(),
+                        measured: dpi.is_measured(),
+                    }),
+                })),
+                Err(error) if !error.is_fallback() => Err(format!(
+                    "{}: the visible cursor refused to move, and input may not be \
+                     dispatched into a tab you do not own.",
+                    error.code()
+                )),
+                Err(error) => Ok(Some(super::cursor::CursorReport {
+                    cursor: "cdp-fallback",
+                    cursor_fallback_reason: Some(error.code()),
+                    screen_point: None,
+                    dpi: None,
+                })),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (host, app, command_type, command);
+            Ok(Some(super::cursor::CursorReport::fallback_unattributed()))
+        }
+    }
+
     /// Probe the target point and move the real OS cursor onto it.
     ///
     /// Returns `None` for any command that has no pointer target, and
-    /// `Some(report)` otherwise. **A guard failure never blocks the action** â€”
-    /// Â§5.7 says CDP is the fallback, and the CDP dispatch that follows is what
+    /// `Some(report)` otherwise. **A guard failure never blocks the action** —
+    /// §5.7 says CDP is the fallback, and the CDP dispatch that follows is what
     /// actually delivers the event to the page. The only thing a failure costs is
     /// the user not seeing the pointer move, which is why the reason is reported
     /// rather than thrown.
@@ -1293,6 +1972,10 @@ impl BrowserRuntimeManager {
         self.authorizations.clear();
         self.downloads.clear();
         self.download_sources.clear();
+        // Research tasks die with the session: their ledgers counted pages that
+        // this teardown just discarded, so keeping them would leave the next
+        // task claiming coverage it no longer has.
+        self.research_sessions.clear();
         self.status = BrowserStatus {
             running: false,
             protocol_version: PROTOCOL_VERSION.into(),
@@ -1310,7 +1993,7 @@ impl BrowserRuntimeManager {
         &self.download_dir
     }
 
-    /// Recent worker stderr lines, oldest first (D8 / Â§153).
+    /// Recent worker stderr lines, oldest first (D8 / §153).
     ///
     /// The worker used to run with `Stdio::null()`, so a crash produced no
     /// diagnostic at all and the only symptom was a timeout.
@@ -1413,7 +2096,12 @@ fn browser_executable() -> Option<PathBuf> {
     super::chromium::resolve().ok()
 }
 
-fn validate_navigation_url(value: &str) -> Result<(), String> {
+/// The SSRF fence for `page.navigate`, shared with the embedded transport.
+///
+/// One implementation, not two: a URL the worker refuses and the embedded
+/// browser accepts (or vice versa) would make the active transport decide the
+/// security boundary, which is exactly backwards.
+pub(crate) fn validate_navigation_url(value: &str) -> Result<(), String> {
     let url = value.trim();
     if !url.starts_with("https://") {
         return Err("NAVIGATION_BLOCKED".into());
@@ -1608,7 +2296,7 @@ mod tests {
     #[test]
     fn start_without_bundle_fails_closed_before_spawn() {
         // GATE 5: with no staged Chromium, `start()` must return the exact
-        // fail-closed error BEFORE spawning anything â€” never an Edge/Chrome
+        // fail-closed error BEFORE spawning anything — never an Edge/Chrome
         // fallback. On a machine WITH a staged bundle the live path below
         // (ignored smoke) owns this proof, so this branch asserts nothing.
         let (_appdata_guard, _isolated, scratch) = IsolatedAppData::enter();
@@ -1633,8 +2321,8 @@ mod tests {
         assert!(status.browser_instance_id.is_none());
     }
 
-    /// Packaged-CI live smoke: resolve â†’ start â†’ navigate â†’ observe â†’ close.
-    /// Ignored by default â€” needs a staged bundle, the node worker runtime,
+    /// Packaged-CI live smoke: resolve → start → navigate → observe → close.
+    /// Ignored by default — needs a staged bundle, the node worker runtime,
     /// and network egress. Run explicitly:
     /// `OCTAVIUS_TEST_LIVE_BROWSER=1 cargo test --lib live_owned_chromium_smoke -- --ignored --nocapture`
     /// A single-file HTTP server on an ephemeral loopback port.
@@ -1851,7 +2539,7 @@ mod tests {
     /// promptly instead of blocking the caller forever.
     ///
     /// This is the defect that mattered. The old `request` called `read_line`
-    /// inline, so a hung page held `AppState.browser` until the process died â€”
+    /// inline, so a hung page held `AppState.browser` until the process died —
     /// and because that mutex serialises every browser command, one hung page
     /// took the whole browser surface with it.
     #[test]
@@ -1875,7 +2563,7 @@ mod tests {
         );
         assert!(
             elapsed < Duration::from_secs(10),
-            "request() blocked for {elapsed:?} â€” the timeout is not bounding it"
+            "request() blocked for {elapsed:?} — the timeout is not bounding it"
         );
         worker.stop();
     }
@@ -1937,7 +2625,7 @@ mod tests {
 
     /// A response whose `requestId` does not match the request that is in flight
     /// means the stream desynced. Accepting it would attribute one request's
-    /// result to another â€” the worst possible failure for a tool that clicks
+    /// result to another — the worst possible failure for a tool that clicks
     /// things.
     ///
     /// The child here echoes a *different* id on every request, so the mismatch
@@ -1979,7 +2667,7 @@ mod tests {
     ///
     /// This is the regression guard for the bug above. The old check compared
     /// each response against the previous request's id, so any stream with
-    /// distinct ids failed on the second request â€” and the live smoke proved it
+    /// distinct ids failed on the second request — and the live smoke proved it
     /// on its very first `session.open`.
     #[test]
     fn distinct_request_ids_in_sequence_are_accepted() {
@@ -2013,8 +2701,8 @@ mod tests {
     /// An id-less request must not arm the comparison.
     ///
     /// `hello` is sent with no `requestId`, and the *next* request carries one.
-    /// Arming the check from the id-less request rejected that next response â€”
-    /// `expected , got open` â€” which is exactly what the live smoke reported.
+    /// Arming the check from the id-less request rejected that next response —
+    /// `expected , got open` — which is exactly what the live smoke reported.
     #[test]
     fn an_id_less_request_does_not_arm_the_comparison() {
         let mut child = Command::new(node_executable())
@@ -2127,7 +2815,7 @@ mod tests {
 
     #[test]
     fn the_scroll_bound_is_unchanged() {
-        // Phase 1 must not silently relax or tighten the Â±2000 bound.
+        // Phase 1 must not silently relax or tighten the ±2000 bound.
         assert_eq!(MAX_SCROLL_DELTA, 2000.0);
     }
 
@@ -2209,9 +2897,14 @@ mod tests {
         // The worker correlates strictly on `requestId`. If `prepare_cursor` reused
         // the action's id, the probe's reply would satisfy the action's pending
         // call and the click would resolve with a box instead of a result.
+        //
+        // The marker includes the open paren on purpose: `probe_point_embedded`
+        // answers over direct CDP calls with no multiplexed stream, so there is
+        // no id to reuse — and its name contains this marker as a prefix, which
+        // a paren-less split would match first.
         let source = include_str!("runtime.rs");
         let probe = source
-            .split("fn probe_point")
+            .split("fn probe_point(")
             .nth(1)
             .and_then(|rest| rest.split("pub fn consume_authorization").next())
             .unwrap_or("");
@@ -2260,7 +2953,7 @@ mod tests {
 
     #[test]
     fn the_ref_taking_list_covers_the_whole_v1_2_action_surface() {
-        // The eleven ref-taking mutating tools from Â§0.B.2 / Â§5.5. A new
+        // The eleven ref-taking mutating tools from §0.B.2 / §5.5. A new
         // capability that takes a ref and is not here would sail past the
         // pageStateId requirement entirely.
         for action in [
