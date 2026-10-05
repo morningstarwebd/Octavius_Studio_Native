@@ -101,6 +101,42 @@ function sourceFiles(): string[] {
 const count = (src: string, needle: string) => src.split(needle).length - 1;
 
 /**
+ * Transport calls the audio sink cannot express.
+ *
+ * `NativeAudioIntent` is `play | pause | seek | stop` — there is no `loop`
+ * variant, because the native clock owns looping (see the `loop` tool in
+ * `control-tools.ts`). So a `driveNativeTransport({ type: "loop" ... })` has no
+ * twin to call, and counting it as an unpaired leg reports a defect that does
+ * not exist.
+ *
+ * Excluding them here rather than exempting a whole file keeps the invariant
+ * meaningful: `control-tools.ts` still has to pair every one of its play, pause,
+ * and seek calls. The companion test below fails if `NativeAudioIntent` ever
+ * grows a `loop` variant, so this exclusion cannot quietly become a blanket
+ * bypass for the file it applies to.
+ */
+const TRANSPORT_ONLY_INTENT_CALL =
+	/driveNativeTransport\(\s*\{[^{}]*type:\s*"loop"[^{}]*\}\s*\)/g;
+
+const countTransportLegs = (src: string) =>
+	count(src.replace(TRANSPORT_ONLY_INTENT_CALL, ""), "driveNativeTransport(");
+
+test("the audio sink still cannot express loop, which is what the exclusion rests on", () => {
+	const driver = readFileSync(
+		join(SRC, "features", "editor", "player", "native-audio-driver.ts"),
+		"utf8",
+	);
+	const start = driver.indexOf("export type NativeAudioIntent");
+	assert.ok(start > 0, "NativeAudioIntent moved; update the loop exclusion");
+	const block = driver.slice(start, driver.indexOf(";", start));
+	assert.ok(
+		!block.includes('"loop"'),
+		"NativeAudioIntent now has a loop variant — drive audio for loop calls and " +
+			"delete TRANSPORT_ONLY_INTENT_CALL instead of excluding them",
+	);
+});
+
+/**
  * Extract the body of the construct starting at `marker`, using brace matching
  * from the first `{` after the marker. Returns `null` when the marker is absent,
  * so a renamed handler fails loudly instead of passing vacuously.
@@ -274,7 +310,7 @@ test("no file drives one native leg more often than the other", () => {
 		const src = read(rel)
 			.replace(/\/\*[\s\S]*?\*\//g, "")
 			.replace(/\/\/.*$/gm, "");
-		const transport = count(src, "driveNativeTransport(");
+		const transport = countTransportLegs(src);
 		const audio = count(src, "driveNativeAudio(");
 		if (transport === 0 && audio === 0) continue;
 		if (exempt.has(rel)) continue;
