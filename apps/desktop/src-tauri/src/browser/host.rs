@@ -820,6 +820,22 @@ impl BrowserHost {
         imp::admission_floor(&self.inner, priority)
     }
 
+    /// Collect every rectangle involved in placing the browser, in one comparable
+    /// space, and say whether they agree.
+    ///
+    /// The acceptance measurement, as a single value. See
+    /// [`super::region::GeometryProof`] for how to read it — the short version is
+    /// that a zero delta beside a clipped screenshot *exonerates geometry*, which
+    /// is worth knowing precisely because it stops the next round of CSS guessing.
+    pub fn geometry_proof(
+        &self,
+        app: &tauri::AppHandle,
+        dom_css: CssRect,
+        scale: f64,
+    ) -> Result<super::region::GeometryProof, String> {
+        imp::geometry_proof(&self.inner, app, dom_css, scale)
+    }
+
     /// Whether a full collection is currently in flight for `tab`.
     pub fn perception_in_flight(&self, tab: Option<&str>) -> bool {
         imp::perception_in_flight(&self.inner, tab)
@@ -885,7 +901,8 @@ mod imp {
         CreateCoreWebView2EnvironmentCompletedHandler,
     };
     use windows::core::{HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -2894,6 +2911,132 @@ fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
             return (0, 0);
         }
         (rect.left, rect.top)
+    }
+
+    /// The parent window's client-area origin in **screen** coordinates.
+    ///
+    /// The last transform in the chain, and the easiest to forget: every rectangle
+    /// native stores is relative to the parent client area, which is itself offset
+    /// from the screen by the title bar and window frame. The geometry proof
+    /// converts into screen space with exactly this, which is what finally makes
+    /// the expected and the actual rectangle comparable.
+    fn parent_client_to_screen(parent: isize) -> (i32, i32) {
+        let mut point = POINT { x: 0, y: 0 };
+        // Fails on a destroyed window; (0, 0) is then the only answer available,
+        // and the proof's `None` cases stop that reading as a match.
+        let _ = unsafe { ClientToScreen(HWND(parent as *mut std::ffi::c_void), &mut point) };
+        (point.x, point.y)
+    }
+
+    /// Where a child window actually is, in screen coordinates.
+    ///
+    /// `GetWindowRect`, never a re-read of our own stored bounds. The whole point
+    /// is to ask Windows what it did with our instruction, independently of what
+    /// we believe we asked for — re-deriving it from `host.bounds` would compare a
+    /// number with itself and always agree, which is the exact illusion this
+    /// diagnostic exists to remove.
+    fn child_screen_rect(child: isize) -> Option<super::super::region::PhysicalRect> {
+        if child == 0 {
+            return None;
+        }
+        let mut rect = RECT::default();
+        let read =
+            unsafe { GetWindowRect(HWND(child as *mut std::ffi::c_void), &mut rect) };
+        if read.is_err() {
+            return None;
+        }
+        Some(super::super::region::PhysicalRect::new(
+            rect.left,
+            rect.top,
+            (rect.right - rect.left).max(0) as u32,
+            (rect.bottom - rect.top).max(0) as u32,
+        ))
+    }
+
+    /// Collect every rectangle involved in placing the browser, in one comparable
+    /// space, and say whether they agree.
+    ///
+    /// The acceptance measurement, as a single value. "The browser is clipped"
+    /// has been argued from screenshots, and screenshots cannot distinguish a CSS
+    /// problem from a coordinate-transform problem from a window-placement
+    /// problem. This returns all four rectangles plus the deltas, so the layer
+    /// that is wrong is identified by arithmetic rather than by opinion.
+    ///
+    /// Read it like this:
+    ///
+    /// * `delta` zero on every axis and the screenshot is still clipped →
+    ///   geometry is exonerated; look at input routing or paint order.
+    /// * a non-zero `delta.x` or `delta.y` → the CSS→device→screen transform is
+    ///   wrong, and `dom_css` versus `expected_screen` says which leg.
+    /// * `within_tolerance: null` → there is no child window to measure, so
+    ///   nothing was proven.
+    pub fn geometry_proof(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        dom_css: CssRect,
+        scale: f64,
+    ) -> Result<super::super::region::GeometryProof, String> {
+        let parent = parent_window(app)?;
+        let platform_origin = on_ui_thread(app, "geometry", |platform| Ok(webview_origin(&platform)))?;
+        let applied = *lock(&host.bounds);
+        let child = lock(&host.active).and_then(|index| {
+            lock(&host.tabs).get(index).map(|tab| tab.child)
+        });
+        // Screen offset of the parent client area, plus the webview's own origin
+        // inside it: everything the CSS rect still has to cross.
+        let (screen_x, screen_y) = parent_client_to_screen(parent);
+        let expected_client = super::super::region::plan(
+            dom_css,
+            scale,
+            client_viewport(parent)?,
+            platform_origin,
+        )
+        .map_err(|error| error.code().to_string())?
+        .bounds;
+        let expected_screen = super::super::region::PhysicalRect::new(
+            expected_client.x + screen_x,
+            expected_client.y + screen_y,
+            expected_client.width,
+            expected_client.height,
+        );
+        let actual_screen = child.and_then(child_screen_rect);
+        let (delta, within_tolerance) =
+            super::super::region::compare_geometry(expected_screen, actual_screen);
+        let proof = super::super::region::GeometryProof {
+            dom_css: super::super::region::CssRectWire::from(dom_css),
+            scale,
+            expected_screen,
+            applied_client: applied,
+            actual_screen,
+            delta,
+            within_tolerance,
+        };
+        ai_trace(
+            "browser-geometry-proof",
+            format!(
+                "dom_css={}x{}+{}+{} scale={scale} expected_screen={}x{}+{}+{} applied_client={}x{}+{}+{} actual_screen={} delta={} within_tolerance={:?}",
+                proof.dom_css.width,
+                proof.dom_css.height,
+                proof.dom_css.x,
+                proof.dom_css.y,
+                expected_screen.width,
+                expected_screen.height,
+                expected_screen.x,
+                expected_screen.y,
+                applied.width,
+                applied.height,
+                applied.x,
+                applied.y,
+                proof.actual_screen
+                    .map(|r| format!("{}x{}+{}+{}", r.width, r.height, r.x, r.y))
+                    .unwrap_or_else(|| "none".to_string()),
+                delta
+                    .map(|d| format!("dx={} dy={} dw={} dh={}", d.x, d.y, d.width, d.height))
+                    .unwrap_or_else(|| "none".to_string()),
+                within_tolerance,
+            ),
+        );
+        Ok(proof)
     }
 
     // ---- window creation ---------------------------------------------------
