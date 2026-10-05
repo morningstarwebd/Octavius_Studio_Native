@@ -1138,6 +1138,26 @@ impl BrowserRuntimeManager {
             .unwrap_or_default()
             .to_string();
         self.gate_command(&mut command, &command_type)?;
+        // WHO IS ASKING, and what it buys them.
+        //
+        // A user click and an agent click can be the same CDP method, so ranking
+        // by method alone cannot honour "user input takes priority" — they would
+        // be admitted identically. The initiator therefore raises a floor for the
+        // duration of its own command, and the floor is scoped by a guard, so a
+        // command that fails cannot leave the browser treating every later agent
+        // request as a human's.
+        //
+        // `origin` is not inferred from the command's shape: a navigation is a
+        // navigation whoever asked for it. The chrome sends `user` explicitly,
+        // and the absence of the field means agent, so every existing caller is
+        // unchanged.
+        let _origin_guard = match command
+            .get("origin")
+            .and_then(|value| value.as_str())
+        {
+            Some("user") => Some(host.admission_floor(super::dispatch::Priority::User)),
+            _ => None,
+        };
         // The embedded session id binds authorization tokens the way the
         // worker's session id does. Minted once, kept for the process.
         let session_id = self.embedded_session_id();
