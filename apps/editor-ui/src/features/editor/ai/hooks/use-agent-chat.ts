@@ -1,5 +1,6 @@
 "use client";
 
+import { browserService } from "@/features/browser-agent/browser-agent-client";
 import { buildBrowserContext } from "@/features/browser-agent/browser-context";
 import { useChat } from "@ai-sdk/react";
 import { DirectChatTransport, ToolLoopAgent, stepCountIs } from "ai";
@@ -57,12 +58,12 @@ import {
 	planCapabilities,
 	planRequest,
 } from "../tools/capability-planner";
-import type { ToolProfileId } from "../tools/tool-profiles";
 import {
 	MAX_AGENT_STEPS,
 	SYSTEM_PROMPT,
 	buildEditorTools,
 } from "../tools/registry";
+import type { ToolProfileId } from "../tools/tool-profiles";
 import type { AIConnectionConfig } from "../types";
 import { inertCancelledParts } from "../ui/cancel-parts";
 
@@ -135,7 +136,7 @@ function renderPendingInstruction(
 ): string {
 	if (answer === null) {
 		return [
-			`OPEN QUESTION — the previous reply did not answer it. Ask it again, naturally, and do NOT perform any action:`,
+			"OPEN QUESTION — the previous reply did not answer it. Ask it again, naturally, and do NOT perform any action:",
 			`question: ${pending.question}`,
 			...(pending.candidates?.length
 				? [
@@ -150,12 +151,12 @@ function renderPendingInstruction(
 		].join("\n");
 	}
 	return [
-		`RESUME THE OPEN TASK — do not start a new one.`,
+		"RESUME THE OPEN TASK — do not start a new one.",
 		`task: ${pending.intent}`,
 		`next action: call ${pending.tool} with ${JSON.stringify(
 			mergePendingAnswer(pending, answer),
 		)}`,
-		`then verify the result and report what actually happened.`,
+		"then verify the result and report what actually happened.",
 	].join("\n");
 }
 
@@ -663,6 +664,29 @@ export function useAgentChat() {
 			}
 		} catch {
 			// A synchronous throw from stop is equally expected.
+		}
+		// STOP_CLICK, traced before anything tears the run down: the SDK abort
+		// above ends the model loop, but it cannot reach a browser command
+		// already inside Rust/WebView2. The out-of-band native cancel below is
+		// what unwinds scan/research/perception loops at their next checkpoint
+		// while the browser session, tabs and task stay intact.
+		const telemetry = getRunTelemetry();
+		aiTrace(
+			"stop-click",
+			kv({
+				run: telemetry?.runId ?? "-",
+				gen: telemetry?.generation ?? "-",
+				browser_stop: "requested",
+			}),
+		);
+		try {
+			const pending = browserService.stop();
+			if (pending && typeof pending.catch === "function") {
+				void pending.catch(() => undefined);
+			}
+		} catch {
+			// Off-shell there is no native browser; a Stop must never depend
+			// on one. The run teardown below is what always runs.
 		}
 		cancelRun("user-stop");
 		try {
