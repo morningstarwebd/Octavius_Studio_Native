@@ -72,6 +72,7 @@
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::region::{CssRect, PhysicalRect, RegionPlan};
 
@@ -105,6 +106,15 @@ const HOST_CREATE_TIMEOUT_MS: u64 = 60_000;
 /// One CDP round-trip. Generous, because the gates allowed 15s against a local
 /// fixture and a real site behind a slow connection is worse.
 const CDP_TIMEOUT_MS: u64 = 30_000;
+/// How long a perception request waits for another collection on the same tab
+/// before collecting anyway.
+///
+/// A full perceive costs roughly a 600KB accessibility tree plus an 800KB DOM
+/// snapshot. Running several against one page is what starved the UI thread, so
+/// concurrent callers queue here instead. Bounded, because this is a courtesy:
+/// a perception that must not wait forever still has to happen, and the wait
+/// must never become the hang it was added to prevent.
+const PERCEIVE_COALESCE_WAIT: Duration = Duration::from_millis(2_000);
 
 /// Window class of the browser child. Registered once per process.
 ///
@@ -152,6 +162,25 @@ pub struct HostSessionInfo {
     pub url: Option<String>,
     /// Current document title, read through CDP.
     pub title: Option<String>,
+    /// Monotonic generation of the browser session. Bumped every time the host
+    /// transitions dead→live and on destroy, so a panel can tell "the browser
+    /// I knew" from "a browser that restarted underneath me" and drop
+    /// everything it cached about the old one.
+    pub session_generation: u64,
+    /// Monotonic sequence of the browser VIEW. Bumped on every structural
+    /// mutation — host create, tab create/switch/close, navigate, show/hide,
+    /// destroy. React applies view snapshots in `view_seq` order and drops
+    /// anything older than what it already rendered: Tauri events, navigation
+    /// completions and React reloads otherwise race and resurrect stale URLs
+    /// (the `about:blank`-while-on-DuckDuckGo class of bug).
+    pub view_seq: u64,
+    /// Every tab, active first. Only the active tab carries title/URL (one
+    /// probe, already paid for `url`/`title` above); the rest are ids on
+    /// purpose — a per-tab probe per snapshot would make every state emission
+    /// cost N CDP round trips. React merges titles from command results.
+    pub tabs: Vec<TabInfo>,
+    /// The visible tab's id. `None` when there are no tabs.
+    pub active_tab_id: Option<String>,
 }
 
 /// The browser child, as owned by native code.
@@ -337,6 +366,53 @@ impl BrowserHost {
     pub fn destroy(&self, app: &tauri::AppHandle) -> Result<(), String> {
         imp::destroy(&self.inner, app)
     }
+
+    /// Ask long-running browser work to stop. Returns immediately.
+    ///
+    /// This is the out-of-band Stop signal, and it deliberately touches nothing
+    /// that can block. Stop used to be another browser command, so it waited
+    /// behind whatever the user was trying to abandon — a research loop, a
+    /// pending CDP read, the perception queue — and the button appeared dead for
+    /// as long as the work it was cancelling took. Setting one atomic means the
+    /// press is acknowledged in microseconds and the work unwinds at its next
+    /// checkpoint.
+    pub fn cancel(&self) {
+        imp::cancel(&self.inner);
+    }
+
+    /// Clear the cancel flag, at the start of the next run.
+    ///
+    /// Separate from [`BrowserHost::cancel`] so a cancelled run cannot cancel
+    /// the run that follows it.
+    pub fn reset_cancel(&self) {
+        imp::reset_cancel(&self.inner);
+    }
+
+    /// True once [`BrowserHost::cancel`] has been called.
+    pub fn is_cancelled(&self) -> bool {
+        imp::is_cancelled(&self.inner)
+    }
+
+    /// A clone of the signal, for code that polls it across an await.
+    pub fn cancellation(&self) -> super::dispatch::Cancellation {
+        imp::cancellation(&self.inner)
+    }
+
+    /// Hold the tab's single perception slot for one collection.
+    ///
+    /// Exposed so the embedded transport — the only thing that actually collects
+    /// a page — can wrap its reads in it.
+    pub fn perceive_slot(
+        &self,
+        tab: Option<&str>,
+    ) -> super::dispatch::PerceiveSlotGuard {
+        imp::perceive_slot(&self.inner, tab)
+    }
+
+    /// Whether a full collection is currently in flight for `tab`.
+    pub fn perception_in_flight(&self, tab: Option<&str>) -> bool {
+        imp::perception_in_flight(&self.inner, tab)
+    }
 }
 
 /// Cap of the handler keep-alive set on the UI thread. See [`imp`] for why the
@@ -354,6 +430,10 @@ mod imp {
     };
     use crate::browser::region::{self, CssRect, PhysicalRect, RegionPlan, Viewport};
     use crate::ai::trace::ai_trace;
+    use super::super::dispatch::{
+        Cancellation, FairQueue, PerceiveSlotGuard, PerceiveSlots, Priority, TabQueues,
+    };
+    use super::PERCEIVE_COALESCE_WAIT;
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -636,7 +716,38 @@ mod imp {
         /// environment was released, so its controller is torn down, never
         /// stored.
         epoch: Mutex<u64>,
+        /// Fair, priority-ordered CDP admission, one queue per tab.
+        ///
+        /// Every CDP call lands on ONE WebView2 UI thread, and that thread is
+        /// also the process's message pump. With a plain FIFO, a run of
+        /// perceptions (~600KB AX tree + ~800KB DOM each) could sit ahead of the
+        /// click or Stop that the user was waiting on for the full dispatch
+        /// timeout — which is precisely the observed freeze. Ordering by
+        /// priority costs nothing and removes that failure mode entirely.
+        queues: TabQueues,
+        /// Set by Stop, polled by long-running work between steps.
+        ///
+        /// Deliberately independent of every lock in this struct: Stop must
+        /// return while a CDP request is mid-dispatch, not after it.
+        cancel: Cancellation,
+        /// The single in-flight full perception per tab.
+        ///
+        /// A full perceive is the most expensive thing the browser does (a
+        /// ~600KB accessibility tree plus an ~800KB DOM snapshot), and the
+        /// coordinator's readiness poll plus the agent's own observes would
+        /// otherwise run several against one page at once. Late arrivals wait
+        /// for the current collection instead of starting their own.
+        perceiving: PerceiveSlots,
+        /// Browser-view sequence for [`HostSessionInfo::view_seq`]. Bumped on
+        /// every structural mutation so React can order snapshots and drop
+        /// stale ones. Lock-free on purpose: reading it must never wait on
+        /// the UI thread or a tab lock.
+        view_seq: std::sync::atomic::AtomicU64,
+        /// Session generation for [`HostSessionInfo::session_generation`].
+        /// Bumped on dead→live transitions and on destroy.
+        session_generation: std::sync::atomic::AtomicU64,
     }
+
 
     impl Shared {
         pub fn new() -> Self {
@@ -651,8 +762,87 @@ mod imp {
                 gate: Mutex::new(()),
                 creations: Mutex::new(HashMap::new()),
                 epoch: Mutex::new(0),
+                queues: TabQueues::new(),
+                cancel: Cancellation::new(),
+                perceiving: PerceiveSlots::new(
+                    PERCEIVE_COALESCE_WAIT,
+                ),
+                view_seq: std::sync::atomic::AtomicU64::new(0),
+                session_generation: std::sync::atomic::AtomicU64::new(0),
             }
         }
+    }
+
+    /// Record one structural view mutation: the next snapshot React reads
+    /// carries a newer `view_seq`, so an older snapshot arriving late is
+    /// recognizably stale. Called on the command thread after the mutation
+    /// succeeded — never for a read, and never for a failed mutation, or the
+    /// sequence stops meaning "the view changed".
+    fn note_view(host: &Arc<Shared>) {
+        host.view_seq
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Record a session-generation edge: dead→live, or destroy.
+    fn note_session(host: &Arc<Shared>) {
+        host.session_generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The admission queue for one tab's CDP work.
+    fn queue_for(host: &Arc<Shared>, tab: Option<&str>) -> Arc<FairQueue> {
+        let name = tab
+            .map(str::to_string)
+            .or_else(|| active_tab_id(host))
+            .unwrap_or_default();
+        host.queues.for_tab(&name)
+    }
+
+    /// Hold the tab's single perception slot for one collection.
+    fn acquire_perceive(host: &Arc<Shared>, tab: Option<&str>) -> PerceiveSlotGuard {
+        let name = tab
+            .map(str::to_string)
+            .or_else(|| active_tab_id(host))
+            .unwrap_or_default();
+        host.perceiving.acquire(&name)
+    }
+
+    pub fn cancel(host: &Arc<Shared>) {
+        host.cancel.cancel();
+        ai_trace("browser-cancel", "stop requested out of band");
+    }
+
+    pub fn reset_cancel(host: &Arc<Shared>) {
+        host.cancel.reset();
+    }
+
+    pub fn is_cancelled(host: &Arc<Shared>) -> bool {
+        host.cancel.is_cancelled()
+    }
+
+    pub fn cancellation(host: &Arc<Shared>) -> Cancellation {
+        host.cancel.clone()
+    }
+
+    /// Hold the tab's single perception slot for one collection.
+    ///
+    /// See [`acquire_perceive`] for why this exists. Exposed so the embedded
+    /// transport — the only thing that actually collects a page — can wrap its
+    /// reads in it.
+    pub fn perceive_slot(
+        host: &Arc<Shared>,
+        tab: Option<&str>,
+    ) -> PerceiveSlotGuard {
+        acquire_perceive(host, tab)
+    }
+
+    /// Whether a full collection is in flight for `tab`. Diagnostics.
+    pub fn perception_in_flight(host: &Arc<Shared>, tab: Option<&str>) -> bool {
+        let name = tab
+            .map(str::to_string)
+            .or_else(|| active_tab_id(host))
+            .unwrap_or_default();
+        host.perceiving.is_busy(&name)
     }
 
     pub fn is_live(host: &Arc<Shared>) -> bool {
@@ -707,6 +897,11 @@ mod imp {
             format!("{error} profile={}", profile.display())
         })?;
         create_tab_inner(host, app, None)?;
+        // The host just transitioned dead→live: a new session generation, and
+        // the first view of it. Panels holding a previous generation must drop
+        // everything they cached about the old browser.
+        note_session(host);
+        note_view(host);
         if is_live(host) {
             Ok(())
         } else {
@@ -1142,6 +1337,7 @@ mod imp {
             return Err(format!("{HOST_ENV_FAILED}: the embedded browser is not running"));
         }
         let id = create_tab_inner(host, app, url)?;
+        note_view(host);
         Ok(describe_tab(host, app, &id))
     }
 
@@ -1178,6 +1374,7 @@ mod imp {
             }
             Ok(())
         })?;
+        note_view(host);
         Ok(describe_tab(host, app, id))
     }
 
@@ -1244,6 +1441,7 @@ mod imp {
             }
             Ok(())
         })?;
+        note_view(host);
         Ok(list_tabs(host, app))
     }
 
@@ -1302,7 +1500,9 @@ mod imp {
         visible: bool,
     ) -> Result<(), String> {
         let captured = Arc::clone(host);
-        on_ui_thread(app, "visibility", move |_platform| apply_visible(&captured, visible))
+        on_ui_thread(app, "visibility", move |_platform| apply_visible(&captured, visible))?;
+        note_view(host);
+        Ok(())
     }
 
     pub fn cdp(
@@ -1317,12 +1517,24 @@ mod imp {
         let method_name = label.clone();
         let body = params.to_string();
         let wanted = tab.map(str::to_string);
+        let priority = Priority::for_method(method);
+        // Fair admission BEFORE the dispatch, not after. Every request here ends
+        // up on the one WebView2 UI thread, so a backlog of cheap-to-defer
+        // perception reads would otherwise sit in front of the click or the Stop
+        // the user was waiting on. Stop outranks everything, so the queue can
+        // never be the reason the app looks frozen.
+        let queue = queue_for(&captured, wanted.as_deref());
+        let admission = queue.acquire(priority);
         ai_trace(
             "browser-cdp-stage",
-            format!("request created: {label} tab={}", wanted.as_deref().unwrap_or("active")),
+            format!(
+                "request created: {label} tab={} priority={priority:?} queued={}",
+                wanted.as_deref().unwrap_or("active"),
+                queue.waiting()
+            ),
         );
         let (tx, rx) = mpsc::channel::<Result<String, String>>();
-        on_ui_thread(app, "cdp", move |_platform| {
+        let dispatched = on_ui_thread(app, "cdp", move |_platform| {
             ai_trace("browser-cdp-stage", format!("entering UI thread: {label}"));
             let controller = match resolve_controller(&captured, wanted.as_deref()) {
                 Ok((_, controller)) => controller,
@@ -1367,6 +1579,13 @@ mod imp {
                             done.load(std::sync::atomic::Ordering::SeqCst),
                         ),
                     );
+                    // The UI-thread rule, in order: release the COM handler,
+                    // hand the raw string to the waiting command thread, and
+                    // return. Nothing that parses, scores, allocates a model or
+                    // touches a filesystem lock belongs in here — this closure
+                    // runs on the thread that must keep pumping messages, and
+                    // work added to it delays every other browser request plus
+                    // the editor's own repaint.
                     let outcome = match result {
                         Ok(()) => Ok(json),
                         Err(error) => Err(format!("{named} failed: {error:?}")),
@@ -1400,15 +1619,22 @@ mod imp {
                 let _ = tx.send(Err(format!("could not dispatch {label}: {error:?}")));
             }
             Ok(())
-        })?;
-        let outcome = wait(rx, CDP_TIMEOUT_MS, "CDP call");
+        });
+        // Release admission on every path, including the dispatch-failure one.
+        // Dropping the guard would also do it, but stating it here makes the
+        // boundary obvious: the permit covers the wait below, not the dispatch.
+        let outcome = match dispatched {
+            Err(error) => Err(error),
+            Ok(()) => wait_cancellable(host, rx, CDP_TIMEOUT_MS, "CDP call"),
+        };
         ai_trace(
             "browser-cdp-stage",
             format!(
-                "request settled: {method_name} ok={} (waited up to {CDP_TIMEOUT_MS}ms)",
+                "request settled: {method_name} ok={} priority={priority:?} (waited up to {CDP_TIMEOUT_MS}ms)",
                 outcome.is_ok()
             ),
         );
+        admission.done();
         outcome
     }
 
@@ -1427,7 +1653,9 @@ mod imp {
                 .map_err(|error| format!("{HOST_CORE_FAILED}: {error:?}"))?;
             unsafe { core.Navigate(&HSTRING::from(target.as_str())) }
                 .map_err(|error| format!("navigate failed: {error:?}"))
-        })
+        })?;
+        note_view(host);
+        Ok(())
     }
 
     pub fn session_info(host: &Arc<Shared>, app: &tauri::AppHandle) -> HostSessionInfo {
@@ -1436,6 +1664,10 @@ mod imp {
             .map(|path| path.to_string_lossy().to_string());
         let bounds = *lock(&host.bounds);
         let visible = *lock(&host.visible);
+        let session_generation = host
+            .session_generation
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let view_seq = host.view_seq.load(std::sync::atomic::Ordering::SeqCst);
         let active = active_tab_id(host);
         if active.is_none() {
             return HostSessionInfo {
@@ -1446,9 +1678,29 @@ mod imp {
                 visible: false,
                 url: None,
                 title: None,
+                session_generation,
+                view_seq,
+                tabs: Vec::new(),
+                active_tab_id: None,
             };
         }
-        let info = describe_tab(host, app, active.as_deref().unwrap_or_default());
+        // Ids are lock-only (no probes); the active tab gets the one probe
+        // that `url`/`title` already pay for. Active first, like `list_tabs`.
+        let active_id = active.clone().unwrap_or_default();
+        let mut tabs: Vec<super::TabInfo> = lock(&host.tabs)
+            .iter()
+            .map(|tab| super::TabInfo {
+                id: tab.id.clone(),
+                title: None,
+                url: None,
+            })
+            .collect();
+        tabs.sort_by_key(|tab| if tab.id == active_id { 0 } else { 1 });
+        let info = describe_tab(host, app, &active_id);
+        if let Some(slot) = tabs.iter_mut().find(|tab| tab.id == active_id) {
+            slot.title.clone_from(&info.title);
+            slot.url.clone_from(&info.url);
+        }
         HostSessionInfo {
             live: true,
             child_handle: active_child(host),
@@ -1457,6 +1709,10 @@ mod imp {
             visible,
             url: info.url,
             title: info.title,
+            session_generation,
+            view_seq,
+            tabs,
+            active_tab_id: active,
         }
     }
 
@@ -1531,7 +1787,12 @@ mod imp {
             *lock(&captured.env_ready) = false;
             ai_trace("browser-env-stage", "destroy: controllers closed, environment released on the UI thread");
             Ok(())
-        })
+        })?;
+        // A new generation and a new view: nothing any panel cached about the
+        // old browser — tabs, URLs, titles — addresses anything anymore.
+        note_session(host);
+        note_view(host);
+        Ok(())
     }
 
     // ---- UI-thread helpers -------------------------------------------------
@@ -1729,6 +1990,48 @@ fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
     ) -> Result<T, String> {
         rx.recv_timeout(Duration::from_millis(timeout_ms))
             .map_err(|_| format!("{HOST_CDP_TIMEOUT}: {what} did not complete in {timeout_ms}ms"))?
+    }
+
+    /// Wait for a WebView2 completion while remaining stoppable.
+    ///
+    /// The plain `wait` above is correct for setup paths, but a Stop that
+    /// arrives during a 30-second CDP wait must not wait 30 seconds to be
+    /// heard. Poll the channel in short slices and check the out-of-band
+    /// cancel flag between slices: the late completion still resolves into
+    /// the channel harmlessly, while the waiting command unwinds promptly.
+    fn wait_cancellable<T>(
+        host: &Arc<Shared>,
+        rx: mpsc::Receiver<Result<T, String>>,
+        timeout_ms: u64,
+        what: &str,
+    ) -> Result<T, String> {
+        const SLICE_MS: u64 = 25;
+        let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms);
+        loop {
+            if is_cancelled(host) {
+                ai_trace(
+                    "browser-cancel",
+                    format!("{what} abandoned while waiting for WebView2"),
+                );
+                return Err(format!("ACTION_CANCELLED: {what} stopped by the user"));
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            match rx.recv_timeout(remaining.min(Duration::from_millis(SLICE_MS))) {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if std::time::Instant::now() >= deadline {
+                        return Err(format!(
+                            "{HOST_CDP_TIMEOUT}: {what} did not complete in {timeout_ms}ms"
+                        ));
+                    }
+                }
+                Err(_) => {
+                    return Err(format!(
+                        "{HOST_CDP_TIMEOUT}: {what} did not complete in {timeout_ms}ms"
+                    ));
+                }
+            }
+        }
     }
 
     fn parent_window(app: &tauri::AppHandle) -> Result<isize, String> {
@@ -1968,6 +2271,36 @@ fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
                     "the UI-thread-local store lost `{required}`: COM objects have nowhere legal to live"
                 );
             }
+        }
+
+        #[test]
+        fn a_cancelled_cdp_wait_unwinds_without_waiting_for_webview2() {
+            // A Stop during a 30-second CDP wait must be heard in milliseconds,
+            // not after the timeout. The sender is deliberately never used: the
+            // wait has to notice the cancel flag, not a completion.
+            let host = Arc::new(Shared::new());
+            let (_tx, rx) = mpsc::channel::<Result<String, String>>();
+            cancel(&host);
+            let started = std::time::Instant::now();
+            let error = wait_cancellable(&host, rx, 30_000, "CDP call")
+                .expect_err("a cancelled wait must not return a completion");
+            assert!(error.starts_with("ACTION_CANCELLED"), "{error}");
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "cancel unwound after {:?}, not promptly",
+                started.elapsed()
+            );
+        }
+
+        #[test]
+        fn an_uncancelled_cdp_wait_still_returns_the_completion() {
+            let host = Arc::new(Shared::new());
+            let (tx, rx) = mpsc::channel::<Result<String, String>>();
+            tx.send(Ok("done".to_string()))
+                .expect("test completion must send");
+            let result = wait_cancellable(&host, rx, 30_000, "CDP call")
+                .expect("an uncancelled wait must return the completion");
+            assert_eq!(result, "done");
         }
 
         #[test]
@@ -2299,6 +2632,10 @@ mod imp {
             visible: false,
             url: None,
             title: None,
+            session_generation: 0,
+            view_seq: 0,
+            tabs: Vec::new(),
+            active_tab_id: None,
         }
     }
 
@@ -2337,6 +2674,14 @@ mod tests {
             visible: true,
             url: None,
             title: None,
+            session_generation: 3,
+            view_seq: 7,
+            tabs: vec![TabInfo {
+                id: "tab-1".to_string(),
+                title: Some("Example".to_string()),
+                url: Some("https://example.com".to_string()),
+            }],
+            active_tab_id: Some("tab-1".to_string()),
         };
         let json = serde_json::to_string(&info).expect("session info must serialize");
         assert!(json.contains(r#""bounds":{"x":5,"y":6,"width":7,"height":8}"#), "{json}");
@@ -2355,6 +2700,10 @@ mod tests {
             visible: false,
             url: None,
             title: None,
+            session_generation: 0,
+            view_seq: 0,
+            tabs: Vec::new(),
+            active_tab_id: None,
         };
         assert!(!info.visible);
         assert_eq!(info.bounds.area(), 560 * 480);
@@ -2421,10 +2770,17 @@ mod tests {
             visible: true,
             url: Some("https://example.com".into()),
             title: None,
+            session_generation: 1,
+            view_seq: 2,
+            tabs: Vec::new(),
+            active_tab_id: None,
         };
         let json = serde_json::to_string(&info).expect("session info must serialize");
         assert!(json.contains("\"childHandle\":1234"), "{json}");
         assert!(json.contains("\"profileDir\""), "{json}");
+        assert!(json.contains("\"sessionGeneration\":1"), "{json}");
+        assert!(json.contains("\"viewSeq\":2"), "{json}");
+        assert!(json.contains("\"activeTabId\":null"), "{json}");
         assert!(!json.contains("child_handle"), "{json}");
     }
 }
