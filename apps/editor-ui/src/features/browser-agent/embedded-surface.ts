@@ -1,38 +1,130 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { browserService } from "./browser-agent-client";
-import type { EmbeddedSession } from "./browser-agent-client";
+import type { EmbeddedBounds, EmbeddedSession } from "./browser-agent-client";
 
 /**
- * The contract between the React browser panel and the native child window,
- * kept in one place so the panel itself never has to think about it.
+ * The contract between the React browser panel and the native child window.
  *
  * React owns layout: it measures the surface element and reports the rectangle
  * (CSS pixels, relative to the webview client area) to native. Native owns
- * lifetime: it creates the `WS_CHILD` window, clamps the rectangle into the
- * real viewport, positions the child, and keeps the session alive.
+ * lifetime: it creates the `WS_CHILD` window, converts the rectangle with the
+ * window's scale factor, clamps it into the real viewport, positions the child,
+ * and keeps the session alive.
  *
- * Two rules the hook enforces, because getting either wrong silently breaks the
- * architecture:
+ * ## Why this file is not a `ResizeObserver` and a `getBoundingClientRect`
  *
- * 1. **Report on every layout change, not just on mount.** A `ResizeObserver`
- *    plus a window-`resize` listener keeps the child glued to the surface while
- *    the drawer animates, the window resizes, or the panel reflows. A stale
- *    rectangle is a browser painted over the editor — the one failure mode the
- *    confinement clamp exists to prevent.
+ * Both were here, and the browser still ended up clipped and offset. Three
+ * separate reasons, each of which is enough on its own:
  *
- * 2. **Unmount hides; it never destroys.** Cookies, auth state, tabs and a
- *    paused human takeover all live in the controller, so tearing the host down
- *    here would throw away exactly the state the user is meant to keep. The
- *    `octavius_browser_host_destroy` command exists, but it is a deliberate user
- *    action, not a lifecycle side effect.
+ * 1. **A `ResizeObserver` observes SIZE, not POSITION.** The panel is a
+ *    `fixed` card whose right edge moves at the `xl` breakpoint and whose whole
+ *    box moves when the surrounding layout reflows. Every one of those changes
+ *    the surface's origin while leaving its width and height untouched — so the
+ *    observer never fires, and native keeps painting the child window at the
+ *    old origin. This is the single most likely cause of "the page is cut off on
+ *    the side", because a horizontal move is invisible to a size observer.
+ *
+ * 2. **Reports were DROPPED, not queued.** `if (reporting.current) return;`
+ *    discarded a layout change that arrived while a report was in flight. A
+ *    report is three IPC round trips (`ensure` → `set` → `session`), so during
+ *    a window drag or a drawer animation almost every intermediate report was
+ *    discarded — including, usually, the last one. The browser was left at
+ *    whatever rectangle happened to be in flight. Coalescing is the correct
+ *    behaviour here: remember that another pass is owed and run it when the
+ *    current one settles.
+ *
+ * 3. **A bounds report and a visibility change were two separate commands.**
+ *    Between them the child window could be shown against the previous
+ *    rectangle. They now leave together in one dispatch, because the only way
+ *    to make two commands atomic is to not send two commands.
+ *
+ * ## The steady-state cost
+ *
+ * Measuring every frame would force a layout flush per frame in a large editor,
+ * for no benefit. So the loop measures when something said the layout might
+ * have moved, and otherwise at most once per `IDLE_MEASURE_MS`. An unchanged
+ * rectangle costs one IPC call per heartbeat and none in between.
  */
 export interface EmbeddedSurfaceState {
 	/** The last session info native reported. `null` before the first report. */
 	session: EmbeddedSession | null;
 	/** A human-readable failure, if reporting ever failed. */
 	error: string | null;
+	/**
+	 * The last placement native confirmed: what React measured, what the
+	 * geometry rules decided, and where the child window actually went.
+	 *
+	 * Exposed because "the browser is in the wrong place" was undiagnosable
+	 * before this existed. React knew the rectangle it measured and native knew
+	 * the rectangle it applied, and the two never travelled together, so a clamp
+	 * and a stale report presented as the same symptom. When this and the
+	 * rendered layout disagree, the disagreement is now a number.
+	 */
+	placement: SurfacePlacement | null;
 }
+
+/** Native's answer to one surface report. */
+export interface SurfacePlacement {
+	requested: { x: number; y: number; width: number; height: number };
+	scale: number;
+	plan: { bounds: EmbeddedBounds; visible: boolean };
+	applied: EmbeddedBounds;
+	visible: boolean;
+}
+
+/** One rectangle, rounded to a device pixel so sub-pixel noise is not a change. */
+interface Measured {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	dpr: number;
+}
+
+const EMPTY_MEASURED: Measured = {
+	x: 0,
+	y: 0,
+	width: 0,
+	height: 0,
+	dpr: 0,
+};
+
+/**
+ * `getBoundingClientRect` answers in fractions of a CSS pixel, and
+ * `devicePixelRatio` is itself fractional. Two reports of one unchanging layout
+ * can therefore differ in the last bit, and comparing them exactly would send a
+ * pointless IPC round trip every heartbeat forever.
+ */
+function measured(
+	rect: DOMRect | null,
+	dpr: number,
+): Measured | null {
+	if (!rect) return null;
+	return {
+		x: Math.round(rect.left * 100) / 100,
+		y: Math.round(rect.top * 100) / 100,
+		width: Math.round(rect.width * 100) / 100,
+		height: Math.round(rect.height * 100) / 100,
+		// A DPI change invalidates every physical pixel of the placement, so it
+		// is part of the identity of a measurement, not a separate concern.
+		dpr: Math.round(dpr * 1000) / 1000,
+	};
+}
+
+function same(a: Measured | null, b: Measured | null): boolean {
+	if (!a || !b) return false;
+	return (
+		a.x === b.x &&
+		a.y === b.y &&
+		a.width === b.width &&
+		a.height === b.height &&
+		a.dpr === b.dpr
+	);
+}
+
+/** How often the loop re-measures when nothing has announced a layout change. */
+const IDLE_MEASURE_MS = 250;
 
 export function useEmbeddedBrowserSurface(
 	surfaceRef: RefObject<HTMLElement | null>,
@@ -40,7 +132,25 @@ export function useEmbeddedBrowserSurface(
 ): EmbeddedSurfaceState {
 	const [session, setSession] = useState<EmbeddedSession | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const reporting = useRef(false);
+	const [placement, setPlacement] = useState<SurfacePlacement | null>(null);
+
+	// Mutable loop state. These are refs, not state, because nothing renders
+	// from them: a `setState` per animation frame would itself be a repaint
+	// storm.
+	const inFlight = useRef(false);
+	/** A layout change arrived mid-report; another pass is owed. */
+	const owed = useRef(false);
+	const lastSent = useRef<Measured | null>(null);
+	const lastVisible = useRef<boolean | null>(null);
+	const dirty = useRef(true);
+
+	// Reports are suppressed entirely while the panel is not on screen, so a
+	// hidden panel never talks to native about geometry it does not have.
+	useEffect(() => {
+		lastSent.current = null;
+		lastVisible.current = null;
+		dirty.current = true;
+	}, [enabled]);
 
 	useEffect(() => {
 		if (!enabled) return;
@@ -48,45 +158,135 @@ export function useEmbeddedBrowserSurface(
 		if (!element) return;
 
 		let cancelled = false;
+		let frame = 0;
+		let lastMeasure = 0;
 
-		const report = async () => {
-			// A report already in flight covers this one: two overlapping
-			// `setEmbeddedBounds` calls would race the clamp, and the older
-			// rectangle would win unpredictably.
-			if (reporting.current) return;
-			reporting.current = true;
+		const read = (): Measured | null =>
+			measured(
+				surfaceRef.current?.getBoundingClientRect() ?? null,
+				typeof window === "undefined" ? 1 : window.devicePixelRatio || 1,
+			);
+
+		const run = async () => {
+			// COALESCE, do not drop. Returning here without setting `owed` is the
+			// bug that left the browser clipped: a layout change that arrived
+			// while a report was in flight disappeared, and the in-flight report
+			// usually carried a rectangle from before it.
+			if (inFlight.current) {
+				owed.current = true;
+				return;
+			}
+			const next = read();
+			if (!next) return;
+			// Nothing moved and visibility is unchanged: no IPC, no `viewSeq`
+			// bump, no relayout on the native side.
+			if (same(next, lastSent.current) && lastVisible.current === true) {
+				owed.current = false;
+				return;
+			}
+			inFlight.current = true;
 			try {
 				await browserService.ensureEmbedded();
-				const rect = surfaceRef.current?.getBoundingClientRect();
-				if (!rect) return;
-				await browserService.setEmbeddedBounds(
-					rect.left,
-					rect.top,
-					rect.width,
-					rect.height,
+				// Re-read after the await: the await is a real round trip and the
+				// layout may have moved during it. Reporting the pre-await
+				// rectangle would be reporting history.
+				const current = read();
+				if (!current || cancelled) {
+					owed.current = true;
+					return;
+				}
+				const applied = await browserService.setSurface(
+					current.x,
+					current.y,
+					current.width,
+					current.height,
+					true,
 				);
 				if (cancelled) return;
-				const next = await browserService.embeddedSession();
-				if (cancelled) return;
-				setSession(next);
+				lastSent.current = current;
+				lastVisible.current = true;
+				setPlacement(applied);
 				setError(null);
+				// The panel is up, so hydrate from the same snapshot the host is
+				// publishing — no second `status()` that could disagree with it.
+				const next2 = await browserService.embeddedSession();
+				if (cancelled) return;
+				setSession(next2);
 			} catch (reason) {
 				if (cancelled) return;
-				setError(reason instanceof Error ? reason.message : String(reason));
+				setError(
+					reason instanceof Error ? reason.message : String(reason),
+				);
 			} finally {
-				reporting.current = false;
+				inFlight.current = false;
 			}
 		};
 
-		void report();
-		const observer = new ResizeObserver(() => void report());
+		const schedule = () => {
+			dirty.current = true;
+			void run();
+		};
+
+		void run();
+
+		// Size changes: the obvious case.
+		const observer = new ResizeObserver(schedule);
 		observer.observe(element);
-		window.addEventListener("resize", report);
+
+		// Position-only changes the observer cannot see: scrolling any ancestor,
+		// the editor rail opening, a breakpoint reflow, a font swap that moves
+		// the box, the panel being restored.
+		const onWindowResize = () => schedule();
+		window.addEventListener("resize", onWindowResize);
+		window.addEventListener("scroll", schedule, {
+			capture: true,
+			passive: true,
+		});
+		window.visualViewport?.addEventListener("resize", onWindowResize);
+
+		// DPI: a monitor change alters `devicePixelRatio` without altering the
+		// CSS rectangle, so every physical pixel of the placement is now wrong
+		// while the layout is byte-identical. `matchMedia` is the only browser
+		// API that reports it.
+		let dprQuery: MediaQueryList | null = null;
+		const watchDpr = () => {
+			dprQuery?.removeEventListener("change", onDprChange);
+			const dpr =
+				typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+			dprQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
+			dprQuery.addEventListener("change", onDprChange);
+		};
+		function onDprChange() {
+			watchDpr();
+			schedule();
+		}
+		watchDpr();
+
+		// The safety net. Everything above is an announcement; this is a
+		// heartbeat that also catches the layouts nothing announces — a panel
+		// restored from minimized, a rail that animated open, a class swapped by
+		// something three components away. `beat` throttles itself, so a frame
+		// loop costs one comparison per frame and one measurement per interval.
+		const beat = () => {
+			const now = Date.now();
+			if (!dirty.current && now - lastMeasure < IDLE_MEASURE_MS) return;
+			lastMeasure = now;
+			void run();
+		};
+		const loop = () => {
+			beat();
+			frame = requestAnimationFrame(loop);
+		};
+		frame = requestAnimationFrame(loop);
 
 		return () => {
 			cancelled = true;
 			observer.disconnect();
-			window.removeEventListener("resize", report);
+			window.removeEventListener("resize", onWindowResize);
+			window.removeEventListener("scroll", schedule, true);
+			window.visualViewport?.removeEventListener("resize", onWindowResize);
+			dprQuery?.removeEventListener("change", onDprChange);
+			if (frame) cancelAnimationFrame(frame);
 			// Hide, not destroy: the session must survive the panel unmounting.
 			// Best-effort — there is nothing sensible to surface if the shell is
 			// already gone.
@@ -94,5 +294,5 @@ export function useEmbeddedBrowserSurface(
 		};
 	}, [surfaceRef, enabled]);
 
-	return { session, error };
+	return { session, error, placement };
 }
