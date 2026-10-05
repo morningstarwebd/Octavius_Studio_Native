@@ -61,6 +61,8 @@ import { composePersonalization } from "../skills/skills-store";
 import { useAIStore } from "../store/ai-store";
 import {
 	composeToolNames,
+	isBrowserFirstResearchRequest,
+	isWebMediaResearchRequest,
 	extractPlanningText,
 	isActionableRequest,
 	isTrivialIntent,
@@ -281,9 +283,25 @@ export function useAgentChat() {
 									"research_only",
 								] as ToolProfileId[],
 							);
-							activeTools = composeToolNames(
-								profiles as ToolProfileId[],
-							).filter((name) => name in tools);
+							// THE TOOL SET IS `research_only` — not the grant.
+							//
+							// The grant is monotonically growing, so by the time the
+							// answer arrives it already holds `editor_core` from the
+							// request that opened the browser. Composing from the grant
+							// therefore handed the model all 67 editor tools *plus* the
+							// coordinator — the exact payload that produced
+							// `AI_REASONING_ONLY`. A production run measured 113 tools
+							// where 11 were intended.
+							//
+							// So the grant decides what the task is *allowed* to do, and
+							// the phase decides what it is *shown*. During research the
+							// model is being asked "what should I do next?", and a
+							// timeline-edit tool cannot help it answer that — it can only
+							// cost it the attention it needs to call
+							// `browser_research_start` at all.
+							activeTools = composeToolNames([
+								"research_only",
+							] as ToolProfileId[]).filter((name) => name in tools);
 							notice = renderIntentBlock(intent);
 							recordAgentPlan(profiles, activeTools.length);
 							if (intentContinuation) {
@@ -672,9 +690,28 @@ export function useAgentChat() {
 		// where the request is still known and the user has not yet been asked —
 		// is what makes the answer turn recoverable.
 		//
-		// Gated on the planner having already decided this is browser-first web or
-		// media research, so an editor chore never opens one.
+		// OPENING THE BROWSER IS NOT A RESEARCH REQUEST. A live run asked for
+		// licence/aspect/resolution/duration after "Open the browser", sent a
+		// 113-tool request, then ran `research_start` on a browser the user had
+		// only asked to see.
+		//
+		// The signal is the PLAN, not `deep_browser` — an open-browser request
+		// grants that too. And it must not be one of the two narrow deterministic
+		// predicates on their own: measured against real phrasings, both are
+		// `false` for "Search for desert dune footage", "find desert dune
+		// footage" and "I need desert dune footage", which all reach the
+		// weighted scorer instead. Gating intake on those alone would have
+		// stopped the intake for the very request that started all this.
+		//
+		// So: a retrieval request is one whose plan carries a retrieval
+		// capability — `media` for stock search, or one of the browser-first
+		// overrides. "Open the browser" has none of the three.
+		const wantsRetrieval =
+			isBrowserFirstResearchRequest(params.text) ||
+			isWebMediaResearchRequest(params.text) ||
+			seededPlan.profiles.includes("media");
 		const opensResearch =
+			wantsRetrieval &&
 			seededPlan.profiles.includes("deep_browser") &&
 			!seededPlan.profiles.includes("media_library");
 		if (opensResearch) {
