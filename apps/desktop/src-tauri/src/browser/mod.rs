@@ -11,6 +11,7 @@ pub mod protocol;
 pub mod region;
 pub mod research_candidates;
 pub mod research_acquisition;
+pub mod research_fulfillment;
 pub mod acquisition_engine;
 pub mod acquisition_registrar;
 pub mod acquisition_validate;
