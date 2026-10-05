@@ -451,3 +451,73 @@ test("ADDRESS: the address bar normalises before it navigates", () => {
 	assert.match(src, /Enter a web address to open/);
 });
 
+
+test("GEOMETRY: the placement proof is rendered, so it can be read live", () => {
+	// The whole point of the apparatus: during a desktop acceptance session there
+	// is no way to attach a debugger to a HWND, so the numbers have to be visible
+	// on screen. A console-only diagnostic is invisible in the one situation it
+	// exists for.
+	const src = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	assert.match(src, /data-testid="browser-geometry"/);
+	assert.match(src, /geometry\}/, "the proof line must be rendered");
+});
+
+test("GEOMETRY: the proof compares Windows against us, not us against ourselves", () => {
+	const client = readFileSync(
+		"src/features/browser-agent/browser-agent-client.ts",
+		"utf8",
+	);
+	assert.match(
+		client,
+		/octavius_browser_host_geometry_proof/,
+		"there must be a dedicated proof command, not a re-read of applied bounds",
+	);
+	// And it must be a separate call from the placement: a proof folded into the
+	// placement reply would be comparing our bookkeeping with our bookkeeping.
+	assert.match(client, /geometryProof: async/);
+	assert.match(client, /describeGeometryProof/);
+});
+
+test("GEOMETRY: the line names all four rectangles and the verdict", async () => {
+	// A reader has to be able to identify the failing layer without reading code,
+	// so every leg must be present and explicitly labelled.
+	const { describeGeometryProof } = await import(
+		"../src/features/browser-agent/browser-agent-client"
+	);
+	const line = describeGeometryProof({
+		domCss: { x: 64.8, y: 231.59, width: 1080.4, height: 431.81 },
+		scale: 1.25,
+		expectedScreen: { x: 81, y: 289, width: 1351, height: 540 },
+		appliedClient: { x: 81, y: 289, width: 1351, height: 540 },
+		actualScreen: { x: 81, y: 289, width: 1351, height: 540 },
+		delta: { x: 0, y: 0, width: 0, height: 0 },
+		withinTolerance: true,
+	});
+	for (const part of [
+		"domCss",
+		"scale=1.25",
+		"expectedScreen",
+		"appliedClient",
+		"actualScreen",
+		"delta=dx=0 dy=0 dw=0 dh=0",
+		"withinTolerance=true",
+	]) {
+		assert.ok(line.includes(part), `missing ${part} in: ${line}`);
+	}
+
+	// And the unproven case must read as unproven, not as a pass.
+	const unknown = describeGeometryProof({
+		domCss: { x: 0, y: 0, width: 10, height: 10 },
+		scale: 1,
+		expectedScreen: { x: 0, y: 0, width: 10, height: 10 },
+		appliedClient: { x: 0, y: 0, width: 10, height: 10 },
+		actualScreen: null,
+		delta: null,
+		withinTolerance: null,
+	});
+	assert.ok(unknown.includes("withinTolerance=null"), unknown);
+	assert.ok(unknown.includes("actualScreen=none"), unknown);
+});
