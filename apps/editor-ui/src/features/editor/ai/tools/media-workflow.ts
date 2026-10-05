@@ -1,7 +1,12 @@
 import { browserService } from "@/features/browser-agent";
 import { nativeMediaClient } from "@/features/editor/bridge/native-media-client";
 import { engineStore } from "@/features/editor/engine";
-import { addMediaAsset, addUpload } from "@/features/editor/engine/commands";
+import {
+	addFolder,
+	addMediaAsset,
+	addUpload,
+	moveFileToFolder,
+} from "@/features/editor/engine/commands";
 import type {
 	MediaAsset,
 	UploadedFile,
@@ -63,6 +68,10 @@ export interface WorkflowCandidateInput {
 	durationMs?: number | null;
 	width?: number | null;
 	height?: number | null;
+	/** Reduced `w:h` from the frozen candidate — measured, never derived here. */
+	aspectRatio?: string | null;
+	/** The page's own terms statement, verbatim — never a permission claim. */
+	license?: string | null;
 }
 
 export interface CandidateCard {
@@ -74,6 +83,16 @@ export interface CandidateCard {
 	/** A hint, never a verdict: acquisition alone decides importability. */
 	availabilityHint: AvailabilityHint;
 	knownHumanGate: boolean;
+	/** Measured duration (`mm:ss`), when the frozen candidate carried one. */
+	durationLabel: string | null;
+	/** Measured `W×H`, when the frozen candidate carried both. */
+	resolutionLabel: string | null;
+	/** Measured aspect ratio, when the frozen candidate carried one. */
+	aspectRatio: string | null;
+	/** The page's own terms statement, when it stated any. */
+	licenseLine: string | null;
+	/** The measured facts above, joined for display — never invented fields. */
+	detailsLine: string;
 	userLine: string;
 }
 
@@ -88,6 +107,39 @@ function evidenceOf(candidate: WorkflowCandidateInput): {
 		return { status: "image_only", hint: "page_only" };
 	}
 	return { status: "no_observed_media", hint: "page_only" };
+}
+
+function durationLabel(durationMs: number | null | undefined): string | null {
+	if (typeof durationMs !== "number" || !Number.isFinite(durationMs))
+		return null;
+	const totalSeconds = Math.round(durationMs / 1000);
+	if (totalSeconds <= 0) return null;
+	const minutes = Math.floor(totalSeconds / 60);
+	const seconds = totalSeconds % 60;
+	return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function resolutionLabel(
+	width: number | null | undefined,
+	height: number | null | undefined,
+): string | null {
+	if (
+		typeof width !== "number" ||
+		typeof height !== "number" ||
+		!Number.isInteger(width) ||
+		!Number.isInteger(height) ||
+		width <= 0 ||
+		height <= 0
+	) {
+		return null;
+	}
+	return `${width}×${height}`;
+}
+
+function licenseLine(license: string | null | undefined): string | null {
+	const text = license?.trim();
+	if (!text) return null;
+	return `Terms stated: ${text}`;
 }
 
 /**
@@ -111,12 +163,22 @@ export function presentCandidates(
 			candidate.sourceDomain ?? hostOf(candidate.sourceUrl) ?? "unknown";
 		const knownHumanGate = blocked.has(domain.toLowerCase());
 		const title = candidate.title?.trim() || domain;
-		const userLine =
+		const duration = durationLabel(candidate.durationMs);
+		const resolution = resolutionLabel(candidate.width, candidate.height);
+		const aspectRatio = candidate.aspectRatio?.trim() || null;
+		const license = licenseLine(candidate.license);
+		const detailsLine = [duration, resolution, aspectRatio, license]
+			.filter((part): part is string => part !== null)
+			.join(" · ");
+		const hintLine =
 			hint === "likely_importable"
-				? `${title} — observed video, ready to import (acquisition still decides)`
+				? "observed video, ready to import (acquisition still decides)"
 				: knownHumanGate
-					? `${title} — verification required before import can continue`
-					: `${title} — page found, downloadable media not exposed`;
+					? "verification required before import can continue"
+					: "page found, downloadable media not exposed";
+		const userLine = detailsLine
+			? `${title} — ${detailsLine}; ${hintLine}`
+			: `${title} — ${hintLine}`;
 		cards.push({
 			sourceUrl: candidate.sourceUrl,
 			title,
@@ -125,6 +187,11 @@ export function presentCandidates(
 			evidenceStatus: status,
 			availabilityHint: knownHumanGate ? "needs_verification" : hint,
 			knownHumanGate,
+			durationLabel: duration,
+			resolutionLabel: resolution,
+			aspectRatio,
+			licenseLine: license,
+			detailsLine,
 			userLine,
 		});
 	}
@@ -257,6 +324,8 @@ export interface WorkflowProgress {
 	status: WorkflowStatus;
 	/** The native fulfillment block, verbatim when the last report had one. */
 	fulfillment: unknown;
+	/** One human line per attempted selection, in attempt order. */
+	progressLines: string[];
 	userMessage: string;
 }
 
@@ -353,6 +422,7 @@ export async function runAcquisitionQueue(
 	const seenAssets = new Map<string, AcquiredAsset>();
 	const skipped: SkippedCandidate[] = [];
 	const attempted: string[] = [];
+	const progressLines: string[] = [];
 	let fulfillment: unknown = null;
 	let awaitingHuman: AwaitingHuman | null = null;
 
@@ -372,25 +442,29 @@ export async function runAcquisitionQueue(
 		if (terminal === "imported") {
 			const assetId = report.asset_id ?? report.reused_asset_id ?? null;
 			if (!assetId) {
+				const userLine = terminalUserLine(
+					"imported_without_asset",
+					sourceUrl,
+					false,
+					null,
+				);
 				skipped.push({
 					sourceUrl,
 					terminal: "imported_without_asset",
-					userLine: terminalUserLine(
-						"imported_without_asset",
-						sourceUrl,
-						false,
-						null,
-					),
+					userLine,
 				});
+				progressLines.push(userLine);
 				continue;
 			}
+			const reused = report.reused_asset_id != null;
 			if (!seenAssets.has(assetId)) {
 				seenAssets.set(assetId, {
 					sourceUrl,
 					assetId,
-					reused: report.reused_asset_id != null,
+					reused,
 				});
 			}
+			progressLines.push(terminalUserLine("imported", sourceUrl, reused, null));
 			continue;
 		}
 
@@ -405,23 +479,40 @@ export async function runAcquisitionQueue(
 				userLine: terminalUserLine(terminal, sourceUrl, false, report.failure),
 			};
 			// Pause. Not skip, not retry: the human owns what happens next.
+			progressLines.push(awaitingHuman.userLine);
 			break;
 		}
 
 		if (!TERMINALS.has(terminal)) {
+			const userLine = terminalUserLine(
+				terminal,
+				sourceUrl,
+				false,
+				report.failure,
+			);
 			skipped.push({
 				sourceUrl,
 				terminal: `unknown_terminal:${terminal}`,
-				userLine: terminalUserLine(terminal, sourceUrl, false, report.failure),
+				userLine,
 			});
+			progressLines.push(userLine);
 			continue;
 		}
 
-		skipped.push({
-			sourceUrl,
-			terminal,
-			userLine: terminalUserLine(terminal, sourceUrl, false, report.failure),
-		});
+		{
+			const userLine = terminalUserLine(
+				terminal,
+				sourceUrl,
+				false,
+				report.failure,
+			);
+			skipped.push({
+				sourceUrl,
+				terminal,
+				userLine,
+			});
+			progressLines.push(userLine);
+		}
 	}
 
 	const assets = [...seenAssets.values()];
@@ -438,6 +529,7 @@ export async function runAcquisitionQueue(
 		awaitingHuman,
 		status,
 		fulfillment,
+		progressLines,
 		userMessage: "",
 	};
 	progress.userMessage = workflowUserMessage(progress);
@@ -545,6 +637,75 @@ export function mirrorNativeRow(
 	return { asset, upload };
 }
 
+/** The web mirror's folder for Agent X browser acquisitions. */
+export const AGENT_BROWSER_FOLDER_ID = "agent-browser";
+export const AGENT_BROWSER_FOLDER_NAME = "Agent Browser";
+
+/**
+ * Ensure the Agent Browser folder exists in the web store and return its id.
+ *
+ * Native provenance already distinguishes these bytes (hash + source URL);
+ * the folder is only the existing media-store grouping the product promises,
+ * not a second store. An existing folder with the same name is reused so a
+ * second acquisition never creates a duplicate grouping.
+ */
+export function ensureAgentBrowserFolder(): string {
+	const state = engineStore.getState();
+	const existing = (state.folders ?? []).find(
+		(folder) =>
+			folder.id === AGENT_BROWSER_FOLDER_ID ||
+			folder.name === AGENT_BROWSER_FOLDER_NAME,
+	);
+	if (existing) return existing.id;
+	engineStore.dispatch(
+		addFolder({
+			id: AGENT_BROWSER_FOLDER_ID,
+			name: AGENT_BROWSER_FOLDER_NAME,
+			createdAt: Date.now(),
+		}),
+	);
+	return AGENT_BROWSER_FOLDER_ID;
+}
+
+/**
+ * Mirror one already-imported native row into the web store under the Agent
+ * Browser folder. No bytes move, nothing is re-imported: the row carries the
+ * native path the resolvers already prefer. Existing mirrors are only
+ * regrouped, never duplicated.
+ */
+export async function mirrorLibraryRowForAgentBrowser(
+	assetId: string,
+	rows: NativeLibraryRow[] | null,
+): Promise<boolean> {
+	const row = rows?.find((candidate) => candidate.id === assetId);
+	if (!row) return false;
+	const folderId = ensureAgentBrowserFolder();
+	const state = engineStore.getState();
+	const hasAsset = state.mediaAssets?.some((asset) => asset.id === assetId);
+	const upload = state.uploads?.find((item) => item.id === assetId);
+	if (hasAsset && upload) {
+		if (upload.folderId !== folderId) {
+			engineStore.dispatch(moveFileToFolder(assetId, folderId));
+		}
+		return true;
+	}
+	const probe = (await nativeMediaClient.probeMedia(
+		row.path,
+	)) as NativeProbe | null;
+	if (!probe) return false;
+	const mirrored = mirrorNativeRow(row, probe);
+	if ("error" in mirrored) return false;
+	if (!hasAsset) {
+		engineStore.dispatch(addMediaAsset(mirrored.asset));
+	}
+	if (!upload) {
+		engineStore.dispatch(addUpload({ ...mirrored.upload, folderId }));
+	} else if (upload.folderId !== folderId) {
+		engineStore.dispatch(moveFileToFolder(assetId, folderId));
+	}
+	return true;
+}
+
 // ── Tools ────────────────────────────────────────────────────────
 
 function failure(error: unknown) {
@@ -568,6 +729,8 @@ const candidateSchema = z.object({
 	durationMs: z.number().optional(),
 	width: z.number().optional(),
 	height: z.number().optional(),
+	aspectRatio: z.string().optional(),
+	license: z.string().optional(),
 });
 
 export function buildMediaWorkflowTools() {
@@ -667,14 +830,28 @@ export function buildMediaWorkflowTools() {
 						taskId,
 						intent,
 					);
+					const rows = (await nativeMediaClient.getMedia()) as
+						| NativeLibraryRow[]
+						| null;
 					const library = await confirmLibraryAssets(
-						() =>
-							nativeMediaClient.getMedia() as Promise<
-								NativeLibraryRow[] | null
-							>,
+						async () => rows,
 						progress.assets.map((asset) => asset.assetId),
 					);
-					return result({ progress, library });
+					// Confirmed browser assets must be visible in the Media panel
+					// under the existing Agent Browser grouping — not only in
+					// the native store the panel cannot read.
+					let mirrored = 0;
+					for (const assetId of library.confirmed) {
+						if (await mirrorLibraryRowForAgentBrowser(assetId, rows)) {
+							mirrored += 1;
+						}
+					}
+					return result({
+						progress,
+						library,
+						mirrored,
+						agentBrowserFolder: AGENT_BROWSER_FOLDER_ID,
+					});
 				} catch (error) {
 					return failure(error);
 				}
@@ -726,11 +903,17 @@ export function buildMediaWorkflowTools() {
 							return { ok: false, error: mirroredRows.error };
 						}
 						const state = engineStore.getState();
+						const folderId = ensureAgentBrowserFolder();
 						if (!state.mediaAssets?.some((asset) => asset.id === row.id)) {
 							engineStore.dispatch(addMediaAsset(mirroredRows.asset));
 						}
-						if (!state.uploads?.some((upload) => upload.id === row.id)) {
-							engineStore.dispatch(addUpload(mirroredRows.upload));
+						const upload = state.uploads?.find((item) => item.id === row.id);
+						if (!upload) {
+							engineStore.dispatch(
+								addUpload({ ...mirroredRows.upload, folderId }),
+							);
+						} else if (upload.folderId !== folderId) {
+							engineStore.dispatch(moveFileToFolder(row.id, folderId));
 						}
 						mirrored = true;
 					}
