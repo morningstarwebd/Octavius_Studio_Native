@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { clearActivity, phraseFor, pushActivity } from "./activity-feed";
+import {
+	clearActivity,
+	phraseFor,
+	pushActivity,
+	useActivity,
+} from "./activity-feed";
 import { browserService } from "./browser-agent-client";
 import { useEmbeddedBrowserSurface } from "./embedded-surface";
 import {
@@ -60,7 +65,14 @@ export function BrowserAgentWindow() {
 	 * a full PageModel to learn where the browser is.
 	 */
 	const [view, setView] = useState<{
-		tabs: { id: string; title: string | null; url: string | null }[];
+		tabs: {
+			id: string;
+			title: string | null;
+			url: string | null;
+			/** Native's label for the strip. Never an id. */
+			displayTitle: string | null;
+			state?: "new" | "loading" | "ready" | "error";
+		}[];
 		activeTabId: string | null;
 		url: string | null;
 		title: string | null;
@@ -76,6 +88,20 @@ export function BrowserAgentWindow() {
 	const [intent] = useState<PerceptionIntent>("generic");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	/**
+	 * The agent's current activity, read from the existing feed.
+	 *
+	 * The browser window used to render none of this: it showed the page and the
+	 * ownership dot, and nothing else. Agent X then spent whole seconds — a
+	 * perception is ~1.4MB of CDP, a scan batch is several of them, a model turn
+	 * is longer — with the chrome completely still. A still browser under a still
+	 * cursor is indistinguishable from a hung one, which is how "the browser
+	 * hangs" got reported for what was actually a quiet CDP round trip. One line
+	 * of prose costs nothing and removes the ambiguity.
+	 */
+	const activity = useActivity();
+	/** What the strip shows: the newest thing the agent said it was doing. */
+	const latestActivity = activity.length > 0 ? activity[activity.length - 1] : null;
 	const [minimized, setMinimized] = useState(false);
 	const [hidden, setHidden] = useState(false);
 	/** `null` until the first action reports one. */
@@ -167,6 +193,8 @@ export function BrowserAgentWindow() {
 					id: tab.id,
 					title: tab.title ?? null,
 					url: tab.url ?? null,
+					displayTitle: tab.displayTitle ?? null,
+					state: tab.state,
 				})),
 				activeTabId: host.activeTabId ?? null,
 				url: host.url ?? null,
@@ -263,15 +291,22 @@ export function BrowserAgentWindow() {
 
 	const observation = status?.observation;
 	const ownership = ownershipView(model, observation?.owner);
-	// The view stream is authoritative for chrome: tabs, active tab and URL
-	// come from the host snapshot, not from waiting on a perception. Command
-	// results (which carry probed titles) only fill in what the stream leaves
-	// id-only, and the model/observation are the last fallback.
+	// The view stream is authoritative for chrome: tabs, active tab and URL come
+	// from the host snapshot, not from waiting on a perception.
+	//
+	// The label is `displayTitle` and it is ALWAYS present. `tabs` (from a
+	// `browser_list_tabs` result) can carry a fresher probed title, so it wins
+	// when it has one — but a tab id is never a fallback. Before native owned the
+	// fallback, every inactive tab arrived with `title: null` (the view stream
+	// probes only the active tab, by design) and this chain ended at `tab.id`,
+	// which is how the strip filled with `tab-1`, `tab-2`.
 	const titledById = new Map(tabs.map((tab) => [tab.id, tab]));
 	const viewTabs = (view?.tabs ?? []).map((tab) => ({
 		id: tab.id,
-		title: titledById.get(tab.id)?.title || tab.title || tab.id,
+		title:
+			titledById.get(tab.id)?.title || tab.displayTitle || tab.title || "",
 		url: titledById.get(tab.id)?.url || tab.url || "",
+		state: tab.state,
 	}));
 	const activeTabId =
 		view?.activeTabId ?? model?.tab.id ?? observation?.activeTabId ?? "";
@@ -284,7 +319,7 @@ export function BrowserAgentWindow() {
 					? [
 							{
 								id: activeTabId,
-								title: observation?.title ?? activeTabId,
+								title: observation?.title ?? "New Tab",
 								url: observation?.url ?? "",
 							},
 						]
@@ -535,7 +570,14 @@ export function BrowserAgentWindow() {
 							// navigation commits; blocking the op on a full
 							// perception would make the address bar feel frozen.
 							void run("Navigating", async () => {
-								const result = await browserService.navigate(address);
+								// `user`: someone typed this and pressed Enter. It is
+								// admitted ahead of agent CDP work, and the URL that
+								// comes back through the view stream becomes the new
+								// address — no perception needed to update the bar.
+								const result = await browserService.navigate(
+									address,
+									"user",
+								);
 								return result;
 							});
 						}
@@ -729,16 +771,24 @@ export function BrowserAgentWindow() {
 			) : null}
 
 			{/*
-			 * Status strip: ownership, page, and the one-line state of the agent's
-			 * work. Deliberately a strip and not a pane — the reasoning and the
-			 * activity feed already live in the Agent X panel beside the editor,
-			 * and duplicating them here is what made the workspace read as an
-			 * agent console with a browser attached.
+			 * Status strip: ownership, the agent's current activity, the page, and
+			 * one click to the structured model. Deliberately a strip and not a
+			 * pane — the reasoning and the full feed already live in the Agent X
+			 * panel beside the editor, and duplicating them here is what made the
+			 * workspace read as an agent console with a browser attached.
+			 *
+			 * The activity line is the reason the browser never reads as hung.
+			 * Agent X spends real seconds between visible actions: a CDP
+			 * perception is ~1.4MB, a scan batch is several collections, a model
+			 * turn is longer still. During every one of those the chrome sits
+			 * still, and a still browser under a still cursor is indistinguishable
+			 * from a dead one. Naming what it is doing costs one line and turns
+			 * "frozen" into "working".
 			 */}
 			<div className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#211f29] px-3 py-1.5 text-[11px] text-white/55">
 				<span
 					data-testid="status-ownership"
-					className="flex items-center gap-1"
+					className="flex shrink-0 items-center gap-1"
 				>
 					<span
 						className={
@@ -749,6 +799,27 @@ export function BrowserAgentWindow() {
 					/>
 					{ownership.label}
 				</span>
+				{/*
+				 * The agent's current activity, when there is one. Read from the
+				 * existing activity feed rather than from a second subscription, so
+				 * there is exactly one place that knows what Agent X is doing.
+				 */}
+				{busy || latestActivity ? (
+					<span
+						data-testid="agent-activity"
+						className="flex shrink-0 items-center gap-1 text-white/45"
+					>
+						{busy ? (
+							<span
+								aria-hidden
+								className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400"
+							/>
+						) : null}
+						<span className="max-w-56 truncate">
+							{busy ? "Agent working…" : latestActivity?.message}
+						</span>
+					</span>
+				) : null}
 				{model?.page.loading || embeddedSession || view ? (
 					<span className="truncate text-white/35">
 						{model || observation
