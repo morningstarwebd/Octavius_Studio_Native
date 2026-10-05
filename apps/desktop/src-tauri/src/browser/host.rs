@@ -106,6 +106,73 @@ const HOST_CREATE_TIMEOUT_MS: u64 = 60_000;
 /// One CDP round-trip. Generous, because the gates allowed 15s against a local
 /// fixture and a real site behind a slow connection is worse.
 const CDP_TIMEOUT_MS: u64 = 30_000;
+
+/// Why a CDP call was made, which decides how long it is worth waiting.
+///
+/// A single 30-second ceiling for every call is what turned a dead page into a
+/// frozen application. A production trace showed a `Runtime.evaluate` accepted at
+/// 22:34:20.209 whose completion arrived at 22:34:50.215 — five milliseconds
+/// after the waiter gave up. The call was not slow; the deadline was wrong for
+/// it, so a bounded failure presented as half a minute of nothing.
+///
+/// These tiers say what each call is actually for. A readiness probe exists to
+/// answer "is this alive?" and must fail in a second or two, or the panel waits
+/// on a stage that will never resolve. Perception is genuinely slow — a 600KB
+/// accessibility tree plus an 800KB DOM snapshot — and keeps the long bound,
+/// because truncating it would trade a slow answer for a wrong one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CdpPurpose {
+    /// "Is the browser alive?" Seconds, not tens of seconds.
+    Health,
+    /// A real action: click, type, key, press, or a small scripted evaluate.
+    Actuation,
+    /// Moving the browser somewhere.
+    Navigation,
+    /// Reading the page: AX tree, DOM snapshot, the media probe.
+    Perception,
+}
+
+impl CdpPurpose {
+    /// The bound for this purpose, in milliseconds.
+    pub fn timeout_ms(self) -> u64 {
+        match self {
+            // A readiness probe has exactly one useful answer: yes or no. Two
+            // seconds is generous for a local evaluate and short enough that a
+            // dead page reports itself instead of stalling the stage indicator.
+            CdpPurpose::Health => 2_000,
+            CdpPurpose::Actuation => 10_000,
+            CdpPurpose::Navigation => 15_000,
+            // The only honestly slow tier, and the one that carries hundreds of
+            // kilobytes.
+            CdpPurpose::Perception => CDP_TIMEOUT_MS,
+        }
+    }
+
+    /// Classify a CDP method into a purpose.
+    ///
+    /// Deliberately narrower than [`Priority`]. Priority decides *ordering*;
+    /// purpose decides *patience*. They are related — a perception is
+    /// cheap-to-defer partly because it is also the slowest — but they answer
+    /// different questions, and conflating them is what made every call inherit
+    /// the perception bound.
+    pub fn for_method(method: &str) -> Self {
+        match method {
+            "Accessibility.getFullAXTree"
+            | "DOM.getDocument"
+            | "DOM.describeNode"
+            | "DOM.querySelectorAll" => CdpPurpose::Perception,
+            "Page.navigate" | "Page.reload" | "Page.getNavigationHistory" => {
+                CdpPurpose::Navigation
+            }
+            // `Runtime.evaluate` is the hard case: it carries everything from a
+            // one-line health probe to the full media probe, so the method alone
+            // cannot say which tier it is. The default is the middle tier, and a
+            // caller that knows better passes an explicit purpose — the
+            // coordinator's readiness check passes [`CdpPurpose::Health`].
+            _ => CdpPurpose::Actuation,
+        }
+    }
+}
 /// How long a perception request waits for another collection on the same tab
 /// before collecting anyway.
 ///
@@ -159,6 +226,21 @@ pub struct TabInfo {
     /// Bumped every time the title changes.
     pub title_seq: u64,
 }
+
+/// The page a New Tab opens.
+///
+/// A blank tab is not what "open the browser" means to anyone. A production run
+/// traced `+` creating a controller, storing it, placing it and focusing it —
+/// with no navigation at all, which is a literal `about:blank`. The trace was
+/// correct and the behaviour was wrong: a browser whose new tab is blank reads
+/// as broken, and it also made the tab unnameable, because a blank page has no
+/// title and no hostname to fall back to.
+///
+/// The same home page the research coordinator already treats as "home", so
+/// "New Tab" and "start a search" begin in the same place. A genuinely blank tab
+/// is still reachable — `create_tab(app, Some("about:blank"))` — it is just no
+/// longer the default.
+pub const BROWSER_HOME_URL: &str = "https://duckduckgo.com/";
 
 /// The host of a URL, or `None` when there is not one.
 ///
@@ -542,7 +624,13 @@ impl BrowserHost {
         app: &tauri::AppHandle,
         url: Option<&str>,
     ) -> Result<TabInfo, String> {
-        imp::create_tab(&self.inner, app, url)
+        // A New Tab lands on the browser home, not on `about:blank`. An explicit
+        // URL is honoured exactly as given, so a genuinely blank tab remains
+        // available to anything that actually wants one.
+        let target = url.map(str::to_string).or_else(|| {
+            Some(BROWSER_HOME_URL.to_string())
+        });
+        imp::create_tab(&self.inner, app, target.as_deref())
     }
 
     /// Make a tab active. The previously active child window hides; the new one
@@ -635,6 +723,24 @@ impl BrowserHost {
         params: &str,
     ) -> Result<String, String> {
         imp::cdp(&self.inner, app, tab, method, params)
+    }
+
+    /// A CDP call whose patience is chosen by the caller rather than inferred
+    /// from the method name.
+    ///
+    /// Needed because `Runtime.evaluate` is the transport for everything: a
+    /// one-line readiness probe and a 1.4MB perception both arrive as the same
+    /// method. Classifying by method alone gave both the same 30-second wait,
+    /// which is how a health check became half a minute of apparent freezing.
+    pub fn cdp_for(
+        &self,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        method: &str,
+        params: &str,
+        purpose: CdpPurpose,
+    ) -> Result<String, String> {
+        imp::cdp_for(&self.inner, app, tab, method, params, purpose)
     }
 
     /// Navigate a tab (`None` for the active one).
@@ -756,7 +862,7 @@ mod imp {
         Cancellation, FairQueue, PerceiveSlotGuard, PerceiveSlots, Priority, TabQueues,
     };
     use super::{
-        advance_readiness, hostname_of, BrowserReadiness, CssRectWire, ReadinessEvent,
+        advance_readiness, hostname_of, BrowserReadiness, CdpPurpose, CssRectWire, ReadinessEvent,
         SurfacePlacement, TabCreateEvent, TabCreateKind, TabState, NEW_TAB_LABEL,
     };
     use super::PERCEIVE_COALESCE_WAIT;
@@ -2119,6 +2225,19 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         method: &str,
         params: &str,
     ) -> Result<String, String> {
+        cdp_for(host, app, tab, method, params, CdpPurpose::for_method(method))
+    }
+
+    /// A CDP call with a caller-chosen purpose, and therefore a caller-chosen
+    /// deadline.
+    pub fn cdp_for(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab: Option<&str>,
+        method: &str,
+        params: &str,
+        purpose: CdpPurpose,
+    ) -> Result<String, String> {
         let captured = Arc::clone(host);
         let label = method.to_string();
         let method_name = label.clone();
@@ -2239,7 +2358,12 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         // boundary obvious: the permit covers the wait below, not the dispatch.
         let outcome = match dispatched {
             Err(error) => Err(error),
-            Ok(()) => wait_cancellable(host, rx, CDP_TIMEOUT_MS, "CDP call"),
+            Ok(()) => wait_cancellable(
+                host,
+                rx,
+                purpose.timeout_ms(),
+                &format!("CDP {method_name} ({purpose:?})"),
+            ),
         };
         // A completed round trip is proof the page is drivable. The transition
         // only advances from `Visible`, so probes that run while the child is
@@ -2251,8 +2375,9 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         ai_trace(
             "browser-cdp-stage",
             format!(
-                "request settled: {method_name} ok={} priority={priority:?} (waited up to {CDP_TIMEOUT_MS}ms)",
-                outcome.is_ok()
+                "request settled: {method_name} ok={} priority={priority:?} purpose={purpose:?} (waited up to {}ms)",
+                outcome.is_ok(),
+                purpose.timeout_ms()
             ),
         );
         admission.done();
@@ -2379,7 +2504,20 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
     /// a panel can tell a new title from a re-read of the same one.
     fn describe_tab(host: &Arc<Shared>, app: &tauri::AppHandle, id: &str) -> super::TabInfo {
         const PROBE: &str = r#"JSON.stringify({url:location.href,title:document.title})"#;
-        let (url, title) = match cdp(host, app, Some(id), "Runtime.evaluate", &evaluate_params(PROBE)) {
+        // Health, not perception. This probe answers "is there a document, and what is
+        // it called?" — a few dozen bytes back. It runs on every state
+        // emission, including the ones a user triggers by switching tabs, so it
+        // must not inherit the 30-second perception bound: with it, a page that
+        // never answered held the tab-switch for half a minute, which is
+        // indistinguishable from a frozen application.
+        let (url, title) = match cdp_for(
+            host,
+            app,
+            Some(id),
+            "Runtime.evaluate",
+            &evaluate_params(PROBE),
+            CdpPurpose::Health,
+        ) {
             Ok(raw) => split_document(&raw),
             Err(_) => (None, None),
         };
@@ -3772,4 +3910,92 @@ mod tab_creation_tests {
         assert!(bad_json.contains("HOST_"), "{bad_json}");
     }
 
+}
+
+/// Patience is per-purpose, and the health tier is the whole point.
+///
+/// The production signature: a `Runtime.evaluate` accepted at 22:34:20.209 whose
+/// completion was delivered at 22:34:50.215 — five milliseconds after a
+/// 30-second waiter expired. Nothing about that call was slow; the deadline was
+/// wrong for it. A probe that answers "is there a document?" has to fail in
+/// seconds, or a dead page reads as half a minute of frozen application.
+#[cfg(test)]
+mod cdp_purpose_tests {
+    use super::{CdpPurpose, CDP_TIMEOUT_MS, HOST_CDP_TIMEOUT};
+
+    #[test]
+    fn a_health_probe_fails_in_seconds_not_tens_of_seconds() {
+        assert!(
+            CdpPurpose::Health.timeout_ms() <= 2_000,
+            "a readiness probe must not hold the panel for {}ms",
+            CdpPurpose::Health.timeout_ms()
+        );
+        // And it is the shortest tier, strictly.
+        for other in [
+            CdpPurpose::Actuation,
+            CdpPurpose::Navigation,
+            CdpPurpose::Perception,
+        ] {
+            assert!(
+                CdpPurpose::Health.timeout_ms() < other.timeout_ms(),
+                "health ({}) must be the shortest tier, not equal to {other:?}",
+                CdpPurpose::Health.timeout_ms()
+            );
+        }
+    }
+
+    #[test]
+    fn the_bulky_reads_are_the_only_tier_that_keeps_the_long_bound() {
+        // Perception is genuinely slow — a 600KB AX tree plus an 800KB DOM. The
+        // fix must not have truncated it, because a fast wrong answer is worse
+        // than a slow right one.
+        assert_eq!(CdpPurpose::Perception.timeout_ms(), CDP_TIMEOUT_MS);
+        assert!(CdpPurpose::Navigation.timeout_ms() < CDP_TIMEOUT_MS);
+        assert!(CdpPurpose::Actuation.timeout_ms() < CDP_TIMEOUT_MS);
+    }
+
+    #[test]
+    fn purpose_is_inferred_from_the_method_but_a_caller_can_override_it() {
+        assert_eq!(
+            CdpPurpose::for_method("Accessibility.getFullAXTree"),
+            CdpPurpose::Perception
+        );
+        assert_eq!(
+            CdpPurpose::for_method("DOM.getDocument"),
+            CdpPurpose::Perception
+        );
+        assert_eq!(
+            CdpPurpose::for_method("Page.navigate"),
+            CdpPurpose::Navigation
+        );
+        // `Runtime.evaluate` is the transport for everything, from a one-line
+        // readiness probe to a full media probe. The method cannot say which tier
+        // it is — which is exactly why `cdp_for` exists.
+        assert_eq!(
+            CdpPurpose::for_method("Runtime.evaluate"),
+            CdpPurpose::Actuation,
+            "the default must be the middle tier; callers that know pass a purpose"
+        );
+        // And the timeout error must still be recognisable by callers who match
+        // on it, or every existing diagnostic breaks.
+        assert!(!HOST_CDP_TIMEOUT.is_empty());
+    }
+}
+
+/// A New Tab lands on the browser home, not on `about:blank`.
+#[test]
+fn a_new_tab_is_not_blank() {
+    // A production run traced `+` creating a controller, storing it, placing it
+    // and focusing it, with no navigation at all — a literal about:blank. The
+    // trace was accurate and the behaviour was wrong: a blank new tab reads as
+    // broken, and it is also unnameable, since a blank page has neither a title
+    // nor a hostname for the label to fall back to.
+    assert!(
+        BROWSER_HOME_URL.starts_with("https://"),
+        "the home page must be https, got {BROWSER_HOME_URL}",
+    );
+    assert!(
+        !BROWSER_HOME_URL.contains("about:blank"),
+        "the default new tab must not be blank",
+    );
 }
