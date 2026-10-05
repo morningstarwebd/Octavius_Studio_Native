@@ -470,7 +470,26 @@ test("the worker and Rust agree on which hosts are loopback", () => {
 	);
 	const start = rust.indexOf("fn validate_navigation_url");
 	assert.ok(start > 0, "runtime.rs no longer has validate_navigation_url; update this test");
-	const block = rust.slice(start, start + 1400);
+	// Bound the slice by the function's closing brace, not by a fixed character
+	// count. A fixed width silently truncates as soon as the function grows a
+	// comment or a branch, and then reports "the host is no longer mentioned" for
+	// a host that is mentioned three lines further down.
+	const bodyStart = rust.indexOf("{", start);
+	let depth = 0;
+	let end = -1;
+	for (let i = bodyStart; i < rust.length; i++) {
+		if (rust[i] === "{") depth++;
+		else if (rust[i] === "}") {
+			depth--;
+			if (depth === 0) {
+				end = i;
+				break;
+			}
+		}
+	}
+	assert.ok(end > bodyStart, "could not bound validate_navigation_url's body");
+	const block = rust.slice(start, end);
+
 	for (const host of ['"localhost"', '"ip6-localhost"', '"::1"']) {
 		assert.ok(
 			block.includes(host),
@@ -480,5 +499,19 @@ test("the worker and Rust agree on which hosts are loopback", () => {
 	assert.ok(
 		block.includes('starts_with("127.")'),
 		"Rust must still allow the whole 127.0.0.0/8 range",
+	);
+
+	// Presence of a host name is not agreement about it: a rejection list quotes
+	// the same words an allow list does. This test once passed while Rust refused
+	// loopback and the worker permitted it, which is precisely the drift it was
+	// written to catch. So assert the direction too - loopback must be decided in
+	// an allow branch that returns before the https-only rule is reached.
+	const loopbackBranch = block.indexOf("is_loopback");
+	const httpsRule = block.indexOf('scheme != "https"');
+	assert.ok(loopbackBranch > 0, "Rust no longer special-cases loopback; update this test");
+	assert.ok(
+		httpsRule > loopbackBranch,
+		"Rust's https-only rule now precedes its loopback branch, so loopback can " +
+			"never be permitted and the two halves disagree again",
 	);
 });
