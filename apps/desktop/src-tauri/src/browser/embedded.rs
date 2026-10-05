@@ -148,6 +148,15 @@ impl<'a> EmbeddedTransport<'a> {
         if request.level == 0 {
             return self.perceive_identity(cache, &request);
         }
+        // One full collection per tab at a time. A full perceive is a ~600KB
+        // accessibility tree plus an ~800KB DOM snapshot, and every one of those
+        // is a CDP round trip on the single WebView2 UI thread — which is also
+        // the editor's message pump. Two collections at once is how a click or a
+        // Stop ended up queued behind observations nobody was waiting for.
+        //
+        // Coalescing, not caching: the waiter still reads the page itself when
+        // it gets the slot, so nobody is ever handed another caller's model.
+        let _slot = self.host.perceive_slot(tab);
         let raw = collect::collect(self.host, self.app, &request)?;
         observe_into_cache(&raw, cache).map_err(|error| {
             format!("PERCEPTION_FAILED: the page model could not be built: {error}")
