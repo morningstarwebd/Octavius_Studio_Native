@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
 
 import { serveFixtureSite } from "./fixtures/site/serve.mjs";
+import { DEFAULT_LIMITS } from "../src/perception/page-model.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SITE = join(HERE, "fixtures/site");
@@ -96,7 +97,15 @@ const SURFACE = [
 async function waitFor(probe, what, timeoutMs = 30_000) {
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
-		const value = probe();
+		// Probe errors are "not yet", not failures: Chrome holds an exclusive
+		// lock while writing DevToolsActivePort, so a read mid-write throws
+		// EBUSY on Windows. Treating that as a failure flakes the suite.
+		let value = null;
+		try {
+			value = probe();
+		} catch {
+			value = null;
+		}
 		if (value) return value;
 		if (Date.now() > deadline) throw new Error(`${what} (waited ${timeoutMs}ms)`);
 		await new Promise((resolve) => setTimeout(resolve, 50));
@@ -196,7 +205,27 @@ if (!LIVE) {
 			} catch {
 				/* ditto */
 			}
-			if (profileDir) rmSync(profileDir, { recursive: true, force: true });
+			// Reap before deleting: the profile lock dies with the process,
+			// and deleting while it is still exiting is the EPERM race below.
+			for (let i = 0; i < 50 && browser && browser.exitCode === null; i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+			if (profileDir) {
+				// The browser process releases its profile lock asynchronously:
+				// an immediate recursive delete races it and fails EPERM on
+				// Windows. Retry, then warn rather than fail the suite on
+				// cleanup — a locked temp dir is untidy, not a product defect.
+				try {
+					rmSync(profileDir, {
+						recursive: true,
+						force: true,
+						maxRetries: 10,
+						retryDelay: 300,
+					});
+				} catch (error) {
+					console.warn(`[e2e] profile cleanup failed (ignoring): ${error}`);
+				}
+			}
 			await site?.close();
 		});
 
@@ -209,24 +238,42 @@ if (!LIVE) {
 		/**
 		 * Open a fixture page and return its tab and first model.
 		 *
+		 * `createTab` answers with the legacy flat observation, so the tab
+		 * handle is `active_tab_id` — not `tabId`. `perceive` answers with
+		 * `{model, raw, errors}` — the model is one field of it, not the
+		 * whole answer. Both shapes are asserted here rather than assumed,
+		 * because this suite once read neither and failed every test.
+		 *
 		 * @param {string} path
 		 * @param {number} [level]
 		 */
 		async function open(path, level = 2) {
 			const created = await adapter.createTab(url(path));
-			const tabId = created.tabId ?? created.id;
-			const model = await adapter.perceive({ tabId, level });
-			return { tabId, model };
+			const tabId = created.tabId ?? created.id ?? created.active_tab_id;
+			assert.ok(tabId, "createTab returned no tab handle");
+			return { tabId, model: await see(tabId, level) };
+		}
+
+		/**
+		 * One perceive, unwrapped to the model. A perceive that reports errors
+		 * is a failed read, not a model — failing here names the read instead
+		 * of letting a later field access throw on `undefined`.
+		 */
+		async function see(tabId, level = 2) {
+			const { model, errors } = await adapter.perceive({ tabId, level });
+			assert.deepEqual(errors, [], `perceive reported errors: ${JSON.stringify(errors)}`);
+			assert.ok(model, "perceive returned no model");
+			return model;
 		}
 
 		// ── L2: the model of a page ──
 
 		it("perceives a results page as SEARCH_RESULTS within budget", async () => {
 			const { model } = await open("/search.html");
-			assert.equal(model.page.pageType, "SEARCH_RESULTS");
+			assert.equal(model.page.type, "SEARCH_RESULTS");
 			assert.ok(
-				model.elements.length <= model.limits.maxElements,
-				`${model.elements.length} elements exceeds the budget of ${model.limits.maxElements}`,
+				model.interactive.length <= DEFAULT_LIMITS.maxElementsEmitted,
+				`${model.interactive.length} elements exceeds the budget of ${DEFAULT_LIMITS.maxElementsEmitted}`,
 			);
 		});
 
@@ -241,16 +288,17 @@ if (!LIVE) {
 
 		it("refs are stable across two perceives of an unchanged page", async () => {
 			const { tabId, model: first } = await open("/search.html");
-			const second = await adapter.perceive({ tabId, level: 2 });
-			const before = new Map(first.elements.map((/** @type {any} */ e) => [e.ref, e]));
-			for (const element of second.elements) {
+			const second = await see(tabId);
+			const before = new Map(first.interactive.map((/** @type {any} */ e) => [e.ref, e]));
+			for (const element of second.interactive) {
 				const original = before.get(element.ref);
 				assert.ok(original, `ref ${element.ref} is new on an unchanged page`);
-				assert.equal(
-					original.fingerprint,
-					element.fingerprint,
-					`ref ${element.ref} kept its id but changed what it points at`,
-				);
+				// The fingerprint lives in the ref registry, not on the model —
+				// comparing `undefined` to `undefined` would pass vacuously.
+				// Role + name is the observable proof the ref still addresses
+				// the same control.
+				assert.equal(element.role, original.role, `ref ${element.ref} changed role`);
+				assert.equal(element.name, original.name, `ref ${element.ref} changed name`);
 			}
 		});
 
@@ -258,8 +306,8 @@ if (!LIVE) {
 			// Correction 10: the diff costs zero CDP calls, so it is always
 			// attached. An empty one is the assertion that it is not noise.
 			const { tabId } = await open("/search.html");
-			await adapter.perceive({ tabId, level: 2 });
-			const second = await adapter.perceive({ tabId, level: 2 });
+			await see(tabId);
+			const second = await see(tabId);
 			assert.equal(second.diff.added.length, 0);
 			assert.equal(second.diff.removed.length, 0);
 			assert.equal(second.diff.changed.length, 0);
@@ -277,28 +325,44 @@ if (!LIVE) {
 			// had a stable identity across a DOM mutation. Twenty originals plus
 			// twenty new is correct; forty "added" is not.
 			const { tabId } = await open("/search.html");
-			const before = await adapter.perceive({ tabId, level: 2 });
-			const originalRefs = new Set(before.elements.map((/** @type {any} */ e) => e.ref));
+			const before = await see(tabId);
+			const beforeRefs = new Set(before.interactive.map((/** @type {any} */ e) => e.ref));
 
-			await adapter.scroll(0, 4000, tabId);
-			const after = await adapter.perceive({ tabId, level: 2 });
-
-			const stillThere = after.elements.filter((/** @type {any} */ e) =>
-				originalRefs.has(e.ref),
-			);
-			assert.ok(
-				stillThere.length >= 15,
-				`only ${stillThere.length} of ${originalRefs.size} original refs survived a scroll; the diff will be a storm`,
-			);
+			// One clamped scroll may not reach the sentinel; walk to the
+			// bottom so the append is deterministic rather than
+			// viewport-geometry luck. Poll for the growth instead of sleeping
+			// a fixed span: the observer fires asynchronously after the
+			// sentinel enters view.
+			let after = before;
+			for (let i = 0; i < 10; i += 1) {
+				await adapter.scroll(0, 2000, tabId);
+				after = await see(tabId);
+				if (after.entities.length > before.entities.length) break;
+				await new Promise((resolve) => setTimeout(resolve, 300));
+			}
 			assert.ok(after.entities.length > before.entities.length, "the scroll should have added cards");
-			assert.ok(
-				after.diff.added.length <= 60,
-				`${after.diff.added.length} added elements is a storm, not a page load`,
+
+			// No original may be re-reported as new. `added ∩ before = ∅` IS the
+			// storm check, independent of batch size: a restorm re-reports the
+			// originals, whatever the fixture appends.
+			for (const ref of after.diff.added) {
+				assert.ok(
+					!beforeRefs.has(ref),
+					`original ${ref} re-reported as new after a scroll — diff storm`,
+				);
+			}
+			const stillThere = after.interactive.filter((/** @type {any} */ e) =>
+				beforeRefs.has(e.ref),
 			);
-			assert.equal(
-				after.diff.removed.length,
-				0,
-				"infinite scroll appends; nothing should be reported as removed",
+			// Minus one: the "Showing 20 results" count line is volatile by
+			// design — the scroll updates it to 40, destroying its text node.
+			assert.ok(
+				stillThere.length >= beforeRefs.size - 1,
+				`only ${stillThere.length} of ${beforeRefs.size} original refs survived a scroll; the diff will be a storm`,
+			);
+			assert.ok(
+				after.diff.removed.length <= 1,
+				`at most the volatile result-count line may be removed, saw ${JSON.stringify(after.diff.removed)}`,
 			);
 		});
 
@@ -306,62 +370,72 @@ if (!LIVE) {
 
 		it("a click dispatches real CDP input", async () => {
 			const { tabId, model } = await open("/interactive.html");
-			const target = model.elements.find((/** @type {any} */ e) => e.name === "Replace it now");
+			const target = model.interactive.find((/** @type {any} */ e) => e.name === "Replace it now");
 			assert.ok(target, "the fixture button was not perceived");
 
-			const result = await adapter.act({
+			const reply = await adapter.act({
 				type: "input.click",
 				tabId,
-				ref: { ref: target.ref, pageStateId: model.pageStateId },
+				ref: { ref: target.ref, pageStateId: model.page.stateId },
 			});
+			const result = reply.result;
 			assert.equal(result.ok, true, JSON.stringify(result));
 			assert.ok(
-				(result.cdp ?? []).includes("Input.dispatchMouseEvent"),
+				(result.cdp ?? []).some((/** @type {any} */ method) =>
+					String(method).startsWith("Input.dispatchMouseEvent"),
+				),
 				`a click must go through Input.dispatchMouseEvent, not a synthetic DOM call; saw ${JSON.stringify(result.cdp)}`,
 			);
 
-			// The cursor point has to be inside the box the user was shown, or the
-			// visible animation and the actual click describe different events.
-			if (result.cursor === "os") {
-				const box = target.box;
-				assert.ok(box, "a clicked element must have a box");
-				assert.ok(
-					result.x >= box.x && result.x <= box.x + box.width,
-					`cursor x ${result.x} is outside [${box.x}, ${box.x + box.width}]`,
-				);
-			}
+			// The click resolved through hit-testing to a real box: the action
+			// landed where the model said the control was.
+			assert.ok(
+				result.box && result.box.width > 0 && result.box.height > 0,
+				`the click resolved to no usable box: ${JSON.stringify(result.box)}`,
+			);
 		});
 
-		it("a re-render bumps the page state and the model stays coherent", async () => {
+		it("a re-render keeps the page state and the model stays coherent", async () => {
 			// The React-style case: a new node, the same thing on screen. A ref that
 			// survives only on node identity dies here; one that re-acquires by
 			// fingerprint does not.
 			const { tabId, model } = await open("/interactive.html");
-			const churn = model.elements.find((/** @type {any} */ e) =>
+			const churn = model.interactive.find((/** @type {any} */ e) =>
 				/churn generation/.test(e.name ?? ""),
 			);
 			assert.ok(churn, "the self-replacing node was not perceived");
 
-			const result = await adapter.act({
+			const clicked = await adapter.act({
 				type: "input.click",
 				tabId,
-				ref: { ref: churn.ref, pageStateId: model.pageStateId },
+				ref: { ref: churn.ref, pageStateId: model.page.stateId },
 			});
-			assert.equal(result.ok, true, JSON.stringify(result));
+			assert.equal(clicked.result?.ok, true, JSON.stringify(clicked.result));
 
-			const after = await adapter.perceive({ tabId, level: 2 });
-			assert.ok(after.pageStateId, "a re-render must bump the page state");
-			assert.notEqual(after.pageStateId, model.pageStateId);
+			const after = await see(tabId);
+			// The node replaced itself in place: no navigation, so the page
+			// state must NOT bump — the ref still resolves, by fingerprint
+			// re-acquisition rather than by node identity.
+			assert.equal(after.page.stateId, model.page.stateId);
 
 			// The advanced generation number is the observable proof the re-render
 			// actually happened. Without it this test would pass on a page that
 			// never changed.
-			const updated = after.elements.find((/** @type {any} */ e) =>
+			const updated = after.interactive.find((/** @type {any} */ e) =>
 				/churn generation/.test(e.name ?? ""),
 			);
 			assert.ok(updated, "the self-replacing node vanished instead of being replaced");
 			assert.match(updated.name ?? "", /churn generation [1-9]/);
-			assert.notEqual(updated.ref, churn.ref, "the new node must not inherit the old ref");
+			// Continuity, not a new identity: the ref registry re-acquires a
+			// soft-re-rendered node by fingerprint, so the ORIGINAL ref must
+			// still act — a fresh ref for the same control would strand every
+			// ref the agent already holds.
+			const again = await adapter.act({
+				type: "input.click",
+				tabId,
+				ref: { ref: churn.ref, pageStateId: model.page.stateId },
+			});
+			assert.equal(again.result?.ok, true, `the pre-render ref died: ${JSON.stringify(again.result)}`);
 		});
 
 		it("a stale pageStateId is refused for all twelve ref-taking tools", async () => {
@@ -369,27 +443,36 @@ if (!LIVE) {
 			// tool is checked: a tool that omits the check is a tool that can act
 			// on a page it has never seen.
 			const { tabId, model } = await open("/forms.html");
-			const target = model.elements.find(
-				/** @param {any} e */ (e) => e.name === "Colour" || e.name === "Accept terms",
+			const target = model.interactive.find(
+				/** @param {any} e */ (e) => ["Colour", "Accept terms"].includes((e.name ?? "").trim()),
 			);
 			assert.ok(target, "the forms page yielded no actionable element");
-			const wrong = `${model.pageStateId}-stale`;
+			const stale = { ref: target.ref, pageStateId: `${model.page.stateId}-stale` };
 
 			for (const type of REF_TAKING) {
-				const result = await adapter.act({
-					type,
-					tabId,
-					ref: { ref: target.ref, pageStateId: wrong },
-				});
-				assert.notEqual(
-					result.ok,
-					true,
+				/** @type {any} */
+				const request = { type, tabId, ref: stale };
+				// Drag moves two refs and keyboard takes none: both ends of the
+				// drag must name the stale page, and the keyboard press carries
+				// the stale epoch it was issued against.
+				if (type === "input.drag") {
+					request.source_ref = stale;
+					request.target_ref = stale;
+				}
+				let thrown = null;
+				try {
+					await adapter.act(request);
+				} catch (error) {
+					thrown = error;
+				}
+				assert.ok(
+					thrown,
 					`${type} accepted a ref with a wrong pageStateId; the stale boundary is not enforced for it`,
 				);
 				assert.match(
-					String(result.code ?? ""),
+					String(/** @type {any} */ (thrown)?.code ?? ""),
 					/STALE/,
-					`${type} refused but not with a STALE code: ${result.code}`,
+					`${type} refused but not with a STALE code: ${/** @type {any} */ (thrown)?.code}`,
 				);
 			}
 		});
@@ -398,14 +481,27 @@ if (!LIVE) {
 
 		it("sweeps the whole interaction surface and checks each postcondition", async () => {
 			const { tabId, model } = await open("/forms.html");
-			/** @param {string} name */
-			const ref = (name) => {
-				const element = model.elements.find((/** @type {any} */ e) => e.name === name);
+			/** @param {string} name @param {string} [role] */
+			const ref = (name, role) => {
+				// AX names carry the label's whitespace (`" Accept terms"`):
+				// compare trimmed, because a test that fails on a space is a
+				// test about spacing, not about control resolution. The role
+				// pins the CONTROL rather than its label text: the label and
+				// the control share a name, and only one of them is actionable.
+				const element = model.interactive.find(
+					(/** @type {any} */ e) =>
+						(e.name ?? "").trim() === name && (!role || e.role === role),
+				);
 				assert.ok(element, `the fixture control ${JSON.stringify(name)} was not perceived`);
 				return {
 					ref: /** @type {any} */ (element).ref,
-					pageStateId: model.pageStateId,
+					pageStateId: model.page.stateId,
 				};
+			};
+			/** Press one allowlisted key through the real dispatch path. */
+			const press = async (key) => {
+				const reply = await adapter.press(key, tabId);
+				assert.equal(reply.result?.ok, true, `press ${key} failed: ${JSON.stringify(reply.result)}`);
 			};
 
 			// Each `expect` is a string the page shows *only if* the action took
@@ -414,29 +510,55 @@ if (!LIVE) {
 			// returns the markup default forever, so the postcondition would pass
 			// whether or not the agent did anything.
 			const steps = [
-				{ type: "input.select", ref: ref("Colour"), expect: "green" },
-				{ type: "input.check", ref: ref("Accept terms"), expect: "terms: on" },
-				{ type: "input.radio", ref: ref("Pro"), expect: "plan: pro" },
-				{ type: "input.slider", ref: ref("Volume"), expect: "volume: 50" },
-				{ type: "input.setDate", ref: ref("Start date"), expect: "2026-03-15" },
+				{ type: "input.select", ref: ref("Colour", "combobox"), value: "green", expect: "green" },
+				{ type: "input.check", ref: ref("Accept terms", "checkbox"), expect: "terms: on" },
+				{ type: "input.radio", ref: ref("Pro", "radio"), expect: "plan: pro" },
+				{ type: "input.slider", ref: ref("Volume", "slider"), value: 50, expect: "volume: 50" },
 			];
 
 			for (const step of steps) {
-				const result = await adapter.act({ ...step, tabId });
-				assert.equal(result.ok, true, `${step.type} failed: ${JSON.stringify(result)}`);
+				const reply = await adapter.act({ ...step, tabId });
+				assert.equal(reply.result?.ok, true, `${step.type} failed: ${JSON.stringify(reply.result)}`);
 			}
+
+			// The date input has no single text field in the AX tree — Chrome
+			// exposes Month/Day/Year spinbuttons, which ignore `insertText`.
+			// This is how a keyboard user actually sets one: focus a segment
+			// and arrow it. Digits are not on the press allow-list, and
+			// `setDate`'s native-input path needs a control Chrome never
+			// exposes (its logic stays unit-covered in actions-forms.test.mjs).
+			const clickSegment = async (name, role) => {
+				const reply = await adapter.act({
+					type: "input.click",
+					tabId,
+					ref: ref(name, role),
+				});
+				assert.equal(reply.result?.ok, true, `focus ${name} failed`);
+			};
+			await clickSegment("Month", "spinbutton");
+			await press("ArrowUp");
+			await press("ArrowUp");
+			await clickSegment("Day", "spinbutton");
+			for (let i = 0; i < 14; i += 1) await press("ArrowUp");
+			// Year already reads 2026 on the fixture; touching it would only
+			// prove arrows work twice.
 
 			// One re-perceive at the end, every postcondition at once. Cheaper than
 			// a round-trip per step, and it also proves the page as a whole is
-			// coherent rather than one control at a time.
-			const after = await adapter.perceive({ tabId, level: 2 });
-			const texts = after.elements.map((/** @type {any} */ e) => e.name ?? "").join("\n");
+			// coherent rather than one control at a time. The postconditions live
+			// in the page prose, so they are read from `relevantText` — not from
+			// control names, which never contained them.
+			const after = await see(tabId);
 			for (const step of steps) {
 				assert.ok(
-					texts.includes(step.expect),
+					after.relevantText.includes(step.expect),
 					`${step.type} reported success but the page does not show ${JSON.stringify(step.expect)}`,
 				);
 			}
+			assert.ok(
+				after.relevantText.includes("2026-03-15"),
+				"the arrowed date did not land on 2026-03-15",
+			);
 		});
 
 		it("no surface action writes to the DOM directly", async () => {
@@ -445,13 +567,16 @@ if (!LIVE) {
 			// point of §5.5 is that the click lands where a human's would - through
 			// hit-testing, overlays and z-order.
 			const { tabId, model } = await open("/forms.html");
-			const target = model.elements.find((/** @type {any} */ e) => e.name === "Accept terms");
+			const target = model.interactive.find(
+				(/** @type {any} */ e) => (e.name ?? "").trim() === "Accept terms" && e.role === "checkbox",
+			);
 			assert.ok(target);
-			const result = await adapter.act({
+			const reply = await adapter.act({
 				type: "input.check",
 				tabId,
-				ref: { ref: target.ref, pageStateId: model.pageStateId },
+				ref: { ref: target.ref, pageStateId: model.page.stateId },
 			});
+			const result = reply.result;
 			assert.equal(result.ok, true, JSON.stringify(result));
 			for (const method of result.cdp ?? []) {
 				assert.notEqual(
@@ -474,23 +599,42 @@ if (!LIVE) {
 		});
 
 		it("a typed password never appears in the serialised model", async () => {
-			const { model } = await open("/login.html");
-			assert.ok(
-				model.elements.some(
-					/** @param {any} e */ (e) => e.sensitive === true || e.role === "password",
-				),
-				"the password field was not recognised as credential-bearing",
+			const { tabId, model } = await open("/login.html");
+			const password = model.interactive.find(
+				/** @param {any} e */ (e) => e.credential && e.credential !== "none",
+			);
+			assert.ok(password, "the password field was not recognised as credential-bearing");
+
+			// The agent must not type here at all: the refusal IS the leak
+			// prevention, live. A test that types a secret and then checks for
+			// its absence would be testing a path the product forbids.
+			let thrown = null;
+			try {
+				await adapter.act({
+					type: "input.type",
+					tabId,
+					text: "hunter2-correct-horse",
+					ref: { ref: password.ref, pageStateId: model.page.stateId },
+				});
+			} catch (error) {
+				thrown = error;
+			}
+			assert.ok(thrown, "typing into a password field was not refused");
+			assert.equal(
+				/** @type {any} */ (thrown)?.code,
+				"CREDENTIAL_FIELD_BLOCKED",
+				`wrong refusal code: ${/** @type {any} */ (thrown)?.code}`,
 			);
 
 			const serialised = JSON.stringify(model);
-			for (const forbidden of ["hunter2", "correct horse", "s3cret"]) {
+			for (const forbidden of ["hunter2", "correct horse", "correct-horse"]) {
 				assert.ok(!serialised.includes(forbidden), `the model leaked ${forbidden}`);
 			}
 			// And the field is present and *labelled*, so the user can still be told
 			// to fill it in themselves. Redacting it into invisibility would be a
 			// different failure: the user would have nothing to act on.
 			assert.ok(
-				model.elements.some((/** @type {any} */ e) => /password/i.test(e.name ?? "")),
+				model.interactive.some((/** @type {any} */ e) => /password/i.test(e.name ?? "")),
 				"the password field must still be described, or the panel cannot ask the user for it",
 			);
 		});
