@@ -45,6 +45,11 @@ function presented(): CandidateCard[] {
 				sourceDomain: "pixabay.com",
 				previewUrl: "https://pixabay.com/thumb.jpg",
 				observedVideo: true,
+				durationMs: 21_000,
+				width: 3840,
+				height: 2160,
+				aspectRatio: "16:9",
+				license: "terms stated at https://pixabay.com/license/",
 			},
 			{
 				sourceUrl: POOL[1],
@@ -91,6 +96,20 @@ test("M1: evidence projects to cards with hints, never verdicts", () => {
 	assert.equal(byUrl.get(POOL[2])?.knownHumanGate, true);
 	assert.equal(byUrl.get(POOL[2])?.availabilityHint, "needs_verification");
 	assert.equal(byUrl.get(POOL[3])?.availabilityHint, "likely_importable");
+	assert.equal(byUrl.get(POOL[0])?.durationLabel, "00:21");
+	assert.equal(byUrl.get(POOL[0])?.resolutionLabel, "3840×2160");
+	assert.equal(byUrl.get(POOL[0])?.aspectRatio, "16:9");
+	assert.ok(
+		byUrl.get(POOL[0])?.licenseLine?.includes("pixabay.com/license"),
+		"the card must carry the page's own terms statement",
+	);
+	assert.ok(
+		byUrl.get(POOL[0])?.userLine.includes("00:21"),
+		`measured facts must reach the user line: ${byUrl.get(POOL[0])?.userLine}`,
+	);
+	// A card with no measurements must not invent any.
+	assert.equal(byUrl.get(POOL[1])?.detailsLine, "");
+	assert.ok(!byUrl.get(POOL[1])?.userLine.includes("unknown"));
 	for (const card of cards) {
 		assert.ok(
 			!card.userLine.includes("imported") &&
@@ -182,6 +201,13 @@ test("M2: mixed queue fulfills in order and stops at requested", async () => {
 	assert.equal(progress.assets.length, 2);
 	assert.equal(progress.skipped.length, 1);
 	assert.equal(progress.skipped[0]?.terminal, "unsupported");
+	assert.deepEqual(progress.progressLines, [
+		progress.assets[0]
+			? terminalUserLine("imported", POOL[0], false, null)
+			: "",
+		progress.skipped[0]?.userLine ?? "",
+		terminalUserLine("imported", POOL[3], false, null),
+	]);
 	assert.ok(progress.userMessage.includes("2 of 2"));
 	assert.ok(!progress.userMessage.includes("unsupported"));
 });
@@ -209,6 +235,10 @@ test("M2: requires_human pauses the queue — never retried, never skipped past"
 	assert.equal(paused.status, "awaiting_human");
 	assert.deepEqual(calls, [POOL[0], POOL[2]]);
 	assert.deepEqual(paused.awaitingHuman?.remainingSourceUrls, [POOL[3]]);
+	assert.deepEqual(paused.progressLines, [
+		terminalUserLine("imported", POOL[0], false, null),
+		paused.awaitingHuman?.userLine ?? "",
+	]);
 	assert.ok(paused.userMessage.includes("1 of 3"));
 	// After takeover + verified resume, the remainder continues — the gate
 	// itself is never re-acquired.
@@ -283,6 +313,7 @@ test("M2: user lines never leak internal codes", () => {
 			awaitingHuman: null,
 			status: "partial",
 			fulfillment: null,
+			progressLines: [],
 			userMessage: "",
 		}).includes("0 of 3"),
 	);
@@ -343,6 +374,83 @@ test("M3: mirroring maps a probed row; unknown kinds and bad probes refuse", () 
 		"error" in mirrorNativeRow(row, { ...probe, error: "unreadable" }),
 		"an unprobed row must refuse",
 	);
+});
+
+test("M3: a confirmed acquisition lands in the Agent Browser folder", async () => {
+	const ROW_ID = "m3-acquire-lib-1";
+	const SOURCE = "https://example.com/m3-clip";
+	const priorWindow = (globalThis as Record<string, unknown>).window;
+	(globalThis as Record<string, unknown>).window = {
+		__TAURI_INTERNALS__: {
+			invoke: async (cmd: string) => {
+				if (cmd === "octavius_browser_research_acquire")
+					return {
+						terminal: "imported",
+						asset_id: ROW_ID,
+						reused_asset_id: null,
+						fulfillment: null,
+					};
+				if (cmd === "octavius_get_media")
+					return [
+						{
+							id: ROW_ID,
+							name: "m3-clip.mp4",
+							kind: "video",
+							duration: "0:04",
+							dimensions: "1920×1080",
+							path: "C:\\media\\m3-clip.mp4",
+							size: "1 MB",
+							size_bytes: 1024,
+						},
+					];
+				if (cmd === "octavius_probe_media")
+					return {
+						path: "C:\\media\\m3-clip.mp4",
+						kind: "video",
+						duration_ms: 4000,
+						width: 1920,
+						height: 1080,
+						fps: 30,
+						error: null,
+					};
+				return null;
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+	const { buildMediaWorkflowTools } = await import(
+		"../src/features/editor/ai/tools/media-workflow"
+	);
+	const engine = await import("../src/features/editor/engine");
+	const tools = buildMediaWorkflowTools() as Record<string, any>;
+	const output = await tools.browser_media_acquire.execute({
+		taskId: "task-m3",
+		selections: [{ sourceUrl: SOURCE, mediaKind: "video" }],
+		presentedSourceUrls: [SOURCE],
+		requestedAssets: 1,
+	});
+	assert.equal(output.ok, true, JSON.stringify(output).slice(0, 300));
+	assert.deepEqual(output.library.confirmed, [ROW_ID]);
+	assert.equal(output.mirrored, 1);
+	const state = engine.engineStore.getState();
+	assert.ok(
+		(state.folders ?? []).some(
+			(folder: any) => folder.name === "Agent Browser",
+		),
+		"the acquired clip must be grouped, not left at the library root",
+	);
+	const upload = (state.uploads ?? []).find((item: any) => item.id === ROW_ID);
+	assert.ok(
+		upload,
+		"the confirmed native row must be mirrored for the Media panel",
+	);
+	assert.equal(
+		upload?.folderId,
+		"agent-browser",
+		"the mirror must carry the Agent Browser grouping",
+	);
+	(globalThis as Record<string, unknown>).window = priorWindow;
 });
 
 // ── M4 ───────────────────────────────────────────────────────────
