@@ -42,6 +42,16 @@ import {
 	resolvePendingAnswer,
 } from "../runtime/pending-tasks";
 import {
+	answerOpenIntent,
+	applyReply,
+	getOpenResearchIntent,
+	isResolved,
+	looksLikeConstraintAnswer,
+	openResearchIntent,
+	renderIntentBlock,
+	resolveConstraints,
+} from "../runtime/research-intake";
+import {
 	getTaskContext,
 	renderTaskContextBlock,
 } from "../runtime/task-context";
@@ -237,17 +247,63 @@ export function useAgentChat() {
 						profiles = [];
 					} else {
 						const planningText = extractPlanningText(messages);
-						// INVARIANT F: a pending question is resumed, not restarted.
-						// The user's next message is interpreted against the open
-						// task, and the same tool is re-invoked with the completed
-						// arguments instead of the agent re-deriving the whole task
-						// from chat history.
+						// A DURABLE research intent outranks every other branch.
+						//
+						// This branch is placed before the pending lookup because it
+						// solves the problem the pending lookup could not: the
+						// original request lives here, and the user's newest
+						// sentence is read as an ANSWER to it rather than as a
+						// brand-new request. Without it, "free, vertical, duration
+						// doesn't matter" planned as an editor chore, the task was
+						// lost, and a 67-tool request left the model reasoning with
+						// nothing to say.
+						const openIntent = getOpenResearchIntent();
+						const userReply = latestUserText(messages);
+						const intentContinuation =
+							openIntent &&
+							openIntent.missing.length > 0 &&
+							looksLikeConstraintAnswer(userReply, openIntent)
+								? answerOpenIntent(userReply)
+								: null;
 						const liveRun = getRunTelemetry();
 						const pending = getPendingForRun(liveRun?.runId ?? null);
-						if (pending) {
+						const intent = intentContinuation?.intent ?? openIntent;
+						if (intent) {
+							// INVARIANT (durable intent): the task's required
+							// capability survives the clarification turn. The grant is
+							// *seeded* from the intent, not re-derived from the answer
+							// text, which is why an answer with no intent words in it
+							// cannot shrink the task to editor_core.
+							profiles = escalateGrant(
+								liveRun?.runId ?? null,
+								[
+									...intent.requiredProfiles,
+									"research_only",
+								] as ToolProfileId[],
+							);
+							activeTools = composeToolNames(
+								profiles as ToolProfileId[],
+							).filter((name) => name in tools);
+							notice = renderIntentBlock(intent);
+							recordAgentPlan(profiles, activeTools.length);
+							if (intentContinuation) {
+								if (liveRun) {
+									onTransition(liveRun.runId, "streaming");
+								}
+							}
+							if (!isResolved(intent)) {
+								// Constraints are still open: the only permitted action is
+								// asking. Sending tools here would let the model start a
+								// search whose licence, aspect, resolution and duration
+								// nobody decided.
+								activeTools = [];
+								mode = "chat-only";
+								recordAgentPlan(profiles, 0);
+							}
+						} else if (pending) {
 							const answer = resolvePendingAnswer(
 								pending,
-								latestUserText(messages),
+								userReply,
 							);
 							if (answer) {
 								// Re-invoke the ORIGINAL tool with the answer folded
@@ -604,7 +660,53 @@ export function useAgentChat() {
 		);
 		// INVARIANT G: seed this run's capability grant so it only ever grows
 		// for the lifetime of the task (released in onFinish/onError).
-		initRunGrant(runId, planCapabilities(params.text, null).profiles);
+		const seededPlan = planCapabilities(params.text, null);
+		// A MEDIA/WEB RESEARCH REQUEST OPENS A DURABLE INTAKE.
+		//
+		// The registry prompt has required a constraints gate since before any
+		// code enforced one, so Agent X asked its clarifying question as ordinary
+		// prose and the *only* record of the task lived inside that model turn.
+		// The next user message therefore arrived with no task attached, the
+		// planner read it as a standalone request, and a research continuation
+		// became an editor chore. Persisting the intent here — at the boundary
+		// where the request is still known and the user has not yet been asked —
+		// is what makes the answer turn recoverable.
+		//
+		// Gated on the planner having already decided this is browser-first web or
+		// media research, so an editor chore never opens one.
+		const opensResearch =
+			seededPlan.profiles.includes("deep_browser") &&
+			!seededPlan.profiles.includes("media_library");
+		if (opensResearch) {
+			const { values } = resolveConstraints(params.text);
+			const existing = getOpenResearchIntent();
+			// Do NOT reopen over an intent that is still waiting on an answer: the
+			// clarification turn re-enters this function with the ANSWER, and
+			// treating that as a fresh request would reset the task to the answer's
+			// own words — the exact bug this module was written for.
+			const answering =
+				existing !== null &&
+				looksLikeConstraintAnswer(params.text, existing);
+			if (!existing || answering) {
+				const intent = answering
+					? applyReply(existing!, params.text).intent
+					: openResearchIntent({
+							originalRequest: params.text,
+							requiredProfiles: seededPlan.profiles as string[],
+							resolved: values,
+						});
+				aiTrace(
+					"research-intake",
+					kv({
+						run: runId,
+						intent: intent.id,
+						origin: intent.origin,
+						missing: intent.missing.join(",") || "none",
+					}),
+				);
+			}
+		}
+		initRunGrant(runId, seededPlan.profiles);
 		beginAgentRun(params.text, {
 			model: connection?.model ?? null,
 			provider: connection?.id ?? null,
