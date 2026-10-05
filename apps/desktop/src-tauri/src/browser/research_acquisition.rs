@@ -21,6 +21,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::research_candidates::MediaCandidate;
+use super::research_fulfillment::{
+    FulfillmentNext, FulfillmentState, FulfillmentVerdict,
+};
 use super::research_scoring::RankedCandidate;
 
 /// What the acquisition is acquiring. Owned by this contract: research
@@ -188,6 +191,11 @@ pub enum AcquisitionFailure {
     RequiresHuman { reason: String },
     /// No mechanism available. Move to the next candidate.
     Unsupported { reason: String },
+    /// The candidate never reached acquisition: pool-relative scoring
+    /// discarded it. A candidate-level outcome, NOT a subsystem failure —
+    /// the agent must be able to read this and move on, exactly like
+    /// `unsupported`, instead of seeing an exception and retrying.
+    Discarded { reason: String },
     /// The transfer itself failed. The candidate is untouched; retry policy
     /// is the caller's business, not research's.
     DownloadFailed { reason: String },
@@ -210,7 +218,7 @@ pub struct ValidatedAsset {
     pub asset_id: String,
     /// SHA-256 over the exact downloaded bytes, lowercase hex.
     pub sha256: String,
-    /// Where the bytes live: the content-addressed store path.
+    /// Where the bytes live: the hash-named store path.
     pub local_path: String,
     pub media_kind: MediaKind,
     pub container: Option<String>,
@@ -275,7 +283,35 @@ pub struct AcquisitionProvenance {
     pub validation_evidence: Vec<String>,
 }
 
-/// A planned acquisition: the ONLY value the engine accepts. Constructible
+/// Fulfillment progress for asset-requesting runs, attached to every
+/// acquisition report when the task carries a goal. This is how the agent
+/// knows whether to acquire the next candidate, discover more, present,
+/// or report an honest partial — without re-deriving any of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct FulfillmentProgress {
+    pub requested: usize,
+    pub imported: usize,
+    pub state: FulfillmentState,
+    pub next: FulfillmentNext,
+    pub remaining_viable: usize,
+    pub discovery_remaining: bool,
+    pub message: String,
+}
+
+impl From<&FulfillmentVerdict> for FulfillmentProgress {
+    fn from(verdict: &FulfillmentVerdict) -> Self {
+        Self {
+            requested: verdict.requested,
+            imported: verdict.imported,
+            state: verdict.state.clone(),
+            next: verdict.next,
+            remaining_viable: verdict.remaining_viable,
+            discovery_remaining: verdict.discovery_remaining,
+            message: verdict.message.clone(),
+        }
+    }
+}
 /// solely through [`plan`], which runs the decision first — so by the time
 /// any code holds one of these, `RequiresHuman` and `Unsupported` have
 /// already been excluded. The human boundary is structural: there is no
@@ -380,6 +416,8 @@ pub enum AcquisitionState {
     Imported,
     RequiresHuman,
     Unsupported,
+    /// A candidate-level rejection: scoring discarded it before acquisition.
+    Discarded,
     AcquisitionFailed,
     ValidationFailed,
 }
@@ -390,6 +428,7 @@ impl AcquisitionState {
             self,
             AcquisitionState::RequiresHuman
                 | AcquisitionState::Unsupported
+                | AcquisitionState::Discarded
                 | AcquisitionState::AcquisitionFailed
                 | AcquisitionState::ValidationFailed
                 | AcquisitionState::Imported
@@ -423,6 +462,10 @@ pub struct AcquisitionReport {
     pub reused_asset_id: Option<String>,
     pub failure: Option<AcquisitionFailure>,
     pub provenance: Option<AcquisitionProvenance>,
+    /// Present only when the task carries an asset goal. Additive: reports
+    /// from before goals existed deserialize with `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fulfillment: Option<FulfillmentProgress>,
 }
 
 /// SHA-256 over the exact bytes that will be stored — the 8D primitive,
@@ -447,6 +490,8 @@ mod acquisition_contract_tests {
                 source_domain: "pixabay.com".to_string(),
                 title: Some("City Skyline".to_string()),
                 preview_url: None,
+                direct_media_url: None,
+                observed_media: Vec::new(),
                 duration_ms: None,
                 width: None,
                 height: None,
@@ -623,6 +668,7 @@ mod acquisition_contract_tests {
         for state in [
             AcquisitionState::RequiresHuman,
             AcquisitionState::Unsupported,
+            AcquisitionState::Discarded,
             AcquisitionState::AcquisitionFailed,
             AcquisitionState::ValidationFailed,
             AcquisitionState::Imported,
