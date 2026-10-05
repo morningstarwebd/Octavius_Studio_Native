@@ -1589,7 +1589,17 @@ impl BrowserRuntimeManager {
             if std::time::Instant::now() > deadline {
                 break None;
             }
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            // A Stop during the arrival wait must unwind here, not after the
+            // 30-second deadline: the file detection below is a poll, so the
+            // poll itself is the checkpoint.
+            if !super::dispatch::cancellable_sleep(
+                &host.cancellation(),
+                std::time::Duration::from_millis(200),
+            ) {
+                return Err(
+                    "ACTION_CANCELLED: the download wait was stopped by the user".to_string(),
+                );
+            }
         };
         let _ = host.close_tab(app, &created.id);
         let path = found.ok_or_else(|| {
@@ -2132,24 +2142,59 @@ fn browser_executable() -> Option<PathBuf> {
 /// security boundary, which is exactly backwards.
 pub(crate) fn validate_navigation_url(value: &str) -> Result<(), String> {
     let url = value.trim();
-    if !url.starts_with("https://") {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        // No authority component. `javascript:`, `file:`, `data:`, `blob:`, and
+        // bare garbage all land here rather than reaching a scheme comparison
+        // that would have to enumerate them.
+        return Err("NAVIGATION_BLOCKED".into());
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Drop any `user@` prefix. `https://127.0.0.1@example.test/` has to be
+    // judged on the host that will actually be connected to, not the one that
+    // merely looks like an IP in the userinfo field.
+    let host_and_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(bracketed) = host_and_port.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("").to_ascii_lowercase()
+    } else {
+        host_and_port
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    };
+
+    // Loopback is allowed, and only loopback - the same rule the worker half
+    // applies in `adapter.mjs::assertTopLevelUrl`, on purpose, so the two halves
+    // of this one boundary cannot drift.
+    //
+    // It used to be refused here while the worker permitted it. The worker was
+    // the half that got asked, this half was the half that answered, and the
+    // stricter one won: every navigate to the owned-Chromium CDP host or to the
+    // live smoke's loopback fixture returned NAVIGATION_BLOCKED before a byte
+    // moved, which made the only end-to-end proof of the real navigate ->
+    // perceive -> click -> verify chain unrunnable.
+    //
+    // Allowing it is safe on the merits, not just for convenience. Loopback is
+    // unreachable from the network, so it is the one host that cannot be an
+    // SSRF pivot. `http:` rides along with the loopback case and only there:
+    // every routable host still has to be https, so the rule this looks like it
+    // weakens is not weakened.
+    let is_loopback = matches!(host.as_str(), "localhost" | "ip6-localhost" | "::1")
+        || host.starts_with("127.");
+    if is_loopback {
+        return if scheme == "http" || scheme == "https" {
+            Ok(())
+        } else {
+            Err("NAVIGATION_BLOCKED".into())
+        };
+    }
+
+    if scheme != "https" {
         return Err("NAVIGATION_BLOCKED".into());
     }
-    let host = url
-        .split("://")
-        .nth(1)
-        .unwrap_or("")
-        .split('/')
-        .next()
-        .unwrap_or("")
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if host == "localhost"
-        || host == "ip6-localhost"
-        || host == "::1"
-        || host.starts_with("127.")
+    if host.is_empty()
+        || host == "0.0.0.0"
         || host.starts_with("10.")
         || host.starts_with("192.168.")
         || host.starts_with("169.254.")
@@ -3007,6 +3052,67 @@ mod tests {
                 "{action} takes a ref but is not covered by the ownership lockout",
             );
         }
+    }
+
+    #[test]
+    fn loopback_is_permitted_and_everything_else_still_has_to_be_https() {
+        // The matrix both halves of this boundary must agree on. The worker half
+        // is covered by `services/browser-agent-runtime/test/adapter-multitab.test.mjs`;
+        // it is asserted here as semantics rather than as the presence of a host
+        // string, because a rejection list mentions the same words an allow list
+        // does and a string-presence test passes happily on an inverted fence.
+        for url in [
+            "http://127.0.0.1:8080/",
+            "https://127.0.0.1/",
+            "http://localhost:3000/",
+            "https://localhost/",
+            "http://ip6-localhost/",
+            "http://[::1]:8080/",
+            "https://duckduckgo.com/",
+        ] {
+            assert!(
+                validate_navigation_url(url).is_ok(),
+                "{url} must be permitted: loopback is unreachable from the network, \
+                 and https is the only scheme a routable host needs"
+            );
+        }
+
+        for url in [
+            "http://example.com/",          // routable, not https
+            "http://10.0.0.5/",            // private range
+            "https://192.168.1.1/",        // private range
+            "https://172.20.0.1/",         // private range
+            "https://0.0.0.0/",            // unspecified
+            "javascript:alert(1)",         // script pseudo-url
+            "file:///etc/passwd",          // local file
+            "data:text/html,<h1>x</h1>",   // inline document
+            "blob:https://example.com/x",  // blob pseudo-url
+            "ftp://example.com/x",         // non-web scheme
+            "",                            // empty
+            "https://",                    // no host
+        ] {
+            assert!(
+                validate_navigation_url(url).is_err(),
+                "{url} must be refused: the SSRF fence is the whole point"
+            );
+        }
+    }
+
+    #[test]
+    fn userinfo_cannot_launder_a_blocked_host_past_the_fence() {
+        // The host that decides is the one after the `user@`, because that is the
+        // one that gets connected to. Each case below is judged on that host, and
+        // the IP-shaped text in the userinfo field must not launder anything in
+        // either direction.
+        //
+        // Permitted: this connects to example.test, an ordinary https host. The
+        // loopback-looking userinfo is inert.
+        assert!(validate_navigation_url("https://127.0.0.1@example.test/").is_ok());
+        // Refused: a private host hidden behind a friendly-looking userinfo.
+        assert!(validate_navigation_url("https://example.test@10.0.0.5/").is_err());
+        // Refused: loopback in userinfo cannot buy an `http:` exception for a
+        // routable host.
+        assert!(validate_navigation_url("http://127.0.0.1@example.test/").is_err());
     }
 
     #[test]
