@@ -185,6 +185,12 @@ pub fn verify(
         // had just found. The click's evidence is the click itself, which the
         // caller already got without error.
         ExpectedChange::FocusOnly => true,
+        // Nothing is claimed beyond "the key was delivered". For a dismissal —
+        // Escape closing an autocomplete list — that is exactly the truth: the
+        // observable page state is *supposed* to be unchanged, so demanding a
+        // change would fail the one action whose correct outcome is no visible
+        // difference.
+        ExpectedChange::NoneExpected => true,
     };
     if changed {
         Outcome::Ok
@@ -205,6 +211,11 @@ pub enum ExpectedChange {
     /// The action is its own evidence: focus a control and expect no page
     /// change. Used by the research ghost-user's click into the search box.
     FocusOnly,
+    /// The action is expected to change nothing observable, and its delivery is
+    /// the only evidence available. Used to dismiss transient UI — an open
+    /// suggestion list — where a page-model diff would be the *wrong* signal,
+    /// since the correct outcome is precisely that the model does not change.
+    NoneExpected,
 }
 
 impl ExpectedChange {
@@ -214,6 +225,7 @@ impl ExpectedChange {
             ExpectedChange::NavigationOrChange => "navigation-or-change",
             ExpectedChange::AnyChange => "change",
             ExpectedChange::FocusOnly => "focus-only",
+            ExpectedChange::NoneExpected => "no-change-expected",
         }
     }
 }
