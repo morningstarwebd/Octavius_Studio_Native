@@ -598,6 +598,10 @@ export function planCapabilities(text: string, slash: string | null): Plan {
 /** Canonical profile order + transitive implications + interim carrier. */
 const PROFILE_ORDER: ToolProfileId[] = [
 	"editor_core",
+	// Ahead of the retrieval profiles on purpose: a research continuation must
+	// be ordered as "the research tool set, plus whatever else this task needs",
+	// so the coordinator stays first in any composition that includes it.
+	"research_only",
 	"web",
 	"deep_browser",
 	"media",
