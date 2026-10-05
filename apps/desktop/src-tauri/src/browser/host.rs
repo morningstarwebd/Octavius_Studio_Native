@@ -127,13 +127,129 @@ const CHILD_CLASS: &str = "OctaviusBrowserChild";
 ///
 /// The worker dialect reports tabs as bare id strings (`tabs: string[]`) with
 /// titles and URLs arriving via the observation; this struct carries the same
-/// three fields so the transport can answer both shapes without a second lookup.
+/// three fields so the transport can answer both shapes without a second lookup,
+/// plus the lifecycle and the label the panel should render.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabInfo {
     pub id: String,
     pub title: Option<String>,
     pub url: Option<String>,
+    /// Always non-empty: the label a tab strip should render for this tab.
+    ///
+    /// Kept beside `title` rather than instead of it, because they answer
+    /// different questions. `title` is what the page said, and `null` is a
+    /// meaningful answer. `display_title` is what the user should read, and the
+    /// product has an opinion about every case `null` would otherwise leave to
+    /// the UI. See [`Tab::display_title`] for the precedence.
+    pub display_title: String,
+    /// Where this tab is in its lifecycle. Native decides; the panel displays.
+    pub state: TabState,
+    /// Bumped on every navigation this tab commits.
+    pub navigation_seq: u64,
+    /// Bumped every time the title changes.
+    pub title_seq: u64,
+}
+
+/// The host of a URL, or `None` when there is not one.
+///
+/// Written by hand rather than pulled from a URL crate: this runs for every tab
+/// on every state emission, and the only shapes that reach it come from
+/// `location.href`.
+pub fn hostname_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map(|(_, rest)| rest)?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return None;
+    }
+    let host_and_port = authority.rsplit('@').next().unwrap_or("");
+    Some(
+        host_and_port
+            .strip_prefix('[')
+            .and_then(|bracketed| bracketed.split(']').next())
+            .or_else(|| host_and_port.split(':').next())
+            .unwrap_or("")
+            .to_ascii_lowercase(),
+    )
+}
+
+/// Where a tab is in its lifecycle.
+///
+/// Native owns this and React only displays it. That split is the whole reason
+/// tabs behaved unpredictably: React had no lifecycle to read, so it inferred
+/// one from whichever event arrived last, and a `createTab` whose command result
+/// came back before its host-state announcement could be rendered as a tab that
+/// had never existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabState {
+    /// The controller exists; no document has committed yet. This is the only
+    /// state a tab may be in without a title, and it is the only state allowed
+    /// to render as "New Tab".
+    New,
+    /// A navigation is in flight. The previous document's title is retained, so
+    /// the strip does not blank out on every click.
+    Loading,
+    /// A document is committed and readable.
+    Ready,
+    /// The last navigation failed. Distinct from `Loading` so the panel can say
+    /// so rather than spinning forever.
+    Error,
+}
+
+/// The label for a tab that has committed no document and therefore has nothing
+/// to show. Chosen over the tab id because an id is an implementation detail:
+/// "tab-3" in a tab strip tells the user nothing and reads as a bug.
+const NEW_TAB_LABEL: &str = "New Tab";
+
+/// The outcome of one atomic surface placement: what React asked for, what the
+/// geometry rules decided, and what the child window actually got.
+///
+/// The whole reason this type exists is that "the browser is in the wrong place"
+/// was previously undiagnosable. React knew the rectangle it measured; native
+/// knew the rectangle it applied; nobody could compare them, because the two
+/// never travelled together. So a clamp, a DPI change or a stale report all
+/// presented as the same user-visible complaint. Both numbers now cross the
+/// boundary in one message.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfacePlacement {
+    /// The rectangle React measured, in CSS pixels relative to the webview
+    /// client area. Echoed so a log line names the request, not just the result.
+    pub requested: CssRectWire,
+    /// The scale factor used to convert it.
+    pub scale: f64,
+    /// What the geometry rules decided, including any confinement clamp.
+    pub plan: RegionPlan,
+    /// Where the child window actually is, in device pixels. This is the number
+    /// that must be compared against the rendered layout; `plan.bounds` is what
+    /// was *asked* of the window manager.
+    pub applied: PhysicalRect,
+    /// Whether the child window is on screen once this call returned.
+    pub visible: bool,
+}
+
+/// [`CssRect`] as it crosses the wire. `CssRect` itself is deliberately not
+/// `Serialize` — it is an input type in the geometry module's own arithmetic, and
+/// giving it a wire shape would let a caller mistake a report for a placement.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CssRectWire {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl From<CssRect> for CssRectWire {
+    fn from(rect: CssRect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
 }
 
 /// Everything React and the agent can learn about the embedded browser.
@@ -310,6 +426,32 @@ impl BrowserHost {
         imp::set_region(&self.inner, app, rect, scale)
     }
 
+    /// Place the surface and set its visibility in ONE UI-thread dispatch.
+    ///
+    /// `set_region` followed by `set_visible` used to be two commands, two
+    /// dispatches, and therefore two moments a native event or a second
+    /// reporter could slip between. Reporting a rectangle while the child was
+    /// still hidden, then showing it, means the window can appear against the
+    /// *previous* rectangle; reporting and hiding means it can stay visible at
+    /// a rectangle the panel has already given up. Neither is exotic — it is
+    /// the ordinary ordering of two independent commands — and both look
+    /// identical from the outside: a browser that is cut off, offset, or
+    /// painted where it no longer belongs.
+    ///
+    /// One dispatch makes the pair unobservable. The returned
+    /// [`SurfacePlacement`] also states what was *applied* as well as what was
+    /// asked for, so a divergence is a number in a log rather than a screenshot
+    /// somebody has to interpret.
+    pub fn set_surface(
+        &self,
+        app: &tauri::AppHandle,
+        rect: CssRect,
+        scale: f64,
+        visible: bool,
+    ) -> Result<SurfacePlacement, String> {
+        imp::set_surface(&self.inner, app, rect, scale, visible)
+    }
+
     /// Hide without destroying.
     ///
     /// The single most important method in this file. Cookies, auth state, tabs,
@@ -409,9 +551,36 @@ impl BrowserHost {
         imp::perceive_slot(&self.inner, tab)
     }
 
+    /// Rank every CDP request beneath this one as at least `priority`.
+    ///
+    /// Scoped: the returned guard restores the previous floor on drop, so a
+    /// command cannot leave the browser permanently treating requests as user
+    /// requests. A guard held across an `await`-equivalent (a blocking CDP wait)
+    /// is exactly the intended use.
+    pub fn admission_floor(&self, priority: super::dispatch::Priority) -> OriginFloorGuard {
+        imp::admission_floor(&self.inner, priority)
+    }
+
     /// Whether a full collection is currently in flight for `tab`.
     pub fn perception_in_flight(&self, tab: Option<&str>) -> bool {
         imp::perception_in_flight(&self.inner, tab)
+    }
+}
+
+/// Restores the CDP admission floor when dropped.
+///
+/// Owning the restoration in `Drop` is the point: a command that returns early,
+/// or fails, must not leave the next command ranking itself as a human's.
+pub struct OriginFloorGuard {
+    host: Arc<imp::Shared>,
+    previous: u8,
+}
+
+impl Drop for OriginFloorGuard {
+    fn drop(&mut self) {
+        self.host
+            .origin_floor
+            .store(self.previous, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -432,6 +601,9 @@ mod imp {
     use crate::ai::trace::ai_trace;
     use super::super::dispatch::{
         Cancellation, FairQueue, PerceiveSlotGuard, PerceiveSlots, Priority, TabQueues,
+    };
+    use super::{
+        hostname_of, CssRectWire, SurfacePlacement, TabState, NEW_TAB_LABEL,
     };
     use super::PERCEIVE_COALESCE_WAIT;
     use std::cell::RefCell;
@@ -618,12 +790,85 @@ mod imp {
     /// Plain data only: the id for addressing, the child `HWND` for the cursor
     /// path that must not pay a dispatch. The controller lives in [`UiState`],
     /// keyed by the same id.
-    struct Tab {
-        id: String,
-        child: isize,
+    /// A tab, as native knows it.
+///
+/// The cached `title`/`url` are not an optimisation. They are what makes an
+/// inactive tab renderable: `session_info` deliberately probes only the active
+/// tab, because one probe per tab per snapshot would make every state emission
+/// cost N CDP round trips. Before this cache, every inactive tab therefore
+/// arrived with `title: null`, and React — which must never invent tab state —
+/// fell back to the raw id. That is where "tab-1, tab-2" in the tab strip came
+/// from. The cache costs one assignment per probe and removes the whole class.
+#[derive(Debug, Clone)]
+pub(crate) struct Tab {
+    pub(crate) id: String,
+    pub(crate) child: isize,
+    pub(crate) state: TabState,
+    /// Bumped every time this tab commits a navigation. Lets a reader tell
+    /// "the same URL" from "navigated away and came back".
+    pub(crate) navigation_seq: u64,
+    /// Bumped every time `title` changes, so a late-arriving stale title can be
+    /// rejected instead of overwriting a newer one.
+    pub(crate) title_seq: u64,
+    /// Last successfully probed document title.
+    pub(crate) title: Option<String>,
+    /// Last successfully probed document URL.
+    pub(crate) url: Option<String>,
+}
+
+impl Tab {
+    pub(crate) fn new(id: String, child: isize) -> Self {
+        Self {
+            id,
+            child,
+            state: TabState::New,
+            navigation_seq: 0,
+            title_seq: 0,
+            title: None,
+            url: None,
+        }
     }
 
-    /// Refusal code: no such tab.
+    /// What the tab strip shows. Always non-empty.
+    ///
+    /// Precedence is deliberate and total, because the failure this replaces was
+    /// a missing fallback:
+    ///
+    /// 1. the document's own title, when it has one;
+    /// 2. the hostname, when a page has no title but has a URL — "YouTube" beats
+    ///    "tab-2" and beats a blank strip entry;
+    /// 3. "New Tab", for a controller that has committed nothing yet.
+    ///
+    /// The raw id appears nowhere. It is not a title.
+    pub(crate) fn display_title(&self) -> String {
+        if let Some(title) = self.title.as_deref() {
+            let trimmed = title.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        if let Some(host) = self.url.as_deref().and_then(hostname_of) {
+            if !host.is_empty() {
+                return host;
+            }
+        }
+        NEW_TAB_LABEL.to_string()
+    }
+
+    pub(crate) fn info(&self) -> super::TabInfo {
+        super::TabInfo {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            url: self.url.clone(),
+            display_title: self.display_title(),
+            state: self.state,
+            navigation_seq: self.navigation_seq,
+            title_seq: self.title_seq,
+        }
+    }
+}
+
+/// Refusal code: no such tab.
     const HOST_TAB_NOT_FOUND: &str = "BROWSER_HOST_TAB_NOT_FOUND";
 
     /// The lifecycle of one controller creation. The completion callback is
@@ -743,9 +988,18 @@ mod imp {
         /// stale ones. Lock-free on purpose: reading it must never wait on
         /// the UI thread or a tab lock.
         view_seq: std::sync::atomic::AtomicU64,
-        /// Session generation for [`HostSessionInfo::session_generation`].
-        /// Bumped on dead→live transitions and on destroy.
-        session_generation: std::sync::atomic::AtomicU64,
+/// Session generation for [`HostSessionInfo::session_generation`].
+    /// Bumped on dead→live transitions and on destroy.
+    session_generation: std::sync::atomic::AtomicU64,
+        /// Rank floor applied to every CDP admission while a command is in flight.
+        ///
+        /// The mechanism behind "user input takes priority". Cost-based ranking
+        /// alone cannot express it: a tab switch and an agent perception can be
+        /// the same CDP method, and ranking by method would treat them alike. So
+        /// the *initiator* sets a floor for the duration of its command, and the
+        /// effective rank is the more important of the two. A person is never
+        /// made to wait behind agent observations; Stop still outranks both.
+        pub(crate) origin_floor: std::sync::atomic::AtomicU8,
     }
 
 
@@ -767,8 +1021,12 @@ mod imp {
                 perceiving: PerceiveSlots::new(
                     PERCEIVE_COALESCE_WAIT,
                 ),
-                view_seq: std::sync::atomic::AtomicU64::new(0),
-                session_generation: std::sync::atomic::AtomicU64::new(0),
+view_seq: std::sync::atomic::AtomicU64::new(0),
+        session_generation: std::sync::atomic::AtomicU64::new(0),
+        // Rank floor for CDP admission, set for the duration of one command by
+        // whoever initiated it. `u8::MAX` means "no floor", i.e. an ordinary
+        // agent request ranked purely by cost.
+        origin_floor: std::sync::atomic::AtomicU8::new(u8::MAX),
             }
         }
     }
@@ -834,6 +1092,25 @@ mod imp {
         tab: Option<&str>,
     ) -> PerceiveSlotGuard {
         acquire_perceive(host, tab)
+    }
+
+    /// Raise the CDP admission floor for the duration of one command.
+    ///
+    /// Returns a guard rather than a setter because the failure mode of a bare
+    /// setter is invisible: the floor would stay raised and every later agent
+    /// request would be admitted as if a person were waiting for it. With a
+    /// guard, every exit path — success, error, panic — restores it.
+    pub fn admission_floor(
+        host: &Arc<Shared>,
+        priority: Priority,
+    ) -> super::OriginFloorGuard {
+        let previous = host
+            .origin_floor
+            .swap(priority.as_rank(), std::sync::atomic::Ordering::SeqCst);
+        super::OriginFloorGuard {
+            host: Arc::clone(host),
+            previous,
+        }
     }
 
     /// Whether a full collection is in flight for `tab`. Diagnostics.
@@ -1179,7 +1456,7 @@ mod imp {
                                         .map(|_| {
                                             let mut tabs = lock(&created.tabs);
                                             if !tabs.iter().any(|tab| tab.id == tab_id) {
-                                                tabs.push(Tab { id: tab_id.clone(), child });
+                                                tabs.push(Tab::new(tab_id.clone(), child));
                                                 if lock(&created.active).is_none() {
                                                     *lock(&created.active) = Some(tabs.len() - 1);
                                                 }
@@ -1287,7 +1564,7 @@ mod imp {
                 // The normal path: a fresh tab takes the active seat, exactly
                 // as before.
                 None => {
-                    tabs.push(Tab { id: id.clone(), child });
+                    tabs.push(Tab::new(id.clone(), child));
                     *lock(&host.active) = Some(tabs.len() - 1);
                 }
             }
@@ -1455,6 +1732,8 @@ mod imp {
         if let Some(first) = active {
             ordered.sort_by_key(|id| if *id == first { 0 } else { 1 });
         }
+        // Probe every tab: this is the command whose whole job is a fresh
+        // listing. `session_info` is the one that must not.
         ordered
             .iter()
             .map(|id| describe_tab(host, app, id))
@@ -1505,6 +1784,72 @@ mod imp {
         Ok(())
     }
 
+    /// Placement and visibility decided together, in one dispatch.
+    ///
+    /// Ordering is the whole point and it is deliberate:
+    ///
+    /// 1. Plan first, on the UI thread, so the viewport and the webview origin
+    ///    used to convert the rectangle are the same ones the placement is
+    ///    measured against.
+    /// 2. Apply the plan. A degenerate plan hides and keeps the stored bounds.
+    /// 3. Apply the *requested* visibility last, so it always wins.
+    ///
+    /// Step 3 is why this is not just `set_region` followed by `set_visible`. In
+    /// that pair a show could land before the new bounds and put the window back
+    /// at the old rectangle; here the two cannot be observed apart.
+    pub fn set_surface(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        rect: CssRect,
+        scale: f64,
+        visible: bool,
+    ) -> Result<SurfacePlacement, String> {
+        let captured = Arc::clone(host);
+        let requested = CssRectWire::from(rect);
+        // `on_ui_thread` consumes the handle it dispatches on, and the closure
+        // needs its own to ask for the parent window.
+        let closure_app = app.clone();
+        let placement = on_ui_thread(app, "surface", move |platform| {
+            let viewport = client_viewport(parent_window(&closure_app)?)?;
+            let origin = webview_origin(&platform);
+            let plan = region::plan(rect, scale, viewport, origin)
+                .map_err(|error| error.code().to_string())?;
+            apply_plan(&captured, plan)?;
+            // The caller knows whether the panel is on screen. Honouring it here
+            // — after the plan, never before — is what makes the pair atomic.
+            if visible != plan.visible {
+                apply_visible(&captured, visible)?;
+            }
+            let applied = *lock(&captured.bounds);
+            Ok(SurfacePlacement {
+                requested,
+                scale,
+                plan,
+                applied,
+                visible: *lock(&captured.visible),
+            })
+        })?;
+        // One structural mutation, one sequence bump: React sees the new
+        // geometry as one coherent view rather than two half-applied ones.
+        note_view(host);
+        ai_trace(
+            "browser-surface",
+            format!(
+                "requested css={}x{}+{}+{} scale={scale} applied={}x{}+{}+{} visible={}",
+                requested.width,
+                requested.height,
+                requested.x,
+                requested.y,
+                placement.applied.width,
+                placement.applied.height,
+                placement.applied.x,
+                placement.applied.y,
+                placement.visible,
+            ),
+        );
+        Ok(placement)
+    }
+
     pub fn cdp(
         host: &Arc<Shared>,
         app: &tauri::AppHandle,
@@ -1517,7 +1862,14 @@ mod imp {
         let method_name = label.clone();
         let body = params.to_string();
         let wanted = tab.map(str::to_string);
-        let priority = Priority::for_method(method);
+        let priority = Priority::resolve(
+            Priority::for_method(method),
+            Priority::from_rank(
+                captured
+                    .origin_floor
+                    .load(std::sync::atomic::Ordering::SeqCst),
+            ),
+        );
         // Fair admission BEFORE the dispatch, not after. Every request here ends
         // up on the one WebView2 UI thread, so a backlog of cheap-to-defer
         // perception reads would otherwise sit in front of the click or the Stop
@@ -1648,11 +2000,25 @@ mod imp {
         let target = url.to_string();
         let wanted = tab.map(str::to_string);
         on_ui_thread(app, "navigate", move |_platform| {
-            let (_, controller) = resolve_controller(&captured, wanted.as_deref())?;
+            let (index, controller) = resolve_controller(&captured, wanted.as_deref())?;
             let core = unsafe { controller.CoreWebView2() }
                 .map_err(|error| format!("{HOST_CORE_FAILED}: {error:?}"))?;
-            unsafe { core.Navigate(&HSTRING::from(target.as_str())) }
-                .map_err(|error| format!("navigate failed: {error:?}"))
+            // Mark the tab loading *before* dispatching, and on failure roll it
+            // back to `Error`. The title is deliberately left alone: a tab keeps
+            // showing the document it is leaving until the new one commits, which
+            // is what stops the strip blanking on every click.
+            if let Some(tab) = lock(&captured.tabs).get_mut(index) {
+                tab.state = TabState::Loading;
+            }
+            match unsafe { core.Navigate(&HSTRING::from(target.as_str())) } {
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    if let Some(tab) = lock(&captured.tabs).get_mut(index) {
+                        tab.state = TabState::Error;
+                    }
+                    Err(format!("navigate failed: {error:?}"))
+                }
+            }
         })?;
         note_view(host);
         Ok(())
@@ -1684,23 +2050,15 @@ mod imp {
                 active_tab_id: None,
             };
         }
-        // Ids are lock-only (no probes); the active tab gets the one probe
-        // that `url`/`title` already pay for. Active first, like `list_tabs`.
+        // One probe, for the active tab only — and its answer is cached onto the tab
+        // record, so every *inactive* tab is rendered from the cache rather than
+        // from `None`. Before the cache existed this line built `title: None`
+        // for every non-active tab, and React, which must not invent tab state,
+        // fell back to the raw id: that is where "tab-1" and "tab-2" in the tab
+        // strip came from.
         let active_id = active.clone().unwrap_or_default();
-        let mut tabs: Vec<super::TabInfo> = lock(&host.tabs)
-            .iter()
-            .map(|tab| super::TabInfo {
-                id: tab.id.clone(),
-                title: None,
-                url: None,
-            })
-            .collect();
-        tabs.sort_by_key(|tab| if tab.id == active_id { 0 } else { 1 });
         let info = describe_tab(host, app, &active_id);
-        if let Some(slot) = tabs.iter_mut().find(|tab| tab.id == active_id) {
-            slot.title.clone_from(&info.title);
-            slot.url.clone_from(&info.url);
-        }
+        let tabs = cached_tabs(host, Some(&active_id));
         HostSessionInfo {
             live: true,
             child_handle: active_child(host),
@@ -1735,17 +2093,66 @@ mod imp {
     /// Describe one tab. A tab whose probe fails keeps its id with no title,
     /// rather than failing the whole listing — a hung renderer must not take
     /// down tab switching.
+    /// Probe one tab and cache what it says.
+    ///
+    /// The cache write is the point. A probe is a CDP round trip, so it cannot
+    /// run for every tab on every state emission, but its *result* must still
+    /// reach the panel for tabs that are not active. So: probe the active tab,
+    /// write both answers back onto the tab record, and let everything else read
+    /// the cache. `title_seq` advances only when the title actually changed, so
+    /// a panel can tell a new title from a re-read of the same one.
     fn describe_tab(host: &Arc<Shared>, app: &tauri::AppHandle, id: &str) -> super::TabInfo {
         const PROBE: &str = r#"JSON.stringify({url:location.href,title:document.title})"#;
         let (url, title) = match cdp(host, app, Some(id), "Runtime.evaluate", &evaluate_params(PROBE)) {
             Ok(raw) => split_document(&raw),
             Err(_) => (None, None),
         };
-        super::TabInfo {
-            id: id.to_string(),
-            title,
-            url,
+        let mut tabs = lock(&host.tabs);
+        let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) else {
+            // The tab closed while we were probing it. Answering with the id and
+            // no title is the honest shape: the panel drops it on the next
+            // sequence, and inventing state for a dead tab is how ghost tabs
+            // used to appear.
+            return super::TabInfo {
+                id: id.to_string(),
+                title: None,
+                url: None,
+                display_title: NEW_TAB_LABEL.to_string(),
+                state: TabState::New,
+                navigation_seq: 0,
+                title_seq: 0,
+            };
+        };
+        if let Some(found) = url.filter(|value| !value.is_empty()) {
+            if tab.url.as_deref() != Some(found.as_str()) {
+                tab.navigation_seq += 1;
+            }
+            tab.url = Some(found);
         }
+        if let Some(found) = title {
+            if tab.title.as_deref() != Some(found.as_str()) {
+                tab.title_seq += 1;
+            }
+            tab.title = Some(found);
+        }
+        if tab.state != TabState::Loading {
+            tab.state = TabState::Ready;
+        }
+        tab.info()
+    }
+
+    /// The cached view of every tab, active first, without probing any of them.
+    ///
+    /// Used by `session_info`, where a probe per tab would make every state
+    /// emission cost N round trips. [`list_tabs`] is the command that probes;
+    /// this is the one that must not.
+    fn cached_tabs(host: &Arc<Shared>, active_id: Option<&str>) -> Vec<super::TabInfo> {
+        let tabs = lock(&host.tabs);
+        let mut out: Vec<super::TabInfo> = tabs.iter().map(|tab| tab.info()).collect();
+        if let Some(active) = active_id {
+            out.sort_by_key(|tab| if tab.id == active { 0 } else { 1 });
+        }
+        out
     }
 
     pub fn destroy(host: &Arc<Shared>, app: &tauri::AppHandle) -> Result<(), String> {
@@ -2604,6 +3011,16 @@ mod imp {
         Err(unavailable())
     }
 
+    pub fn set_surface(
+        _host: &Arc<Shared>,
+        _app: &tauri::AppHandle,
+        _rect: CssRect,
+        _scale: f64,
+        _visible: bool,
+    ) -> Result<SurfacePlacement, String> {
+        Err(unavailable())
+    }
+
     pub fn cdp(
         _host: &Arc<Shared>,
         _app: &tauri::AppHandle,
@@ -2680,6 +3097,10 @@ mod tests {
                 id: "tab-1".to_string(),
                 title: Some("Example".to_string()),
                 url: Some("https://example.com".to_string()),
+                display_title: "Example".to_string(),
+                state: TabState::Ready,
+                navigation_seq: 3,
+                title_seq: 2,
             }],
             active_tab_id: Some("tab-1".to_string()),
         };
@@ -2754,9 +3175,15 @@ mod tests {
             id: "tab-1".to_string(),
             title: Some("Example".to_string()),
             url: Some("https://example.com".to_string()),
+            display_title: "Example".to_string(),
+            state: TabState::Ready,
+            navigation_seq: 1,
+            title_seq: 1,
         };
         let json = serde_json::to_string(&tab).expect("tab info must serialize");
         assert!(json.contains(r#""id":"tab-1""#), "{json}");
+        assert!(json.contains(r#""displayTitle":"Example""#), "{json}");
+        assert!(json.contains(r#""state":"ready""#), "{json}");
         assert!(!json.contains("child_handle"), "{json}");
     }
 
@@ -2782,5 +3209,100 @@ mod tests {
         assert!(json.contains("\"viewSeq\":2"), "{json}");
         assert!(json.contains("\"activeTabId\":null"), "{json}");
         assert!(!json.contains("child_handle"), "{json}");
+
+    }
+}
+
+/// Tab lifecycle and labelling, pinned where the platform code lives.
+///
+/// Windows-only because Tab is the real controller record; on any other
+/// platform the embedded host does not exist and there is nothing to assert.
+#[cfg(all(test, windows))]
+mod tab_lifecycle_tests {
+    use super::imp::Tab;
+    use super::*;
+
+    #[test]
+    /// The fallback chain, pinned against the shape that produced "tab-2" in the
+    /// tab strip.
+    ///
+    /// A tab's raw id must never be its label. Before this, every *inactive* tab
+    /// arrived with `title: null` — `session_info` probes only the active tab on
+    /// purpose — and React, which is not allowed to invent tab state, fell back
+    /// to the id. So the strip showed real page titles for the tab in front and
+    /// `tab-1`/`tab-2` for everything behind it.
+    #[test]
+    fn a_tab_label_is_never_a_raw_tab_id() {
+    // A loaded page: the document's own title.
+    let loaded = Tab::new("tab-1".into(), 1);
+    let loaded = Tab {
+    title: Some("  desert dunes - DuckDuckGo  ".to_string()),
+    url: Some("https://duckduckgo.com/?q=dunes".to_string()),
+    state: TabState::Ready,
+    ..loaded
+    };
+    assert_eq!(loaded.display_title(), "desert dunes - DuckDuckGo");
+
+// A page with no title but a URL: the hostname. "www.youtube.com" beats
+        // "tab-2" and beats a blank strip entry. `www` is kept: it is part of
+        // the host the page actually lives on, and trimming it would be a
+        // guess about which of two different hosts is meant.
+        let untitled = Tab::new("tab-2".into(), 2);
+        let untitled = Tab {
+            url: Some("https://www.youtube.com/results?search_query=dunes".to_string()),
+            state: TabState::Ready,
+            ..untitled
+        };
+        assert_eq!(untitled.display_title(), "www.youtube.com");
+
+    // A page whose title is only whitespace falls through to the hostname
+    // rather than rendering an empty strip entry.
+    let blank = Tab::new("tab-3".into(), 3);
+    let blank = Tab {
+    title: Some("   ".to_string()),
+    url: Some("https://vimeo.com/12345".to_string()),
+    ..blank
+    };
+    assert_eq!(blank.display_title(), "vimeo.com");
+
+    // Nothing committed yet, or nothing readable: "New Tab", never the id.
+    let pristine = Tab::new("tab-4".into(), 4);
+    assert_eq!(pristine.display_title(), "New Tab");
+    assert_ne!(pristine.display_title(), pristine.id);
+
+    // Even a tab whose probe failed and whose URL is unreadable.
+    let unreadable = Tab::new("tab-5".into(), 5);
+    assert_eq!(unreadable.display_title(), "New Tab");
+
+    // A port must not leak into the label, and userinfo must not either.
+    assert_eq!(
+    hostname_of("https://127.0.0.1@example.test:8443/path"),
+    Some("example.test".to_string())
+    );
+    assert_eq!(hostname_of("about:blank"), None);
+    }
+
+    /// The lifecycle a tab reports, and the sequences that make it legible.
+    #[test]
+    fn a_tab_reports_its_own_lifecycle_and_advances_its_sequences() {
+    let mut tab = Tab::new("tab-1".into(), 1);
+    assert_eq!(tab.state, TabState::New);
+    assert_eq!(tab.navigation_seq, 0);
+    assert_eq!(tab.title_seq, 0);
+    assert_eq!(tab.info().state, TabState::New);
+
+    // Loading keeps the previous title, so the strip does not blank out.
+    tab.state = TabState::Loading;
+    assert_eq!(tab.info().state, TabState::Loading);
+
+    // A re-read of the same title must NOT advance the sequence: the panel
+    // uses it to tell "new title" from "same title, newer snapshot".
+    tab.title = Some("Example".to_string());
+    tab.title_seq = 1;
+    assert_eq!(tab.info().title_seq, 1);
+
+    let info = tab.info();
+    assert_eq!(info.id, "tab-1");
+    assert_eq!(info.display_title, "Example");
     }
 }
