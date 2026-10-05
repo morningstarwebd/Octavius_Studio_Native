@@ -710,6 +710,34 @@ pub fn usable_candidate_count(&self) -> usize {
         Ok(())
     }
 
+    /// Fold scan-batch evidence into the task WITHOUT touching the ledger.
+    ///
+    /// The source scanner reads more viewports of a page `record_source`
+    /// already admitted. The ledger measures *inspection* — admitting the same
+    /// URL again would either double-count coverage or refuse as
+    /// `ALREADY_INSPECTED` — so scan batches only grow the candidate pool.
+    /// Only presentable candidates are kept (a card with no title and no
+    /// preview is a page the probe could not read, not footage), and repeats
+    /// of cards already held are dropped. Returns how many were actually new.
+    /// Scoring, budgets, acquisition and fulfillment never see the difference:
+    /// this changes how much evidence one page yields, not what any of it
+    /// means.
+    pub fn record_scan_candidates(&mut self, candidates: Vec<MediaCandidate>) -> usize {
+        let mut added = 0usize;
+        for candidate in candidates.into_iter().filter(|item| item.is_presentable()) {
+            let repeat = self.candidates.iter().any(|held| {
+                held.provenance_url == candidate.provenance_url
+                    && held.direct_media_url == candidate.direct_media_url
+                    && held.title == candidate.title
+            });
+            if !repeat {
+                self.candidates.push(candidate);
+                added += 1;
+            }
+        }
+        added
+    }
+
     /// Record a lead that could not become a source.
     pub fn record_skip(&mut self, url: &str, tab_id: Option<&str>, reason: SkipReason) {
         let domain = registrable_domain(url).unwrap_or_else(|| "unknown".to_string());
@@ -1569,5 +1597,43 @@ mod tests {
         assert_eq!(session.candidates.len(), 1);
         assert_eq!(session.candidates[0].duration_ms, Some(4_000));
         assert_eq!(session.report(&budget()).candidates, 1);
+    }
+
+    #[test]
+    fn scan_batches_grow_the_pool_without_touching_the_ledger() {
+        // The scanner reads more viewports of a page `record_source` already
+        // admitted. Coverage counts the inspection once; the candidate pool
+        // grows with every new card. A repeat of a held card and a
+        // non-presentable probe add nothing.
+        let mut session = session_with(&["https://a.example/1"]);
+        session
+            .record_source("https://a.example/1", Some("tab-1"), Some(presentable_candidate()))
+            .unwrap();
+        let before = session.report(&budget());
+        let mut second = presentable_candidate();
+        second.title = Some("a second card".to_string());
+        second.direct_media_url = Some("https://cdn.example/2.mp4".to_string());
+        let unpresentable = MediaCandidate {
+            title: None,
+            preview_url: None,
+            ..presentable_candidate()
+        };
+        let added = session.record_scan_candidates(vec![
+            presentable_candidate(),
+            second,
+            unpresentable,
+        ]);
+        assert_eq!(added, 1, "only the genuinely new presentable card counts");
+        assert_eq!(session.candidates.len(), 2);
+        let after = session.report(&budget());
+        assert_eq!(
+            after.sources_inspected, before.sources_inspected,
+            "scan batches must not double-count coverage"
+        );
+        assert_eq!(
+            after.distinct_domains, before.distinct_domains,
+            "scan batches must not invent domains"
+        );
+        assert_eq!(session.usable_candidate_count(), 2);
     }
 }
