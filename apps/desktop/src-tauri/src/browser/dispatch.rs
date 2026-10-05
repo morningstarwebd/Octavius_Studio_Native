@@ -33,6 +33,15 @@ use std::time::{Duration, Instant};
 pub enum Priority {
     /// The user pressed Stop, or a task is being cancelled. Nothing outranks it.
 	Stop,
+    /// The *user* is driving: a click, a keystroke, a tab switch, an address-bar
+    /// navigation, a new tab. Above agent actuation and below Stop.
+	///
+	/// This tier exists because "user input takes priority" was a design rule
+	/// with nothing implementing it. Agent work and human work shared one queue
+	/// ranked only by cost, so a person clicking a tab could sit behind a backlog
+	/// of agent perceptions — and the symptom was not "slow", it was "the browser
+	/// is frozen", which is what a user actually reports.
+	User,
     /// A real user action the agent must perform: click, type, submit, key.
 	Actuation,
     /// Moving the browser somewhere: navigate, tab create/select.
@@ -43,13 +52,19 @@ pub enum Priority {
 }
 
 impl Priority {
-    /// Classify a CDP method name.
+/// Classify a CDP method name.
     ///
     /// The split is by cost, not by convenience: the expensive reads are the
     /// ones allowed to wait, because a caller asking for a click is blocked
     /// until the page has finished describing itself. Defaulting to
-    /// [`Priority::Perception`] is the safe direction — an unclassified method
+    /// [`Priority::Perception`] is the safe direction �?" an unclassified method
     /// joins the back of the queue rather than jumping ahead of a Stop.
+    ///
+    /// This is the *ceiling* — the least important a request of this kind may be.
+    /// The effective rank is `min(ceiling, floor)`, where the floor comes from
+    /// who asked. So a user click reads as [`Priority::User`] rather than as
+    /// [`Priority::Actuation`], and a user's tab switch is never demoted to a
+    /// cheap-to-defer read no matter which CDP method ends up serving it.
     pub fn for_method(method: &str) -> Self {
         match method {
             "Accessibility.getFullAXTree"
@@ -61,6 +76,33 @@ impl Priority {
                 Priority::Navigation
             }
             _ => Priority::Actuation,
+        }
+    }
+
+    /// Combine a method's ceiling with the rank of whoever asked.
+    ///
+    /// Lower rank wins, so this is a `min`: a user request takes the *more*
+    /// important of the two, and an agent request is unaffected.
+    pub fn resolve(ceiling: Self, floor: Option<Self>) -> Self {
+        match floor {
+            Some(floor) if floor < ceiling => floor,
+            _ => ceiling,
+        }
+    }
+
+    /// The rank as a byte, for storage in an atomic.
+    pub fn as_rank(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_rank(rank: u8) -> Option<Self> {
+        match rank {
+            0 => Some(Priority::Stop),
+            1 => Some(Priority::User),
+            2 => Some(Priority::Actuation),
+            3 => Some(Priority::Navigation),
+            4 => Some(Priority::Perception),
+            _ => None,
         }
     }
 }
@@ -431,6 +473,60 @@ mod tests {
         assert!(Priority::Stop < Priority::Actuation);
         assert!(Priority::Actuation < Priority::Navigation);
         assert!(Priority::Navigation < Priority::Perception);
+    }
+
+    /// The user tier, and the rule that a human outranks the agent without
+    /// outranking Stop.
+    ///
+    /// This is the whole of "user input takes priority" as code. Before it, the
+    /// rank was derived from cost alone, so a person clicking a tab could queue
+    /// behind agent perceptions and the only symptom was a browser that looked
+    /// frozen.
+    #[test]
+    fn a_user_request_outranks_the_agent_but_never_outranks_stop() {
+        assert!(Priority::Stop < Priority::User);
+        assert!(Priority::User < Priority::Actuation);
+        // A click resolved as a user request, whatever method served it.
+        assert_eq!(
+            Priority::resolve(Priority::Actuation, Some(Priority::User)),
+            Priority::User
+        );
+        // Even an expensive read, if the human asked for it.
+        assert_eq!(
+            Priority::resolve(Priority::Perception, Some(Priority::User)),
+            Priority::User
+        );
+        // Stop still wins, because Stop is the only thing that outranks a person.
+        assert_eq!(
+            Priority::resolve(Priority::Perception, Some(Priority::Stop)),
+            Priority::Stop
+        );
+        // An agent request is untouched by the mechanism.
+        assert_eq!(Priority::resolve(Priority::Perception, None), Priority::Perception);
+        assert_eq!(
+            Priority::resolve(Priority::Perception, Some(Priority::Perception)),
+            Priority::Perception
+        );
+        // A floor that would *demote* a request is ignored: the floor is a
+        // ceiling on how unimportant work may be, not a target.
+        assert_eq!(
+            Priority::resolve(Priority::Stop, Some(Priority::Navigation)),
+            Priority::Stop
+        );
+    }
+
+    #[test]
+    fn every_priority_survives_a_round_trip_through_its_rank() {
+        for priority in [
+            Priority::Stop,
+            Priority::User,
+            Priority::Actuation,
+            Priority::Navigation,
+            Priority::Perception,
+        ] {
+            assert_eq!(Priority::from_rank(priority.as_rank()), Some(priority));
+        }
+        assert_eq!(Priority::from_rank(200), None);
     }
 
     #[test]
