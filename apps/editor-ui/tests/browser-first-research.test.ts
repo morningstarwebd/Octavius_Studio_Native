@@ -184,6 +184,19 @@ test("browser-first: registry exposes the tools the plan gates", () => {
 	}
 });
 
+test("browser-first: browser_stop cancels natively instead of merely pausing", () => {
+	const tools = buildBrowserTools() as Record<string, any>;
+	const execute = String(tools.browser_stop?.execute ?? "");
+	assert.ok(
+		execute.includes("browserService.stop("),
+		"browser_stop must invoke the out-of-band native cancel",
+	);
+	assert.ok(
+		!execute.includes("browserService.pause("),
+		"browser_stop must not be a pause wearing a stop name",
+	);
+});
+
 test("research-start: coordinator is the deterministic opening of research mode", async () => {
 	const { TOOL_PROFILES } = await import(
 		"../src/features/editor/ai/tools/capability-planner"
@@ -438,6 +451,10 @@ test("research-start: coordinator description encodes the handoff contract", () 
 		"no_search_box",
 		"STOP",
 		"ledger",
+		"TOP-LEVEL",
+		"RESEARCH_SESSION_HANDLE_UNAVAILABLE",
+		"never perceive/act",
+		"browser_research_expand",
 	]) {
 		assert.ok(
 			description.includes(marker),
@@ -795,11 +812,21 @@ test("research-recycling: the feed names the retired tab, not the mechanism", as
 		recycledTabMessage("tab-4", "gettyimages.com", "pixabay.com"),
 		"Reusing tab 4 (gettyimages.com inspection committed), now inspecting pixabay.com",
 	);
-	// The two newest research tools must not leak their raw names into the
-	// feed while every other research call stays silent.
+	// Every research/workflow/stop tool must speak in prose: a raw tool name
+	// in the feed would leak mechanism to the person watching.
 	for (const [tool, phrase] of [
+		["browser_research_start", "Searching the web"],
+		["browser_research_expand", "Checking the next source"],
+		["browser_research_status", "Reviewing research progress"],
+		["browser_research_takeover", "Waiting for you to clear the block"],
+		["browser_research_acquire", "Adding a selected clip"],
+		["browser_research_fulfill", "Checking how many clips are ready"],
 		["browser_research_discover", "Searching for more sources"],
 		["browser_research_resume", "Checking whether the block is gone"],
+		["browser_media_present", "Showing candidates"],
+		["browser_media_acquire", "Adding selected clips"],
+		["browser_media_place", "Adding to the timeline"],
+		["browser_stop", "Stopping"],
 	] as const) {
 		assert.equal(phraseFor(tool), phrase);
 	}
