@@ -570,10 +570,16 @@ fn key_with_text(
             // to type into) is telling us the page is *expected* not to change.
             // Default stays strict: a click that changes nothing must still be
             // reported as unverified.
-            if command.get("expect").and_then(|value| value.as_str()) == Some("focus") {
-                ExpectedChange::FocusOnly
-            } else {
-                ExpectedChange::NavigationOrChange
+            // An explicit `expect` always wins over the per-action default,
+            // because the caller knows what it is doing. `none` exists for
+            // keys whose whole purpose is to change *no* page state — Escape
+            // closing a suggestion dropdown is the case that motivated it, and
+            // demanding a transition for it would fail on exactly the pages
+            // that need it.
+            match command.get("expect").and_then(|value| value.as_str()) {
+                Some("focus") => ExpectedChange::FocusOnly,
+                Some("none") | Some("best_effort") => ExpectedChange::NoneExpected,
+                _ => ExpectedChange::NavigationOrChange,
             },
             action,
         )
