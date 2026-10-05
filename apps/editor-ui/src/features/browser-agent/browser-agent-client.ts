@@ -547,6 +547,50 @@ export function normaliseAddressInput(raw: string): string | null {
 	return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
 }
 
+/**
+ * Every rectangle involved in placing the browser, in one comparable space.
+ *
+ * This is the diagnostic that settles "the browser is clipped". Three layers
+ * could be responsible — the CSS layout, the CSS→device→screen transform, or the
+ * window placement — and a screenshot cannot tell them apart. This compares what
+ * React measured against what Windows actually did with the child HWND, both in
+ * screen coordinates, and reports the deltas.
+ *
+ * Read `withinTolerance` like this:
+ *
+ * - `true` — the child window is where the layout asked. If the page is *still*
+ *   clipped, geometry is exonerated and the fault is input routing or paint
+ *   order. That is as valuable as finding a bug: it stops the next round of
+ *   guessing at CSS offsets.
+ * - `false` — a named axis disagrees, so the transform or the placement is
+ *   wrong, and `domCss` vs `expectedScreen` identifies which leg.
+ * - `null` — there is no child window to measure, so nothing was proven.
+ */
+export interface GeometryProof {
+	domCss: { x: number; y: number; width: number; height: number };
+	scale: number;
+	expectedScreen: EmbeddedBounds;
+	appliedClient: EmbeddedBounds;
+	actualScreen: EmbeddedBounds | null;
+	delta: { x: number; y: number; width: number; height: number } | null;
+	withinTolerance: boolean | null;
+}
+
+/** One line, so it can be read out of a log or a screenshot without parsing. */
+export function describeGeometryProof(proof: GeometryProof): string {
+	const box = (r: { x: number; y: number; width: number; height: number } | null) =>
+		r ? `${r.width}x${r.height}+${r.x}+${r.y}` : "none";
+	return [
+		`[browser-geometry] domCss=${box(proof.domCss)}`,
+		`scale=${proof.scale}`,
+		`expectedScreen=${box(proof.expectedScreen)}`,
+		`appliedClient=${box(proof.appliedClient)}`,
+		`actualScreen=${box(proof.actualScreen)}`,
+		`delta=${proof.delta ? `dx=${proof.delta.x} dy=${proof.delta.y} dw=${proof.delta.width} dh=${proof.delta.height}` : "none"}`,
+		`withinTolerance=${proof.withinTolerance}`,
+	].join(" ");
+}
+
 export const browserService = {
 	status: async (): Promise<BrowserStatus> => {
 		const pending = invokeNative<BrowserWireStatus>("octavius_browser_status");
@@ -1098,6 +1142,30 @@ export const browserService = {
 		const pending = invokeNative<boolean>("octavius_browser_host_set_visible", {
 			visible,
 		});
+		if (!pending) throw shellError();
+		return pending;
+	},
+	/**
+	 * Measure the browser's placement end to end and report whether it agrees
+	 * with the layout.
+	 *
+	 * Deliberately a separate call from `setSurface` rather than folded into its
+	 * reply. `setSurface` answers "what did you apply?" — which is our own
+	 * bookkeeping — and this answers "where is the child window, according to
+	 * Windows?". Those are different questions, and conflating them is how a
+	 * placement bug stayed invisible: a number compared against itself always
+	 * agrees.
+	 */
+	geometryProof: async (
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+	): Promise<GeometryProof> => {
+		const pending = invokeNative<GeometryProof>(
+			"octavius_browser_host_geometry_proof",
+			{ x, y, width, height },
+		);
 		if (!pending) throw shellError();
 		return pending;
 	},
