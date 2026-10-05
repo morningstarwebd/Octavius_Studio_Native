@@ -29,6 +29,7 @@ import {
 	readinessLabel,
 	shouldReportSurface,
 } from "../src/features/browser-agent/host-state";
+import { normaliseAddressInput } from "../src/features/browser-agent/browser-agent-client";
 import type { BrowserStatus } from "../src/features/browser-agent/types";
 
 function status(overrides: Partial<BrowserStatus> = {}): BrowserStatus {
@@ -387,3 +388,66 @@ test("TAB-ACK: creation order comes from native as a monotonic ordinal", () => {
 		"the host view contract must carry the creation ordinal",
 	);
 });
+
+// ── address bar: the fence stays strict, the human edge adapts ───
+//
+// A live run typed `duckduckgo` into the address bar and got
+// `NAVIGATION_BLOCKED`. The fence was right and the input was wrong:
+// `validate_navigation_url` splits on `://`, so a bare host has no authority
+// component and is refused. Weakening the fence would weaken the SSRF rule for
+// the agent too, so the normalisation belongs at the human edge instead.
+
+test("ADDRESS: a bare hostname is accepted and given a scheme", () => {
+	assert.equal(normaliseAddressInput("duckduckgo.com"), "https://duckduckgo.com");
+	assert.equal(normaliseAddressInput("example.com"), "https://example.com");
+	assert.equal(normaliseAddressInput("example.com/some/path"), "https://example.com/some/path");
+	// Hosts with no dot are still hosts when they are dev/loopback names.
+	assert.equal(normaliseAddressInput("localhost:5173"), "https://localhost:5173");
+	assert.equal(normaliseAddressInput("127.0.0.1:8080"), "https://127.0.0.1:8080");
+});
+
+test("ADDRESS: an explicit scheme is never rewritten", () => {
+	// The user chose it. Re-writing a scheme they typed is the fence's job to
+	// judge, not the address bar's job to "fix".
+	assert.equal(normaliseAddressInput("http://example.com"), "http://example.com");
+	assert.equal(normaliseAddressInput("https://example.com"), "https://example.com");
+	// `about:blank` has no authority, so the navigation fence refuses it
+	// regardless of what the bar does. It therefore resolves as a search term
+	// rather than pretending to be navigable — asserting the opposite would be
+	// asserting a round trip that cannot succeed.
+	const blank = normaliseAddressInput("about:blank");
+	assert.match(blank!, /q=about%3Ablank$/);
+});
+
+test("ADDRESS: words in the address bar are a search, which is what a browser does", () => {
+	// The user's own acceptance step is `search "duckduckgo"`. A person typing
+	// words into a browser means search, and every browser does this.
+	const search = normaliseAddressInput("duckduckgo");
+	assert.ok(search, "a plain word must resolve to something navigable");
+	assert.ok(search!.startsWith("https://duckduckgo.com/?q="), search);
+	assert.match(search!, /q=duckduckgo$/);
+	// A phrase is encoded, never interpolated raw into the query string.
+	const phrase = normaliseAddressInput("desert dune footage vertical");
+	assert.match(phrase!, /q=desert%20dune%20footage%20vertical$/);
+});
+
+test("ADDRESS: an empty bar is refused rather than navigated", () => {
+	assert.equal(normaliseAddressInput(""), null);
+	assert.equal(normaliseAddressInput("   "), null);
+});
+
+test("ADDRESS: the address bar normalises before it navigates", () => {
+	const src = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	assert.match(
+		src,
+		/normaliseAddressInput\(address\)/,
+		"the bar must normalise human input before crossing the fence",
+	);
+	assert.match(src, /browserService\.navigate\(\s*target,\s*"user"/);
+	// And a bar with nothing usable in it must not dispatch at all.
+	assert.match(src, /Enter a web address to open/);
+});
+
