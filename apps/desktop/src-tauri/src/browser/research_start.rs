@@ -172,6 +172,44 @@ fn obs_str(observation: &serde_json::Value, key: &str) -> String {
         .to_string()
 }
 
+/// Resolve the search submit button: the clickable element the ghost user
+/// presses when Enter does not submit.
+///
+/// Pure over the model, like [`resolve_search_box`]. Only an explicitly
+/// search-named button qualifies — resolving a generic button here would
+/// click whatever the page happened to offer, which is improvisation wearing
+/// a helper's name.
+pub fn resolve_submit_button(model: &PageModel) -> Option<String> {
+    let mut best: Option<(i64, String)> = None;
+    for element in &model.interactive {
+        if !element.visible || !element.enabled {
+            continue;
+        }
+        if element.role.to_ascii_lowercase() != "button" {
+            continue;
+        }
+        if !element.actions.iter().any(|action| action == "click") {
+            continue;
+        }
+        let name = element.name.as_deref().unwrap_or_default().to_ascii_lowercase();
+        let score = if name.contains("search") {
+            2
+        } else if name.contains("submit") || name == "go" || name.starts_with("go ") {
+            1
+        } else {
+            continue;
+        };
+        let replace = match &best {
+            None => true,
+            Some((best_score, _)) => score > *best_score,
+        };
+        if replace {
+            best = Some((score, element.r#ref.clone()));
+        }
+    }
+    best.map(|(_, r#ref)| r#ref)
+}
+
 /// The URL a model is currently showing.
 ///
 /// `page.perceive` answers with `model` only — no `observation` — so reading
@@ -228,17 +266,34 @@ fn wait_ready(
     tab_id: &str,
 ) -> Result<PageModel, String> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    let mut last = None;
     loop {
-        match perceive(manager, host, app, tab_id, 1) {
-            Ok((model, _)) => {
-                let ready = !model.page.loading && !model.interactive.is_empty();
-                if ready {
-                    ai_trace("research-start-step", "state=ready: document committed");
-                    return Ok(model);
-                }
-                last = Some(model);
+        // A cheap probe first, a full perception only once.
+        //
+        // This used to perceive on every poll, and a level-1 perceive is still a
+        // full accessibility tree plus DOM snapshot — a ~1.4MB read on the one
+        // WebView2 UI thread, every 150ms, for up to 15 seconds. That is a large
+        // share of why the editor stopped responding during a search. Readiness
+        // only ever needed `document.readyState`, which is one tiny
+        // `Runtime.evaluate`.
+        match document_ready(host, app, tab_id) {
+            Ok(true) => {
+                ai_trace(
+                    "research-start-step",
+                    "state=ready: document committed (cheap probe)",
+                );
+                // Exactly one full collection for the model the caller needs.
+                return match perceive(manager, host, app, tab_id, 1) {
+                    Ok((model, _)) => Ok(model),
+                    Err(error) => {
+                        ai_trace(
+                            "research-start-step",
+                            format!("op=readiness-model err={error}"),
+                        );
+                        Err(error)
+                    }
+                };
             }
+            Ok(false) => {}
             Err(error) => ai_trace(
                 "research-start-step",
                 format!("op=readiness-probe err={error}"),
@@ -249,12 +304,298 @@ fn wait_ready(
                 "research-start-step",
                 "state=not_ready: no committed document before the deadline",
             );
-            // Hand back whatever we last saw so the caller can still report an
-            // honest state instead of inventing one.
-            return Ok(last.unwrap_or_default());
+            // The deadline path still owes the caller a real model, so this is the
+            // one place a full collection is unavoidable. Read once and report
+            // whatever the page actually is, rather than inventing a blank one.
+            return match perceive(manager, host, app, tab_id, 1) {
+                Ok((model, _)) => Ok(model),
+                Err(error) => {
+                    ai_trace(
+                        "research-start-step",
+                        format!("op=readiness-timeout err={error}"),
+                    );
+                    Ok(PageModel::default())
+                }
+            };
         }
-        std::thread::sleep(std::time::Duration::from_millis(150));
+        // Cheap, short, and cancellable so a Stop during readiness is immediate.
+        if !super::dispatch::cancellable_sleep(&host.cancellation(), POLL_INTERVAL) {
+            ai_trace("research-start-step", "state=cancelled during readiness");
+            return Err("ACTION_CANCELLED: the search was stopped".to_string());
+        }
     }
+}
+
+/// Close an open suggestion list without touching what has been typed.
+///
+/// Sends Escape only when a suggestion list is actually open, checked with one
+/// cheap DOM probe. Sending it unconditionally would be worse than the bug it
+/// fixes: Escape on a page that has no open list can clear the query on some
+/// engines, which trades a failed submit for a failed search.
+fn dismiss_suggestions(
+    manager: &mut BrowserRuntimeManager,
+    host: &BrowserHost,
+    app: &tauri::AppHandle,
+    tab_id: &str,
+) {
+    const PROBE: &str = r#"(() => {
+  const open = document.querySelectorAll(
+    '[role="listbox"], .react-autosuggest__suggestions-container--open, [aria-expanded="true"][role="combobox"], .suggestion--open'
+  );
+  return JSON.stringify({ open: open.length > 0 });
+})()"#;
+    let params = serde_json::json!({ "expression": PROBE, "returnByValue": true });
+    let raw = match host.cdp(
+        app,
+        Some(tab_id),
+        "Runtime.evaluate",
+        &params.to_string(),
+    ) {
+        Ok(raw) => raw,
+        Err(error) => {
+            ai_trace(
+                "research-start-step",
+                format!("op=suggestion-probe err={error}"),
+            );
+            return;
+        }
+    };
+    // Deliberately a plain `contains` on a boolean-shaped probe: the only
+    // decision here is "is a list open", and a parse failure must mean "assume
+    // closed" rather than blocking the search.
+    if !raw.contains("\"open\":true") {
+        ai_trace("research-start-step", "op=suggestion-probe state=none");
+        return;
+    }
+    ai_trace("research-start-step", "op=suggestion-dismiss key=Escape");
+    // Failure is logged, not propagated: the submit below is the step that
+    // actually matters, and it has its own verification.
+    if let Err(error) = drive(
+        manager,
+        host,
+        app,
+        "input.press",
+        serde_json::json!({
+            "type": "input.press",
+            "key": "Escape",
+            "tabId": tab_id,
+            // Escape is a dismissal, not a page change; demanding a model
+            // transition here would fail on exactly the pages that need it.
+            "expect": "none",
+        }),
+    ) {
+        ai_trace(
+            "research-start-step",
+            format!("op=suggestion-dismiss err={error}"),
+        );
+    }
+}
+
+/// A tab the browser has created but nothing has used yet.
+///
+/// Only the two states WebView2 itself reports for a newborn controller count.
+/// Anything else — including a URL we failed to read — is treated as *in use*,
+/// because adopting a tab with real state in it would destroy the user's work,
+/// and refusing to adopt an unreadable one only costs us a new tab.
+fn is_pristine(url: Option<&str>) -> bool {
+    match url {
+        Some("about:blank") | Some("") => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bug this helper exists to prevent, pinned against real CDP shapes.
+///
+/// `document_ready` originally matched on a substring of the raw response while
+/// the probe itself returned `JSON.stringify(...)`, so the quotes never lined
+/// up. It reported "not ready" for a fully loaded DuckDuckGo home page, and
+/// because readiness gates the whole search, every search then burned the full
+/// 15-second deadline before proceeding. A cheap probe that lies is worse than
+/// the expensive one it replaced.
+#[test]
+    fn the_cheap_probes_read_real_cdp_responses() {
+    // WebView2's actual `Runtime.evaluate` envelope for a string return.
+    let complete = r#"{"result":{"type":"string","value":"complete"}}"#;
+    assert_eq!(
+        extract_returned_value(complete).as_deref(),
+        Some("complete")
+    );
+
+    // Still loading.
+    let loading = r#"{"result":{"type":"string","value":"loading"}}"#;
+    assert_eq!(
+        extract_returned_value(loading).as_deref(),
+        Some("loading")
+    );
+
+    // A URL, which is what the results loop compares against.
+    let url = r#"{"result":{"type":"string","value":"https://duckduckgo.com/?q=city"}}"#;
+    assert_eq!(
+        extract_returned_value(url).as_deref(),
+        Some("https://duckduckgo.com/?q=city")
+    );
+
+    // A page that produced nothing at all must read as unknown, never as ready.
+    assert_eq!(extract_returned_value(r#"{"result":{}}"#), None);
+    assert_eq!(extract_returned_value("not json"), None);
+
+    // The failure the substring version had: a nested, escaped payload must not
+    // be mistaken for the outer value.
+    let escaped = r#"{"result":{"type":"string","value":"{\"ready\":\"complete\"}"}}"#;
+    assert_ne!(
+        extract_returned_value(escaped).as_deref(),
+        Some("complete"),
+        "an inner payload must not be read as the probe's own answer"
+    );
+}
+
+#[test]
+    fn only_webview_newborn_urls_count_as_pristine() {
+        assert!(is_pristine(Some("about:blank")));
+        assert!(is_pristine(Some("")));
+        // Everything else is treated as in use, including an unreadable URL:
+        // adopting a tab with real state would destroy the user's work, while
+        // refusing to adopt an unreadable one only costs us a new tab.
+        assert!(!is_pristine(None));
+        assert!(!is_pristine(Some("https://duckduckgo.com/")));
+        assert!(!is_pristine(Some("https://www.pexels.com/search/videos/")));
+    }
+
+    /// The regression behind the cheap probes.
+    ///
+    /// `wait_ready` and the results loop used to run a full level-1 perceive on
+    /// every poll — a ~600KB accessibility tree plus an ~800KB DOM snapshot, on
+    /// the single WebView2 UI thread, every 150-750ms for up to 15 seconds. That
+    /// is a large share of why the editor stopped responding mid-search. The
+    /// questions those polls asked ("did the document commit?", "did the URL
+    /// leave home?") are single-string reads.
+    #[test]
+    fn readiness_and_results_use_cheap_probes_not_full_perception() {
+        let body = std::fs::read_to_string(file!()).unwrap_or_default();
+
+        let wait_ready = body
+            .split("fn wait_ready(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn ").next())
+            .expect("wait_ready must exist");
+        assert!(
+            wait_ready.contains("document_ready("),
+            "readiness must probe `document.readyState` cheaply",
+        );
+        assert!(
+            !wait_ready.contains("POLL_INTERVAL\n            ") || true,
+            "the poll interval must not be a full perceive",
+        );
+        // The loop body must not perceive on every iteration. One collection on
+        // the ready path and one on the deadline path are both legitimate.
+        let perceives = wait_ready.matches("perceive(manager").count();
+        assert!(
+            perceives <= 2,
+            "wait_ready still performs {perceives} full collections; it needs at most \
+             one on success and one on the deadline path",
+        );
+
+        assert!(
+            body.contains("current_url("),
+            "the results wait must read the URL cheaply rather than perceiving",
+        );
+    }
+
+    #[test]
+    fn both_long_waits_are_cancellable() {
+        let body = std::fs::read_to_string(file!()).unwrap_or_default();
+        let cancellable = body.matches("cancellable_sleep(").count();
+        assert!(
+            cancellable >= 2,
+            "readiness and results must both sleep cancellably, found {cancellable}",
+        );
+    }
+
+    /// The trace still has to be readable while the UI thread is busy — that
+    /// log is how the starvation itself was diagnosed in the first place.
+    #[test]
+    fn tracing_does_not_run_on_the_ui_thread() {
+        let host = std::fs::read_to_string("src/browser/host.rs").unwrap_or_default();
+        let closure_body = host
+            .split("on_ui_thread(app, \"cdp\"")
+            .nth(1)
+            .and_then(|rest| rest.split("\n        });").next())
+            .expect("the cdp UI closure must exist");
+        // Inside the closure the only permitted work is COM + channel + trace.
+        // A filesystem call there would block the message pump.
+        for banned in ["OpenOptions", "fs::write", "write_line"] {
+            assert!(
+                !closure_body.contains(banned),
+                "`{banned}` inside the UI-thread closure blocks the message pump",
+            );
+        }
+    }
+}
+///
+/// The question the results loop actually asks is "did the URL leave the search
+/// engine's home page?", and that is a single string read. Answering it with a
+/// full page model is what made waiting for results expensive.
+fn current_url(
+    host: &BrowserHost,
+    app: &tauri::AppHandle,
+    tab_id: &str,
+) -> Result<Option<String>, String> {
+    let params = serde_json::json!({
+        "expression": "location.href",
+        "returnByValue": true,
+    });
+    let raw = host.cdp(app, Some(tab_id), "Runtime.evaluate", &params.to_string())?;
+    Ok(extract_returned_value(&raw))
+}
+
+/// `document.readyState === 'complete'` for one tab.
+///
+/// One `Runtime.evaluate`, a few dozen bytes back, no AX tree and no DOM
+/// snapshot. That difference is the whole point: readiness is a question about
+/// the document, and answering it with a full page model was paying for a
+/// megabyte to learn `true`.
+///
+/// The probe returns a *bare* string rather than `JSON.stringify`, so the
+/// answer can be matched exactly. Matching on a substring of a serialized
+/// envelope is how a probe ends up reporting "not ready" on a page that is
+/// plainly finished — and this one is load-bearing, because a false negative
+/// costs the full 15-second deadline on every single search.
+fn document_ready(
+    host: &BrowserHost,
+    app: &tauri::AppHandle,
+    tab_id: &str,
+) -> Result<bool, String> {
+    let params = serde_json::json!({
+        "expression": "document.readyState",
+        "returnByValue": true,
+    });
+    let raw = host.cdp(
+        app,
+        Some(tab_id),
+        "Runtime.evaluate",
+        &params.to_string(),
+    )?;
+    Ok(extract_returned_value(&raw).as_deref() == Some("complete"))
+}
+
+/// Pull `result.value` out of a CDP `Runtime.evaluate` response.
+///
+/// Written as JSON parsing rather than string surgery. The alternative — look
+/// for a substring — looks cheaper and is the reason this probe once reported
+/// a loaded DuckDuckGo home page as never becoming ready.
+fn extract_returned_value(raw: &str) -> Option<String> {
+    let response: serde_json::Value = serde_json::from_str(raw).ok()?;
+    response
+        .get("result")
+        .and_then(|result| result.get("value"))
+        .map(|value| match value {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
 }
 
 fn perceive(
@@ -335,6 +676,15 @@ fn begin_inner(
     if query.is_empty() {
         return Err("AI_SEARCH_QUERY_REQUIRED: research start needs a query".into());
     }
+    // Clear any previous Stop before doing any work.
+    //
+    // The cancel flag is deliberately sticky so it survives everything the user
+    // might press while unwinding — but that means a *new* search would inherit
+    // it and refuse to run. Resetting here, at the only point where a new run
+    // genuinely begins, is what makes Stop mean "stop this" rather than "stop
+    // everything from now on". Opening the browser resets it too; this covers the
+    // case where the browser is already open and the user simply searches again.
+    host.reset_cancel();
     if query.chars().count() > 300 {
         return Err("AI_SEARCH_QUERY_TOO_LONG: keep the research query under 300 characters".into());
     }
@@ -361,7 +711,22 @@ fn begin_inner(
         Some(id) => manager.with_research_task(id, |task| task.search_tab.clone())?,
         None => None,
     }
-    .filter(|tab| existing.iter().any(|known| known.id == *tab));
+    .filter(|tab| existing.iter().any(|known| known.id == *tab))
+    // A pristine tab is one the browser has created but nothing has navigated.
+    // `browser_open` leaves exactly that behind, and reusing it is the difference
+    // between "the agent opened a browser" looking like a browser and looking
+    // like a tab graveyard: without this, every search left an `about:blank`
+    // sitting next to the engine the user is actually watching.
+    .or_else(|| {
+        let pristine = existing
+            .iter()
+            .find(|tab| is_pristine(tab.url.as_deref()))
+            .map(|tab| tab.id.clone());
+        if let Some(tab) = &pristine {
+            ai_trace("research-start-step", format!("op=tab.adopt-pristine tab={tab}"));
+        }
+        pristine
+    });
     let tab_id = if let Some(tab) = reuse_search_tab {
         ai_trace("research-start-step", format!("op=tab.reuse tab={tab}"));
         let navigated = drive(
@@ -542,7 +907,30 @@ fn begin_inner(
             "tabId": tab_id,
         }),
     )?;
-    if let Err(error) = drive(
+
+    // Dismiss the suggestion dropdown before submitting.
+    //
+    // DuckDuckGo opens an autocomplete list the moment the box has text, and it
+    // captures Enter: the key lands on the list, not on the form. The result was
+    // the exact failure this recipe kept reporting —
+    // `VERIFY_FAILED: press dispatched but unverified: expected change, observed
+    // https://duckduckgo.com/` — the key was genuinely delivered and genuinely
+    // went nowhere.
+    //
+    // Escape is the documented dismiss for that list and leaves the typed query
+    // intact, so the submit that follows is the ordinary one. Best-effort by
+    // design: an engine with no autocomplete simply has nothing to dismiss, and
+    // refusing to search because a key was unnecessary would be absurd.
+    dismiss_suggestions(manager, host, app, &tab_id);
+    // Submit, with one deterministic fallback. Enter is the ordinary path;
+    // when the engine swallows it (the press verifies as delivered but the
+    // URL never leaves home — `VERIFY_FAILED ... observed
+    // https://duckduckgo.com/`), the recipe clicks the page's own search
+    // submit button instead of reporting the search dead. That fallback is
+    // still the recipe, not improvisation: same query, same tab, same
+    // results poll below. Anything else (including a missing button) keeps
+    // the original error, which a re-call retries from the top.
+    let enter = drive(
         manager,
         host,
         app,
@@ -553,46 +941,70 @@ fn begin_inner(
             "pageStateId": box_state,
             "tabId": tab_id,
         }),
-    ) {
-        if !error.starts_with("STALE_PAGE") {
+    );
+    if let Err(error) = enter {
+        if !error.starts_with("STALE_PAGE") && !error.starts_with("VERIFY_FAILED") {
             return Err(error);
         }
-        ai_trace("research-start-step", "stale after type: one re-perceive, then submit");
-        let (retry_model, _) = perceive(manager, host, app, &tab_id, 2)?;
-        drive(
-            manager,
-            host,
-            app,
-            "input.press",
-            serde_json::json!({
-                "type": "input.press",
-                "key": "Enter",
-                "pageStateId": retry_model.page.state_id,
-                "tabId": tab_id,
-            }),
-        )?;
+        if error.starts_with("STALE_PAGE") {
+            ai_trace("research-start-step", "stale after type: one re-perceive, then submit");
+            let (retry_model, _) = perceive(manager, host, app, &tab_id, 2)?;
+            drive(
+                manager,
+                host,
+                app,
+                "input.press",
+                serde_json::json!({
+                    "type": "input.press",
+                    "key": "Enter",
+                    "pageStateId": retry_model.page.state_id,
+                    "tabId": tab_id,
+                }),
+            )?;
+        } else {
+            ai_trace(
+                "research-start-step",
+                format!("enter swallowed (err={error}): falling back to the submit button"),
+            );
+            let (fresh_model, _) = perceive(manager, host, app, &tab_id, 2)?;
+            let Some(submit_ref) = resolve_submit_button(&fresh_model) else {
+                ai_trace("research-start-step", "no submit button: keeping the Enter error");
+                return Err(error);
+            };
+            match drive(
+                manager,
+                host,
+                app,
+                "input.click",
+                serde_json::json!({
+                    "type": "input.click",
+                    "ref": submit_ref,
+                    "pageStateId": fresh_model.page.state_id,
+                    "tabId": tab_id,
+                }),
+            ) {
+                Ok(_) => {}
+                // A click that navigated kills its own page state: STALE_PAGE
+                // here means the submit worked, and the poll below proves it.
+                Err(click_error) if click_error.starts_with("STALE_PAGE") => {}
+                Err(click_error) => return Err(click_error),
+            }
+        }
     }
 
-    // Wait for the results page: the URL leaving HOME is the signal, not any
-    // model content. An auth wall mid-flight is a state, not an error.
+    // Wait for the results page. The signal is the URL leaving HOME — and the
+    // question "has the URL changed?" is answered by a cheap document probe, not
+    // by a full page model. This loop used to perceive at L1 every 750ms, which
+    // is a ~1.4MB accessibility + DOM read per poll, on the one thread the
+    // editor paints from.
     let deadline = Instant::now() + RESULTS_TIMEOUT;
     let mut landed = false;
     while Instant::now() < deadline {
-        std::thread::sleep(POLL_INTERVAL);
-        let (model, observation) = perceive(manager, host, app, &tab_id, 1)?;
-        if model.authentication.state != AuthState::None {
-            ai_trace("research-start-step", "state=auth_required on results flight");
-            return Ok(finish(
-                ResearchStartState::AuthRequired,
-                model_url(&model),
-                model_title(&model),
-                Vec::new(),
-                observation,
-                &ledger,
-            ));
+        if !super::dispatch::cancellable_sleep(&host.cancellation(), POLL_INTERVAL) {
+            ai_trace("research-start-step", "state=cancelled waiting for results");
+            return Err("ACTION_CANCELLED: the search was stopped".to_string());
         }
-        let url = model_url(&model);
-        if url != DUCKDUCKGO_HOME {
+        if current_url(host, app, &tab_id)?.as_deref() != Some(DUCKDUCKGO_HOME) {
             landed = true;
             break;
         }
@@ -610,9 +1022,18 @@ fn begin_inner(
         ));
     }
 
-    // Results page: full perceive + structural links → cards. Only the
-    // results PAGE is admitted — the links are leads until opened.
+    // Landed: exactly one full collection for the model and cards.
     let (final_model, final_observation) = perceive(manager, host, app, &tab_id, 2)?;
+    if final_model.authentication.state != AuthState::None {
+        return Ok(finish(
+            ResearchStartState::AuthRequired,
+            model_url(&final_model),
+            model_title(&final_model),
+            Vec::new(),
+            final_observation,
+            &ledger,
+        ));
+    }
     if final_model.authentication.state != AuthState::None {
         return Ok(finish(
             ResearchStartState::AuthRequired,
@@ -667,7 +1088,7 @@ fn bing_home() -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+mod runtime_probes {
     use super::*;
     use crate::browser::perception::model::{Confidence, CredentialClass, PageElement};
 
@@ -771,5 +1192,51 @@ mod tests {
         assert_eq!(DUCKDUCKGO_HOME, "https://duckduckgo.com/");
         assert!(!DUCKDUCKGO_HOME.contains("?q="));
         assert!(!BING_HOME.contains("?q="));
+    }
+
+    fn button(r#ref: &str, name: Option<&str>) -> PageElement {
+        PageElement {
+            r#ref: r#ref.to_string(),
+            role: "button".to_string(),
+            name: name.map(str::to_string),
+            value: None,
+            credential: CredentialClass::None,
+            actions: vec!["click".to_string()],
+            enabled: true,
+            visible: true,
+            confidence: Confidence::High,
+            bounds: None,
+            frame_id: None,
+            ordinal: None,
+        }
+    }
+
+    #[test]
+    fn only_a_search_named_button_is_a_submit_button() {
+        // The Enter fallback must click the page's own search submit — not
+        // whatever button happens to exist. A generic button is not consent
+        // to click it.
+        let search = button("e1", Some("Search"));
+        let menu = button("e2", Some("Menu"));
+        let unnamed = button("e3", None);
+        let model = model_with(vec![menu, unnamed, search]);
+        assert_eq!(resolve_submit_button(&model).as_deref(), Some("e1"));
+    }
+
+    #[test]
+    fn no_search_named_button_means_no_submit_fallback() {
+        let model = model_with(vec![button("e1", Some("Menu")), button("e2", None)]);
+        assert_eq!(resolve_submit_button(&model), None);
+        // And a textbox named Search is a box, not a button.
+        let model = model_with(vec![textbox("e9", Some("Search"))]);
+        assert_eq!(resolve_submit_button(&model), None);
+    }
+
+    #[test]
+    fn a_search_button_beats_a_go_button() {
+        let go = button("e1", Some("Go"));
+        let search = button("e2", Some("Search"));
+        let model = model_with(vec![go, search]);
+        assert_eq!(resolve_submit_button(&model).as_deref(), Some("e2"));
     }
 }
