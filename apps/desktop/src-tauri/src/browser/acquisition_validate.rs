@@ -36,6 +36,12 @@ pub struct MediaFacts {
 pub enum MagicKind {
     Mp4,
     WebM,
+    /// Ogg container (`OggS`). Legitimate video (Theora) and audio; 8.2 found
+    /// real `.ogv` files served as `application/ogg` being refused purely
+    /// because this arm was missing — the fail-closed behaviour was right,
+    /// the accepted set was incomplete. Magic still runs first and ffprobe
+    /// still has to confirm container/stream/codec afterwards.
+    Ogg,
     Png,
     Jpeg,
     Gif,
@@ -59,6 +65,12 @@ pub fn detect_magic(bytes: &[u8]) -> MagicKind {
     if bytes.len() >= 4 && &bytes[0..4] == [0x1A, 0x45, 0xDF, 0xA3] {
         return MagicKind::WebM;
     }
+    // Ogg: the capture pattern "OggS" plus the version byte. Only the exact
+    // four-byte capture pattern qualifies — "Ogg" alone, or "OggS" with a
+    // nonsense version, stays Unknown so this arm cannot become permissive.
+    if bytes.len() >= 5 && &bytes[0..4] == b"OggS" && bytes[4] == 0 {
+        return MagicKind::Ogg;
+    }
     if bytes.len() >= 8 && &bytes[0..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
         return MagicKind::Png;
     }
@@ -76,7 +88,7 @@ pub fn detect_magic(bytes: &[u8]) -> MagicKind {
 
 fn magic_matches_kind(magic: MagicKind, kind: &MediaKind) -> bool {
     match kind {
-        MediaKind::Video => matches!(magic, MagicKind::Mp4 | MagicKind::WebM),
+        MediaKind::Video => matches!(magic, MagicKind::Mp4 | MagicKind::WebM | MagicKind::Ogg),
         MediaKind::Image => matches!(
             magic,
             MagicKind::Png | MagicKind::Jpeg | MagicKind::Gif | MagicKind::WebP
@@ -88,6 +100,7 @@ fn magic_name(magic: MagicKind) -> &'static str {
     match magic {
         MagicKind::Mp4 => "mp4",
         MagicKind::WebM => "webm",
+        MagicKind::Ogg => "ogg",
         MagicKind::Png => "png",
         MagicKind::Jpeg => "jpeg",
         MagicKind::Gif => "gif",
@@ -271,6 +284,31 @@ mod acquisition_validate_tests {
         assert!(!magic_matches_kind(MagicKind::Png, &MediaKind::Video));
         assert!(magic_matches_kind(MagicKind::Jpeg, &MediaKind::Image));
         assert!(!magic_matches_kind(MagicKind::Unknown, &MediaKind::Video));
+    }
+
+    #[test]
+    fn ogg_is_recognised_only_in_its_exact_capture_pattern() {
+        // The positive: a real Ogg header (`OggS` + version 0), which is what
+        // Wikimedia serves for .ogv.
+        let mut ogg = Vec::new();
+        ogg.extend_from_slice(b"OggS");
+        ogg.extend_from_slice(&[0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        assert_eq!(detect_magic(&ogg), MagicKind::Ogg);
+        assert!(magic_matches_kind(MagicKind::Ogg, &MediaKind::Video));
+
+        // The negatives that keep the arm honest: a near-miss prefix, a wrong
+        // version byte, and Ogg bytes that are not media (an image must never
+        // pass as video).
+        assert_eq!(detect_magic(b"Ogg"), MagicKind::Unknown);
+        assert_eq!(detect_magic(b"OggS"), MagicKind::Unknown);
+        assert_eq!(detect_magic(b"OggX\x00\x02"), MagicKind::Unknown);
+        let mut wrong_version = b"OggS".to_vec();
+        wrong_version.push(0x7f);
+        assert_eq!(detect_magic(&wrong_version), MagicKind::Unknown);
+        assert!(
+            !magic_matches_kind(MagicKind::Ogg, &MediaKind::Image),
+            "an Ogg stream is never image evidence"
+        );
     }
 
     #[test]
