@@ -1,12 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-	clearActivity,
-	phraseFor,
-	pushActivity,
-	useActivity,
-} from "./activity-feed";
+import { clearActivity, phraseFor, pushActivity } from "./activity-feed";
 import { browserService } from "./browser-agent-client";
 import { useEmbeddedBrowserSurface } from "./embedded-surface";
 import {
@@ -15,6 +10,12 @@ import {
 	filterGroups,
 	groupElements,
 } from "./grouping";
+import {
+	acceptHostView,
+	applyHostState,
+	shouldReportSurface,
+} from "./host-state";
+import type { HostViewCursor } from "./host-state";
 import { ownershipView } from "./ownership";
 import { summarizeModel } from "./perception-projection";
 import type {
@@ -51,6 +52,21 @@ export function BrowserAgentWindow() {
 		{ id: string; title: string; url: string }[]
 	>([]);
 	const [address, setAddress] = useState("");
+	const addressRef = useRef<HTMLInputElement | null>(null);
+	/**
+	 * The authoritative browser view, straight from the host-state stream:
+	 * tabs, active tab, URL and title with a sequence number. Tabs, the
+	 * address bar and the active tab render from here — never by waiting for
+	 * a full PageModel to learn where the browser is.
+	 */
+	const [view, setView] = useState<{
+		tabs: { id: string; title: string | null; url: string | null }[];
+		activeTabId: string | null;
+		url: string | null;
+		title: string | null;
+	} | null>(null);
+	/** What the panel has already rendered — older snapshots are dropped. */
+	const lastView = useRef<HostViewCursor | null>(null);
 	const [typeText, setTypeText] = useState("");
 	const [selectedRef, setSelectedRef] = useState("");
 	// The panel's own refresh intent. Fixed: the user expresses intent through
@@ -64,18 +80,36 @@ export function BrowserAgentWindow() {
 	const [hidden, setHidden] = useState(false);
 	/** `null` until the first action reports one. */
 	const [cursor, setCursor] = useState<"os" | "cdp-fallback" | null>(null);
-	const activity = useActivity();
+	/**
+	 * The PageModel inspector, closed by default.
+	 *
+	 * The page is what the user came to look at. The structured model is the
+	 * agent's view of the page — useful, but a debugging surface, so it is one
+	 * click away rather than occupying the majority of the window by default.
+	 */
+	const [showInspector, setShowInspector] = useState(false);
 	const booted = useRef(false);
 	/**
 	 * The rectangle native paints the embedded browser into. React only ever
 	 * reports this element's geometry (see `embedded-surface.ts`); the child
 	 * `WS_CHILD` window, its session, and its lifetime are all native-owned.
-	 * Reporting is active exactly while this panel is on screen: unmounting
-	 * hides the browser but never destroys it.
+	 * Reporting is active exactly while this panel is on screen — which means
+	 * `status?.running` is part of it. Without that term the hook's effect ran
+	 * once while the surface element did not exist yet (`surfaceRef.current` was
+	 * `null`), its deps never changed, and the browser was never told where to
+	 * paint even after the panel appeared. Unmounting still hides; it never
+	 * destroys.
 	 */
 	const surfaceRef = useRef<HTMLDivElement | null>(null);
 	const { session: embeddedSession, error: embeddedError } =
-		useEmbeddedBrowserSurface(surfaceRef, !hidden && !minimized);
+		useEmbeddedBrowserSurface(
+			surfaceRef,
+			shouldReportSurface({
+				running: Boolean(status?.running),
+				hidden,
+				minimized,
+			}),
+		);
 
 	const perceive = useCallback(
 		async (nextIntent: PerceptionIntent = intent) => {
@@ -98,11 +132,13 @@ export function BrowserAgentWindow() {
 			.then(async (s) => {
 				setStatus(s);
 				if (s.observation) setAddress(s.observation.url);
-				if (s.running) {
-					// Best-effort. A failed first perceive leaves the panel showing
-					// the legacy observation rather than nothing.
-					await perceive().catch(() => undefined);
-				}
+				// Deliberately NO mount-time perception. A full Level-2 model is
+				// a ~600KB AX tree plus an ~800KB DOM on the one WebView2 UI
+				// thread, and the shell collecting one on every mount/reconnect
+				// is how it used to compete with the agent it is meant to
+				// frame. Agent X owns perception; the chrome hydrates from the
+				// host-state view stream below, and the page arrives through
+				// the normal page stream or the user's own refresh.
 			})
 			.catch(() => undefined);
 		const unlisten = browserService.listen(
@@ -113,7 +149,54 @@ export function BrowserAgentWindow() {
 				setAddress(observation.url);
 			},
 		);
-		return () => unlisten?.();
+		const unlistenHost = browserService.listenHostState((host) => {
+			// Stale snapshots are dropped, never rendered: an older view
+			// arriving after a newer one would resurrect a dead URL or tab set.
+			const cursor = acceptHostView(host, lastView.current);
+			if (!cursor) return;
+			lastView.current = cursor;
+			// The panel learns that the browser exists from the host, not from a
+			// snapshot it happened to take. `status()` on mount still hydrates,
+			// so a reconnect or a hot reload reattaches correctly — but this
+			// stream is what makes an agent-triggered `browser_open` visible
+			// instead of leaving the panel rendering nothing for the rest of
+			// the session.
+			setStatus((current) => applyHostState(current, host));
+			setView({
+				tabs: (host.tabs ?? []).map((tab) => ({
+					id: tab.id,
+					title: tab.title ?? null,
+					url: tab.url ?? null,
+				})),
+				activeTabId: host.activeTabId ?? null,
+				url: host.url ?? null,
+				title: host.title ?? null,
+			});
+			if (host.live) {
+				// An agent opening the browser is an explicit request to see it,
+				// so a previously hidden panel comes back rather than leaving the
+				// user with a live browser and no window onto it.
+				setHidden(false);
+				// Never clobber an address the user is typing: the stream wins
+				// everywhere except the focused field.
+				if (host.url && document.activeElement !== addressRef.current) {
+					setAddress(host.url);
+				}
+				// Deliberately NO perception here. This event says the browser
+				// exists; it says nothing about what is on the page. Collecting a
+				// PageModel is a ~600KB AX tree plus an ~800KB DOM, and Agent X
+				// owns perception — so the UI asking for one on every open means
+				// the shell competes with the agent for the same UI thread and CDP
+				// queue. A lifecycle event that triggers the expensive work it is
+				// meant to announce is how the editor froze. The panel renders its
+				// chrome and its "starting" state; the page arrives through the
+				// normal page stream or the user's own refresh.
+			}
+		});
+		return () => {
+			unlisten?.();
+			unlistenHost?.();
+		};
 		// `perceive` is stable for the life of the intent; re-running this on every
 		// intent change would re-perceive in a loop.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -180,7 +263,32 @@ export function BrowserAgentWindow() {
 
 	const observation = status?.observation;
 	const ownership = ownershipView(model, observation?.owner);
-	const activeTabId = model?.tab.id ?? observation?.activeTabId ?? "";
+	// The view stream is authoritative for chrome: tabs, active tab and URL
+	// come from the host snapshot, not from waiting on a perception. Command
+	// results (which carry probed titles) only fill in what the stream leaves
+	// id-only, and the model/observation are the last fallback.
+	const titledById = new Map(tabs.map((tab) => [tab.id, tab]));
+	const viewTabs = (view?.tabs ?? []).map((tab) => ({
+		id: tab.id,
+		title: titledById.get(tab.id)?.title || tab.title || tab.id,
+		url: titledById.get(tab.id)?.url || tab.url || "",
+	}));
+	const activeTabId =
+		view?.activeTabId ?? model?.tab.id ?? observation?.activeTabId ?? "";
+	const shownTabs =
+		viewTabs.length > 0
+			? viewTabs
+			: tabs.length > 0
+				? tabs
+				: activeTabId
+					? [
+							{
+								id: activeTabId,
+								title: observation?.title ?? activeTabId,
+								url: observation?.url ?? "",
+							},
+						]
+					: [];
 
 	// What the panel filters by is DERIVED from agent-owned state, never picked
 	// by the user: an auth wall narrows to the auth groups, everything else
@@ -237,14 +345,15 @@ export function BrowserAgentWindow() {
 		);
 	}
 
-	// The browser is started manually, outside this panel. When it is not
-	// running there is deliberately NOTHING to render: the old stopped-state
-	// card, with its manual Open button and its "open it to let the agent
-	// drive the web" prompt, was an affordance the product does not want — the
-	// user opens the browser themselves and the agent drives it from then on. A
-	// prompt that can only ever offer the one action the user has already
-	// decided against is noise, and it was also the surface that surfaced a bare
-	// `fetch failed` with no other context.
+	// A stopped browser still renders NOTHING, and there is still no manual Open
+	// button: the agent opens it, not a button. What changed is *how this panel
+	// finds out*. It used to read `status()` once on mount and trust the answer
+	// forever, so a panel that hydrated before Agent X's first `browser_open`
+	// decided the browser did not exist and stayed `null` for the rest of the
+	// session — while native created the child, placed it, focused it and drove
+	// it. `running` is now driven by the host lifecycle stream above, so the
+	// workspace appears the moment the browser opens, showing "loading…" before
+	// the page model arrives.
 	if (!status?.running) {
 		return null;
 	}
@@ -257,7 +366,8 @@ export function BrowserAgentWindow() {
 				className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/15 bg-[#1c1b22]/95 px-4 py-2 text-xs text-white/80 shadow-2xl"
 				aria-label="Restore Agent X browser"
 			>
-				Agent X Browser — {model?.page.title || observation?.title || "ready"} ·
+				Agent X Browser —{" "}
+				{model?.page.title || observation?.title || view?.title || "ready"} ·
 				restore
 			</button>
 		);
@@ -350,33 +460,22 @@ export function BrowserAgentWindow() {
 				role="tablist"
 				aria-label="Browser tabs"
 			>
-				{(tabs.length > 0
-					? tabs
-					: activeTabId
-						? [
-								{
-									id: activeTabId,
-									title: observation?.title ?? activeTabId,
-									url: observation?.url ?? "",
-								},
-							]
-						: []
-				).map((tab) => (
+				{shownTabs.map((tab) => (
 					<button
 						key={tab.id}
 						role="tab"
 						aria-selected={activeTabId === tab.id}
 						type="button"
+						// Browser chrome stays usable while the agent works: tab
+						// switching is a view operation, not an agent action, so it
+						// is never gated on `busy`. The URL follows through the
+						// host-state view stream — no full perception required.
 						onClick={() =>
 							void run(`Switched to ${tab.title || tab.id}`, async () => {
 								const result = await browserService.switchTab(tab.id);
-								// Switching tabs changes the page, and therefore the ref
-								// epoch. Re-perceiving is not optional here.
-								await perceive().catch(() => undefined);
 								return result;
 							})
 						}
-						disabled={busy}
 						title={tab.url}
 						className={`max-w-44 truncate rounded-md px-2 py-1 text-[11px] ${
 							activeTabId === tab.id
@@ -392,7 +491,6 @@ export function BrowserAgentWindow() {
 					onClick={() =>
 						void run("Opening a tab", () => browserService.createTab())
 					}
-					disabled={busy}
 					className="rounded-md px-2 py-1 text-[11px] text-white/55 hover:bg-white/10"
 					aria-label="New tab"
 				>
@@ -405,7 +503,6 @@ export function BrowserAgentWindow() {
 					type="button"
 					className="rounded bg-white/5 px-2 py-1 text-xs text-white/80"
 					onClick={() => void run("Going back", () => browserService.back())}
-					disabled={busy}
 					aria-label="Back"
 				>
 					←
@@ -416,7 +513,6 @@ export function BrowserAgentWindow() {
 					onClick={() =>
 						void run("Going forward", () => browserService.forward())
 					}
-					disabled={busy}
 					aria-label="Forward"
 				>
 					→
@@ -425,19 +521,21 @@ export function BrowserAgentWindow() {
 					type="button"
 					className="rounded bg-white/5 px-2 py-1 text-xs text-white/80"
 					onClick={() => void run("Reloading", () => browserService.reload())}
-					disabled={busy}
 					aria-label="Reload"
 				>
 					↻
 				</button>
 				<input
+					ref={addressRef}
 					value={address}
 					onChange={(e) => setAddress(e.target.value)}
 					onKeyDown={(e) => {
 						if (e.key === "Enter") {
+							// The address follows through the view stream after the
+							// navigation commits; blocking the op on a full
+							// perception would make the address bar feel frozen.
 							void run("Navigating", async () => {
 								const result = await browserService.navigate(address);
-								await perceive().catch(() => undefined);
 								return result;
 							});
 						}
@@ -462,7 +560,7 @@ export function BrowserAgentWindow() {
 
 			<div className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5 text-[11px]">
 				<span className="truncate text-white/60">
-					{model?.page.title || observation?.title || "New tab"}
+					{model?.page.title || observation?.title || view?.title || "New tab"}
 				</span>
 				{model ? (
 					<span
@@ -514,7 +612,11 @@ export function BrowserAgentWindow() {
 				ref={surfaceRef}
 				data-testid="embedded-browser-surface"
 				aria-label="Live browser page"
-				className="h-[38%] min-h-52 shrink-0 border-b border-white/10 bg-black/45"
+				// The page IS the browser. It takes every pixel the chrome and the
+				// status strip don't need, and grows to fill whatever is left when
+				// the inspector is closed — rather than a fixed minority share with
+				// a data table underneath it.
+				className="min-h-0 flex-1 bg-black"
 			>
 				{embeddedSession?.live ? null : (
 					<div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
@@ -531,118 +633,141 @@ export function BrowserAgentWindow() {
 				)}
 			</div>
 
-			<div className="flex min-h-0 flex-1">
-				<div className="flex min-w-0 flex-1 flex-col bg-[#f6f6f7] text-[#1c1c22]">
-					<div className="border-b border-black/10 px-3 py-1.5 text-[10px] uppercase tracking-wide text-black/45">
-						Live page · same session the agent drives · untrusted web content
-					</div>
-					<div className="min-h-0 flex-1 overflow-auto px-3 py-2">
-						{model ? (
-							<div className="space-y-3">
-								<div className="text-sm font-semibold">
-									{model.page.title || "(untitled page)"}
+			{/*
+			 * The status strip, and — only when asked — the structured inspector.
+			 *
+			 * Note what is NOT here: React controls are never placed over the
+			 * native child HWND above. It is a real OS window, not a DOM node, so
+			 * anything drawn on top of it would sit *behind* it. Chrome above,
+			 * status below, page between: the composition that actually works on
+			 * Windows, and the reason the viewport can be one clean rectangle.
+			 */}
+			{showInspector ? (
+				<div className="flex min-h-0 max-h-[45%] shrink-0">
+					<div className="flex min-w-0 flex-1 flex-col bg-[#f6f6f7] text-[#1c1c22]">
+						<div className="border-b border-black/10 px-3 py-1.5 text-[10px] uppercase tracking-wide text-black/45">
+							Page model · the agent&apos;s view · untrusted web content
+						</div>
+						<div className="min-h-0 flex-1 overflow-auto px-3 py-2">
+							{model ? (
+								<div className="space-y-3">
+									<div className="text-sm font-semibold">
+										{model.page.title || "(untitled page)"}
+									</div>
+									<div className="text-[11px] text-black/50">
+										{summarizeModel(model)}
+									</div>
+									<DiffStrip model={model} />
+									<EntityList
+										entities={model.entities}
+										elements={model.interactive}
+									/>
+									<GroupedElements
+										groups={
+											grouped?.groups ??
+											({} as Record<ActionGroup, PageElement[]>)
+										}
+										dropped={grouped?.dropped ?? {}}
+										truncated={grouped?.truncated === true}
+										selectedRef={selectedRef}
+										onSelect={setSelectedRef}
+										canAct={ownership.mayAct}
+										busy={busy}
+										pageStateId={model.page.stateId}
+										onAct={(element) =>
+											void run(`Clicking ${element.name || element.ref}`, () =>
+												browserService.clickRef(
+													element.ref,
+													model.page.stateId,
+												),
+											)
+										}
+									/>
 								</div>
-								<div className="text-[11px] text-black/50">
-									{summarizeModel(model)}
+							) : (
+								<div className="text-xs text-black/40">
+									No page model yet. Press Read to ask the agent what it can
+									see.
 								</div>
-								<DiffStrip model={model} />
-								<EntityList
-									entities={model.entities}
-									elements={model.interactive}
-								/>
-								<GroupedElements
-									groups={
-										grouped?.groups ??
-										({} as Record<ActionGroup, PageElement[]>)
-									}
-									dropped={grouped?.dropped ?? {}}
-									truncated={grouped?.truncated === true}
-									selectedRef={selectedRef}
-									onSelect={setSelectedRef}
-									canAct={ownership.mayAct}
-									busy={busy}
-									pageStateId={model.page.stateId}
-									onAct={(element) =>
-										void run(`Clicking ${element.name || element.ref}`, () =>
-											browserService.clickRef(element.ref, model.page.stateId),
-										)
-									}
-								/>
-							</div>
-						) : (
-							<div className="text-xs text-black/40">
-								No page model yet. Press Read to ask the agent what it can see.
-							</div>
-						)}
-					</div>
-					<div className="flex items-center gap-1 border-t border-black/10 p-2">
-						<span className="font-mono text-[10px] text-black/45">
-							{selectedRef || "select an element"}
-						</span>
-						<input
-							value={typeText}
-							onChange={(e) => setTypeText(e.target.value)}
-							placeholder={
-								selectedRef
-									? `Type into ${selectedRef}…`
-									: "Select an element first"
-							}
-							className="min-w-0 flex-1 rounded-md border border-black/15 bg-white px-2 py-1.5 text-xs outline-none"
-							aria-label="Type into selected element"
-						/>
-						<button
-							type="button"
-							disabled={busy || !ownership.mayAct || !selectedRef || !model}
-							onClick={() =>
-								void run("Typing into the selected field", async () => {
-									if (!model) return {};
-									return browserService.act("type", {
-										ref: selectedRef,
-										text: typeText,
-										pageStateId: model.page.stateId,
-									});
-								})
-							}
-							className="rounded-md bg-black px-3 py-1.5 text-xs text-white disabled:opacity-30"
-						>
-							Type
-						</button>
+							)}
+						</div>
+						<div className="flex items-center gap-1 border-t border-black/10 p-2">
+							<span className="font-mono text-[10px] text-black/45">
+								{selectedRef || "select an element"}
+							</span>
+							<input
+								value={typeText}
+								onChange={(e) => setTypeText(e.target.value)}
+								placeholder={
+									selectedRef
+										? `Type into ${selectedRef}…`
+										: "Select an element first"
+								}
+								className="min-w-0 flex-1 rounded-md border border-black/15 bg-white px-2 py-1.5 text-xs outline-none"
+								aria-label="Type into selected element"
+							/>
+							<button
+								type="button"
+								disabled={busy || !ownership.mayAct || !selectedRef || !model}
+								onClick={() =>
+									void run("Typing into the selected field", async () => {
+										if (!model) return {};
+										return browserService.act("type", {
+											ref: selectedRef,
+											text: typeText,
+											pageStateId: model.page.stateId,
+										});
+									})
+								}
+								className="rounded-md bg-black px-3 py-1.5 text-xs text-white disabled:opacity-30"
+							>
+								Type
+							</button>
+						</div>
 					</div>
 				</div>
+			) : null}
 
-				<aside className="hidden w-64 shrink-0 flex-col border-l border-white/10 bg-[#1b1a21] md:flex">
-					<div className="border-b border-white/10 px-3 py-2 text-[10px] uppercase tracking-wide text-white/40">
-						Agent activity
-					</div>
-					<div className="min-h-0 flex-1 overflow-auto px-3 py-2">
-						{activity.length === 0 ? (
-							<div className="text-[11px] text-white/35">
-								Phases appear here as the agent works.
-							</div>
-						) : null}
-						{activity.map((entry) => (
-							<div key={entry.id} className="mb-1.5 text-[11px] leading-4">
-								<span className="font-mono text-[10px] text-white/30">
-									{new Date(entry.at).toLocaleTimeString()}{" "}
-								</span>
-								<span
-									className={
-										entry.source === "user" ? "text-white/55" : "text-white/75"
-									}
-								>
-									{entry.message}
-								</span>
-							</div>
-						))}
-					</div>
-					<div className="border-t border-white/10 px-3 py-2 text-[10px] text-white/35">
-						One browser · shared session
-					</div>
-				</aside>
+			{/*
+			 * Status strip: ownership, page, and the one-line state of the agent's
+			 * work. Deliberately a strip and not a pane — the reasoning and the
+			 * activity feed already live in the Agent X panel beside the editor,
+			 * and duplicating them here is what made the workspace read as an
+			 * agent console with a browser attached.
+			 */}
+			<div className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#211f29] px-3 py-1.5 text-[11px] text-white/55">
+				<span
+					data-testid="status-ownership"
+					className="flex items-center gap-1"
+				>
+					<span
+						className={
+							ownership.state === "agent"
+								? "h-1.5 w-1.5 rounded-full bg-emerald-400"
+								: "h-1.5 w-1.5 rounded-full bg-amber-300"
+						}
+					/>
+					{ownership.label}
+				</span>
+				{model?.page.loading || embeddedSession || view ? (
+					<span className="truncate text-white/35">
+						{model || observation
+							? address || embeddedSession?.title || "…"
+							: "Waiting for Agent X — the page arrives with its first perception…"}
+					</span>
+				) : null}
+				<button
+					type="button"
+					onClick={() => setShowInspector((open) => !open)}
+					className="ml-auto shrink-0 rounded border border-white/10 px-2 py-0.5 text-[10px] text-white/60 hover:text-white"
+					aria-pressed={showInspector}
+				>
+					{showInspector ? "Hide page model" : "Page model"}
+				</button>
 			</div>
 
 			{error ? (
-				<div className="border-t border-red-400/20 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-200">
+				<div className="shrink-0 border-t border-red-400/20 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-200">
 					{error}
 				</div>
 			) : null}
