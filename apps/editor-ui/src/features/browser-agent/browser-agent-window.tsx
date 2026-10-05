@@ -7,7 +7,7 @@ import {
 	pushActivity,
 	useActivity,
 } from "./activity-feed";
-import { browserService } from "./browser-agent-client";
+import { browserService, normaliseAddressInput } from "./browser-agent-client";
 import { useEmbeddedBrowserSurface } from "./embedded-surface";
 import {
 	ACTION_GROUPS,
@@ -592,8 +592,19 @@ export function BrowserAgentWindow() {
 								// admitted ahead of agent CDP work, and the URL that
 								// comes back through the view stream becomes the new
 								// address — no perception needed to update the bar.
+								//
+								// Normalised first. A person typing `duckduckgo` means
+								// "go to DuckDuckGo", and the fence requires an
+								// authority component — so without this the most ordinary
+								// thing anyone does in an address bar is refused as
+								// `NAVIGATION_BLOCKED`. The fence stays strict; the
+								// human edge adapts to it.
+								const target = normaliseAddressInput(address);
+								if (!target) {
+									throw new Error("Enter a web address to open.");
+								}
 								const result = await browserService.navigate(
-									address,
+									target,
 									"user",
 								);
 								return result;
