@@ -25,6 +25,8 @@ import { test } from "node:test";
 import {
 	acceptHostView,
 	applyHostState,
+	isInteractive,
+	readinessLabel,
 	shouldReportSurface,
 } from "../src/features/browser-agent/host-state";
 import type { BrowserStatus } from "../src/features/browser-agent/types";
@@ -253,5 +255,67 @@ test("VIEW-STREAM: browser chrome stays usable while the agent works", () => {
 	assert.ok(
 		windowSource.includes("disabled={busy}"),
 		"Take Control / Resume Agent must stay gated on in-flight panel work",
+	);
+});
+
+// ── readiness: the first-open lifecycle ──────────────────────────
+//
+// `live: true` was the only state the panel knew, and a browser that was live
+// but boundless, hidden, or silent all presented identically — as "the browser
+// is black". These pin the replacement: a stage that names where an open
+// stopped, and one rule about which stage ends the wait.
+
+test("READINESS: each stage says something different, and only interactive says nothing", () => {
+	// A single permanent spinner is what made the failure undiagnosable. Each
+	// stage must be distinguishable, because each is a different bug.
+	const labels = (["closed", "starting", "host_ready", "surface_ready", "visible"] as const).map(
+		(stage) => readinessLabel({ live: true, readiness: stage }),
+	);
+	for (const [index, label] of labels.entries()) {
+		assert.ok(label, `stage ${index} must say something`);
+	}
+	assert.equal(
+		new Set(labels).size,
+		labels.length,
+		`stages must be distinguishable, got: ${JSON.stringify(labels)}`,
+	);
+	// `interactive` is the only stage with nothing left to say.
+	assert.equal(readinessLabel({ live: true, readiness: "interactive" }), null);
+	// And a host that has not reported readiness at all must not invent a stage.
+	assert.equal(readinessLabel({ live: true, readiness: undefined }), null);
+});
+
+test("READINESS: a browser with no bounds must not read as ready", () => {
+	// The specific failure: native created the child, the panel rendered, and
+	// the user saw a window with nothing in it.
+	assert.equal(isInteractive({ live: true, readiness: "host_ready" }), false);
+	assert.equal(isInteractive({ live: true, readiness: "visible" }), false);
+	assert.equal(isInteractive({ live: true, readiness: "interactive" }), true);
+});
+
+test("READINESS: the panel reads the stage from the host stream", () => {
+	const src = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	assert.match(
+		src,
+		/readinessLabel\(/,
+		"the panel must render the native readiness stage instead of a bare spinner",
+	);
+	assert.match(
+		src,
+		/readiness:\s*host\.readiness/,
+		"the stage must come from the host lifecycle stream, not be inferred locally",
+	);
+});
+
+test("READINESS: the surface still reports bounds before the browser is interactive", () => {
+	// Readiness must not become a reason to stop placing the window: bounds are
+	// what make the browser reachable in the first place, so gating placement on
+	// `interactive` would deadlock at `surface_ready`.
+	assert.ok(
+		shouldReportSurface({ running: true, hidden: false, minimized: false }),
+		"bounds are reported while the panel is on screen, whatever the stage",
 	);
 });
