@@ -35,6 +35,7 @@ use super::host::BrowserHost;
 use super::perception::model::{AuthState, PageModel};
 use super::research_budget::ResearchBudget;
 use super::research_candidates::{self, MediaCandidate};
+use super::research_scan::ScanSummary;
 use super::research_session::SkipReason;
 use super::runtime::BrowserRuntimeManager;
 use crate::ai::trace::ai_trace;
@@ -90,6 +91,12 @@ pub struct ExpandReport {
     /// Set when nothing was opened.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop: Option<ExpandStop>,
+    /// How deep the deterministic source scan read this page: scroll batches,
+    /// new candidates folded in, and why it stopped. Present whenever a page
+    /// was opened (even when the scan found nothing further) so per-source
+    /// depth is measured, never hand-driven.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan: Option<ScanSummary>,
     /// The query to discover with next, when the pool is empty but the research
     /// is not finished. `None` with `stop: None` is impossible: either the
     /// objective is met, or discovery is exhausted, or there is a next query.
@@ -240,6 +247,7 @@ pub fn expand_once(
             stop,
             next_discovery,
             progress,
+            scan: None,
         });
     };
     // The tab ceiling is a stop, not an error: eight visible research tabs is
@@ -297,7 +305,8 @@ pub fn expand_once(
             skipped: None,
             stop: Some(ExpandStop::TabCeiling),
         next_discovery: None,
-        progress: None,});
+        progress: None,
+        scan: None,});
     }
 
     let url = lead.url.clone();
@@ -402,7 +411,8 @@ pub fn expand_once(
             skipped: Some(reason),
             stop: None,
             next_discovery: None,
-            progress: None,});
+            progress: None,
+            scan: None,});
     }
 
     // A missing page is decided BEFORE normalization, in the same position as
@@ -432,7 +442,8 @@ pub fn expand_once(
             skipped: Some(SkipReason::NotFound),
             stop: None,
             next_discovery: None,
-            progress: None,});
+            progress: None,
+            scan: None,});
     }
 
     // Normalize from the probe, then admit. A page with no presentable media is
@@ -478,6 +489,36 @@ pub fn expand_once(
     } else {
         Some(SkipReason::NoMedia)
     };
+    // Deterministic source scan: the first viewport is admitted above; the
+    // scanner reads further viewports of the SAME tab and folds new evidence
+    // into the same task. The ledger is untouched (the URL is already
+    // admitted), the tab stays open, and the scan block on the report says how
+    // deep the read went — so per-source depth is measured, never hand-driven
+    // by the agent through extract/scroll improvisation.
+    let seen: Vec<String> = candidate
+        .as_ref()
+        .filter(|item| item.is_presentable())
+        .map(super::research_scan::candidate_key)
+        .into_iter()
+        .collect();
+    let outcome = super::research_scan::scan_source(
+        manager, host, app, &tab_id, &url, &seen,
+    );
+    let scanned_new = manager.with_research_task(task_id, |task| {
+        task.record_scan_candidates(outcome.candidates)
+    })?;
+    ai_trace(
+        "research-expand-scan",
+        format!(
+            "domain={domain} batches={} new={} stop={:?}",
+            outcome.summary.batches, scanned_new, outcome.summary.stopped_because
+        ),
+    );
+    let scan = Some(ScanSummary {
+        batches: outcome.summary.batches,
+        new_candidates: scanned_new,
+        stopped_because: outcome.summary.stopped_because,
+    });
     ai_trace(
         "research-expand-done",
         format!(
@@ -495,6 +536,7 @@ pub fn expand_once(
         skipped,
         stop: None,
         next_discovery: None,
+        scan,
         progress: manager.with_research_task(task_id, |task| Some(ExpandProgress {
             usable_candidates: task.usable_candidate_count(),
             distinct_domains: task.ledger.distinct_domains(),
@@ -545,10 +587,37 @@ mod tests {
             stop: Some(ExpandStop::TargetMet),
             next_discovery: None,
             progress: None,
+            scan: None,
         };
         let json = serde_json::to_string(&report).expect("report must serialize");
         assert!(json.contains(r#""stop":"target_met""#), "{json}");
         assert!(!json.contains("opened_domain"), "{json}");
         assert!(!json.contains("candidate"), "{json}");
+    }
+
+    #[test]
+    fn the_scan_block_is_present_only_when_a_page_was_scanned() {
+        // The depth reading rides on the report that opened the page — never
+        // as a second call the agent must remember to make.
+        let scanned = ExpandReport {
+            task_id: "research-1".into(),
+            opened_domain: Some("example.com".into()),
+            opened_url: Some("https://example.com/search".into()),
+            tab_id: Some("tab-2".into()),
+            recycled_from_domain: None,
+            candidate: None,
+            skipped: None,
+            stop: None,
+            next_discovery: None,
+            progress: None,
+            scan: Some(ScanSummary {
+                batches: 2,
+                new_candidates: 1,
+                stopped_because: super::super::research_scan::ScanStop::EndOfPage,
+            }),
+        };
+        let json = serde_json::to_string(&scanned).expect("report must serialize");
+        assert!(json.contains(r#""stopped_because":"end_of_page""#), "{json}");
+        assert!(json.contains(r#""new_candidates":1"#), "{json}");
     }
 }
