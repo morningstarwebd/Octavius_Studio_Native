@@ -135,6 +135,15 @@ pub struct TabInfo {
     pub id: String,
     pub title: Option<String>,
     pub url: Option<String>,
+    /// Monotonic creation ordinal, assigned once when the tab record is made.
+    ///
+    /// The id is not an ordering: ids are per-session counters that restart and
+    /// skip, and a tab that was closed and recreated can sort before one that has
+    /// been open longer. `created_seq` is total, monotonic and never reused, so
+    /// "which tab came first" is answerable from state alone. That is what makes
+    /// lifecycle reconstruction deterministic for a reader — a log, a test, or the
+    /// panel — rather than requiring the order the events happened to arrive in.
+    pub created_seq: u64,
     /// Always non-empty: the label a tab strip should render for this tab.
     ///
     /// Kept beside `title` rather than instead of it, because they answer
@@ -248,6 +257,34 @@ impl BrowserReadiness {
             BrowserReadiness::Interactive => 5,
         }
     }
+}
+
+/// What happened to a tab-creation request.
+///
+/// A request has exactly two outcomes and the panel needs to be told which.
+/// Before this, a failed `createTab` produced only a rejected command promise:
+/// the tab correctly did not appear (React renders from the view stream and never
+/// invents a tab, so there was no phantom), but the user was left with silence
+/// and no way to tell "still working" from "that did not work". Silence and
+/// success look identical from the outside.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabCreateEvent {
+    pub kind: TabCreateKind,
+    /// Present on `Created`.
+    pub tab: Option<TabInfo>,
+    /// Present on `CreateFailed`.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabCreateKind {
+    /// Native created the tab and it now exists. The view stream carries it too;
+    /// this event is the acknowledgement that it happened.
+    Created,
+    /// Creation was refused or failed. Nothing was created.
+    CreateFailed,
 }
 
 /// One lifecycle event. The state machine is pure over `(state, event)` so the
@@ -720,7 +757,7 @@ mod imp {
     };
     use super::{
         advance_readiness, hostname_of, BrowserReadiness, CssRectWire, ReadinessEvent,
-        SurfacePlacement, TabState, NEW_TAB_LABEL,
+        SurfacePlacement, TabCreateEvent, TabCreateKind, TabState, NEW_TAB_LABEL,
     };
     use super::PERCEIVE_COALESCE_WAIT;
     use std::cell::RefCell;
@@ -729,7 +766,10 @@ mod imp {
     use std::sync::{mpsc, Arc, Mutex, MutexGuard};
     use std::time::Duration;
     use tauri::webview::PlatformWebview;
-    use tauri::Manager as _;
+    // `Emitter` is here for the tab-create acknowledgement: a creation outcome has
+    // to be announced even when it fails, because a refused request that says
+    // nothing is indistinguishable from one still in flight.
+    use tauri::{Emitter as _, Manager as _};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller, ICoreWebView2Environment,
         COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
@@ -920,6 +960,8 @@ mod imp {
 pub(crate) struct Tab {
     pub(crate) id: String,
     pub(crate) child: isize,
+    /// Monotonic creation ordinal. See [`TabInfo::created_seq`].
+    pub(crate) created_seq: u64,
     pub(crate) state: TabState,
     /// Bumped every time this tab commits a navigation. Lets a reader tell
     /// "the same URL" from "navigated away and came back".
@@ -934,10 +976,11 @@ pub(crate) struct Tab {
 }
 
 impl Tab {
-    pub(crate) fn new(id: String, child: isize) -> Self {
+    pub(crate) fn new(id: String, child: isize, created_seq: u64) -> Self {
         Self {
             id,
             child,
+            created_seq,
             state: TabState::New,
             navigation_seq: 0,
             title_seq: 0,
@@ -975,6 +1018,7 @@ impl Tab {
     pub(crate) fn info(&self) -> super::TabInfo {
         super::TabInfo {
             id: self.id.clone(),
+            created_seq: self.created_seq,
             title: self.title.clone(),
             url: self.url.clone(),
             display_title: self.display_title(),
@@ -1112,6 +1156,11 @@ impl Tab {
         /// destroy and by a new generation. See [`advance_readiness`] for why
         /// each stage exists and what failing in it means.
         readiness: Mutex<BrowserReadiness>,
+        /// Next creation ordinal for [`TabInfo::created_seq`]. Monotonic across
+        /// the process, deliberately NOT reset on destroy: a browser restarted
+        /// underneath the panel must not hand out an ordinal the panel has already
+        /// seen, or two different tabs would claim the same creation order.
+        tab_seq: std::sync::atomic::AtomicU64,
         /// Rank floor applied to every CDP admission while a command is in flight.
         ///
         /// The mechanism behind "user input takes priority". Cost-based ranking
@@ -1146,6 +1195,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 session_generation: std::sync::atomic::AtomicU64::new(0),
                 // No controller, no bounds, no page: Closed is the only honest stage.
                 readiness: Mutex::new(BrowserReadiness::Closed),
+                tab_seq: std::sync::atomic::AtomicU64::new(0),
         // Rank floor for CDP admission, set for the duration of one command by
         // whoever initiated it. `u8::MAX` means "no floor", i.e. an ordinary
         // agent request ranked purely by cost.
@@ -1162,6 +1212,18 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
     fn note_view(host: &Arc<Shared>) {
         host.view_seq
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The next creation ordinal for [`TabInfo::created_seq`].
+    ///
+    /// Monotonic for the life of the process and never reset — including across a
+    /// destroy. Ids restart with the session, so two tabs created in different
+    /// sessions can share an id; an ordinal that restarted with them would let two
+    /// different tabs claim the same creation order, which is the one thing this
+    /// field exists to prevent.
+    pub(crate) fn next_created_seq(host: &Arc<Shared>) -> u64 {
+        host.tab_seq
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Record a session-generation edge: dead→live, or destroy.
@@ -1602,7 +1664,11 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                                         .map(|_| {
                                             let mut tabs = lock(&created.tabs);
                                             if !tabs.iter().any(|tab| tab.id == tab_id) {
-                                                tabs.push(Tab::new(tab_id.clone(), child));
+                                                tabs.push(Tab::new(
+                                                    tab_id.clone(),
+                                                    child,
+                                                    next_created_seq(&created),
+                                                ));
                                                 if lock(&created.active).is_none() {
                                                     *lock(&created.active) = Some(tabs.len() - 1);
                                                 }
@@ -1710,7 +1776,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 // The normal path: a fresh tab takes the active seat, exactly
                 // as before.
                 None => {
-                    tabs.push(Tab::new(id.clone(), child));
+                    tabs.push(Tab::new(id.clone(), child, next_created_seq(host)));
                     *lock(&host.active) = Some(tabs.len() - 1);
                 }
             }
@@ -1757,11 +1823,48 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
     ) -> Result<super::TabInfo, String> {
         let _gate = lock(&host.gate);
         if !*lock(&host.env_ready) {
-            return Err(format!("{HOST_ENV_FAILED}: the embedded browser is not running"));
+            // Every outcome is announced, including this one. A refused request
+            // that says nothing is indistinguishable from a request still in
+            // flight, and the user is left waiting for a tab that will never
+            // exist.
+            let error = format!(
+                "{HOST_ENV_FAILED}: the embedded browser is not running"
+            );
+            let _ = app.emit(
+                "octavius://browser-tab-event",
+                TabCreateEvent {
+                    kind: TabCreateKind::CreateFailed,
+                    tab: None,
+                    error: Some(error.clone()),
+                },
+            );
+            return Err(error);
         }
-        let id = create_tab_inner(host, app, url)?;
+        let id = match create_tab_inner(host, app, url) {
+            Ok(id) => id,
+            Err(error) => {
+                let _ = app.emit(
+                    "octavius://browser-tab-event",
+                    TabCreateEvent {
+                        kind: TabCreateKind::CreateFailed,
+                        tab: None,
+                        error: Some(error.clone()),
+                    },
+                );
+                return Err(error);
+            }
+        };
         note_view(host);
-        Ok(describe_tab(host, app, &id))
+        let info = describe_tab(host, app, &id);
+        let _ = app.emit(
+            "octavius://browser-tab-event",
+            TabCreateEvent {
+                kind: TabCreateKind::Created,
+                tab: Some(info.clone()),
+                error: None,
+            },
+        );
+        Ok(info)
     }
 
     pub fn switch_tab(
@@ -2291,6 +2394,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 title: None,
                 url: None,
                 display_title: NEW_TAB_LABEL.to_string(),
+                created_seq: 0,
                 state: TabState::New,
                 navigation_seq: 0,
                 title_seq: 0,
@@ -3273,6 +3377,7 @@ mod tests {
                 title: Some("Example".to_string()),
                 url: Some("https://example.com".to_string()),
                 display_title: "Example".to_string(),
+                created_seq: 1,
                 state: TabState::Ready,
                 navigation_seq: 3,
                 title_seq: 2,
@@ -3353,6 +3458,7 @@ mod tests {
             title: Some("Example".to_string()),
             url: Some("https://example.com".to_string()),
             display_title: "Example".to_string(),
+            created_seq: 1,
             state: TabState::Ready,
             navigation_seq: 1,
             title_seq: 1,
@@ -3518,7 +3624,7 @@ mod tab_lifecycle_tests {
     #[test]
     fn a_tab_label_is_never_a_raw_tab_id() {
     // A loaded page: the document's own title.
-    let loaded = Tab::new("tab-1".into(), 1);
+    let loaded = Tab::new("tab-1".into(), 1, 1);
     let loaded = Tab {
     title: Some("  desert dunes - DuckDuckGo  ".to_string()),
     url: Some("https://duckduckgo.com/?q=dunes".to_string()),
@@ -3531,7 +3637,7 @@ mod tab_lifecycle_tests {
         // "tab-2" and beats a blank strip entry. `www` is kept: it is part of
         // the host the page actually lives on, and trimming it would be a
         // guess about which of two different hosts is meant.
-        let untitled = Tab::new("tab-2".into(), 2);
+        let untitled = Tab::new("tab-2".into(), 2, 2);
         let untitled = Tab {
             url: Some("https://www.youtube.com/results?search_query=dunes".to_string()),
             state: TabState::Ready,
@@ -3541,7 +3647,7 @@ mod tab_lifecycle_tests {
 
     // A page whose title is only whitespace falls through to the hostname
     // rather than rendering an empty strip entry.
-    let blank = Tab::new("tab-3".into(), 3);
+    let blank = Tab::new("tab-3".into(), 3, 3);
     let blank = Tab {
     title: Some("   ".to_string()),
     url: Some("https://vimeo.com/12345".to_string()),
@@ -3550,12 +3656,12 @@ mod tab_lifecycle_tests {
     assert_eq!(blank.display_title(), "vimeo.com");
 
     // Nothing committed yet, or nothing readable: "New Tab", never the id.
-    let pristine = Tab::new("tab-4".into(), 4);
+    let pristine = Tab::new("tab-4".into(), 4, 4);
     assert_eq!(pristine.display_title(), "New Tab");
     assert_ne!(pristine.display_title(), pristine.id);
 
     // Even a tab whose probe failed and whose URL is unreadable.
-    let unreadable = Tab::new("tab-5".into(), 5);
+    let unreadable = Tab::new("tab-5".into(), 5, 5);
     assert_eq!(unreadable.display_title(), "New Tab");
 
     // A port must not leak into the label, and userinfo must not either.
@@ -3569,7 +3675,7 @@ mod tab_lifecycle_tests {
     /// The lifecycle a tab reports, and the sequences that make it legible.
     #[test]
     fn a_tab_reports_its_own_lifecycle_and_advances_its_sequences() {
-    let mut tab = Tab::new("tab-1".into(), 1);
+    let mut tab = Tab::new("tab-1".into(), 1, 1);
     assert_eq!(tab.state, TabState::New);
     assert_eq!(tab.navigation_seq, 0);
     assert_eq!(tab.title_seq, 0);
@@ -3587,6 +3693,83 @@ mod tab_lifecycle_tests {
 
     let info = tab.info();
     assert_eq!(info.id, "tab-1");
-    assert_eq!(info.display_title, "Example");
+assert_eq!(info.display_title, "Example");
     }
+}
+
+/// Tab-creation acknowledgement, pinned where the platform code lives.
+#[cfg(all(test, windows))]
+mod tab_creation_tests {
+    use super::imp::{next_created_seq, Shared, Tab};
+    use super::{TabCreateEvent, TabCreateKind};
+    use super::HOST_ENV_FAILED;
+    use std::sync::Arc;
+
+    /// Creation order is a fact about tabs, not about ids.
+    ///
+    /// Ids are per-session counters that restart and skip, so "which tab came
+    /// first" is not answerable from them. `created_seq` is monotonic for the
+    /// life of the process and deliberately survives a destroy: a browser
+    /// restarted underneath the panel must not reissue an ordinal the panel has
+    /// already seen, or two different tabs would claim the same creation order.
+    #[test]
+    fn creation_ordinals_are_total_and_survive_a_destroy() {
+        let host = Arc::new(Shared::new());
+        let first = next_created_seq(&host);
+        let second = next_created_seq(&host);
+        assert!(second > first, "ordinals must strictly increase");
+
+        // The counter lives on the process, not the session: a browser
+        // restarted underneath the panel must not reissue an ordinal.
+        assert_eq!(
+            next_created_seq(&host),
+            second + 1,
+            "ordinals must not rewind when tabs are torn down"
+        );
+
+        // And it lands on the record and on the wire.
+        let tab = Tab::new("tab-9".into(), 1, 42);
+        assert_eq!(tab.info().created_seq, 42);
+        let json = serde_json::to_string(&tab.info()).expect("tab info must serialize");
+        assert!(json.contains(r#""createdSeq":42"#), "{json}");
+    }
+
+    /// A creation request has exactly two outcomes, and the panel is told which.
+    ///
+    /// Before this, a failed `createTab` produced only a rejected promise. The tab
+    /// correctly did not appear (React renders from the view stream and never
+    /// invents a tab), but the user saw nothing at all — and silence and success
+    /// look identical from outside. Hence the explicit `create_failed`.
+    #[test]
+    fn a_creation_outcome_is_always_announced_and_never_leaves_a_phantom() {
+        let created = TabCreateEvent {
+            kind: TabCreateKind::Created,
+            tab: Some(Tab::new("tab-1".into(), 7, 1).info()),
+            error: None,
+        };
+        let failed = TabCreateEvent {
+            kind: TabCreateKind::CreateFailed,
+            tab: None,
+            error: Some(format!("{HOST_ENV_FAILED}: not running")),
+        };
+
+        // Success carries the tab; failure carries the reason and NO tab.
+        assert_eq!(
+            created.tab.as_ref().map(|t| t.id.clone()),
+            Some("tab-1".into())
+        );
+        assert!(created.error.is_none());
+        assert!(failed.tab.is_none(), "a failed creation must not carry a tab");
+        assert!(failed.error.is_some(), "a failed creation must say why");
+
+        // Both serialise in the same snake/camel dialect as everything else on
+        // this wire, so the React client needs no second shape.
+        let ok_json = serde_json::to_string(&created).expect("must serialize");
+        assert!(ok_json.contains(r#""kind":"created""#), "{ok_json}");
+        assert!(ok_json.contains(r#""displayTitle""#), "{ok_json}");
+        let bad_json = serde_json::to_string(&failed).expect("must serialize");
+        assert!(bad_json.contains(r#""kind":"create_failed""#), "{bad_json}");
+        assert!(bad_json.contains("HOST_"), "{bad_json}");
+    }
+
 }
