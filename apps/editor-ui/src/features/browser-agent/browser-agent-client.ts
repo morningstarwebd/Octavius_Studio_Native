@@ -510,6 +510,50 @@ export const browserService = {
 		if (!pending) throw shellError();
 		return await pending;
 	},
+	/**
+	 * Declare (or read) the asset goal for a research task. For requests
+	 * that ask for files, yield — not domain coverage — is the terminal
+	 * objective. Declaring a goal starts counting; it changes nothing about
+	 * how research discovers, scores, budgets or walls.
+	 */
+	researchFulfill: async (
+		taskId: string,
+		requestedAssets: number,
+	): Promise<unknown> => {
+		const pending = invokeNative<unknown>("octavius_browser_research_fulfill", {
+			taskId,
+			requestedAssets,
+		});
+		if (!pending) throw shellError();
+		return await pending;
+	},
+	/**
+	 * Acquire one ranked research candidate into the Media Library.
+	 *
+	 * A thin pass-through: the native subsystem owns planning, the human
+	 * gate, provider resolution, download, byte validation, hashing,
+	 * dedup, provenance and import. This client contributes no acquisition
+	 * logic and takes no verdict argument — `requiresHuman` is evidence
+	 * the caller states, and native ORs it with its own structural
+	 * evidence, so it can only ever make the pipeline MORE careful.
+	 */
+	researchAcquire: async (args: {
+		taskId: string;
+		sourceUrl: string;
+		directMediaUrl?: string;
+		mediaKind: "video" | "image";
+		requiresHuman?: boolean;
+	}): Promise<unknown> => {
+		const pending = invokeNative<unknown>("octavius_browser_research_acquire", {
+			taskId: args.taskId,
+			sourceUrl: args.sourceUrl,
+			directMediaUrl: args.directMediaUrl ?? null,
+			mediaKind: args.mediaKind,
+			requiresHuman: args.requiresHuman ?? false,
+		});
+		if (!pending) throw shellError();
+		return await pending;
+	},
 
 	/**
 	 * Perceive the page and return the typed `PageModel`.
