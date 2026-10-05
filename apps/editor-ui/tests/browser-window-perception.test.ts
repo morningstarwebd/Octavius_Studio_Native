@@ -298,6 +298,13 @@ test("every browser tool has a human phrase, or the feed would leak its name", (
 		"browser_upload",
 		"browser_drag",
 		"browser_set_date",
+		"browser_research_start",
+		"browser_research_expand",
+		"browser_research_takeover",
+		"browser_research_acquire",
+		"browser_media_present",
+		"browser_media_acquire",
+		"browser_stop",
 	]) {
 		const phrase = phraseFor(tool);
 		assert.ok(phrase, `${tool} has no phrase, so the feed would show its raw name`);
