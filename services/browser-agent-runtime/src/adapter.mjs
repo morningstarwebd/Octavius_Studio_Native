@@ -52,8 +52,8 @@ function formsCtx(adapter, tab) {
       adapter.readControlRange(backendNodeId, tab),
     readOptions: async (/** @type {number} */ backendNodeId) =>
       adapter.readControlOptions(backendNodeId, tab),
-    callFunctionOn: async (/** @type {string} */ expression, /** @type {number} */ backendNodeId, /** @type {any} */ value) =>
-      adapter.callOnNode(expression, backendNodeId, tab, value),
+    callFunctionOn: async (/** @type {string} */ expression, /** @type {number} */ backendNodeId, /** @type {any} */ ...values) =>
+      adapter.callOnNode(expression, backendNodeId, tab, ...values),
   };
 }
 
@@ -64,6 +64,28 @@ function formsCtx(adapter, tab) {
 
 /** An `Error` that may carry a machine-readable `code` for the protocol frame. */
 /** @typedef {Error & {code?: string}} CodedError */
+
+/**
+ * Parse a CDP `attributes` array into a name→value map.
+ *
+ * CDP returns attributes FLAT (`["id","colour","name","colour"]`), not as
+ * pairs. Destructuring the flat array (`for (const [n, v] of attrs)`)
+ * iterates its STRINGS and splits each into characters — every lookup then
+ * misses, so `disabled`, `type`, `value` and option lists silently read as
+ * absent. Checkboxes could never verify, sliders read 0, and selects had no
+ * options. Step by two.
+ *
+ * @param {any} node a `DOM.describeNode` node
+ * @returns {Map<string, string>}
+ */
+function flatAttributes(node) {
+  const map = new Map();
+  const attrs = node?.attributes ?? [];
+  for (let i = 0; i + 1 < attrs.length; i += 2) {
+    map.set(String(attrs[i]), String(attrs[i + 1]));
+  }
+  return map;
+}
 
 /** One entry of Chromium's `/json/version`. */
 /** @typedef {{webSocketDebuggerUrl: string, [key: string]: unknown}} BrowserVersion */
@@ -287,9 +309,17 @@ export class CdpBrowserAdapter {
   /**
    * Read a form control's live state.
    *
-   * `DOM.getAttributes` rather than a scripted read, so the value never passes
-   * through page JavaScript on its way to us — and a password field's value is
-   * never requested at all, only its length via the AX tree.
+   * Checkedness and value are IDL properties, not attributes: a real click
+   * flips `checked` while the markup attribute stays put, so an
+   * attribute-only read reports every clicked checkbox as still-unchecked
+   * (VERIFY_FAILED on a success) and every typed field as empty. The live
+   * properties are read with OUR function evaluated by the runtime — no page
+   * script is involved, and attributes remain the fallback when the resolve
+   * fails.
+   *
+   * Passwords are the exception: their value is never requested at all, only
+   * its length via the AX tree. A live `.value` read would pull the secret
+   * into this process, which is exactly what §102 exists to prevent.
    *
    * @param {number} backendNodeId
    * @param {TabRecord} tab
@@ -298,14 +328,44 @@ export class CdpBrowserAdapter {
     const described = await this.transport.send("DOM.describeNode", { backendNodeId }, tab.sessionId);
     const node = described?.node;
     if (!node) return null;
-    /** @type {Map<string, string>} */
-    const attributes = new Map();
-    for (const [name, value] of node.attributes ?? []) attributes.set(String(name), String(value));
-    const isPassword = attributes.get("type")?.toLowerCase() === "password" || node.nodeName === "#text" ? false : attributes.get("type")?.toLowerCase() === "password";
+    const attributes = flatAttributes(node);
+    const type = attributes.get("type")?.toLowerCase();
+    const isPassword = type === "password";
+    /** @type {boolean | null} */
+    let liveChecked = null;
+    /** @type {string | null} */
+    let liveValue = null;
+    if (!isPassword) {
+      try {
+        const resolved = await this.transport.send("DOM.resolveNode", { backendNodeId }, tab.sessionId);
+        const objectId = resolved?.object?.objectId;
+        if (objectId) {
+          const called = await this.transport.send(
+            "Runtime.callFunctionOn",
+            {
+              functionDeclaration:
+                "function() { return { checked: !!this.checked, value: this.value === undefined ? null : String(this.value) }; }",
+              objectId,
+              returnByValue: true,
+            },
+            tab.sessionId,
+          );
+          liveChecked = called?.result?.value?.checked ?? null;
+          liveValue = called?.result?.value?.value ?? null;
+          await this.transport.send("Runtime.releaseObject", { objectId }, tab.sessionId).catch(() => undefined);
+        }
+      } catch {
+        // Attributes below are the fallback; a failed resolve must read as a
+        // stale/unknown control, never as a throw out of a state read.
+      }
+    }
     return {
-      checked: attributes.get("checked") !== undefined || node.checkbox?.checked === true || attributes.get("aria-checked") === "true",
+      checked:
+        liveChecked ??
+        (attributes.get("checked") !== undefined ||
+          attributes.get("aria-checked") === "true"),
       disabled: attributes.get("disabled") !== undefined || attributes.get("aria-disabled") === "true",
-      value: isPassword ? String(node.value ?? "").length.toString() : String(node.value ?? attributes.get("value") ?? ""),
+      value: liveValue ?? String(node.value ?? attributes.get("value") ?? ""),
       // `credential` is what `verify.mjs` consults to decide whether it may
       // report a value or only a length.
       credential: isPassword ? "password" : "none",
@@ -320,9 +380,7 @@ export class CdpBrowserAdapter {
     const state = await this.readControlState(backendNodeId, tab);
     if (!state) return null;
     const described = await this.transport.send("DOM.describeNode", { backendNodeId }, tab.sessionId);
-    /** @type {Map<string, string>} */
-    const attributes = new Map();
-    for (const [name, value] of described?.node?.attributes ?? []) attributes.set(String(name), String(value));
+    const attributes = flatAttributes(described?.node);
     return {
       min: Number(attributes.get("min") ?? 0),
       max: Number(attributes.get("max") ?? 100),
@@ -336,14 +394,17 @@ export class CdpBrowserAdapter {
    * @param {TabRecord} tab
    */
   async readControlOptions(backendNodeId, tab) {
-    const described = await this.transport.send("DOM.describeNode", { backendNodeId }, tab.sessionId);
+    // Depth matters: without it `describeNode` returns the select alone and
+    // every option lookup fails closed with an empty list — a native select
+    // that can never be set. Depth 2 covers the option children and nothing
+    // deeper, so no subtree walk pays for the whole document.
+    const described = await this.transport.send("DOM.describeNode", { backendNodeId, depth: 2 }, tab.sessionId);
     const options = described?.node?.children ?? [];
     /** @type {string[]} */
     const values = [];
     for (const child of options) {
-      for (const [name, value] of child.attributes ?? []) {
-        if (String(name) === "value") values.push(String(value));
-      }
+      const value = flatAttributes(child).get("value");
+      if (value !== undefined) values.push(value);
     }
     return values;
   }
@@ -358,20 +419,37 @@ export class CdpBrowserAdapter {
    * @param {TabRecord} tab
    * @param {any} [value]
    */
-  async callOnNode(expression, backendNodeId, tab, value) {
-    const result = await this.transport.send(
-      "Runtime.callFunctionOn",
-      {
-        functionDeclaration: `function (v) { ${expression} }`,
-        objectId: undefined,
-        arguments: value === undefined ? [] : [{ value }],
-        executionContextId: undefined,
-        backendNodeId,
-        returnByValue: true,
-      },
-      tab.sessionId,
-    );
-    return result?.result?.value;
+  async callOnNode(expression, backendNodeId, tab, ...values) {
+    // `Runtime.callFunctionOn` takes an `objectId`, never a `backendNodeId` —
+    // passing the id straight through fails closed with a protocol error, so
+    // the native-select path this serves never worked live. Resolve first.
+    const resolved = await this.transport.send("DOM.resolveNode", { backendNodeId }, tab.sessionId);
+    const objectId = resolved?.object?.objectId;
+    if (!objectId) {
+      throw codedError("ELEMENT_NOT_FOUND", "The node is gone: it cannot be resolved to a live object.");
+    }
+    try {
+      // The expression is a `(node, ...args) => ...` arrow: declare-and-discard
+      // returns `undefined` without running it, so it must be invoked — with
+      // the resolved node as its FIRST ARGUMENT, not as `this` (`.call` puts
+      // the node in `this` and shifts every real argument one slot over, so
+      // the arrow's `node` would bind the first value and `v` would be
+      // `undefined`). A wrapper that merely contains the arrow is how this
+      // call silently did nothing.
+      const result = await this.transport.send(
+        "Runtime.callFunctionOn",
+        {
+          functionDeclaration: `function (...args) { return (${expression})(this, ...args); }`,
+          objectId,
+          arguments: values.map((value) => ({ value: value ?? null })),
+          returnByValue: true,
+        },
+        tab.sessionId,
+      );
+      return result?.result?.value;
+    } finally {
+      await this.transport.send("Runtime.releaseObject", { objectId }, tab.sessionId).catch(() => undefined);
+    }
   }
 
   /**
@@ -812,6 +890,20 @@ export class CdpBrowserAdapter {
     const id = request.tab_id ?? request.tabId ?? this.activeTabId;
     const tab = this.#tab(id);
     const action = String(request.action ?? request.type ?? "").replace(/^input\./, "");
+    // The stale boundary covers every action, including ones that take no ref.
+    // A keyboard press issued against a page the caller has not seen types into
+    // whatever happens to be focused — a silent action on an unseen page, which
+    // is exactly what STALE_PAGE exists to prevent. Refusing here speaks the
+    // same directive the ref path throws in `#resolve`, so one boundary holds
+    // for all twelve ref-taking tools instead of eleven plus an exception.
+    const statedPage = request.ref?.pageStateId;
+    const currentPageStateId = `page-${tab.pageState}`;
+    if (statedPage && statedPage !== currentPageStateId) {
+      throw codedError(
+        "STALE_PAGE",
+        `The page changed since this ref was issued (${statedPage} -> ${currentPageStateId}). Perceive again and use a fresh ref.`,
+      );
+    }
     const ref = request.ref ?? { ref: request.element_id ?? request.elementId, role: request.role, name: request.name };
     const ctx = this.#actionContext(tab);
     const settleCtx = this.#settleContext(tab);
@@ -821,6 +913,12 @@ export class CdpBrowserAdapter {
 
     /** @type {any} */
     let result;
+    // The node the action addressed, for the verify step. Only `type`
+    // verifies against the node itself (`verifyTypedValue` reads it back);
+    // every other action verifies against declared postconditions, so this
+    // stays unset for them rather than carrying a stale id.
+    /** @type {number | undefined} */
+    let verifyBackendNodeId;
     switch (action) {
       case "act":
       case "click":
@@ -832,9 +930,12 @@ export class CdpBrowserAdapter {
       case "hover":
         result = await actions.hover(ctx, (await this.#resolve(tab, ref)).backendNodeId);
         break;
-      case "type":
-        result = await this.type(id, request.element_id ?? request.elementId, request.text ?? "", ref);
+      case "type": {
+        const typed = await this.type(id, request.element_id ?? request.elementId, request.text ?? "", ref);
+        result = typed.result;
+        verifyBackendNodeId = typed.backendNodeId;
         break;
+      }
       case "keyboard":
         result = await actions.pressKey(ctx, request.spec ?? request.key);
         break;
@@ -892,7 +993,7 @@ export class CdpBrowserAdapter {
     const verified = await verifyPostcondition(
       this.#verifyContext(tab),
       action === "act" ? "click" : action,
-      { ...request, backendNodeId: result?.box ? undefined : undefined },
+      { ...request, backendNodeId: verifyBackendNodeId },
       before,
     );
 
@@ -952,8 +1053,12 @@ export class CdpBrowserAdapter {
         return state?.result?.value ?? null;
       },
       readValue: async (/** @type {number} */ backendNodeId) => {
-        const node = await this.transport.send("DOM.describeNode", { backendNodeId }, tab.sessionId);
-        return { value: node?.node?.value ?? null, credential: node?.node?.isPasswordField ? "password" : "none" };
+        // One implementation, not two: the control-state reader owns the
+        // live-property read (and the password exclusion), so verify can
+        // never drift from what the actions observed.
+        const state = await this.readControlState(backendNodeId, tab);
+        if (!state) return null;
+        return { value: state.value, credential: state.credential };
       },
       readDownloads: async () => [...this.downloads.values()].map((d) => ({ guid: d.id, state: d.status })),
     };
@@ -1147,7 +1252,7 @@ export class CdpBrowserAdapter {
    * @param {unknown} elementId
    * @param {string} text
    * @param {{tabId?: string, pageStateId?: string, ref?: string, role?: string, name?: string} | null} ref
-   * @returns {Promise<{result: any, observation: Observation}>}
+   * @returns {Promise<{result: any, observation: Observation, backendNodeId: number}>}
    */
   async type(tabId, elementId, text, ref) {
     const id = tabId ?? this.activeTabId;
@@ -1164,7 +1269,7 @@ export class CdpBrowserAdapter {
     const result = await actions.typeInto(this.#actionContext(tab), resolved.backendNodeId, text, {
       element: { credential: record?.credential, role: record?.role },
     });
-    return { result, observation: await this.observe(id) };
+    return { result, observation: await this.observe(id), backendNodeId: resolved.backendNodeId };
   }
 
   /**
@@ -1222,8 +1327,21 @@ export class CdpBrowserAdapter {
     // `page.links` reads about:blank — the exact reason a search engine came
     // back as "0 results". Stamp the placeholder document and wait for it to be
     // replaced. Best-effort: a tab that never commits must still be usable.
-    const token = await this.stampDocument(tabId);
-    await this.waitForNavigation(tabId, token).catch(() => undefined);
+    //
+    // But when the commit lands BEFORE the stamp runs (a fast local page), the
+    // stamp marks the NEW document and the wait below burns its whole timeout
+    // waiting for a navigation that already happened — 15 dead seconds per tab.
+    // Ask the document first: if it already shows the target URL complete,
+    // there is nothing to wait for. Anything else (old document, mid-load,
+    // redirect landing elsewhere) takes the stamp path exactly as before.
+    const here = await this.#evaluate(
+      `({ href: String(location.href), ready: String(document.readyState) })`,
+      tabId,
+    ).catch(() => null);
+    if (here?.href !== safe || here?.ready !== "complete") {
+      const token = await this.stampDocument(tabId);
+      await this.waitForNavigation(tabId, token).catch(() => undefined);
+    }
     return this.observe(tabId);
   }
 
