@@ -139,7 +139,21 @@ export interface EmbeddedPlan {
 /**
  * Everything React can learn about the embedded browser. `live: false` is a
  * normal state — "the browser is not up yet" — not an error.
+ *
+ * The view half (`sessionGeneration`, `viewSeq`, `tabs`, `activeTabId`) is the
+ * authoritative browser view state: native bumps the sequence on every
+ * structural mutation (host create, tab create/switch/close, navigate,
+ * show/hide, destroy) and announces it on `octavius://browser-host-state`
+ * after every command. The panel renders tabs, the address bar and the active
+ * tab from this stream — never by waiting for a full PageModel — and drops
+ * any snapshot older than what it already rendered.
  */
+export interface EmbeddedViewTab {
+	id: string;
+	title: string | null;
+	url: string | null;
+}
+
 export interface EmbeddedSession {
 	live: boolean;
 	childHandle: number | null;
@@ -148,6 +162,10 @@ export interface EmbeddedSession {
 	visible: boolean;
 	url: string | null;
 	title: string | null;
+	sessionGeneration: number;
+	viewSeq: number;
+	tabs: EmbeddedViewTab[];
+	activeTabId: string | null;
 }
 
 /**
@@ -822,6 +840,23 @@ export const browserService = {
 		listenNativeEvent<BrowserWireObservation>(
 			"octavius://browser-event",
 			(payload) => handler(observation(payload)),
+		),
+
+	/**
+	 * The embedded host's lifecycle: opened, hidden, shown, destroyed.
+	 *
+	 * `listen` above is the wrong tool for this. An observation only arrives once
+	 * something has already driven the browser, and it carries no open/closed
+	 * fact — so a panel that had hydrated `running = false` would keep rendering
+	 * nothing through the entire first `browser_open`. This stream is what makes
+	 * visibility event-driven instead of a one-shot snapshot the panel can go
+	 * stale on. It reuses `EmbeddedSession` because native sends the same
+	 * `HostSessionInfo` the panel already reads.
+	 */
+	listenHostState: (handler: (payload: EmbeddedSession) => void) =>
+		listenNativeEvent<EmbeddedSession>(
+			"octavius://browser-host-state",
+			(payload) => handler(payload),
 		),
 
 	// --- the embedded browser host ------------------------------------
