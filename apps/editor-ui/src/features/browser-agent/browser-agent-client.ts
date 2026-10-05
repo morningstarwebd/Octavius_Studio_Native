@@ -137,6 +137,24 @@ export interface EmbeddedPlan {
 }
 
 /**
+ * One atomic surface placement: what React measured, what the geometry rules
+ * decided, and where the child window actually went.
+ *
+ * `requested` is echoed rather than assumed, and `applied` is the rectangle the
+ * window manager was really given after clamping and DPI conversion. Comparing
+ * `applied` against the rendered layout is the only way to tell a clamping
+ * decision from a stale report — previously both presented as the same
+ * "clipped browser".
+ */
+export interface EmbeddedSurfacePlacement {
+	requested: { x: number; y: number; width: number; height: number };
+	scale: number;
+	plan: EmbeddedPlan;
+	applied: EmbeddedBounds;
+	visible: boolean;
+}
+
+/**
  * Everything React can learn about the embedded browser. `live: false` is a
  * normal state — "the browser is not up yet" — not an error.
  *
@@ -152,6 +170,23 @@ export interface EmbeddedViewTab {
 	id: string;
 	title: string | null;
 	url: string | null;
+	/**
+	 * Always non-empty. What the tab strip should render.
+	 *
+	 * This exists because the panel is not allowed to invent tab state, and the
+	 * native view stream deliberately probes only the *active* tab — so every
+	 * inactive tab used to arrive with `title: null`. The only honest fallback
+	 * the panel had left was the raw id, and that is exactly where "tab-1",
+	 * "tab-2" in the tab strip came from. Native now decides the label: document
+	 * title, else hostname, else "New Tab". Never an id.
+	 */
+	displayTitle: string;
+	/** `new` | `loading` | `ready` | `error`. Native owns this; we only display it. */
+	state: "new" | "loading" | "ready" | "error";
+	/** Bumped on every navigation this tab commits. */
+	navigationSeq: number;
+	/** Bumped every time the title changes. */
+	titleSeq: number;
 }
 
 export interface EmbeddedSession {
@@ -359,6 +394,7 @@ function status(value: BrowserWireStatus): BrowserStatus {
 
 async function command(
 	value: Record<string, unknown>,
+	origin: "agent" | "user" = "agent",
 ): Promise<BrowserCommandResult> {
 	// Explicit lifecycle: issued -> acknowledged -> completed/rejected ->
 	// result delivered. A vanished TAURI callback must NEVER read as success:
@@ -380,7 +416,20 @@ async function command(
 		settle?: { settled: boolean; waitedMs: number; reason: string };
 		download?: BrowserCommandResult["download"];
 		tabs?: string[];
-	}>("octavius_browser_command", { command: { ...value, requestId } });
+	}>("octavius_browser_command", {
+		command: {
+			...value,
+			requestId,
+			// WHO IS ASKING.
+			//
+			// `user` is a scheduling claim, not a label: native raises this
+			// command's CDP admission above agent work for its duration, so a
+			// person clicking a tab is not queued behind a backlog of agent
+			// perceptions. Omitting it means agent, which is why every existing
+			// caller is unchanged and why the claim cannot be faked by accident.
+			...(origin === "user" ? { origin: "user" } : {}),
+		},
+	});
 	if (!pending) throw shellError();
 	let result: Awaited<typeof pending>;
 	try {
@@ -447,7 +496,17 @@ export const browserService = {
 	bringToFront: () =>
 		invokeNative<boolean>("octavius_browser_window_front") ??
 		Promise.resolve(false),
-	navigate: (url: string) => command({ type: "page.navigate", url }),
+	/*
+	 * `navigate` is called from two places with different urgency: the agent
+	 * (through a browser tool) and the address bar (a person who has already
+	 * typed the URL and pressed Enter). The address-bar call passes `user` so a
+	 * typed navigation is admitted ahead of agent reads; every other caller keeps
+	 * the agent default. Passing the origin explicitly is what stops "navigate"
+	 * from being treated as inherently a user action — it is a navigation
+	 * whoever asked for it.
+	 */
+	navigate: (url: string, origin: "agent" | "user" = "agent") =>
+		command({ type: "page.navigate", url }, origin),
 	observe: () => command({ type: "page.observe" }),
 	/**
 	 * Research-start coordinator: one call runs the whole ghost-user opening
@@ -793,16 +852,28 @@ export const browserService = {
 	press: (key: string) => command({ type: "input.press", key }),
 	scroll: (deltaX: number, deltaY: number) =>
 		command({ type: "input.scroll", delta_x: deltaX, delta_y: deltaY }),
-	back: () => command({ type: "page.back" }),
-	forward: () => command({ type: "page.forward" }),
-	reload: () => command({ type: "page.reload" }),
-	createTab: (url?: string) => command({ type: "tab.create", url }),
+	/*
+	 * Everything below this line is CHROME: a person is driving it.
+	 *
+	 * The `user` origin is not decoration. Native raises these commands' CDP
+	 * admission above agent work for their duration, so a tab switch or an
+	 * address-bar navigation is never queued behind a backlog of agent
+	 * perceptions. The alternative — ranking by CDP method alone — cannot express
+	 * the rule at all, because a user's tab switch and an agent's read are often
+	 * literally the same method call.
+	 */
+	back: () => command({ type: "page.back" }, "user"),
+	forward: () => command({ type: "page.forward" }, "user"),
+	reload: () => command({ type: "page.reload" }, "user"),
+	createTab: (url?: string) => command({ type: "tab.create", url }, "user"),
 	listTabs: () => command({ type: "tab.list" }),
-	switchTab: (tabId: string) => command({ type: "tab.switch", tab_id: tabId }),
-	closeTab: (tabId: string) => command({ type: "tab.close", tab_id: tabId }),
-	takeControl: () => command({ type: "session.take_control" }),
-	resume: () => command({ type: "session.resume" }),
-	pause: () => command({ type: "session.pause" }),
+	switchTab: (tabId: string) =>
+		command({ type: "tab.switch", tab_id: tabId }, "user"),
+	closeTab: (tabId: string) =>
+		command({ type: "tab.close", tab_id: tabId }, "user"),
+	takeControl: () => command({ type: "session.take_control" }, "user"),
+	resume: () => command({ type: "session.resume" }, "user"),
+	pause: () => command({ type: "session.pause" }, "user"),
 	download: (url: string, filename: string, authorizationToken?: string) =>
 		command({ type: "download.request", url, filename, authorizationToken }),
 	authorize: async (actionType: string, targetId: string): Promise<string> => {
@@ -882,6 +953,33 @@ export const browserService = {
 		const pending = invokeNative<EmbeddedPlan>(
 			"octavius_browser_host_set_bounds",
 			{ x, y, width, height },
+		);
+		if (!pending) throw shellError();
+		return pending;
+	},
+	/**
+	 * Place the surface and show it, in one dispatch.
+	 *
+	 * This replaces the `setEmbeddedBounds` + `setEmbeddedVisible(true)` pair the
+	 * surface used to send. Two commands were two moments: the child window could
+	 * be shown against the rectangle from before the placement landed, which is
+	 * indistinguishable from "the browser is clipped". One command cannot be
+	 * observed apart, so the pair is atomic by construction.
+	 *
+	 * The reply carries both what React measured and where the child window
+	 * actually went, so a divergence between the intended layout and the painted
+	 * browser is a number rather than a screenshot to interpret.
+	 */
+	setSurface: async (
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		visible: boolean,
+	): Promise<EmbeddedSurfacePlacement> => {
+		const pending = invokeNative<EmbeddedSurfacePlacement>(
+			"octavius_browser_host_set_surface",
+			{ x, y, width, height, visible },
 		);
 		if (!pending) throw shellError();
 		return pending;
