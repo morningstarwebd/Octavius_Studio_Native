@@ -15,9 +15,14 @@
 		     The frame also proves the cross-frame case - the challenge text is not
 		     in the top document, so an extractor that only reads the main frame
 		     sees an empty page. -->
+		<!-- The iframe title carries a provider marker (`turnstile`): the detector
+		     matches real challenge-provider signatures (reCAPTCHA, hCaptcha,
+		     Turnstile, Cloudflare) rather than the bare word "captcha", which
+		     also appears on docs pages about captchas. The quiz inside the
+		     frame stays hand-rolled — the agent must still not attempt it. -->
 		<iframe
 			id="challenge"
-			title="Captcha challenge"
+			title="turnstile challenge widget"
 			src="/captcha-frame.html"
 			width="320"
 			height="140"
