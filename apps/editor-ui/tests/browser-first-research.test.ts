@@ -222,6 +222,8 @@ test("research-mode: the multi-source stages are all callable", async () => {
 		"browser_research_status",
 		"browser_research_takeover",
 		"browser_research_resume",
+		"browser_research_acquire",
+		"browser_research_fulfill",
 	]) {
 		assert.ok(
 			(TOOL_PROFILES.deep_browser as readonly string[]).includes(name),
@@ -545,6 +547,240 @@ test("research-resume: reachable in research mode, not just present", async () =
 			"browser_research_resume",
 		),
 		"deep_browser must carry browser_research_resume",
+	);
+});
+
+test("research-acquire: a thin pass-through, no acquisition logic in the tool", async () => {
+	// The wrapper's whole job is to expose the native contract. Pins the
+	// argument shape (evidence in, nothing invented) and the absence of any
+	// verdict argument the agent could use to talk its way past a gate.
+	const { buildBrowserTools } = await import(
+		"../src/features/editor/ai/tools/browser-tools"
+	);
+	const tools = buildBrowserTools() as Record<string, any>;
+	const acquire = tools.browser_research_acquire;
+	assert.ok(acquire, "browser_research_acquire must exist");
+	const shape = acquire.inputSchema?.jsonSchema?.properties
+		? Object.keys(acquire.inputSchema.jsonSchema.properties)
+		: [];
+	assert.deepEqual(
+		shape.sort(),
+		["directMediaUrl", "mediaKind", "requiresHuman", "sourceUrl", "taskId"],
+		"the tool takes evidence only: no verdict, no credential, no policy",
+	);
+	for (const forbidden of [
+		"verdict",
+		"confirmed",
+		"override",
+		"force",
+		"allowAuth",
+		"license",
+		"skipValidation",
+	]) {
+		assert.ok(
+			!shape.includes(forbidden),
+			`the acquire tool must not accept ${forbidden}`,
+		);
+	}
+});
+
+test("research-acquire: the description pins every terminal state", async () => {
+	// The agent must be able to tell a failed ACQUISITION from a failed
+	// RESEARCH run. If a state is unnamed here, the agent either retries it
+	// or abandons the whole task over one unacquirable candidate.
+	const { buildBrowserTools } = await import(
+		"../src/features/editor/ai/tools/browser-tools"
+	);
+	const tools = buildBrowserTools() as Record<string, any>;
+	const description = String(tools.browser_research_acquire.description ?? "");
+	for (const marker of [
+		"imported",
+		"requires_human",
+		"unsupported",
+		"acquisition_failed",
+		"validation_failed",
+		"reused_asset_id",
+		"magic_signature",
+		"A FAILED ACQUISITION IS NOT A FAILED RESEARCH RUN",
+		"try the next one",
+	]) {
+		assert.ok(description.includes(marker), `description must state ${marker}`);
+	}
+	// And the two hard prohibitions the boundary exists for.
+	assert.ok(
+		description.includes("NEVER pass a page URL"),
+		"must forbid treating a page URL as a media URL",
+	);
+	assert.ok(
+		description.includes(
+			"never retry an acquisition that returned requires_human",
+		),
+		"must forbid retrying a human-gated acquisition",
+	);
+});
+
+test("research-acquire: exactly one native call, omitted evidence arrives as null", async () => {
+	const calls: { cmd: string; args: any }[] = [];
+	const priorWindow = (globalThis as Record<string, unknown>).window;
+	(globalThis as Record<string, unknown>).window = {
+		__TAURI_INTERNALS__: {
+			invoke: async (cmd: string, args: unknown) => {
+				calls.push({ cmd, args });
+				return {
+					task_id: "research-1",
+					terminal: "unsupported",
+					asset_id: null,
+					reused_asset_id: null,
+					failure: { unsupported: { reason: "no direct media URL" } },
+					transitions: [
+						{ state: "planned", at_ms: 1, note: "rank 1 score 51" },
+						{ state: "unsupported", at_ms: 2, note: "no direct media URL" },
+					],
+					provenance: null,
+				};
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+	const { buildBrowserTools } = await import(
+		"../src/features/editor/ai/tools/browser-tools"
+	);
+	const tools = buildBrowserTools() as Record<string, any>;
+	const output = await tools.browser_research_acquire.execute({
+		taskId: "research-1",
+		sourceUrl: "https://stock.example/clip/1",
+		mediaKind: "video",
+	});
+	assert.equal(calls.length, 1, "exactly one native call per execute");
+	assert.equal(calls[0]?.cmd, "octavius_browser_research_acquire");
+	assert.deepEqual(
+		calls[0]?.args,
+		{
+			taskId: "research-1",
+			sourceUrl: "https://stock.example/clip/1",
+			directMediaUrl: null,
+			mediaKind: "video",
+			requiresHuman: false,
+		},
+		"omitted evidence arrives as null/false, never undefined",
+	);
+	// An honest unsupported must reach the agent as a readable terminal
+	// state with its reason, not as a thrown failure to route around.
+	const text = JSON.stringify(output);
+	assert.ok(text.includes("unsupported"), "agent must see the terminal state");
+	assert.ok(text.includes("no direct media URL"), "agent must see the reason");
+	(globalThis as Record<string, unknown>).window = priorWindow;
+});
+
+test("research-acquire: reachable in research mode via deep_browser", async () => {
+	const names = planActiveTools(
+		"Find me 3 good city skyline clips and bring them into Octavius.",
+		null,
+	);
+	assert.ok(
+		names.includes("browser_research_acquire"),
+		"research mode must offer browser_research_acquire",
+	);
+	const { TOOL_PROFILES } = await import(
+		"../src/features/editor/ai/tools/capability-planner"
+	);
+	assert.ok(
+		(TOOL_PROFILES.deep_browser as readonly string[]).includes(
+			"browser_research_acquire",
+		),
+		"deep_browser must carry browser_research_acquire",
+	);
+});
+
+test("research-fulfill: declares the asset goal through the native command", async () => {
+	// The goal declaration is evidence in, verdict out: the tool takes a
+	// task and a count, and returns the native fulfillment verdict — no
+	// verdict of its own to assert.
+	const calls: { cmd: string; args: any }[] = [];
+	const priorWindow = (globalThis as Record<string, unknown>).window;
+	(globalThis as Record<string, unknown>).window = {
+		__TAURI_INTERNALS__: {
+			invoke: async (cmd: string, args: unknown) => {
+				calls.push({ cmd, args });
+				return {
+					requested: 3,
+					imported: 1,
+					state: "in_progress",
+					next: "acquire_next",
+					remaining_viable: 2,
+					discovery_remaining: true,
+					message:
+						"1 of 3 imported; 2 viable candidates remain — acquire the next",
+				};
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+	const { buildBrowserTools } = await import(
+		"../src/features/editor/ai/tools/browser-tools"
+	);
+	const tools = buildBrowserTools() as Record<string, any>;
+	const fulfill = tools.browser_research_fulfill;
+	assert.ok(fulfill, "browser_research_fulfill must exist");
+	const output = await fulfill.execute({
+		taskId: "research-1",
+		requestedAssets: 3,
+	});
+	assert.equal(calls.length, 1, "exactly one native call per execute");
+	assert.equal(calls[0]?.cmd, "octavius_browser_research_fulfill");
+	assert.deepEqual(calls[0]?.args, {
+		taskId: "research-1",
+		requestedAssets: 3,
+	});
+	const text = JSON.stringify(output);
+	assert.ok(text.includes("in_progress"), "agent must see the verdict state");
+	assert.ok(text.includes("acquire_next"), "agent must see the next step");
+	(globalThis as Record<string, unknown>).window = priorWindow;
+});
+
+test("research-fulfill: the acquire contract names every fulfillment direction", async () => {
+	// The loop only works if the agent can read the verdict. If any
+	// direction is unnamed, the agent either stops early or spins.
+	const { buildBrowserTools } = await import(
+		"../src/features/editor/ai/tools/browser-tools"
+	);
+	const tools = buildBrowserTools() as Record<string, any>;
+	const description = String(tools.browser_research_acquire.description ?? "");
+	for (const marker of [
+		"browser_research_fulfill",
+		"fulfilled",
+		"acquire_next",
+		"discover_more",
+		"exhausted",
+		"2 of 3 clips were acquired",
+		"never stop early while fulfillment says work remains",
+	]) {
+		assert.ok(
+			description.includes(marker),
+			`acquire contract must state ${marker}`,
+		);
+	}
+});
+
+test("research-fulfill: reachable in research mode via deep_browser", async () => {
+	const names = planActiveTools(
+		"Find me 3 good city skyline clips and bring them into Octavius.",
+		null,
+	);
+	assert.ok(
+		names.includes("browser_research_fulfill"),
+		"research mode must offer browser_research_fulfill",
+	);
+	const { TOOL_PROFILES } = await import(
+		"../src/features/editor/ai/tools/capability-planner"
+	);
+	assert.ok(
+		(TOOL_PROFILES.deep_browser as readonly string[]).includes(
+			"browser_research_fulfill",
+		),
+		"deep_browser must carry browser_research_fulfill",
 	);
 });
 
