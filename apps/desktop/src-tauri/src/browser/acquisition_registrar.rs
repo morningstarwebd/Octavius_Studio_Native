@@ -1,4 +1,4 @@
-//! Asset registrar: content-addressed storage, deduplication, and the
+//! Asset registrar: hash-named storage, deduplication, and the
 //! Octavius import boundary.
 //!
 //! Storage rule: validated bytes live at `assets_dir/<sha256>.<ext>` —
@@ -23,7 +23,7 @@ use super::research_acquisition::{
 /// `commit_staged_import` tail needs, assembled in one place.
 #[derive(Debug, Clone)]
 pub struct AssetImportRequest {
-    /// The content-addressed file to import.
+    /// The hash-named file to import.
     pub stored_path: PathBuf,
     pub provenance: octavius_core::model::AssetProvenance,
     pub asset_id: String,
@@ -50,7 +50,7 @@ pub fn extension_for_container(container: &str) -> &'static str {
     }
 }
 
-/// The content-addressed home of these bytes. Deterministic: the same
+/// The hash-named home of these bytes. Deterministic: the same
 /// digest always names the same path, on every machine, every run.
 pub fn stored_path_for(assets_dir: &Path, sha256: &str, extension: &str) -> PathBuf {
     assets_dir.join(format!("{sha256}.{extension}"))
