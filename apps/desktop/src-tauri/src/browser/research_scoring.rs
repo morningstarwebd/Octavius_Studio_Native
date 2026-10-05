@@ -668,6 +668,8 @@ mod tests {
             source_domain: url.to_string(),
             title: None,
             preview_url: None,
+            direct_media_url: None,
+            observed_media: Vec::new(),
             duration_ms: None,
             width: None,
             height: None,
