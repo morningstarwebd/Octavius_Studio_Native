@@ -1300,6 +1300,28 @@ fn octavius_drop_media(
     })
 }
 
+/// Announce the embedded host's lifecycle to the React panel.
+///
+/// `status()` stays what it always was: an introspection call. A panel that
+/// reads it **once** can sit on a stale `running = false` indefinitely, because
+/// nothing ever tells it that Agent X has just opened the browser — the panel
+/// keeps rendering nothing while native creates the child, places it, focuses
+/// it and drives it. That is the whole invisible-browser failure: two state
+/// realities, with React winning visually because it decided the panel does not
+/// exist.
+///
+/// This event is the missing edge. It carries the same `HostSessionInfo` the
+/// panel already understands, so there is no second shape to keep in sync.
+fn emit_browser_host_state(app: &tauri::AppHandle, state: &AppState) {
+    // Announcing is never allowed to fail the command that announced it: the
+    // browser opened successfully whether or not the UI heard about it.
+    let _ = app.emit(
+        "octavius://browser-host-state",
+        state.browser_host.session_info(app),
+    );
+    crate::ai::trace::ai_trace("browser-host-state", "emitted");
+}
+
 #[tauri::command]
 fn octavius_browser_status(
     app: tauri::AppHandle,
@@ -1376,10 +1398,17 @@ async fn octavius_browser_open(
                 .unwrap_or("-")
         ),
     );
+    // A cancelled run must not leave the next open born cancelled. Reset here,
+    // where a new browser session genuinely begins.
+    state.browser_host.reset_cancel();
     if let Some(observation) = &status.observation {
         app.emit("octavius://browser-event", observation)
             .map_err(|error| error.to_string())?;
     }
+    // The panel may have hydrated `running = false` seconds ago and be
+    // rendering nothing. Tell it the browser is up, so the workspace appears
+    // immediately — before the page has finished loading.
+    emit_browser_host_state(&app, &state);
     Ok(status)
 }
 
@@ -1394,6 +1423,7 @@ async fn octavius_browser_close(
     if state.browser_host.is_live() {
         state.browser_host.hide(&app)?;
     }
+    emit_browser_host_state(&app, &state);
     state.browser.lock().clear().map(|_| true)
 }
 
@@ -1432,16 +1462,21 @@ fn agent_browser_request(
 /// completions. Self-starvation, bounded by exactly the timeout being waited on.
 #[tauri::command]
 async fn octavius_browser_command(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    command: serde_json::Value,
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	command: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let result = agent_browser_request(&app, &state, command)?;
-    if let Some(observation) = result.get("observation") {
-        app.emit("octavius://browser-event", observation)
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(result)
+	let result = agent_browser_request(&app, &state, command)?;
+	if let Some(observation) = result.get("observation") {
+		app.emit("octavius://browser-event", observation)
+			.map_err(|error| error.to_string())?;
+	}
+	// The authoritative view snapshot after every command: tabs, active tab,
+	// URL and title with a sequence number, so the panel renders from a
+	// compact state stream instead of waiting for a full perception to learn
+	// where the browser is. Announcing never fails the command it follows.
+	emit_browser_host_state(&app, &state);
+	Ok(result)
 }
 
 /// Perceive the page and return the typed `PageModel` (C27).
@@ -1495,16 +1530,20 @@ async fn octavius_browser_perceive(
 /// string-matching a message.
 #[tauri::command]
 async fn octavius_browser_act(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    command: serde_json::Value,
+	app: tauri::AppHandle,
+	state: State<'_, AppState>,
+	command: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let result = agent_browser_request(&app, &state, command)?;
-    if let Some(observation) = result.get("observation") {
-        app.emit("octavius://browser-event", observation)
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(result)
+	let result = agent_browser_request(&app, &state, command)?;
+	if let Some(observation) = result.get("observation") {
+		app.emit("octavius://browser-event", observation)
+			.map_err(|error| error.to_string())?;
+	}
+	// Same authoritative snapshot as `octavius_browser_command`: an act can
+	// navigate (link click, form submit), switch context, or close popups, and
+	// the panel must learn the new view without a fresh PageModel.
+	emit_browser_host_state(&app, &state);
+	Ok(result)
 }
 
 /// Worker stderr plus the protocol version and model-cache state (C27).
@@ -1523,12 +1562,43 @@ async fn octavius_browser_stop(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    agent_browser_request(
-        &app,
-        &state,
-        serde_json::json!({ "type": "session.pause" }),
-    )
-    .map(|_| true)
+    // Out of band FIRST, before anything that can wait.
+    //
+    // Stop used to be an ordinary browser command, so it queued behind whatever
+    // the user was trying to abandon — a pending CDP read, the perception queue,
+    // a research loop — and the button looked dead for as long as that work took
+    // to finish. This is one atomic store with no lock and no dispatch, so the
+    // press is acknowledged immediately and the work unwinds at its next
+    // checkpoint. Long-running loops poll it via `browser_host::is_cancelled`.
+    state.browser_host.cancel();
+    ai::trace::ai_trace("browser-stop", "cancel requested out of band");
+
+    // The cooperative pause still runs, so the session state ends up honest
+    // (no run marked in-flight after the user stopped it). Its failure must not
+    // turn a successful Stop into an error: the user asked to stop, and they
+    // have. The flag above already guarantees it. The elapsed time is traced
+    // because STOP_CLICK-to-idle latency is the production measurement, not
+    // search speed.
+    let pause_started = std::time::Instant::now();
+    let paused =
+        agent_browser_request(&app, &state, serde_json::json!({ "type": "session.pause" }));
+    match &paused {
+        Ok(_) => ai::trace::ai_trace(
+            "browser-stop",
+            format!(
+                "pause acknowledged in {}ms; out-of-band cancel already set",
+                pause_started.elapsed().as_millis()
+            ),
+        ),
+        Err(error) => ai::trace::ai_trace(
+            "browser-stop",
+            format!(
+                "pause refused after {}ms ({error}); out-of-band cancel already set",
+                pause_started.elapsed().as_millis()
+            ),
+        ),
+    }
+    Ok(true)
 }
 
 #[tauri::command]
@@ -1605,12 +1675,16 @@ async fn octavius_browser_research_expand(
 	task_id: String,
 ) -> Result<browser::research_expand::ExpandReport, String> {
 	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
-	browser::research_expand::expand_once(
+	let report = browser::research_expand::expand_once(
 		&mut state.browser.lock(),
 		&state.browser_host,
 		&app,
 		&task_id,
-	)
+	)?;
+	// Expansion opens (and sometimes recycles) tabs: the panel's tab strip
+	// follows the same view stream as every other mutation.
+	emit_browser_host_state(&app, &state);
+	Ok(report)
 }
 
 /// Hand a tab to the human, keeping the tab, the session and the URL.
@@ -1739,12 +1813,37 @@ async fn octavius_browser_research_start(
 		task.search_tab = report.tab_id.clone();
 		task.record_leads(report.results.clone());
 	})?;
+	if task_id.is_empty() {
+		// The whole multi-stage contract (expand/discover/status/resume/
+		// acquire/fulfill) keys off this handle. A successful-looking start
+		// without one strands the run and pushes the model into hand-driving
+		// the browser, so this is a named terminal error, never a quiet omit.
+		return Err(
+			"RESEARCH_SESSION_HANDLE_UNAVAILABLE: the research task was created but its handle could not be attached to the report"
+				.to_string(),
+		);
+	}
 	report.task_id = task_id;
 	drop(manager);
+	// The full observation is emitted on the event stream below for the panel;
+	// it must NOT ride along in the tool result. It is a ~MB PageModel payload
+	// that buries the fields the run actually needs (task_id first among them)
+	// and invites the model to lose the handle. The tool result keeps a compact
+	// pointer to the same page instead.
+	let page_pointer = serde_json::json!({
+		"url": report.url,
+		"title": report.title,
+		"tab_id": report.tab_id,
+		"state": report.state,
+	});
 	if !report.observation.is_null() {
 		app.emit("octavius://browser-event", &report.observation)
 			.map_err(|error| error.to_string())?;
 	}
+	report.observation = page_pointer;
+	// The recipe opened/navigated tabs: announce the resulting view so the
+	// panel's tabs and address follow the same stream as every other mutation.
+	emit_browser_host_state(&app, &state);
 	Ok(report)
 }
 
@@ -1789,6 +1888,9 @@ async fn octavius_browser_research_discover(
 		"research-discover-done",
 		format!("task={task_id} new_domains={}", round.new_domains),
 	);
+	drop(manager);
+	// The round reuses the search tab and navigates it: same view stream.
+	emit_browser_host_state(&app, &state);
 	Ok(serde_json::json!({
 		"task_id": task_id,
 		"query": query,
@@ -1931,6 +2033,7 @@ async fn octavius_browser_host_set_visible(
     } else {
         state.browser_host.hide(&app)?;
     }
+    emit_browser_host_state(&app, &state);
     Ok(visible)
 }
 
@@ -1948,6 +2051,7 @@ async fn octavius_browser_host_destroy(
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
     state.browser_host.destroy(&app).map(|_| true)
+        .inspect(|_| emit_browser_host_state(&app, &state))
 }
 
 /// Installed WebView2 Runtime version, without creating an environment, tab,
