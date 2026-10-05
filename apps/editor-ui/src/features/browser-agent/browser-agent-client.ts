@@ -168,6 +168,14 @@ export interface EmbeddedSurfacePlacement {
  */
 export interface EmbeddedViewTab {
 	id: string;
+	/**
+	 * Monotonic creation ordinal, assigned once when native makes the tab.
+	 *
+	 * Ids are per-session counters that restart and skip, so they cannot answer
+	 * "which tab came first". This can, and it survives a browser restart — a
+	 * destroyed browser must not reissue an ordinal the panel has already seen.
+	 */
+	createdSeq: number;
 	title: string | null;
 	url: string | null;
 	/**
@@ -472,6 +480,23 @@ async function command(
 			: undefined,
 		model: result.model ? pageModel(result.model) : undefined,
 	};
+}
+
+/**
+ * The outcome of a tab-creation request.
+ *
+ * A request has exactly two outcomes and the panel must be able to tell them
+ * apart. The tab itself also arrives on the view stream, so nothing here is
+ * needed to render it — this exists for the *failure*, which otherwise produced
+ * only a rejected promise. Silence and success look identical from outside, so
+ * "why didn't my new tab appear?" had no answer.
+ */
+export interface TabCreateEvent {
+	kind: "created" | "create_failed";
+	/** Present on `created`. Never present on `create_failed`. */
+	tab?: EmbeddedViewTab;
+	/** Present on `create_failed`. */
+	error?: string;
 }
 
 export const browserService = {
@@ -949,6 +974,21 @@ export const browserService = {
 	listenHostState: (handler: (payload: EmbeddedSession) => void) =>
 		listenNativeEvent<EmbeddedSession>(
 			"octavius://browser-host-state",
+			(payload) => handler(payload),
+		),
+
+	/**
+	 * The outcome of a tab-creation request, on every path.
+	 *
+	 * A created tab also arrives on the view stream, so this is not needed to
+	 * render one — and the panel must keep treating the stream as the only
+	 * authority for what exists. It exists for the *failure*: a refused create
+	 * used to produce nothing but a rejected promise, which the user cannot tell
+	 * from a request still in flight.
+	 */
+	listenTabEvents: (handler: (payload: TabCreateEvent) => void) =>
+		listenNativeEvent<TabCreateEvent>(
+			"octavius://browser-tab-event",
 			(payload) => handler(payload),
 		),
 
