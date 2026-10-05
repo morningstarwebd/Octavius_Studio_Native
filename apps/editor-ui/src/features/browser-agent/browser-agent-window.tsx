@@ -18,6 +18,7 @@ import {
 import {
 	acceptHostView,
 	applyHostState,
+	readinessLabel,
 	shouldReportSurface,
 } from "./host-state";
 import type { HostViewCursor } from "./host-state";
@@ -76,6 +77,8 @@ export function BrowserAgentWindow() {
 		activeTabId: string | null;
 		url: string | null;
 		title: string | null;
+		/** First-open stage from the host stream. Gates the "starting" state. */
+		readiness: import("./browser-agent-client").BrowserReadiness | null;
 	} | null>(null);
 	/** What the panel has already rendered — older snapshots are dropped. */
 	const lastView = useRef<HostViewCursor | null>(null);
@@ -199,6 +202,7 @@ export function BrowserAgentWindow() {
 				activeTabId: host.activeTabId ?? null,
 				url: host.url ?? null,
 				title: host.title ?? null,
+				readiness: host.readiness ?? null,
 			});
 			if (host.live) {
 				// An agent opening the browser is an explicit request to see it,
@@ -824,7 +828,15 @@ export function BrowserAgentWindow() {
 					<span className="truncate text-white/35">
 						{model || observation
 							? address || embeddedSession?.title || "…"
-							: "Waiting for Agent X — the page arrives with its first perception…"}
+							: // The readiness stage, not a bare spinner. Only
+								// `interactive` clears this; a browser stuck at an
+								// earlier stage names where it stopped instead of
+								// saying nothing while the user waits.
+								(readinessLabel({
+										live: true,
+										readiness: view?.readiness ?? null,
+									}) ??
+									"Waiting for Agent X — the page arrives with its first perception…")}
 					</span>
 				) : null}
 				<button
