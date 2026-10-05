@@ -275,6 +275,100 @@ export function buildBrowserTools() {
 				}
 			},
 		}),
+		browser_research_acquire: tool({
+			description:
+				"Acquire ONE ranked research candidate into the Media Library. Native does all of it: plan, human gate, provider, streaming download, byte validation, SHA-256, deduplication, provenance record, and the normal Octavius import. You pass evidence; you make no acquisition decisions. " +
+				"sourceUrl must be a candidate URL that browser_research_expand already returned for this task. " +
+				"directMediaUrl is the file's own URL ONLY when the page actually exposes one; NEVER pass a page URL, a preview/thumbnail URL, or a URL you guessed or assembled. If you have not seen a real media URL, omit it — an omitted URL returns unsupported, which is an honest answer, not a failure to work around. " +
+				"Read terminal in the response, never decide it yourself: " +
+				"imported = a validated asset is now in the Media Library (reused_asset_id set means those exact bytes were already stored, and nothing was duplicated); " +
+				"requires_human = authentication, a paywall or a challenge stands in the way and only the human can clear it; " +
+				"unsupported = no legitimate file mechanism exists yet; " +
+				"acquisition_failed = the transfer failed (the URL, status and reason are in failure); " +
+				"validation_failed = bytes were received but rejected at a named stage (magic_signature means it was not media at all, whatever the URL or Content-Type claimed). " +
+				"A FAILED ACQUISITION IS NOT A FAILED RESEARCH RUN: the candidate pool, coverage and task all survive it. If the top candidate cannot be acquired, simply say so and try the next one — never end the task early because one source was blocked, and never retry an acquisition that returned requires_human." +
+				"FULFILLMENT: when the user's request asks for N assets, first call browser_research_fulfill with that N. Every acquire report then carries a fulfillment block — read it, never compute it yourself: state fulfilled means present the assets; in_progress with next acquire_next means try the next candidate; in_progress with next discover_more means the pool cannot satisfy the request yet, so continue with browser_research_expand/browser_research_discover; exhausted means the bounded budget is genuinely spent, so report the honest partial ('2 of 3 clips were acquired') instead of inflating domain coverage into success. Never declare fulfillment yourself and never stop early while fulfillment says work remains.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+					sourceUrl: z
+						.string()
+						.min(1)
+						.describe(
+							"The candidate's provenance_url, exactly as browser_research_expand returned it.",
+						),
+					directMediaUrl: z
+						.string()
+						.min(1)
+						.optional()
+						.describe(
+							"The media file's own https URL, only if the page exposed one. Omit rather than guessing.",
+						),
+					mediaKind: z
+						.enum(["video", "image"])
+						.describe("What the file is expected to be. Validation proves it."),
+					requiresHuman: z
+						.boolean()
+						.optional()
+						.describe(
+							"Set true when you already know a wall, login or paywall stands in the way. Native adds its own evidence; this flag can only make the pipeline stop, never proceed.",
+						),
+				}),
+			),
+			execute: async ({
+				taskId,
+				sourceUrl,
+				directMediaUrl,
+				mediaKind,
+				requiresHuman,
+			}) => {
+				try {
+					return result({
+						acquisition: await browserService.researchAcquire({
+							taskId,
+							sourceUrl,
+							directMediaUrl,
+							mediaKind,
+							requiresHuman,
+						}),
+					});
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
+		browser_research_fulfill: tool({
+			description:
+				"Declare how many imported assets fulfill a research task that asks for files (e.g. 'find me 3 clips'). Yield — not domain coverage — becomes the terminal objective: every browser_research_acquire report then carries a fulfillment block telling you whether to acquire the next candidate, discover more, present, or report an honest partial. Declaring a goal changes nothing about research itself; it only starts counting. Takes the SAME task_id as the research run.",
+			inputSchema: zodSchema(
+				z.object({
+					taskId: z
+						.string()
+						.min(1)
+						.describe("The task_id from browser_research_start."),
+					requestedAssets: z
+						.number()
+						.int()
+						.min(1)
+						.describe("How many validated assets fulfill the request."),
+				}),
+			),
+			execute: async ({ taskId, requestedAssets }) => {
+				try {
+					return result({
+						fulfillment: await browserService.researchFulfill(
+							taskId,
+							requestedAssets,
+						),
+					});
+				} catch (error) {
+					return failure(error);
+				}
+			},
+		}),
 		browser_close: tool({
 			description:
 				"Close the Agent X browser session without closing the editor.",
