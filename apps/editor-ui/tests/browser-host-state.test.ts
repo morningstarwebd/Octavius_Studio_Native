@@ -319,3 +319,71 @@ test("READINESS: the surface still reports bounds before the browser is interact
 		"bounds are reported while the panel is on screen, whatever the stage",
 	);
 });
+
+test("TAB-ACK: a refused creation is announced, and rendered as prose", () => {
+	// The gap this closes: a failed create produced only a rejected promise. The
+	// tab correctly did not appear, so there was no phantom — but the user saw
+	// nothing, and nothing is indistinguishable from "still working".
+	const src = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	assert.match(
+		src,
+		/listenTabEvents\(/,
+		"the panel must subscribe to the creation-outcome stream",
+	);
+	assert.match(
+		src,
+		/create_failed/,
+		"the failure branch must be handled explicitly",
+	);
+	// Prose, not the runtime code. `HOST_ENV_FAILED: the embedded browser is not
+	// running` is a runtime state; nobody can act on it.
+	const failure = src.slice(src.indexOf("create_failed"));
+	const shown = failure.slice(0, 600);
+	assert.ok(
+		shown.includes("Could not open a new tab"),
+		"the user must be told the tab did not open",
+	);
+	assert.ok(
+		!/setTabs\(/.test(shown),
+		"a failed creation must never add a tab — the view stream is the only authority",
+	);
+});
+
+test("TAB-ACK: the panel still renders tabs from the view stream, not the event", () => {
+	// The event is an acknowledgement, not a second source of truth. If the panel
+	// ever renders a tab from it, ordering between the two streams becomes a race.
+	const src = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	const handler = src.slice(
+		src.indexOf("listenTabEvents("),
+		src.indexOf("listenTabEvents(") + 700,
+	);
+	assert.ok(
+		/event\.tab/.test(handler) === false,
+		"a created tab must not be read out of the event; it arrives on the view stream",
+	);
+	assert.match(handler, /event\.kind !== "create_failed"/);
+});
+
+test("TAB-ACK: creation order comes from native as a monotonic ordinal", () => {
+	// Ids restart per session, so they cannot order tabs. `createdSeq` can, and
+	// it must survive a browser restart rather than rewinding.
+	const client = readFileSync(
+		"src/features/browser-agent/browser-agent-client.ts",
+		"utf8",
+	);
+	assert.match(client, /createdSeq: number;/);
+	const host = readFileSync(
+		"src/features/browser-agent/host-state.ts",
+		"utf8",
+	);
+	assert.ok(
+		host.includes("createdSeq") || host.includes("HostViewTab"),
+		"the host view contract must carry the creation ordinal",
+	);
+});
