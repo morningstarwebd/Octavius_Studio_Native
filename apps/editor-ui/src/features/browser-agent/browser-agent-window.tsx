@@ -68,6 +68,7 @@ export function BrowserAgentWindow() {
 	const [view, setView] = useState<{
 		tabs: {
 			id: string;
+			createdSeq: number;
 			title: string | null;
 			url: string | null;
 			/** Native's label for the strip. Never an id. */
@@ -194,6 +195,7 @@ export function BrowserAgentWindow() {
 			setView({
 				tabs: (host.tabs ?? []).map((tab) => ({
 					id: tab.id,
+					createdSeq: tab.createdSeq,
 					title: tab.title ?? null,
 					url: tab.url ?? null,
 					displayTitle: tab.displayTitle ?? null,
@@ -225,9 +227,21 @@ export function BrowserAgentWindow() {
 				// normal page stream or the user's own refresh.
 			}
 		});
+		const unlistenTab = browserService.listenTabEvents((event) => {
+			// The panel renders tabs from the view stream and NEVER from this
+			// event — a created tab is already on its way. What this stream is for
+			// is the failure: a refused create used to be silent, and silence is
+			// indistinguishable from "still working".
+			if (event.kind !== "create_failed") return;
+			setError("Could not open a new tab. Try again.");
+			// Prose, not the native code: `HOST_ENV_FAILED: the embedded browser
+			// is not running` is a runtime state, not something a person can act on.
+			void event.error;
+		});
 		return () => {
 			unlisten?.();
 			unlistenHost?.();
+			unlistenTab?.();
 		};
 		// `perceive` is stable for the life of the intent; re-running this on every
 		// intent change would re-perceive in a loop.
