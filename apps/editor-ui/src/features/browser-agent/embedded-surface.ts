@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { browserService } from "./browser-agent-client";
+import { browserService, describeGeometryProof } from "./browser-agent-client";
 import type { EmbeddedBounds, EmbeddedSession } from "./browser-agent-client";
 
 /**
@@ -62,6 +62,15 @@ export interface EmbeddedSurfaceState {
 	 * rendered layout disagree, the disagreement is now a number.
 	 */
 	placement: SurfacePlacement | null;
+	/**
+	 * One line describing where the child window actually is, versus where the
+	 * layout asked for it. `null` until a measurement exists.
+	 *
+	 * Surfaced on the hook's return rather than only to the console so a desktop
+	 * acceptance run can read it off the component during a live session — which
+	 * is the only situation it can be gathered in.
+	 */
+	geometry: string | null;
 }
 
 /** Native's answer to one surface report. */
@@ -133,6 +142,7 @@ export function useEmbeddedBrowserSurface(
 	const [session, setSession] = useState<EmbeddedSession | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [placement, setPlacement] = useState<SurfacePlacement | null>(null);
+	const [geometry, setGeometry] = useState<string | null>(null);
 
 	// Mutable loop state. These are refs, not state, because nothing renders
 	// from them: a `setState` per animation frame would itself be a repaint
@@ -207,6 +217,36 @@ export function useEmbeddedBrowserSurface(
 				lastVisible.current = true;
 				setPlacement(applied);
 				setError(null);
+				// Ask Windows where the child window actually ended up, and say
+				// so out loud.
+				//
+				// `setSurface`'s reply is our own bookkeeping: it reports what we
+				// asked for, not what the window manager did. This compares that
+				// against `GetWindowRect` on the real HWND, in screen coordinates,
+				// which is the only way to tell a placement fault from a paint or
+				// input-routing fault. A zero delta beside a clipped screenshot is
+				// a real result: it exonerates geometry.
+				//
+				// Best-effort and one line. It must never be able to break
+				// placement — a diagnostic that can fail the thing it measures is
+				// worse than no diagnostic.
+				try {
+					const proof = await browserService.geometryProof(
+						current.x,
+						current.y,
+						current.width,
+						current.height,
+					);
+					if (cancelled) return;
+					const line = describeGeometryProof(proof);
+					setGeometry(line);
+					if (typeof console !== "undefined" && console.info) {
+						console.info(line);
+					}
+				} catch {
+					// No window to measure yet, or the host is not up. Say nothing:
+					// "no proof" must not read as "geometry is wrong".
+				}
 				// The panel is up, so hydrate from the same snapshot the host is
 				// publishing — no second `status()` that could disagree with it.
 				const next2 = await browserService.embeddedSession();
@@ -294,5 +334,5 @@ export function useEmbeddedBrowserSurface(
 		};
 	}, [surfaceRef, enabled]);
 
-	return { session, error, placement };
+	return { session, error, placement, geometry };
 }
