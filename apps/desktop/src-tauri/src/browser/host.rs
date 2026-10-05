@@ -202,6 +202,116 @@ pub enum TabState {
 /// "tab-3" in a tab strip tells the user nothing and reads as a bug.
 const NEW_TAB_LABEL: &str = "New Tab";
 
+/// Where the browser is in its first-open lifecycle.
+///
+/// Native owns this and the panel only displays it. It exists because "the
+/// browser exists" and "the browser is usable" were the same boolean, and they
+/// are not: a host can be live while its surface has no bounds, shown, or a
+/// page that answers. Each of those is a different failure with a different
+/// fix, and a panel that only knows `live: true` reports all of them as "the
+/// browser is black".
+///
+/// The stages are strictly ordered and a browser never moves backwards *within
+/// one session generation* — except that hiding the child window does not
+/// un-ready it. `Closed` is where both creation failure and an explicit destroy
+/// end up, and a new generation always restarts at `Starting`, because nothing
+/// cached about the old browser — bounds included — addresses the new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserReadiness {
+    /// No controller. The starting point, and where failures return.
+    Closed,
+    /// `ensure` is creating the environment and the first tab.
+    Starting,
+    /// A controller is attached and the session is live. Nothing about
+    /// geometry is known yet.
+    HostReady,
+    /// Bounds have been applied at least once this generation. The child may
+    /// still be hidden.
+    SurfaceReady,
+    /// The child window is on screen at applied bounds.
+    Visible,
+    /// The page answered a CDP round trip while visible. This — and only
+    /// this — means "the user can touch it". A shown window whose document
+    /// never answers is shown and broken, and the panel must be able to say so.
+    Interactive,
+}
+
+impl BrowserReadiness {
+    fn rank(self) -> u8 {
+        match self {
+            BrowserReadiness::Closed => 0,
+            BrowserReadiness::Starting => 1,
+            BrowserReadiness::HostReady => 2,
+            BrowserReadiness::SurfaceReady => 3,
+            BrowserReadiness::Visible => 4,
+            BrowserReadiness::Interactive => 5,
+        }
+    }
+}
+
+/// One lifecycle event. The state machine is pure over `(state, event)` so the
+/// rules are pinned by unit tests rather than by launching a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadinessEvent {
+    /// Creation began.
+    EnsureStarted,
+    /// Creation succeeded; the session is live.
+    HostLive,
+    /// Creation failed and the host is not live.
+    HostFailed,
+    /// Bounds were applied for this generation.
+    BoundsApplied,
+    /// The child window was shown.
+    Shown,
+    /// The child window was hidden. Deliberately NOT a regression: hiding is a
+    /// normal state (panel closed, tab switched away), and treating it as
+    /// unreadiness would flap the panel between "ready" and "starting" on every
+    /// hide.
+    Hidden,
+    /// A CDP round trip succeeded while visible.
+    PageAnswered,
+    /// The host was destroyed or the controller died.
+    Destroyed,
+}
+
+/// The readiness transition. Total: every `(state, event)` pair has an answer,
+/// so no caller can put the browser in a state the panel cannot display.
+///
+/// The one non-obvious rule is `Hidden`: it changes nothing, ever. The previous
+/// design treated "not visible" as "not ready", which meant a restored panel
+/// re-ran the whole starting sequence in the UI — including the "starting…"
+/// state — for a browser that had been interactive seconds earlier.
+pub fn advance_readiness(state: BrowserReadiness, event: ReadinessEvent) -> BrowserReadiness {
+    use BrowserReadiness as S;
+    use ReadinessEvent as E;
+match (state, event) {
+        // A new generation always restarts the story.
+        (_, E::EnsureStarted) => S::Starting,
+        (_, E::HostLive) => S::HostReady,
+        (_, E::Destroyed) => S::Closed,
+        // Creation failed: back to Closed, but only if we were still starting.
+        // A failure reported against a live browser is a lie about the wrong
+        // thing and must not touch the state.
+        (S::Starting, E::HostFailed) => S::Closed,
+        (current, E::HostFailed) => current,
+        // Bounds and visibility advance monotonically.
+        (S::HostReady, E::BoundsApplied) => S::SurfaceReady,
+        (S::SurfaceReady, E::Shown) => S::Visible,
+        // Hiding changes nothing, ever. The previous design treated "not
+        // visible" as "not ready", which meant a restored panel re-ran the
+        // whole starting sequence in the UI — including the "starting…" state —
+        // for a browser that had been interactive seconds earlier.
+        (current, E::Hidden) => current,
+        // Interactive requires visibility: a page that answers while the host
+        // is up but the surface is not yet placed must not skip ahead.
+        (S::Visible, E::PageAnswered) => S::Interactive,
+        (current, E::PageAnswered) if current.rank() < S::Visible.rank() => current,
+        // Anything else is already at least as far along; the event is stale.
+        (current, _) => current,
+    }
+}
+
 /// The outcome of one atomic surface placement: what React asked for, what the
 /// geometry rules decided, and what the child window actually got.
 ///
@@ -278,6 +388,12 @@ pub struct HostSessionInfo {
     pub url: Option<String>,
     /// Current document title, read through CDP.
     pub title: Option<String>,
+    /// First-open lifecycle stage: closed → starting → host → surface →
+    /// visible → interactive. `live` says a controller is attached; this says
+    /// whether the browser can actually be touched. A live browser stuck at
+    /// `host_ready` has no bounds; stuck at `visible` has a page that never
+    /// answers. The panel renders readiness, not just liveness.
+    pub readiness: BrowserReadiness,
     /// Monotonic generation of the browser session. Bumped every time the host
     /// transitions dead→live and on destroy, so a panel can tell "the browser
     /// I knew" from "a browser that restarted underneath me" and drop
@@ -603,7 +719,8 @@ mod imp {
         Cancellation, FairQueue, PerceiveSlotGuard, PerceiveSlots, Priority, TabQueues,
     };
     use super::{
-        hostname_of, CssRectWire, SurfacePlacement, TabState, NEW_TAB_LABEL,
+        advance_readiness, hostname_of, BrowserReadiness, CssRectWire, ReadinessEvent,
+        SurfacePlacement, TabState, NEW_TAB_LABEL,
     };
     use super::PERCEIVE_COALESCE_WAIT;
     use std::cell::RefCell;
@@ -991,6 +1108,10 @@ impl Tab {
 /// Session generation for [`HostSessionInfo::session_generation`].
     /// Bumped on dead→live transitions and on destroy.
     session_generation: std::sync::atomic::AtomicU64,
+        /// First-open lifecycle stage. Advanced only; never regressed except by
+        /// destroy and by a new generation. See [`advance_readiness`] for why
+        /// each stage exists and what failing in it means.
+        readiness: Mutex<BrowserReadiness>,
         /// Rank floor applied to every CDP admission while a command is in flight.
         ///
         /// The mechanism behind "user input takes priority". Cost-based ranking
@@ -1022,7 +1143,9 @@ impl Tab {
                     PERCEIVE_COALESCE_WAIT,
                 ),
 view_seq: std::sync::atomic::AtomicU64::new(0),
-        session_generation: std::sync::atomic::AtomicU64::new(0),
+                session_generation: std::sync::atomic::AtomicU64::new(0),
+                // No controller, no bounds, no page: Closed is the only honest stage.
+                readiness: Mutex::new(BrowserReadiness::Closed),
         // Rank floor for CDP admission, set for the duration of one command by
         // whoever initiated it. `u8::MAX` means "no floor", i.e. an ordinary
         // agent request ranked purely by cost.
@@ -1045,6 +1168,23 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
     fn note_session(host: &Arc<Shared>) {
         host.session_generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Record one readiness stage. Bumps the view sequence exactly when the
+    /// stage actually moved, so React cannot miss a transition and is never
+    /// woken for a non-transition.
+    fn note_readiness(host: &Arc<Shared>, event: ReadinessEvent) {
+        let mut readiness = lock(&host.readiness);
+        let next = advance_readiness(*readiness, event);
+        if next != *readiness {
+            *readiness = next;
+            drop(readiness);
+            note_view(host);
+            ai_trace(
+                "browser-readiness",
+                format!("stage={next:?} event={event:?}"),
+            );
+        }
     }
 
     /// The admission queue for one tab's CDP work.
@@ -1159,6 +1299,10 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             // session must survive the panel being closed and reopened.
             return Ok(());
         }
+        // Creation begins. From here on every stage is recorded, because a
+        // first open that fails must be able to say WHERE it failed — "the
+        // browser is black" is not a diagnosis.
+        note_readiness(host, ReadinessEvent::EnsureStarted);
         // COM is initialized on the UI thread inside `on_ui_thread`, where the
         // WebView2 objects are actually created — never here. Initializing the
         // *command* thread's apartment did nothing for the creation call and
@@ -1180,8 +1324,10 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         note_session(host);
         note_view(host);
         if is_live(host) {
+            note_readiness(host, ReadinessEvent::HostLive);
             Ok(())
         } else {
+            note_readiness(host, ReadinessEvent::HostFailed);
             Err(format!(
                 "{HOST_CONTROLLER_FAILED}: the embedded browser did not come up"
             ))
@@ -1781,6 +1927,12 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         let captured = Arc::clone(host);
         on_ui_thread(app, "visibility", move |_platform| apply_visible(&captured, visible))?;
         note_view(host);
+        // Visibility is a lifecycle stage. Hiding deliberately changes nothing
+        // (see the `Hidden` rule); showing advances when there are bounds to show.
+        note_readiness(
+            host,
+            if visible { ReadinessEvent::Shown } else { ReadinessEvent::Hidden },
+        );
         Ok(())
     }
 
@@ -1832,6 +1984,13 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         // One structural mutation, one sequence bump: React sees the new
         // geometry as one coherent view rather than two half-applied ones.
         note_view(host);
+        // And one readiness update, because geometry is a lifecycle stage, not
+        // just a rectangle. A placement that lands advances the story;
+        // visibility decides how far.
+        note_readiness(host, ReadinessEvent::BoundsApplied);
+        if placement.visible {
+            note_readiness(host, ReadinessEvent::Shown);
+        }
         ai_trace(
             "browser-surface",
             format!(
@@ -1979,6 +2138,13 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             Err(error) => Err(error),
             Ok(()) => wait_cancellable(host, rx, CDP_TIMEOUT_MS, "CDP call"),
         };
+        // A completed round trip is proof the page is drivable. The transition
+        // only advances from `Visible`, so probes that run while the child is
+        // hidden — session listings, background tabs — cannot skip the browser
+        // ahead to Interactive.
+        if outcome.is_ok() {
+            note_readiness(host, ReadinessEvent::PageAnswered);
+        }
         ai_trace(
             "browser-cdp-stage",
             format!(
@@ -2048,6 +2214,9 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 view_seq,
                 tabs: Vec::new(),
                 active_tab_id: None,
+                // No controller at all: Closed is the only honest stage,
+                // whatever the rest of the record says.
+                readiness: BrowserReadiness::Closed,
             };
         }
         // One probe, for the active tab only — and its answer is cached onto the tab
@@ -2071,6 +2240,10 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             view_seq,
             tabs,
             active_tab_id: active,
+            // Read from the lock, not derived here: every transition above
+            // went through `note_readiness`, and re-deriving it from `visible`
+            // would be a second authority disagreeing with the first.
+            readiness: *lock(&host.readiness),
         }
     }
 
@@ -2199,6 +2372,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         // old browser — tabs, URLs, titles — addresses anything anymore.
         note_session(host);
         note_view(host);
+        note_readiness(host, ReadinessEvent::Destroyed);
         Ok(())
     }
 
@@ -3053,6 +3227,7 @@ mod imp {
             view_seq: 0,
             tabs: Vec::new(),
             active_tab_id: None,
+            readiness: BrowserReadiness::Closed,
         }
     }
 
@@ -3103,6 +3278,7 @@ mod tests {
                 title_seq: 2,
             }],
             active_tab_id: Some("tab-1".to_string()),
+            readiness: BrowserReadiness::Interactive,
         };
         let json = serde_json::to_string(&info).expect("session info must serialize");
         assert!(json.contains(r#""bounds":{"x":5,"y":6,"width":7,"height":8}"#), "{json}");
@@ -3125,6 +3301,7 @@ mod tests {
             view_seq: 0,
             tabs: Vec::new(),
             active_tab_id: None,
+            readiness: BrowserReadiness::Closed,
         };
         assert!(!info.visible);
         assert_eq!(info.bounds.area(), 560 * 480);
@@ -3201,6 +3378,7 @@ mod tests {
             view_seq: 2,
             tabs: Vec::new(),
             active_tab_id: None,
+            readiness: BrowserReadiness::Visible,
         };
         let json = serde_json::to_string(&info).expect("session info must serialize");
         assert!(json.contains("\"childHandle\":1234"), "{json}");
@@ -3210,6 +3388,112 @@ mod tests {
         assert!(json.contains("\"activeTabId\":null"), "{json}");
         assert!(!json.contains("child_handle"), "{json}");
 
+    }
+}
+
+/// First-open lifecycle, pinned as the sequence a black browser is debugged by.
+///
+/// The failure this replaces: `live: true` was the only state the panel knew,
+/// and a browser that was live but boundless, hidden, or silent all presented
+/// identically. Each stage now names where an open stopped, and the tests below
+/// pin the transition rules without launching a window.
+#[cfg(test)]
+mod readiness_tests {
+    use super::{
+        advance_readiness, BrowserReadiness as S, ReadinessEvent as E,
+    };
+
+    /// The whole first open, in order. Skipping a stage is not allowed: a page
+    /// that answers before it is shown must not mark the browser interactive,
+    /// or a background tab's probe would declare an invisible browser usable.
+    #[test]
+    fn a_first_open_walks_every_stage_in_order() {
+        let mut state = S::Closed;
+        for (event, expected) in [
+            (E::EnsureStarted, S::Starting),
+            (E::HostLive, S::HostReady),
+            (E::BoundsApplied, S::SurfaceReady),
+            (E::Shown, S::Visible),
+            (E::PageAnswered, S::Interactive),
+        ] {
+            state = advance_readiness(state, event);
+            assert_eq!(state, expected, "after {event:?}");
+        }
+    }
+
+    /// A page answering early must not skip ahead. Interactive requires
+    /// visibility; this is the rule that stops a background probe from
+    /// declaring an unshown browser usable.
+    #[test]
+    fn a_page_that_answers_before_it_is_shown_changes_nothing() {
+        assert_eq!(
+            advance_readiness(S::HostReady, E::PageAnswered),
+            S::HostReady
+        );
+        assert_eq!(
+            advance_readiness(S::SurfaceReady, E::PageAnswered),
+            S::SurfaceReady
+        );
+        assert_eq!(
+            advance_readiness(S::Closed, E::PageAnswered),
+            S::Closed
+        );
+    }
+
+    /// Hiding is not unreadiness. The previous coupling made a restored panel
+    /// re-run the starting sequence — "starting…" for a browser that had been
+    /// interactive seconds earlier — and made hide/show flap the state.
+    #[test]
+    fn hiding_never_regresses_the_browser() {
+        for stage in [
+            S::Closed,
+            S::HostReady,
+            S::SurfaceReady,
+            S::Visible,
+            S::Interactive,
+        ] {
+            assert_eq!(
+                advance_readiness(stage, E::Hidden),
+                stage,
+                "{stage:?} must survive being hidden"
+            );
+        }
+    }
+
+    /// A creation failure only closes a browser that was still starting. A
+    /// failure reported against a live browser is evidence about the wrong
+    /// thing, and must not demote it.
+    #[test]
+    fn a_failed_creation_closes_only_a_browser_that_was_starting() {
+        assert_eq!(advance_readiness(S::Starting, E::HostFailed), S::Closed);
+        assert_eq!(advance_readiness(S::Visible, E::HostFailed), S::Visible);
+        assert_eq!(
+            advance_readiness(S::Interactive, E::HostFailed),
+            S::Interactive
+        );
+    }
+
+    /// Destroy always closes, and a new generation always restarts. Nothing
+    /// cached — bounds included — addresses the next browser.
+    #[test]
+    fn destroy_closes_from_anywhere_and_a_new_ensure_restarts() {
+        for stage in [
+            S::Starting,
+            S::HostReady,
+            S::SurfaceReady,
+            S::Visible,
+            S::Interactive,
+        ] {
+            assert_eq!(advance_readiness(stage, E::Destroyed), S::Closed);
+            assert_eq!(
+                advance_readiness(S::Closed, E::EnsureStarted),
+                S::Starting
+            );
+        }
+        // Serialises in snake_case for the React client, like everything else
+        // on this wire.
+        let json = serde_json::to_string(&S::Interactive).expect("readiness must serialize");
+        assert_eq!(json, r#""interactive""#, "{json}");
     }
 }
 
