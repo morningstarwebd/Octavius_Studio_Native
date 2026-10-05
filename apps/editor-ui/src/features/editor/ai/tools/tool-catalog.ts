@@ -273,7 +273,10 @@ function familiesFor(cap: Capability): CapabilityFamily[] {
 					id === "browser_perceive" ||
 					// Reads the runtime's own ledger; it opens nothing, so it
 					// belongs with the observers rather than the actions.
-					id === "browser_research_status"
+					id === "browser_research_status" ||
+					// Pure projection over already-returned candidates: no
+					// native calls, no acquisition, no observable change.
+					id === "browser_media_present"
 				) {
 					return ["browser", "project_validate"];
 				}
@@ -297,7 +300,11 @@ function readOnlyFor(cap: Capability, families: CapabilityFamily[]): boolean {
 	// `browser_hover` only moves the pointer - neither mutates the page. Getting
 	// this wrong in the permissive direction lets a profile treat an action as
 	// safe; getting it wrong the other way makes the catalog useless.
-	if (id === "browser_observe" || id === "browser_wait" || id === "browser_perceive") {
+	if (
+		id === "browser_observe" ||
+		id === "browser_wait" ||
+		id === "browser_perceive"
+	) {
 		return true;
 	}
 	if (id === "browser_hover") return true;
