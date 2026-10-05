@@ -2023,6 +2023,28 @@ async fn octavius_browser_host_set_bounds(
 }
 
 #[tauri::command]
+async fn octavius_browser_host_set_surface(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    visible: bool,
+) -> Result<browser::host::SurfacePlacement, String> {
+    use tauri::Manager as _;
+    let scale = app
+        .get_webview_window("main")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    let rect = browser::region::CssRect::new(x, y, width, height);
+    // Geometry and visibility leave together, or not at all: two commands meant
+    // two moments where a native event or a second report could slip between a
+    // placement and the show that used it.
+    state.browser_host.set_surface(&app, rect, scale, visible)
+}
+
+#[tauri::command]
 async fn octavius_browser_host_set_visible(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -7124,6 +7146,7 @@ pub fn run() {
         octavius_browser_window_front,
         octavius_browser_host_ensure,
         octavius_browser_host_set_bounds,
+            octavius_browser_host_set_surface,
         octavius_browser_host_set_visible,
         octavius_browser_host_session_info,
         octavius_browser_host_destroy,
