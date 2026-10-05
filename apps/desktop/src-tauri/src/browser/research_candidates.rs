@@ -55,6 +55,16 @@ pub struct MediaCandidate {
     /// Thumbnail/poster for the **human** UI. The model never needs pixels to
     /// know which card is "the second one".
     pub preview_url: Option<String>,
+    /// Direct-media evidence observed on the page this candidate was read
+    /// from, most-authoritative first. `Some` in the first entry means the
+    /// URL was seen by the browser, never inferred. See
+    /// [`observed_media`] for what does and does not qualify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_media_url: Option<String>,
+    /// The full observed set, kept so acquisition can choose against the
+    /// evidence (kind, dimensions) instead of trusting one arbitrary URL.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observed_media: Vec<ObservedMedia>,
     pub duration_ms: Option<u64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -189,6 +199,142 @@ fn is_direct_media(href: Option<&str>) -> bool {
         }
         None => false,
     }
+}
+
+/// Direct-media evidence observed on the source page.
+///
+/// `Some` means: the browser actually saw this URL as a media resource while
+/// reading the candidate's page. That is the whole invariant, and it is what
+/// makes the URL safe to hand to acquisition later — the tab is recycled
+/// long before acquisition runs, so this captured evidence is the only
+/// legitimate bridge between research and download.
+///
+/// What is deliberately NOT evidence, ever:
+///
+/// - the page URL itself (`…/video/123` is not `…/video/123.mp4`),
+/// - a preview/poster/og:image URL unless the page ALSO exposed that exact
+///   URL as a media resource,
+/// - a guessed or assembled URL of any kind.
+///
+/// Only three page-observed sources qualify, in this fixed order, so the
+/// selection is deterministic rather than "whichever came first":
+///
+/// 1. a `<video>`/`<source>` element's resolved `src` (a real media element),
+/// 2. an exposed download href that IS a media file (the page points at it),
+/// 3. an `<img>` element's resolved `src` when nothing above qualifies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ObservedMedia {
+    pub url: String,
+    pub kind: ObservedMediaKind,
+    /// Which page structure produced this URL — the audit trail for why we
+    /// believe it. Never omitted.
+    pub evidence: ObservedMediaEvidence,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObservedMediaKind {
+    Video,
+    Image,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObservedMediaEvidence {
+    /// A `<video>` or `<source>` element's resolved source.
+    VideoElement,
+    /// An anchor the page exposes whose href is a media file.
+    DownloadHref,
+    /// An `<img>` element's resolved source.
+    ImageElement,
+}
+
+/// Every media URL this probe actually observed, most-authoritative first.
+/// Pure, so all of it is unit-tested without a browser.
+pub fn observed_media(probe: &serde_json::Value, page_url: &str) -> Vec<ObservedMedia> {
+    let mut out: Vec<ObservedMedia> = Vec::new();
+    let mut push = |url: Option<String>,
+                    kind: ObservedMediaKind,
+                    evidence: ObservedMediaEvidence,
+                    width: Option<u32>,
+                    height: Option<u32>,
+                    duration_ms: Option<u64>| {
+        let Some(url) = url else { return };
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return;
+        }
+        // The page's own URL is never its media file.
+        if page_url.eq_ignore_ascii_case(&url) {
+            return;
+        }
+        if out.iter().any(|seen| seen.url == url) {
+            return;
+        }
+        out.push(ObservedMedia {
+            url,
+            kind,
+            evidence,
+            width,
+            height,
+            duration_ms,
+        });
+    };
+
+    if let Some(list) = probe.get("videos").and_then(|value| value.as_array()) {
+        for video in list {
+            push(
+                text(video.get("src")),
+                ObservedMediaKind::Video,
+                ObservedMediaEvidence::VideoElement,
+                number(video.get("width")).map(|value| value as u32),
+                number(video.get("height")).map(|value| value as u32),
+                number(video.get("duration")).filter(|value| *value > 0),
+            );
+        }
+    }
+    if let Some(href) = text(probe.get("downloadHref")) {
+        if is_direct_media(Some(&href)) {
+            push(
+                Some(href),
+                ObservedMediaKind::Video,
+                ObservedMediaEvidence::DownloadHref,
+                None,
+                None,
+                None,
+            );
+        }
+    }
+    if let Some(list) = probe.get("images").and_then(|value| value.as_array()) {
+        for image in list {
+            push(
+                text(image.get("src")),
+                ObservedMediaKind::Image,
+                ObservedMediaEvidence::ImageElement,
+                number(image.get("width")).map(|value| value as u32),
+                number(image.get("height")).map(|value| value as u32),
+                None,
+            );
+        }
+    }
+    out
+}
+
+/// Pick the observed URL to acquire for a requested kind.
+///
+/// Selection is evidence-driven and explicit, never "whatever came first":
+/// the first entry whose observed kind matches the request. A page that
+/// exposed only images yields NO video evidence — which is the honest
+/// answer, and much better than handing the pipeline a JPEG that fails
+/// magic validation three stages later.
+pub fn select_observed<'a>(
+    observed: &'a [ObservedMedia],
+    kind: ObservedMediaKind,
+) -> Option<&'a ObservedMedia> {
+    observed.iter().find(|media| media.kind == kind)
 }
 
 /// Shape one probe payload into a candidate.
@@ -415,11 +561,19 @@ pub fn normalize(
     };
 
     let url = text(probe.get("url")).unwrap_or_else(|| provenance_url.to_string());
+    // Captured HERE, while the page is still open: the tab is recycled long
+    // before acquisition runs, so evidence not captured now is gone. The
+    // preview is never promoted on its own — only a URL the page exposed as a
+    // media resource qualifies (see `observed_media`).
+    let observed = observed_media(probe, &url);
+    let direct_media_url = observed.first().map(|media| media.url.clone());
     MediaCandidate {
         source_domain: crate::browser::research_budget::registrable_domain(&url)
             .unwrap_or_else(|| "unknown".to_string()),
         title: text(probe.get("title")),
         preview_url,
+        direct_media_url,
+        observed_media: observed,
         duration_ms,
         width,
         height,
@@ -455,6 +609,214 @@ mod tests {
             }],
             "images": []
         })
+    }
+
+    #[test]
+    fn an_observed_video_element_becomes_direct_media_evidence() {
+        // The exact bridge 8.2 needed: the page exposed <video src>, and that
+        // observed URL is now carried by the candidate.
+        let candidate = normalize(&payload(), "https://fallback.example", Some("tab-2"));
+        assert_eq!(
+            candidate.direct_media_url.as_deref(),
+            Some("https://videos.pexels.com/a.mp4")
+        );
+        assert_eq!(
+            candidate.observed_media[0].evidence,
+            ObservedMediaEvidence::VideoElement
+        );
+        assert_eq!(candidate.observed_media[0].kind, ObservedMediaKind::Video);
+    }
+
+    #[test]
+    fn an_observed_image_becomes_evidence_when_no_video_qualifies() {
+        let probe = json!({
+            "url": "https://site.example/gallery",
+            "title": "Gallery",
+            "ogImage": "https://site.example/social.jpg",
+            "videos": [],
+            "images": [{
+                "src": "https://site.example/photo.jpg",
+                "width": 1600u64,
+                "height": 900u64
+            }]
+        });
+        let candidate = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(
+            candidate.direct_media_url.as_deref(),
+            Some("https://site.example/photo.jpg")
+        );
+        assert_eq!(
+            candidate.observed_media[0].evidence,
+            ObservedMediaEvidence::ImageElement
+        );
+    }
+
+    #[test]
+    fn an_exposed_download_href_is_evidence_but_a_non_media_href_is_not() {
+        // The page pointing at a real media file IS observed evidence.
+        let with_file = json!({
+            "url": "https://site.example/clip",
+            "title": "Clip",
+            "downloadHref": "https://site.example/files/clip.mp4",
+            "videos": [],
+            "images": []
+        });
+        let candidate = normalize(&with_file, "https://fallback.example", None);
+        assert_eq!(
+            candidate.direct_media_url.as_deref(),
+            Some("https://site.example/files/clip.mp4")
+        );
+        assert_eq!(
+            candidate.observed_media[0].evidence,
+            ObservedMediaEvidence::DownloadHref
+        );
+
+        // A "download" anchor that leads to a page is NOT a media file.
+        let page_link = json!({
+            "url": "https://site.example/clip",
+            "title": "Clip",
+            "downloadHref": "https://site.example/checkout",
+            "downloadLabel": "Download",
+            "videos": [],
+            "images": []
+        });
+        let candidate = normalize(&page_link, "https://fallback.example", None);
+        assert_eq!(
+            candidate.direct_media_url, None,
+            "an anchor to a page is never media evidence"
+        );
+        assert_eq!(candidate.downloadability, Downloadability::Interactive);
+    }
+
+    #[test]
+    fn a_preview_url_alone_is_never_promoted_to_evidence() {
+        // The forbidden inference. og:image/poster are real images the page
+        // shows, but they are not the asset — and here the page exposes no
+        // media resource at all, so there is nothing to promote.
+        let probe = json!({
+            "url": "https://site.example/clip",
+            "title": "Clip",
+            "ogImage": "https://site.example/social-preview.jpg",
+            "videos": [{ "src": null, "poster": "https://site.example/poster.jpg" }],
+            "images": []
+        });
+        let candidate = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(candidate.preview_url.as_deref(), Some("https://site.example/social-preview.jpg"));
+        assert_eq!(
+            candidate.direct_media_url, None,
+            "preview_url must never become direct_media_url"
+        );
+        assert!(candidate.observed_media.is_empty());
+    }
+
+    #[test]
+    fn the_page_url_is_never_its_own_media_evidence() {
+        let probe = json!({
+            "url": "https://site.example/video/123",
+            "title": "Clip",
+            "videos": [{ "src": "https://site.example/video/123" }],
+            "images": []
+        });
+        let candidate = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(
+            candidate.direct_media_url, None,
+            "a page URL is not a media URL"
+        );
+    }
+
+    #[test]
+    fn a_guessed_extension_is_impossible_by_construction() {
+        // Nothing in normalize appends, rewrites or completes a URL: the only
+        // strings it can emit are strings the probe returned. A page exposing
+        // an extensionless URL yields exactly that URL, never a `.mp4` guess.
+        let probe = json!({
+            "url": "https://site.example/video/123",
+            "title": "Clip",
+            "videos": [{ "src": "https://cdn.example/stream/123" }],
+            "images": []
+        });
+        let candidate = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(
+            candidate.direct_media_url.as_deref(),
+            Some("https://cdn.example/stream/123")
+        );
+        assert!(!candidate
+            .direct_media_url
+            .as_deref()
+            .unwrap_or("")
+            .ends_with(".mp4"));
+    }
+
+    #[test]
+    fn multiple_observed_urls_select_deterministically() {
+        // Order is authority (video element, then download href, then image),
+        // never "whichever the DOM happened to yield". Same input, same pick,
+        // every time.
+        let probe = json!({
+            "url": "https://site.example/clip",
+            "title": "Clip",
+            "ogImage": "https://site.example/social.jpg",
+            "downloadHref": "https://site.example/dl/clip.webm",
+            "videos": [
+                { "src": "https://cdn.example/first.mp4", "width": 640u64, "height": 360u64 },
+                { "src": "https://cdn.example/second.mp4", "width": 1920u64, "height": 1080u64 }
+            ],
+            "images": [{ "src": "https://site.example/photo.jpg" }]
+        });
+        let first = normalize(&probe, "https://fallback.example", None);
+        let second = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(first.direct_media_url, second.direct_media_url);
+        assert_eq!(
+            first.direct_media_url.as_deref(),
+            Some("https://cdn.example/first.mp4"),
+            "video elements outrank the download href, which outranks images"
+        );
+        assert_eq!(first.observed_media.len(), 4);
+        // The whole set is retained so acquisition can choose on evidence.
+        assert!(first
+            .observed_media
+            .iter()
+            .any(|m| m.url == "https://cdn.example/second.mp4" && m.width == Some(1920)));
+    }
+
+    #[test]
+    fn observed_evidence_survives_serialization_and_a_dead_tab() {
+        // The recycling fact: by acquisition time the tab is gone. The
+        // evidence must live in the candidate itself, so a round trip through
+        // the persisted session keeps it.
+        let candidate = normalize(&payload(), "https://fallback.example", Some("tab-2"));
+        let json = serde_json::to_string(&candidate).unwrap();
+        let back: MediaCandidate = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.direct_media_url, candidate.direct_media_url);
+        assert_eq!(back.observed_media, candidate.observed_media);
+        assert_eq!(back.observed_media[0].url, "https://videos.pexels.com/a.mp4");
+    }
+
+    #[test]
+    fn a_candidate_without_media_evidence_stays_empty_rather_than_guessed() {
+        let probe = json!({ "url": "https://site.example/page", "title": "Page" });
+        let candidate = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(candidate.direct_media_url, None);
+        assert!(candidate.observed_media.is_empty());
+        // A title is enough to present the page; it is NOT enough to claim a
+        // file exists. Presentable and acquirable are different questions.
+        assert!(candidate.is_presentable());
+        assert_eq!(candidate.downloadability, Downloadability::Unknown);
+    }
+
+    #[test]
+    fn non_http_media_urls_are_not_evidence() {
+        let probe = json!({
+            "url": "https://site.example/clip",
+            "title": "Clip",
+            "videos": [{ "src": "blob:https://site.example/1234" }],
+            "images": [{ "src": "data:image/png;base64,AAAA" }]
+        });
+        let candidate = normalize(&probe, "https://fallback.example", None);
+        assert_eq!(
+            candidate.direct_media_url, None,
+            "blob:/data: URLs are not fetchable media evidence"
+        );
     }
 
     #[test]
