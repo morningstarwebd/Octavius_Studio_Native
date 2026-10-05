@@ -112,6 +112,13 @@ pub struct ResearchSession {
     /// Every discovery pass this task has run, in order. The lead pool is the
     /// union of what they found; this is the record of what was asked.
     pub discovery_history: Vec<DiscoveryRound>,
+    /// The asset goal for requests that ask for files, plus the attempt
+    /// ledger. Kept SEPARATE from coverage (ledger), floors (candidates)
+    /// and discovery (leads/history): yield is its own metric, and a run
+    /// can meet coverage while failing fulfillment. Additive and optional
+    /// so tasks that never asked for assets are untouched.
+    #[serde(default)]
+    pub asset_goal: Option<super::research_fulfillment::AssetGoal>,
     /// The physical working set: which tabs exist, and which may be recycled.
     pub tabs: BTreeMap<String, ResearchTab>,
     /// Backs `ResearchTab::last_used`.
@@ -296,6 +303,7 @@ impl ResearchSession {
             outcomes: Vec::new(),
             ledger: ResearchLedger::new(),
             discovery_history: Vec::new(),
+            asset_goal: None,
             tabs: BTreeMap::new(),
             tab_clock: 0,
             no_progress_streak: 0,
@@ -850,6 +858,8 @@ mod tests {
             source_domain: "example.com".to_string(),
             title: Some("a clip".to_string()),
             preview_url: None,
+            direct_media_url: None,
+            observed_media: Vec::new(),
             duration_ms: None,
             width: None,
             height: None,
@@ -1543,6 +1553,8 @@ mod tests {
             source_domain: "example".into(),
             title: Some("A".into()),
             preview_url: None,
+            direct_media_url: None,
+            observed_media: Vec::new(),
             duration_ms: Some(4_000),
             width: None,
             height: None,
