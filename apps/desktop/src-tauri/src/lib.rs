@@ -2044,6 +2044,40 @@ async fn octavius_browser_host_set_surface(
     state.browser_host.set_surface(&app, rect, scale, visible)
 }
 
+/// Every rectangle involved in placing the browser, in one comparable space.
+///
+/// This exists so the "the browser is clipped" question has an arithmetic answer
+/// instead of a screenshot argument. It compares what React measured against what
+/// Windows actually did with the child window, both in screen coordinates, and
+/// returns the deltas plus a verdict.
+///
+/// Read `within_tolerance` like this:
+///
+/// * `true`  — the child window is where the layout asked for it. If the page is
+///   still clipped, geometry is exonerated and the fault is input routing or
+///   paint order.
+/// * `false` — a named axis disagrees, so the CSS→device→screen transform or the
+///   placement is wrong, and `dom_css` vs `expected_screen` says which leg.
+/// * `null`  — there is no child window to measure, so nothing was proven.
+#[tauri::command]
+async fn octavius_browser_host_geometry_proof(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<browser::region::GeometryProof, String> {
+    use tauri::Manager as _;
+    let scale = app
+        .get_webview_window("main")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(1.0);
+    state
+        .browser_host
+        .geometry_proof(&app, browser::region::CssRect::new(x, y, width, height), scale)
+}
+
 #[tauri::command]
 async fn octavius_browser_host_set_visible(
     app: tauri::AppHandle,
