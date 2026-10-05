@@ -292,3 +292,91 @@ test("INTAKE: opening a second intent supersedes the first", () => {
 	);
 	assert.notEqual(first.id, second.id);
 });
+// ── routing: open-browser is not research, and research_only is actually used ──
+
+
+test("ROUTING: the research phase is composed from research_only, not the grant", () => {
+	// THE live failure: 113 tools where 11 were intended. The grant is
+	// monotonically growing and was already holding `editor_core` from the turn
+	// that opened the browser, so composing from the grant handed over all 67
+	// editor tools plus the coordinator.
+	const src = readFileSync(
+		"src/features/editor/ai/hooks/use-agent-chat.ts",
+		"utf8",
+	);
+	const intentBranch = src.slice(
+		src.indexOf("if (intent) {"),
+		src.indexOf("if (intent) {") + 2600,
+	);
+	assert.match(
+		intentBranch,
+		/composeToolNames\(\[\s*"research_only"/,
+		"the research phase must compose from research_only alone",
+	);
+	// It must NOT compose from the escalated grant in that branch.
+	assert.ok(
+		!/composeToolNames\(\s*profiles as ToolProfileId\[\]/.test(intentBranch),
+		"composing from the grow-only grant reintroduces editor_core and the 113-tool payload",
+	);
+	// The grant is still seeded, so the task is still *allowed* what it needs.
+	assert.match(
+		intentBranch,
+		/escalateGrant\(/,
+		"the intent must still grant its required profiles",
+	);
+});
+
+test("ROUTING: a retrieval request still opens an intake, whatever its phrasing", async () => {
+	// The regression this guards is the one a naive fix introduces. Measured
+	// against the real predicates, BOTH deterministic browser-first overrides are
+	// `false` for these — they reach the weighted scorer instead, which grants
+	// `media`. Gating the intake on those two alone stopped the intake for the
+	// very request that started all of this.
+	const { planCapabilities, isBrowserFirstResearchRequest, isWebMediaResearchRequest } =
+		await import("../src/features/editor/ai/tools/capability-planner");
+	for (const request of [
+		"Search for desert dune footage",
+		"find desert dune footage",
+		"I need desert dune footage",
+		"search the web for desert dune footage",
+		"open the browser and search for desert dune footage",
+	]) {
+		const plan = planCapabilities(request, null);
+		const retrieval =
+			isBrowserFirstResearchRequest(request) ||
+			isWebMediaResearchRequest(request) ||
+			plan.profiles.includes("media");
+		assert.ok(
+			retrieval && plan.profiles.includes("deep_browser"),
+			`"${request}" must open a research intake, got ${JSON.stringify(plan.profiles)}`,
+		);
+	}
+});
+
+test("ROUTING: opening the browser is not a retrieval request", async () => {
+	// And the converse, so neither direction can be broken by the other.
+	const { planCapabilities, isBrowserFirstResearchRequest, isWebMediaResearchRequest } =
+		await import("../src/features/editor/ai/tools/capability-planner");
+	for (const open of [
+		"Open the browser",
+		"open the browser",
+		"show me the browser",
+		"launch the browser",
+	]) {
+		const plan = planCapabilities(open, null);
+		const retrieval =
+			isBrowserFirstResearchRequest(open) ||
+			isWebMediaResearchRequest(open) ||
+			plan.profiles.includes("media");
+		assert.equal(
+			retrieval,
+			false,
+			`"${open}" must not open a research intake (plan ${JSON.stringify(plan.profiles)})`,
+		);
+		// It still gets a browser — that is the whole point of the request.
+		assert.ok(
+			plan.profiles.includes("deep_browser"),
+			`"${open}" must still open the browser`,
+		);
+	}
+});
