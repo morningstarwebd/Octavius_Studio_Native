@@ -131,7 +131,7 @@ export function BrowserAgentWindow() {
 	 * destroys.
 	 */
 	const surfaceRef = useRef<HTMLDivElement | null>(null);
-	const { session: embeddedSession, error: embeddedError } =
+	const { session: embeddedSession, error: embeddedError, geometry } =
 		useEmbeddedBrowserSurface(
 			surfaceRef,
 			shouldReportSurface({
@@ -862,6 +862,30 @@ export function BrowserAgentWindow() {
 										readiness: view?.readiness ?? null,
 									}) ??
 									"Waiting for Agent X — the page arrives with its first perception…")}
+					</span>
+				) : null}
+				{/*
+				 * The geometry proof, rendered.
+				 *
+				 * The "browser is clipped" argument was being had from
+				 * screenshots, which cannot distinguish a CSS fault from a
+				 * coordinate-transform fault from a window-placement fault. This
+				 * line is the arithmetic: where the layout said the page goes,
+				 * where native placed it, where Windows says the child window
+				 * actually is, and the delta between the last two.
+				 *
+				 * `withinTolerance=true` next to a visibly clipped page is a real
+				 * result — it exonerates geometry and points at input routing or
+				 * paint order instead. Without it visible, that conclusion cannot
+				 * be reached during a live session.
+				 */}
+				{geometry ? (
+					<span
+						data-testid="browser-geometry"
+						className="truncate font-mono text-[10px] text-white/30"
+						title={geometry}
+					>
+						{geometry}
 					</span>
 				) : null}
 				<button
