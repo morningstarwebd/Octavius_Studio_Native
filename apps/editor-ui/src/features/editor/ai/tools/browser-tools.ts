@@ -139,7 +139,8 @@ export function buildBrowserTools() {
 				"NOT a stop: no_leads_left. That only means this search's pool ran dry; the response then carries next_discovery, so call browser_research_discover and keep expanding. The run is only finished at target_met or discovery_exhausted - never stop just because one round found nothing new. " +
 				"skipped: auth_required (a wall - call browser_research_takeover for the human; the domain stays blocked until a human clears it AND browser_research_resume verifies the live page, so never retry it yourself), no_media (read but no usable media), not_found (the page itself is missing - dead URL consumed, domain stays eligible for other URLs, tab recycled; never present a 404 as a candidate). The tab stays open in every case. " +
 				"Read progress (usable_candidates, distinct_domains) from the response - never count the domains yourself. " +
-				"When the response carries recycled_from_domain, say so plainly: you reused the tab because that domain's inspection was already committed, e.g. 'Reusing tab 4 (Getty committed), now inspecting Pixabay'. A tab changing sites without explanation reads as you wandering off.",
+				"When the response carries recycled_from_domain, say so plainly: you reused the tab because that domain's inspection was already committed, e.g. 'Reusing tab 4 (Getty committed), now inspecting Pixabay'. A tab changing sites without explanation reads as you wandering off." +
+				" Each opened page is then scanned natively (bounded scroll + fresh reads in the SAME tab, new evidence folded into the SAME task): the response carries a scan block — batches, new_candidates, stopped_because — so per-source depth is measured, never hand-driven with extract/scroll loops.",
 			inputSchema: zodSchema(
 				z.object({
 					taskId: z
@@ -385,8 +386,9 @@ export function buildBrowserTools() {
 		browser_research_start: tool({
 			description:
 				"Start a browser-first research run: ONE call opens (or reuses) a persistent research tab, loads the search-engine HOME page, visibly clicks the search box, types the query, submits, waits for results, and returns the tab + first result cards + measured ledger. " +
-				"Call this FIRST for any web/media research task instead of hand-driving open/navigate/perceive/type â€” the recipe is deterministic and the tab stays open as a visible artifact. " +
-				"States: ready (continue from tab_id with browser_new_tab per candidate), auth_required (STOP, browser_take_control, never retry this call), no_search_box / no_results (perceive the live tab yourself and continue by hand). " +
+				"Call this FIRST for any web/media research task instead of hand-driving open/navigate/perceive/type — the recipe is deterministic and the tab stays open as a visible artifact. " +
+				"The response carries taskId TOP-LEVEL (alongside state, tabId, url, title, results, coverage_line): read it from there and thread it into every later stage — expand, discover, status, takeover, resume, acquire, fulfill. If taskId is missing or empty the session handle was lost: treat it as RESEARCH_SESSION_HANDLE_UNAVAILABLE, report the failure, and STOP — never invent a task id and never continue the run by hand. " +
+				"States: ready (continue from tabId with browser_research_expand), auth_required (STOP, browser_research_takeover, never retry this call), no_search_box (RESEARCH_START_INCOMPLETE and retryable: the engine home had no typable box yet — call browser_research_start again with the same query; never perceive/act on the live tab yourself), no_results (a measured outcome, not a failure to fix: the submit produced no results page — call browser_research_status on the SAME taskId and continue through expand/discover; never hand-drive a second search). " +
 				"Result links are leads, not sources: admit them to your count only after opening and reading them.",
 			inputSchema: zodSchema(
 				z.object({
@@ -406,8 +408,32 @@ export function buildBrowserTools() {
 			),
 			execute: async ({ query, count }) => {
 				try {
+					const report = (await browserService.researchStart(
+						query,
+						count,
+					)) as Record<string, unknown>;
+					// The handle is hoisted top-level so it cannot be lost inside
+					// the report payload: a run without a task id cannot continue
+					// through the coordinator, and must fail loudly instead of
+					// degenerating into manual browser driving.
+					const taskId =
+						(typeof report?.task_id === "string" && report.task_id) ||
+						(typeof report?.taskId === "string" && report.taskId) ||
+						"";
+					if (!taskId) {
+						return failure(
+							"RESEARCH_SESSION_HANDLE_UNAVAILABLE: research_start returned no task handle, so the run cannot continue through the coordinator. Report this and stop — do not hand-drive the browser.",
+						);
+					}
 					return result({
-						report: await browserService.researchStart(query, count),
+						taskId,
+						state: report.state,
+						tabId: report.tab_id,
+						url: report.url,
+						title: report.title,
+						results: report.results,
+						coverage_line: report.coverage_line,
+						report,
 					});
 				} catch (error) {
 					return failure(error);
@@ -983,12 +1009,12 @@ export function buildBrowserTools() {
 		}),
 		browser_stop: tool({
 			description:
-				"Stop the current browser action without closing the visible browser.",
+				"Stop the current browser work without closing the visible browser. Sets the native out-of-band cancel (research/scan/perception loops unwind at their next checkpoint) and cooperatively pauses the session; tabs, session and task survive.",
 			inputSchema: zodSchema(z.object({})),
 			execute: async () => {
 				try {
-					await browserService.pause();
-					return { ok: true, stopped: true };
+					const stopped = await browserService.stop();
+					return result({ stopped });
 				} catch (error) {
 					return failure(error);
 				}
