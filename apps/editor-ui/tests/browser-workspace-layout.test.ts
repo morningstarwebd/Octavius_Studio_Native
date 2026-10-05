@@ -85,9 +85,40 @@ test("LAYOUT: the duplicate Agent activity pane is gone from the workspace", () 
 		!/Agent activity/.test(src),
 		"the in-workspace Agent activity pane is removed — it duplicates the Agent X panel",
 	);
+});
+
+test("LAYOUT: the browser says what the agent is doing, in one line", () => {
+	// The rule above forbids a *pane*. It does not forbid a status line, and one
+	// is now required: Agent X spends whole seconds with no visible action (a
+	// perception is ~1.4MB of CDP, a scan batch is several of those, a model turn
+	// is longer), and a completely still browser under a still cursor reads as
+	// hung. "The browser hangs" was reported for what was a quiet round trip.
+	//
+	// So the constraint is precise: exactly one line, from the existing feed,
+	// never a scrollable list.
+	assert.match(
+		src,
+		/useActivity\(\)/,
+		"the strip reads the one feed that already knows what Agent X is doing",
+	);
+	assert.match(
+		src,
+		/data-testid="agent-activity"/,
+		"the strip must render the agent's current activity",
+	);
+	// One entry, not a list: no `.map(` over activity entries in the strip, and
+	// no scrolling region fed by them.
+	const strip = src.slice(
+		src.indexOf('data-testid="agent-activity"'),
+		src.indexOf('data-testid="agent-activity"') + 900,
+	);
 	assert.ok(
-		!/useActivity\(/.test(src),
-		"the workspace must not subscribe to the activity feed it no longer renders",
+		!/activity\.map\(/.test(strip) && !/activity\.length\s*>\s*\d/.test(strip),
+		"the strip shows the newest entry only — a list here is the duplicate pane again",
+	);
+	assert.ok(
+		/truncate/.test(strip),
+		"the line must truncate: it is one line, and a wrap would reflow the strip",
 	);
 });
 
