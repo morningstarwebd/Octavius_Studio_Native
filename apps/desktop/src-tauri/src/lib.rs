@@ -1998,7 +1998,8 @@ fn browser_asset_provenance(
 /// ```
 ///
 /// Research state is NEVER mutated: the session pool is only read (ranked
-/// in full pool context to find the requested URL), and every failure returns an [`AcquisitionReport`] shaped
+/// in full pool context to find the requested URL, and its recorded walls
+/// OR'd into the human gate), and every failure returns an [`AcquisitionReport`] shaped
 /// exactly like a success, with the terminal state and the failure named.
 /// Tier-3 (`requires_human`) and unsupported requests end before any
 /// network action exists — plan() excludes them structurally.
@@ -2010,7 +2011,7 @@ async fn octavius_browser_research_acquire(
     source_url: String,
     direct_media_url: Option<String>,
     media_kind: String,
-    requires_human: bool,
+    requires_human: Option<bool>,
 ) -> Result<browser::research_acquisition::AcquisitionReport, String> {
     use browser::acquisition_engine::{fetch_allowed, CancelFlag, EngineConfig};
     use browser::acquisition_registrar::{
@@ -2044,29 +2045,165 @@ async fn octavius_browser_research_acquire(
         }
     };
 
-    // Read-only research lookup: the candidate pool and the query it was
-    // found for. The closure clones both out and mutates nothing —
-    // acquisition cannot corrupt research state because it never holds a
-    // handle to it. Ranking runs over the WHOLE pool, never one candidate
-    // in isolation: rank and discard verdicts are pool-relative, and
-    // scoring a lone candidate can discard what the pool would keep.
-    let (candidates, query) = {
+    // Read-only research lookup: the candidate pool, the query it was
+    // found for, and the domains research already knows are walled. The
+    // closure clones all three and mutates nothing — acquisition cannot
+    // corrupt research state because it never holds a handle to it.
+    // Ranking runs over the WHOLE pool, never one candidate in isolation:
+    // rank and discard verdicts are pool-relative, and scoring a lone
+    // candidate can discard what the pool would keep.
+    let (candidates, query, blocked_domains) = {
         let manager = state.browser.lock();
         let mut guard = manager;
         let task_id_key = task_id.clone();
         guard
             .with_research_task(&task_id_key, |task| {
-                (task.candidates.clone(), task.query.clone())
+                (
+                    task.candidates.clone(),
+                    task.query.clone(),
+                    task.blocked.keys().cloned().collect::<Vec<String>>(),
+                )
             })
             .map_err(|_| format!("AI_ACQUISITION_UNKNOWN_TASK: {task_id}"))?
     };
     let pool = rank_candidates(&query, candidates, &ScorePreferences::default());
-    let ranked = pool
+    let ranked = match pool
         .ranked
         .into_iter()
         .find(|r| r.candidate.provenance_url == source_url)
-        .ok_or_else(|| format!("AI_ACQUISITION_DISCARDED: {source_url} did not survive scoring"))?;
+    {
+        Some(ranked) => ranked,
+        None => {
+            // A candidate-level rejection, returned as a structured terminal
+            // state — never an exception. The agent reads `discarded` and
+            // moves to the next candidate; a thrown error here would read as
+            // "something broke, retry the same thing".
+            let reason = pool
+                .discarded
+                .iter()
+                .find(|d| d.candidate.provenance_url == source_url)
+                .map(|d| d.reason.message().to_string())
+                .unwrap_or_else(|| "did not survive scoring".to_string());
+            record(AcquisitionState::Discarded, reason.clone());
+            return Ok(AcquisitionReport {
+                task_id: task_id.clone(),
+                source_url: source_url.clone(),
+                provider: DirectHttpProvider.name().to_string(),
+                transitions,
+                terminal: AcquisitionState::Discarded,
+                asset_id: None,
+                reused_asset_id: None,
+                failure: Some(AcquisitionFailure::Discarded { reason }),
+                provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    true,
+                ),
+            });
+        }
+    };
     let observed_license = ranked.candidate.license.clone();
+
+    // Structural human evidence, OR'd with whatever the caller stated. The
+    // agent-facing wrapper accepts a `requiresHuman` flag, and a flag the
+    // caller controls must never be able to talk the pipeline PAST a wall:
+    // research already recorded this domain as walled, or the candidate is
+    // known-blocked, so acquisition stops regardless of what was passed.
+    // The flag can only ever ADD caution — never remove it.
+    let wall_known = blocked_domains
+        .iter()
+        .any(|domain| domain == &ranked.candidate.source_domain);
+    let blocked_asset = matches!(
+        ranked.candidate.downloadability,
+        browser::research_candidates::Downloadability::Blocked
+    );
+    let requires_human =
+        acquisition_human_gate(requires_human.unwrap_or(false), wall_known, blocked_asset);
+
+    // The direct-media bridge. The URL that may be fetched is the one the
+    // BROWSER OBSERVED on this candidate's page and research captured at
+    // expand time (tabs are recycled, so this is the only surviving
+    // evidence). A caller-supplied URL is treated as a CLAIM, verified
+    // against that observed set: naming a URL the page never exposed is
+    // refused as unsupported rather than fetched. Nobody can talk this
+    // pipeline into a URL the page did not show.
+    let observed = crate::browser::research_candidates::select_observed(
+        &ranked.candidate.observed_media,
+        match kind {
+            MediaKind::Video => crate::browser::research_candidates::ObservedMediaKind::Video,
+            MediaKind::Image => crate::browser::research_candidates::ObservedMediaKind::Image,
+        },
+    )
+    .map(|media| media.url.clone());
+    let effective_url = match (direct_media_url.as_deref(), observed.as_deref()) {
+        (Some(claimed), Some(real)) => {
+            if claimed.trim() == real {
+                Some(real.to_string())
+            } else {
+                record(
+                    AcquisitionState::Unsupported,
+                    format!(
+                        "claimed direct-media URL does not match what the page exposed ({real}); refusing to fetch an unobserved URL"
+                    ),
+                );
+                return Ok(AcquisitionReport {
+                    task_id: task_id.clone(),
+                    source_url: source_url.clone(),
+                    provider: DirectHttpProvider.name().to_string(),
+                    transitions,
+                    terminal: AcquisitionState::Unsupported,
+                    asset_id: None,
+                    reused_asset_id: None,
+                    failure: Some(AcquisitionFailure::Unsupported {
+                        reason: "claimed direct-media URL was not observed on the source page"
+                            .to_string(),
+                    }),
+                    provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    true,
+                ),
+                });
+            }
+        }
+        (None, Some(real)) => Some(real.to_string()),
+        (Some(_), None) => {
+            record(
+                AcquisitionState::Unsupported,
+                "no direct media URL was observed on the source page; a supplied URL cannot substitute for evidence"
+                    .to_string(),
+            );
+            return Ok(AcquisitionReport {
+                task_id: task_id.clone(),
+                source_url: source_url.clone(),
+                provider: DirectHttpProvider.name().to_string(),
+                transitions,
+                terminal: AcquisitionState::Unsupported,
+                asset_id: None,
+                reused_asset_id: None,
+                failure: Some(AcquisitionFailure::Unsupported {
+                    reason: "source page exposed no direct media URL; provider adapters do not exist yet"
+                        .to_string(),
+                }),
+                provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    true,
+                ),
+            });
+        }
+        (None, None) => None,
+    };
+    let direct_media_url = effective_url;
 
     let request = browser::research_acquisition::AcquisitionRequest::from_ranked(
         &ranked,
@@ -2077,7 +2214,13 @@ async fn octavius_browser_research_acquire(
     );
     record(
         AcquisitionState::Planned,
-        format!("rank {} score {}", request.candidate_rank, request.candidate_score),
+        format!(
+            "rank {} score {} observed_media={} direct_url={}",
+            request.candidate_rank,
+            request.candidate_score,
+            ranked.candidate.observed_media.len(),
+            if request.direct_media_url.is_some() { "yes" } else { "no" }
+        ),
     );
 
     // Structural human gate: plan() is the only constructor of
@@ -2092,6 +2235,13 @@ async fn octavius_browser_research_acquire(
             };
             let reason = terminal_reason(&failure);
             record(terminal, reason);
+            // A human gate is not an attempt: the human may clear the wall
+            // afterwards, and that retry must stay possible. Every other
+            // plan-time refusal is final for this pool state.
+            let retryable = !matches!(
+                &failure,
+                AcquisitionFailure::RequiresHuman { .. }
+            );
             return Ok(AcquisitionReport {
                 task_id: task_id.clone(),
                 source_url: source_url.clone(),
@@ -2102,6 +2252,13 @@ async fn octavius_browser_research_acquire(
                 reused_asset_id: None,
                 failure: Some(failure),
                 provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    retryable,
+                ),
             });
         }
     };
@@ -2116,6 +2273,10 @@ async fn octavius_browser_research_acquire(
             };
             let reason = terminal_reason(&failure);
             record(terminal, reason);
+            let retryable = !matches!(
+                &failure,
+                AcquisitionFailure::RequiresHuman { .. }
+            );
             return Ok(AcquisitionReport {
                 task_id: task_id.clone(),
                 source_url: source_url.clone(),
@@ -2126,6 +2287,13 @@ async fn octavius_browser_research_acquire(
                 reused_asset_id: None,
                 failure: Some(failure),
                 provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    retryable,
+                ),
             });
         }
     };
@@ -2173,6 +2341,13 @@ async fn octavius_browser_research_acquire(
                 reused_asset_id: None,
                 failure: Some(failure),
                 provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    true,
+                ),
             });
         }
     };
@@ -2206,6 +2381,13 @@ async fn octavius_browser_research_acquire(
                 reused_asset_id: None,
                 failure: Some(failure),
                 provenance: None,
+                fulfillment: settle_fulfillment(
+                    &mut state.browser.lock(),
+                    &task_id,
+                    &source_url,
+                    None,
+                    true,
+                ),
             });
         }
     };
@@ -2275,9 +2457,22 @@ async fn octavius_browser_research_acquire(
             transitions,
             terminal: AcquisitionState::Imported,
             asset_id: Some(existing_id.clone()),
-            reused_asset_id: Some(existing_id),
+            reused_asset_id: Some(existing_id.clone()),
             failure: None,
             provenance: Some(provenance),
+            fulfillment: settle_fulfillment(
+                &mut state.browser.lock(),
+                &task_id,
+                &source_url,
+                Some(browser::research_fulfillment::ImportedAssetRef {
+                    asset_id: existing_id,
+                    sha256,
+                    source_url: source_url.clone(),
+                    rank: ranked.rank,
+                    score: ranked.score.total,
+                }),
+                true,
+            ),
         });
     }
 
@@ -2316,16 +2511,121 @@ async fn octavius_browser_research_acquire(
     );
     cleanup(&staging_dir);
     Ok(AcquisitionReport {
-        task_id,
-        source_url,
+        task_id: task_id.clone(),
+        source_url: source_url.clone(),
         provider: provider.name().to_string(),
         transitions,
         terminal: AcquisitionState::Imported,
-        asset_id: Some(imported.id),
+        asset_id: Some(imported.id.clone()),
         reused_asset_id: None,
         failure: None,
         provenance: Some(provenance),
+        fulfillment: settle_fulfillment(
+            &mut state.browser.lock(),
+            &task_id,
+            &source_url,
+            Some(browser::research_fulfillment::ImportedAssetRef {
+                asset_id: imported.id,
+                sha256,
+                source_url: source_url.clone(),
+                rank: ranked.rank,
+                score: ranked.score.total,
+            }),
+            true,
+        ),
     })
+}
+
+/// NEXT 8.3 — declare (or read) the asset goal for a research task.
+///
+/// For requests that ask for files, the terminal objective is yield, not
+/// coverage: this goal is what every acquisition report's `fulfillment`
+/// block measures against. Declaring a goal changes nothing about how
+/// research discovers, scores, budgets or walls — it only starts counting.
+/// `requested_assets` must be at least 1 and never shrinks below what is
+/// already imported.
+#[tauri::command]
+fn octavius_browser_research_fulfill(
+    state: State<'_, AppState>,
+    task_id: String,
+    requested_assets: usize,
+) -> Result<browser::research_fulfillment::FulfillmentVerdict, String> {
+    if requested_assets == 0 {
+        return Err("AI_FULFILLMENT_INVALID_GOAL: requested_assets must be at least 1".into());
+    }
+    let mut manager = state.browser.lock();
+    manager
+        .with_research_task(&task_id, |task| {
+            let goal = task.asset_goal.get_or_insert_with(|| {
+                browser::research_fulfillment::AssetGoal::new(requested_assets)
+            });
+            goal.requested = goal
+                .requested
+                .max(requested_assets)
+                .max(goal.imported.len());
+            let snapshot = goal.clone();
+            browser::research_fulfillment::assess(
+                task,
+                &snapshot,
+                &browser::research_budget::ResearchBudget::MEDIA_WEB,
+                &browser::research_session::ResearchObjective::default(),
+            )
+        })
+        .map_err(|_| format!("AI_FULFILLMENT_UNKNOWN_TASK: {task_id}"))
+}
+
+/// The acquisition human gate, as one testable rule.
+///
+/// The agent-facing wrapper accepts a caller-stated `requires_human` flag,
+/// and a flag the caller controls must never be able to talk the pipeline
+/// PAST a wall. So the flag is only ever allowed to ADD caution: the gate
+/// is a logical OR over the caller's evidence and research's own recorded
+/// evidence. Passing `false` when a domain is walled does not open the
+/// gate — it simply fails to close one that was already closed.
+fn acquisition_human_gate(
+    requested: bool,
+    wall_known: bool,
+    blocked_asset: bool,
+) -> bool {
+    requested || wall_known || blocked_asset
+}
+
+/// Record an acquisition terminal against the task's asset goal (when one
+/// exists) and return the fresh fulfillment verdict for the report.
+///
+/// Every terminal EXCEPT `RequiresHuman` records the attempt: a refused,
+/// failed or imported URL must not come back around, or the agent loop
+/// spins. `RequiresHuman` deliberately does NOT record — the human may
+/// clear the wall afterwards, and that retry must stay possible.
+///
+/// Only the goal ledger is touched. Candidates, outcomes, ledger,
+/// discovery state: never.
+fn settle_fulfillment(
+    manager: &mut browser::runtime::BrowserRuntimeManager,
+    task_id: &str,
+    source_url: &str,
+    import: Option<browser::research_fulfillment::ImportedAssetRef>,
+    record_attempt: bool,
+) -> Option<browser::research_acquisition::FulfillmentProgress> {
+    let verdict = manager
+        .with_research_task(task_id, |task| {
+            let goal = task.asset_goal.as_mut()?;
+            if record_attempt {
+                goal.record_attempt(source_url);
+            }
+            if let Some(asset) = import {
+                goal.record_import(asset);
+            }
+            let snapshot = goal.clone();
+            Some(browser::research_fulfillment::assess(
+                task,
+                &snapshot,
+                &browser::research_budget::ResearchBudget::MEDIA_WEB,
+                &browser::research_session::ResearchObjective::default(),
+            ))
+        })
+        .ok()??;
+    Some((&verdict).into())
 }
 
 fn terminal_reason(failure: &browser::research_acquisition::AcquisitionFailure) -> String {
@@ -2333,6 +2633,7 @@ fn terminal_reason(failure: &browser::research_acquisition::AcquisitionFailure) 
     match failure {
         AcquisitionFailure::RequiresHuman { reason } => reason.clone(),
         AcquisitionFailure::Unsupported { reason } => reason.clone(),
+        AcquisitionFailure::Discarded { reason } => reason.clone(),
         AcquisitionFailure::DownloadFailed { reason } => reason.clone(),
         AcquisitionFailure::ValidationFailed { stage, detail } => {
             format!("{stage:?}: {detail}")
@@ -6705,6 +7006,7 @@ pub fn run() {
             octavius_browser_research_takeover,
             octavius_browser_research_resume,
         octavius_browser_research_acquire,
+        octavius_browser_research_fulfill,
         octavius_web_search,
         octavius_media_search,
         octavius_media_fetch,
@@ -6788,6 +7090,31 @@ mod tests {
     #[test]
     fn ping_is_stable() {
         assert_eq!(octavius_ping(), "octavius-ok");
+    }
+
+    #[test]
+    fn the_acquisition_human_gate_can_only_close() {
+        // The wrapper accepts a caller-stated flag; the rule is that the
+        // flag may add caution but never remove it. Every combination with
+        // structural evidence true must stay closed, whatever was passed.
+        for requested in [true, false] {
+            assert!(
+                acquisition_human_gate(requested, true, false),
+                "a recorded wall must close the gate ({requested})"
+            );
+            assert!(
+                acquisition_human_gate(requested, false, true),
+                "a known-blocked asset must close the gate ({requested})"
+            );
+            assert!(
+                acquisition_human_gate(requested, true, true),
+                "any structural evidence must close the gate ({requested})"
+            );
+        }
+        // With no evidence at all, the gate follows the caller exactly —
+        // including the ordinary case of a clean, acquirable candidate.
+        assert!(acquisition_human_gate(true, false, false));
+        assert!(!acquisition_human_gate(false, false, false));
     }
 
     #[test]
