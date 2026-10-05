@@ -1,0 +1,257 @@
+/**
+ * browser-host-state.test.ts
+ *
+ * The regression that made the embedded browser invisible, stated as behaviour
+ * rather than as source shape.
+ *
+ * The failure, exactly as it shipped: the panel hydrated `status()` once at mount
+ * and found no browser, because Agent X had not opened one yet. It rendered
+ * nothing. Later the agent opened the browser — native created the child, placed
+ * it, focused it and drove it, and the trace showed all of it succeeding — and
+ * the panel never found out. So native was running and React was not, and React
+ * decides whether the panel exists.
+ *
+ * The fix has two halves and this file covers both:
+ *   1. `applyHostState` — liveness is derived from the host's event stream, so
+ *      an open browser can never be hidden by a stale snapshot.
+ *   2. `shouldReportSurface` — a rectangle is reported only while the surface is
+ *      genuinely on screen, which is what lets native place the child window.
+ *
+ * RUN: node --import tsx --test tests/browser-host-state.test.ts
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+	acceptHostView,
+	applyHostState,
+	shouldReportSurface,
+} from "../src/features/browser-agent/host-state";
+import type { BrowserStatus } from "../src/features/browser-agent/types";
+
+function status(overrides: Partial<BrowserStatus> = {}): BrowserStatus {
+	return {
+		running: false,
+		protocolVersion: "1.2",
+		sessionId: "session-1",
+		surfaceId: null,
+		browserInstanceId: null,
+		profileId: null,
+		cdpUrl: null,
+		observation: null,
+		...overrides,
+	};
+}
+
+test("HOST-STATE: an open browser revives a panel that hydrated as stopped", () => {
+	// The shipped bug, in one line: stale `running: false`, host says live.
+	const stale = status({ running: false });
+	const next = applyHostState(stale, {
+		live: true,
+		url: "https://duckduckgo.com/",
+	});
+	assert.equal(
+		next.running,
+		true,
+		"a live host must win over a stale snapshot",
+	);
+});
+
+test("HOST-STATE: a null base must not hide a browser that is already open", () => {
+	// Hydration is async, so the panel can receive its first event before
+	// `status()` has resolved. Returning the previous value here — the obvious
+	// implementation — is a second, quieter version of the same bug.
+	const next = applyHostState(null, { live: true });
+	assert.equal(
+		next.running,
+		true,
+		"no snapshot yet is not evidence of no browser",
+	);
+	assert.equal(next.protocolVersion, "");
+});
+
+test("HOST-STATE: closing the browser takes the panel back down", () => {
+	const opened = applyHostState(status(), { live: true });
+	const closed = applyHostState(opened, { live: false });
+	assert.equal(closed.running, false);
+});
+
+test("HOST-STATE: the host event never rewrites the page observation", () => {
+	// The observation belongs to the page stream. An open/close edge knows
+	// nothing about the page, and quietly replacing it would make the panel show
+	// a URL it never actually saw.
+	const observation = {
+		url: "https://duckduckgo.com/?q=city+skyline",
+		title: "city skyline at DuckDuckGo",
+	} as BrowserStatus["observation"];
+	const next = applyHostState(status({ observation }), { live: true });
+	assert.equal(next.observation, observation);
+});
+
+test("HOST-STATE: repeated open events are idempotent", () => {
+	// Native announces on every visible edge, so the panel sees several events
+	// for one browser. Each must be safe to fold in.
+	const once = applyHostState(status(), { live: true });
+	const twice = applyHostState(once, { live: true });
+	assert.deepEqual(twice, once);
+});
+
+test("SURFACE: a rectangle is reported only while the panel is really on screen", () => {
+	const onScreen = { running: true, hidden: false, minimized: false };
+	assert.equal(shouldReportSurface(onScreen), true);
+
+	// Stopped: there is no surface to measure.
+	assert.equal(
+		shouldReportSurface({ running: false, hidden: false, minimized: false }),
+		false,
+		"a stopped browser must not receive a rectangle",
+	);
+
+	// Hidden and minimized both return a pill instead of the panel. Reporting
+	// here would keep a browser painted over the editor the user is looking at.
+	assert.equal(
+		shouldReportSurface({ running: true, hidden: true, minimized: false }),
+		false,
+	);
+	assert.equal(
+		shouldReportSurface({ running: true, hidden: false, minimized: true }),
+		false,
+	);
+});
+
+test("SURFACE: reporting starts exactly when the panel becomes renderable", () => {
+	// The ordering that broke the surface hook: the panel only mounts the
+	// surface element *after* it decides the browser is running, so `running`
+	// flipping true is what makes the element exist — and therefore what must
+	// re-arm the observer. A gate that ignored `running` armed it once against a
+	// `null` element and never again.
+	const before = shouldReportSurface({
+		running: false,
+		hidden: false,
+		minimized: false,
+	});
+	const after = shouldReportSurface({
+		running: true,
+		hidden: false,
+		minimized: false,
+	});
+	assert.equal(before, false);
+	assert.equal(after, true, "the open edge must re-arm surface reporting");
+});
+
+// --- VIEW-STREAM: the authoritative browser view state --------------------
+//
+// Tabs, the address bar and the active tab render from the host-state view
+// stream, ordered by sequence number. A snapshot older than what the panel
+// already rendered is dropped, never painted — otherwise a late event
+// resurrects a dead URL (the `about:blank`-while-on-DuckDuckGo bug).
+
+function view(seq: number, generation = 1, live = true) {
+	return {
+		live,
+		url: "https://duckduckgo.com/?q=desert+footage",
+		title: "desert footage at DuckDuckGo",
+		sessionGeneration: generation,
+		viewSeq: seq,
+		tabs: [
+			{
+				id: "tab-1",
+				title: "desert footage at DuckDuckGo",
+				url: "https://duckduckgo.com/?q=desert+footage",
+			},
+		],
+		activeTabId: "tab-1",
+	};
+}
+
+test("VIEW-STREAM: the first snapshot is always accepted", () => {
+	const cursor = acceptHostView(view(4), null);
+	assert.deepEqual(cursor, { generation: 1, seq: 4 });
+});
+
+test("VIEW-STREAM: a newer snapshot wins, an older one is dropped", () => {
+	const first = acceptHostView(view(4), null);
+	assert.ok(first);
+	const newer = acceptHostView(view(5), first);
+	assert.deepEqual(newer, { generation: 1, seq: 5 });
+	// The late arrival of seq 4 after seq 5 rendered: dropped, not painted.
+	assert.equal(acceptHostView(view(4), newer), null);
+	// Same-sequence repeats (one mutation, announced twice) are idempotent.
+	assert.equal(acceptHostView(view(5), newer), null);
+});
+
+test("VIEW-STREAM: a restarted browser resets the ordering", () => {
+	const first = acceptHostView(view(9, 1), null);
+	assert.ok(first);
+	// An older generation is a ghost: dropped even with a higher sequence.
+	assert.equal(acceptHostView(view(40, 1), { generation: 2, seq: 3 }), null);
+	// A newer generation always wins and restarts the sequence comparison.
+	const restarted = acceptHostView(view(1, 2), first);
+	assert.deepEqual(restarted, { generation: 2, seq: 1 });
+});
+
+test("VIEW-STREAM: legacy payloads without a sequence degrade to first-wins", () => {
+	const first = acceptHostView({ live: true }, null);
+	assert.deepEqual(first, { generation: 0, seq: 0 });
+	assert.equal(acceptHostView({ live: true }, first), null);
+});
+
+// --- VIEW-STREAM: the panel's side of the contract ------------------------
+
+const windowSource = readFileSync(
+	new URL(
+		"../src/features/browser-agent/browser-agent-window.tsx",
+		import.meta.url,
+	),
+	"utf8",
+);
+
+test("VIEW-STREAM: chrome renders from the view stream, not from perception", () => {
+	for (const marker of [
+		"acceptHostView",
+		"viewTabs",
+		"Waiting for Agent X",
+		"addressRef",
+	]) {
+		assert.ok(
+			windowSource.includes(marker),
+			`the panel must render chrome from the view stream: ${marker}`,
+		);
+	}
+});
+
+test("VIEW-STREAM: mount never collects a full PageModel", () => {
+	// A Level-2 model is ~600KB AX + ~800KB DOM on the one WebView2 UI thread.
+	// The shell collecting one on every mount/reconnect is how it used to
+	// compete with the agent it frames; Agent X owns perception.
+	const mount =
+		/void browserService\s*\.status\(\)[\s\S]*?\.catch\(\(\) => undefined\);/.exec(
+			windowSource,
+		)?.[0];
+	assert.ok(mount, "the mount hydration block was not found");
+	assert.ok(
+		!mount.includes("perceive()"),
+		"mount still collects a full PageModel before rendering chrome",
+	);
+});
+
+test("VIEW-STREAM: browser chrome stays usable while the agent works", () => {
+	// Back/forward/reload/tabs/new-tab are view operations, not agent actions.
+	// Gating them on `busy` makes the address bar unusable because an agent is
+	// analyzing a page — the opposite of a real browser.
+	for (const label of ["Back", "Forward", "Reload", "New tab"]) {
+		const at = windowSource.indexOf(`aria-label="${label}"`);
+		assert.ok(at > 0, `${label} chrome was not found`);
+		const open = windowSource.lastIndexOf("<button", at);
+		const block = windowSource.slice(open, at);
+		assert.ok(
+			!block.includes("disabled"),
+			`${label} chrome is gated while the agent works`,
+		);
+	}
+	// Ownership-sensitive actions (not chrome) stay gated.
+	assert.ok(
+		windowSource.includes("disabled={busy}"),
+		"Take Control / Resume Agent must stay gated on in-flight panel work",
+	);
+});
