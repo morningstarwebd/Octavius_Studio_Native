@@ -493,6 +493,7 @@ pub fn normalize(
     provenance_url: &str,
     tab_id: Option<&str>,
 ) -> MediaCandidate {
+    let facts = page_facts(probe, provenance_url);
     let videos = probe.get("videos").and_then(|value| value.as_array());
     let images = probe.get("images").and_then(|value| value.as_array());
 
@@ -521,15 +522,17 @@ pub fn normalize(
     };
 
     // A zero duration is ABSENT, not "0ms". `video.duration` is `NaN` for a
-        // live stream and `0` before metadata loads; both serialize as a
-        // number here, and reporting "0ms" would be a fabricated duration.
+    // live stream and `0` before metadata loads; both serialize as a
+    // number here, and reporting "0ms" would be a fabricated duration.
     let duration_ms = videos.and_then(|list| {
         list.iter().find_map(|video| {
             let ms = number(video.get("duration"))?;
             (ms > 0).then_some(ms)
         })
     });
-    let preview_url = text(probe.get("ogImage"))
+    let preview_url = facts
+        .og_image
+        .clone()
         .or_else(|| {
             videos.and_then(|list| {
                 list.iter().find_map(|video| text(video.get("poster")))
@@ -541,6 +544,44 @@ pub fn normalize(
             })
         });
 
+    // Captured HERE, while the page is still open: the tab is recycled long
+    // before acquisition runs, so evidence not captured now is gone. The
+    // preview is never promoted on its own — only a URL the page exposed as a
+    // media resource qualifies (see `observed_media`).
+    let observed = observed_media(probe, &facts.url);
+    let direct_media_url = observed.first().map(|media| media.url.clone());
+    MediaCandidate {
+        source_domain: facts.source_domain,
+        title: facts.title,
+        preview_url,
+        direct_media_url,
+        observed_media: observed,
+        duration_ms,
+        width,
+        height,
+        aspect_ratio: aspect_ratio(width, height),
+        license: facts.license,
+        downloadability: facts.downloadability,
+        provenance_url: facts.url,
+        tab_id: tab_id.map(str::to_string),
+        trust: crate::browser::perception::model::Trust::tag().as_str().to_string(),
+    }
+}
+
+/// Page-level facts shared by [`normalize`] and [`normalize_each`]: title,
+/// license, download affordance, canonical URL. Extracted so the two shapes
+/// cannot disagree about what the page stated — a per-video card and the
+/// page card report the same terms, or the license story splits by code path.
+struct PageFacts {
+    title: Option<String>,
+    og_image: Option<String>,
+    license: Option<String>,
+    downloadability: Downloadability,
+    url: String,
+    source_domain: String,
+}
+
+fn page_facts(probe: &serde_json::Value, provenance_url: &str) -> PageFacts {
     let license = text(probe.get("licenseMeta")).or_else(|| {
         // A license LINK is evidence that terms exist, not what they are. Say
         // where to read them; never summarize them into "free".
@@ -561,29 +602,80 @@ pub fn normalize(
     };
 
     let url = text(probe.get("url")).unwrap_or_else(|| provenance_url.to_string());
-    // Captured HERE, while the page is still open: the tab is recycled long
-    // before acquisition runs, so evidence not captured now is gone. The
-    // preview is never promoted on its own — only a URL the page exposed as a
-    // media resource qualifies (see `observed_media`).
-    let observed = observed_media(probe, &url);
-    let direct_media_url = observed.first().map(|media| media.url.clone());
-    MediaCandidate {
-        source_domain: crate::browser::research_budget::registrable_domain(&url)
-            .unwrap_or_else(|| "unknown".to_string()),
+    PageFacts {
         title: text(probe.get("title")),
-        preview_url,
-        direct_media_url,
-        observed_media: observed,
-        duration_ms,
-        width,
-        height,
-        aspect_ratio: aspect_ratio(width, height),
+        og_image: text(probe.get("ogImage")),
         license,
         downloadability,
-        provenance_url: url,
-        tab_id: tab_id.map(str::to_string),
-        trust: crate::browser::perception::model::Trust::tag().as_str().to_string(),
+        source_domain: crate::browser::research_budget::registrable_domain(&url)
+            .unwrap_or_else(|| "unknown".to_string()),
+        url,
     }
+}
+
+/// One candidate per exposed video element, for scan batches.
+///
+/// [`normalize`] answers "what is this page" (one card: first video's
+/// dimensions, first duration, first observed URL). A scan batch must answer
+/// "what NEW footage appeared in this viewport" — one card per `<video
+/// src>`, each carrying its own duration, dimensions and direct URL, sharing
+/// the page's title, license and provenance. That is what makes a batch yield
+/// up to `SCAN_BATCH_TARGET` cards and four batches reach the 15–20 depth
+/// the product requires, instead of one card per viewport (five total).
+///
+/// Entries without a `src` are skipped: a video element the page never gave a
+/// source has no acquirable bytes, and a card without media evidence is the
+/// failure `is_presentable` exists to prevent.
+pub fn normalize_each(
+    probe: &serde_json::Value,
+    provenance_url: &str,
+    tab_id: Option<&str>,
+) -> Vec<MediaCandidate> {
+    let facts = page_facts(probe, provenance_url);
+    let trust = crate::browser::perception::model::Trust::tag()
+        .as_str()
+        .to_string();
+    probe
+        .get("videos")
+        .and_then(|value| value.as_array())
+        .map(|videos| {
+            videos
+                .iter()
+                .filter_map(|video| {
+                    let src = text(video.get("src"))?;
+                    let width = number(video.get("width")).map(|n| n as u32);
+                    let height = number(video.get("height")).map(|n| n as u32);
+                    let duration_ms =
+                        number(video.get("duration")).filter(|ms| *ms > 0);
+                    let entry = ObservedMedia {
+                        url: src.clone(),
+                        kind: ObservedMediaKind::Video,
+                        evidence: ObservedMediaEvidence::VideoElement,
+                        width,
+                        height,
+                        duration_ms,
+                    };
+                    Some(MediaCandidate {
+                        source_domain: facts.source_domain.clone(),
+                        title: facts.title.clone(),
+                        preview_url: text(video.get("poster"))
+                            .or_else(|| facts.og_image.clone()),
+                        direct_media_url: Some(src),
+                        observed_media: vec![entry],
+                        duration_ms,
+                        width,
+                        height,
+                        aspect_ratio: aspect_ratio(width, height),
+                        license: facts.license.clone(),
+                        downloadability: facts.downloadability.clone(),
+                        provenance_url: facts.url.clone(),
+                        tab_id: tab_id.map(str::to_string),
+                        trust: trust.clone(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -628,8 +720,66 @@ mod tests {
     }
 
     #[test]
-    fn an_observed_image_becomes_evidence_when_no_video_qualifies() {
+    fn each_exposed_video_becomes_its_own_card_with_its_own_measurements() {
+        // The scan-batch contract: one probe, one card per <video src>, each
+        // carrying its own duration, dimensions and direct URL while sharing
+        // the page's title, license and provenance. The src-less element is
+        // not a card — it has no acquirable bytes.
         let probe = json!({
+            "url": "https://site.example/listing",
+            "title": "Listing",
+            "ogImage": "https://site.example/social.jpg",
+            "licenseMeta": null,
+            "licenseHref": "https://site.example/terms",
+            "downloadHref": null,
+            "downloadLabel": null,
+            "videos": [
+                {"src": "https://cdn.example/a.mp4", "poster": "https://cdn.example/a.jpg", "duration": 12_000u64, "width": 1920u64, "height": 1080u64},
+                {"src": "https://cdn.example/b.mp4", "poster": null, "duration": 30_000u64, "width": 1080u64, "height": 1920u64},
+                {"poster": "https://cdn.example/ghost.jpg", "duration": 5_000u64}
+            ],
+            "images": []
+        });
+        let cards = normalize_each(&probe, "https://fallback.example", Some("tab-9"));
+        assert_eq!(cards.len(), 2, "the src-less element must not become a card");
+        assert_eq!(
+            cards[0].direct_media_url.as_deref(),
+            Some("https://cdn.example/a.mp4")
+        );
+        assert_eq!(cards[0].duration_ms, Some(12_000));
+        assert_eq!(cards[0].aspect_ratio.as_deref(), Some("16:9"));
+        assert_eq!(
+            cards[0].preview_url.as_deref(),
+            Some("https://cdn.example/a.jpg")
+        );
+        assert_eq!(
+            cards[1].direct_media_url.as_deref(),
+            Some("https://cdn.example/b.mp4")
+        );
+        assert_eq!(cards[1].aspect_ratio.as_deref(), Some("9:16"));
+        // Shared page facts, not per-video inventions.
+        for card in &cards {
+            assert_eq!(card.title.as_deref(), Some("Listing"));
+            assert_eq!(card.provenance_url, "https://site.example/listing");
+            assert_eq!(card.tab_id.as_deref(), Some("tab-9"));
+            assert_eq!(
+                card.license.as_deref(),
+                Some("terms stated at https://site.example/terms")
+            );
+            assert!(card.is_presentable());
+        }
+        // And the page-level shape is unchanged by the refactor that shares
+        // those facts: same probe, same single card as before.
+        let page = normalize(&probe, "https://fallback.example", Some("tab-9"));
+        assert_eq!(
+            page.direct_media_url.as_deref(),
+            Some("https://cdn.example/a.mp4")
+        );
+        assert_eq!(page.title.as_deref(), Some("Listing"));
+    }
+
+    #[test]
+    fn an_observed_image_becomes_evidence_when_no_video_qualifies() {        let probe = json!({
             "url": "https://site.example/gallery",
             "title": "Gallery",
             "ogImage": "https://site.example/social.jpg",
