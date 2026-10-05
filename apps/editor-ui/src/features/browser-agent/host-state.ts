@@ -16,12 +16,23 @@ import type { BrowserStatus } from "./types";
  * only reconciles a snapshot with the stream.
  */
 
-/** One tab in the authoritative view stream. Title/URL ride along only for
- * the active tab; the rest are ids on purpose (see `HostSessionInfo::tabs`). */
+/** One tab in the authoritative view stream. */
 export interface HostViewTab {
 	id: string;
+	/** What the page said, or `null`. A meaningful answer — see `displayTitle`. */
 	title?: string | null;
 	url?: string | null;
+	/**
+	 * What the tab strip should render, and never an id.
+	 *
+	 * The view stream probes only the active tab — one probe per snapshot, not
+	 * one per tab — so an inactive tab's `title` is `null` by design. Without a
+	 * native-decided label the panel had nothing honest left to render but the
+	 * tab id, which is how `tab-1` ended up in the tab strip. Native owns the
+	 * fallback chain; this module must not grow one.
+	 */
+	displayTitle?: string | null;
+	state?: "new" | "loading" | "ready" | "error";
 }
 
 /** The subset of the native host payload the panel's rendering depends on. */
