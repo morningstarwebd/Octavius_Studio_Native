@@ -153,11 +153,17 @@ test("CANCEL-WIRED: stopRun sweeps the transcript after cancelling", () => {
 	);
 	const stopIdx = src.indexOf("const stopRun = () =>");
 	assert.ok(stopIdx > 0, "stopRun must exist");
-	const body = src.slice(stopIdx, stopIdx + 1400);
+	const body = src.slice(stopIdx, stopIdx + 3400);
+	const nativeIdx = body.indexOf("browserService.stop(");
 	const cancelIdx = body.indexOf('cancelRun("user-stop")');
 	const sweepIdx = body.indexOf("inertCancelledParts(");
+	assert.ok(nativeIdx > 0, "stopRun must request the native browser cancel");
 	assert.ok(cancelIdx > 0, "stopRun must cancel the run");
 	assert.ok(sweepIdx > 0, "stopRun must sweep the transcript");
+	assert.ok(
+		nativeIdx < cancelIdx,
+		"the out-of-band browser cancel must be requested before local teardown",
+	);
 	assert.ok(
 		sweepIdx > cancelIdx,
 		"the sweep must run AFTER the run is cancelled",
@@ -165,6 +171,10 @@ test("CANCEL-WIRED: stopRun sweeps the transcript after cancelling", () => {
 	assert.ok(
 		src.includes("import { inertCancelledParts }"),
 		"use-agent-chat must import the sweep",
+	);
+	assert.ok(
+		src.includes('from "@/features/browser-agent/browser-agent-client"'),
+		"use-agent-chat must import the native browser service for Stop",
 	);
 });
 
