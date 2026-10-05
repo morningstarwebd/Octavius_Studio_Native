@@ -201,7 +201,29 @@ export interface EmbeddedSession {
 	viewSeq: number;
 	tabs: EmbeddedViewTab[];
 	activeTabId: string | null;
+	/**
+	 * First-open lifecycle stage, owned by native.
+	 *
+	 * `live` says a controller is attached; this says whether the browser can
+	 * be touched. A live browser stuck at `host_ready` has no bounds; stuck at
+	 * `visible` has a page that never answers. The panel renders this, not just
+	 * liveness — that is the difference between "starting…" and an honest stage.
+	 */
+	readiness: BrowserReadiness;
 }
+
+/**
+ * First-open lifecycle stage. `interactive` is the only stage at which the
+ * panel stops saying "starting": a shown window whose document never answers
+ * is shown and broken, and must be able to say so.
+ */
+export type BrowserReadiness =
+	| "closed"
+	| "starting"
+	| "host_ready"
+	| "surface_ready"
+	| "visible"
+	| "interactive";
 
 /**
  * Normalise a wire element into the model-facing shape.
