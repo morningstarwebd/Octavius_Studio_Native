@@ -17,6 +17,7 @@ import { buildMarkerTools } from "./marker-tools";
 import { buildMaskTools } from "./mask-tools";
 import { buildMediaSearchTools } from "./media-search-tools";
 import { buildMediaTools } from "./media-tools";
+import { buildMediaWorkflowTools } from "./media-workflow";
 import { buildMotionGraphicsTools } from "./motion-graphics-tools";
 import { buildProjectOpsTools } from "./project-ops-tools";
 import { buildProjectTools } from "./project-tools";
@@ -253,6 +254,7 @@ export function buildEditorTools(): ToolSet {
 		...buildSkillTools(),
 		...buildHelpTools(),
 		...buildMediaSearchTools(),
+		...buildMediaWorkflowTools(),
 		...buildWebSearchTools(),
 		...buildBrowserTools(),
 		...buildResearchTools(),
