@@ -1,3 +1,4 @@
+import type { BrowserReadiness } from "./browser-agent-client";
 import type { BrowserStatus } from "./types";
 
 /**
@@ -51,6 +52,13 @@ export interface HostStateLike {
 	tabs?: HostViewTab[];
 	/** The visible tab's id. */
 	activeTabId?: string | null;
+	/**
+	 * First-open lifecycle stage, owned by native.
+	 *
+	 * `live` says a controller is attached; this says whether the browser can
+	 * be touched. The panel gates its "starting" state on this, not on `live`.
+	 */
+	readiness?: BrowserReadiness | null;
 }
 
 /** What the panel has already rendered, for stale-snapshot rejection. */
@@ -114,6 +122,39 @@ export function applyHostState(
 ): BrowserStatus {
 	const base = current ?? emptyStatus();
 	return { ...base, running: host.live };
+}
+
+/**
+ * What the panel says while the browser is not yet interactive.
+ *
+ * One honest stage instead of a permanent "starting…". A browser stuck at
+ * `host_ready` has no bounds, and stuck at `visible` has a page that never
+ * answers — those are different failures with different fixes, and collapsing
+ * them into one spinner is how "the browser is black" stays undiagnosable.
+ * `null` when the browser is interactive: there is nothing to say.
+ */
+export function readinessLabel(host: HostStateLike): string | null {
+	switch (host.readiness) {
+		case "interactive":
+		case undefined:
+		case null:
+			return null;
+		case "closed":
+			return "Browser closed";
+		case "starting":
+			return "Starting the browser…";
+		case "host_ready":
+			return "Browser is up — placing the page…";
+		case "surface_ready":
+			return "Page placed — bringing it on screen…";
+		case "visible":
+			return "Waiting for the page to respond…";
+	}
+}
+
+/** Whether the panel may stop saying "starting" and treat the browser as usable. */
+export function isInteractive(host: HostStateLike): boolean {
+	return host.readiness === "interactive";
 }
 
 /**
