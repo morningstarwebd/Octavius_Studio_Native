@@ -5,9 +5,8 @@
 //
 //   - The chord allowlist exists so a compromised caller that can write to the
 //     worker's stdin cannot synthesise a key the tool layer never offered
-//     (`runtime.rs:10-12`). The worker-side copy is defence in depth against the
-//     Rust fence, and the two are asserted equal by
-//     `services/browser-agent-runtime/test/actions-act-chords.test.mjs`.
+//     (`runtime.rs:10-12`). The worker-side copy that used to mirror it left
+//     with the Node worker (Phase 22); the Rust fence is now the only one.
 //
 //   - `browser_upload` reads the local filesystem, which no other browser tool
 //     does. Its safety therefore has ONE implementation - `upload_policy.rs` -
@@ -226,20 +225,6 @@ test("the editor does not pre-validate an upload path itself", () => {
 		/pre-validated by Rust|Rust sets `preValidated`|validated by/,
 		"the client does not document who validates the path",
 	);
-});
-
-test("the worker's upload path refuses anything not pre-validated", () => {
-	// Defence in depth, and the reason the editor cannot shortcut the fence: even
-	// if the flag were forged, the worker refuses.
-	const forms = readFileSync(
-		new URL(
-			"../../../services/browser-agent-runtime/src/actions/forms.mjs",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	assert.match(forms, /UPLOAD_NOT_PREVALIDATED/);
-	assert.match(forms, /if \(!options\.preValidated\)/);
 });
 
 test("the upload description says it is policy-checked, not merely that it exists", () => {
