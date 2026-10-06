@@ -16,3 +16,8 @@ bytes.workspace = true
 image.workspace = true
 tempfile.workspace = true
 tokio-util.workspace = true
+
+[dev-dependencies]
+# The export-format test asks ffprobe what came out, so the assertions are about
+# the real file rather than about our own optimism.
+serde_json.workspace = true
