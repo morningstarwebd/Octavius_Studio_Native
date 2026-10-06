@@ -263,6 +263,9 @@ mod research_fulfillment_tests {
                 }]
             })
             .unwrap_or_default();
+        let evidence = observed
+            .first()
+            .map(crate::browser::research_candidates::evidence_statement);
         MediaCandidate {
             source_domain: "stock.example".to_string(),
             title: Some("City Skyline Clip".to_string()),
@@ -278,6 +281,8 @@ mod research_fulfillment_tests {
             provenance_url: url.to_string(),
             tab_id: None,
             trust: "untrusted-web-content".to_string(),
+            retrieval_method: crate::browser::research_candidates::RetrievalMethod::BrowserProbe,
+            evidence,
         }
     }
 
