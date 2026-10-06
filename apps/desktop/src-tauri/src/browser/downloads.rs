@@ -3,6 +3,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::path_policy::validate_download;
 
+/// The one controlled download directory.
+///
+/// Native `DownloadStarting` and the acquisition engine must agree on where a
+/// file lands, or a completed download is invisible to the ledger that imports
+/// it. This is that single definition; [`super::runtime`] delegates here rather
+/// than keeping its own copy.
+pub fn browser_download_root() -> PathBuf {
+    let app_data = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let root = app_data.join("Octavius").join("browser-downloads");
+    let _ = std::fs::create_dir_all(&root);
+    root
+}
+
 pub fn newest_download(root: &Path, filename: &str) -> Result<PathBuf, String> {
     // Exact staged-artifact match first (download event IDs map to exact
     // filenames recorded by the worker); substring/newest fallback only for
