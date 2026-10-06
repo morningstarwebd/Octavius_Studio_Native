@@ -70,7 +70,22 @@ export class CapabilityRegistry {
 
     return {
       browserDecodable: runtimeBrowser ?? profileBrowser,
-      nativeDecodable: videoProfile.native && containerAllowed(videoProfile.containers, input.container),
+      // The native decoder is ffmpeg. That is the single most important fact
+      // about this line, and the previous version of it got it wrong: it
+      // consulted `videoProfile.native`, a flag that describes the in-process
+      // decoders and is therefore `false` for every codec the tables had not
+      // been taught about. An unrecognised codec therefore produced
+      // `nativeDecodable: false`, `resolveDecodeStrategy` fell through
+      // `browser` -> `native` -> `transcode`, `ffmpegDecodable` was true but no
+      // wasm ffmpeg is present, and the pipeline returned `action: "reject"`.
+      //
+      // In other words the browser tables were able to refuse a format the
+      // native runtime was about to decode without trouble. Native decodability
+      // is now derived from ffmpeg's own reach plus whether the container is
+      // one we recognise at all, so a codec the tables have not heard of still
+      // routes to the decoder that can read it.
+      nativeDecodable:
+        containerProfile.known && (videoProfile.native || videoProfile.ffmpeg),
       ffmpegDecodable: videoProfile.ffmpeg,
       exportable:
         videoProfile.exportable || (audioProfiles.length > 0 && orAll(audioProfiles.map((p) => p.exportable))),
