@@ -35,6 +35,18 @@ export function resolveDecodeStrategy(
   if (capabilities.browserDecodable) return "browser";
   if (capabilities.nativeDecodable && context.nativeRuntimeAvailable) return "native";
   if (capabilities.ffmpegDecodable && context.ffmpegAvailable) return "transcode";
+  // Genuinely nothing available. Returning "unsupported" here is what makes
+  // `resolveImportPlan` reject with an actionable diagnostic, and that
+  // diagnostic is the point: it tells the user to start the native runtime
+  // rather than letting a decode fail later with nothing to act on.
+  //
+  // Note what is deliberately NOT done here: guessing "native" or "transcode"
+  // when `context` says the runtime is absent. The desktop app always has the
+  // runtime, so a format reaching this point belongs to a browser-only build,
+  // and a clear message beats a decode that cannot work. The way every media
+  // format reaches the native decoder in the desktop app is that
+  // `CapabilityRegistry.get` reports it natively decodable — see
+  // `capability-registry.ts`.
   return "unsupported";
 }
 
