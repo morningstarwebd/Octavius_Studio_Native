@@ -24,7 +24,7 @@ import type {
 } from "../types";
 import { MEDIA_PROBE_RESULT_VERSION } from "../types";
 import type { MediaKind } from "../kinds";
-import { deriveKindFromContainer } from "../kinds";
+import { deriveKind } from "../kinds";
 import { importEventBus } from "../events";
 import { ImportTelemetry } from "../telemetry";
 import { detectContainerFromFile, readFileHeader } from "../probe/browser-probe";
@@ -200,7 +200,13 @@ export class ImportPipelineImpl implements ImportPipeline {
       const header = await readFileHeader(file);
       const detected = detectContainerFromFile(file, header);
       detectedContainer = detected.container;
-      detectedKind = deriveKindFromContainer(detected.container);
+      // The name's kind matters for the containers that hold both pictures and
+      // samples: `.m4a` is an `mp4` container, and reading the container alone
+      // routed it to a video track where it could never produce a sound.
+      detectedKind = deriveKind({
+        container: detected.container,
+        hintedKind: detected.kind,
+      });
     } catch {
       // Detection is a hint only; the probe still runs.
     }
