@@ -4,35 +4,49 @@
 // These assert that certain *kinds* of code cannot come back, which is the only
 // way to keep a decision made in Phase 0 from being quietly undone in Phase 9.
 //
+// ## Phase 22: the assertions moved onto the embedded path
+//
+// These used to scan `services/browser-agent-runtime/src` - the zero-dependency
+// Node worker that drove an external Chromium over CDP. That worker, the second
+// browser it launched, and the 397 MB staged runtime are all retired. Every
+// property the worker used to hold is now a property of the Rust embedded path
+// (`browser/embedded.rs` + `browser/perception/**`), so the same invariants are
+// asserted against that source. The worker path is kept below only so the first
+// test can prove the tree is actually gone rather than merely unreferenced.
+//
 // ## Why every scan strips comments first
 //
 // Four of the assertions below would fail on their own explanatory comments if
-// they did not. `dom.mjs` says "There is no `setAttribute` in this file, and the
-// test asserts it"; `act.mjs` documents the `Runtime.evaluate` actuation it
-// replaced; `refs.mjs` explained a withdrawn term by naming it. Each of those is
-// the module correctly documenting its own guarantee, and each would have
-// failed a naive scan. A guard that cannot survive being explained is a guard
-// that gets deleted rather than fixed.
+// they did not. `dom.mjs` said "There is no `setAttribute` in this file, and the
+// test asserts it"; the actuation module documents the `Runtime.evaluate`
+// actuation it replaced; the ref module explained a withdrawn term by naming it.
+// Each of those is the module correctly documenting its own guarantee, and each
+// would have failed a naive scan. A guard that cannot survive being explained is
+// a guard that gets deleted rather than fixed.
 //
 // ## Why the scoping is narrow where it is narrow
 //
 // `base64` appears in `search.rs` - decoding Bing's `/ck/a?...&u=a1<base64url>`
-// click wrappers. That is URL handling, not perception, and the invariant is
-// about *screenshots reaching the model as image data*. Asserting a blanket
-// "no base64 in the browser tree" would force a future contributor to either
-// leave a real decoding bug in or work around a rule that does not apply to
-// them. Each exception below is scoped and justified rather than globally
-// forbidden.
+// click wrappers - and in `research_candidates.rs`, decoding data-URL media
+// metadata. That is URL handling, not perception, and the invariant is about
+// *screenshots reaching the model as image data*. Asserting a blanket "no base64
+// in the browser tree" would force a future contributor to either leave a real
+// decoding bug in or work around a rule that does not apply to them. Each
+// exception below is scoped and justified rather than globally forbidden.
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 // Tests run with cwd = apps/editor-ui, so the repo root is two levels up.
 const REPO = "../..";
-const WORKER_SRC = join(REPO, "services/browser-agent-runtime/src");
 const RUST_SRC = join(REPO, "apps/desktop/src-tauri/src");
+const BROWSER_SRC = join(RUST_SRC, "browser");
+const PERCEPTION_SRC = join(BROWSER_SRC, "perception");
+const PERCEPTION_CDP = join(PERCEPTION_SRC, "cdp");
+/** Retired in Phase 22. Kept only so this file can assert its absence. */
+const WORKER_SRC = join(REPO, "services/browser-agent-runtime/src");
 const EDITOR_TOOLS = join(REPO, "apps/editor-ui/src/features/editor/ai/tools");
 
 /**
@@ -54,11 +68,6 @@ function filesUnder(dir: string, extension: string): string[] {
 		else if (full.endsWith(extension)) out.push(full);
 	}
 	return out;
-}
-
-/** @param {string} dir */
-function moduleFiles(dir: string): string[] {
-	return filesUnder(dir, ".mjs");
 }
 
 /** @param {string} dir */
@@ -85,25 +94,52 @@ function relative(file: string): string {
 	return file.replace(/\\/g, "/").split("/apps/").pop() ?? file;
 }
 
+// ── Phase 22: the second browser is gone ─────────────────────────────────
+
+test("the retired Node worker tree is gone, and nothing spawns a second browser", () => {
+	// The worker was the last thing that could launch an external Chromium. It
+	// is deleted, not merely unreachable: an unreachable copy still gets built,
+	// still gets a config key, and still shows up in a stack trace.
+	assert.equal(
+		existsSync(WORKER_SRC),
+		false,
+		"services/browser-agent-runtime/src still exists; the worker must be deleted, not merely unreferenced",
+	);
+	assert.equal(
+		existsSync(join(REPO, "services/browser-agent-runtime")),
+		false,
+		"the worker package still exists",
+	);
+	// And nothing in Rust may name it or the node.exe it ran under again.
+	for (const file of rustFiles(RUST_SRC)) {
+		const body = code(readFileSync(file, "utf8"));
+		assert.ok(
+			!body.includes("browser-agent-runtime") && !/\bnode\.exe\b/.test(body),
+			`${relative(file)} references the retired Node worker`,
+		);
+	}
+});
+
 // ── §46, §160: perception reads the page, it does not go and get things ──
 
-test("perception/ reaches no network and calls no model", () => {
+test("the perception path reaches no network and calls no model", () => {
 	// If perception could fetch, the agent's "what the page says" would be able
 	// to include something the page never said, and every honesty claim in the
 	// system would rest on a convention rather than on the code.
-	const files = moduleFiles(join(WORKER_SRC, "perception"));
+	const files = rustFiles(PERCEPTION_SRC);
 	assert.ok(files.length > 5, "expected the perception modules to be found");
 	for (const file of files) {
 		const body = code(readFileSync(file, "utf8"));
 		for (const forbidden of [
-			"fetch(",
-			"XMLHttpRequest",
-			"WebSocket",
-			"node:http",
-			"node:https",
+			"reqwest",
+			"hyper::",
+			"TcpStream",
+			"TcpListener",
+			"UdpSocket",
+			"std::net",
 			"openai",
 			"anthropic",
-			"generateText",
+			"generate_text",
 		]) {
 			assert.ok(
 				!body.includes(forbidden),
@@ -113,16 +149,21 @@ test("perception/ reaches no network and calls no model", () => {
 	}
 });
 
-test("session/ is offline too, not just perception/", () => {
+test("the research modules are offline too, not just perception/", () => {
 	// §9.6: the research loop is deterministic, which is only meaningful if it
-	// cannot call anything that would make it vary.
-	for (const file of moduleFiles(join(WORKER_SRC, "session"))) {
+	// cannot call anything that would make it vary. Acquired bytes come through
+	// the browser download path (Phase 16), never a direct HTTP client here.
+	for (const file of rustFiles(BROWSER_SRC).filter((file) =>
+		/[\\/]research_[^\\/]*\.rs$/.test(file),
+	)) {
 		const body = code(readFileSync(file, "utf8"));
 		for (const forbidden of [
-			"fetch(",
-			"XMLHttpRequest",
-			"WebSocket",
-			"node:http",
+			"reqwest",
+			"hyper::",
+			"TcpStream",
+			"TcpListener",
+			"UdpSocket",
+			"std::net",
 		]) {
 			assert.ok(
 				!body.includes(forbidden),
@@ -134,46 +175,39 @@ test("session/ is offline too, not just perception/", () => {
 
 // ── rule 9: input goes through CDP, not through the DOM ──
 
-test("actions/ contains no DOM actuation and no Runtime.evaluate", () => {
-	// `n.click()` in the worker bypassed hit-testing, overlays and z-order, so a
+test("input actuation goes through real CDP, never a synthetic in-page click", () => {
+	// The worker's `n.click()` bypassed hit-testing, overlays and z-order, so a
 	// click landed on whatever the DOM said was there rather than on what the
-	// user would have hit. It is gone; this is what keeps it gone.
-	for (const file of moduleFiles(join(WORKER_SRC, "actions"))) {
+	// user would have hit. The embedded path dispatches real input events; this
+	// is what keeps the synthetic path gone.
+	const act = code(readFileSync(join(BROWSER_SRC, "act.rs"), "utf8"));
+	assert.ok(
+		act.includes("Input.dispatchMouseEvent"),
+		"act.rs must dispatch real mouse input",
+	);
+	assert.ok(
+		act.includes("Input.dispatchKeyEvent"),
+		"act.rs must dispatch real key input",
+	);
+	for (const file of rustFiles(BROWSER_SRC)) {
 		const body = code(readFileSync(file, "utf8"));
-		for (const forbidden of [".click(", "Runtime.evaluate"]) {
-			assert.ok(
-				!body.includes(forbidden),
-				`${relative(file)} contains ${forbidden}; actuation must go through real CDP input`,
-			);
-		}
+		assert.ok(
+			!body.includes(".click("),
+			`${relative(file)} calls .click(); actuation must go through real CDP input`,
+		);
 	}
 });
 
-test("perception/ never mutates the page it is observing", () => {
+test("the perception path never mutates the page it is observing", () => {
 	// D3. The old `observe.mjs` wrote `data-octavius-ref` onto ~160 live nodes per
-	// call, so perception changed the thing it was measuring.
-	//
-	// `source.mjs` is the one legitimate `setAttribute`, and it is scoped out on
-	// purpose: it walks a *clone* inside a `Runtime.evaluate` string, clearing
-	// value-bearing attributes so a typed password cannot be serialised into the
-	// model. The live page is never touched, which is what makes it a redaction
-	// rather than a mutation. A blanket ban would push someone to reintroduce the
-	// live-page write this replaced.
-	const files = moduleFiles(join(WORKER_SRC, "perception")).filter(
-		(file) => !file.endsWith("source.mjs"),
-	);
-	for (const file of files) {
+	// call, so perception changed the thing it was measuring. The Rust path reads
+	// the AX tree and a DOM snapshot and writes nothing back.
+	for (const file of rustFiles(PERCEPTION_SRC)) {
 		assert.ok(
 			!code(readFileSync(file, "utf8")).includes("setAttribute"),
 			`${relative(file)} calls setAttribute; perception must not write to the page`,
 		);
 	}
-	assert.ok(
-		code(
-			readFileSync(join(WORKER_SRC, "perception/source.mjs"), "utf8"),
-		).includes("setAttribute"),
-		"source.mjs redacts a clone and is expected to write attributes - if this ever changes, the clone is no longer a clone and the exemption must be revisited",
-	);
 });
 
 // ── the things that must be *present* ──
@@ -182,35 +216,34 @@ test("the AX tree is actually read", () => {
 	// The single biggest finding of the original assessment: `Accessibility.enable`
 	// was called and the result thrown away. The AX tree is rung 1 of the
 	// perception ladder; if this call goes, the whole ladder is decorative.
-	const ax = readFileSync(join(WORKER_SRC, "perception/ax.mjs"), "utf8");
+	const collect = code(readFileSync(join(BROWSER_SRC, "collect.rs"), "utf8"));
 	assert.ok(
-		code(ax).includes("Accessibility.getFullAXTree"),
-		"perception/ax.mjs no longer reads the accessibility tree",
+		collect.includes("Accessibility.getFullAXTree"),
+		"collect.rs no longer reads the accessibility tree",
+	);
+	const ax = code(readFileSync(join(PERCEPTION_CDP, "ax_extract.rs"), "utf8"));
+	assert.ok(
+		ax.includes("fn parse_ax_tree"),
+		"perception/cdp/ax_extract.rs no longer parses the AX tree",
 	);
 });
 
-test("targets are really attached, and there is more than one", () => {
+test("each tab is really attached, and there is more than one", () => {
 	// The other big one: `Target.attachToTarget` was never called, so every tab
 	// after the first read page 1. Multi-tab was fiction.
-	// The call must be real code. `targets.mjs` also *mentions* the method in a
-	// comment, and a substring scan cannot tell the two apart - so the assertion
-	// is that it is invoked, not merely named. This was the single largest
-	// finding of the original assessment: the call was absent, so every tab after
-	// the first silently read page 1 and multi-tab was fiction.
-	const targets = readFileSync(join(WORKER_SRC, "cdp/targets.mjs"), "utf8");
+	//
+	// The embedded path attaches a distinct WebView2 controller per tab and every
+	// CDP call is scoped to that controller, so a second tab cannot read the
+	// first. A single controller would reintroduce exactly the bug.
+	const host = code(readFileSync(join(BROWSER_SRC, "host.rs"), "utf8"));
 	assert.ok(
-		/\.send\(\s*["']Target\.attachToTarget["']/.test(targets),
-		"targets.mjs must actually invoke Target.attachToTarget, not just mention it",
+		host.includes("ui.controllers.insert"),
+		"a controller must be registered per tab, or tab 2 reads tab 1",
 	);
-	// And the transport must carry a per-target session, which is the thing
-	// attachment buys. A transport that only ever talks to page 1 would pass the
-	// assertion above.
-	const transport = code(
-		readFileSync(join(WORKER_SRC, "cdp/transport.mjs"), "utf8"),
-	);
+	const collect = code(readFileSync(join(BROWSER_SRC, "collect.rs"), "utf8"));
 	assert.ok(
-		/sessionId/.test(transport),
-		"the transport must route by per-target session, or tab 2 reads tab 1",
+		collect.includes("request.tab.as_deref()"),
+		"each collection must resolve its own tab, or every tab reads the active one",
 	);
 });
 
@@ -220,7 +253,7 @@ test("nothing captures a screenshot", () => {
 	// The promise is structural perception, not vision. A screenshot would be a
 	// second source of truth: the user comparing the panel against the browser
 	// would be comparing two different things.
-	for (const file of [...moduleFiles(WORKER_SRC), ...rustFiles(RUST_SRC)]) {
+	for (const file of rustFiles(RUST_SRC)) {
 		const body = code(readFileSync(file, "utf8"));
 		for (const forbidden of ["Page.captureScreenshot", "captureScreenshot"]) {
 			assert.ok(
@@ -232,17 +265,13 @@ test("nothing captures a screenshot", () => {
 });
 
 test("the perception path never carries image bytes", () => {
-	// Scoped to perception and session rather than the whole Rust tree:
-	// `search.rs` legitimately base64-decodes Bing click wrappers
-	// (`/ck/a?...&u=a1<base64url>`), which is URL handling and has nothing to do
-	// with showing the model a picture. The invariant is "no image data reaches
-	// the model", and a blanket ban would only teach people to work around it.
-	for (const file of [
-		...moduleFiles(join(WORKER_SRC, "perception")),
-		...moduleFiles(join(WORKER_SRC, "session")),
-		...moduleFiles(join(WORKER_SRC, "actions")),
-		...rustFiles(join(RUST_SRC, "browser/perception")),
-	]) {
+	// Scoped to perception rather than the whole Rust tree: `search.rs`
+	// legitimately base64-decodes Bing click wrappers (`/ck/a?...&u=a1<base64url>`)
+	// and `research_candidates.rs` decodes data-URL media metadata. Both are
+	// URL/metadata handling and have nothing to do with showing the model a
+	// picture. The invariant is "no image data reaches the model", and a blanket
+	// ban would only teach people to work around it.
+	for (const file of rustFiles(PERCEPTION_SRC)) {
 		const body = code(readFileSync(file, "utf8"));
 		assert.ok(
 			!body.includes("base64"),
@@ -277,12 +306,7 @@ test("no makra string survives anywhere in the repo", () => {
 	// subsystem that still gets built, still gets a config key, and still shows up
 	// in a stack trace. Checked across every source tree, not just the ones that
 	// used it.
-	const roots = [
-		WORKER_SRC,
-		RUST_SRC,
-		join(REPO, "apps/editor-ui/src"),
-		join(REPO, "apps/desktop/src-tauri/runtime-resources"),
-	];
+	const roots = [RUST_SRC, join(REPO, "apps/editor-ui/src")];
 	/** @type {string[]} */
 	const hits = [];
 	for (const root of roots) {
@@ -296,7 +320,7 @@ test("no makra string survives anywhere in the repo", () => {
 				...filesUnder(root, ".json"),
 			];
 		} catch {
-			continue; // runtime-resources may not exist yet; nothing to guard.
+			continue; // a root that does not exist guards nothing.
 		}
 		for (const file of candidates) {
 			if (/makra/i.test(readFileSync(file, "utf8"))) hits.push(relative(file));
@@ -310,62 +334,81 @@ test("no makra string survives anywhere in the repo", () => {
 });
 
 test("there is no external browser-automation dependency", () => {
-	// §0.D.2. The whole perception stack is hand-written against CDP. A
-	// `browser-use` dependency would reintroduce exactly the screenshot-driven
-	// model the design rejects, and would do it invisibly.
-	const pkg = JSON.parse(
-		readFileSync(
-			join(REPO, "services/browser-agent-runtime/package.json"),
-			"utf8",
-		),
+	// §0.D.2. The whole perception stack is hand-written against the embedded
+	// browser engine's CDP. A `browser-use` / headless-chrome dependency would
+	// reintroduce exactly the screenshot-driven model the design rejects, and
+	// would do it invisibly - as a second browser the host does not own.
+	const manifest = readFileSync(
+		join(REPO, "apps/desktop/src-tauri/Cargo.toml"),
+		"utf8",
 	);
-	assert.deepEqual(
-		Object.keys(pkg.dependencies ?? {}),
-		[],
-		`the worker gained runtime dependencies: ${Object.keys(pkg.dependencies ?? {}).join(", ")}`,
-	);
+	for (const crate of [
+		"headless_chrome",
+		"fantoccini",
+		"thirtyfour",
+		"chromiumoxide",
+		"webdriver",
+		"playwright",
+		"selenium",
+	]) {
+		assert.ok(
+			!new RegExp(`^\\s*${crate}\\b`, "m").test(manifest),
+			`Cargo.toml declares a browser-automation crate: ${crate}`,
+		);
+	}
 	// A *module reference*, which is what a dependency actually looks like in
 	// source. The adapter class used to carry the old library's name; that was
 	// history rather than dependency but read as a dependency to anyone who did
 	// not already know, so it is now named for what it is.
-	for (const file of moduleFiles(WORKER_SRC)) {
+	for (const file of rustFiles(BROWSER_SRC)) {
 		const body = code(readFileSync(file, "utf8"));
 		assert.ok(
-			!/(?:import|require)\s*\(?\s*["'][^"']*browser[-_]?use/i.test(body),
-			`${relative(file)} imports a browser-automation module; the CDP stack is hand-written for a reason`,
+			!/(?:extern crate|use)\s+[\w:]*browser[-_]?use/i.test(body),
+			`${relative(file)} imports a browser-automation module; the embedded stack is hand-written for a reason`,
 		);
 	}
 });
 
-test("there is exactly one Chromium and exactly one profile", () => {
-	// §0.D.3. Two browsers means the agent drives one and the user watches
-	// another, which is the failure the entire single-session design exists to
-	// prevent. One `--user-data-dir` for the same reason: a second profile is a
-	// second set of cookies, so "the session the agent sees" stops being the
-	// user's session.
+test("there is no second browser process, and one profile for the one that exists", () => {
+	// §0.D.3, restated after the legacy runtime was removed. Two browsers means
+	// the agent drives one and the user watches another, which is the failure the
+	// entire single-session design exists to prevent.
+	//
+	// The single profile comes from the WebView2 environment, which takes a
+	// user-data directory directly (`CreateCoreWebView2EnvironmentWithOptions`),
+	// so the profile is owned by the browser engine rather than by a command line
+	// we wrote.
 	const rust = rustFiles(RUST_SRC).map((file) =>
 		code(readFileSync(file, "utf8")),
 	);
-	const userDataDirs = rust.filter((body) => body.includes("user-data-dir"));
-	assert.equal(
-		userDataDirs.length,
-		1,
-		`found ${userDataDirs.length} --user-data-dir sites; there must be exactly one profile`,
-	);
 
-	// The single launch path is `chromium::resolve`. Any second `Command::new`
-	// pointing at a browser binary is a second browser.
-	const launchers = rust.filter((body) =>
-		/Command::new\s*\(\s*(?:chrome|msedge|chromium|brave)/i.test(body),
+	assert.equal(
+		rust.filter((body) => body.includes("user-data-dir")).length,
+		0,
+		"a --user-data-dir flag is a Chromium command line; the profile is now the WebView2 environment's",
 	);
 	assert.equal(
-		launchers.length,
-		0,
-		"a second Chromium launch path appeared; route every launch through chromium::resolve",
+		rust.filter((body) => body.includes("CreateCoreWebView2EnvironmentWithOptions"))
+			.length,
+		1,
+		"the single environment must be created exactly once — that call IS the profile",
 	);
-	assert.ok(
-		rust.some((body) => body.includes("fn resolve")),
-		"chromium::resolve is the single resolution point and must still exist",
+	for (const launcher of [
+		/Command::new\s*\(\s*(?:chrome|msedge|chromium|brave)/i,
+		/Command::new\s*\(\s*browser_path/i,
+		/--remote-debugging-port/,
+		/DevToolsActivePort/,
+	]) {
+		assert.equal(
+			rust.filter((body) => launcher.test(body)).length,
+			0,
+			`a second browser launch path reappeared: ${launcher}`,
+		);
+	}
+	assert.equal(
+		rust.filter((body) => /\bnode\.exe\b|browser-agent-runtime/.test(body)).length,
+		0,
+		"the Node worker is gone; nothing may resolve or spawn it",
 	);
 });
 
@@ -383,23 +426,12 @@ test("the withdrawn ref term appears in no browser or perception comment", () =>
 	// hash, which is exactly what that function does. Banning the word repo-wide
 	// would force someone to misdescribe working code to satisfy a rule about
 	// refs, and a rule that gets worked around stops being a rule.
-	//
-	// `refs.mjs` originally failed this by explaining the withdrawal *using the
-	// term*. A comment saying a word is banned is the one place the word is
-	// guaranteed to survive a grep, which is how a terminology lock quietly
-	// stops holding.
 	const withdrawn = "content-addressed";
+	const browserUi = join(REPO, "apps/editor-ui/src/features/browser-agent");
 	for (const file of [
-		...moduleFiles(WORKER_SRC),
-		...rustFiles(join(RUST_SRC, "browser")),
-		...filesUnder(
-			join(REPO, "apps/editor-ui/src/features/browser-agent"),
-			".ts",
-		),
-		...filesUnder(
-			join(REPO, "apps/editor-ui/src/features/browser-agent"),
-			".tsx",
-		),
+		...rustFiles(BROWSER_SRC),
+		...filesUnder(browserUi, ".ts"),
+		...filesUnder(browserUi, ".tsx"),
 	]) {
 		assert.ok(
 			!readFileSync(file, "utf8").includes(withdrawn),
