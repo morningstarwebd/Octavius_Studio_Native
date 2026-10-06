@@ -10,6 +10,7 @@
 import React, { useState, useCallback, useRef,
 useEffect, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { cn } from "@/lib/utils";
 import {
   Video,
@@ -974,7 +975,7 @@ const ProjectPanel: React.FC = () => {
       {/* Tab content */}
       {panelTab === "media" ? (
         <>
-          <input type="file" ref={fileInputRef} multiple accept="video/*,image/*,audio/*" onChange={handleFileSelect} className="hidden" />
+          <input type="file" ref={fileInputRef} multiple accept={MEDIA_ACCEPT} onChange={handleFileSelect} className="hidden" />
 
           {/* Toolbar â€” width-safe */}
           <div className="flex items-center gap-1.5 px-2 py-2 border-b border-border/30 min-w-0">
