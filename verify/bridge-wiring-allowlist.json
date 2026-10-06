@@ -657,6 +657,114 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; AGENT_X_IMPLEMENTATION_PLAN.md GATE 8 (browser-grounded web search)",
       "contractTest": "apps/editor-ui/tests/web-search-contract.test.ts",
       "wiredOn": "2026-09-28"
+    },
+    "octavius_browser_host_ensure": {
+      "reason": "Embedded host lifecycle: creates the child WebView2 window and its session. This is the React-owns-layout / Rust-owns-lifetime split of the floating browser (§23) — the panel reports a rectangle, native owns creation. A React unmount must call set_visible(false) and NEVER destroy, so the session survives the panel being closed and reopened.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — React owns layout, Rust owns the native window); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_set_bounds": {
+      "reason": "Positions the embedded child window from a React-measured rectangle. Retained alongside set_surface because the placement contract is written in terms of this pair; the atomic set_surface is what a mount actually calls.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — React may request position/size); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_set_surface": {
+      "reason": "Atomic place-and-show for the embedded host. It replaced the set_bounds + set_visible pair because two commands were two moments: the child window could be shown against the rectangle from before the placement landed, which is indistinguishable from 'the browser is clipped'. One command cannot be observed apart, so the pair is atomic by construction. The reply carries both what React measured and where the child window went, so a divergence is a number rather than a screenshot to interpret.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — single writer for native window state); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_geometry_proof": {
+      "reason": "Measures the embedded browser's placement end to end and reports whether it agrees with the layout. Deliberately a SEPARATE call from set_surface rather than folded into its reply: set_surface answers 'what did you apply?' — our own bookkeeping — while this answers 'where is the child window, according to Windows?'. Conflating them is how a placement bug stayed invisible, because a number compared against itself always agrees. Registered in generate_handler![] here; it was previously defined and invoked by the UI but never registered, i.e. a dead endpoint that would have failed at runtime.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — desktop acceptance of placement); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_set_visible": {
+      "reason": "Shows or hides the embedded child window without tearing it down. set_visible(false) is exactly what a React unmount calls — the destroy command must never be called from unmount, so the session survives the panel being closed and reopened.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — minimize/maximize/close owned by Rust); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_session_info": {
+      "reason": "Read-only description of the current embedded host session. Shares the HostSessionInfo shape emitted on the browser-host-state event, so the panel reads one type from both the snapshot and the stream.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — React owns desired UI state); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_destroy": {
+      "reason": "Tears the embedded browser down for good: child window, controller, session. An explicit user action only (application shutdown or a 'reset this browser' affordance). It must NEVER be called from a React unmount or from the surface hook's cleanup.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — close owned by Rust); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_host_runtime_version": {
+      "reason": "Reports the installed WebView2 Runtime version without creating anything. It is the discriminator for a dead browser: if this answers, the runtime is present and an environment failure is in our call or our state (move the profile dir aside); if it fails too, the runtime needs repair.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — runtime status); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/agent-x-embedded-routing.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_start": {
+      "reason": "Research-start coordinator: ONE call runs the whole ghost-user opening (research tab → engine home → visible click/type/submit → results poll) natively through the embedded funnel, and returns the report JSON verbatim (query/engine/state/tab_id/url/title/results/ledger + observation). The agent cannot drive this step by step because the sequence is native.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_expand": {
+      "reason": "Opens the next discovered lead in its own persistent tab. One lead per call is deliberate: a wall on the third site must not cost the other nine.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_discover": {
+      "reason": "Asks the SAME search tab the next related question, folding any new domains into the same task. Deliberately takes no query argument: native derives the next variant from the task's own history, so the agent cannot claim it chose a query the coordinator never ran.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_status": {
+      "reason": "Re-reads a task's measured progress. The UI must render native's count, never the model's own count of what it did.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_takeover": {
+      "reason": "Hands a wall (CAPTCHA, consent, login) to the human while keeping the tab, session and task intact, so the task resumes against the same state rather than starting over.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_resume": {
+      "reason": "Verifies a takeover tab and recovers it on evidence: native re-perceives the exact tab and classifies the LIVE page — still a wall (or unreadable) changes nothing, cleared lifts the block and admits the page. Takes no verdict argument, because there is nothing for the agent to assert here, only a tab to re-check.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_fulfill": {
+      "reason": "Declares (or reads) the asset goal for a research task. For requests that ask for files, YIELD — not domain coverage — is the terminal objective. Declaring a goal starts counting; it changes nothing about how research discovers, scores, budgets or walls.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §10 (Agent X Browser Tool Contract); §20 (optional research tool). NOTE: the native research coordinator itself is not yet written up in the ledger — this entry records the surface as built.",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_research_acquire": {
+      "reason": "Acquires one ranked research candidate into the Media Library. A thin pass-through: native owns planning, the human gate, provider resolution, download, byte validation, hashing, dedup, provenance and import. The client contributes no acquisition logic and takes no verdict argument — requiresHuman is evidence the caller states and native ORs with its own structural evidence, so it can only make the pipeline MORE careful. Enforces the §17 import contract: a candidate enters the library by the same validated tail as any other asset.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §17 (Browser-to-Editor Import); §10 (Agent X Browser Tool Contract)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius://browser-host-state": {
+      "reason": "Embedded host lifecycle stream: opened, hidden, shown, destroyed. `listen` is the wrong tool here — an observation only arrives once something has already driven the browser and carries no open/closed fact, so a panel that hydrated running = false would render nothing through the entire first browser_open. This stream makes visibility event-driven rather than a one-shot snapshot the panel can go stale on. The UI subscribes READ-ONLY and never writes host state.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — runtime status is React-owned desired state); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
+    },
+    "octavius://browser-tab-event": {
+      "reason": "The outcome of a tab-creation request, on every path. A created tab also arrives on the view stream, so this is not needed to render one — the panel must keep treating the view stream as the only authority for what exists. It exists for the FAILURE: a refused create used to produce nothing but a rejected promise, which the user cannot tell from a request still in flight. READ-ONLY.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — tabs are React-owned); §27 (Error Model)",
+      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
+      "wiredOn": "2026-10-06"
     }
   }
 }
