@@ -508,6 +508,10 @@ pub fn legacy_observation(model: &PageModel, tab_id: &str) -> BrowserObservation
         page_state_id: model.page.state_id.clone(),
         active_tab_id: tab_id.to_string(),
         owner: match model.ownership.owner {
+            // `none` is a real wire value: the browser exists but nobody is
+            // driving it. The panel treats it as actionable, exactly as the
+            // Rust gate does (`Owner::may_act`).
+            Owner::None => "none".to_string(),
             Owner::Agent => "agent".to_string(),
             Owner::User => "user".to_string(),
             Owner::Paused => "paused".to_string(),
