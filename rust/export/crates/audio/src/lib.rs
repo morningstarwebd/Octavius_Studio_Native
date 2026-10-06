@@ -292,6 +292,47 @@ impl AudioMixer {
     }
 
     fn decode_audio_file(&self, path: &Path) -> Result<DecodedAudioData> {
+        // Two decoders, in order of cost:
+        //
+        // 1. symphonia, in-process, which covers WAV, AIFF, FLAC, MP3, AAC,
+        //    MP4/M4A, Ogg (Vorbis/Opus/FLAC/Speex) and Musepack.
+        // 2. ffmpeg, which additionally covers ASF/WMA, AC-3, E-AC-3, DTS,
+        //    TrueHD, AMR, Monkey's Audio, Sun AU, WavPack and the rest of the
+        //    audio registry.
+        //
+        // symphonia is the fast path and ffmpeg the general path; neither is a
+        // gate. Every audio format in the registry therefore decodes to real
+        // PCM here, which is what makes it editable, effectable and keyframable
+        // rather than merely recognised.
+        match self.decode_audio_file_symphonia(path) {
+            Ok(decoded) => Ok(decoded),
+            Err(symphonia_err) => {
+                debug!(
+                    "symphonia could not decode {} ({symphonia_err:#}); retrying via ffmpeg",
+                    path.display()
+                );
+                let decoded = ner_decoder::decode_audio_via_ffmpeg(path).with_context(|| {
+                    format!(
+                        "Failed to decode audio {} (in-process decoder: {symphonia_err:#})",
+                        path.display()
+                    )
+                })?;
+                let duration_secs = if decoded.sample_rate > 0 && decoded.channels > 0 {
+                    decoded.data.len() as f64 / (decoded.sample_rate as f64 * decoded.channels as f64)
+                } else {
+                    0.0
+                };
+                Ok(DecodedAudioData {
+                    sample_rate: decoded.sample_rate,
+                    channels: decoded.channels,
+                    samples: decoded.data,
+                    duration_secs,
+                })
+            }
+        }
+    }
+
+    fn decode_audio_file_symphonia(&self, path: &Path) -> Result<DecodedAudioData> {
         let file = File::open(path)
             .with_context(|| format!("Failed to open audio file: {}", path.display()))?;
         let mss = MediaSourceStream::new(Box::new(file), Default::default());
