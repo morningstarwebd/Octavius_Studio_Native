@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { Icons } from "@/components/shared/icons";
 import {
   Popover,
@@ -304,7 +305,7 @@ export default function Navbar({
         type="file"
         ref={importFileRef}
         multiple
-        accept="video/*,image/*,audio/*"
+        accept={MEDIA_ACCEPT}
         onChange={handleFileSelect}
         className="hidden"
       />
