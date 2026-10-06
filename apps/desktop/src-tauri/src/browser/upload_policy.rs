@@ -408,25 +408,73 @@ mod tests {
     fn the_upload_list_is_not_the_download_list() {
         // The whole point of this module. Assert against the *real* download
         // list rather than literals, so the comparison cannot rot.
-        let download = super::super::path_policy::ALLOWED_EXTENSIONS;
+        //
+        // The two fences answer different questions and are deliberately built
+        // differently:
+        //
+        // - **Inbound** (download) decides what may enter the project, so it
+        //   mirrors the whole media registry. A format the editor can decode
+        //   must be able to enter.
+        // - **Outbound** (upload) decides what leaves the machine, so it stays a
+        //   narrow hand-written list. That is a product/safety decision, not a
+        //   capability one, and it is deliberately not derived from the
+        //   registry.
+        let download = super::super::path_policy::allowed_extensions();
 
-        // `svg` and `mkv` each exist on exactly one side. If both lists ever
-        // contain both, the two policies have been merged and one of the two
-        // fences is gone.
         assert!(UPLOAD_ALLOWED_EXTENSIONS.contains(&"svg"));
-        assert!(!download.contains(&"svg"));
         assert!(download.contains(&"mkv"));
         assert!(!UPLOAD_ALLOWED_EXTENSIONS.contains(&"mkv"));
-        assert_ne!(UPLOAD_ALLOWED_EXTENSIONS, download);
+        assert_ne!(UPLOAD_ALLOWED_EXTENSIONS.len(), download.len());
 
-        // Overlap is expected (both are media types) but must not be total.
+        // Overlap is expected (both are media types) but must not be total: the
+        // outbound list is a strict, much smaller subset of the registry.
         let overlap = UPLOAD_ALLOWED_EXTENSIONS
             .iter()
             .filter(|e| download.contains(e))
             .count();
-        assert_eq!(overlap, 12, "expected 12 shared media types");
-        assert_eq!(UPLOAD_ALLOWED_EXTENSIONS.len(), 13);
-        assert_eq!(download.len(), 13);
+        assert_eq!(overlap, UPLOAD_ALLOWED_EXTENSIONS.len());
+        assert!(UPLOAD_ALLOWED_EXTENSIONS.len() < download.len() / 5);
+    }
+
+    /// The property both fences must keep: nothing executable and nothing
+    /// archive-like leaves the machine, on either side.
+    ///
+    /// This is the check that matters more than the exact list membership. The
+    /// inbound list grew from thirteen hand-kept extensions to the whole media
+    /// registry when format support was unified, so the guarantee is now pinned
+    /// as a property of both lists rather than as a comparison between two
+    /// literals that can drift apart.
+    #[test]
+    fn neither_fence_allows_an_executable_or_an_archive() {
+        let forbidden = [
+            "exe", "dll", "so", "dylib", "msi", "bat", "cmd", "ps1", "sh", "com", "jar", "js",
+            "vbs", "app", "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img", "pkl",
+        ];
+        for ext in forbidden {
+            assert!(
+                !UPLOAD_ALLOWED_EXTENSIONS.contains(&ext),
+                "outbound fence must refuse .{ext}"
+            );
+            let download = super::super::path_policy::allowed_extensions();
+            assert!(
+                !download.contains(&ext),
+                "inbound fence must refuse .{ext}"
+            );
+        }
+    }
+
+    /// The inbound fence must admit every media format the editor supports, or
+    /// a format the user can drop by hand cannot be fetched for them.
+    #[test]
+    fn the_inbound_fence_covers_the_whole_registry() {
+        let download = super::super::path_policy::allowed_extensions();
+        for ext in ner_decoder::formats::all_extensions() {
+            let wanted: &str = ext;
+            assert!(
+                download.iter().any(|e| *e == wanted),
+                "inbound fence must admit .{wanted}"
+            );
+        }
     }
 
     #[test]
