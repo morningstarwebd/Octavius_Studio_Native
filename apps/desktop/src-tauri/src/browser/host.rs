@@ -369,6 +369,46 @@ pub enum TabCreateKind {
     CreateFailed,
 }
 
+/// One native download, as the event layer knows it.
+///
+/// WebView2 announces a download with `DownloadStarting`, before the file
+/// exists, and then raises `StateChanged` on the operation until it completes,
+/// interrupts or is cancelled. The registry this record lives in is the honest
+/// replacement for the old "snapshot the directory and poll for a new file"
+/// emulation: it names the download by the engine's own id, carries its real
+/// progress, and never guesses which file on disk was the one.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadRecord {
+    /// The engine's download id (`ICoreWebView2DownloadOperation` identity).
+    pub id: String,
+    pub tab_id: String,
+    pub url: String,
+    /// The name the download will land under.
+    pub filename: String,
+    /// Controlled destination, set before the download starts.
+    pub path: Option<String>,
+    pub state: super::events::DownloadState,
+    pub bytes_received: i64,
+    pub total_bytes: i64,
+    /// Present on an interrupted download, so a failure is named rather than
+    /// inferred from a stalled byte count.
+    pub error: Option<String>,
+}
+
+/// Why a tab needs the human.
+///
+/// Deliberately one variant today: a sensitive browser request (camera,
+/// microphone, geolocation, clipboard, …) that the agent cannot and must not
+/// answer. A second reason gets a second variant rather than a bool, because the
+/// panel has to say *what* it is waiting for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttentionKind {
+    /// A sensitive permission prompt is open on this tab.
+    Permission,
+}
+
 /// One lifecycle event. The state machine is pure over `(state, event)` so the
 /// rules are pinned by unit tests rather than by launching a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -503,6 +543,9 @@ pub struct HostSessionInfo {
     pub bounds: PhysicalRect,
     /// Whether the child is currently on screen.
     pub visible: bool,
+    /// True while a sensitive browser request is waiting for the human. The
+    /// panel surfaces Take Control; the agent owns no path that can answer it.
+    pub waiting_for_user: bool,
     /// Current document URL, read through CDP. `None` before the first read.
     pub url: Option<String>,
     /// Current document title, read through CDP.
@@ -708,6 +751,25 @@ impl BrowserHost {
         imp::set_visible(&self.inner, app, true)
     }
 
+    /// Give the active tab's controller keyboard focus, natively.
+    ///
+    /// This is what the chrome's "focus the browser" control calls. It used to
+    /// call `BrowserRuntimeManager::bring_to_front`, which resolved a *process*
+    /// window handle for the external Chromium — so on the embedded browser it
+    /// returned `BROWSER_WINDOW_NOT_READY` every time and the button was dead.
+    ///
+    /// The authority is the HWND and the controller that owns it: `MoveFocus`
+    /// plus a real `SetFocus` on the child. React cannot do this, and a sleep
+    /// cannot either — a visible-but-unfocused WebView2 accepts a dispatched
+    /// Enter, holds the typed query, and does nothing with it.
+    ///
+    /// Deliberately idempotent and cheap: the panel calls this whenever the user
+    /// asks for the browser, and Phase 9 widens it to the lifecycle transitions
+    /// (show, restore, tab switch) that currently have no focus path.
+    pub fn focus_active_tab(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        imp::focus_active_tab(&self.inner, app)
+    }
+
     /// Issue one CDP command against a tab's controller and return its raw JSON
     /// result. `None` addresses the active tab.
     ///
@@ -758,6 +820,58 @@ impl BrowserHost {
     /// error, because "the browser is not up yet" is a normal state.
     pub fn session_info(&self, app: &tauri::AppHandle) -> HostSessionInfo {
         imp::session_info(&self.inner, app)
+    }
+
+    /// The same view, read only from cached state — no CDP.
+    ///
+    /// This is what a *native event* is allowed to publish. `session_info`
+    /// probes the active tab, and a probe from inside an event callback would
+    /// dispatch back to the UI thread the callback is already on. Nothing in the
+    /// browser calls this from a command; it exists for the event layer.
+    pub fn session_info_cached(&self, app: &tauri::AppHandle) -> HostSessionInfo {
+        imp::session_info_cached(&self.inner, app)
+    }
+
+    /// Every download the engine has announced, newest last.
+    ///
+    /// Plain data, safe from any thread: the registry is written on the UI
+    /// thread by the `DownloadStarting`/`StateChanged` subscriptions and read
+    /// here by `download.request` and the panel.
+    pub fn downloads_snapshot(&self) -> Vec<DownloadRecord> {
+        imp::downloads_snapshot(&self.inner)
+    }
+
+    /// Whether a sensitive request on the active tab is waiting for the human.
+    pub fn waiting_for_user(&self) -> bool {
+        imp::waiting_for_user(&self.inner)
+    }
+
+    /// A tab's last-known URL, from the cache the native event layer maintains.
+    ///
+    /// No CDP: the `NavigationStarting` subscription writes this before the
+    /// network even answers, so `research_start` can wait on a real navigation
+    /// signal instead of polling `location.href` every 750 ms. `None` means no
+    /// event has landed for the tab yet, which callers must treat as "unknown",
+    /// never as "unchanged".
+    pub fn tab_url(&self, tab: &str) -> Option<String> {
+        imp::tab_url(&self.inner, tab)
+    }
+
+    /// A tab's last-known title, with the same cache contract as [`tab_url`].
+    pub fn tab_title(&self, tab: &str) -> Option<String> {
+        imp::tab_title(&self.inner, tab)
+    }
+
+    /// Tell the input monitor an agent command is starting, so the agent's own
+    /// synthetic input cannot be mistaken for a person's (Phase 7).
+    pub fn note_agent_action(&self) {
+        imp::note_agent_action(&self.inner)
+    }
+
+    /// How many human actions have been promoted. The runtime compares this to
+    /// its last-seen value to apply a takeover it has not honoured yet.
+    pub fn human_signal_seq(&self) -> u64 {
+        imp::human_seq(&self.inner)
     }
 
     /// Tear the child window and controller down for good.
@@ -878,9 +992,12 @@ mod imp {
         Cancellation, FairQueue, PerceiveSlotGuard, PerceiveSlots, Priority, TabQueues,
     };
     use super::{
-        advance_readiness, hostname_of, BrowserReadiness, CdpPurpose, CssRectWire, ReadinessEvent,
-        SurfacePlacement, TabCreateEvent, TabCreateKind, TabState, NEW_TAB_LABEL,
+        advance_readiness, hostname_of, AttentionKind, BrowserReadiness, CdpPurpose, CssRectWire,
+        DownloadRecord, ReadinessEvent, SurfacePlacement, TabCreateEvent, TabCreateKind, TabState,
+        NEW_TAB_LABEL,
     };
+    use crate::browser::events::{self, DownloadState, PermissionDecision};
+    use crate::browser::interaction::{self, InputSignal, InteractionMonitor};
     use super::PERCEIVE_COALESCE_WAIT;
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -892,19 +1009,29 @@ mod imp {
     // to be announced even when it fails, because a refused request that says
     // nothing is indistinguishable from one still in flight.
     use tauri::{Emitter as _, Manager as _};
+    use crate::browser::downloads;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller, ICoreWebView2Environment,
-        COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
+        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller,
+        ICoreWebView2DownloadOperation, ICoreWebView2Environment, ICoreWebView2_4,
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, COREWEBVIEW2_DOWNLOAD_STATE,
+        COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PERMISSION_KIND,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+        COREWEBVIEW2_PERMISSION_STATE_DENY,
     };
     use webview2_com::{
-        CallDevToolsProtocolMethodCompletedHandler, CreateCoreWebView2ControllerCompletedHandler,
-        CreateCoreWebView2EnvironmentCompletedHandler,
+        take_pwstr, CallDevToolsProtocolMethodCompletedHandler,
+        CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
+        DocumentTitleChangedEventHandler, DownloadStartingEventHandler,
+        NavigationCompletedEventHandler, NavigationStartingEventHandler,
+        NewWindowRequestedEventHandler, PermissionRequestedEventHandler,
+        StateChangedEventHandler,
     };
-    use windows::core::{HSTRING, PCWSTR};
+    use windows::core::{Interface as _, BOOL, HSTRING, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::*;
 
     // ---- completion-handler keep-alive -------------------------------------
@@ -1150,6 +1277,56 @@ impl Tab {
             title_seq: self.title_seq,
         }
     }
+
+    /// A navigation just started. Phase 5: this is now driven by WebView2's own
+    /// `NavigationStarting` rather than inferred from a later poll.
+    ///
+    /// The title is deliberately left alone: a tab keeps showing the document it
+    /// is leaving until the new one commits, which is what stops the strip
+    /// blanking on every click. The URL is recorded immediately (WebView2 gave us
+    /// the target) and counts as a new document, so `navigation_seq` advances the
+    /// moment the navigation begins rather than when it happens to be polled.
+    pub(crate) fn note_navigation_started(&mut self, url: &str) {
+        if !url.is_empty() && self.url.as_deref() != Some(url) {
+            self.navigation_seq += 1;
+        }
+        if !url.is_empty() {
+            self.url = Some(url.to_string());
+        }
+        self.state = TabState::Loading;
+    }
+
+    /// A navigation finished. `success` is WebView2's `IsSuccess`.
+    pub(crate) fn note_navigation_completed(&mut self, success: bool) {
+        self.state = if success { TabState::Ready } else { TabState::Error };
+    }
+
+    /// The document title changed.
+    pub(crate) fn note_title(&mut self, title: &str) {
+        if self.title.as_deref() != Some(title) {
+            self.title_seq += 1;
+        }
+        self.title = Some(title.to_string());
+    }
+
+    /// One successful document probe (the polling path used by `describe_tab`).
+    /// Shares the sequence rules with the event path so the two cannot drift:
+    /// a URL that differs counts as a navigation, a title that differs bumps
+    /// `title_seq`, and a tab that is no longer loading reads `Ready`.
+    pub(crate) fn note_document(&mut self, url: Option<&str>, title: Option<&str>) {
+        if let Some(found) = url.filter(|value| !value.is_empty()) {
+            if self.url.as_deref() != Some(found) {
+                self.navigation_seq += 1;
+            }
+            self.url = Some(found.to_string());
+        }
+        if let Some(found) = title {
+            self.note_title(found);
+        }
+        if self.state != TabState::Loading {
+            self.state = TabState::Ready;
+        }
+    }
 }
 
 /// Refusal code: no such tab.
@@ -1240,11 +1417,31 @@ impl Tab {
         /// instead of deleting it, so a late callback reconciles rather than
         /// orphans. `destroy` clears it.
         creations: Mutex<HashMap<String, CreationState>>,
+        /// The Tauri app that owns the always-on browser event subscribers.
+        /// Stored exactly once per ensure/create so native lifecycle callbacks
+        /// can publish on the same `octavius://browser-event` stream as every
+        /// command result.
+        app_handle: Mutex<Option<tauri::AppHandle>>,
         /// Bumped by `destroy`. A creation records the epoch at dispatch; a
         /// callback that arrives under a newer epoch finds a world where its
         /// environment was released, so its controller is torn down, never
         /// stored.
         epoch: Mutex<u64>,
+        /// The native download registry: every download WebView2 has announced,
+        /// newest last. Filled by the `DownloadStarting`/`StateChanged`
+        /// subscriptions, read by `download.request` and the panel.
+        downloads: Mutex<Vec<DownloadRecord>>,
+        /// Tabs waiting for the human because a sensitive permission prompt is
+        /// open on them. Distinct from ownership: the agent still owns the tab,
+        /// but it cannot proceed until the person answers.
+        attention: Mutex<HashMap<String, AttentionKind>>,
+        /// Human-vs-agent input attribution (Phase 7). Fed by the native input
+        /// observer on each child window; read by the runtime's ownership
+        /// transition.
+        interaction: Mutex<InteractionMonitor>,
+        /// Bumped once per promoted human action. The runtime compares it to its
+        /// last-seen value to notice a takeover it has not applied yet.
+        human_seq: std::sync::atomic::AtomicU64,
         /// Fair, priority-ordered CDP admission, one queue per tab.
         ///
         /// Every CDP call lands on ONE WebView2 UI thread, and that thread is
@@ -1284,6 +1481,10 @@ impl Tab {
         /// underneath the panel must not hand out an ordinal the panel has already
         /// seen, or two different tabs would claim the same creation order.
         tab_seq: std::sync::atomic::AtomicU64,
+        /// Monotonic download id counter. Ids are minted on the UI thread when
+        /// `DownloadStarting` fires and never reused, so a completion cannot be
+        /// attributed to a later download.
+        download_seq: std::sync::atomic::AtomicU64,
         /// Rank floor applied to every CDP admission while a command is in flight.
         ///
         /// The mechanism behind "user input takes priority". Cost-based ranking
@@ -1308,7 +1509,12 @@ impl Tab {
                 profile: Mutex::new(None),
                 gate: Mutex::new(()),
                 creations: Mutex::new(HashMap::new()),
+                app_handle: Mutex::new(None),
                 epoch: Mutex::new(0),
+                downloads: Mutex::new(Vec::new()),
+                attention: Mutex::new(HashMap::new()),
+                interaction: Mutex::new(InteractionMonitor::new()),
+                human_seq: std::sync::atomic::AtomicU64::new(0),
                 queues: TabQueues::new(),
                 cancel: Cancellation::new(),
                 perceiving: PerceiveSlots::new(
@@ -1319,6 +1525,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 // No controller, no bounds, no page: Closed is the only honest stage.
                 readiness: Mutex::new(BrowserReadiness::Closed),
                 tab_seq: std::sync::atomic::AtomicU64::new(0),
+                download_seq: std::sync::atomic::AtomicU64::new(0),
         // Rank floor for CDP admission, set for the duration of one command by
         // whoever initiated it. `u8::MAX` means "no floor", i.e. an ordinary
         // agent request ranked purely by cost.
@@ -1478,6 +1685,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         profile: PathBuf,
     ) -> Result<(), String> {
         let _gate = lock(&host.gate);
+        *lock(&host.app_handle) = Some(app.clone());
         if is_live(host) {
             // Already live. This is the path a React remount takes, and taking
             // it without touching any controller is the entire point: the
@@ -1499,9 +1707,32 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         // lock, half-written Default/ — fails identically forever while
         // looking like a runtime problem. Naming it tells the human exactly
         // which folder to move aside.
-        ensure_environment(host, app, &profile).map_err(|error| {
-            format!("{error} profile={}", profile.display())
-        })?;
+        //
+        // ONE bounded self-heal before giving up, because a poisoned profile is
+        // otherwise permanent and indistinguishable from a broken install. The
+        // external Chromium had exactly this (`quarantine_default_profile`,
+        // reproduced 3/3: a real profile killed launch, a fresh one did not), and
+        // losing it with the worker would have been a silent robustness
+        // regression rather than a removal.
+        //
+        // The distinction that matters: this must NOT touch a profile on the way
+        // to `HOST_RUNTIME_BROKEN`. A missing runtime fails identically on a
+        // pristine directory, so quarantining there would rename the user's
+        // cookies for nothing — and cookies are the session.
+        let mut quarantined = false;
+        let environment = loop {
+            match ensure_environment(host, app, &profile) {
+                Ok(()) => break Ok(()),
+                Err(error) => {
+                    let runtime_broken = error.starts_with(HOST_RUNTIME_BROKEN);
+                    if quarantined || runtime_broken || !quarantine_profile(&profile) {
+                        break Err(format!("{error} profile={}", profile.display()));
+                    }
+                    quarantined = true;
+                }
+            }
+        };
+        environment?;
         create_tab_inner(host, app, None)?;
         // The host just transitioned dead→live: a new session generation, and
         // the first view of it. Panels holding a previous generation must drop
@@ -1590,6 +1821,47 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             ));
         }
         Ok(text)
+    }
+
+    /// Move a poisoned browser profile aside so WebView2 can rebuild it.
+    ///
+    /// **Renamed, never removed.** This is the user's machine and the directory
+    /// holds their cookies, logins and history. A quarantine they cannot undo is
+    /// data loss dressed as a fix.
+    ///
+    /// Returns `false` when there is nothing to quarantine or the move failed,
+    /// which keeps the caller from looping. The one-shot guarantee lives in the
+    /// caller, not here: this function has no memory.
+    pub fn quarantine_profile(profile: &std::path::Path) -> bool {
+        let default = profile.join("EBWebView");
+        if !default.is_dir() {
+            return false;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis())
+            .unwrap_or(0);
+        let target = profile.join(format!("EBWebView.quarantine-{stamp}"));
+        match std::fs::rename(&default, &target) {
+            Ok(()) => {
+                crate::ai::trace::ai_trace(
+                    "browser-profile-quarantined",
+                    format!(
+                        "moved={} to={} (cookies and logins only, reversible)",
+                        default.display(),
+                        target.display()
+                    ),
+                );
+                true
+            }
+            Err(error) => {
+                crate::ai::trace::ai_trace(
+                    "browser-profile-quarantine-failed",
+                    format!("path={} err={error}", default.display()),
+                );
+                false
+            }
+        }
     }
 
     /// Create the environment once. Asynchronous by nature: the closure returns
@@ -1718,6 +1990,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         url: Option<&str>,
     ) -> Result<String, String> {
         let parent = parent_window(app)?;
+        *lock(&host.app_handle) = Some(app.clone());
         let id = {
             let mut next = lock(&host.next_tab);
             *next += 1;
@@ -1768,12 +2041,26 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                                 with_ui("controller completion", |ui| Ok(ui.env.is_some()))
                                     .unwrap_or(false);
                             if in_time && epoch_current && env_present {
+                                // Subscribe BEFORE the controller moves into the
+                                // store, from a clone that outlives the move.
+                                // The callbacks are wired the moment the tab
+                                // exists, so the very first navigation a page
+                                // makes is observed rather than polled.
+                                let events_ctl = ctl.clone();
                                 ui_store_or_close(&tab_id, child, ctl, "controller completion")
                                     .map(|_| {
                                         ai_trace(
                                             "browser-env-stage",
                                             format!("controller-callback: OK; controller-stored: {tab_id}"),
                                         );
+                                        if let Some(app) = lock(&created.app_handle).clone() {
+                                            subscribe_tab_events(
+                                                &events_ctl,
+                                                &created,
+                                                &app,
+                                                &tab_id,
+                                            );
+                                        }
                                         child
                                     })
                             } else {
@@ -1783,6 +2070,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                                 // below destroys rather than promotes.
                                 match decide_late_arrival(!in_time, epoch_current, env_present) {
                                     LateDecision::Promote => {
+                                        let events_ctl = ctl.clone();
                                         ui_store_or_close(&tab_id, child, ctl, "late controller arrival")
                                         .map(|_| {
                                             let mut tabs = lock(&created.tabs);
@@ -1796,6 +2084,16 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                                                     *lock(&created.active) = Some(tabs.len() - 1);
                                                 }
                                             }
+                                            drop(tabs);
+                                            if let Some(app) = lock(&created.app_handle).clone() {
+                                                subscribe_tab_events(
+                                                    &events_ctl,
+                                                    &created,
+                                                    &app,
+                                                    &tab_id,
+                                                );
+                                            }
+                                            install_input_observer(child, &created);
                                             ai_trace(
                                                 "browser-env-stage",
                                                 format!("late controller promoted: {tab_id}; next browser_open adopts it"),
@@ -1904,6 +2202,9 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 }
             }
         }
+        // Observe human input on this tab's child window (Phase 7). Installed
+        // before the tab can be shown, so the very first click is attributed.
+        install_input_observer(child, host);
         if let Some(target) = url {
             // Best-effort: a tab that failed to navigate is still a tab, and the
             // caller learns about it on the first perceive.
@@ -2160,6 +2461,29 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             if visible { ReadinessEvent::Shown } else { ReadinessEvent::Hidden },
         );
         Ok(())
+    }
+
+    /// Give the active tab's controller keyboard focus.
+    ///
+    /// Must run on the WebView2 UI thread: `SetFocus` is only meaningful for the
+    /// thread that owns the window, and `MoveFocus` is a controller call whose
+    /// COM object is UI-thread-local.
+    pub fn focus_active_tab(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+    ) -> Result<(), String> {
+        let captured = Arc::clone(host);
+        on_ui_thread(app, "focus", move |_platform| {
+            match active_tab(&captured) {
+                Some((child, controller)) => {
+                    focus_child(child, &controller);
+                    Ok(())
+                }
+                None => Err(format!(
+                    "{HOST_UNAVAILABLE}: the embedded browser has no live tab to focus"
+                )),
+            }
+        })
     }
 
     /// Placement and visibility decided together, in one dispatch.
@@ -2462,6 +2786,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 // No controller at all: Closed is the only honest stage,
                 // whatever the rest of the record says.
                 readiness: BrowserReadiness::Closed,
+                waiting_for_user: false,
             };
         }
         // One probe, for the active tab only — and its answer is cached onto the tab
@@ -2471,6 +2796,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         // fell back to the raw id: that is where "tab-1" and "tab-2" in the tab
         // strip came from.
         let active_id = active.clone().unwrap_or_default();
+        let waiting_for_user = lock(&host.attention).contains_key(&active_id);
         let info = describe_tab(host, app, &active_id);
         let tabs = cached_tabs(host, Some(&active_id));
         HostSessionInfo {
@@ -2485,6 +2811,7 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             view_seq,
             tabs,
             active_tab_id: active,
+            waiting_for_user,
             // Read from the lock, not derived here: every transition above
             // went through `note_readiness`, and re-deriving it from `visible`
             // would be a second authority disagreeing with the first.
@@ -2555,21 +2882,9 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
                 title_seq: 0,
             };
         };
-        if let Some(found) = url.filter(|value| !value.is_empty()) {
-            if tab.url.as_deref() != Some(found.as_str()) {
-                tab.navigation_seq += 1;
-            }
-            tab.url = Some(found);
-        }
-        if let Some(found) = title {
-            if tab.title.as_deref() != Some(found.as_str()) {
-                tab.title_seq += 1;
-            }
-            tab.title = Some(found);
-        }
-        if tab.state != TabState::Loading {
-            tab.state = TabState::Ready;
-        }
+        // One shared sequence rule with the native event path (`note_document`),
+        // so "the URL changed" means the same thing whichever path observed it.
+        tab.note_document(url.as_deref(), title.as_deref());
         tab.info()
     }
 
@@ -2624,6 +2939,11 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
             *lock(&captured.active) = None;
             *lock(&captured.visible) = false;
             *lock(&captured.env_ready) = false;
+            *lock(&captured.app_handle) = None;
+            // The new generation owns a fresh registry: no completed download
+            // or waiting prompt from the old browser addresses anything now.
+            lock(&captured.downloads).clear();
+            lock(&captured.attention).clear();
             ai_trace("browser-env-stage", "destroy: controllers closed, environment released on the UI thread");
             Ok(())
         })?;
@@ -2633,6 +2953,620 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         note_view(host);
         note_readiness(host, ReadinessEvent::Destroyed);
         Ok(())
+    }
+
+    // ---- native events (Phase 5) ------------------------------------------
+
+    /// Subscribe the native event layer to one tab's webview.
+    ///
+    /// Called once per controller, on the UI thread that created it. WebView2
+    /// delivers every event on the creating thread, so this is also the only
+    /// thread the callbacks can assume. Each handler is retained in the
+    /// UI-thread pool; the webview holds its own reference either way, so the
+    /// pool is a safety net, not the subscription's lifetime.
+    ///
+    /// The callbacks do the minimum the engine requires and never block: no CDP,
+    /// no dispatch back to this thread (which would deadlock the message pump),
+    /// no filesystem walks beyond the destination the hook must set. Navigation
+    /// updates the tab cache and republishes the view; a popup hands tab
+    /// creation to a worker thread; a download records itself and sets its
+    /// destination; a permission applies the policy and, when sensitive, marks
+    /// the tab as waiting for the human.
+    fn subscribe_tab_events(
+        controller: &ICoreWebView2Controller,
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab_id: &str,
+    ) {
+        let core = match unsafe { controller.CoreWebView2() } {
+            Ok(core) => core,
+            Err(error) => {
+                ai_trace(
+                    "browser-event",
+                    format!("subscribe failed: no core for {tab_id}: {error:?}"),
+                );
+                return;
+            }
+        };
+
+        // NavigationStarting: record the target, mark the tab loading.
+        let started_host = Arc::clone(host);
+        let started_app = app.clone();
+        let started_tab = tab_id.to_string();
+        let mut token = 0i64;
+        let started = NavigationStartingEventHandler::create(Box::new(move |_sender, args| {
+            if let Some(args) = args {
+                let mut raw = PWSTR::null();
+                if unsafe { args.Uri(&mut raw) }.is_ok() {
+                    let url = take_pwstr(raw);
+                    note_navigation_started(&started_host, &started_app, &started_tab, &url);
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = core.add_NavigationStarting(&started, &mut token);
+        }
+        retain_handler(Box::new(started));
+
+        // NavigationCompleted: ready or failed. The URL was recorded at start.
+        let done_host = Arc::clone(host);
+        let done_app = app.clone();
+        let done_tab = tab_id.to_string();
+        let mut done_token = 0i64;
+        let done = NavigationCompletedEventHandler::create(Box::new(move |_sender, args| {
+            let success = match args {
+                Some(args) => {
+                    let mut ok = BOOL(0);
+                    unsafe { args.IsSuccess(&mut ok) }.is_ok() && ok.as_bool()
+                }
+                None => false,
+            };
+            note_navigation_completed(&done_host, &done_app, &done_tab, success);
+            Ok(())
+        }));
+        unsafe {
+            let _ = core.add_NavigationCompleted(&done, &mut done_token);
+        }
+        retain_handler(Box::new(done));
+
+        // DocumentTitleChanged: read the title off the sender.
+        let title_host = Arc::clone(host);
+        let title_app = app.clone();
+        let title_tab = tab_id.to_string();
+        let mut title_token = 0i64;
+        let title = DocumentTitleChangedEventHandler::create(Box::new(move |sender, _args| {
+            if let Some(sender) = sender {
+                let mut raw = PWSTR::null();
+                if unsafe { sender.DocumentTitle(&mut raw) }.is_ok() {
+                    let title = take_pwstr(raw);
+                    note_title(&title_host, &title_app, &title_tab, &title);
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = core.add_DocumentTitleChanged(&title, &mut title_token);
+        }
+        retain_handler(Box::new(title));
+
+        // NewWindowRequested: the same browser, never an external popup.
+        let popup_host = Arc::clone(host);
+        let popup_app = app.clone();
+        let mut popup_token = 0i64;
+        let popup = NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
+            if let Some(args) = args {
+                let mut raw = PWSTR::null();
+                let url = if unsafe { args.Uri(&mut raw) }.is_ok() {
+                    take_pwstr(raw)
+                } else {
+                    String::new()
+                };
+                let mut user_initiated = BOOL(0);
+                let _ = unsafe { args.IsUserInitiated(&mut user_initiated) };
+                // Handled unconditionally: WebView2 must not open its own
+                // window. The route is pinned by a test in `events.rs`.
+                let _ = unsafe { args.SetHandled(true) };
+                let _ = events::route_new_window(Some(url.as_str()), user_initiated.as_bool());
+                // Creation must NOT run on this thread: it dispatches back to
+                // the UI thread and this callback IS the UI thread, so waiting
+                // here would deadlock the pump. A worker does it and the tab
+                // appears when the controller lands.
+                let tab_host = Arc::clone(&popup_host);
+                let tab_app = popup_app.clone();
+                std::thread::spawn(move || {
+                    let target = if url.is_empty() { None } else { Some(url.as_str()) };
+                    let _ = create_tab(&tab_host, &tab_app, target);
+                });
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = core.add_NewWindowRequested(&popup, &mut popup_token);
+        }
+        retain_handler(Box::new(popup));
+
+        // PermissionRequested: policy for safe kinds, the human for sensitive.
+        let perm_host = Arc::clone(host);
+        let perm_app = app.clone();
+        let perm_tab = tab_id.to_string();
+        let mut perm_token = 0i64;
+        let permission = PermissionRequestedEventHandler::create(Box::new(move |_sender, args| {
+            if let Some(args) = args {
+                let mut kind_raw = COREWEBVIEW2_PERMISSION_KIND(0);
+                let _ = unsafe { args.PermissionKind(&mut kind_raw) };
+                let mut user_initiated = BOOL(0);
+                let _ = unsafe { args.IsUserInitiated(&mut user_initiated) };
+                let kind = events::permission_kind_name(kind_raw.0);
+                let decision = events::decide_permission(kind, user_initiated.as_bool());
+                let state = match decision {
+                    PermissionDecision::Allow => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                    PermissionDecision::Deny => COREWEBVIEW2_PERMISSION_STATE_DENY,
+                    PermissionDecision::AskUser => COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+                };
+                let _ = unsafe { args.SetState(state) };
+                ai_trace(
+                    "browser-permission",
+                    format!("{kind} -> {decision:?}"),
+                );
+                if decision == PermissionDecision::AskUser {
+                    note_attention(
+                        &perm_host,
+                        &perm_app,
+                        &perm_tab,
+                        Some(AttentionKind::Permission),
+                    );
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = core.add_PermissionRequested(&permission, &mut perm_token);
+        }
+        retain_handler(Box::new(permission));
+
+        // DownloadStarting (ICoreWebView2_4): the real download pipeline.
+        let core4 = match core.cast::<ICoreWebView2_4>() {
+            Ok(core4) => core4,
+            Err(error) => {
+                ai_trace(
+                    "browser-download",
+                    format!("downloads unavailable (no ICoreWebView2_4): {error:?}"),
+                );
+                return;
+            }
+        };
+        let dl_host = Arc::clone(host);
+        let dl_app = app.clone();
+        let dl_tab = tab_id.to_string();
+        let mut dl_token = 0i64;
+        let download = DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let operation = match unsafe { args.DownloadOperation() } {
+                Ok(operation) => operation,
+                Err(_) => return Ok(()),
+            };
+            let mut raw = PWSTR::null();
+            let url = if unsafe { operation.Uri(&mut raw) }.is_ok() {
+                take_pwstr(raw)
+            } else {
+                String::new()
+            };
+            // Our destination, before the engine picks one, and no browser
+            // download UI: the product owns the shelf.
+            let root = downloads::browser_download_root();
+            let _ = std::fs::create_dir_all(&root);
+            let filename = events::filename_from_uri(&url);
+            let path = events::unique_download_path(&root, &filename, |candidate| {
+                candidate.exists()
+            });
+            let _ = unsafe {
+                args.SetResultFilePath(&HSTRING::from(path.to_string_lossy().as_ref()))
+            };
+            let _ = unsafe { args.SetHandled(true) };
+            let id = next_download_id(&dl_host);
+            let filename = path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or("download")
+                .to_string();
+            record_download(
+                &dl_host,
+                DownloadRecord {
+                    id: id.clone(),
+                    tab_id: dl_tab.clone(),
+                    url: url.clone(),
+                    filename,
+                    path: Some(path.to_string_lossy().to_string()),
+                    state: DownloadState::InProgress,
+                    bytes_received: 0,
+                    total_bytes: 0,
+                    error: None,
+                },
+            );
+            subscribe_download_progress(&operation, &dl_host, &dl_app, &id, &url);
+            emit_cached_host_state(&dl_host, &dl_app);
+            Ok(())
+        }));
+        unsafe {
+            let _ = core4.add_DownloadStarting(&download, &mut dl_token);
+        }
+        retain_handler(Box::new(download));
+
+        ai_trace(
+            "browser-event",
+            format!("subscribed: navigation, title, popups, permissions, downloads for {tab_id}"),
+        );
+    }
+
+    /// Observe one download operation until it settles.
+    ///
+    /// `StateChanged` fires on every transition. The operation is queried for
+    /// real progress on this (UI) thread and only plain data reaches the
+    /// registry, so a completion on the command thread never touches COM.
+    fn subscribe_download_progress(
+        operation: &ICoreWebView2DownloadOperation,
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        id: &str,
+        url: &str,
+    ) {
+        let progress_host = Arc::clone(host);
+        let progress_app = app.clone();
+        let progress_id = id.to_string();
+        let progress_url = url.to_string();
+        let mut token = 0i64;
+        let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
+            if let Some(operation) = sender {
+                update_download_from_operation(
+                    &progress_host,
+                    &progress_app,
+                    &progress_id,
+                    &progress_url,
+                    &operation,
+                );
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = operation.add_StateChanged(&handler, &mut token);
+        }
+        retain_handler(Box::new(handler));
+    }
+
+    /// Read the operation's truth into the registry and republish.
+    fn update_download_from_operation(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        id: &str,
+        url: &str,
+        operation: &ICoreWebView2DownloadOperation,
+    ) {
+        let mut state_raw = COREWEBVIEW2_DOWNLOAD_STATE(0);
+        let _ = unsafe { operation.State(&mut state_raw) };
+        let state = events::download_state_of(state_raw.0);
+        let mut bytes = 0i64;
+        let _ = unsafe { operation.BytesReceived(&mut bytes) };
+        let mut total = 0i64;
+        let _ = unsafe { operation.TotalBytesToReceive(&mut total) };
+        let mut result = PWSTR::null();
+        let path = if unsafe { operation.ResultFilePath(&mut result) }.is_ok() {
+            Some(take_pwstr(result))
+        } else {
+            None
+        };
+        let error = if state == DownloadState::Interrupted {
+            let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON(0);
+            let _ = unsafe { operation.InterruptReason(&mut reason) };
+            Some(format!("interrupted (reason {})", reason.0))
+        } else {
+            None
+        };
+        {
+            let mut downloads = lock(&host.downloads);
+            if let Some(record) = downloads.iter_mut().find(|record| record.id == id) {
+                record.state = state;
+                record.bytes_received = bytes;
+                record.total_bytes = total;
+                if let Some(path) = path {
+                    record.path = Some(path);
+                }
+                record.error = error;
+            } else if let Some(record) = downloads.iter_mut().rev().find(|record| {
+                !record.url.is_empty() && record.url == url
+            }) {
+                // A `StateChanged` that outran its `DownloadStarting` record.
+                record.state = state;
+                record.bytes_received = bytes;
+                record.total_bytes = total;
+                record.error = error;
+            }
+        }
+        emit_cached_host_state(host, app);
+    }
+
+    /// Record the target and republish the view.
+    fn note_navigation_started(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab_id: &str,
+        url: &str,
+    ) {
+        {
+            let mut tabs = lock(&host.tabs);
+            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                tab.note_navigation_started(url);
+            }
+        }
+        note_view(host);
+        emit_cached_host_state(host, app);
+    }
+
+    /// Mark the tab ready or failed and republish.
+    ///
+    /// A download aborts the navigation it was triggered from, so WebView2
+    /// reports "navigation failed" for a request that in fact succeeded as a
+    /// file. When the tab has a live download record, that failure is not a
+    /// broken page and must not paint the tab as one — a real browser does not
+    /// show an error for clicking a download link.
+    fn note_navigation_completed(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab_id: &str,
+        success: bool,
+    ) {
+        let downloading = lock(&host.downloads)
+            .iter()
+            .any(|record| record.tab_id == tab_id && record.state != DownloadState::Interrupted);
+        {
+            let mut tabs = lock(&host.tabs);
+            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                tab.note_navigation_completed(success || downloading);
+            }
+        }
+        note_view(host);
+        emit_cached_host_state(host, app);
+    }
+
+    /// Record a title change and republish.
+    fn note_title(host: &Arc<Shared>, app: &tauri::AppHandle, tab_id: &str, title: &str) {
+        if title.trim().is_empty() {
+            return;
+        }
+        {
+            let mut tabs = lock(&host.tabs);
+            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                tab.note_title(title);
+            }
+        }
+        note_view(host);
+        emit_cached_host_state(host, app);
+    }
+
+    /// Set or clear a tab's waiting-for-human marker, and republish.
+    fn note_attention(
+        host: &Arc<Shared>,
+        app: &tauri::AppHandle,
+        tab_id: &str,
+        kind: Option<AttentionKind>,
+    ) {
+        match kind {
+            Some(kind) => {
+                lock(&host.attention).insert(tab_id.to_string(), kind);
+            }
+            None => {
+                lock(&host.attention).remove(tab_id);
+            }
+        }
+        note_view(host);
+        emit_cached_host_state(host, app);
+    }
+
+    /// Mint a download id. Monotonic, never reused.
+    fn next_download_id(host: &Arc<Shared>) -> String {
+        let seq = host
+            .download_seq
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        format!("dl-{seq}")
+    }
+
+    /// Upsert one download record.
+    fn record_download(host: &Arc<Shared>, record: DownloadRecord) {
+        let mut downloads = lock(&host.downloads);
+        if let Some(existing) = downloads.iter_mut().find(|entry| entry.id == record.id) {
+            *existing = record;
+        } else {
+            downloads.push(record);
+        }
+    }
+
+    /// The view a native event can publish without a single CDP round trip.
+    ///
+    /// `session_info` probes the active tab, which is illegal inside an event
+    /// callback (the probe dispatches back to this thread). This reads only the
+    /// cache the event just wrote, which is exactly the data the panel needs.
+    pub fn session_info_cached(host: &Arc<Shared>, _app: &tauri::AppHandle) -> HostSessionInfo {
+        let profile = lock(&host.profile)
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string());
+        let bounds = *lock(&host.bounds);
+        let visible = *lock(&host.visible);
+        let session_generation = host
+            .session_generation
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let view_seq = host.view_seq.load(std::sync::atomic::Ordering::SeqCst);
+        let active = active_tab_id(host);
+        let waiting_for_user = active
+            .as_deref()
+            .map(|id| lock(&host.attention).contains_key(id))
+            .unwrap_or(false);
+        if active.is_none() {
+            return HostSessionInfo {
+                live: false,
+                child_handle: None,
+                profile_dir: profile,
+                bounds,
+                visible: false,
+                url: None,
+                title: None,
+                readiness: BrowserReadiness::Closed,
+                session_generation,
+                view_seq,
+                tabs: Vec::new(),
+                active_tab_id: None,
+                waiting_for_user: false,
+            };
+        }
+        let active_id = active.clone().unwrap_or_default();
+        let (url, title) = {
+            let tabs = lock(&host.tabs);
+            tabs.iter()
+                .find(|tab| tab.id == active_id)
+                .map(|tab| (tab.url.clone(), tab.title.clone()))
+                .unwrap_or((None, None))
+        };
+        HostSessionInfo {
+            live: true,
+            child_handle: active_child(host),
+            profile_dir: profile,
+            bounds,
+            visible,
+            url,
+            title,
+            readiness: *lock(&host.readiness),
+            session_generation,
+            view_seq,
+            tabs: cached_tabs(host, Some(&active_id)),
+            active_tab_id: active,
+            waiting_for_user,
+        }
+    }
+
+    /// Announce the cached view. Never fails the event that produced it.
+    fn emit_cached_host_state(host: &Arc<Shared>, app: &tauri::AppHandle) {
+        let _ = app.emit("octavius://browser-host-state", session_info_cached(host, app));
+    }
+
+    /// Every download the engine has announced, newest last. Plain data.
+    pub fn downloads_snapshot(host: &Arc<Shared>) -> Vec<DownloadRecord> {
+        lock(&host.downloads).clone()
+    }
+
+    /// Whether the active tab is waiting on the human.
+    pub fn waiting_for_user(host: &Arc<Shared>) -> bool {
+        active_tab_id(host)
+            .map(|id| lock(&host.attention).contains_key(&id))
+            .unwrap_or(false)
+    }
+
+    /// A tab's cached URL. See [`super::BrowserHost::tab_url`].
+    pub fn tab_url(host: &Arc<Shared>, tab: &str) -> Option<String> {
+        lock(&host.tabs)
+            .iter()
+            .find(|entry| entry.id == tab)
+            .and_then(|entry| entry.url.clone())
+    }
+
+    /// A tab's cached title. See [`super::BrowserHost::tab_title`].
+    pub fn tab_title(host: &Arc<Shared>, tab: &str) -> Option<String> {
+        lock(&host.tabs)
+            .iter()
+            .find(|entry| entry.id == tab)
+            .and_then(|entry| entry.title.clone())
+    }
+
+    // ---- human input observation (Phase 7) --------------------------------
+
+    thread_local! {
+        /// Child window → host, for the subclass proc. The proc runs on the UI
+        /// thread that installed it, so a thread-local table is the only place
+        /// the mapping can live (a `Shared` cannot be recovered from an HWND).
+        static INPUT_HOSTS: RefCell<HashMap<isize, Arc<Shared>>> = RefCell::new(HashMap::new());
+    }
+
+    /// Install the human-input observer on one child window.
+    ///
+    /// Best-effort and non-fatal: if the subclass cannot be installed, human
+    /// input is simply not detected from native messages — which is the state
+    /// before Phase 7, and never a reason to fail a browser that works.
+    fn install_input_observer(child: isize, host: &Arc<Shared>) {
+        if child == 0 {
+            return;
+        }
+        INPUT_HOSTS.with(|map| {
+            map.borrow_mut().insert(child, Arc::clone(host));
+        });
+        let installed = unsafe {
+            SetWindowSubclass(
+                HWND(child as *mut std::ffi::c_void),
+                Some(input_subclass_proc),
+                INPUT_SUBCLASS_ID,
+                0,
+            )
+        };
+        ai_trace(
+            "browser-ownership",
+            format!("input observer installed={} child={child}", installed.as_bool()),
+        );
+    }
+
+    /// One subclass id for the process; the HWND is the key.
+    const INPUT_SUBCLASS_ID: usize = 0x4F43_5441;
+
+    /// Classify a native input message and feed it to the monitor.
+    ///
+    /// Never swallows the message: the WebView2 child must still receive every
+    /// click and keypress exactly as before. This only *observes*.
+    unsafe extern "system" fn input_subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        let signal = match msg {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN
+            | WM_SYSKEYDOWN | WM_PASTE => Some(InputSignal::Deliberate),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_MOUSEMOVE => Some(InputSignal::Incidental),
+            _ => None,
+        };
+        if let Some(signal) = signal {
+            let host = INPUT_HOSTS.with(|map| map.borrow().get(&(hwnd.0 as isize)).cloned());
+            if let Some(host) = host {
+                note_input_signal(&host, signal);
+            }
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// Feed one signal to the monitor. A promoted human action bumps the
+    /// sequence the runtime watches, and republishes the view so the panel shows
+    /// the new owner as soon as the runtime applies it.
+    fn note_input_signal(host: &Arc<Shared>, signal: InputSignal) {
+        let attribution = lock(&host.interaction).observe(signal, std::time::Instant::now());
+        if attribution == interaction::Attribution::Human {
+            host.human_seq
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            ai_trace(
+                "browser-ownership",
+                "human input detected: the tab is the user's",
+            );
+            note_view(host);
+        }
+    }
+
+    /// Tell the monitor an agent command is starting, so its own synthetic
+    /// input cannot be mistaken for a person's.
+    pub fn note_agent_action(host: &Arc<Shared>) {
+        lock(&host.interaction).note_agent_action(std::time::Instant::now());
+    }
+
+    /// The number of promoted human actions. The runtime compares it to its
+    /// last-seen value to notice a takeover it has not applied yet.
+    pub fn human_seq(host: &Arc<Shared>) -> u64 {
+        host.human_seq.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     // ---- UI-thread helpers -------------------------------------------------
@@ -2719,6 +3653,12 @@ fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
     }
 
     /// Hide or show the active tab without touching the stored bounds.
+    ///
+    /// Phase 9: a show also focuses the page. "Show, restore and tab switch all
+    /// leave the browser focused" is the consolidated native focus policy —
+    /// without it a restored browser paints on screen and silently sends the
+    /// next keypress to the editor, which reads as "the browser ignores typing".
+    /// This must run on the UI thread, and every caller already does.
     fn apply_visible(host: &Arc<Shared>, visible: bool) -> Result<(), String> {
         if let Some((child, controller)) = active_tab(host) {
             unsafe {
@@ -2727,6 +3667,9 @@ fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
                     HWND(child as *mut std::ffi::c_void),
                     if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
                 );
+            }
+            if visible {
+                focus_child(child, &controller);
             }
         }
         *lock(&host.visible) = visible;
@@ -3613,7 +4556,34 @@ mod imp {
             tabs: Vec::new(),
             active_tab_id: None,
             readiness: BrowserReadiness::Closed,
+            waiting_for_user: false,
         }
+    }
+
+    pub fn session_info_cached(host: &Arc<Shared>, app: &tauri::AppHandle) -> HostSessionInfo {
+        session_info(host, app)
+    }
+
+    pub fn downloads_snapshot(_host: &Arc<Shared>) -> Vec<DownloadRecord> {
+        Vec::new()
+    }
+
+    pub fn waiting_for_user(_host: &Arc<Shared>) -> bool {
+        false
+    }
+
+    pub fn tab_url(_host: &Arc<Shared>, _tab: &str) -> Option<String> {
+        None
+    }
+
+    pub fn tab_title(_host: &Arc<Shared>, _tab: &str) -> Option<String> {
+        None
+    }
+
+    pub fn note_agent_action(_host: &Arc<Shared>) {}
+
+    pub fn human_seq(_host: &Arc<Shared>) -> u64 {
+        0
     }
 
     pub fn destroy(_host: &Arc<Shared>, _app: &tauri::AppHandle) -> Result<(), String> {
@@ -3665,6 +4635,7 @@ mod tests {
             }],
             active_tab_id: Some("tab-1".to_string()),
             readiness: BrowserReadiness::Interactive,
+            waiting_for_user: false,
         };
         let json = serde_json::to_string(&info).expect("session info must serialize");
         assert!(json.contains(r#""bounds":{"x":5,"y":6,"width":7,"height":8}"#), "{json}");
@@ -3688,6 +4659,7 @@ mod tests {
             tabs: Vec::new(),
             active_tab_id: None,
             readiness: BrowserReadiness::Closed,
+            waiting_for_user: false,
         };
         assert!(!info.visible);
         assert_eq!(info.bounds.area(), 560 * 480);
@@ -3766,6 +4738,7 @@ mod tests {
             tabs: Vec::new(),
             active_tab_id: None,
             readiness: BrowserReadiness::Visible,
+            waiting_for_user: false,
         };
         let json = serde_json::to_string(&info).expect("session info must serialize");
         assert!(json.contains("\"childHandle\":1234"), "{json}");
