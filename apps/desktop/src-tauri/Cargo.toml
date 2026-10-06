@@ -95,4 +95,6 @@ hex = "0.4.3"
 # Pinned to the exact versions Tauri 2.11.5 documents for `with_webview`.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.38.2"
-windows = { version = "=0.61.3", features = ["Win32_Graphics_Gdi", "Win32_System_Com"] }
+# `Win32_UI_Shell` carries `SetWindowSubclass`/`DefSubclassProc`, which the
+# human-input observer installs on the browser's child window (Phase 7).
+windows = { version = "=0.61.3", features = ["Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_Shell"] }
