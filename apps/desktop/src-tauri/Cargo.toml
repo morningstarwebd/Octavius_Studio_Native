@@ -61,6 +61,10 @@ octavius-app = { path = "../../../rust/engine/crates/octavius-app" }
 octavius-media = { path = "../../../rust/engine/crates/octavius-media" }
 octavius-playback = { path = "../../../rust/engine/crates/octavius-playback", features = ["audio-device"] }
 ner-protocol = { path = "../../../rust/export/crates/protocol" }
+# The export format rulebook. Depended on so the shell can REFUSE an illegal
+# container/codec pairing at the command boundary, before a long render starts,
+# instead of letting ffmpeg fail at the end of it.
+ner-muxer = { path = "../../../rust/export/crates/muxer" }
 ner-capabilities = { path = "../../../rust/export/crates/capabilities" }
 ner-evaluation = { path = "../../../rust/export/crates/evaluation" }
 # Preview pipeline caches font-store across frames; expose the canonical
