@@ -15,6 +15,11 @@ import { ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
 import { engineStore } from "./engine/engine-core";
 import { EditorNoticeHost, showEditorNotice, promptEditorText } from "./editor-notice";
 import { useShortcut, getRegisteredShortcuts } from "./hooks/use-shortcuts";
+import {
+  isBrowserWorkspaceOpen,
+  toggleBrowserWorkspace,
+  useBrowserWorkspaceOpen,
+} from "@/features/browser-agent/workspace-visibility";
 import type { PanelVisibility } from "./panel-visibility-context";
 import {
   useEngineDispatch,
@@ -624,9 +629,11 @@ export function getMenuItems(
       { label: "Keyframe Panel", checked: !!panelVisibility?.keyframePanel, onClick: () => togglePanel?.("keyframePanel") },
       { label: "Timeline", checked: !!panelVisibility?.timeline, onClick: () => togglePanel?.("timeline") },
       { separator: true },
-      { label: "Video Scopes", checked: !!panelVisibility?.videoScopes, onClick: () => togglePanel?.("videoScopes") },
+			{ label: "Video Scopes", checked: !!panelVisibility?.videoScopes, onClick: () => togglePanel?.("videoScopes") },
       { separator: true },
       { label: "Rotoscope Panel", checked: !!panelVisibility?.rotoscopePanel, onClick: () => togglePanel?.("rotoscopePanel") },
+      { separator: true },
+      { label: "Browser", checked: isBrowserWorkspaceOpen(), onClick: () => toggleBrowserWorkspace() },
     ],
     Help: [
       { label: "Keyboard Shortcuts", shortcut: "Ctrl+Alt+K", onClick: openShortcutsDialog },
@@ -1050,6 +1057,11 @@ export default function MenuBar({
     hasAnyClips: (Object.keys(engineStore.getState().clips ?? {}).length) > 0,
   };
 
+  // Subscribes to the workspace's open/closed store so the Browser menu
+  // checkbox re-renders when the *workspace* toggles, not only when the
+  // component's props change. getMenuItems re-reads isBrowserWorkspaceOpen()
+  // on that re-render.
+  useBrowserWorkspaceOpen();
   const menuItems = getMenuItems(
     onImport,
     onUndo,
