@@ -679,6 +679,8 @@ mod tests {
             provenance_url: format!("https://{url}/clip"),
             tab_id: None,
             trust: "untrusted-web-content".to_string(),
+            retrieval_method: crate::browser::research_candidates::RetrievalMethod::BrowserProbe,
+            evidence: None,
         }
     }
 
