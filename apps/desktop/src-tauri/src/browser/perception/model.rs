@@ -125,6 +125,11 @@ impl Default for AuthState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Owner {
+    /// The browser exists but nobody is currently driving it. Deliberately
+    /// distinct from [`Owner::Agent`], which asserts authority: a caller can
+    /// tell an idle tab from one the agent is actively working, which is what
+    /// separates "no one took control" from "the agent may act".
+    None,
     Agent,
     User,
     Paused,
@@ -137,8 +142,14 @@ impl Default for Owner {
 }
 
 impl Owner {
-    /// Whether the agent may act at all. `User` is the one hard refusal.
+    /// Whether the agent may act at all. `User` and `Paused` are the refusals;
+    /// `None` is idle and therefore actionable.
     pub fn may_act(self) -> bool {
+        matches!(self, Owner::Agent | Owner::None)
+    }
+
+    /// Whether the agent has explicit authority (as opposed to an idle tab).
+    pub fn is_agent_authority(self) -> bool {
         matches!(self, Owner::Agent)
     }
 }
@@ -607,7 +618,7 @@ mod tests {
 
     #[test]
     fn owner_is_closed_and_user_is_a_hard_refusal() {
-        for wire in ["\"agent\"", "\"user\"", "\"paused\""] {
+        for wire in ["\"none\"", "\"agent\"", "\"user\"", "\"paused\""] {
             serde_json::from_str::<Owner>(wire).unwrap();
         }
         assert!(serde_json::from_str::<Owner>("\"usre\"").is_err());
@@ -616,6 +627,10 @@ mod tests {
         // is a hard refusal on both input paths.
         assert!(!Owner::User.may_act());
         assert!(!Owner::Paused.may_act());
+        // Phase 7: idle is actionable, but is NOT the same claim as authority.
+        assert!(Owner::None.may_act());
+        assert!(!Owner::None.is_agent_authority());
+        assert!(Owner::Agent.is_agent_authority());
     }
 
     #[test]
