@@ -7,7 +7,7 @@
     "devUrl": "http://localhost:3000",
     "frontendDist": "../../editor-ui/out",
     "beforeDevCommand": "pnpm --dir ../editor-ui dev",
-    "beforeBuildCommand": "pnpm --dir ../editor-ui build:tauri && pnpm stage:tauri-runtime"
+    "beforeBuildCommand": "pnpm --dir ../editor-ui build:tauri"
   },
   "app": {
     "windows": [
@@ -37,9 +37,6 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
-"resources": {
-    "runtime-resources/": "resources/"
-  },
     "windows": {
       "webviewInstallMode": {
         "type": "offlineInstaller"
