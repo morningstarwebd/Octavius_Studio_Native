@@ -15,14 +15,21 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    /// TS `detect/extension.ts` mapping (native FS version).
+    /// Classify a native file by extension, from the canonical registry.
+    ///
+    /// Delegates to `ner_decoder::formats` so this crate, the import path, the
+    /// preview providers and the export runtime all answer from one table. The
+    /// hand-written list this replaced knew four video containers, five audio
+    /// containers and seven image formats, so `.mxf`, `.ts`, `.wmv`, `.ac3` and
+    /// most of the rest of the registry landed in `Other` and behaved as
+    /// unimportable media.
     pub fn from_extension(ext: &str) -> Self {
-        match ext.to_lowercase().as_str() {
-            "mp4" | "webm" | "mov" | "mkv" => Self::Video,
-            "mp3" | "wav" | "ogg" | "flac" | "m4a" => Self::Audio,
-            "jpg" | "jpeg" | "png" | "svg" | "gif" | "webp" | "bmp" => Self::Image,
-            "srt" | "vtt" | "ass" => Self::Caption,
-            _ => Self::Other,
+        match ner_decoder::class_for_extension(ext) {
+            ner_decoder::MediaClass::Video => Self::Video,
+            ner_decoder::MediaClass::Image => Self::Image,
+            ner_decoder::MediaClass::Audio => Self::Audio,
+            ner_decoder::MediaClass::Text => Self::Caption,
+            ner_decoder::MediaClass::Unknown => Self::Other,
         }
     }
 }
@@ -67,17 +74,59 @@ impl AssetRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// N12 acceptance seed: import→probe→timeline drop for all TS extensions.
+    /// The registry is the single source of truth, so every extension in it
+    /// must map to a kind that can be placed on the timeline. This is the guard
+    /// against the class of bug this replaced: a hand-written list that named
+    /// four video containers and silently sent everything else to `Other`,
+    /// where it behaved as unimportable media.
     #[test]
-    fn kind_mapping_covers_ts_detect_extension() {
-        for ext in [
-            "mp4", "webm", "mp3", "wav", "ogg", "jpg", "png", "svg", "gif", "webp",
-        ] {
+    fn every_registered_extension_maps_to_a_usable_kind() {
+        for ext in ner_decoder::formats::all_extensions() {
+            // Project files are in the registry so the open dialog offers them,
+            // but they are not media and correctly land in `Other`.
+            if ner_decoder::formats::PROJECT_EXTENSIONS.contains(&ext) {
+                assert_eq!(AssetKind::from_extension(ext), AssetKind::Other);
+                continue;
+            }
             assert_ne!(
                 AssetKind::from_extension(ext),
                 AssetKind::Other,
-                "extension {ext} must map (TS detect/extension.ts)"
+                "extension {ext} is in the registry and must map to a usable kind"
             );
         }
+    }
+
+    /// The product requirement's video and audio lists, verbatim, must all
+    /// classify as media rather than as something unplaceable.
+    #[test]
+    fn the_required_video_and_audio_lists_all_map() {
+        let video = [
+            "mp4", "mov", "avi", "mkv", "webm", "mpeg", "mpg", "ts", "mts", "m2ts", "mxf", "flv",
+            "f4v", "wmv", "asf", "vob", "ogv", "dv", "dif", "3gp", "m4v",
+        ];
+        for ext in video {
+            assert_eq!(
+                AssetKind::from_extension(ext),
+                AssetKind::Video,
+                "{ext} must be video"
+            );
+        }
+        let audio = [
+            "mp3", "wav", "aac", "m4a", "flac", "ogg", "opus", "aiff", "aif", "caf", "wma", "ac3",
+            "eac3", "pcm", "bwf", "dts", "ape", "au", "amr", "mid", "midi",
+        ];
+        for ext in audio {
+            assert_eq!(
+                AssetKind::from_extension(ext),
+                AssetKind::Audio,
+                "{ext} must be audio"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unregistered_name_is_other_not_a_guess() {
+        assert_eq!(AssetKind::from_extension("qqq"), AssetKind::Other);
+        assert_eq!(AssetKind::from_extension(""), AssetKind::Other);
     }
 }
