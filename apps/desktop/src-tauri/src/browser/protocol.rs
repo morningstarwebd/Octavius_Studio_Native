@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// Wire protocol version spoken by `services/browser-agent-runtime/src/index.mjs`
-/// (`protocolVersion` in its `hello` frame). This MUST match the constant the
+/// Wire protocol version spoken by the embedded transport
+/// (`browser/embedded.rs` — the `hello` handshake). This MUST match the constant the
 /// worker advertises; a mismatch previously hid behind `serde_json::Value`
 /// passthrough and would surface as a runtime parse failure.
 ///
@@ -117,8 +117,8 @@ pub struct ActRequest {
 }
 
 
-/// Every command the worker actually understands. Kept in sync with the
-/// dispatch table in `services/browser-agent-runtime/src/index.mjs`.
+/// Every command the embedded transport understands. It is the only
+/// dispatch table; the legacy Node worker was retired in Phase 22.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 // Variant names are the DOTTED wire tags the JS worker dispatches on
 // ("page.navigate"), so they are renamed explicitly per variant. Field names
