@@ -95,9 +95,11 @@ test("GATE9: tool describes progressive use and budget", () => {
 });
 
 test("GATE9: browser exposes a read-only structural source op", () => {
-	const browserWorker = readFileSync(
-		"../../services/browser-agent-runtime/src/index.mjs",
+	// The op moved off the retired Node worker onto the Rust embedded
+	// transport (Phase 22); it is still a bounded, read-only source read.
+	const transport = readFileSync(
+		"../../apps/desktop/src-tauri/src/browser/runtime.rs",
 		"utf8",
 	);
-	assert.match(browserWorker, /page\.source/);
+	assert.match(transport, /page\.source/);
 });
