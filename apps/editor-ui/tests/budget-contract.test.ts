@@ -5,10 +5,11 @@
 // enforced were a different set again, and the caps Rust enforced were a third.
 // Nothing failed, because three disconnected copies of a number all look correct.
 //
-// This test is what makes them one. It reads all three sources - the TypeScript,
-// the worker's `DEFAULT_LIMITS`, and the Rust constants - and asserts they agree.
-// A limit changed in one place and not the others fails here rather than in
-// production.
+// This test is what makes them one. It reads the TypeScript and the Rust
+// constants and asserts they agree; the promoted limits are additionally
+// pinned as literal values (the worker mirror that used to be the third source
+// was retired in Phase 22). A limit changed in one place and not the others
+// fails here rather than in production.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -30,12 +31,6 @@ import {
 	requiresPageState,
 	resolveBudget,
 } from "../src/features/browser-agent/types";
-// The worker is plain JS with JSDoc types, which `tsc` checks via `allowJs` only
-// when the file is in the program. These imports are read at runtime by `tsx` and
-// typechecked as `any` here, so no suppression is needed.
-import { DEFAULT_LIMITS } from "../../../services/browser-agent-runtime/src/perception/page-model.mjs";
-import { MAX_SCROLL_DELTA as WORKER_MAX_SCROLL } from "../../../services/browser-agent-runtime/src/actions/act.mjs";
-import { DEFAULT_GROUP_CAP } from "../../../services/browser-agent-runtime/src/perception/actions.mjs";
 
 // File-relative, so the paths do not depend on the working directory the suite
 // happens to be launched from. `readFileSync` resolves against `process.cwd()`,
@@ -45,7 +40,6 @@ const read = (relative: string) =>
 
 const RUST_POLICY = read("../../../apps/desktop/src-tauri/src/browser/perception/policy.rs");
 const RUST_BUDGET = read("../../../apps/desktop/src-tauri/src/browser/research_budget.rs");
-const WORKER_INDEX = read("../../../services/browser-agent-runtime/src/perception/index.mjs");
 
 /** Pull `pub const NAME: usize = 20;` out of a Rust source. */
 function rustConst(source: string, name: string): number {
@@ -56,17 +50,16 @@ function rustConst(source: string, name: string): number {
 
 // --- the budget is one budget -------------------------------------------
 
-test("the element and entity caps agree with the worker", () => {
-	assert.equal(DEFAULT_BROWSER_BUDGET.maxElementsEmitted, DEFAULT_LIMITS.maxElementsEmitted);
-	assert.equal(DEFAULT_BROWSER_BUDGET.maxEntitiesEmitted, DEFAULT_LIMITS.maxEntitiesEmitted);
-	assert.equal(
-		DEFAULT_BROWSER_BUDGET.maxRelevantTextChars,
-		DEFAULT_LIMITS.maxRelevantTextChars,
-	);
+test("the element and entity caps are the promoted values", () => {
+	// The worker's `DEFAULT_LIMITS` was the third copy; Phase 22 promoted these
+	// to first-class (types.ts). Frozen here so a silent edit fails loudly.
+	assert.equal(DEFAULT_BROWSER_BUDGET.maxElementsEmitted, 200);
+	assert.equal(DEFAULT_BROWSER_BUDGET.maxEntitiesEmitted, 40);
+	assert.equal(DEFAULT_BROWSER_BUDGET.maxRelevantTextChars, 6000);
 });
 
-test("the per-group cap agrees with the worker", () => {
-	assert.equal(DEFAULT_BROWSER_BUDGET.maxPerGroup, DEFAULT_GROUP_CAP);
+test("the per-group cap is the promoted value", () => {
+	assert.equal(DEFAULT_BROWSER_BUDGET.maxPerGroup, 24);
 });
 
 test("the caps agree with Rust, which is the outer fence", () => {
@@ -80,11 +73,10 @@ test("the caps agree with Rust, which is the outer fence", () => {
 	);
 });
 
-test("the scroll bound agrees with the worker", () => {
-	// Declared in two places because the worker enforces it and the editor
-	// validates against it. If they disagree, the editor rejects a scroll the
-	// worker would allow, or allows one the worker silently clamps.
-	assert.equal(MAX_SCROLL_DELTA, WORKER_MAX_SCROLL);
+test("the scroll bound is the promoted value", () => {
+	// The editor validates against this; the host clamps to it. Frozen so a
+	// drift from the agreed bound is a test failure, not a silent clamp.
+	assert.equal(MAX_SCROLL_DELTA, 2000);
 });
 
 // --- D11: the budget is read now ----------------------------------------
@@ -144,11 +136,14 @@ test("levels stop at 3 - L4 is Agent X reasoning, not a perception tier", () => 
 	assert.ok(!(PERCEPTION_LEVELS as readonly number[]).includes(4));
 });
 
-test("the intent set matches the worker's", () => {
-	const block = /PERCEPTION_INTENTS = \[([\s\S]*?)\];/.exec(WORKER_INDEX);
-	assert.ok(block, "PERCEPTION_INTENTS not found in the worker");
-	const workerIntents = [...(block?.[1].matchAll(/"([^"]+)"/g) ?? [])].map((m) => m[1]);
-	assert.deepEqual([...PERCEPTION_INTENTS].sort(), workerIntents.sort());
+test("the intent set is the promoted value", () => {
+	assert.deepEqual([...PERCEPTION_INTENTS].sort(), [
+		"auth",
+		"generic",
+		"media_research",
+		"navigation",
+		"search",
+	]);
 });
 
 // --- the closed enums have behaviour, not just types ---------------------
