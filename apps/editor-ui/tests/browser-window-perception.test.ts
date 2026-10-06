@@ -8,10 +8,10 @@
 // The panel groups elements so a person can read them; the agent groups them so
 // it can act on them. If those two groupings disagree, the user's mental model of
 // what the agent is about to click is wrong — which is worse than showing a flat
-// list, because a flat list at least makes no claim. `grouping.ts` is a mirrored
-// copy of the worker's `actions.mjs` (it cannot be imported: the worker lives
-// outside this package's rootDir), so this file asserts the two agree — the same
-// pattern that guards the keyboard allowlist and the level ceiling.
+// list, because a flat list at least makes no claim. `grouping.ts` is now the
+// ONE grouping source — the worker mirror it used to be compared against was
+// retired in Phase 22 — so the group set is pinned as a literal below, and the
+// grouping *behaviour* is tested directly further down.
 //
 // ## 2. Ownership is a state machine, not a button
 //
@@ -50,81 +50,17 @@ const read = (relative: string) =>
 const windowSource = read("../src/features/browser-agent/browser-agent-window.tsx");
 const editorSource = read("../src/features/editor/editor.tsx");
 const indexSource = read("../src/features/browser-agent/index.ts");
-const workerActions = read(
-	"../../../services/browser-agent-runtime/src/perception/actions.mjs",
-);
 
 // --- 1. the panel and the agent agree -----------------------------------
 
-test("the editor's group set equals the worker's", () => {
-	const workerBlock = /export const ACTION_GROUPS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(
-		workerActions,
-	);
-	assert.ok(workerBlock, "the worker's ACTION_GROUPS was not found");
-	const workerGroups = [...workerBlock[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-	assert.deepEqual([...ACTION_GROUPS].sort(), workerGroups.sort());
-});
-
-test("every name pattern is identical on both sides", () => {
-	// The patterns are what decide the grouping, so identical group *names* with
-	// divergent patterns would still put the same control in two different
-	// buckets.
-	for (const name of ["SEARCH_NAME", "SUBMIT_NAME", "FILTER_NAME", "MEDIA_NAME"]) {
-		const pattern = new RegExp(`const ${name} =\\s*([\\s\\S]*?);\\n`).exec(windowGroupSource());
-		void pattern;
-	}
-	const editor = read("../src/features/browser-agent/grouping.ts");
-	for (const name of ["SEARCH_NAME", "SUBMIT_NAME", "FILTER_NAME", "MEDIA_NAME"]) {
-		const mine = new RegExp(`const ${name} =\\s*([\\s\\S]*?);\\n`).exec(editor)?.[1];
-		const theirs = new RegExp(`const ${name} =\\s*([\\s\\S]*?);\\n`).exec(workerActions)?.[1];
-		assert.ok(mine, `${name} not found in grouping.ts`);
-		assert.ok(theirs, `${name} not found in the worker's actions.mjs`);
-		assert.equal(
-			mine?.replace(/\s+/g, " "),
-			theirs?.replace(/\s+/g, " "),
-			`${name} has drifted between the panel and the agent`,
-		);
-	}
-});
-
-test("the intent filter lists are identical on both sides", () => {
-	// The worker's map carries a JSDoc cast and closes with `});` rather than
-	// `};`, so the capture is loosened and the comments are stripped before
-	// comparing. Comparing raw text would fail on the cast - which says nothing
-	// about whether the two agree.
-	// Two separate steps, deliberately: comments are removed while the newlines
-	// survive, because the capture below is line-anchored, and the whitespace
-	// normalisation happens last, on the captured text only. Collapsing
-	// whitespace first destroys the anchor and the capture comes back empty -
-	// which is how this test "passed" a moment ago while comparing nothing.
-	const withoutComments = (source: string): string =>
-		source.replace(/\/\*[\s\S]*?\*\//g, " ");
-	const capture = (source: string): string => {
-		// `[^=]*` skips a type annotation (`const X: Record<...> = {` in the editor)
-		// and a JSDoc cast (`= /** @type {...} */ ({` in the worker), so the same
-		// pattern finds the map in both files despite three differences in how
-		// they are written. `\(?` and `\{?` likewise tolerate `({` versus `{`.
-		const body =
-			/INTENT_GROUPS[^=]*=\s*\(?\s*\{?([\s\S]*?)\n\s*\}\)?;/.exec(
-				withoutComments(source),
-			)?.[1] ?? "";
-		return body.replace(/\s+/g, " ").trim();
-	};
-
-	const mine = capture(read("../src/features/browser-agent/grouping.ts"));
-	const theirs = capture(workerActions);
-	assert.ok(mine, "the editor's intent map was not found");
-	assert.ok(theirs, "the worker's intent map was not found");
-	assert.equal(
-		mine,
-		theirs,
-		"an intent resolves to different groups in the panel and in the agent",
+test("the group set is the promoted first-class list", () => {
+	// `grouping.ts` is the single source now; pin it so a silent edit to the
+	// groups the panel renders fails here.
+	assert.deepEqual(
+		[...ACTION_GROUPS],
+		["search", "actions", "filters", "results", "forms", "media", "navigation", "other"],
 	);
 });
-
-function windowGroupSource() {
-	return read("../src/features/browser-agent/grouping.ts");
-}
 
 test("the media vocabulary is checked BEFORE the filter vocabulary", () => {
 	// "Download full size" contains "size". If filters ran first it would be filed
