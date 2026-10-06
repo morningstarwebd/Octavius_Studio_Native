@@ -1222,8 +1222,9 @@ pub(crate) async fn run_export_pipeline(
 
     let frames = encoder.take_frames();
     let encode_elapsed = encode_start.elapsed().as_millis();
-    let muxer =
-        Mp4Muxer::new(settings.width, settings.height, fps).with_color_range(settings.color_range);
+    let muxer = Mp4Muxer::new(settings.width, settings.height, fps)
+        .try_with_settings(&settings)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     send_log(
         &log_tx,
