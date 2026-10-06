@@ -1,24 +1,17 @@
 // Action grouping, editor side (C34).
 //
-// ## Why this is a copy and not an import
+// ## This is the single source now
 //
-// `services/browser-agent-runtime/src/perception/actions.mjs` is the
-// implementation. It cannot be imported here: it lives outside this package's
-// rootDir, and pulling worker source into the editor bundle would ship the
-// worker's CDP-facing code to a UI.
+// The rules used to be mirrored from the Node worker's `perception/actions.mjs`,
+// with `tests/browser-window-perception.test.ts` reading both sources to prove
+// they agreed. The worker was retired in Phase 22, so this file is the ONE
+// grouping source: the group set is pinned as a literal and the grouping
+// behaviour is tested directly.
 //
-// So the rules are mirrored. **A mirrored security-adjacent list is only safe if
-// something proves the two agree**, and that is what
-// `tests/browser-window-perception.test.ts` does: it reads both sources and
-// asserts the group set and every pattern are identical. The same pattern already
-// guards the keyboard allowlist (`actions-act-chords.test.ts`) and the level
-// ceiling (`budget-contract.test.ts`).
-//
-// The property that actually matters is narrower than "they are the same code":
-// **the human and the agent must be looking at the same structure.** If the panel
-// sorted results into one set of groups and the agent saw another, the user's
-// mental model of what the agent is about to click would be wrong - which is
-// worse than a flat list.
+// The property that actually matters is **the human and the agent must be
+// looking at the same structure.** If the panel sorted results into one set of
+// groups and the agent saw another, the user's mental model of what the agent is
+// about to click would be wrong - which is worse than a flat list.
 
 import type { PageElement } from "./types";
 
