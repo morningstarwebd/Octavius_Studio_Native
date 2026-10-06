@@ -22,20 +22,37 @@ test("browser client wires the controlled same-session commands", () => {
 		"octavius_browser_authorize",
 		"octavius_browser_list_sessions",
 		"octavius_browser_clear_session",
-		"octavius_browser_window_set_bounds",
 		"octavius_browser_window_minimize",
-		"octavius_browser_window_maximize",
-		"octavius_browser_window_close",
 		"octavius_browser_window_front",
 	])
 		assert.match(client, new RegExp(command));
 	assert.match(client, new RegExp(eventName));
 });
 
+test("the client exposes no window verbs for a browser that has no window", () => {
+	// The browser is a `WS_CHILD` of the editor window. It cannot be maximized,
+	// and "close" is deliberately not a concept: the session must outlive the
+	// panel. These three commands used to address a separate top-level browser
+	// PROCESS window and every one of them failed at runtime with
+	// BROWSER_WINDOW_NOT_READY, so keeping them would keep three dead promises.
+	for (const gone of [
+		"octavius_browser_window_set_bounds",
+		"octavius_browser_window_maximize",
+		"octavius_browser_window_close",
+	]) {
+		assert.equal(
+			client.includes(gone),
+			false,
+			`${gone} addresses a process window the embedded browser does not have`,
+		);
+	}
+});
+
 test("browser client wires the embedded host commands", () => {
 	// The child-WebView2 surface: ensure / place / hide-or-show / describe /
-	// destroy. `setEmbeddedVisible(false)` is what a React unmount calls — the
-	// destroy command must exist here but must never be called from unmount.
+	// destroy. `setEmbeddedVisible(false)` is an explicit UI intent (hide
+	// button / Window menu close / minimise) — the destroy command must exist
+	// here but must never be called from unmount.
 	for (const command of [
 		"octavius_browser_host_ensure",
 		"octavius_browser_host_set_bounds",
@@ -142,4 +159,61 @@ test("the host state and tab event streams are subscribed by name", () => {
 	// promise the user cannot tell from a request still in flight.
 	assert.match(client, listensTo("octavius://browser-host-state"));
 	assert.match(client, listensTo("octavius://browser-tab-event"));
+});
+
+test("PHASE 3: unmounting React does not issue a native hide", () => {
+	const surface = readFileSync(
+		"src/features/browser-agent/embedded-surface.ts",
+		"utf8",
+	);
+	assert.ok(
+		!/void\s+browserService\.setEmbeddedVisible\(false\)/.test(surface),
+		"surface cleanup must cancel listeners, not hide the native child",
+	);
+	const panel = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	assert.ok(
+		panel.includes("setEmbeddedVisible(false)"),
+		"hiding must remain an explicit UI intent in the panel",
+	);
+	assert.ok(
+		!panel.includes("destroyEmbedded("),
+		"explicit close hides; only a direct destroyEmbedded command tears down",
+	);
+});
+
+test("PHASE 3: stopping Agent X cancels native browser work, never the session", () => {
+	const stopHook = readFileSync(
+		"src/features/editor/ai/hooks/use-agent-chat.ts",
+		"utf8",
+	);
+	assert.match(stopHook, /browserService\.stop\(\)/);
+	assert.ok(
+		!stopHook.includes("destroyEmbedded"),
+		"Stop must pause the active command, not tear down the browser host",
+	);
+	assert.ok(
+		!stopHook.includes("setEmbeddedVisible(false)"),
+		"Stop must not hide the browser from underneath the user",
+	);
+});
+
+test("PHASE 3: visibility changes keep the session generation, destroy advances it", () => {
+	const host = readFileSync(
+		"../desktop/src-tauri/src/browser/host.rs",
+		"utf8",
+	);
+	const setVisible = host.match(/pub fn set_visible\([\s\S]*?\n    \}/)?.[0] ?? "";
+	assert.ok(setVisible.length > 0, "set_visible block must be present");
+	assert.ok(
+		!/note_session\(/.test(setVisible),
+		"hide → show must reuse the same session, not look like a restart",
+	);
+	const destroy =
+		host.match(/pub fn destroy\(host: &Arc<Shared>[\s\S]*?\n    \}/)?.[0] ??
+		"";
+	assert.ok(destroy.length > 0, "destroy block must be present");
+	assert.match(destroy, /note_session\(/);
 });
