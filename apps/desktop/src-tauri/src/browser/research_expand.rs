@@ -274,9 +274,14 @@ pub fn expand_once(
         owned
             .into_iter()
             .filter(|tab| {
-                !matches!(
+                // Phase 7: only a human-held tab is off-limits. `None` (idle)
+                // and `Agent` are both recyclable; the old `!Agent` test would
+                // have counted every idle tab as human-owned once `None`
+                // became the default.
+                matches!(
                     manager.owner_of(tab),
-                    super::perception::model::Owner::Agent
+                    super::perception::model::Owner::User
+                        | super::perception::model::Owner::Paused
                 )
             })
             .collect()
