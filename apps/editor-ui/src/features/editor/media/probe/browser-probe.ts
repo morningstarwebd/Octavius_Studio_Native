@@ -10,7 +10,7 @@ import type { MediaProbeResult, MediaStreamInfo, ProbeSource } from "../types";
 import { estimatedValue, exactValue, inferredValue } from "../types";
 import { detectContainer, readHeader, type ContainerDetection } from "../detect/magic-bytes";
 import { getExtensionHint } from "../detect/extension";
-import { deriveKindFromContainer, type MediaKind } from "../kinds";
+import { deriveKind, type MediaKind } from "../kinds";
 import type { MediaProbeProvider } from "./probe-provider";
 
 const SOURCE: ProbeSource = "browser";
@@ -25,7 +25,19 @@ export function detectContainerFromFile(file: File, header: Uint8Array): Contain
   if (byMagic.confidence !== "unknown") return byMagic;
   const hint = getExtensionHint(file.name);
   if (hint) {
-    return { container: hint.container, confidence: "inferred", signature: `ext/${hint.container}` };
+    // The file name's KIND rides along with the container id.
+    //
+    // It has to. ISO-BMFF and Matroska hold both pictures and samples, so a
+    // container id cannot decide whether `.m4a` is audio or whether a `.mkv` is
+    // — yet the container id is all this function returns, and its callers
+    // derived the timeline track family from it. Carrying the name's kind is
+    // what keeps an `.m4a` off a video track.
+    return {
+      container: hint.container,
+      kind: hint.kind,
+      confidence: "inferred",
+      signature: `ext/${hint.container}`,
+    };
   }
   return byMagic;
 }
@@ -187,7 +199,13 @@ export class BrowserProbeProvider implements MediaProbeProvider {
     try {
       const header = await readFileHeader(file);
       const container = detectContainerFromFile(file, header);
-      const kind: MediaKind = deriveKindFromContainer(container.container);
+      // The file name's kind is honoured for the containers that hold both
+      // pictures and samples, so an `.m4a` or an audio-only `.mkv` is not
+      // mistaken for a video clip and stranded on a video track.
+      const kind: MediaKind = deriveKind({
+        container: container.container,
+        hintedKind: container.kind,
+      });
 
       if (kind === "image") {
         try {
