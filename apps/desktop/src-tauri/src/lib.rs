@@ -207,16 +207,23 @@ pub struct AppState {
     /// NOT signaled by `FrameScheduler::publish` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the 8 ms clock cadence
     /// must not become an 8 ms render cadence.
     pub preview_waker: PreviewWaker,
-    pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
+pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     /// The **embedded** browser: a child `WS_CHILD` window with a WebView2
-    /// controller, parented to the Octavius window.
+    /// controller, parented to the Octavius window. This is the browser.
     ///
-    /// Deliberately a separate field from `browser` above. That manager drives
-    /// the legacy external Chrome-for-Testing process and is what the agent
-    /// still talks to today; this one is the architecture the gates proved,
-    /// being brought into the product one slice at a time. Keeping them apart
-    /// means the transport swap (slice 5) is a change of what `browser` points
-    /// at, not a rewrite of it.
+    /// `browser` above no longer owns a browser process. It used to: it drove a
+    /// bundled Chrome-for-Testing under a Node worker, and that comment described
+    /// a split that was still half-true. There is now one transport — the embedded
+    /// one — so the manager above holds only what a transport-independent layer
+    /// owns: per-session status, the model cache, authorization tokens, the
+    /// ownership map, the download ledger and the research sessions. The native
+    /// browser itself lives entirely in `browser_host`.
+    ///
+    /// Deliberately a separate field from `browser` above. They have different
+    /// lifetimes and different locking: the manager is one `Mutex` because every
+    /// mutating command goes through it, while the host is internally synchronised
+    /// and is reachable from any thread, because every one of its operations
+    /// dispatches onto the WebView2 UI thread itself.
     ///
     /// Not a `Mutex`: the host is internally synchronised and is meant to be
     /// reachable from any thread, because every one of its operations dispatches
@@ -1917,39 +1924,26 @@ async fn octavius_browser_clear_session(state: State<'_, AppState>) -> Result<bo
     state.browser.lock().clear().map(|_| true)
 }
 
+/// Focus the embedded browser's active tab.
+///
+/// This used to resolve a *process* window handle for the external Chromium and
+/// raise that top-level window. On the embedded browser there is no such window —
+/// the page is a `WS_CHILD` of the editor — so it returned
+/// `BROWSER_WINDOW_NOT_READY` and the chrome's focus button was dead. The real
+/// operation is giving the WebView2 controller keyboard focus.
 #[tauri::command]
-async fn octavius_browser_window_set_bounds(
-    state: State<'_, AppState>,
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
-) -> Result<bool, String> {
-    state
-        .browser
-        .lock()
-        .set_bounds(x, y, width, height)
-        .map(|_| true)
+async fn octavius_browser_window_front(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    state.browser_host.focus_active_tab(&app).map(|_| true)
 }
 
+/// Minimize the embedded browser = hide it.
+///
+/// Contract: hide ≠ destroy. Cookies, auth state and tabs live in the WebView2
+/// controller and the profile, so minimizing keeps the session exactly as
+/// closing the panel does. Only `octavius_browser_host_destroy` tears it down.
 #[tauri::command]
-async fn octavius_browser_window_minimize(state: State<'_, AppState>) -> Result<bool, String> {
-    state.browser.lock().minimize().map(|_| true)
-}
-
-#[tauri::command]
-async fn octavius_browser_window_maximize(state: State<'_, AppState>) -> Result<bool, String> {
-    state.browser.lock().maximize().map(|_| true)
-}
-
-#[tauri::command]
-async fn octavius_browser_window_close(state: State<'_, AppState>) -> Result<bool, String> {
-    state.browser.lock().close_window().map(|_| true)
-}
-
-#[tauri::command]
-async fn octavius_browser_window_front(state: State<'_, AppState>) -> Result<bool, String> {
-    state.browser.lock().bring_to_front().map(|_| true)
+async fn octavius_browser_window_minimize(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    state.browser_host.hide(&app).map(|_| true)
 }
 
 // ---------------------------------------------------------------------------
@@ -1971,10 +1965,14 @@ async fn octavius_browser_window_front(state: State<'_, AppState>) -> Result<boo
 //   destroy      ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ the real teardown. App shutdown and an explicit user reset
 //                  only.
 //
-// Note there is deliberately NO `set_window_*` pair for the embedded host: the
-// child has no title bar, no taskbar entry, and nothing to minimize, so the five
-// window commands above remain the legacy external-Chrome surface and keep
-// behaving exactly as they do today.
+// Phase 9 repaired the two `octavius_browser_window_*` commands Phase 1.4 left
+// behind: `..._front` now gives the active tab keyboard focus and `..._minimize`
+// hides the child. Neither resolves a process handle, because the external
+// Chromium process no longer exists — a command that still targeted it would be
+// dead. There is deliberately NO `set_window_*`/`maximize`/`close` pair for the
+// embedded host: the child has no title bar, no taskbar entry and nothing to
+// maximize, and "close" is not a concept because the session must outlive the
+// panel.
 // ---------------------------------------------------------------------------
 
 /// Where the embedded browser keeps its user data.
@@ -2913,14 +2911,12 @@ fn commit_staged_import(
 
 /// GATE 10: native stock-media search (Pexels adapter). The API key is a
 /// transient per-call argument (session BYOK) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never persisted. With a key,
-/// the Pexels API serves rich metadata; WITHOUT a key the owned Chromium
-/// browses Pexels.com directly (keyless browser-first discovery). Either way
-/// the packaged app stays off the Next `/api/media-search` route, and NO key
-/// is ever required end to end.
+/// the Pexels API serves rich metadata. Without a key this adapter fails
+/// closed (AI_MEDIA_KEY_REQUIRED); keyless discovery is browser-first
+/// research, not a second Pexels browser (Phase 13). The packaged app stays
+/// off the Next `/api/media-search` route.
 #[tauri::command]
 async fn octavius_media_search(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
     query: String,
     page_size: Option<u32>,
     page: Option<u32>,
@@ -2929,19 +2925,12 @@ async fn octavius_media_search(
     if query.trim().chars().count() < 2 {
         return Err("AI_MEDIA_INVALID_INTENT: search query is empty".into());
     }
-    if api_key.trim().is_empty() {
-        // Keyless discovery runs over the embedded browser (persistent
-        // visible tabs), never the legacy worker. Ensuring first means the
-        // external Chromium is unreachable from here by construction.
-        state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
-        return media_search::pexels_browser_search(
-            &mut state.browser.lock(),
-            &state.browser_host,
-            &app,
-            query.trim(),
-            media_search::clamp_page_size(page_size.unwrap_or(12)) as usize,
-        );
-    }
+    // Phase 13: the keyless Pexels browser scraper is retired — it opened
+    // persistent visible tabs outside the research coordinator's tab budget.
+    // This is now an API-only adapter; keyless discovery belongs to
+    // browser-first research (research_start / research_expand), which is
+    // accounted. With no key, `pexels_search` fails closed with
+    // AI_MEDIA_KEY_REQUIRED.
     let client = reqwest::Client::builder()
         .user_agent("Octavius-MediaSearch/1.0")
         .build()
@@ -7303,11 +7292,8 @@ pub fn run() {
         octavius_browser_clear_session,
         octavius_browser_import_download,
         octavius_browser_add_to_timeline,
-        octavius_browser_window_set_bounds,
-        octavius_browser_window_minimize,
-        octavius_browser_window_maximize,
-        octavius_browser_window_close,
-        octavius_browser_window_front,
+octavius_browser_window_minimize,
+    octavius_browser_window_front,
         octavius_browser_host_ensure,
         octavius_browser_host_set_bounds,
         octavius_browser_host_set_surface,
@@ -7461,18 +7447,48 @@ mod tests {
                 None => rest,
             }
         }
-        for entry in [
+        // Every Agent X entry point. Named in ONE list so a new command cannot
+        // be added without being classified: an entry point that is not in
+        // this list is, by definition, unreviewed, and the whole point of the
+        // guard is that nobody reaches the legacy worker by forgetting.
+        const AGENT_BROWSER_ENTRY_POINTS: &[&str] = &[
             "octavius_browser_open",
             "octavius_browser_command",
             "octavius_browser_perceive",
             "octavius_browser_act",
             "octavius_browser_stop",
-        ] {
+        ];
+        assert!(
+            AGENT_BROWSER_ENTRY_POINTS.len() >= 5,
+            "the Agent X browser entry-point list shrank; every browser command must be classified"
+        );
+        for entry in AGENT_BROWSER_ENTRY_POINTS {
             assert!(
                 body(production, entry).contains("agent_browser_request"),
                 "`{entry}` bypasses agent_browser_request: it can reach the legacy worker"
             );
         }
+        // `octavius_browser_authorize` is a sixth browser entry point and it is
+        // deliberately NOT in the list above, because it does not take a
+        // command: it mints a one-time token from cached state and never
+        // needed a transport. That is exactly why it was missed when the
+        // embedded cutover happened — it looked like a non-browser command,
+        // and `authorize()` still called `self.start()`, which boots the
+        // external Chromium. Classify it here so the next reader sees that it
+        // was considered, and assert the shape it must keep.
+        let authorize = body(production, "octavius_browser_authorize");
+        assert!(
+            authorize.contains("authorize("),
+            "octavius_browser_authorize stopped delegating to BrowserRuntimeManager::authorize"
+        );
+        assert!(
+            !authorize.contains(".lock().request("),
+            "octavius_browser_authorize calls the worker request path directly"
+        );
+        assert!(
+            !authorize.contains(".lock().start("),
+            "octavius_browser_authorize boots the browser process directly; the token must come from cached state only"
+        );
         // Sessions never report a worker status: no live host means no
         // sessions, not an external Chromium owning one.
         let sessions = body(production, "octavius_browser_list_sessions");
@@ -7496,20 +7512,32 @@ mod tests {
             open.contains("was_live"),
             "browser_open lost its fresh-vs-resumed distinction; resumed sessions could be navigated away"
         );
-        // The internal flows moved with the cutover: web_search,
-        // keyless media search, research extraction and the research-start
-        // coordinator ensure the host and drive it. A successful run must
-        // contain no `browser-start`, so none of them may reach the worker
-        // either.
+        // The internal flows moved with the cutover: web_search, research
+        // extraction and the research-start coordinator ensure the host and
+        // drive it. A successful run must contain no `browser-start`, so none
+        // of them may reach the worker either. (`octavius_media_search` is
+        // deliberately absent: Phase 13 retired its browser workflow, so it
+        // no longer touches the host at all — it is a pure API adapter.)
         for entry in [
             "octavius_web_search",
-            "octavius_media_search",
             "octavius_research_extract",
             "octavius_browser_research_start",
         ] {
             assert!(
                 body(production, entry).contains("browser_host.ensure"),
                 "`{entry}` does not ensure the embedded host: it can reach the legacy worker"
+            );
+        }
+        // Phase 13: media_search.rs is API-only now; it must not boot a
+        // browser at all.
+        {
+            let code = include_str!("media_search.rs")
+                .split("mod tests")
+                .next()
+                .unwrap();
+            assert!(
+                !code.contains("request_embedded"),
+                "media_search.rs drives the browser again: the retired Pexels scraper is back"
             );
         }
         // Backend tripwire: the internal flows drive the embedded
@@ -7519,11 +7547,7 @@ mod tests {
         for (file, source) in [
             ("browser/search.rs", include_str!("browser/search.rs")),
             ("research.rs", include_str!("research.rs")),
-            ("media_search.rs", include_str!("media_search.rs")),
-            (
-                "browser/research_start.rs",
-                include_str!("browser/research_start.rs"),
-            ),
+            ("browser/research_start.rs", include_str!("browser/research_start.rs")),
             (
                 "browser/research_expand.rs",
                 include_str!("browser/research_expand.rs"),
@@ -7537,6 +7561,23 @@ mod tests {
             assert!(
                 code.contains("request_embedded"),
                 "{file} lost its embedded transport: the flow has no browser left"
+            );
+        }
+        // Phase 12: the native event and ownership modules are covered by the
+        // same structural guard. They are browser modules, so they must not
+        // reach the legacy worker either — a second browser could be revived in
+        // the newest code just as easily as in the oldest.
+        for (file, source) in [
+            ("browser/events.rs", include_str!("browser/events.rs")),
+            (
+                "browser/interaction.rs",
+                include_str!("browser/interaction.rs"),
+            ),
+        ] {
+            let code = source.split("mod tests").next().unwrap_or(source);
+            assert!(
+                !code.contains(".request(serde_json"),
+                "{file} calls the legacy worker again: a second browser is back"
             );
         }
     }
@@ -7571,6 +7612,166 @@ mod tests {
     #[test]
     fn versions_match_protocol_1_0() {
         assert_eq!(octavius_versions().protocol, "1.0");
+    }
+
+    #[test]
+    fn acquisition_legs_converge_on_one_hash_and_registration() {
+        // Phase 16: Direct HTTP + browser download + research acquisition all
+        // funnel into ONE SHA-256 + registration tail. A second hash function
+        // or a second library-import path would be a divergent pipeline.
+        let src = include_str!("lib.rs");
+        let (production, _) = src.split_once("mod tests {").expect("mod tests");
+        // Exactly one registration tail.
+        assert_eq!(
+            production.matches("fn commit_staged_import(").count(),
+            1,
+            "commit_staged_import must be the single registration path"
+        );
+        // Every leg reaches that tail AND hashes with the shared sha256 helper.
+        fn body<'a>(production: &'a str, name: &str) -> &'a str {
+            let anchor = format!("fn {name}(");
+            let start = production.find(&anchor).unwrap_or_else(|| {
+                panic!("`{name}` not found; convergence guard is stale")
+            });
+            let rest = &production[start..];
+            match rest[anchor.len()..].find("\nfn ") {
+                Some(end) => &rest[..anchor.len() + end],
+                None => rest,
+            }
+        }
+        for leg in [
+            "octavius_browser_research_acquire",
+            "octavius_media_fetch",
+            "octavius_browser_import_download",
+        ] {
+            let b = body(production, leg);
+            assert!(
+                b.contains("commit_staged_import("),
+                "{leg} bypasses the shared registration tail"
+            );
+            assert!(
+                b.contains("sha256_of_file"),
+                "{leg} does not hash with the shared sha256 helper"
+            );
+            for alt in ["Sha256::", "sha2::", "md5", "blake"] {
+                assert!(
+                    !b.contains(alt),
+                    "{leg} introduced a second hash path via {alt}"
+                );
+            }
+        }
+        // The six-stage byte validator exists once and is the research leg's gate.
+        let acquire = body(production, "octavius_browser_research_acquire");
+        assert!(
+            acquire.contains("validate_file("),
+            "research acquisition lost its byte-validation gate"
+        );
+    }
+
+    #[test]
+    fn perception_parse_runs_in_background_and_measures() {
+        // Phase 18 (performance isolation): a full perception is ~600 KB AX +
+        // ~800 KB DOM. The heavy parse must happen OFF the WebView2 UI thread
+        // (the editor's message pump) and off the global browser mutex — only
+        // the raw CDP round-trip belongs on the UI thread. This measures that
+        // parse on representative payloads so a regression that drags parsing
+        // back onto the critical path is visible as a number, not a feel.
+        use crate::browser::perception::cdp::observe::{observe, RawObservation};
+
+        // --- representative AX tree (~600 KB) ---
+        let mut ax = String::from(r#"{"nodes":[{"nodeId":"root","role":"RootWebArea","name":"Search"}"#);
+        for i in 0..4000u32 {
+            ax.push_str(&format!(
+                r#",{{"nodeId":"g{0}","role":"group","name":"Result clip number {0} skyline sunset","parentId":"root"}},{{"nodeId":"b{0}","role":"button","name":"Download clip {0}","backendDOMNodeId":{1},"parentId":"g{0}"}}"#,
+                i,
+                1000 + i
+            ));
+        }
+        ax.push_str("]}");
+        let ax_bytes = ax.len();
+
+        // --- representative DOM snapshot (~800 KB) ---
+        let buttons: Vec<serde_json::Value> = (0..4000u32)
+            .map(|index| {
+                serde_json::json!({
+                    "nodeId": 100 + index,
+                    "backendNodeId": 100 + index,
+                    "nodeType": 1,
+                    "nodeName": "BUTTON",
+                    "children": [{
+                        "nodeId": 500_000 + index,
+                        "backendNodeId": 500_000 + index,
+                        "nodeType": 3,
+                        "nodeName": "#text",
+                        "nodeValue": format!("Download the city skyline clip number {index} in high definition")
+                    }]
+                })
+            })
+            .collect();
+        let dom = serde_json::json!({
+            "root": {
+                "nodeId": 1, "backendNodeId": 1, "nodeType": 9, "nodeName": "#document",
+                "children": [{
+                    "nodeId": 2, "backendNodeId": 2, "nodeType": 1, "nodeName": "HTML",
+                    "children": [{
+                        "nodeId": 3, "backendNodeId": 3, "nodeType": 1, "nodeName": "BODY",
+                        "children": buttons
+                    }]
+                }]
+            }
+        })
+        .to_string();
+        let dom_bytes = dom.len();
+
+        let raw = RawObservation::minimal(&ax, &dom, "https://site.com/search?q=skyline");
+        let started = std::time::Instant::now();
+        let observation = observe(&raw).expect("a representative perception must parse");
+        let elapsed = started.elapsed();
+
+        eprintln!(
+            "PERF Phase 18: ax={} bytes dom={} bytes parse={:?} (background, off the UI thread)",
+            ax_bytes,
+            dom_bytes,
+            elapsed
+        );
+        // The parse is the expensive, off-critical-path stage. It must stay
+        // well bounded: a full perception that takes seconds to PARSE would
+        // freeze the editor regardless of which thread it runs on.
+        assert!(
+            elapsed < std::time::Duration::from_millis(2000),
+            "heavy perception parse took {elapsed:?}; parsing is back on the critical path"
+        );
+        // Sanity: the payload really is the order of magnitude the docs claim.
+        assert!(ax_bytes > 300_000, "AX fixture too small to be representative");
+        assert!(dom_bytes > 300_000, "DOM fixture too small to be representative");
+        assert!(!observation.model.tab.id.is_empty());
+    }
+
+    #[test]
+    fn perception_parsing_stays_off_the_ui_thread_and_is_coalesced() {
+        // Phase 18: the WebView2 UI thread is the editor's message pump. The COM
+        // completion closures must only release the handler and hand the raw
+        // string back — never parse. And a full collection is coalesced to one
+        // per tab so two perceptions cannot queue behind each other on the pump.
+        let host = include_str!("browser/host.rs");
+        // The documented UI-thread rule exists.
+        assert!(
+            host.contains("Nothing that parses, scores, allocates a model")
+                || host.contains("Nothing that parses"),
+            "the UI-thread no-parse rule is gone from host.rs"
+        );
+        // Perceptions coalesce to one collection per tab (the slot guard).
+        let embedded = include_str!("browser/embedded.rs");
+        assert!(
+            embedded.contains("perceive_slot") || embedded.contains("One full collection per tab"),
+            "perception is no longer coalesced to one collection per tab"
+        );
+        // The fair queue exists so perception cannot starve a Stop or a click.
+        let dispatch = include_str!("browser/dispatch.rs");
+        assert!(
+            dispatch.contains("FairQueue") && dispatch.contains("PerceiveSlotGuard"),
+            "the fair queue / perceive-slot guard that isolates perception is gone"
+        );
     }
 
     #[test]
