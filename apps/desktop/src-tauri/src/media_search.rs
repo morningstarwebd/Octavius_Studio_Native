@@ -336,237 +336,13 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Browser-first Pexels discovery over the embedded browser.
-/// Opens the search page like a user would see it (no API key), opens video
-/// pages for direct file URLs. Every tab STAYS OPEN as a visible research
-/// artifact — the open→read→close cycle per page is banned, and closing the
-/// search tab before opening video pages would hide where results came from.
-/// Best-effort by design — bot mitigations may yield zero cards, which the
-/// caller reports honestly (never fabricated).
-pub fn pexels_search_url(query: &str) -> String {
-    format!(
-        "https://www.pexels.com/search/{}/?orientation=landscape",
-        percent_encode(query)
-    )
-}
-
-/// `/video/<slug>-<id>/` page links from search-page hrefs.
-pub fn extract_video_page_urls(hrefs: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for href in hrefs {
-        let lower = href.to_ascii_lowercase();
-        if lower.find("/video/").is_none() {
-            continue;
-        }
-        let mut page = href.clone();
-        // Truncate query/fragment; require a numeric id tail.
-        if let Some(end) = page.find(['?', '#']) {
-            page.truncate(end);
-        }
-        let trimmed = page.trim_end_matches('/');
-        let tail = trimmed.rsplit('/').next().unwrap_or("");
-        let id_part = tail.rsplit('-').next().unwrap_or("");
-        if id_part.is_empty() || !id_part.chars().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        // Reattach the canonical trailing slash dropped above.
-        page = format!("{trimmed}/");
-        let absolute = if page.to_ascii_lowercase().starts_with("https://") {
-            page
-        } else if let Some(path) = page.strip_prefix('/') {
-            format!("https://www.pexels.com/{path}")
-        } else {
-            continue;
-        };
-        if seen.insert(absolute.clone()) {
-            out.push(absolute);
-        }
-    }
-    out
-}
-
-/// Direct mp4 file URLs + thumbnail + title from a video page snapshot.
-/// Returns None when no direct file is exposed (player-only/DRM pages are
-/// present-but-not-downloadable upstream). Prefers HD renditions.
-pub fn extract_video_file(_page_url: &str, html: &str) -> Option<(String, Option<String>, Option<String>)> {
-    // Direct file links as shipped in the page payload.
-    let mut candidates: Vec<String> = Vec::new();
-    let mut cursor = 0;
-    while let Some(start) = html[cursor..].find("https://videos.pexels.com/video-files/") {
-        let abs = cursor + start;
-        let mut end = abs;
-        while end < html.len() {
-            let c = html.as_bytes()[end];
-            if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'/' | b':' | b'?' | b'=' | b'&' | b'%' | b'+' | b'~') {
-                end += 1;
-            } else {
-                break;
-            }
-        }
-        let mut candidate = html[abs..end].to_owned();
-        // Trim trailing sentence punctuation the payload never contains.
-        while candidate.ends_with(['.', ',', ';', '!', ')']) {
-            candidate.pop();
-        }
-        if candidate.to_ascii_lowercase().ends_with(".mp4") && !candidates.contains(&candidate) {
-            candidates.push(candidate);
-        }
-        cursor = end.max(abs + 1);
-    }
-    let file = candidates
-        .iter()
-        .find(|url| url.contains("/hd"))
-        .or_else(|| candidates.first())?
-        .clone();
-    // Thumbnail: first content photo URL.
-    let mut thumb: Option<String> = None;
-    let mut cursor = 0;
-    while let Some(start) = html[cursor..].find("https://images.pexels.com/photos/") {
-        let abs = cursor + start;
-        let mut end = abs;
-        while end < html.len() {
-            let c = html.as_bytes()[end];
-            if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'/' | b':' | b'?' | b'=' | b'&' | b'%' | b'+' | b'~') {
-                end += 1;
-            } else {
-                break;
-            }
-        }
-        thumb = Some(html[abs..end].to_owned());
-        break;
-    }
-    let title = crate::html_dom::first_block(html, "title")
-    .map(|inner| crate::html_dom::inner_text(&inner));
-    Some((file, thumb, title))
-}
-
-/// Browser-first Pexels discovery over the embedded browser (no API key).
-/// Opens at most `max_pages` video pages as persistent visible tabs; closes
-/// nothing. Each command goes through `request_embedded`, so this function
-/// can never boot the external Chromium.
-pub fn pexels_browser_search(
-    manager: &mut crate::browser::runtime::BrowserRuntimeManager,
-    host: &crate::browser::host::BrowserHost,
-    app: &tauri::AppHandle,
-    query: &str,
-    max_results: usize,
-) -> Result<MediaSearchResponse, String> {
-    use crate::browser::search::ensure_ok;
-    let cleaned = clean_query(query);
-    let created = manager.request_embedded(
-        serde_json::json!({ "type": "tab.create", "url": pexels_search_url(&cleaned) }),
-        host,
-        app,
-    )?;
-    ensure_ok(&created)?;
-    let _ = manager.request_embedded(
-        serde_json::json!({ "type": "page.reload" }),
-        host,
-        app,
-    )?;
-    let links_resp = manager.request_embedded(
-        serde_json::json!({ "type": "page.links" }),
-        host,
-        app,
-    )?;
-    // No close: the search page stays open while its results are inspected.
-    ensure_ok(&links_resp)?;
-    let hrefs: Vec<String> = links_resp
-        .get("links")
-        .and_then(|v| v.as_array())
-        .map(|links| {
-            links
-                .iter()
-                .filter_map(|link| link.get("href").and_then(|h| h.as_str()).map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
-    let pages = extract_video_page_urls(&hrefs);
-    let mut results = Vec::new();
-    for page_url in pages.into_iter().take(max_results.max(1).min(6)) {
-        let opened = manager.request_embedded(
-            serde_json::json!({ "type": "tab.create", "url": page_url }),
-            host,
-            app,
-        );
-        let Ok(opened) = opened else {
-            continue;
-        };
-        if ensure_ok(&opened).is_err() {
-            continue;
-        }
-        let _ = manager.request_embedded(
-            serde_json::json!({ "type": "page.reload" }),
-            host,
-            app,
-        )?;
-        let source_resp = manager.request_embedded(
-            serde_json::json!({ "type": "page.source" }),
-            host,
-            app,
-        );
-        // No close: each candidate page stays open as a persistent tab.
-        let Ok(source_resp) = source_resp else {
-            continue;
-        };
-        if ensure_ok(&source_resp).is_err() {
-            continue;
-        }
-        let html = source_resp
-            .get("source")
-            .and_then(|s| s.get("html"))
-            .and_then(|h| h.as_str())
-            .unwrap_or("");
-        let Some((file, thumb, title)) = extract_video_file(&page_url, html) else {
-            continue;
-        };
-        let id_part = page_url.rsplit('-').next().unwrap_or("0");
-        results.push(NativeMediaResult {
-            id: format!("pexels-{id_part}"),
-            provider: "pexels".into(),
-            provider_asset_id: id_part.to_owned(),
-            title: Some(title.unwrap_or_else(|| format!("Pexels {id_part} — {cleaned}"))),
-            thumbnail_url: thumb,
-            preview_url: Some(file.clone()),
-            source_url: Some(page_url.clone()),
-            download_url: Some(file),
-            duration_ms: None,
-            width: None,
-            height: None,
-            mime_type: Some("video/mp4".into()),
-            provider_metadata: None,
-            capabilities: NativeCapabilities {
-                preview: true,
-                open: true,
-                download: true,
-                import: true,
-            },
-            license_info: Some(NativeLicense {
-                provider_name: "Pexels".into(),
-                license_label: "Pexels License — free to use".into(),
-                license_url: "https://www.pexels.com/license/".into(),
-                author: None,
-                author_url: None,
-            }),
-            retrieved_at: now_ms(),
-        });
-        if results.len() >= max_results {
-            break;
-        }
-    }
-    Ok(MediaSearchResponse {
-        total_results: results.len(),
-        results,
-        provider: "pexels".into(),
-    })
-}
-
 /// Pexels video search (transient key — never persisted). Mirrors the TS
 /// provider: cleaned query first, raw fallback when empty; 401/403 → auth,
 /// 429 → rate-limit (Retry-After surfaced), else provider-unavailable.
-/// Requires a key: keyless callers use `pexels_browser_search` instead
-/// (the command routes accordingly, so no key is EVER required end to end).
+/// Requires a key. The old keyless browser scraper (`pexels_browser_search`)
+/// is retired (Phase 13): it opened persistent tabs outside the research
+/// coordinator's tab budget. Keyless media discovery now belongs to
+/// browser-first research, not to this provider adapter.
 pub async fn pexels_search(
     client: &reqwest::Client,
     api_key: &str,
@@ -575,7 +351,10 @@ pub async fn pexels_search(
     page_size: u32,
 ) -> Result<MediaSearchResponse, String> {
     if api_key.trim().is_empty() {
-        return Err("AI_MEDIA_KEY_REQUIRED: no API key supplied to the API adapter".into());
+        return Err(
+            "AI_MEDIA_KEY_REQUIRED: the Pexels provider needs an API key (add one in Media Sources). Keyless media discovery runs through browser-first research — open the browser and research — not through a second Pexels browser."
+                .into(),
+        );
     }
     let page = page.max(1);
     let page_size = clamp_page_size(page_size);
@@ -715,44 +494,5 @@ mod tests {
         assert_eq!(clamp_page_size(0), 1);
         assert_eq!(clamp_page_size(12), 12);
         assert_eq!(clamp_page_size(99), 30);
-    }
-
-    #[test]
-    fn search_page_links_yield_video_pages_only() {
-        let hrefs = vec![
-            "https://www.pexels.com/video/horses-running-123456/".to_string(),
-            "https://www.pexels.com/video/horses-running-123456/?autoplay=1".to_string(),
-            "/video/city-night-789/".to_string(),
-            "https://www.pexels.com/search/horses/".to_string(),
-            "https://duckduckgo.com/?q=x".to_string(),
-            "https://www.pexels.com/video/no-id-here/".to_string(),
-            "javascript:void(0)".to_string(),
-        ];
-        let pages = extract_video_page_urls(&hrefs);
-        assert_eq!(pages.len(), 2);
-        assert_eq!(pages[0], "https://www.pexels.com/video/horses-running-123456/");
-        assert_eq!(pages[1], "https://www.pexels.com/video/city-night-789/");
-        assert_eq!(
-            pexels_search_url("horses running"),
-            "https://www.pexels.com/search/horses%20running/?orientation=landscape"
-        );
-    }
-
-    #[test]
-    fn video_pages_yield_direct_files_or_nothing() {
-        let html = r#"<html><head><title>Clip — Pexels</title></head><body>
-        <script>window.__data = {"src": "https://videos.pexels.com/video-files/1/sd.mp4"};</script>
-        <video><source src="https://videos.pexels.com/video-files/1/hd.mp4"></video>
-        <img src="https://images.pexels.com/photos/1/thumb.jpeg">
-        </body></html>"#;
-        let (file, thumb, title) = extract_video_file("https://www.pexels.com/video/1/", html).unwrap();
-        // HD preferred over the SD payload copy.
-        assert_eq!(file, "https://videos.pexels.com/video-files/1/hd.mp4");
-        assert_eq!(thumb.as_deref(), Some("https://images.pexels.com/photos/1/thumb.jpeg"));
-        assert_eq!(title.as_deref(), Some("Clip — Pexels"));
-        // Player-only pages (no direct file) yield nothing — the caller
-        // marks them present-but-not-downloadable upstream.
-        let bare = "<html><body><div id=player></div></body></html>";
-        assert_eq!(extract_video_file("https://www.pexels.com/video/2/", bare), None);
     }
 }
