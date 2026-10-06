@@ -3570,6 +3570,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "ner-decoder",
  "ner-protocol",
  "rubato",
  "serde_json",
@@ -3596,6 +3597,7 @@ dependencies = [
  "bytes",
  "image",
  "ner-protocol",
+ "serde_json",
  "symphonia",
  "thiserror 1.0.69",
  "tokio",
@@ -4269,6 +4271,7 @@ dependencies = [
  "ner-capabilities",
  "ner-decoder",
  "ner-evaluation",
+ "ner-muxer",
  "ner-protocol",
  "ner-renderer",
  "ner-runtime",
