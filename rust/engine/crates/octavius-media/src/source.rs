@@ -38,7 +38,16 @@
 use std::path::{Path, PathBuf};
 
 /// Extensions probed when a `runtime://sha256:` reference has no extension.
-const RUNTIME_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm"];
+///
+/// Content-addressed assets are stored under their bare hash, so resolving one
+/// means finding which extension it was written with. This probes the whole
+/// canonical registry rather than a hand-kept shortlist, which is what lets a
+/// content-addressed `.mxf` or `.wma` resolve at all.
+fn runtime_extensions() -> &'static [&'static str] {
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<Vec<&'static str>> = OnceLock::new();
+    CACHE.get_or_init(ner_decoder::formats::all_extensions).as_slice()
+}
 
 /// Percent-decode a URL path segment (`%5C` -> `\`, `%20` -> ` `).
 ///
@@ -115,7 +124,7 @@ pub fn resolve_media_source(src: &str, assets_dir: &Path) -> Option<PathBuf> {
         if bare.is_file() {
             return Some(bare);
         }
-        for ext in RUNTIME_EXTENSIONS {
+        for ext in runtime_extensions() {
             let with_ext = assets_dir.join(format!("{hash}.{ext}"));
             if with_ext.is_file() {
                 return Some(with_ext);
