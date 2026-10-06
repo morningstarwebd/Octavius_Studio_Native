@@ -2765,7 +2765,7 @@ export const CAPABILITIES: Capability[] = [
 		category: "research",
 		label: "Extract structured web data",
 		description:
-			"Progressive L3 structured extraction from an explicit URL. Local and free: owned Chromium reads the page, a dependency-free DOM parse shapes it to the requested fields. No model call, no network request, no API key. 5 calls/run.",
+			"Progressive L3 structured extraction from an explicit URL. Local and free: the Octavius Browser reads the page, a dependency-free DOM parse shapes it to the requested fields. No model call, no network request, no API key. 5 calls/run.",
 		engineApi: "octavius_research_extract",
 		resolver: "none",
 		destructive: false,
@@ -2781,7 +2781,7 @@ export const CAPABILITIES: Capability[] = [
 		category: "research",
 		label: "Web search",
 		description:
-			"Browser-grounded web search via owned Chromium (DDG primary + Bing fallback, no API key); returns compact SearchCards to a dedicated panel.",
+			"Browser-grounded web search via the Octavius Browser (DDG primary + Bing fallback, no API key); returns compact SearchCards to a dedicated panel.",
 		engineApi: "octavius_web_search",
 		resolver: "none",
 		destructive: false,
@@ -2860,7 +2860,7 @@ export const CAPABILITIES: Capability[] = [
 		status: "implemented",
 	},
 
-	// ── BROWSER (34 tools, C28–C33) ── Agent X drives a real, owned Chromium: one
+	// ── BROWSER (34 tools, C28–C33) ── Agent X drives the real Octavius Browser: one
 	// session shared with the human, structural perception only (AX + DOM + geometry),
 	// no screenshots and no second browser. `browser_upload` reads the local
 	// filesystem, so it alone carries `approval: true`.
