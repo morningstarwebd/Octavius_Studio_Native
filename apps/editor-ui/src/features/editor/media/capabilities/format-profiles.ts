@@ -108,6 +108,25 @@ export const CONTAINER_PROFILES: readonly ContainerProfile[] = [
   { container: "caf", known: true, browserPlausible: false },
   { container: "opus", known: true, browserPlausible: true },
   { container: "wma", known: true, browserPlausible: false },
+  // Raw and broadcast PCM, Broadcast Wave, and the codecs the in-process
+  // symphonia reader does not carry but the native ffmpeg decoder does. They are
+  // recognised rather than absent, which is what stops the pipeline from
+  // deciding they are unusable media.
+  { container: "pcm", known: true, browserPlausible: false },
+  { container: "bwf", known: true, browserPlausible: false },
+  { container: "dts", known: true, browserPlausible: false },
+  { container: "ape", known: true, browserPlausible: false },
+  { container: "au", known: true, browserPlausible: false },
+  { container: "amr", known: true, browserPlausible: false },
+  { container: "mid", known: true, browserPlausible: false },
+  { container: "midi", known: true, browserPlausible: false },
+  // 3GPP video, and the modern picture formats the native decoder rasterises
+  // through ffmpeg.
+  { container: "3gp", known: true, browserPlausible: false },
+  { container: "avif", known: true, browserPlausible: true },
+  { container: "heic", known: true, browserPlausible: false },
+  { container: "jxl", known: true, browserPlausible: false },
+  { container: "svg", known: true, browserPlausible: true },
   { container: "jpeg", known: true, browserPlausible: true },
   { container: "png", known: true, browserPlausible: true },
   { container: "webp", known: true, browserPlausible: true },
