@@ -7,6 +7,7 @@
  */
 
 import type { MediaContainerId } from "../types";
+import type { MediaKind } from "../kinds";
 
 export type DetectionConfidence = "exact" | "estimated" | "inferred" | "unknown";
 
@@ -14,6 +15,17 @@ export interface ContainerDetection {
   container: MediaContainerId;
   confidence: DetectionConfidence;
   signature?: string;
+  /**
+   * The kind the FILE NAME suggested, when the name was what decided the
+   * container.
+   *
+   * Optional because magic-byte detection cannot supply it: a signature tells
+   * you the container, not whether it holds pictures or samples. Callers derive
+   * the timeline track family from the kind, so this is load-bearing for the
+   * containers that hold both — `.m4a` and an audio-only `.mkv` are the same
+   * container as their video counterparts.
+   */
+  kind?: MediaKind;
 }
 
 const hasBytes = (bytes: Uint8Array, offset: number, expected: number[]): boolean => {
@@ -87,16 +99,35 @@ export function detectContainer(bytes: Uint8Array): ContainerDetection {
     return { container: "unknown", confidence: "unknown" };
   }
 
-  // ISO Base Media (MP4/MOV/M4V/M4A)
+  // ISO Base Media (MP4/MOV/M4V/M4A/3GP/AVIF/HEIF)
+  //
+  // The major brand is the only thing that separates this family, and it was
+  // read but then thrown away for everything outside MOV and the M4* set — so a
+  // 3GPP, AVIF or HEIC file with a correct content and a wrong or absent name
+  // was reported as `mp4`. Every brand that matters now resolves.
   if (asciiAt(bytes, 4, 4) === "ftyp") {
     const brand = asciiAt(bytes, 8, 4);
     if (brand === "qt  ") {
       return { container: "mov", confidence: "exact", signature: "ftyp/qt  " };
     }
+    if (brand.startsWith("3gp") || brand.startsWith("3g2") || brand === "3gp4" || brand === "3g2a") {
+      return { container: "3gp", confidence: "exact", signature: `ftyp/${brand}` };
+    }
+    if (brand === "avif" || brand === "avis") {
+      return { container: "avif", confidence: "exact", signature: `ftyp/${brand}` };
+    }
+    if (brand === "heic" || brand === "heix" || brand === "mif1" || brand === "msf1") {
+      return { container: "heic", confidence: "exact", signature: `ftyp/${brand}` };
+    }
     if (["M4V", "M4A", "M4P", "M4B", "m4v ", "m4a "].includes(brand)) {
-      return { container: brand === "M4A" || brand === "m4a " ? "mp4" : "mp4", confidence: "exact", signature: brand };
+      return { container: "mp4", confidence: "exact", signature: brand };
     }
     return { container: "mp4", confidence: "exact", signature: `ftyp/${brand}` };
+  }
+
+  // JPEG XL is a raw codestream, not an ISO-BMFF container.
+  if (hasBytes(bytes, 0, [0xff, 0x0a]) || hasBytes(bytes, 0, [0x00, 0x00, 0x00, 0x0c, 0x4a, 0x58, 0x4c, 0x20])) {
+    return { container: "jxl", confidence: "exact", signature: "jxl" };
   }
 
   // RIFF family: WAV / AVI / WebP
@@ -115,7 +146,15 @@ export function detectContainer(bytes: Uint8Array): ContainerDetection {
   }
 
   // Ogg
+  //
+  // Theora names itself in the first packet header, which is what separates an
+  // `.ogv` from a Vorbis or Opus `.ogg`. Reporting every `OggS` as `ogg` meant
+  // an Ogg video was classified as audio and routed to an audio track, where it
+  // has no audio to play.
   if (asciiAt(bytes, 0, 4) === "OggS") {
+    if (hasBytes(bytes, 0, [0x80, 0x74, 0x68, 0x65, 0x6f, 0x72, 0x61])) {
+      return { container: "ogv", confidence: "exact", signature: "OggS/theora" };
+    }
     return { container: "ogg", confidence: "exact", signature: "OggS" };
   }
 
