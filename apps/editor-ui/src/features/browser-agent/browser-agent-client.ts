@@ -218,6 +218,12 @@ export interface EmbeddedSession {
 	 * liveness — that is the difference between "starting…" and an honest stage.
 	 */
 	readiness: BrowserReadiness;
+	/**
+	 * A sensitive browser request (camera, microphone, geolocation, clipboard, …)
+	 * is open on the active tab and only the human can answer it (Phase 5/6). The
+	 * agent owns no path that can grant it, so the panel surfaces Take Control.
+	 */
+	waitingForUser: boolean;
 }
 
 /**
@@ -616,21 +622,27 @@ export const browserService = {
 	},
 	stop: () =>
 		invokeNative<boolean>("octavius_browser_stop") ?? Promise.resolve(false),
-	setWindowBounds: (x: number, y: number, width: number, height: number) =>
-		invokeNative<boolean>("octavius_browser_window_set_bounds", {
-			x,
-			y,
-			width,
-			height,
-		}) ?? Promise.resolve(false),
+	/*
+	 * Window verbs, and what they mean for an EMBEDDED browser.
+	 *
+	 * These four used to drive a separate top-level browser process window:
+	 * `setWindowBounds` moved it, `maximize`/`closeWindow` acted on it, and
+	 * `bringToFront` raised it. None of that exists — the page is a `WS_CHILD` of
+	 * the editor window — so on the embedded browser every one of them returned
+	 * `BROWSER_WINDOW_NOT_READY` and the two the chrome actually calls were dead
+	 * buttons. They now mean the only things that can mean for a child window:
+	 *
+	 *   minimize      → hide the child (session and tabs survive; see the
+	 *                   hide≠destroy rule in host.rs)
+	 *   bringToFront  → give the WebView2 controller keyboard focus
+	 *
+	 * `maximize` and `closeWindow` are GONE rather than remapped. A child window
+	 * cannot be maximized, and "close" is deliberately not a concept here: the
+	 * session must outlive the panel. Re-adding either would reintroduce the lie
+	 * that the browser is a window the app can destroy.
+	 */
 	minimize: () =>
 		invokeNative<boolean>("octavius_browser_window_minimize") ??
-		Promise.resolve(false),
-	maximize: () =>
-		invokeNative<boolean>("octavius_browser_window_maximize") ??
-		Promise.resolve(false),
-	closeWindow: () =>
-		invokeNative<boolean>("octavius_browser_window_close") ??
 		Promise.resolve(false),
 	bringToFront: () =>
 		invokeNative<boolean>("octavius_browser_window_front") ??
