@@ -59,6 +59,11 @@ export interface HostStateLike {
 	 * be touched. The panel gates its "starting" state on this, not on `live`.
 	 */
 	readiness?: BrowserReadiness | null;
+	/**
+	 * A sensitive request is waiting for the human on the active tab. Native owns
+	 * it; the panel renders Take Control and never lets the agent answer.
+	 */
+	waitingForUser?: boolean;
 }
 
 /** What the panel has already rendered, for stale-snapshot rejection. */
