@@ -340,6 +340,9 @@ mod tests {
             container: Container::Mp4,
             quality: Quality::Low,
             color_range: ColorRange::Full,
+            // `..Default` rather than naming every field, so adding a format
+            // option to the wire struct does not break this call site.
+            ..Default::default()
         }
     }
 
