@@ -1,11 +1,12 @@
 pub mod act;
-pub mod chromium;
 pub mod collect;
 pub mod cursor;
 pub mod dispatch;
 pub mod downloads;
 pub mod embedded;
+pub mod events;
 pub mod host;
+pub mod interaction;
 pub mod path_policy;
 pub mod perception;
 pub mod protocol;
