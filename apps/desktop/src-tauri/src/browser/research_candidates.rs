@@ -81,6 +81,45 @@ pub struct MediaCandidate {
     /// Always `untrusted-web-content` (D5). Present on every candidate so the
     /// tag travels with the value instead of with the response envelope.
     pub trust: String,
+    /// How this candidate's metadata (and any direct-media URL) was obtained.
+    /// The whole research/media stack shares ONE `MediaCandidate`; this field
+    /// is what lets a browser-observed card be told apart from a provider-API
+    /// card without inventing a second schema. See [`RetrievalMethod`].
+    pub retrieval_method: RetrievalMethod,
+    /// Why `direct_media_url`, if present, is trusted — one compact statement
+    /// naming the page observation behind it. `None` exactly when there is no
+    /// direct URL, so the audit line can never outlive the evidence it
+    /// describes (metadata is never download evidence).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+}
+
+/// How a [`MediaCandidate`]'s facts (and any direct-media URL) were
+/// retrieved. Kept deliberately small: it names the *source of truth*, not a
+/// provider list, so it never grows into a second taxonomy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetrievalMethod {
+    /// Read from a live browser tab by the read-only `MEDIA_PROBE`. The ONLY
+    /// value this crate produces today, and the only one entitled to claim a
+    /// browser-observed `direct_media_url`.
+    BrowserProbe,
+    /// From a keyed provider API (e.g. the BYOK Pexels API). Carries metadata
+    /// but never a browser-observed direct-media URL — there was no page to
+    /// observe.
+    ProviderApi,
+}
+
+/// The single human-readable statement of *why* a direct-media URL is
+/// trusted, derived from the same `ObservedMediaEvidence` that produced it.
+/// One place, so a card and its report can never disagree about the reason.
+pub fn evidence_statement(media: &ObservedMedia) -> String {
+    let source = match media.evidence {
+        ObservedMediaEvidence::VideoElement => "a <video> element's resolved source",
+        ObservedMediaEvidence::DownloadHref => "an exposed download href that is a media file",
+        ObservedMediaEvidence::ImageElement => "an <img> element's resolved source",
+    };
+    format!("observed on page via {}: {}", source, media.url)
 }
 
 impl MediaCandidate {
@@ -139,6 +178,10 @@ pub const MEDIA_PROBE: &str = r#"(() => {
     return {
       src: abs(v.currentSrc || v.getAttribute('src') || (source && source.getAttribute('src'))),
       poster: abs(v.getAttribute('poster')),
+      // Full source ladder (quality/format variants) — METADATA ONLY; the
+      // evidence reader never consumes this, so a <source> here can never
+      // be promoted to direct_media_url on its own.
+      sources: Array.from(v.querySelectorAll('source[src]')).map((s) => abs(s.getAttribute('src'))),
       duration: (typeof v.duration === 'number' && isFinite(v.duration) && v.duration > 0)
         ? Math.round(v.duration * 1000) : null,
       width: v.videoWidth > 0 ? v.videoWidth : null,
@@ -163,6 +206,58 @@ pub const MEDIA_PROBE: &str = r#"(() => {
     const hay = ((a.getAttribute('href') || '') + ' ' + text(a));
     return /licen[cs]e|creative\s?commons|public\s?domain|\bcc0\b|\bcc-by\b/i.test(hay);
   })[0] || null;
+  // Author + publish date as METADATA (og/meta tags and JSON-LD), never as
+  // acquisition evidence.
+  const authorMeta = meta(['author', 'article:author', 'og:article:author', 'dc.creator', 'twitter:site']);
+  const dateMeta = meta(['article:published_time', 'og:article:published_time', 'date', 'dc.date', 'datePublished', 'uploadDate']);
+  // JSON-LD VideoObject — METADATA ONLY. `contentUrl` recorded here is the
+  // page's own claim about its video; it is NEVER treated as observed
+  // download evidence (the evidence reader ignores this object entirely).
+  let jsonLd = null;
+  try {
+    const blocks = Array.from(document.querySelectorAll('script[type="application/ld+json"]'));
+    for (const block of blocks) {
+      let data = null;
+      try { data = JSON.parse(block.textContent || 'null'); } catch (e) { continue; }
+      const stack = (Array.isArray(data) ? data : [data]).slice();
+      while (stack.length) {
+        const node = stack.shift();
+        if (!node || typeof node !== 'object') continue;
+        const t = node['@type'];
+        const isVideo = t === 'VideoObject' || (Array.isArray(t) && t.indexOf('VideoObject') >= 0);
+        if (isVideo) {
+          const author = node.author && (typeof node.author === 'string' ? node.author : node.author.name) || null;
+          jsonLd = {
+            // Metadata claims — NOT download evidence.
+            contentUrl: abs(node.contentUrl || null),
+            name: node.name || null,
+            description: node.description || null,
+            uploadDate: node.uploadDate || null,
+            duration: typeof node.duration === 'string' ? node.duration : null,
+            width: (node.width === undefined || node.width === null) ? null : node.width,
+            height: (node.height === undefined || node.height === null) ? null : node.height,
+            author: author,
+            genre: node.genre || null,
+            thumbnailUrl: abs(node.thumbnailUrl || null)
+          };
+          stack.length = 0;
+          break;
+        }
+        if (node['@graph']) {
+          const g = node['@graph'];
+          (Array.isArray(g) ? g : [g]).forEach((x) => stack.push(x));
+        }
+      }
+      if (jsonLd) break;
+    }
+  } catch (e) { jsonLd = null; }
+  // Audio metadata — METADATA ONLY (this validator has no audio kind to
+  // acquire against; the source is recorded so a human can read it).
+  const audio = Array.from(document.querySelectorAll('audio')).slice(0, 3).map((a) => ({
+    src: abs(a.currentSrc || a.getAttribute('src')),
+    duration: (typeof a.duration === 'number' && isFinite(a.duration) && a.duration > 0)
+      ? Math.round(a.duration * 1000) : null
+  }));
   return JSON.stringify({
     url: location.href,
     title: meta(['og:title', 'twitter:title']) || document.title || null,
@@ -171,6 +266,10 @@ pub const MEDIA_PROBE: &str = r#"(() => {
     licenseHref: license ? abs(license.getAttribute('href')) : null,
     downloadHref: download ? abs(download.getAttribute('href')) : null,
     downloadLabel: download ? text(download).slice(0, 80) || null : null,
+    author: authorMeta,
+    uploadDate: dateMeta,
+    jsonLd: jsonLd,
+    audio: audio,
     videos: videos,
     images: images
   });
@@ -550,6 +649,7 @@ pub fn normalize(
     // media resource qualifies (see `observed_media`).
     let observed = observed_media(probe, &facts.url);
     let direct_media_url = observed.first().map(|media| media.url.clone());
+    let evidence = observed.first().map(evidence_statement);
     MediaCandidate {
         source_domain: facts.source_domain,
         title: facts.title,
@@ -565,6 +665,8 @@ pub fn normalize(
         provenance_url: facts.url,
         tab_id: tab_id.map(str::to_string),
         trust: crate::browser::perception::model::Trust::tag().as_str().to_string(),
+        retrieval_method: RetrievalMethod::BrowserProbe,
+        evidence,
     }
 }
 
@@ -655,6 +757,7 @@ pub fn normalize_each(
                         height,
                         duration_ms,
                     };
+                    let statement = evidence_statement(&entry);
                     Some(MediaCandidate {
                         source_domain: facts.source_domain.clone(),
                         title: facts.title.clone(),
@@ -671,6 +774,8 @@ pub fn normalize_each(
                         provenance_url: facts.url.clone(),
                         tab_id: tab_id.map(str::to_string),
                         trust: trust.clone(),
+                        retrieval_method: RetrievalMethod::BrowserProbe,
+                        evidence: Some(statement),
                     })
                 })
                 .collect()
@@ -717,6 +822,77 @@ mod tests {
             ObservedMediaEvidence::VideoElement
         );
         assert_eq!(candidate.observed_media[0].kind, ObservedMediaKind::Video);
+    }
+
+    #[test]
+    fn retrieval_method_and_evidence_travel_with_the_candidate() {
+        // Phase 14: ONE MediaCandidate contract, extended only with how it was
+        // retrieved and why its direct URL is trusted — no second schema.
+        let candidate = normalize(&payload(), "https://fallback.example", Some("tab-2"));
+        assert_eq!(candidate.retrieval_method, RetrievalMethod::BrowserProbe);
+        let evidence = candidate
+            .evidence
+            .as_deref()
+            .expect("a browser-observed direct URL must carry its evidence");
+        assert!(evidence.contains("video"), "{evidence}");
+        assert!(evidence.contains("https://videos.pexels.com/a.mp4"), "{evidence}");
+    }
+
+    #[test]
+    fn no_direct_url_means_no_evidence_statement() {
+        // Evidence never outlives the URL it describes: a candidate with no
+        // browser-observed media must not carry a dangling audit line.
+        let probe = json!({ "url": "https://site.example/page", "title": "Page" });
+        let candidate = normalize(&probe, "https://site.example/page", None);
+        assert_eq!(candidate.direct_media_url, None);
+        assert_eq!(candidate.evidence, None, "metadata is never download evidence");
+        assert_eq!(candidate.retrieval_method, RetrievalMethod::BrowserProbe);
+    }
+
+    #[test]
+    fn a_json_ld_content_url_is_metadata_never_direct_media() {
+        // Phase 15's hard line: the probe now reads JSON-LD VideoObject, but
+        // `contentUrl` is the PAGE'S CLAIM about its video, not a media
+        // resource the browser observed. It must never reach direct_media_url.
+        let probe = json!({
+            "url": "https://site.example/watch/1",
+            "title": "A clip",
+            "author": "Some Creator",
+            "uploadDate": "2026-01-02",
+            "jsonLd": {
+                "contentUrl": "https://cdn.example/claimed.mp4",
+                "name": "A clip",
+                "uploadDate": "2026-01-02",
+                "author": "Some Creator"
+            },
+            "audio": [{ "src": "https://cdn.example/audio.ogg", "duration": 1200u64 }],
+            "videos": [{ "src": null, "sources": ["https://cdn.example/ladder.m3u8"] }],
+            "images": []
+        });
+        let candidate = normalize(&probe, "https://site.example/watch/1", None);
+        assert_eq!(
+            candidate.direct_media_url, None,
+            "a JSON-LD contentUrl must never become direct_media_url"
+        );
+        assert!(candidate.observed_media.is_empty());
+        assert_eq!(candidate.evidence, None);
+        // The metadata itself is still captured for the human UI.
+        assert_eq!(
+            candidate.retrieval_method,
+            RetrievalMethod::BrowserProbe,
+            "metadata came from the probe but carries no acquisition claim"
+        );
+    }
+
+    #[test]
+    fn the_probe_does_not_read_forbidden_actuator_tokens() {
+        // Guard the new metadata additions stayed read-only.
+        for forbidden in ["fetch(", "eval(", "location.href =", "window.open"] {
+            assert!(
+                !MEDIA_PROBE.contains(forbidden),
+                "MEDIA_PROBE must stay read-only; found `{forbidden}`"
+            );
+        }
     }
 
     #[test]
