@@ -1,10 +1,9 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use crate::ai::trace::ai_trace;
+use tauri::Emitter as _;
 
 /// The single source of truth for the wire version lives in `protocol.rs`.
 ///
@@ -15,107 +14,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::protocol::PROTOCOL_VERSION;
 
 /// Phase 1 (C10) delegates to [`super::chord_policy`] instead of holding its own
-/// slice. The mirror comment that used to sit above `ALLOWED_PRESS_KEYS` is kept
-/// here because it explains WHY a second copy exists at all: the worker's
-/// protocol is reachable by anything that can write to its stdin, so a
-/// compromised caller must not be able to synthesize keys the tool layer never
-/// offered. Rust is the outer fence; the worker's `PRESS_ALLOWLIST` is
-/// defence-in-depth and the two are asserted equal by
-/// `test/actions-act-chords.test.mjs`.
-
-/// Hard ceiling on a single worker round-trip (D9).
+/// slice.
 ///
-/// Today `Worker::request` blocks in `read_line` with no timeout, so a page that
-/// never answers wedges the Tauri command thread **while it holds
-/// `AppState.browser`** — every later browser command then blocks behind it.
-/// There is no retry: a timeout marks the worker suspect and the caller decides.
-const WORKER_REQUEST_TIMEOUT_MS: u64 = 30_000;
-
-/// How many worker stderr lines are retained for `diagnostics()` (D8 / §153).
-const DIAGNOSTICS_LIMIT: usize = 200;
-
+/// The old comment here justified the delegation by pointing at a *second*
+/// copy living in the Node worker's `PRESS_ALLOWLIST`, asserted equal by a
+/// worker test that left with it. Both of
+/// those are gone with the worker: there is no second fence to mirror, so the
+/// only keyboard allowlist in the product is this crate's, and it is the outer
+/// one. That is strictly safer than the arrangement it replaces — the mirror
+/// could drift, and a drift in the wrong direction was invisible to both sides.
 const MAX_SCROLL_DELTA: f64 = 2000.0;
 
-/// The operation name for a worker command, for trace lines. Purely
-/// diagnostic: never used for control flow.
-fn command_kind(value: &serde_json::Value) -> &str {
-    value
-        .get("type")
-        .and_then(|t| t.as_str())
-        .unwrap_or("<untyped>")
-}
-
-/// Poll the CDP HTTP endpoint until it answers, or name the failure.
-///
-/// A browser that crashed on start-up writes `DevToolsActivePort` and then
-/// exits, so "port file exists" proves nothing. Probing `/json/version`
-/// distinguishes:
-///   - the process is gone            -> `BROWSER_START_EXITED`
-///   - alive but not serving yet      -> `BROWSER_CDP_UNREACHABLE`
-///   - serving, but no debugger URL   -> `BROWSER_NOT_READY`
-/// All three used to reach the UI as the worker's bare `fetch failed`.
-///
-/// Deliberately a raw `TcpStream` HTTP/1.0 GET rather than reqwest: this runs
-/// inside the synchronous `start()`, and a one-shot loopback probe does not
-/// justify pulling an async client or the blocking feature into the shell.
-fn wait_for_cdp(
-    cdp_url: &str,
-    browser: &mut std::process::Child,
-) -> Result<(), String> {
-    use std::io::{Read, Write};
-    use std::net::{TcpStream, ToSocketAddrs};
-
-    let host_port = cdp_url
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .to_owned();
-    let address = host_port
-        .to_socket_addrs()
-        .map_err(|error| format!("BROWSER_CDP_UNREACHABLE: bad CDP address {host_port}: {error}"))?
-        .next()
-        .ok_or_else(|| format!("BROWSER_CDP_UNREACHABLE: no address for {host_port}"))?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let mut last_error;
-    loop {
-        if let Some(status) = browser.try_wait().ok().flatten() {
-            return Err(format!(
-                "BROWSER_START_EXITED: the owned Chromium crashed on launch (exit {status}). Its stderr is in the ai trace under `browser-stderr`; the browser profile is the usual cause."
-            ));
-        }
-        match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
-            Ok(mut stream) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                // HTTP/1.1, and it must be. Chromium's CDP HTTP server
-                // REJECTS HTTP/1.0 outright (`http_server.cc: Cannot handle
-                // request with protocol: HTTP/1.0`) and returns zero bytes, so
-                // an HTTP/1.0 probe makes a perfectly healthy browser look
-                // dead — it then got killed and reported BROWSER_NOT_READY.
-                // `Connection: close` still makes the body end deterministically.
-                let request = format!(
-                    "GET /json/version HTTP/1.1\r\nHost: {host_port}\r\nAccept: */*\r\nConnection: close\r\n\r\n"
-                );
-                if let Err(error) = stream.write_all(request.as_bytes()) {
-                    last_error = error.to_string();
-                } else {
-                    let mut body = String::new();
-                    let _ = stream.read_to_string(&mut body);
-                    return if body.contains("webSocketDebuggerUrl") {
-                        Ok(())
-                    } else {
-                        Err("BROWSER_NOT_READY: the browser is serving CDP but advertised no debugger URL".into())
-                    };
-                }
-            }
-            Err(error) => last_error = error.to_string(),
-        }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "BROWSER_CDP_UNREACHABLE: the browser is running but {cdp_url}/json/version did not answer within 15s ({last_error})"
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(150));
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserObservation {
@@ -159,282 +68,9 @@ pub struct BrowserStatus {
     pub observation: Option<BrowserObservation>,
 }
 
-/// A line read from one of the worker's output streams.
-enum WorkerLine {
-    /// A protocol frame on stdout.
-    Response(String),
-    /// A signal that stderr produced a line. The text already lives in the
-    /// ring buffer, so the payload would be a duplicate.
-    Diagnostic,
-}
-
-struct Worker {
-    child: Child,
-    stdin: ChildStdin,
-    /// Lines from both output streams, in arrival order.
-    ///
-    /// One long-lived reader thread per stream, rather than a thread per
-    /// request: a per-request thread would have to borrow `&mut self.stdout`,
-    /// which cannot outlive the call. Multiplexing also means a stderr line can
-    /// never be mistaken for a response.
-    lines: mpsc::Receiver<WorkerLine>,
-    /// Recent stderr lines, newest last (D8 / §153).
-    diagnostics: Arc<Mutex<VecDeque<String>>>,
-    /// The `requestId` the next response must carry.
-    expected_request_id: Option<String>,
-    /// Set after a timeout. A worker that missed its deadline may still answer
-    /// late, and a late frame would be attributed to the wrong request — so the
-    /// worker is refused until it is restarted rather than reused.
-    poisoned: bool,
-    /// Held so the channel stays open between construction and reader startup.
-    _sender: mpsc::Sender<WorkerLine>,
-    /// Per-round-trip deadline. A field rather than a bare constant so a test can
-    /// shorten it; production always uses WORKER_REQUEST_TIMEOUT_MS.
-    timeout_ms: u64,
-}
-
-impl Worker {
-    fn spawn(script: &PathBuf) -> Result<Self, String> {
-        let mut child = Command::new(node_executable())
-            .arg(script)
-            .current_dir(
-                script
-                    .parent()
-                    .and_then(|path| path.parent())
-                    .unwrap_or_else(|| std::path::Path::new(".")),
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env_clear()
-            .env(
-                "SystemRoot",
-                std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()),
-            )
-            .env(
-                "WINDIR",
-                std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()),
-            )
-            .env(
-                "TEMP",
-                std::env::var("TEMP")
-                    .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
-            )
-            .env(
-                "TMP",
-                std::env::var("TMP")
-                    .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
-            )
-            .spawn()
-            .map_err(|error| format!("BROWSER_WORKER_START_FAILED: {error}"))?;
-        let stdin = child.stdin.take().ok_or("BROWSER_WORKER_STDIN_UNAVAILABLE")?;
-        let stdout = child.stdout.take().ok_or("BROWSER_WORKER_STDOUT_UNAVAILABLE")?;
-        let stderr = child.stderr.take();
-        Ok(Self::from_pipes(child, stdin, stdout, stderr))
-    }
-
-    /// Build a worker around already-separated pipes and start its readers.
-    ///
-    /// Split out from [`Worker::spawn`] so the timeout and desync behaviour can
-    /// be tested with pipes the test itself controls, rather than by trying to
-    /// make a real Node process misbehave.
-    fn from_pipes(
-        child: Child,
-        stdin: ChildStdin,
-        stdout: ChildStdout,
-        stderr: Option<ChildStderr>,
-    ) -> Self {
-        let (tx, rx) = mpsc::channel::<WorkerLine>();
-        let diagnostics = Arc::new(Mutex::new(VecDeque::new()));
-
-        {
-            let tx = tx.clone();
-            std::thread::spawn(move || {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().map_while(Result::ok) {
-                    if tx.send(WorkerLine::Response(line)).is_err() {
-                        break; // the worker was dropped
-                    }
-                }
-            });
-        }
-        if let Some(stderr) = stderr {
-            let tx = tx.clone();
-            let diagnostics = Arc::clone(&diagnostics);
-            std::thread::spawn(move || {
-                let reader = BufReader::new(stderr);
-                for line in reader.lines().map_while(Result::ok) {
-                    {
-                        let mut ring = diagnostics.lock().unwrap_or_else(|e| e.into_inner());
-                        ring.push_back(line);
-                        while ring.len() > DIAGNOSTICS_LIMIT {
-                            ring.pop_front();
-                        }
-                    }
-                    // Signalled so a burst of diagnostics cannot fill the
-                    // channel; the payload is already in the ring buffer.
-                    if tx.send(WorkerLine::Diagnostic).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-
-        Self {
-            child,
-            stdin,
-            lines: rx,
-            diagnostics,
-            expected_request_id: None,
-            poisoned: false,
-            _sender: tx,
-            timeout_ms: WORKER_REQUEST_TIMEOUT_MS,
-        }
-    }
-
-    /// The last stderr lines the worker produced, oldest first.
-    fn stderr_snapshot(&self) -> Vec<String> {
-        self.diagnostics
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .cloned()
-            .collect()
-    }
-
-    /// One bounded round-trip (D9).
-    ///
-    /// The previous implementation called `read_line` inline with no timeout,
-    /// so a page that never answered held the `AppState.browser` mutex forever
-    /// and every later browser command blocked behind it.
-    fn request(&mut self, value: serde_json::Value) -> Result<serde_json::Value, String> {
-        if self.poisoned {
-            return Err("BROWSER_WORKER_TIMEOUT: worker is suspect, restart required".into());
-        }
-        // The id of *this* request, or `None` when it carried none. `None` is
-        // meaningful and is not the same as `Some("")`: a request without an id
-        // is untraceable, and arming a comparison for it would reject the next
-        // response that *does* carry an id.
-        let request_id = value
-            .get("requestId")
-            .and_then(|v| v.as_str())
-            .filter(|id| !id.is_empty())
-            .map(String::from);
-        let line = serde_json::to_string(&value).map_err(|error| error.to_string())?;
-        self.stdin
-            .write_all(line.as_bytes())
-            .map_err(|error| error.to_string())?;
-        self.stdin
-            .write_all(b"\n")
-            .map_err(|error| error.to_string())?;
-        self.stdin.flush().map_err(|error| error.to_string())?;
-
-        let deadline = Instant::now() + Duration::from_millis(self.timeout_ms);
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                self.poison();
-                return Err(self.timeout_error());
-            }
-            match self.lines.recv_timeout(remaining) {
-                Ok(WorkerLine::Response(response)) => {
-                    if response.trim().is_empty() {
-                        crate::ai::trace::ai_trace(
-                            "browser-worker-empty-response",
-                            format!("op={}", command_kind(&value)),
-                        );
-                        return Err("BROWSER_WORKER_TERMINATED".into());
-                    }
-                    let parsed: serde_json::Value = serde_json::from_str(response.trim())
-                        .map_err(|error| format!("BROWSER_PROTOCOL_MISMATCH: {error}"))?;
-                    // The response must answer *this* request. `index.mjs` handles
-                    // the stream serially, so a different id means the stream
-                    // desynced, and accepting it would attribute one request's
-                    // result to another - the worst possible failure for a tool
-                    // that clicks things.
-                    //
-                    // It used to compare against the *previous* request's id,
-                    // stored in `expected_request_id`. That is wrong twice over:
-                    // a healthy stream with distinct ids could never match, and an
-                    // id-less request armed the check with `Some("")`, so the very
-                    // next real response was rejected. The live smoke caught it on
-                    // the second request it ever sent: `hello` has no id, then
-                    // `session.open` sends `"requestId": "open"` and the worker's
-                    // correct reply was refused as `expected , got open`.
-                    let actual = parsed.get("requestId").and_then(|v| v.as_str()).map(String::from);
-                    if let (Some(expected), Some(actual)) = (request_id.as_ref(), actual.as_ref()) {
-                        if expected != actual {
-                            self.poisoned = true;
-                            return Err(format!(
-                                "BROWSER_PROTOCOL_MISMATCH: expected {expected}, got {actual}"
-                            ));
-                        }
-                    }
-                    // Recorded for diagnostics only. No comparison reads it.
-                    self.expected_request_id = request_id;
-                    // A worker `operation.error` is an ordinary Ok payload, so
-                    // without this the UI sees only the bare message it carries
-                    // (e.g. "fetch failed") with no indication of which step or
-                    // which engine produced it.
-                    if parsed.get("type").and_then(|t| t.as_str()) == Some("operation.error") {
-                        crate::ai::trace::ai_trace(
-                            "browser-worker-operation-error",
-                            format!(
-                                "op={} code={} message={}",
-                                command_kind(&value),
-                                parsed.get("code").and_then(|c| c.as_str()).unwrap_or("-"),
-                                parsed.get("message").and_then(|m| m.as_str()).unwrap_or("-"),
-                            ),
-                        );
-                    } else {
-                        crate::ai::trace::ai_trace(
-                            "browser-worker-ok",
-                            format!("op={}", command_kind(&value)),
-                        );
-                    }
-                    return Ok(parsed);
-                }
-                // A diagnostic interleaved with the response: record it and keep
-                // waiting rather than treating it as the answer.
-                Ok(WorkerLine::Diagnostic) => continue,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    self.poison();
-                    return Err(self.timeout_error());
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("BROWSER_WORKER_TERMINATED".into());
-                }
-            }
-        }
-    }
-
-    fn poison(&mut self) {
-        self.poisoned = true;
-    }
-
-    fn timeout_error(&self) -> String {
-        let tail = self.stderr_snapshot().join(" | ");
-        if tail.is_empty() {
-            "BROWSER_WORKER_TIMEOUT".to_string()
-        } else {
-            format!("BROWSER_WORKER_TIMEOUT: {tail}")
-        }
-    }
-
-    fn stop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 pub struct BrowserRuntimeManager {
-    worker: Option<Worker>,
-    browser: Option<Child>,
     status: BrowserStatus,
-    profile_dir: PathBuf,
     download_dir: PathBuf,
-    /// When this launch attempt began, for the CDP readiness timing.
-    startup_started: Instant,
     downloads: HashMap<String, String>,
     download_sources: HashMap<String, String>,
     authorizations: HashMap<String, AuthorizationBinding>,
@@ -442,14 +78,19 @@ pub struct BrowserRuntimeManager {
     /// truth for `requiresFreshObservation`; before C27 the runtime held exactly
     /// one `Observation` and therefore had no diff base at all.
     models: super::perception::cache::ModelCache,
-    /// Who owns each embedded tab. The worker tracks ownership itself; the
-    /// embedded transport is stateless, so the manager holds it. Absent means
-    /// `Agent` — a tab nobody took control of belongs to the agent.
+    /// Who owns each embedded tab. The embedded transport is stateless, so the
+    /// manager holds this. Absent means `Agent` — a tab nobody took control of
+    /// belongs to the agent. (Phase 7 splits "agent may act" from "nobody is
+    /// driving" by adding `Owner::None`; until then the two are one state.)
     embedded_owners: HashMap<String, super::perception::model::Owner>,
     /// The session id for the embedded transport. Authorization tokens bind to
-    /// `status.session_id`, so the embedded path mints and keeps exactly one —
-    /// the way `start()` mints one for the worker path.
+    /// `status.session_id`, so the embedded path mints and keeps exactly one.
     embedded_session: Option<String>,
+    /// The last promoted-human-action sequence this manager has applied. A
+    /// native input observer bumps the host's sequence; when it moves past this
+    /// value, a real person touched the browser and the tab becomes theirs
+    /// (Phase 7).
+    last_human_seq: u64,
     /// Runtime-owned research tasks, keyed by a minted `task_id`.
     ///
     /// This is where the ledger finally has an owner. `research_start` returns
@@ -463,12 +104,10 @@ pub struct BrowserRuntimeManager {
 /// The mutating actions that carry the universal ref tuple `(tabId, pageStateId,
 /// ref)` from §0.B.2, and therefore require a `pageStateId`.
 ///
-/// **One list, derived, not written out twice.** Phase 1 enumerated five command
-/// types by hand in `request()` and Phase 3 added eleven capabilities elsewhere;
-/// a hand-maintained list of "the commands that need a ref" is exactly the kind of
-/// thing that is correct until one phase adds a command and forgets. The two
-/// lists below are checked against each other by
-/// `the_ref_taking_list_is_a_subset_of_the_lockout_list`.
+/// **One list, derived, not written out twice.** A hand-maintained list of "the
+/// commands that need a ref" is exactly the kind of thing that is correct until
+/// one change adds a command and forgets. The two lists below are checked
+/// against each other by `the_ref_taking_list_is_a_subset_of_the_lockout_list`.
 const REF_TAKING_ACTIONS: &[&str] = &[
     "input.click",
     "input.act",
@@ -560,13 +199,10 @@ impl Default for BrowserRuntimeManager {
 
 impl BrowserRuntimeManager {
     pub fn new() -> Self {
-        let app_data = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        let root = app_data.join("Octavius");
+        // One definition of the controlled download directory, shared with the
+        // native `DownloadStarting` hook. A second copy here is how a download
+        // would land where the ledger is not looking.
         Self {
-            worker: None,
-            browser: None,
             status: BrowserStatus {
                 running: false,
                 protocol_version: PROTOCOL_VERSION.into(),
@@ -577,15 +213,14 @@ impl BrowserRuntimeManager {
                 cdp_url: None,
                 observation: None,
             },
-            profile_dir: root.join("browser-profile"),
-            download_dir: root.join("browser-downloads"),
-            startup_started: Instant::now(),
+            download_dir: super::downloads::browser_download_root(),
             downloads: HashMap::new(),
             download_sources: HashMap::new(),
             authorizations: HashMap::new(),
             models: super::perception::cache::ModelCache::new(),
             embedded_owners: HashMap::new(),
             embedded_session: None,
+            last_human_seq: 0,
             research_sessions: super::research_session::ResearchSessions::new(),
         }
     }
@@ -611,11 +246,11 @@ impl BrowserRuntimeManager {
         Ok(work(task))
     }
 
-    /// The tab the current command applies to.
+    /// The tab the current command applies to, from the last observation.
     ///
-    /// `None` means the worker's active tab, which is also what the worker
-    /// resolves. Kept as one function so the cache lookup and the request agree
-    /// about which tab they mean.
+    /// Kept as one function so the model-cache lookup and every command agree
+    /// about which tab they mean. With no observation yet it answers the empty
+    /// string, which every caller resolves through the host's active tab.
     fn active_tab_id(&self) -> String {
         self.status
             .observation
@@ -624,212 +259,23 @@ impl BrowserRuntimeManager {
             .unwrap_or_default()
     }
 
+    /// The manager's current browser status.
+    ///
+    /// This used to double as "the legacy worker's status", which is how
+    /// `octavius_browser_status` could describe an external Chromium while Agent X
+    /// was driving an embedded child window. There is one browser now, so this is
+    /// simply the embedded status — and when no host is live it is the honest
+    /// idle answer (`running: false`), not a stale worker report.
     pub fn status(&self) -> BrowserStatus {
         self.status.clone()
-    }
-
-    pub fn start(&mut self) -> Result<BrowserStatus, String> {
-        if self.status.running {
-            return Ok(self.status.clone());
-        }
-        self.startup_started = Instant::now();
-        std::fs::create_dir_all(&self.profile_dir)
-            .map_err(|error| format!("BROWSER_PROFILE_CREATE_FAILED: {error}"))?;
-        std::fs::create_dir_all(&self.download_dir)
-            .map_err(|error| format!("BROWSER_DOWNLOAD_CREATE_FAILED: {error}"))?;
-        let browser_path = browser_executable().ok_or("BROWSER_RUNTIME_UNAVAILABLE")?;
-        let port_file = self.profile_dir.join("DevToolsActivePort");
-        let _ = std::fs::remove_file(&port_file);
-        let profile = self.profile_dir.to_string_lossy().into_owned();
-        // ONE bounded self-heal. A corrupted `Default/` reliably kills
-        // Chromium on launch (reproduced 3/3: real profile dies with AND
-        // without `--no-sandbox`, fresh profile survives both — so it is the
-        // profile, not the sandbox). `Default/` holds only agent-owned
-        // browsing state; no project data. It is RENAMED, never deleted, so
-        // the previous state is recoverable by hand.
-        let mut quarantined = false;
-        loop {
-            match self.launch_and_verify(&browser_path, &profile) {
-                Ok(launched) => {
-                    let (mut browser, port, cdp_url) = launched;
-                    let script = worker_script();
-                    let mut worker = Worker::spawn(&script)?;
-                    let hello = worker.request(serde_json::json!({ "type": "hello", "protocolVersion": PROTOCOL_VERSION, "workerVersion": env!("CARGO_PKG_VERSION") }))?;
-                    if hello.get("type").and_then(|value| value.as_str()) != Some("hello.ok") {
-                        let _ = browser.kill();
-                        return Err("BROWSER_PROTOCOL_MISMATCH".into());
-                    }
-                    let session_id = uuid::Uuid::new_v4().to_string();
-                    let surface_id = uuid::Uuid::new_v4().to_string();
-                    let open = worker.request(serde_json::json!({
-                        "type": "session.open", "requestId": "open", "protocolVersion": PROTOCOL_VERSION,
-                        "sessionId": session_id, "surfaceId": surface_id, "profileId": "octavius-browser",
-                        "cdpUrl": cdp_url, "downloadPath": self.download_dir.to_string_lossy()
-                    }))?;
-                    let observation = open
-                        .get("observation")
-                        .and_then(|value| serde_json::from_value(value.clone()).ok());
-                    if open.get("type").and_then(|value| value.as_str()) == Some("operation.error") {
-                        // The browser answered CDP but the worker's own fetch of
-                        // it failed — i.e. the browser died between the probe and
-                        // the session handshake. Same root cause, same remedy.
-                        let reason = open
-                            .get("message")
-                            .and_then(|value| value.as_str())
-                            .unwrap_or("BROWSER_NOT_READY")
-                            .to_owned();
-                        let _ = browser.kill();
-                        if quarantined || !self.quarantine_default_profile() {
-                            return Err(reason);
-                        }
-                        quarantined = true;
-                        continue;
-                    }
-                    self.browser = Some(browser);
-                    self.worker = Some(worker);
-                    self.status = BrowserStatus {
-                        running: true,
-                        protocol_version: PROTOCOL_VERSION.into(),
-                        session_id: Some(session_id),
-                        surface_id: Some(surface_id),
-                        browser_instance_id: Some(port),
-                        profile_id: Some("octavius-browser".into()),
-                        cdp_url: Some(cdp_url),
-                        observation,
-                    };
-                    return Ok(self.status.clone());
-                }
-                Err(reason) => {
-                    // Retry exactly once against a fresh `Default/`.
-                    if quarantined || !self.quarantine_default_profile() {
-                        return Err(reason);
-                    }
-                    quarantined = true;
-                }
-            }
-        }
-    }
-
-    /// Move `profile/Default` aside so Chromium rebuilds it.
-    ///
-    /// Renamed, never removed: the user can put it back. Returns false when
-    /// there is nothing to quarantine or the move failed, which keeps the
-    /// caller from looping.
-    fn quarantine_default_profile(&self) -> bool {
-        let default = self.profile_dir.join("Default");
-        if !default.is_dir() {
-            return false;
-        }
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let target = self
-            .profile_dir
-            .join(format!("Default.quarantine-{stamp}"));
-        match std::fs::rename(&default, &target) {
-            Ok(()) => {
-                crate::ai::trace::ai_trace(
-                    "browser-profile-quarantined",
-                    format!(
-                        "moved={} to={} (agent browsing state only, reversible)",
-                        default.display(),
-                        target.display()
-                    ),
-                );
-                true
-            }
-            Err(error) => {
-                crate::ai::trace::ai_trace(
-                    "browser-profile-quarantine-failed",
-                    format!("path={} err={error}", default.display()),
-                );
-                false
-            }
-        }
-    }
-
-    /// Spawn Chromium and block until its CDP endpoint really answers.
-    fn launch_and_verify(
-        &mut self,
-        browser_path: &Path,
-        profile: &str,
-    ) -> Result<(std::process::Child, String, String), String> {
-        let port_file = self.profile_dir.join("DevToolsActivePort");
-        let _ = std::fs::remove_file(&port_file);
-        let mut browser = Command::new(browser_path)
-            .args([
-                "--remote-debugging-port=0",
-                "--remote-allow-origins=http://127.0.0.1:*",
-                &format!("--user-data-dir={profile}"),
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--new-window",
-                "about:blank",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("BROWSER_START_FAILED: {error}"))?;
-        // Drain stderr on a thread: an unread pipe fills its buffer and blocks
-        // the browser, and we need the text anyway.
-        let stderr_drain = browser.stderr.take().map(|mut pipe| {
-            std::thread::spawn(move || {
-                use std::io::Read;
-                let mut text = String::new();
-                if pipe.read_to_string(&mut text).is_ok() {
-                    for line in text.lines().take(40) {
-                        crate::ai::trace::ai_trace("browser-stderr", line.to_owned());
-                    }
-                }
-            })
-        });
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let port = loop {
-            if let Ok(content) = std::fs::read_to_string(&port_file) {
-                if let Some(line) = content.lines().next() {
-                    if !line.is_empty() {
-                        break line.to_string();
-                    }
-                }
-            }
-            if Instant::now() > deadline {
-                let _ = browser.kill();
-                return Err("BROWSER_START_TIMEOUT".into());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        };
-        let cdp_url = format!("http://127.0.0.1:{port}");
-        crate::ai::trace::ai_trace(
-            "browser-start",
-            format!("pid={} port={port} profile={profile}", browser.id()),
-        );
-        // `DevToolsActivePort` is written BEFORE the browser is ready to serve
-        // it, and on a crash it is written by a process that then exits. Ask
-        // the endpoint directly, with a bounded retry.
-        if let Err(reason) = wait_for_cdp(&cdp_url, &mut browser) {
-            let _ = browser.kill();
-            let _ = stderr_drain.map(|handle| handle.join());
-            crate::ai::trace::ai_trace(
-                "browser-start-failed",
-                format!("port={port} reason={reason}"),
-            );
-            return Err(reason);
-        }
-        crate::ai::trace::ai_trace(
-            "browser-cdp-ready",
-            format!("port={port} t_ms={}", self.startup_started.elapsed().as_millis()),
-        );
-        Ok((browser, port, cdp_url))
     }
 
     /// The outer fence: URL, key/chord, scroll, perceive, ref-tuple, upload,
     /// credential, authorization-token and ownership gates.
     ///
-    /// Shared by the worker path and the embedded path. There is exactly one
-    /// implementation of each policy, and this is it — a transport must never
-    /// decide the security boundary.
+    /// One transport reaches this — the embedded one — so there is exactly one
+    /// implementation of each policy. A transport must never decide the security
+    /// boundary.
     fn gate_command(
         &mut self,
         command: &mut serde_json::Value,
@@ -968,7 +414,12 @@ impl BrowserRuntimeManager {
         // permitted them on B until the next observation moved. During a
         // takeover that is exactly backwards — the wall the human is solving
         // must be frozen while every other research tab stays drivable.
-        if OWNERSHIP_LOCKOUT_ACTIONS.contains(&command_type) {
+        // The lockout is for the AGENT. The chrome sends `origin: "user"`, and
+        // the person who holds the tab must still be able to navigate and type —
+        // otherwise \"take control, then use the browser\" would be impossible,
+        // which is the whole point of the takeover.
+        let user_origin = command.get("origin").and_then(|value| value.as_str()) == Some("user");
+        if !user_origin && OWNERSHIP_LOCKOUT_ACTIONS.contains(&command_type) {
             let target = command
                 .get("tabId")
                 .or_else(|| command.get("tab_id"))
@@ -986,58 +437,10 @@ impl BrowserRuntimeManager {
         Ok(())
     }
 
-    /// Legacy worker transport: boots the external Chromium via `start()`.
-    ///
-    /// NO production path calls this anymore: every `octavius_browser_*`
-    /// command goes through `agent_browser_request` (embedded only) and the
-    /// internal flows (`search.rs`, `research.rs`, `media_search.rs`) drive
-    /// the embedded transport directly — both fail closed without ever
-    /// reaching here. Retained for unit tests (fail-closed `start()`, the
-    /// request/timeout guards) and the ignored live smoke. The `lib.rs`
-    /// structural guard `agent_browser_commands_never_touch_the_worker`
-    /// fails the build if a production caller reappears.
-    pub fn request(&mut self, mut command: serde_json::Value) -> Result<serde_json::Value, String> {
-        self.start()?;
-        let command_type = command
-            .get("type")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default()
-            .to_string();
-        self.gate_command(&mut command, &command_type)?;
-        let request_id = uuid::Uuid::new_v4().to_string();
-        let request_url = command
-            .get("url")
-            .and_then(|value| value.as_str())
-            .map(str::to_owned);
-        command["requestId"] = serde_json::Value::String(request_id.clone());
-        command["sessionId"] =
-            serde_json::Value::String(self.status.session_id.clone().unwrap_or_default());
-        // --- the visible cursor, BEFORE the action ----------------------
-        // `cursor.rs` implements the §5.7 real-cursor path and the four guards,
-        // but nothing called it, so every action reported `cursor:
-        // "cdp-fallback"` and the user's pointer never moved.
-        //
-        // Order is load-bearing. The cursor has to be moved *before* the click is
-        // dispatched, otherwise the pointer arrives after the page has already
-        // reacted and the user watches the mouse jump somewhere the page has
-        // already left. That needs the target box first, so the point is probed
-        // with `input.point` (which actuates nothing) and the OS move happens
-        // here, in the one process that holds the window handle.
-        let cursor_report = self.prepare_cursor(&command_type, &command)?;
-        let response = self
-            .worker
-            .as_mut()
-            .ok_or("BROWSER_NOT_READY")?
-            .request(command)?;
-        self.post_response(response, cursor_report, request_url)
-    }
-
     /// Merge the cursor report and record the observation, model and downloads.
     ///
-    /// Shared by the worker path and the embedded path: status tracking, the
-    /// model cache and the download ledger must move together no matter which
-    /// transport served the command, or the two transports diverge into two
-    /// browsers' worth of state.
+    /// The embedded transport is the only one, so status tracking, the model cache
+    /// and the download ledger move together for every reply.
     fn post_response(
         &mut self,
         response: serde_json::Value,
@@ -1137,6 +540,16 @@ impl BrowserRuntimeManager {
             .and_then(|value| value.as_str())
             .unwrap_or_default()
             .to_string();
+        let user_origin = command.get("origin").and_then(|value| value.as_str()) == Some("user");
+        // Phase 7: a promoted human action becomes ownership BEFORE the gate
+        // runs, so the very command that raced the person's click is refused
+        // rather than served on their tab.
+        self.apply_human_takeover(host, app);
+        // And the agent's own command arms the suppression window, so any
+        // synthetic input it produces cannot be read back as a human's.
+        if !user_origin {
+            host.note_agent_action();
+        }
         self.gate_command(&mut command, &command_type)?;
         // WHO IS ASKING, and what it buys them.
         //
@@ -1192,10 +605,13 @@ impl BrowserRuntimeManager {
     }
 
     fn embedded_owner(&self, tab: &str) -> super::perception::model::Owner {
+        // No entry means NOBODY IS DRIVING, not "the agent has authority".
+        // `may_act` treats both as actionable, but only the distinction lets a
+        // caller tell an idle tab from one the agent is working (Phase 7).
         self.embedded_owners
             .get(tab)
             .cloned()
-            .unwrap_or(super::perception::model::Owner::Agent)
+            .unwrap_or(super::perception::model::Owner::None)
     }
 
     /// Who owns a tab right now, for callers outside the transport.
@@ -1205,6 +621,45 @@ impl BrowserRuntimeManager {
     /// bookkeeping: a takeover can arrive from the UI at any time.
     pub fn owner_of(&self, tab: &str) -> super::perception::model::Owner {
         self.embedded_owner(tab)
+    }
+
+    /// Honour a human action the native observer promoted, if the host's
+    /// sequence has moved past the last one this manager applied.
+    ///
+    /// The transition is *deliberate and debounced*: the observer only promotes
+    /// a deliberate signal outside the agent's input window, so a lone scroll
+    /// never reaches here and neither does the agent's own click. Promotion is
+    /// idempotent, and never overwrites an explicit user/paused decision — it
+    /// only takes an idle or agent-held tab away from the agent.
+    fn apply_human_takeover(
+        &mut self,
+        host: &super::host::BrowserHost,
+        app: &tauri::AppHandle,
+    ) {
+        let seq = host.human_signal_seq();
+        if seq == self.last_human_seq {
+            return;
+        }
+        self.last_human_seq = seq;
+        let Some(tab) = host.active_tab_id() else {
+            return;
+        };
+        let current = self.embedded_owner(&tab);
+        if matches!(current, super::perception::model::Owner::User) {
+            return;
+        }
+        self.embedded_owners
+            .insert(tab.clone(), super::perception::model::Owner::User);
+        ai_trace(
+            "browser-ownership",
+            format!("human takeover applied to {tab}"),
+        );
+        // The panel learns from the same stream it always reads; the owner is
+        // derived from the next observation, and this makes the view current now.
+        let _ = app.emit(
+            "octavius://browser-host-state",
+            host.session_info_cached(app),
+        );
     }
 
     /// Refuse a plain resume aimed at a research wall tab.
@@ -1238,6 +693,7 @@ impl BrowserRuntimeManager {
             .unwrap_or_default();
         let owner = self.embedded_owner(&tab_id);
         let reason = match owner {
+            super::perception::model::Owner::None => "nobody is driving".to_string(),
             super::perception::model::Owner::Agent => "agent initiated".to_string(),
             super::perception::model::Owner::User => "user took control".to_string(),
             super::perception::model::Owner::Paused => "session paused".to_string(),
@@ -1512,19 +968,51 @@ impl BrowserRuntimeManager {
                     .or_else(|| command.get("downloadId"))
                     .and_then(|value| value.as_str())
                     .unwrap_or_default();
-                let record = self.downloads.get(&id.to_string()).cloned().map(|filename| {
-                    let status = if super::downloads::newest_download(self.download_root(), &filename).is_ok() {
-                        "complete"
-                    } else {
-                        "pending"
-                    };
-                    serde_json::json!({
-                        "id": id,
-                        "filename": filename,
-                        "status": status,
-                        "url": self.download_sources.get(&id.to_string()),
+                // The native registry is the authority: it carries the
+                // engine's real state, byte counts and destination. The
+                // legacy ledger is consulted only for an id the registry
+                // never saw (an older session), so a completed native download
+                // is never misreported as merely "pending".
+                let record = host
+                    .downloads_snapshot()
+                    .into_iter()
+                    .rev()
+                    .find(|entry| entry.id == id)
+                    .map(|entry| {
+                        serde_json::json!({
+                            "id": entry.id,
+                            "filename": entry.filename,
+                            "status": match entry.state {
+                                super::events::DownloadState::Completed => "complete",
+                                super::events::DownloadState::Interrupted => "failed",
+                                super::events::DownloadState::InProgress => "pending",
+                            },
+                            "url": entry.url,
+                            "path": entry.path,
+                            "bytesReceived": entry.bytes_received,
+                            "totalBytes": entry.total_bytes,
+                        })
                     })
-                });
+                    .or_else(|| {
+                        self.downloads.get(&id.to_string()).cloned().map(|filename| {
+                            let status = if super::downloads::newest_download(
+                                self.download_root(),
+                                &filename,
+                            )
+                            .is_ok()
+                            {
+                                "complete"
+                            } else {
+                                "pending"
+                            };
+                            serde_json::json!({
+                                "id": id,
+                                "filename": filename,
+                                "status": status,
+                                "url": self.download_sources.get(&id.to_string()),
+                            })
+                        })
+                    });
                 let observation =
                     transport.observe(&mut self.models, &context, tab.as_deref())?;
                 let mut response = super::embedded::EmbeddedTransport::observation_response(&observation);
@@ -1556,93 +1044,84 @@ impl BrowserRuntimeManager {
         super::embedded::EmbeddedTransport::observation_and_model(&observation, model)
     }
 
-    /// Download a URL through the embedded browser.
+    /// Download a URL through the embedded browser, using the native pipeline.
     ///
-    /// The page that triggers the download runs in a background tab: it is
-    /// created, navigated while hidden, and closed again, so the download
-    /// never steals the visible tab the way the worker's active-tab navigate
-    /// does. Detection is by directory watch — a file that was not there
-    /// before, within a bounded wait — because the request/response CDP
-    /// transport carries no download-progress events.
+    /// WebView2 exposes no "download this URL" call: a download is raised by a
+    /// navigation whose response is a file, and intercepted by the
+    /// `DownloadStarting` subscription (see [`super::events`]). So this navigates
+    /// the target tab — the same thing a person does by clicking a media link,
+    /// and the reason the page is not lost when the download begins.
+    ///
+    /// There is no throwaway tab, no filesystem watching and no guessing which
+    /// file on disk was the one. The destination is set before the bytes arrive
+    /// and progress comes from the engine's own `StateChanged` events.
     fn download_request_embedded(
-        &self,
+        &mut self,
         host: &super::host::BrowserHost,
         app: &tauri::AppHandle,
         tab: Option<&str>,
         url: &str,
         filename: Option<&str>,
     ) -> Result<serde_json::Value, String> {
-        let before = super::downloads::directory_snapshot(self.download_root());
-        // Tell Chromium where downloads go. Without this the browser shows its
-        // own save dialog — or its default directory — and the ledger below
-        // watches the wrong folder.
-        host.cdp(
-            app,
-            tab,
-            "Browser.setDownloadBehavior",
-            &format!(
-                r#"{{"behavior":"allow","downloadPath":{}}}"#,
-                serde_json::Value::String(
-                    self.download_root().to_string_lossy().to_string()
-                )
-            ),
-        )
-        .map_err(|error| format!("DOWNLOAD_FAILED: cannot set the download directory: {error}"))?;
-        // A background tab, not the visible one. Created (which activates it),
-        // then immediately switched back, so the user sees at most a flicker —
-        // and usually not even that, because the switch-back lands before the
-        // next paint.
-        let home = host.active_tab_id();
-        let created = host
-            .create_tab(app, None)
-            .map_err(|error| format!("DOWNLOAD_FAILED: {error}"))?;
-        if let Some(home) = home {
-            let _ = host.switch_tab(app, &home);
-        }
-        host.navigate(app, Some(created.id.as_str()), url)
+        let before: std::collections::HashSet<String> = host
+            .downloads_snapshot()
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        host.navigate(app, tab, url)
             .map_err(|error| format!("DOWNLOAD_FAILED: {error}"))?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let found = loop {
-            if let Some(path) = super::downloads::newest_since(self.download_root(), &before) {
-                break Some(path);
+        loop {
+            let newest = host
+                .downloads_snapshot()
+                .into_iter()
+                .rev()
+                .find(|record| !before.contains(&record.id));
+            if let Some(record) = newest {
+                match record.state {
+                    super::events::DownloadState::Completed => {
+                        let name = filename
+                            .map(str::to_string)
+                            .unwrap_or_else(|| record.filename.clone());
+                        self.downloads.insert(record.id.clone(), name.clone());
+                        self.download_sources
+                            .insert(record.id.clone(), record.url.clone());
+                        return Ok(serde_json::json!({
+                            "id": record.id,
+                            "filename": name,
+                            "path": record.path,
+                            "status": "complete",
+                            "url": record.url,
+                            "bytes": record.bytes_received,
+                        }));
+                    }
+                    super::events::DownloadState::Interrupted => {
+                        return Err(format!(
+                            "DOWNLOAD_FAILED: {}",
+                            record.error.clone().unwrap_or_else(|| format!(
+                                "{} was interrupted",
+                                record.filename
+                            ))
+                        ));
+                    }
+                    super::events::DownloadState::InProgress => {}
+                }
             }
             if std::time::Instant::now() > deadline {
-                break None;
+                return Err(format!(
+                    "DOWNLOAD_FAILED: no download started for {url} within 30s"
+                ));
             }
-            // A Stop during the arrival wait must unwind here, not after the
-            // 30-second deadline: the file detection below is a poll, so the
-            // poll itself is the checkpoint.
+            // A Stop during the wait must unwind here, not after the deadline.
             if !super::dispatch::cancellable_sleep(
                 &host.cancellation(),
-                std::time::Duration::from_millis(200),
+                std::time::Duration::from_millis(100),
             ) {
                 return Err(
                     "ACTION_CANCELLED: the download wait was stopped by the user".to_string(),
                 );
             }
-        };
-        let _ = host.close_tab(app, &created.id);
-        let path = found.ok_or_else(|| {
-            format!("DOWNLOAD_FAILED: no file arrived for {url} within 30s")
-        })?;
-        let name = filename
-            .map(str::to_string)
-            .or_else(|| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| "download".to_string());
-        let id = format!("dl-{}", std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_millis())
-            .unwrap_or(0));
-        Ok(serde_json::json!({
-            "id": id,
-            "filename": name,
-            "status": "complete",
-            "url": url,
-        }))
+        }
     }
 
     /// Status for the embedded browser: running, sessioned, and observed.
@@ -1661,8 +1140,14 @@ impl BrowserRuntimeManager {
     }
 
     /// Probe the target point through the embedded transport and move the real
-    /// OS cursor onto it. Same contract as `probe_point`: a failure is a
-    /// fallback, never a refusal.
+    /// OS cursor onto it. A failure is a fallback, never a refusal.
+    ///
+    /// The embedded transport has no multiplexed request stream — there is one
+    /// blocking CDP call per command — so unlike the deleted worker probe there
+    /// is no `requestId` to mint, and no way for a probe reply to be mistaken
+    /// for the action's reply. That is a property of the transport, not a
+    /// simplification: `act()` is awaited synchronously and its reply is the
+    /// probe's reply.
     fn probe_point_embedded(
         &mut self,
         host: &super::host::BrowserHost,
@@ -1700,9 +1185,12 @@ impl BrowserRuntimeManager {
         Ok((x, y))
     }
 
-    /// The cursor move for the embedded path. Mirrors `prepare_cursor`: same
-    /// actions get a cursor, same fallback semantics, but the window handle is
-    /// the embedded child and the probe is the embedded one.
+    /// The cursor move for the embedded path: the ONLY cursor path.
+    ///
+    /// A worker-shaped twin used to sit next to this one and it was the one the
+    /// legacy transport called. With the worker gone there is one action path,
+    /// one cursor path, and one probe — so the "does the cursor also press the
+    /// mouse" question has a single place to be wrong in.
     fn prepare_cursor_embedded(
         &mut self,
         host: &super::host::BrowserHost,
@@ -1782,121 +1270,6 @@ impl BrowserRuntimeManager {
     ///
     /// #[cfg(not(windows))] always returns `None`: there is no `SendInput`
     /// outside Windows, so the honest answer there is a permanent fallback.
-    fn prepare_cursor(
-        &mut self,
-        command_type: &str,
-        command: &serde_json::Value,
-    ) -> Result<Option<super::cursor::CursorReport>, String> {
-        if !CURSOR_ACTIONS.contains(&command_type) {
-            return Ok(None);
-        }
-        #[cfg(windows)]
-        {
-            let Some(handle) = self.window_handle() else {
-                // No window yet. The cursor cannot be shown, but the CDP
-                // dispatch below still reaches the page, so this is a fallback
-                // and not a failure.
-                return Ok(Some(super::cursor::CursorReport::fallback_unattributed()));
-            };
-            let dpi = super::cursor::dpi_for_window(handle);
-            let origin = super::cursor::client_origin(handle);
-            // A probe failure is a fallback, not a refusal: the action re-resolves
-            // the ref itself, and refusing here would make a cosmetic capability
-            // gate the whole interaction.
-            let Ok((css_x, css_y)) = self.probe_point(command) else {
-                return Ok(Some(super::cursor::CursorReport::fallback_unattributed()));
-            };
-            let (screen_x, screen_y) =
-                super::cursor::client_to_screen(css_x, css_y, dpi.dpi(), origin);
-            match super::cursor::move_cursor_to(
-                handle,
-                super::perception::model::Owner::Agent,
-                screen_x,
-                screen_y,
-                CURSOR_STEPS,
-                CURSOR_STEP_DELAY_MS,
-            ) {
-                Ok(()) => Ok(Some(super::cursor::CursorReport {
-                    cursor: "os",
-                    cursor_fallback_reason: None,
-                    screen_point: Some(super::cursor::ScreenPoint {
-                        x: screen_x,
-                        y: screen_y,
-                    }),
-                    dpi: Some(super::cursor::DpiReport {
-                        value: dpi.dpi(),
-                        measured: dpi.is_measured(),
-                    }),
-                })),
-                // A hard refusal stops the action. `is_fallback()` is false only
-                // for `OWNERSHIP_REFUSED`, and continuing there would deliver
-                // input to a tab the human owns while reporting a fallback -
-                // exactly the outcome `cursor.rs`'s module header forbids. The
-                // ownership lockout above should already have refused; this is
-                // the second, independent check, and it is the one that holds if
-                // that ordering is ever changed.
-                Err(error) if !error.is_fallback() => Err(format!(
-                    "{}: the visible cursor refused to move, and input may not be \
-                     dispatched into a tab you do not own.",
-                    error.code()
-                )),
-                Err(error) => Ok(Some(super::cursor::CursorReport {
-                    cursor: "cdp-fallback",
-                    cursor_fallback_reason: Some(error.code()),
-                    screen_point: None,
-                    dpi: None,
-                })),
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (command_type, command);
-            Ok(Some(super::cursor::CursorReport::fallback_unattributed()))
-        }
-    }
-
-    /// Ask the worker where a ref points, in document CSS pixels.
-    ///
-    /// Uses a *separate* request id rather than reusing the incoming one: the
-    /// worker correlates strictly on `requestId`, and reusing it would make the
-    /// probe's answer look like the action's.
-    #[cfg(windows)]
-    fn probe_point(&mut self, command: &serde_json::Value) -> Result<(f64, f64), String> {
-        let r#ref = command
-            .get("ref")
-            .or_else(|| command.get("element_id"))
-            .or_else(|| command.get("elementId"))
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        if r#ref.is_empty() {
-            return Err("ELEMENT_NOT_FOUND: no ref to point at".into());
-        }
-        let probe = serde_json::json!({
-            "type": "input.point",
-            "requestId": uuid::Uuid::new_v4().to_string(),
-            "sessionId": self.status.session_id.clone().unwrap_or_default(),
-            "ref": r#ref,
-        });
-        let response = self
-            .worker
-            .as_mut()
-            .ok_or("BROWSER_NOT_READY")?
-            .request(probe)?;
-        if response.get("ok").and_then(|value| value.as_bool()) == Some(false) {
-            return Err(response
-                .get("error")
-                .and_then(|value| value.as_str())
-                .unwrap_or("ELEMENT_NOT_FOUND")
-                .to_string());
-        }
-        let point = response.get("point").ok_or("ELEMENT_NOT_FOUND: no point in probe reply")?;
-        let x = point.get("cssX").and_then(|value| value.as_f64()).ok_or("ELEMENT_NOT_FOUND")?;
-        let y = point.get("cssY").and_then(|value| value.as_f64()).ok_or("ELEMENT_NOT_FOUND")?;
-        if !x.is_finite() || !y.is_finite() {
-            return Err("ELEMENT_NOT_FOUND: probe returned a non-finite point".into());
-        }
-        Ok((x, y))
-    }
 
     pub fn consume_authorization(
         &mut self,
@@ -1969,13 +1342,32 @@ impl BrowserRuntimeManager {
         Ok(())
     }
 
+    /// Mint a one-time authorization token for one sensitive target.
+    ///
+    /// This used to call `self.start()` first. That was the last production path
+    /// that could reach the legacy external Chromium: `start()` spawns
+    /// `browser-agent-runtime` under `node.exe` and launches the bundled
+    /// `chrome.exe`, which is precisely the "second browser" the product
+    /// forbids. It was reached from `octavius_browser_authorize`, which looks
+    /// like a non-browser command because it takes no transport command — so the
+    /// compile-time guard over the Agent X entry points did not cover it.
+    ///
+    /// Nothing here needs the worker. Every field read below is populated by the
+    /// EMBEDDED path: `status.observation` is written by `post_response` for
+    /// every `request_embedded` reply, and `self.models` is written by the same
+    /// path's typed `PageModel` decode. Calling `start()` therefore contributed
+    /// nothing except a second browser — and, on any machine where the bundled
+    /// Chromium was not staged, turned authorization into a hard
+    /// `BROWSER_RUNTIME_UNAVAILABLE` even with a perfectly healthy embedded host.
+    ///
+    /// Invariant (enforced by `agent_browser_commands_never_touch_the_worker`):
+    /// this function must never boot a browser.
     pub fn authorize(&mut self, action_type: &str, target_id: &str) -> Result<String, String> {
-        self.start()?;
         let observation = self
             .status
             .observation
             .as_ref()
-            .ok_or("BROWSER_NOT_READY")?;
+            .ok_or("BROWSER_NOT_READY: no page has been observed yet; nothing to authorize")?;
         let token = format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
@@ -2017,24 +1409,29 @@ impl BrowserRuntimeManager {
         Ok(token)
     }
 
+    /// Drop every piece of per-session state this manager owns, without touching
+    /// the native browser.
+    ///
+    /// The old implementation killed the worker process and the Chromium child.
+    /// That is exactly the behaviour the product forbids — closing or clearing
+    /// something must not destroy the one browser session — and it also made the
+    /// command name a lie, because the browser it "cleared" was never the one on
+    /// screen.
+    ///
+    /// Now: authorizations, the download ledger and the research tasks go, and
+    /// the status returns to idle. The WebView2 controller, its profile, its
+    /// cookies and its tabs are owned by [`super::host::BrowserHost`] and are
+    /// untouched. Research tasks die with the session because their ledgers
+    /// counted pages this teardown discarded — keeping them would let the next
+    /// task claim coverage it no longer has.
     pub fn clear(&mut self) -> Result<(), String> {
-        if let Some(worker) = self.worker.as_mut() {
-            let _ = worker.request(serde_json::json!({ "type": "session.close", "requestId": uuid::Uuid::new_v4().to_string(), "sessionId": self.status.session_id }));
-            worker.stop();
-        }
-        if let Some(browser) = self.browser.as_mut() {
-            let _ = browser.kill();
-            let _ = browser.wait();
-        }
-        self.worker = None;
-        self.browser = None;
         self.authorizations.clear();
         self.downloads.clear();
         self.download_sources.clear();
-        // Research tasks die with the session: their ledgers counted pages that
-        // this teardown just discarded, so keeping them would leave the next
-        // task claiming coverage it no longer has.
         self.research_sessions.clear();
+        self.embedded_owners.clear();
+        self.models = super::perception::cache::ModelCache::new();
+        self.embedded_session = None;
         self.status = BrowserStatus {
             running: false,
             protocol_version: PROTOCOL_VERSION.into(),
@@ -2052,15 +1449,25 @@ impl BrowserRuntimeManager {
         &self.download_dir
     }
 
-    /// Recent worker stderr lines, oldest first (D8 / §153).
+    /// Human-readable diagnostics for the browser layer.
     ///
-    /// The worker used to run with `Stdio::null()`, so a crash produced no
-    /// diagnostic at all and the only symptom was a timeout.
+    /// It used to return the Node worker's stderr ring, which was empty in
+    /// production because the worker never ran — so this command reported an
+    /// empty list while the browser was broken. The useful signal for an embedded
+    /// browser is the WebView2 runtime version, which is the discriminator
+    /// between "our call is wrong" and "the runtime is not installed".
     pub fn diagnostics(&self) -> Vec<String> {
-        self.worker
-            .as_ref()
-            .map(|worker| worker.stderr_snapshot())
-            .unwrap_or_default()
+        let mut lines = Vec::new();
+        match super::host::webview2_runtime_version() {
+            Ok(version) => lines.push(format!("webview2-runtime: {version}")),
+            Err(error) => lines.push(format!("webview2-runtime-unavailable: {error}")),
+        }
+        lines.push(format!(
+            "embedded-session: {}",
+            self.status.session_id.as_deref().unwrap_or("<none>")
+        ));
+        lines.push(format!("download-root: {}", self.download_dir.display()));
+        lines
     }
 
     pub fn download_filename(&self, download_id: &str) -> String {
@@ -2073,86 +1480,6 @@ impl BrowserRuntimeManager {
     pub fn download_source_url(&self, download_id: &str) -> Option<String> {
         self.download_sources.get(download_id).cloned()
     }
-
-    pub fn set_bounds(&self, x: i32, y: i32, width: u32, height: u32) -> Result<(), String> {
-        let handle = self.window_handle().ok_or("BROWSER_WINDOW_NOT_READY")?;
-        set_window_bounds(handle, x, y, width, height)
-    }
-
-    pub fn minimize(&self) -> Result<(), String> {
-        let handle = self.window_handle().ok_or("BROWSER_WINDOW_NOT_READY")?;
-        show_window(handle, 6)
-    }
-
-    pub fn maximize(&self) -> Result<(), String> {
-        let handle = self.window_handle().ok_or("BROWSER_WINDOW_NOT_READY")?;
-        show_window(handle, 3)
-    }
-
-    pub fn close_window(&self) -> Result<(), String> {
-        let handle = self.window_handle().ok_or("BROWSER_WINDOW_NOT_READY")?;
-        post_window_close(handle)
-    }
-
-    pub fn bring_to_front(&self) -> Result<(), String> {
-        let handle = self.window_handle().ok_or("BROWSER_WINDOW_NOT_READY")?;
-        bring_to_front(handle)
-    }
-
-    fn window_handle(&self) -> Option<isize> {
-        self.browser
-            .as_ref()
-            .and_then(|browser| window_for_process(browser.id()))
-    }
-}
-
-pub fn node_executable() -> PathBuf {
-    if let Some(path) = std::env::var_os("OCTAVIUS_NODE_EXECUTABLE") {
-        return PathBuf::from(path);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            // Both bundler layouts, via the one helper `chromium.rs` documents.
-            // See `resource_roots` for why this is not a single path.
-            for base in super::chromium::resource_roots(parent) {
-                let packaged = base.join("node.exe");
-                if packaged.is_file() {
-                    return packaged;
-                }
-            }
-        }
-    }
-    PathBuf::from("node")
-}
-
-fn worker_script() -> PathBuf {
-    if let Some(path) = std::env::var_os("OCTAVIUS_BROWSER_RUNTIME_DIR") {
-        return PathBuf::from(path).join("src").join("index.mjs");
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            for base in super::chromium::resource_roots(parent) {
-                let packaged = base.join("browser-agent-runtime").join("src").join("index.mjs");
-                if packaged.is_file() {
-                    return packaged;
-                }
-            }
-        }
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("..")
-        .join("services")
-        .join("browser-agent-runtime")
-        .join("src")
-        .join("index.mjs")
-}
-
-fn browser_executable() -> Option<PathBuf> {
-    // Octavius-owned Chromium only (see `chromium.rs`). Release builds are
-    // fail-closed: no Program Files Chrome/Edge scan, no PATH search.
-    super::chromium::resolve().ok()
 }
 
 /// The SSRF fence for `page.navigate`, shared with the embedded transport.
@@ -2230,162 +1557,9 @@ pub(crate) fn validate_navigation_url(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(windows)]
-mod windows_window {
-    type EnumWindowsProc = unsafe extern "system" fn(isize, isize) -> i32;
-
-    extern "system" {
-        fn EnumWindows(callback: EnumWindowsProc, parameter: isize) -> i32;
-        fn GetWindowThreadProcessId(window: isize, process: *mut u32) -> u32;
-        fn SetWindowPos(
-            window: isize,
-            insert_after: isize,
-            x: i32,
-            y: i32,
-            width: i32,
-            height: i32,
-            flags: u32,
-        ) -> i32;
-        fn ShowWindow(window: isize, command: i32) -> i32;
-        fn SetForegroundWindow(window: isize) -> i32;
-        fn PostMessageW(window: isize, message: u32, wparam: usize, lparam: isize) -> i32;
-    }
-
-    pub fn window_for_process(process_id: u32) -> Option<isize> {
-        struct FindWindowData {
-            process_id: u32,
-            found: isize,
-        }
-        unsafe extern "system" fn find(window: isize, parameter: isize) -> i32 {
-            let data = &mut *(parameter as *mut FindWindowData);
-            let mut owner = 0u32;
-            GetWindowThreadProcessId(window, &mut owner);
-            if owner == data.process_id {
-                data.found = window;
-                0
-            } else {
-                1
-            }
-        }
-        let mut data = FindWindowData {
-            process_id,
-            found: 0,
-        };
-        unsafe {
-            EnumWindows(find, &mut data as *mut FindWindowData as isize);
-        }
-        if data.found == 0 {
-            None
-        } else {
-            Some(data.found)
-        }
-    }
-
-    pub fn set_window_bounds(
-        window: isize,
-        x: i32,
-        y: i32,
-        width: u32,
-        height: u32,
-    ) -> Result<(), String> {
-        let ok = unsafe { SetWindowPos(window, 0, x, y, width as i32, height as i32, 0x0040) };
-        if ok == 0 {
-            Err("BROWSER_WINDOW_OPERATION_FAILED".into())
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn show_window(window: isize, command: i32) -> Result<(), String> {
-        let ok = unsafe { ShowWindow(window, command) };
-        if ok == 0 {
-            Err("BROWSER_WINDOW_OPERATION_FAILED".into())
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn bring_to_front(window: isize) -> Result<(), String> {
-        let ok = unsafe { SetForegroundWindow(window) };
-        if ok == 0 {
-            Err("BROWSER_WINDOW_OPERATION_FAILED".into())
-        } else {
-            Ok(())
-        }
-    }
-
-    pub fn post_window_close(window: isize) -> Result<(), String> {
-        let ok = unsafe { PostMessageW(window, 0x0010, 0, 0) };
-        if ok == 0 {
-            Err("BROWSER_WINDOW_OPERATION_FAILED".into())
-        } else {
-            Ok(())
-        }
-    }
-}
-
-#[cfg(windows)]
-use windows_window::{
-    bring_to_front, post_window_close, set_window_bounds, show_window, window_for_process,
-};
-
-#[cfg(not(windows))]
-fn window_for_process(_: u32) -> Option<isize> {
-    None
-}
-#[cfg(not(windows))]
-fn set_window_bounds(_: isize, _: i32, _: i32, _: u32, _: u32) -> Result<(), String> {
-    Err("BROWSER_WINDOW_UNAVAILABLE".into())
-}
-#[cfg(not(windows))]
-fn show_window(_: isize, _: i32) -> Result<(), String> {
-    Err("BROWSER_WINDOW_UNAVAILABLE".into())
-}
-#[cfg(not(windows))]
-fn post_window_close(_: isize) -> Result<(), String> {
-    Err("BROWSER_WINDOW_UNAVAILABLE".into())
-}
-#[cfg(not(windows))]
-fn bring_to_front(_: isize) -> Result<(), String> {
-    Err("BROWSER_WINDOW_UNAVAILABLE".into())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::chromium::RESOLVE_ENV_LOCK;
     use super::*;
-
-    /// `APPDATA` selects the manager's profile/download roots. Redirected to
-    /// a scratch dir per test so `start()` never touches the real app data.
-    static APPDATA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    struct IsolatedAppData {
-        saved: Option<std::ffi::OsString>,
-    }
-
-    impl IsolatedAppData {
-        fn enter() -> (std::sync::MutexGuard<'static, ()>, Self, PathBuf) {
-            let guard = APPDATA_LOCK
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let saved = std::env::var_os("APPDATA");
-            let scratch = std::env::temp_dir().join(format!(
-                "octavius-browser-test-{}",
-                uuid::Uuid::new_v4()
-            ));
-            std::env::set_var("APPDATA", &scratch);
-            (guard, Self { saved }, scratch)
-        }
-    }
-
-    impl Drop for IsolatedAppData {
-        fn drop(&mut self) {
-            match self.saved.take() {
-                Some(value) => std::env::set_var("APPDATA", value),
-                None => std::env::remove_var("APPDATA"),
-            }
-        }
-    }
 
     #[test]
     fn a_plain_resume_cannot_reclaim_a_wall_tab() {
@@ -2438,476 +1612,6 @@ mod tests {
             .open_tab_for("tab-4", "https://fine.example/clip");
         assert_eq!(manager.refuse_wall_resume("tab-4"), None);
     }
-
-    #[test]
-    fn start_without_bundle_fails_closed_before_spawn() {
-        // GATE 5: with no staged Chromium, `start()` must return the exact
-        // fail-closed error BEFORE spawning anything — never an Edge/Chrome
-        // fallback. On a machine WITH a staged bundle the live path below
-        // (ignored smoke) owns this proof, so this branch asserts nothing.
-        let (_appdata_guard, _isolated, scratch) = IsolatedAppData::enter();
-        let _resolve_guard = RESOLVE_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        std::env::remove_var("OCTAVIUS_BROWSER_EXECUTABLE");
-        if super::super::chromium::resolve().is_ok() {
-            return;
-        }
-        let mut manager = BrowserRuntimeManager::new();
-        assert_eq!(
-            manager.profile_dir.parent().map(|p| p.to_path_buf()),
-            Some(scratch.join("Octavius"))
-        );
-        let error = manager.start().unwrap_err();
-        assert_eq!(error, "BROWSER_RUNTIME_UNAVAILABLE");
-        // Nothing launched, nothing half-open.
-        let status = manager.status();
-        assert!(!status.running);
-        assert!(status.session_id.is_none());
-        assert!(status.browser_instance_id.is_none());
-    }
-
-    /// Packaged-CI live smoke: resolve → start → navigate → observe → close.
-    /// Ignored by default — needs a staged bundle, the node worker runtime,
-    /// and network egress. Run explicitly:
-    /// `OCTAVIUS_TEST_LIVE_BROWSER=1 cargo test --lib live_owned_chromium_smoke -- --ignored --nocapture`
-    /// A single-file HTTP server on an ephemeral loopback port.
-    ///
-    /// The smoke used to assert against `https://example.com/`, which cannot
-    /// support a *click* assertion: there is no known element whose state we can
-    /// predict, and the page can change under the test. Serving our own page
-    /// makes the click assertable and the run deterministic.
-    ///
-    /// Loopback is not a workaround - `validate_navigation_url` permits
-    /// `127.0.0.1` explicitly, so this exercises the same navigation path a user
-    /// takes. What it avoids is network egress, which is a source of flakes that
-    /// have nothing to do with the browser.
-    fn spawn_fixture_page() -> (String, std::thread::JoinHandle<()>) {
-        use std::io::{Read, Write};
-
-        const PAGE: &str = concat!(
-            "<!doctype html><html><head><title>Fixture</title></head><body>",
-            "<h1>Fixture</h1>",
-            "<button id=\"go\" onclick=\"document.getElementById('out')",
-            ".textContent='clicked'\">Press me</button>",
-            "<p id=\"out\">idle</p>",
-            "</body></html>"
-        );
-
-        let listener = std::net::TcpListener::bind("127.0.0.1:0")
-            .expect("the fixture server must bind an ephemeral port");
-        let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-
-        let handle = std::thread::spawn(move || {
-            // Two requests: the page itself, and the favicon Chromium asks for
-            // unprompted. Serving exactly two keeps the thread from outliving the
-            // test by sitting in `accept` forever.
-            for _ in 0..2 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let mut buffer = [0u8; 1024];
-                let _ = stream.read(&mut buffer);
-                let body = if buffer.starts_with(b"GET /favicon") {
-                    "<html></html>".to_string()
-                } else {
-                    PAGE.to_string()
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
-                     Content-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.flush();
-            }
-        });
-
-        (origin, handle)
-    }
-
-    /// The real chain, end to end: navigate -> perceive -> click -> verify.
-    ///
-    /// The previous version stopped at navigate/observe/tab.list, which cannot
-    /// distinguish a browser that *understands* the page from one that merely
-    /// fetched it. The click is the assertion that matters: a real CDP input
-    /// dispatch, a real settle, and a real postcondition read back.
-    #[test]
-    #[ignore]
-    fn live_owned_chromium_smoke() {
-        assert_eq!(
-            std::env::var("OCTAVIUS_TEST_LIVE_BROWSER").as_deref(),
-            Ok("1"),
-            "live smoke requires OCTAVIUS_TEST_LIVE_BROWSER=1 and a staged bundle"
-        );
-        let (_appdata_guard, _isolated, _scratch) = IsolatedAppData::enter();
-        let _resolve_guard = RESOLVE_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        std::env::remove_var("OCTAVIUS_BROWSER_EXECUTABLE");
-        let executable = super::super::chromium::resolve()
-            .expect("live smoke needs a staged owned Chromium");
-        assert!(super::super::chromium::verify(&executable));
-        let mut manager = BrowserRuntimeManager::new();
-        let status = manager.start().expect("owned Chromium must start");
-        assert!(status.running);
-        let cdp_url = status.cdp_url.clone().expect("CDP url must be set");
-        assert!(cdp_url.starts_with("http://127.0.0.1:"));
-
-        let (origin, fixture) = spawn_fixture_page();
-        let page_url = format!("{origin}/");
-
-        // 1. Real navigation over the owned CDP channel.
-        let navigated = manager
-            .request(serde_json::json!({
-                "type": "page.navigate",
-                "url": page_url,
-            }))
-            .expect("navigate must succeed");
-        assert!(navigated.get("observation").is_some());
-
-        // 2. Structural observation without screenshots. No `Page.captureScreenshot`
-        //    anywhere in this path - that is the promise, and the live run is the
-        //    only place it can be falsified.
-        let observed = manager
-            .request(serde_json::json!({ "type": "page.observe" }))
-            .expect("observe must succeed");
-        let observation = observed.get("observation").expect("observation present");
-        assert_eq!(
-            observation.get("url").and_then(|url| url.as_str()),
-            Some(page_url.as_str())
-        );
-
-        // 3. Perceive, and take a typed model rather than the untyped observation.
-        //    Going through `perceive` is what exercises the trust tag; the
-        //    untyped path silently dropped it (D5).
-        let perceived = manager
-            .request(serde_json::json!({
-                "type": "page.perceive",
-                "level": 2,
-            }))
-            .expect("perceive must succeed");
-        let model = perceived
-            .get("model")
-            .expect("perceive must return a typed model");
-        assert!(
-            model.get("trust").is_some(),
-            "the typed model must carry a trust tag; its absence is D5 returning"
-        );
-        let state_id = model
-            .get("page")
-            .and_then(|page| page.get("state_id"))
-            .and_then(|id| id.as_str())
-            .expect("a model must carry a page state id")
-            .to_string();
-
-        // 4. Find the button by what it *says*, not by index. Index 0 would pass
-        //    against a page that had reordered, which is the bug refs exist to
-        //    prevent.
-        let elements = model
-            .get("elements")
-            .and_then(|e| e.as_array())
-            .expect("a model must carry elements");
-        let button = elements
-            .iter()
-            .find(|element| {
-                element
-                    .get("name")
-                    .and_then(|n| n.as_str())
-                    .is_some_and(|name| name.contains("Press me"))
-            })
-            .expect("the fixture button must be perceived");
-        let ref_id = button
-            .get("ref")
-            .and_then(|r| r.as_str())
-            .expect("a perceived element must carry a ref")
-            .to_string();
-
-        // 5. A real click, carrying the page state it was derived from.
-        let clicked = manager
-            .request(serde_json::json!({
-                "type": "input.click",
-                "ref": ref_id,
-                "pageStateId": state_id,
-            }))
-            .expect("click must reach the worker");
-        assert!(
-            clicked.get("observation").is_some(),
-            "a click must return the resulting observation"
-        );
-
-        // 6. The postcondition, read back from the page rather than inferred from
-        //    a status code. This is the assertion the old smoke could not make.
-        let settled = manager
-            .request(serde_json::json!({ "type": "page.observe" }))
-            .expect("observe after click must succeed");
-        let after_text = settled
-            .get("observation")
-            .and_then(|o| o.get("text"))
-            .and_then(|t| t.as_str())
-            .unwrap_or_default();
-        assert!(
-            after_text.contains("clicked"),
-            "the click did not take effect; the page still reads idle. A browser that \
-             fetched the page but could not act on it would have passed the old smoke."
-        );
-
-        // Close the tab; the session stays usable afterwards.
-        let tabs = manager
-            .request(serde_json::json!({ "type": "tab.list" }))
-            .expect("tab list must succeed");
-        assert!(tabs.get("tabs").and_then(|t| t.as_array()).is_some());
-
-        // Join rather than detach: a detached thread still holds the listener, and
-        // the next run's ephemeral port could collide.
-        let _ = fixture.join();
-    }
-
-    /// Spawn a child that reads stdin and never writes a response, so `request`
-    /// is guaranteed to hit its deadline.
-    ///
-    /// `cmd /c pause` would be shell-dependent; a Node one-liner keeps the test
-    /// on the same runtime the worker itself uses, and `resume()` means it drains
-    /// stdin forever without answering.
-    fn silent_child() -> Child {
-        Command::new(node_executable())
-            .arg("-e")
-            .arg("process.stdin.resume();")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("a silent child must start")
-    }
-
-    /// The D9 regression test: a worker that never answers must produce an error
-    /// promptly instead of blocking the caller forever.
-    ///
-    /// This is the defect that mattered. The old `request` called `read_line`
-    /// inline, so a hung page held `AppState.browser` until the process died —
-    /// and because that mutex serialises every browser command, one hung page
-    /// took the whole browser surface with it.
-    #[test]
-    fn a_worker_that_never_answers_times_out_instead_of_blocking() {
-        let mut child = silent_child();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 250;
-
-        let started = Instant::now();
-        let error = worker
-            .request(serde_json::json!({ "type": "page.observe", "requestId": "r1" }))
-            .expect_err("a silent worker must not answer");
-        let elapsed = started.elapsed();
-
-        assert!(
-            error.starts_with("BROWSER_WORKER_TIMEOUT"),
-            "expected BROWSER_WORKER_TIMEOUT, got: {error}"
-        );
-        assert!(
-            elapsed < Duration::from_secs(10),
-            "request() blocked for {elapsed:?} — the timeout is not bounding it"
-        );
-        worker.stop();
-    }
-
-    /// A timed-out worker is poisoned, because it may still answer late and a
-    /// late frame would be attributed to whichever request came next.
-    #[test]
-    fn a_timed_out_worker_is_refused_until_it_is_restarted() {
-        let mut child = silent_child();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 150;
-
-        assert!(worker
-            .request(serde_json::json!({ "type": "page.observe", "requestId": "r1" }))
-            .is_err());
-        let second = worker
-            .request(serde_json::json!({ "type": "page.observe", "requestId": "r2" }))
-            .expect_err("a poisoned worker must refuse the next request");
-        assert!(
-            second.contains("suspect"),
-            "expected a suspect-worker refusal, got: {second}"
-        );
-        worker.stop();
-    }
-
-    /// The timeout error carries the worker's stderr tail, so a crash is
-    /// diagnosable rather than just "timed out".
-    #[test]
-    fn the_timeout_error_carries_worker_diagnostics() {
-        let mut child = Command::new(node_executable())
-            .arg("-e")
-            .arg("process.stderr.write('boom: cannot reach CDP\\n'); process.stdin.resume();")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("child must start");
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 400;
-
-        let error = worker
-            .request(serde_json::json!({ "type": "page.observe", "requestId": "r1" }))
-            .expect_err("must time out");
-        assert!(error.starts_with("BROWSER_WORKER_TIMEOUT"), "got: {error}");
-        // Before Phase 1 stderr was Stdio::null(), so this string could not exist.
-        assert!(
-            worker.stderr_snapshot().iter().any(|line| line.contains("boom")),
-            "worker stderr was discarded; got: {:?}",
-            worker.stderr_snapshot()
-        );
-        worker.stop();
-    }
-
-    /// A response whose `requestId` does not match the request that is in flight
-    /// means the stream desynced. Accepting it would attribute one request's
-    /// result to another — the worst possible failure for a tool that clicks
-    /// things.
-    ///
-    /// The child here echoes a *different* id on every request, so the mismatch
-    /// is real rather than a coincidence of ordering. The previous version of
-    /// this test passed for the wrong reason: the check compared against the
-    /// *previous* request's id, so it fired on the second request even when the
-    /// reply was correct.
-    #[test]
-    fn a_mismatched_request_id_is_refused_as_a_desync() {
-        let mut child = Command::new(node_executable())
-            .arg("-e")
-            .arg("let n=0; process.stdin.on('data',()=>{ n+=1; process.stdout.write(JSON.stringify({type:'operation.ok',requestId:'reply-'+n})+'\\n'); });")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("child must start");
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 5_000;
-
-        // The first request is also refused, because the child answers "reply-1"
-        // to a request that asked for "r1". That is the point: a correct reply
-        // is one that names the request it answers.
-        let error = worker
-            .request(serde_json::json!({ "type": "hello", "requestId": "r1" }))
-            .expect_err("a mismatched id must be refused");
-        assert!(
-            error.starts_with("BROWSER_PROTOCOL_MISMATCH"),
-            "expected a desync error, got: {error}"
-        );
-        assert!(error.contains("r1") && error.contains("reply-1"), "the error must name both ids: {error}");
-        worker.stop();
-    }
-
-    /// Distinct ids in sequence are the *normal* case, not a desync.
-    ///
-    /// This is the regression guard for the bug above. The old check compared
-    /// each response against the previous request's id, so any stream with
-    /// distinct ids failed on the second request — and the live smoke proved it
-    /// on its very first `session.open`.
-    #[test]
-    fn distinct_request_ids_in_sequence_are_accepted() {
-        let mut child = Command::new(node_executable())
-            .arg("-e")
-            .arg("let b=''; process.stdin.on('data',(d)=>{ b+=d; let lines=b.split('\\n'); b=lines.pop(); for (const l of lines) { if(!l) continue; const r=JSON.parse(l); process.stdout.write(JSON.stringify({type:'operation.ok',requestId:r.requestId})+'\\n'); } });")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("child must start");
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 5_000;
-
-        for (index, id) in ["r1", "r2", "r3"].into_iter().enumerate() {
-            let value = worker
-                .request(serde_json::json!({ "type": "hello", "requestId": id }))
-                .unwrap_or_else(|error| panic!("request {index} ({id}) must be accepted: {error}"));
-            assert_eq!(
-                value.get("requestId").and_then(|v| v.as_str()),
-                Some(id),
-                "the response must be attributed to the request that asked for it",
-            );
-        }
-        worker.stop();
-    }
-
-    /// An id-less request must not arm the comparison.
-    ///
-    /// `hello` is sent with no `requestId`, and the *next* request carries one.
-    /// Arming the check from the id-less request rejected that next response —
-    /// `expected , got open` — which is exactly what the live smoke reported.
-    #[test]
-    fn an_id_less_request_does_not_arm_the_comparison() {
-        let mut child = Command::new(node_executable())
-            .arg("-e")
-            .arg("let b=''; process.stdin.on('data',(d)=>{ b+=d; const lines=b.split('\\n'); b=lines.pop(); for (const l of lines) { if(!l) continue; const r=JSON.parse(l); const out={type:'operation.ok'}; if (r.requestId) out.requestId=r.requestId; process.stdout.write(JSON.stringify(out)+'\\n'); } });")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("child must start");
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 5_000;
-
-        worker
-            .request(serde_json::json!({ "type": "hello" }))
-            .expect("an id-less request must be accepted");
-        // The real `start()` sequence: an id-less hello, then an identified
-        // session.open. This exact pair is what failed live.
-        let open = worker
-            .request(serde_json::json!({ "type": "session.open", "requestId": "open" }))
-            .expect("an identified request after an id-less one must be accepted");
-        assert_eq!(open.get("requestId").and_then(|v| v.as_str()), Some("open"));
-        worker.stop();
-    }
-
-    #[test]
-    fn worker_stderr_is_bounded_by_the_diagnostics_ring() {
-        let mut child = Command::new(node_executable())
-            .arg("-e")
-            .arg(&format!(
-                "for (let i=0;i<{};i++) process.stderr.write('line '+i+'\\n'); process.stdin.resume();",
-                DIAGNOSTICS_LIMIT + 50
-            ))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("child must start");
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-        let mut worker = Worker::from_pipes(child, stdin, stdout, stderr);
-        worker.timeout_ms = 500;
-        // One bounded round-trip is enough to give the reader threads time to
-        // drain; the request itself always times out here.
-        let _ = worker.request(serde_json::json!({ "type": "x", "requestId": "r1" }));
-        let snapshot = worker.stderr_snapshot();
-        assert!(
-            snapshot.len() <= DIAGNOSTICS_LIMIT,
-            "diagnostics grew past the ring: {}",
-            snapshot.len()
-        );
-        worker.stop();
-    }
-
-    // --- the keyboard fence ------------------------------------------------
 
     /// The runtime no longer holds its own key list; it delegates to
     /// `chord_policy`. These assert the delegation is real and that a refusal
@@ -2979,9 +1683,31 @@ mod tests {
     }
 
     #[test]
-    fn a_manager_with_no_worker_reports_no_diagnostics() {
-        let manager = BrowserRuntimeManager::new();
-        assert!(manager.diagnostics().is_empty());
+    fn diagnostics_report_the_embedded_runtime_and_never_a_worker() {
+        // This used to assert `diagnostics().is_empty()` — i.e. "with no worker,
+        // there is nothing to report". That was a true statement about a code
+        // path production never took, which is why the diagnostics command
+        // returned an empty list while the browser was broken.
+        //
+        // The useful question is the opposite one: does the diagnostic describe
+        // the browser that actually exists? The WebView2 runtime version is the
+        // discriminator between "our call is wrong" and "the runtime is not
+        // installed", and it answers without creating an environment.
+        let lines = BrowserRuntimeManager::new().diagnostics();
+        assert!(
+            lines.iter().any(|line| line.starts_with("webview2-runtime")),
+            "diagnostics must report the embedded runtime, got: {lines:?}",
+        );
+        assert!(
+            lines.iter().any(|line| line.starts_with("embedded-session:")),
+            "diagnostics must report the embedded session, got: {lines:?}",
+        );
+        for line in &lines {
+            assert!(
+                !line.contains("worker") && !line.contains("node"),
+                "a worker diagnostic reappeared: {line}",
+            );
+        }
     }
 
     // --- C27: the two action lists --------------------------------------
@@ -3024,10 +1750,14 @@ mod tests {
         // twice. Only the CDP dispatch may press the button.
         let source = include_str!("runtime.rs");
         let body = source
-            .split("fn prepare_cursor")
+            .split("fn prepare_cursor_embedded")
             .nth(1)
-            .and_then(|rest| rest.split("fn probe_point").next())
+            .and_then(|rest| rest.split("pub fn consume_authorization").next())
             .unwrap_or("");
+        assert!(
+            !body.is_empty(),
+            "the cursor path this guard inspects no longer exists; repoint the guard",
+        );
         assert!(
             !body.contains("click_at"),
             "the action path must move the cursor only; the click belongs to CDP",
@@ -3039,24 +1769,34 @@ mod tests {
     }
 
     #[test]
-    fn the_probe_uses_its_own_request_id() {
-        // The worker correlates strictly on `requestId`. If `prepare_cursor` reused
-        // the action's id, the probe's reply would satisfy the action's pending
-        // call and the click would resolve with a box instead of a result.
+    fn the_probe_goes_through_the_embedded_transport() {
+        // The worker probe had to mint its own `requestId` because the worker
+        // multiplexed one stream for every command and correlated strictly on it
+        // — a reused id would let the probe's reply satisfy the action's pending
+        // call. That hazard does not exist here: the embedded transport is one
+        // blocking CDP call per command, and `act()`'s awaited reply IS the
+        // probe's reply.
         //
-        // The marker includes the open paren on purpose: `probe_point_embedded`
-        // answers over direct CDP calls with no multiplexed stream, so there is
-        // no id to reuse — and its name contains this marker as a prefix, which
-        // a paren-less split would match first.
+        // So the invariant worth pinning is the opposite one: the embedded probe
+        // must call `act()` directly rather than inventing a request id for a
+        // multiplexed protocol that is not there.
         let source = include_str!("runtime.rs");
         let probe = source
-            .split("fn probe_point(")
+            .split("fn probe_point_embedded")
             .nth(1)
-            .and_then(|rest| rest.split("pub fn consume_authorization").next())
+            .and_then(|rest| rest.split("fn prepare_cursor_embedded").next())
             .unwrap_or("");
         assert!(
-            probe.contains("uuid::Uuid::new_v4()"),
-            "the probe must mint its own request id",
+            !probe.is_empty(),
+            "probe_point_embedded no longer exists; repoint the guard",
+        );
+        assert!(
+            probe.contains("super::act::act("),
+            "the probe must resolve its point through the embedded action path",
+        );
+        assert!(
+            !probe.contains("Uuid::new_v4()"),
+            "the embedded transport has no multiplexed stream, so a request id here is cargo cult",
         );
     }
 
@@ -3077,7 +1817,8 @@ mod tests {
     #[test]
     fn loopback_is_permitted_and_everything_else_still_has_to_be_https() {
         // The matrix both halves of this boundary must agree on. The worker half
-        // is covered by `services/browser-agent-runtime/test/adapter-multitab.test.mjs`;
+        // is covered by the embedded transport's own multi-tab test (the worker
+        // mirror of it retired with the Node worker in Phase 22);
         // it is asserted here as semantics rather than as the presence of a host
         // string, because a rejection list mentions the same words an allow list
         // does and a string-presence test passes happily on an inverted fence.
