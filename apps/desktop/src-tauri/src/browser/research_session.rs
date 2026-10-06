@@ -897,6 +897,8 @@ mod tests {
             provenance_url: "https://example.com/clip".to_string(),
             tab_id: None,
             trust: "untrusted-web-content".to_string(),
+            retrieval_method: crate::browser::research_candidates::RetrievalMethod::BrowserProbe,
+            evidence: None,
         }
     }
 
@@ -1592,6 +1594,8 @@ mod tests {
             provenance_url: "https://a.example/1".into(),
             tab_id: Some("tab-1".into()),
             trust: "untrusted-web-content".into(),
+            retrieval_method: super::super::research_candidates::RetrievalMethod::BrowserProbe,
+            evidence: None,
         };
         session.record_source("https://a.example/1", Some("tab-1"), Some(candidate)).unwrap();
         assert_eq!(session.candidates.len(), 1);
