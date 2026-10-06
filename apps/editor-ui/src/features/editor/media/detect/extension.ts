@@ -42,6 +42,8 @@ const EXTENSION_HINTS: Record<string, ExtensionHint> = {
 
   // Audio containers
   wav: { container: "wav", kind: "audio" },
+  bwf: { container: "bwf", kind: "audio" },
+  pcm: { container: "pcm", kind: "audio" },
   mp3: { container: "mp3", kind: "audio" },
   aac: { container: "aac", kind: "audio" },
   m4a: { container: "mp4", kind: "audio" },
@@ -56,6 +58,23 @@ const EXTENSION_HINTS: Record<string, ExtensionHint> = {
   wma: { container: "wma", kind: "audio" },
   ac3: { container: "ac3", kind: "audio" },
   eac3: { container: "eac3", kind: "audio" },
+  dts: { container: "dts", kind: "audio" },
+  ape: { container: "ape", kind: "audio" },
+  au: { container: "au", kind: "audio" },
+  snd: { container: "au", kind: "audio" },
+  amr: { container: "amr", kind: "audio" },
+  mid: { container: "mid", kind: "audio" },
+  midi: { container: "midi", kind: "audio" },
+
+  // Video: 3GPP and the remaining elementary-stream spellings.
+  "3gp": { container: "3gp", kind: "video" },
+  "3g2": { container: "3gp", kind: "video" },
+  qt: { container: "mov", kind: "video" },
+  divx: { container: "avi", kind: "video" },
+  m1v: { container: "mpeg", kind: "video" },
+  m2v: { container: "mpeg", kind: "video" },
+  mpe: { container: "mpeg", kind: "video" },
+  y4m: { container: "mpeg", kind: "video" },
 
   // Images
   jpg: { container: "jpeg", kind: "image" },
@@ -65,6 +84,14 @@ const EXTENSION_HINTS: Record<string, ExtensionHint> = {
   bmp: { container: "bmp", kind: "image" },
   tif: { container: "tiff", kind: "image" },
   tiff: { container: "tiff", kind: "image" },
+  avif: { container: "avif", kind: "image" },
+  heic: { container: "heic", kind: "image" },
+  heif: { container: "heic", kind: "image" },
+  jxl: { container: "jxl", kind: "image" },
+  // SVG has no container signature to detect — it is XML text — so the hint
+  // reports `unknown` and the deep probe supplies the truth. The KIND is what
+  // matters here and it is correct, so the clip is placed on a video track and
+  // is rasterised by the native decoder.
   svg: { container: "unknown", kind: "image" },
 };
 
