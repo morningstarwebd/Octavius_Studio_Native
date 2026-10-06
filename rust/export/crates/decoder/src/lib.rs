@@ -15,7 +15,12 @@ use symphonia::core::probe::Hint;
 use tokio::process::Command;
 use tracing::{debug, info, warn};
 
+pub mod formats;
 pub mod prefetch;
+pub use formats::{
+    class_for_extension, class_for_path, class_for_path_or_content, mime_for_extension,
+    opens_frame_provider, DetectionSource, MediaClass,
+};
 pub use prefetch::{PrefetchBuffer, PrefetchProvider};
 pub mod streaming;
 pub use streaming::{
@@ -181,39 +186,6 @@ fn run_ffmpeg_bounded(
             }
         }
     }
-}
-
-fn detect_file_type(path: &Path) -> Option<String> {
-    let mut file = std::fs::File::open(path).ok()?;
-    use std::io::Read;
-    let mut header = [0u8; 16];
-    file.read_exact(&mut header).ok()?;
-
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    if header.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
-        return Some("png".into());
-    }
-    // JPEG: FF D8 FF
-    if header.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return Some("jpg".into());
-    }
-    // MP4/QuickTime: ftyp at offset 4
-    if &header[4..8] == b"ftyp" {
-        return Some("mp4".into());
-    }
-    // GIF: GIF8
-    if header.starts_with(b"GIF8") {
-        return Some("gif".into());
-    }
-    // BMP: BM
-    if header.starts_with(b"BM") {
-        return Some("bmp".into());
-    }
-    // WEBP: RIFF....WEBP
-    if &header[0..4] == b"RIFF" && &header[8..12] == b"WEBP" {
-        return Some("webp".into());
-    }
-    None
 }
 
 /// Split a raw `PATH` value into directory entries, tolerating the malformed
@@ -670,17 +642,33 @@ pub struct ImageProvider {
 impl ImageProvider {
     pub fn open(path: &Path) -> Result<Self> {
         debug!("Decoding image: {}", path.display());
-        let img = if path.extension().is_some() {
-            image::open(path)
-                .with_context(|| format!("Failed to open image: {}", path.display()))?
-        } else {
-            // No extension — detect format from file header
-            let format = detect_image_format(path)
-                .ok_or_else(|| anyhow::anyhow!("Cannot detect image format: {}", path.display()))?;
-            let bytes = std::fs::read(path)
-                .with_context(|| format!("Failed to read image: {}", path.display()))?;
-            image::load_from_memory_with_format(&bytes, format)
-                .with_context(|| format!("Failed to decode image: {}", path.display()))?
+        // Two decoders, in order of cost:
+        //
+        // 1. The `image` crate, which is in-process and fast, and covers the
+        //    common stills (PNG, JPEG, WebP, GIF, BMP, TIFF, TGA, ICO, PNM...).
+        // 2. ffmpeg, which covers the rest of the registry — AVIF, HEIC/HEIF,
+        //    JPEG XL, PSD/PSB, EXR, Radiance HDR, DDS, QOI, PCX, SVG raster,
+        //    TGA variants — and anything a future build adds to the `image`
+        //    crate without a code change here.
+        //
+        // The second decoder is the reason every image format in
+        // `formats::IMAGE_EXTENSIONS` is editable rather than "recognised but
+        // dead". An unrecognised extension never fails the open outright: it
+        // goes to ffmpeg, which probes the content itself.
+        let img = match load_with_image_crate(path) {
+            Ok(img) => img,
+            Err(native_err) => {
+                debug!(
+                    "image crate could not decode {} ({native_err:#}); retrying via ffmpeg",
+                    path.display()
+                );
+                load_with_ffmpeg(path).with_context(|| {
+                    format!(
+                        "Failed to open image: {} (in-process decoder: {native_err:#})",
+                        path.display()
+                    )
+                })?
+            }
         };
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();
@@ -693,6 +681,153 @@ impl ImageProvider {
             },
         })
     }
+}
+
+/// First decoder: the in-process `image` crate, by extension when there is one
+/// and by sniffed header when there is not.
+fn load_with_image_crate(path: &Path) -> Result<image::DynamicImage> {
+    if path.extension().is_some() {
+        return image::open(path).map_err(anyhow::Error::from);
+    }
+    let format = detect_image_format(path)
+        .ok_or_else(|| anyhow::anyhow!("cannot detect image format from file header"))?;
+    let bytes = std::fs::read(path).map_err(anyhow::Error::from)?;
+    image::load_from_memory_with_format(&bytes, format).map_err(anyhow::Error::from)
+}
+
+/// Second decoder: ask ffmpeg for one raw RGBA frame on stdout.
+///
+/// Raw RGBA carries no header of its own, so the geometry comes from a
+/// separate ffprobe call first. Reading raw RGBA rather than transcoding to a
+/// temp file keeps this single-shot, allocation-light, and free of temp-path and
+/// cleanup concerns on every platform. `-f rawvideo -pix_fmt rgba` is exactly
+/// what the video path already uses, so the behaviour is proven on the
+/// frames-per-second path.
+fn load_with_ffmpeg(path: &Path) -> Result<image::DynamicImage> {
+    let ffmpeg = find_ffmpeg()?;
+    let (width, height) = probe_image_dimensions(path)?;
+
+    let expected = width as usize * height as usize * 4;
+    // A still decoded at full resolution is the only thing this path produces, so
+    // a wildly larger answer means ffmpeg ignored `-frames:v 1`; the cap keeps
+    // that from exhausting memory.
+    let hard_cap = expected.saturating_mul(4).max(1 << 20);
+    let expect_bytes = expected.min(hard_cap);
+
+    let mut child = StdCommand::new(&ffmpeg)
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-i")
+        .arg(path)
+        .arg("-frames:v")
+        .arg("1")
+        .arg("-f")
+        .arg("rawvideo")
+        .arg("-pix_fmt")
+        .arg("rgba")
+        .arg("pipe:1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("failed to spawn ffmpeg for image decode: {e}"))?;
+
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("ffmpeg produced no stdout"))?;
+    let stderr = child.stderr.take();
+
+    let mut buf: Vec<u8> = Vec::with_capacity(expect_bytes.min(64 * 1024 * 1024));
+    {
+        use std::io::Read;
+        let _ = (&mut stdout)
+            .take(hard_cap as u64)
+            .read_to_end(&mut buf);
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| anyhow::anyhow!("failed to wait for ffmpeg image decode: {e}"))?;
+
+    let mut stderr_text = String::new();
+    if let Some(mut e) = stderr {
+        use std::io::Read as _;
+        let _ = e.read_to_string(&mut stderr_text);
+    }
+
+    if buf.len() < expected {
+        let detail = if stderr_text.trim().is_empty() {
+            format!(
+                "ffmpeg returned {} of {expected} expected bytes for {width}x{height} (status {status})",
+                buf.len()
+            )
+        } else {
+            format!(
+                "ffmpeg returned {} of {expected} expected bytes: {}",
+                buf.len(),
+                stderr_text.trim()
+            )
+        };
+        return Err(anyhow::anyhow!(detail));
+    }
+    buf.truncate(expected);
+
+    let buffer = image::RgbaImage::from_raw(width, height, buf)
+        .ok_or_else(|| anyhow::anyhow!("ffmpeg returned a malformed {width}x{height} frame"))?;
+    Ok(image::DynamicImage::ImageRgba8(buffer))
+}
+
+/// Read the pixel geometry of a still image with ffprobe.
+///
+/// Covers everything ffmpeg's image decoders accept, which is strictly more
+/// than the in-process `image` crate, and it reads the container's own header
+/// rather than trusting the file name — so a `.png` that is really an AVIF
+/// still resolves.
+fn probe_image_dimensions(path: &Path) -> Result<(u32, u32)> {
+    let ffprobe = find_ffprobe()?;
+    let output = StdCommand::new(&ffprobe)
+        .arg("-v")
+        .arg("error")
+        .arg("-print_format")
+        .arg("json")
+        .arg("-show_streams")
+        .arg("-select_streams")
+        .arg("v:0")
+        .arg(path)
+        .output()
+        .map_err(|e| anyhow::anyhow!("failed to run ffprobe on {}: {e}", path.display()))?;
+
+    if !output.status.success() {
+        return Err(anyhow::anyhow!(
+            "ffprobe could not read {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| anyhow::anyhow!("ffprobe returned malformed JSON for {}: {e}", path.display()))?;
+
+    let stream = parsed
+        .get("streams")
+        .and_then(|s| s.as_array())
+        .and_then(|a| a.first())
+        .ok_or_else(|| anyhow::anyhow!("{} has no video/image stream", path.display()))?;
+
+    let width = stream
+        .get("width")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| anyhow::anyhow!("{} reported no width", path.display()))? as u32;
+    let height = stream
+        .get("height")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| anyhow::anyhow!("{} reported no height", path.display()))? as u32;
+
+    if width == 0 || height == 0 {
+        return Err(anyhow::anyhow!("{} reported a {width}x{height} frame", path.display()));
+    }
+    Ok((width, height))
 }
 
 fn detect_image_format(path: &Path) -> Option<image::ImageFormat> {
@@ -1091,7 +1226,7 @@ impl FrameProvider for VideoProvider {
     }
 }
 
-// ─── AudioProvider (symphonia) ───────────────────────────────────────────────
+// ─── AudioProvider (symphonia, with an ffmpeg fallback) ──────────────────────
 
 pub struct AudioProvider {
     decoded: DecodedAudio,
@@ -1100,6 +1235,32 @@ pub struct AudioProvider {
 impl AudioProvider {
     pub fn open(path: &Path) -> Result<Self> {
         info!("Decoding audio: {}", path.display());
+        // symphonia is in-process and fast, and it covers WAV, AIFF, FLAC, MP3,
+        // AAC, MP4/M4A, Ogg (Vorbis/Opus/FLAC/Speex) and Musepack. It does NOT
+        // carry demuxers or decoders for ASF/WMA, Dolby AC-3/E-AC-3, DTS,
+        // TrueHD, AMR, Monkey's Audio, Sun AU or MIDI — all of which are in the
+        // format registry and all of which ffmpeg reads. So symphonia is the
+        // fast path and ffmpeg is the general path, exactly as the image decoder
+        // is layered. Neither is a gate.
+        match Self::open_symphonia(path) {
+            Ok(provider) => Ok(provider),
+            Err(symphonia_err) => {
+                debug!(
+                    "symphonia could not decode {} ({symphonia_err:#}); retrying via ffmpeg",
+                    path.display()
+                );
+                let decoded = decode_audio_via_ffmpeg(path).with_context(|| {
+                    format!(
+                        "Failed to open audio: {} (in-process decoder: {symphonia_err:#})",
+                        path.display()
+                    )
+                })?;
+                Ok(Self { decoded })
+            }
+        }
+    }
+
+    fn open_symphonia(path: &Path) -> Result<Self> {
         let file = std::fs::File::open(path)
             .with_context(|| format!("Failed to open audio: {}", path.display()))?;
         let mss = MediaSourceStream::new(Box::new(file), Default::default());
@@ -1167,6 +1328,146 @@ impl AudioProvider {
     pub fn decoded(&self) -> &DecodedAudio {
         &self.decoded
     }
+}
+
+/// Decode any audio file ffmpeg can read into interleaved `f32` PCM.
+///
+/// This is the general audio decoder, used as the fallback when symphonia
+/// cannot handle the container or codec. It is what makes the whole audio
+/// registry editable rather than "recognised but silent":
+///
+/// - ffmpeg's container set covers ASF (`.wma`), Matroska, MPEG-TS, MXF, MP4,
+///   Ogg, FLV, VOB and every other container in `formats::AUDIO_EXTENSIONS`.
+/// - ffmpeg's decoder set covers AC-3, E-AC-3, DTS, TrueHD, WMA Pro/Lossless,
+///   AMR, A-law, mu-law, PCM variants and every lossless codec in the registry.
+///
+/// Audio is decoded to `f32le` on stdout rather than through a temp file, which
+/// keeps this single-shot with no temp-path or cleanup concerns, and `-vn`
+/// guarantees only the audio stream is taken even for files that also carry a
+/// picture track.
+pub fn decode_audio_via_ffmpeg(path: &Path) -> Result<DecodedAudio> {
+    let ffmpeg = find_ffmpeg()?;
+
+    // Geometry first: raw PCM carries no header, so the sample rate and channel
+    // count have to come from the container's own header.
+    let (sample_rate, channels) = probe_audio_geometry(path)?;
+
+    let mut child = StdCommand::new(&ffmpeg)
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-i")
+        .arg(path)
+        .arg("-vn")
+        .arg("-f")
+        .arg("f32le")
+        .arg("-acodec")
+        .arg("pcm_f32le")
+        .arg("pipe:1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("failed to spawn ffmpeg for audio decode: {e}"))?;
+
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("ffmpeg produced no stdout"))?;
+    let stderr = child.stderr.take();
+
+    let mut raw: Vec<u8> = Vec::new();
+    {
+        use std::io::Read;
+        let _ = (&mut stdout).take(4 * 1024 * 1024 * 1024u64).read_to_end(&mut raw);
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| anyhow::anyhow!("failed to wait for ffmpeg audio decode: {e}"))?;
+
+    let mut stderr_text = String::new();
+    if let Some(mut e) = stderr {
+        use std::io::Read as _;
+        let _ = e.read_to_string(&mut stderr_text);
+    }
+
+    let frame_bytes = std::mem::size_of::<f32>();
+    if raw.len() < frame_bytes {
+        let detail = if stderr_text.trim().is_empty() {
+            format!("ffmpeg produced no audio samples (status {status})")
+        } else {
+            format!("ffmpeg produced no audio samples: {}", stderr_text.trim())
+        };
+        return Err(anyhow::anyhow!(detail));
+    }
+    // Drop a trailing partial sample rather than reading past the buffer.
+    let usable = raw.len() - (raw.len() % frame_bytes);
+    let samples: Vec<f32> = raw[..usable]
+        .chunks_exact(frame_bytes)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+
+    let duration_secs = samples.len() as f64 / (sample_rate as f64 * channels as f64);
+    info!(
+        "Audio decoded via ffmpeg: {}Hz, {}ch, {:.1}s",
+        sample_rate, channels, duration_secs
+    );
+    Ok(DecodedAudio {
+        sample_rate,
+        channels,
+        data: samples,
+    })
+}
+
+/// Read an audio stream's sample rate and channel count with ffprobe.
+///
+/// Falls back to the container's first stream, and to 48 kHz stereo when even
+/// that is absent, because the resampler downstream can fix a rate but cannot
+/// invent a channel count.
+fn probe_audio_geometry(path: &Path) -> Result<(u32, u16)> {
+    let ffprobe = find_ffprobe()?;
+    let output = StdCommand::new(&ffprobe)
+        .arg("-v")
+        .arg("error")
+        .arg("-print_format")
+        .arg("json")
+        .arg("-show_streams")
+        .arg("-select_streams")
+        .arg("a:0")
+        .arg(path)
+        .output()
+        .map_err(|e| anyhow::anyhow!("failed to run ffprobe on {}: {e}", path.display()))?;
+
+    if !output.status.success() {
+        return Err(anyhow::anyhow!(
+            "ffprobe found no audio stream in {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| anyhow::anyhow!("ffprobe returned malformed JSON for {}: {e}", path.display()))?;
+
+    let stream = parsed
+        .get("streams")
+        .and_then(|s| s.as_array())
+        .and_then(|a| a.first())
+        .ok_or_else(|| anyhow::anyhow!("{} has no audio stream", path.display()))?;
+
+    let sample_rate = stream
+        .get("sample_rate")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|r| *r > 0)
+        .unwrap_or(48000);
+    let channels = stream
+        .get("channels")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|c| *c > 0)
+        .unwrap_or(2) as u16;
+
+    Ok((sample_rate, channels))
 }
 
 fn extract_samples(audio_buf: &AudioBufferRef, out: &mut Vec<f32>) {
@@ -1239,8 +1540,11 @@ impl AssetStore {
             if p.exists() {
                 return Some(p);
             }
-            // Try common extensions if bare file not found
-            for ext in &["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm"] {
+            // Content-addressed assets are stored under their hash with no
+            // extension. Probing every extension in the registry is cheap
+            // (a stat call each) and is what makes an extensionless asset
+            // resolvable at all.
+            for ext in formats::all_extensions() {
                 let p_ext = self.assets_dir.join(format!("{}.{}", hash, ext));
                 if p_ext.exists() {
                     return Some(p_ext);
@@ -1279,32 +1583,23 @@ impl AssetStore {
             }
         }
         let path = resolved.ok_or_else(|| anyhow::anyhow!("Asset not found: {}", src))?;
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        let provider: Arc<dyn FrameProvider> = match ext.as_str() {
-            "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" | "tiff" | "tif" => {
-                Arc::new(ImageProvider::open(&path)?)
-            }
-            "mp4" | "mov" | "avi" | "mkv" | "webm" | "mpg" | "mpeg" => {
-                Arc::new(VideoProvider::open(&path).await?)
-            }
-            _ => {
-                // Try to detect type from file header (for extensionless assets)
-                let detected = detect_file_type(&path);
-                match detected.as_deref() {
-                    Some("png") | Some("jpg") => Arc::new(ImageProvider::open(&path)?),
-                    Some("mp4") => Arc::new(VideoProvider::open(&path).await?),
-                    _ => anyhow::bail!("Unsupported asset: {} ({})", ext, path.display()),
-                }
-            }
+        let (class, detected_by) = formats::class_for_path_or_content(&path);
+        // An extension decides only WHICH decoder to try first. Anything that is
+        // not a still picture goes to the video stack, which is ffmpeg and
+        // therefore decodes every container in the registry — `ts`, `mxf`,
+        // `flv`, `wmv`, `asf`, `vob`, `ogv`, `dv`, `3gp`, `y4m` and anything a
+        // future ffmpeg adds. There is deliberately no rejection arm left: an
+        // unrecognised file is one ffmpeg error message instead of a hardcoded
+        // list that would have to be edited every time a format is added.
+        let provider: Arc<dyn FrameProvider> = match class {
+            MediaClass::Image => Arc::new(ImageProvider::open(&path)?),
+            _ => Arc::new(VideoProvider::open(&path).await?),
         };
         tracing::info!(
-            "[ASSET_PROVIDER] uri={} provider_created=true type={}",
+            "[ASSET_PROVIDER] uri={} provider_created=true class={} detected_by={}",
             src,
-            ext
+            class.as_str(),
+            detected_by.as_str()
         );
         self.providers.insert(src.to_string(), provider.clone());
         Ok(provider)
