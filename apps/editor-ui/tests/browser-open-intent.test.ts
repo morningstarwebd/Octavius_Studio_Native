@@ -48,24 +48,29 @@ test("OPEN-INTENT: the granted tools include browser_open", () => {
 	);
 });
 
-test("OPEN-INTENT: a stopped browser renders no manual Open affordance", () => {
-	// The agent is the only thing that opens the browser. The stopped-state card
-	// and its "Open browser" button stay gone.
+test("OPEN-INTENT: opening the browser is a host operation, not an agent one", () => {
+	// Phase 2 reverses the old "agent opens, not a button" stance: the Window
+	// menu can open the browser without Agent X, and the panel seeds
+	// `ensureEmbedded` itself. What MUST hold is that the manual path does not
+	// force the user into the agent — no `browser_open` call, no tool run.
 	const src = readFileSync(
 		"src/features/browser-agent/browser-agent-window.tsx",
 		"utf8",
 	);
-	assert.ok(
-		!/Open browser/.test(src),
-		"the manual Open button must not come back — the user opens the browser",
+	assert.match(
+		src,
+		/\.ensureEmbedded\(\)/,
+		"the manual path opens via the native host, not via a browser tool",
 	);
 	assert.ok(
-		!/Browser stopped\./.test(src),
-		"the stopped-state prompt must not come back",
+		!/browserService\.open\(|octavius_browser_open/.test(src),
+		"the manual path must not route through the browser_open agent tool",
 	);
+	// And the stopped-browser null-out is gone: a stopped browser must still let
+	// the user reach the native host, not vanish.
 	assert.ok(
-		/if\s*\(!status\?\.running\)\s*\{\s*return null;\s*\}/.test(src),
-		"a stopped browser must return null, not render some other surface",
+		!/if\s*\(!status\?\.running\)\s*\{\s*return null;\s*\}/.test(src),
+		"a stopped browser must not render null — that hides the only way back in",
 	);
 });
 
@@ -86,8 +91,8 @@ test("VISIBILITY: the panel learns the browser opened from the host, not a snaps
 	);
 	assert.match(
 		src,
-		/setHidden\(false\)/,
-		"an agent-triggered open must reveal a panel the user had hidden",
+		/setBrowserWorkspaceOpen\(true\)/,
+		"an agent-triggered open must reveal a workspace the user had closed",
 	);
 	// The hook only wires its observer once the element exists, so `running` has
 	// to be part of `enabled`: otherwise the effect ran while the surface was
