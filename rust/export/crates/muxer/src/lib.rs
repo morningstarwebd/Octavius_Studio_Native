@@ -10,6 +10,12 @@ use tracing::{debug, info};
 // FFmpeg/ffprobe resolution is centralized in `ner_decoder::resolve_tool`
 // (env override, bundled-next-to-exe, filesystem PATH scan, unix paths,
 // where/which) so decode, mux and the native app use ONE resolver (Rule A).
+pub mod profiles;
+
+pub use profiles::{AudioBitDepth, IncompatibleFormat, MuxProfile};
+
+use ner_protocol::messages::{AudioCodec, Container, Quality, VideoCodec};
+
 pub fn find_ffmpeg() -> Result<String> {
     ner_decoder::find_ffmpeg()
 }
@@ -18,11 +24,52 @@ pub fn find_ffprobe() -> Result<String> {
     ner_decoder::find_ffprobe()
 }
 
+/// Mux rendered frames into a video file.
+///
+/// Named for the format it historically produced and still produces by default.
+/// Every other output is reached by attaching a [`MuxProfile`] with
+/// [`Mp4Muxer::with_profile`]; the name is kept because four call sites and a
+/// pile of tests use it, and renaming a type to describe one of twenty formats
+/// would be worse than a slightly historical name.
 pub struct Mp4Muxer {
     width: u32,
     height: u32,
     fps: u32,
     color_range: ColorRange,
+    /// The resolved export target. Defaults to H.264/AAC in MP4, which is
+    /// exactly what this type produced before the profile existed.
+    profile: MuxProfile,
+}
+
+/// The export target every `Mp4Muxer` starts from: H.264, AAC, MP4, high
+/// quality, full-range colour.
+///
+/// Spelled out once so the default is auditable rather than implicit in four
+/// separate `match` arms.
+pub fn default_profile() -> MuxProfile {
+    MuxProfile::new(
+        Container::Mp4,
+        VideoCodec::H264,
+        AudioCodec::Aac,
+        Quality::High,
+        ColorRange::Full,
+    )
+    .expect("the default export profile is legal by construction")
+}
+
+/// ProRes 4444 with alpha: what the connector bake hands Premiere and Resolve.
+///
+/// Video-only on purpose. A `mov_prores` bake is a picture pass, and attaching
+/// audio would mean a second mux the bake already does not perform.
+pub fn prores_profile() -> MuxProfile {
+    MuxProfile::new(
+        Container::Mov,
+        VideoCodec::Prores4444,
+        AudioCodec::None,
+        Quality::High,
+        ColorRange::Full,
+    )
+    .expect("the ProRes 4444 profile is legal by construction")
 }
 
 impl Mp4Muxer {
@@ -32,17 +79,102 @@ impl Mp4Muxer {
             height,
             fps,
             color_range: ColorRange::Full,
+            profile: default_profile(),
         }
     }
 
     /// Set the color range for ffmpeg encoding metadata.
+    ///
+    /// Kept as its own builder method because callers already use it and it is
+    /// meaningful on its own; it also updates the attached profile so the two
+    /// can never disagree.
     pub fn with_color_range(mut self, range: ColorRange) -> Self {
         self.color_range = range;
+        self.profile = self
+            .profile
+            .clone()
+            .with_color_range(range);
         self
     }
 
-    /// Mux video frames and optional audio into an MP4 file.
-    /// Writes to a temp file first, then atomically renames on success.
+    /// Choose the output format.
+    ///
+    /// # Errors
+    ///
+    /// The illegal-pairing sentence from [`MuxProfile::validate`], which names
+    /// both the container and the codec and lists the legal alternatives. A
+    /// refusal here happens before a single frame is rendered.
+    pub fn try_with_profile(
+        self,
+        container: Container,
+        video: VideoCodec,
+        audio: AudioCodec,
+        quality: Quality,
+    ) -> Result<Self, IncompatibleFormat> {
+        let profile = MuxProfile::new(container, video, audio, quality, self.color_range)?;
+        Ok(Self {
+            profile,
+            ..self
+        })
+    }
+
+    /// Choose the output format from a whole `ExportSettings`.
+    pub fn try_with_settings(
+        self,
+        settings: &ner_protocol::messages::ExportSettings,
+    ) -> Result<Self, IncompatibleFormat> {
+        let profile = MuxProfile::from_settings(settings)?;
+        Ok(Self {
+            color_range: settings.color_range,
+            profile,
+            ..self
+        })
+    }
+
+    /// The resolved target, for logging and for callers that need to name the
+    /// output extension.
+    pub fn profile(&self) -> &MuxProfile {
+        &self.profile
+    }
+
+    /// Whether this export writes a directory of pictures rather than a file.
+    pub fn is_sequence(&self) -> bool {
+        self.profile.is_sequence()
+    }
+
+    /// Append this profile's `-c:v … -pix_fmt … -crf … -color_range …` to a
+    /// command.
+    ///
+    /// The single place encoder arguments are produced. All three mux paths call
+    /// this, which is the whole point: they used to carry four hand-copied
+    /// versions of the same `libx264 -pix_fmt yuv420p -crf 18` block.
+    fn push_video_args(&self, cmd: &mut Command) {
+        for arg in self.profile.video_args() {
+            cmd.arg(arg);
+        }
+    }
+
+    /// Append this profile's audio arguments.
+    fn push_audio_args(&self, cmd: &mut Command, has_audio: bool) {
+        if has_audio && self.profile.has_audio() {
+            for arg in self.profile.audio_args() {
+                cmd.arg(arg);
+            }
+        } else {
+            cmd.arg("-an");
+        }
+    }
+
+    /// Mux rendered frames and optional audio into the profile's output format.
+    ///
+    /// For a container this writes to a temp file and atomically renames on
+    /// success, so a cancelled or failed export never leaves a half-written file
+    /// where the user expects their movie.
+    ///
+    /// A picture sequence is different: the output is a RUN of numbered files,
+    /// not one file, so there is nothing to rename atomically. ffmpeg writes them
+    /// straight to the caller's pattern, and the temp-file trick would rename a
+    /// path that was never created.
     pub fn mux(
         &self,
         frames: &[EncodedChunk],
@@ -61,8 +193,17 @@ impl Mp4Muxer {
             fs::create_dir_all(parent).context("Failed to create output directory")?;
         }
 
-        // Atomic write: write to temp file, rename on success
-        let tmp_path = output.with_extension("mp4.tmp");
+        if self.profile.is_sequence() {
+            return self.mux_sequence(frames, output, cancel_token);
+        }
+
+        // Atomic write: write to temp file, rename on success.
+        //
+        // The temp name carries the real extension, because ffmpeg picks its
+        // muxer from the OUTPUT filename's extension when `-f` is absent, and a
+        // `foo.mov.tmp` would otherwise be muxed as something arbitrary. The
+        // format is also passed explicitly, so this is belt and braces.
+        let tmp_path = output.with_extension(format!("{}.tmp", self.profile.extension()));
 
         if let Some(token) = cancel_token {
             if token.is_cancelled() {
@@ -114,6 +255,176 @@ impl Mp4Muxer {
         }
     }
 
+    /// Write a run of numbered picture files — no audio, no container, no rename.
+    ///
+    /// The output pattern must contain a printf-style frame index (`%06d`),
+    /// because that is how ffmpeg's `image2` muxer names the run and how every
+    /// NLE expects to read it back.
+    fn mux_sequence(
+        &self,
+        frames: &[EncodedChunk],
+        pattern: &Path,
+        cancel_token: Option<&CancellationToken>,
+    ) -> Result<()> {
+        let pattern_str = pattern.to_string_lossy().into_owned();
+        if !pattern_str.contains('%') {
+            anyhow::bail!(
+                "a picture sequence needs a frame-number pattern like 'shot-%06d.png', \
+                 but got '{pattern_str}'"
+            );
+        }
+        if let Some(token) = cancel_token {
+            if token.is_cancelled() {
+                anyhow::bail!("Export cancelled");
+            }
+        }
+
+        let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for sequence export")?;
+        match self.mux_sequence_streaming(frames, pattern, &ffmpeg_path) {
+            Ok(()) => {}
+            Err(e) => {
+                debug!("Sequence streaming write failed ({}), falling back to PNG frames", e);
+                self.mux_sequence_png_fallback(frames, pattern, &ffmpeg_path)?;
+            }
+        }
+
+        // Prove the run exists. ffmpeg can exit zero having written nothing if
+        // the pattern matched no frames, and an empty folder handed to another
+        // editor looks like a successful export of nothing.
+        let dir = pattern.parent().unwrap_or(Path::new("."));
+        let stem = pattern
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .split('%')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let extension = self.profile.extension();
+        let written = fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| {
+                        let name = e.file_name();
+                        let name = name.to_string_lossy();
+                        name.starts_with(&stem) && name.ends_with(extension)
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        anyhow::ensure!(
+            written > 0,
+            "the sequence export produced no files at '{pattern_str}'"
+        );
+        info!("Picture sequence written: {written} frames ({pattern_str})");
+        Ok(())
+    }
+
+    /// Stream raw RGBA into ffmpeg's `image2` muxer, one picture per frame.
+    fn mux_sequence_streaming(
+        &self,
+        frames: &[EncodedChunk],
+        pattern: &Path,
+        ffmpeg_path: &str,
+    ) -> Result<()> {
+        let mut cmd = Command::new(ffmpeg_path);
+        cmd.arg("-y")
+            .arg("-f")
+            .arg("rawvideo")
+            .arg("-pix_fmt")
+            .arg("rgba")
+            .arg("-s")
+            .arg(format!("{}x{}", self.width, self.height))
+            .arg("-framerate")
+            .arg(self.fps.to_string())
+            .arg("-i")
+            .arg("pipe:0");
+        // `-start_number 0` is what makes the run start at frame 0, which is
+        // what a NLE assumes when it reads the folder.
+        cmd.arg("-start_number").arg("0");
+        cmd.arg("-c:v").arg(match self.profile.video {
+            VideoCodec::Png => "png",
+            VideoCodec::Exr => "exr",
+            VideoCodec::Dpx => "dpx",
+            VideoCodec::Jpeg => "mjpeg",
+            VideoCodec::Targa => "targa",
+            _ => "png",
+        });
+        cmd.arg("-pix_fmt")
+            .arg(self.profile.video_traits().map(|t| t.pixel_format).unwrap_or("rgba"));
+        cmd.arg("-f").arg("image2").arg(pattern)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd
+            .spawn()
+            .context("Failed to spawn ffmpeg for sequence export")?;
+        {
+            let stdin = child.stdin.as_mut().context("Failed to open ffmpeg stdin")?;
+            use std::io::Write;
+            for frame in frames {
+                stdin
+                    .write_all(&frame.rgba)
+                    .context("Failed to write frame to ffmpeg stdin")?;
+            }
+        }
+        let status = child
+            .wait()
+            .context("Failed to wait for ffmpeg sequence export")?;
+        if !status.success() {
+            anyhow::bail!("ffmpeg sequence export failed with status: {status}");
+        }
+        Ok(())
+    }
+
+    /// Fallback: write PNGs to a temp folder, then let ffmpeg convert the run.
+    ///
+    /// Only reached when the raw pipe fails, which on some builds happens for
+    /// EXR and DPX because their encoders want a seekable output.
+    fn mux_sequence_png_fallback(
+        &self,
+        frames: &[EncodedChunk],
+        pattern: &Path,
+        ffmpeg_path: &str,
+    ) -> Result<()> {
+        let temp_dir = tempfile::tempdir().context("Failed to create temp directory")?;
+        let frames_dir = temp_dir.path().join("frames");
+        fs::create_dir_all(&frames_dir).context("Failed to create frames directory")?;
+        for (i, frame) in frames.iter().enumerate() {
+            let png_path = frames_dir.join(format!("frame_{i:06}.png"));
+            let img = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
+                .context("Failed to create image from frame data")?;
+            img.save(&png_path)
+                .with_context(|| format!("Failed to save frame {i}"))?;
+        }
+
+        let mut cmd = Command::new(ffmpeg_path);
+        cmd.arg("-y")
+            .arg("-framerate")
+            .arg(self.fps.to_string())
+            .arg("-start_number")
+            .arg("0")
+            .arg("-i")
+            .arg(frames_dir.join("frame_%06d.png"));
+        for arg in self.profile.video_args() {
+            cmd.arg(arg);
+        }
+        cmd.arg("-f").arg("image2").arg(pattern);
+
+        let out = cmd
+            .output()
+            .context("Failed to execute ffmpeg for sequence PNG fallback")?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "ffmpeg sequence PNG fallback failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        Ok(())
+    }
+
     /// Stream raw RGBA frames to ffmpeg stdin (no PNG intermediates).
     fn mux_streaming(
         &self,
@@ -139,32 +450,12 @@ impl Mp4Muxer {
             cmd.arg("-i").arg(audio);
         }
 
-        cmd.arg("-c:v")
-            .arg("libx264")
-            .arg("-pix_fmt")
-            .arg("yuv420p")
-            .arg("-crf")
-            .arg("18")
-            .arg("-preset")
-            .arg("ultrafast");
+        self.push_video_args(&mut cmd);
+        self.push_audio_args(&mut cmd, audio_path.is_some());
 
-        // Color range metadata for sRGB/PC content
-        match self.color_range {
-            ColorRange::Full => {
-                cmd.arg("-color_range").arg("pc");
-            }
-            ColorRange::Limited => {
-                cmd.arg("-color_range").arg("tv");
-            }
+        if let Some(format) = self.profile.ffmpeg_format() {
+            cmd.arg("-f").arg(format);
         }
-
-        if audio_path.is_some() {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("192k");
-        } else {
-            cmd.arg("-an");
-        }
-
-        cmd.arg("-f").arg("mp4");
 
         cmd.arg(output_path)
             .stdin(Stdio::piped())
@@ -230,32 +521,12 @@ impl Mp4Muxer {
             cmd.arg("-i").arg(audio);
         }
 
-        cmd.arg("-c:v")
-            .arg("libx264")
-            .arg("-pix_fmt")
-            .arg("yuv420p")
-            .arg("-crf")
-            .arg("18")
-            .arg("-preset")
-            .arg("medium");
+        self.push_video_args(&mut cmd);
+        self.push_audio_args(&mut cmd, audio_path.is_some());
 
-        // Color range metadata for sRGB/PC content
-        match self.color_range {
-            ColorRange::Full => {
-                cmd.arg("-color_range").arg("pc");
-            }
-            ColorRange::Limited => {
-                cmd.arg("-color_range").arg("tv");
-            }
+        if let Some(format) = self.profile.ffmpeg_format() {
+            cmd.arg("-f").arg(format);
         }
-
-        if audio_path.is_some() {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("192k");
-        } else {
-            cmd.arg("-an");
-        }
-
-        cmd.arg("-f").arg("mp4");
         cmd.arg(output_path);
 
         let output = cmd
@@ -290,7 +561,7 @@ impl Mp4Muxer {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).context("Failed to create output directory")?;
         }
-        let tmp_path = output.with_extension("mp4.stream.tmp");
+        let tmp_path = output.with_extension(format!("{}.stream.tmp", self.profile.extension()));
         let _ = fs::remove_file(&tmp_path);
 
         let audio_file = if let Some((samples, sr, ch)) = audio {
@@ -324,32 +595,16 @@ impl Mp4Muxer {
         if let Some(audio) = &audio_file {
             cmd.arg("-i").arg(audio);
         }
-        cmd.arg("-c:v")
-            .arg("libx264")
-            .arg("-pix_fmt")
-            .arg("yuv420p")
-            .arg("-crf")
-            .arg("18")
-            .arg("-preset")
-            .arg("ultrafast");
+        // `-threads 1` goes before the codec block so the determinism flag
+        // cannot be reordered after the encoder by a later append.
         if deterministic {
-            // Single-threaded x264 → byte-identical output for identical input.
             cmd.arg("-threads").arg("1");
         }
-        match self.color_range {
-            ColorRange::Full => {
-                cmd.arg("-color_range").arg("pc");
-            }
-            ColorRange::Limited => {
-                cmd.arg("-color_range").arg("tv");
-            }
+        self.push_video_args(&mut cmd);
+        self.push_audio_args(&mut cmd, audio_file.is_some());
+        if let Some(format) = self.profile.ffmpeg_format() {
+            cmd.arg("-f").arg(format);
         }
-        if audio_file.is_some() {
-            cmd.arg("-c:a").arg("aac").arg("-b:a").arg("192k");
-        } else {
-            cmd.arg("-an");
-        }
-        cmd.arg("-f").arg("mp4");
         cmd.arg(&tmp_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -450,9 +705,28 @@ impl StreamHandle {
 
 impl Mp4Muxer {
     /// Mux RGBA frames to a ProRes 4444 MOV with alpha (for connector bakes).
-    /// Uses prores_ks, profile 4444, yuva444p10le — Premiere/Resolve import this with alpha preserved.
+    /// Uses prores_ks, profile 4444, yuva444p10le — Premiere/Resolve import this
+    /// with alpha preserved.
+    ///
+    /// This is the one format that already had a dedicated path. It is kept as a
+    /// named method because the connector bake depends on the alpha-carrying
+    /// profile being chosen deliberately, but the arguments themselves now come
+    /// from [`MuxProfile`] rather than being written out again here. When the
+    /// generic [`Mp4Muxer::mux`] is given that same profile it produces an
+    /// identical encode.
     pub fn mux_prores(
         &self,
+        frames: &[EncodedChunk],
+        output_path: &str,
+        cancel_token: Option<&CancellationToken>,
+    ) -> Result<()> {
+        Self::mux_prores_using(self, frames, output_path, cancel_token)
+    }
+
+    /// ProRes 4444 mux against an explicit muxer, so the connector bake can
+    /// reuse one configured muxer without mutating the caller's copy.
+    fn mux_prores_using(
+        muxer: &Mp4Muxer,
         frames: &[EncodedChunk],
         output_path: &str,
         cancel_token: Option<&CancellationToken>,
@@ -472,7 +746,7 @@ impl Mp4Muxer {
         }
         let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for ProRes mux")?;
         // Try streaming raw RGBA → prores_ks
-        match self.mux_prores_streaming(frames, &tmp_path, &ffmpeg_path) {
+        match muxer.mux_prores_streaming(frames, &tmp_path, &ffmpeg_path) {
             Ok(()) => {
                 fs::rename(&tmp_path, output).context("Failed to rename ProRes temp file")?;
                 info!("ProRes MOV created: {}", output_path);
@@ -480,7 +754,7 @@ impl Mp4Muxer {
             }
             Err(e) => {
                 debug!("ProRes streaming mux failed ({}), falling back to PNG", e);
-                self.mux_prores_png_fallback(frames, &tmp_path, &ffmpeg_path)?;
+                muxer.mux_prores_png_fallback(frames, &tmp_path, &ffmpeg_path)?;
                 fs::rename(&tmp_path, output).context("Failed to rename ProRes temp file")?;
                 info!("ProRes MOV created (PNG fallback): {}", output_path);
                 Ok(())
@@ -505,16 +779,11 @@ impl Mp4Muxer {
             .arg("-framerate")
             .arg(self.fps.to_string())
             .arg("-i")
-            .arg("pipe:0")
-            .arg("-c:v")
-            .arg("prores_ks")
-            .arg("-profile:v")
-            .arg("4444")
-            .arg("-pix_fmt")
-            .arg("yuva444p10le")
-            .arg("-alpha_bits")
-            .arg("16")
-            .arg("-f")
+            .arg("pipe:0");
+        for arg in prores_profile().video_args() {
+            cmd.arg(arg);
+        }
+        cmd.arg("-f")
             .arg("mov")
             .arg(output_path)
             .stdin(Stdio::piped())
@@ -565,18 +834,11 @@ impl Mp4Muxer {
             .arg("-framerate")
             .arg(self.fps.to_string())
             .arg("-i")
-            .arg(frames_dir.join("frame_%06d.png"))
-            .arg("-c:v")
-            .arg("prores_ks")
-            .arg("-profile:v")
-            .arg("4444")
-            .arg("-pix_fmt")
-            .arg("yuva444p10le")
-            .arg("-alpha_bits")
-            .arg("16")
-            .arg("-f")
-            .arg("mov")
-            .arg(output_path);
+            .arg(frames_dir.join("frame_%06d.png"));
+        for arg in prores_profile().video_args() {
+            cmd.arg(arg);
+        }
+        cmd.arg("-f").arg("mov").arg(output_path);
         let output = cmd
             .output()
             .context("Failed to execute ffmpeg for ProRes PNG fallback")?;
