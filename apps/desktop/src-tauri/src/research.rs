@@ -419,36 +419,58 @@ mod tests {
     }
 
     #[test]
-    fn the_adapter_still_waits_for_a_new_tab_to_be_ready() {
-        // The other half of the same dependency, in the file that satisfies it.
-        // Asserted here because the failure mode is silent: without the wait,
-        // extraction returns an empty DOM and reports every field missing, which
-        // looks exactly like a page that publishes nothing.
+    fn a_navigation_is_settled_before_the_page_is_read() {
+        // The AwaitingHuman property this used to guard, at the place it now lives.
         //
-        // The mechanism is now stronger than the `waitReady` this test used to
-        // name. `Target.createTarget(url)` leaves the tab on about:blank with
-        // readyState "complete", so a readyState poll returned instantly and
-        // `observe()` read about:blank — the reason a live search page came
-        // back as "0 results". The adapter stamps the placeholder document and
-        // waits for that stamp to disappear.
-        let adapter = include_str!("../browser/../../../../services/browser-agent-runtime/src/adapter.mjs");
-        let create = adapter
-            .split("async createTab")
+        // It was asserted against the Node worker's `adapter.mjs`, which stamped
+        // the placeholder document and waited for that stamp to disappear. That
+        // file is gone; the risk it described is not. `host::navigate` dispatches
+        // `ICoreWebView2Controller::Navigate` and returns immediately — it does
+        // NOT wait — so anything that reads the page straight afterwards reads
+        // whatever is there yet. Extraction is exactly that shape: capture a tab,
+        // then read its source.
+        //
+        // The embedded transport owns the wait instead, and this pins it there so
+        // the next person to add a read-after-navigate path finds the guarantee
+        // already written down.
+        let transport = include_str!("browser/embedded.rs");
+        let settle = transport
+            .split("fn settle_document")
             .nth(1)
-            .expect("createTab must exist");
-        let create = create.split("\n  }").next().unwrap_or(create);
+            .and_then(|rest| rest.split("\n    }").next())
+            .expect("settle_document must exist on the embedded transport");
         assert!(
-            create.contains("stampDocument"),
-            "createTab must stamp the placeholder document before waiting"
+            settle.contains("document.readyState"),
+            "settling must read document.readyState, not guess",
         );
         assert!(
-            create.contains("waitForNavigation"),
-            "createTab must wait for the new document before the tab is observed"
+            settle.contains("deadline"),
+            "settling must be bounded — an unbounded poll is a hang wearing a loop's name",
         );
-        assert!(
-            !create.contains("waitReady"),
-            "the stale readyState wait must not return to createTab"
-        );
+
+        // Every path that navigates and then perceives must settle first. A
+        // navigate that forgets is the exact defect: the page reads as empty and
+        // reports every field missing, which looks like a page that publishes
+        // nothing.
+        for (name, marker) in [
+            ("navigate", "self.settle_document(tab)?;"),
+            ("reload", "self.settle_document(tab)?;"),
+            ("travel", "self.settle_document(tab)?;"),
+        ] {
+            let body = transport
+                .split(&format!("pub fn {name}("))
+                .nth(1)
+                .or_else(|| {
+                    name.eq("travel")
+                        .then(|| transport.split("fn travel(").nth(1))
+                        .flatten()
+                })
+                .expect("the navigation entry point must exist");
+            assert!(
+                body.contains(marker),
+                "{name} must settle the document before it perceives",
+            );
+        }
     }
 
     #[test]
