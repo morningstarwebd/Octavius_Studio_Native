@@ -17,6 +17,10 @@
  *   `snapshot` argument is used only for fps/dimensions (the render source of
  *   truth is the native project, which the shell keeps in sync via the native
  *   bridge).
+ * - The output format (container, video codec, audio codec, quality) travels in
+ *   `octavius_export_start` and is validated by the Rust rulebook before any
+ *   rendering happens. Omitted means H.264 in MP4 with AAC, which is what this
+ *   adapter always produced before formats were selectable.
  *
  * Backend selection: `resolveExportTransport()` reads
  * `localStorage["octavius.exportBackend"]` (`"tauri-ipc"` | `"legacy-ws"`).
@@ -26,6 +30,7 @@
  */
 
 import type { ExportSnapshot } from "./export/types";
+import { coerceFormat, defaultFormat, type ExportFormat } from "./export/export-formats";
 import { invokeNative, isNativeShell, listenNativeEvent } from "../bridge/native-event-bridge";
 import { nativeFileUrl } from "../bridge/native-asset-url";
 import type {
@@ -80,10 +85,21 @@ interface TauriExportDoneEvent {
 /**
  * Export via the in-process Tauri pipeline. Returns null outside the shell
  * (caller reports native-unavailable, same contract as `tryNativeExport`).
+ *
+ * `format` selects the output container, video codec, audio codec and quality.
+ * It is optional so every existing caller keeps working: omitted, the shell
+ * applies the documented default of H.264 in MP4 with AAC, which is exactly
+ * what it did before formats were selectable.
+ *
+ * An illegal pairing is refused by the shell BEFORE any rendering starts, with a
+ * sentence naming the container and the codec, so the failure arrives
+ * immediately rather than at the end of a long export. The UI does not offer
+ * one in the first place — see `export-formats.ts`.
  */
 export async function tryTauriExport(
   snapshot: ExportSnapshot,
   onProgress?: (progress: NativeExportProgress) => void,
+  format?: ExportFormat,
 ): Promise<NativeExportResult | null> {
   if (!isNativeShell()) return null;
 
@@ -97,12 +113,17 @@ export async function tryTauriExport(
   // Queue the export. Empty paths = Rust-owned working output
   // (`%TEMP%/native-export/{job_id}.mp4`); the UI copies to the user
   // destination afterwards via the save dialog.
+  const chosen = coerceFormat(format ?? defaultFormat());
   const jobId = await invoke("octavius_export_start", {
     outputPath: "",
     assetDir: "",
     fps: Math.max(1, Math.round(snapshot.fps)),
     width: snapshot.width,
     height: snapshot.height,
+    container: chosen.container,
+    codec: chosen.codec,
+    audioCodec: chosen.audio,
+    quality: chosen.quality,
   });
 
   return new Promise<NativeExportResult>((resolve, reject) => {
