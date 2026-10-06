@@ -225,6 +225,19 @@ mod tests {
             provenance_url: provenance.to_string(),
             tab_id: Some("tab-1".to_string()),
             trust: "untrusted-web-content".to_string(),
+            retrieval_method: crate::browser::research_candidates::RetrievalMethod::BrowserProbe,
+            evidence: direct.map(|url| {
+                crate::browser::research_candidates::evidence_statement(
+                    &crate::browser::research_candidates::ObservedMedia {
+                        url: url.to_string(),
+                        kind: crate::browser::research_candidates::ObservedMediaKind::Video,
+                        evidence: crate::browser::research_candidates::ObservedMediaEvidence::VideoElement,
+                        width: None,
+                        height: None,
+                        duration_ms: None,
+                    },
+                )
+            }),
         }
     }
 
