@@ -135,7 +135,8 @@ pub fn validate_perception(level: u8, intent: Option<&str>) -> Result<(), Refusa
 /// doing. §5.7 makes the cursor fallback automatic; it is not automatic here.
 pub fn check_ownership(model: &PageModel) -> Result<(), Refusal> {
     match model.ownership.owner {
-        Owner::Agent => Ok(()),
+        // Idle is actionable: nobody is driving, so the agent may.
+        Owner::None | Owner::Agent => Ok(()),
         Owner::User => Err(Refusal::OwnedByUser),
         Owner::Paused => Err(Refusal::Paused),
     }
