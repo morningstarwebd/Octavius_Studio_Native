@@ -993,20 +993,25 @@ fn begin_inner(
     }
 
     // Wait for the results page. The signal is the URL leaving HOME — and the
-    // question "has the URL changed?" is answered by a cheap document probe, not
-    // by a full page model. This loop used to perceive at L1 every 750ms, which
-    // is a ~1.4MB accessibility + DOM read per poll, on the one thread the
-    // editor paints from.
+    // URL now arrives from the native `NavigationStarting` event (Phase 5), which
+    // writes the tab cache the moment the navigation begins. This loop used to
+    // issue a CDP `Runtime.evaluate` every 750 ms, and before that a full L1
+    // perceive; it is now a lock read, so the wait no longer competes with the
+    // agent or the editor for the single WebView2 UI thread.
     let deadline = Instant::now() + RESULTS_TIMEOUT;
     let mut landed = false;
     while Instant::now() < deadline {
+        // `Some(url)` that is not HOME means the submit navigated. `None` means
+        // no event has landed yet — unknown, never "unchanged".
+        if let Some(url) = host.tab_url(&tab_id) {
+            if url != DUCKDUCKGO_HOME {
+                landed = true;
+                break;
+            }
+        }
         if !super::dispatch::cancellable_sleep(&host.cancellation(), POLL_INTERVAL) {
             ai_trace("research-start-step", "state=cancelled waiting for results");
             return Err("ACTION_CANCELLED: the search was stopped".to_string());
-        }
-        if current_url(host, app, &tab_id)?.as_deref() != Some(DUCKDUCKGO_HOME) {
-            landed = true;
-            break;
         }
     }
     if !landed {
