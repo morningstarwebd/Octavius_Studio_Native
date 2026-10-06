@@ -111,27 +111,188 @@ pub struct ExportSettings {
     pub codec: VideoCodec,
     pub container: Container,
     pub quality: Quality,
-    /// Missing on older clients → defaults to `Full` (PC/sRGB content).
+    /// Missing on older clients -> defaults to `Full` (PC/sRGB content).
     #[serde(default)]
     pub color_range: ColorRange,
+    /// Audio codec. `None` on older clients, which means "let the container
+    /// choose" — that keeps every pre-existing client on the behaviour it had
+    /// rather than silently changing its audio.
+    #[serde(default)]
+    pub audio: AudioCodec,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// The format an older client gets when it says nothing.
+///
+/// Every field has a documented default, so this is "the behaviour that used to
+/// be hardcoded": H.264 in MP4 with AAC at high quality. Call sites constructing
+/// an `ExportSettings` should use `..Default::default()` rather than naming
+/// every field, so that adding a format option later does not break them.
+impl Default for ExportSettings {
+    fn default() -> Self {
+        ExportSettings {
+            width: 0,
+            height: 0,
+            fps: 30,
+            codec: VideoCodec::H264,
+            container: Container::Mp4,
+            quality: Quality::High,
+            color_range: ColorRange::Full,
+            audio: AudioCodec::Unknown,
+        }
+    }
+}
+
+/// Video codec to encode with.
+///
+/// Every variant here is real and every one has an ffmpeg encoder, but they are
+/// NOT interchangeable: a codec only fits certain containers (ProRes only fits
+/// MOV, DNx only fits MOV/MXF, VP9 only fits WebM/Matroska) and each implies a
+/// pixel format. [`crate::messages`] deliberately does not encode those rules —
+/// see `ner_muxer::profiles`, which owns the matching table and validates a
+/// pairing before any process is spawned.
+///
+/// `Unknown` is the "older client" fallback: a client that does not know a codec
+/// sends a name this enum does not have, and the whole request is refused rather
+/// than silently downgraded to H.264.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum VideoCodec {
+    // ── Distribution / web ──
     H264,
     H265,
+    Av1,
     Vp9,
+    Vp8,
+
+    // ── Apple ProRes (MOV only; 4444 and RAW carry alpha) ──
+    Prores422,
+    Prores422Lt,
+    Prores422Hq,
+    Prores4444,
+    Prores4444Xq,
+    ProresRaw,
+
+    // ── Avid DNx (MOV and MXF only) ──
+    DnxHd,
+    DnxHr,
+    DnxHrLb,
+
+    // ── Broadcast / legacy ──
+    Mpeg2,
+    Mpeg4,
+    Jpeg2000,
+    Cineform,
+    Huffyuv,
+    Utvideo,
+    Uncompressed,
+
+    // ── Image-sequence outputs: one picture per frame, not a stream ──
+    Png,
+    Exr,
+    Dpx,
+    Jpeg,
+    Targa,
+
+    /// A codec this build does not know. Refused, never guessed.
+    #[serde(other)]
+    Unknown,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+impl Default for VideoCodec {
+    fn default() -> Self {
+        VideoCodec::H264
+    }
+}
+
+/// Output container.
+///
+/// The `*Sequence` variants are not containers at all: they produce a directory
+/// of numbered image files, which is how professional NLEs exchange intermediate
+/// and lossless work. They carry no audio, which is why they are modelled here
+/// rather than as a separate output kind — the user picks them from the same
+/// place, and the distinction is enforced in `ner_muxer::profiles`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Container {
     Mp4,
+    Mov,
+    Mxf,
+    Mkv,
+    Avi,
     Webm,
+    Flv,
+    MpegTs,
+    Ogg,
+    Mpeg2,
+
+    PngSequence,
+    ExrSequence,
+    DpxSequence,
+    JpegSequence,
+    TargaSequence,
+
+    /// A container this build does not know. Refused, never guessed.
+    #[serde(other)]
+    Unknown,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+impl Default for Container {
+    fn default() -> Self {
+        Container::Mp4
+    }
+}
+
+impl Container {
+    /// Whether this output is a directory of pictures rather than one file.
+    ///
+    /// Image sequences carry no audio and have no fast-start/metadata story, so
+    /// every audio and colour-metadata decision in `profiles` keys off this.
+    pub fn is_sequence(self) -> bool {
+        matches!(
+            self,
+            Container::PngSequence
+                | Container::ExrSequence
+                | Container::DpxSequence
+                | Container::JpegSequence
+                | Container::TargaSequence
+        )
+    }
+}
+
+/// Audio codec to encode with.
+///
+/// The container usually decides this — WebM will not take AAC, MP4 will not
+/// take Opus — so `profiles` supplies a default per container and only lets the
+/// caller override with a legal pairing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioCodec {
+    /// Explicitly no audio track. Distinct from "not specified".
+    None,
+    Aac,
+    Mp3,
+    /// Linear PCM. `pcm_s16le` at 16-bit, `pcm_s24le` at 24-bit.
+    Pcm,
+    Flac,
+    Opus,
+    Vorbis,
+    Ac3,
+    Eac3,
+    Alac,
+
+    /// An audio codec this build does not know. Refused, never guessed.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Default for AudioCodec {
+    fn default() -> Self {
+        // Resolved against the chosen container by `profiles`.
+        AudioCodec::Aac
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Quality {
     Low,
