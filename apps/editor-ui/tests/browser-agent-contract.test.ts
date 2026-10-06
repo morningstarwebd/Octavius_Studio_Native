@@ -85,3 +85,61 @@ test("browser observations are tagged untrusted with stale-ref support", () => {
 	assert.match(types, /pageStateId/);
 	assert.match(tools, /pageStateId/);
 });
+
+/**
+ * The wiring contract for a bridge command is stronger than "the name appears
+ * somewhere in the file": the name has to be an *argument to invokeNative*.
+ * A name that only ever appears in prose or in a comment is not a wire, and a
+ * bare substring assertion cannot tell the two apart.
+ */
+function invokesNative(name: string): RegExp {
+	return new RegExp(`invokeNative(?:<[^>]*>)?\\s*\\(\\s*"${name}"`);
+}
+
+/** Likewise for an event: the name has to be what we actually subscribe to. */
+function listensTo(name: string): RegExp {
+	return new RegExp(`listenNativeEvent(?:<[^>]*>)?\\s*\\(\\s*"${name}"`);
+}
+
+test("browser client invokes the research bridge by its exact wire name", () => {
+	// The research coordinator is the Agent X first-research path. These eight
+	// are the only way a research task advances, discovers, reports progress,
+	// escalates a wall, recovers, declares its asset goal and acquires a
+	// candidate. Renaming any of them on the Rust side is a silent break here,
+	// because the agent tool names are the SHORT form (`browser_research_*`)
+	// and do not appear in the client at all — only the bridge name does.
+	for (const command of [
+		"octavius_browser_research_start",
+		"octavius_browser_research_expand",
+		"octavius_browser_research_discover",
+		"octavius_browser_research_status",
+		"octavius_browser_research_takeover",
+		"octavius_browser_research_resume",
+		"octavius_browser_research_fulfill",
+		"octavius_browser_research_acquire",
+	])
+		assert.match(client, invokesNative(command));
+});
+
+test("the atomic surface placement and its geometry proof are both wired", () => {
+	// `set_surface` replaced the old set_bounds + set_visible pair, so a React
+	// mount cannot be observed showing the browser against the previous
+	// rectangle. `geometry_proof` is deliberately a *separate* call: set_surface
+	// answers "what did you apply?" (our own bookkeeping) while the proof answers
+	// "where is the child window, according to Windows?". Comparing a number
+	// against itself always agrees, which is how a placement bug stayed invisible.
+	for (const command of [
+		"octavius_browser_host_set_surface",
+		"octavius_browser_host_geometry_proof",
+	])
+		assert.match(client, invokesNative(command));
+});
+
+test("the host state and tab event streams are subscribed by name", () => {
+	// `browser-host-state` is what makes host visibility event-driven rather than
+	// a one-shot snapshot a panel can go stale on; `browser-tab-event` exists for
+	// the *failure* path of tab creation, which otherwise produced a rejected
+	// promise the user cannot tell from a request still in flight.
+	assert.match(client, listensTo("octavius://browser-host-state"));
+	assert.match(client, listensTo("octavius://browser-tab-event"));
+});
