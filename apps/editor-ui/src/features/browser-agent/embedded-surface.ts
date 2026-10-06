@@ -326,12 +326,13 @@ export function useEmbeddedBrowserSurface(
 			window.removeEventListener("scroll", schedule, true);
 			window.visualViewport?.removeEventListener("resize", onWindowResize);
 			dprQuery?.removeEventListener("change", onDprChange);
-			if (frame) cancelAnimationFrame(frame);
-			// Hide, not destroy: the session must survive the panel unmounting.
-			// Best-effort — there is nothing sensible to surface if the shell is
-			// already gone.
-			void browserService.setEmbeddedVisible(false).catch(() => undefined);
-		};
+		if (frame) cancelAnimationFrame(frame);
+		// No `setEmbeddedVisible(false)` here. Unmounting React chrome is not a
+		// browser event: the native host owns the child window, and an unmount
+		// must not issue a hide. Hiding is an explicit intent from the UI
+		// (`hide`, Window menu close, minimise); lifetime is torn down only by
+		// `destroyEmbedded`.
+	};
 	}, [surfaceRef, enabled]);
 
 	return { session, error, placement, geometry };
