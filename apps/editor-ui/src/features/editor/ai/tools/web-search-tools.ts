@@ -19,7 +19,7 @@ export interface WebSearchReport {
 }
 
 /**
- * GATE 8: browser-grounded web search (owned Chromium, DDG primary + Bing
+ * GATE 8: browser-grounded web search (Octavius Browser, DDG primary + Bing
  * fallback, no API key). Returns compact cards tagged untrusted-web-content.
  * Use for info/sites/docs/news — NOT for stock footage (use search_media).
  * NEVER use in a browser-first research run (explicit open-browser + search):
@@ -30,7 +30,7 @@ export function buildWebSearchTools() {
 	return {
 		web_search: tool({
 			description:
-				"Search the public web via the owned Chromium (browser-grounded, DuckDuckGo primary with Bing fallback, no API key). Returns compact title/url/snippet/domain cards. The Agent X search surface shows them — do NOT paste raw result lists into chat. Use for information, websites, docs, news. NOT for stock footage (use search_media). NEVER use when the user explicitly asked to open the browser and search — there the visible browser is the only retrieval path. Call browser_open + research_extract afterwards for depth.",
+				"Search the public web via the Octavius Browser (browser-grounded, DuckDuckGo primary with Bing fallback, no API key). Returns compact title/url/snippet/domain cards. The Agent X search surface shows them — do NOT paste raw result lists into chat. Use for information, websites, docs, news. NOT for stock footage (use search_media). NEVER use when the user explicitly asked to open the browser and search — there the visible browser is the only retrieval path. Call browser_open + research_extract afterwards for depth.",
 			inputSchema: zodSchema(
 				z.object({
 					query: z.string().min(2).max(300),
