@@ -19,17 +19,51 @@ test("browser downloads enter native media and timeline authority", () => {
 	assert.match(shell, /expected_revision/);
 });
 
-test("owned chromium is fail-closed with provenance", () => {
+test("the embedded browser is fail-closed, and downloads carry provenance", () => {
 	const runtime = readFileSync(
 		"../desktop/src-tauri/src/browser/runtime.rs",
 		"utf8",
 	);
-	assert.match(runtime, /chromium::resolve/);
-	assert.match(runtime, /BROWSER_RUNTIME_UNAVAILABLE/);
+	const host = readFileSync(
+		"../desktop/src-tauri/src/browser/host.rs",
+		"utf8",
+	);
+
+	// This used to assert `chromium::resolve` and `BROWSER_RUNTIME_UNAVAILABLE`
+	// — i.e. that the *bundled Chromium* was resolved fail-closed. There is no
+	// bundled Chromium and no resolution step any more, so the property is
+	// restated where it now lives: the WebView2 runtime has one fail-closed
+	// discriminator, and it is a distinct code because it cannot clear by
+	// retrying.
+	assert.match(
+		host,
+		/HOST_RUNTIME_BROKEN/,
+		"the WebView2 runtime failure must have its own non-retryable code",
+	);
+	assert.match(
+		host,
+		/fn runtime_version\(\)/,
+		"a pure loader query must exist so 'runtime broken' is distinguishable from 'our call is wrong'",
+	);
+	assert.doesNotMatch(
+		host,
+		/fn launch|Command::new/,
+		"the host must never spawn a browser process",
+	);
+
+	// Provenance is unaffected by the transport change and must survive it.
 	assert.match(shell, /browser_asset_provenance/);
 	assert.match(runtime, /download_source_url/);
-	assert.doesNotMatch(runtime, /msedge\.exe/);
-	assert.doesNotMatch(runtime, /Google\\Chrome/);
+
+	// No silent fallback to whatever browser the machine happens to have. This
+	// is the half that outlives the runtime change.
+	for (const forbidden of [/msedge\.exe/i, /Google\\Chrome/, /chromium::resolve/]) {
+		assert.doesNotMatch(
+			runtime,
+			forbidden,
+			`a system-browser reference reappeared in runtime.rs: ${forbidden}`,
+		);
+	}
 });
 
 test("floating browser workspace is mounted in the editor", () => {
