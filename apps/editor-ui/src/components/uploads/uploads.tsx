@@ -1,6 +1,7 @@
 ﻿import { useCallback, useState, useRef } from "react";
 import { useUploadStoreWithActions, addFileToTimeline, addVideoWithAudioExtraction, handleFileUpload, type UploadedFile } from "@/store/upload-store";
 import { Button } from "@/components/ui/button";
+import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Video as VideoIcon, Image as ImageIcon, Music, Upload, X } from "lucide-react";
@@ -106,7 +107,7 @@ export function Uploads() {
             
             <input
               type="file"
-              accept="video/*,image/*,audio/*"
+              accept={MEDIA_ACCEPT}
               multiple
               onChange={handleFileSelect}
               className="hidden"
