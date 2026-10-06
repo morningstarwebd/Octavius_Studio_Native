@@ -46,6 +46,20 @@ pub enum MagicKind {
     Jpeg,
     Gif,
     WebP,
+    /// A motion-picture or picture container that the canonical media registry
+    /// recognises but that has no arm above.
+    ///
+    /// The arms above are deliberately narrow and exact — they are a
+    /// fail-closed content check, so a loose arm would weaken it. But a narrow
+    /// accepted set is not the same as a safe one: it refused QuickTime
+    /// (`qt  `), 3GPP (`3gp4`/`3gp5`), AVIF/HEIF, MXF, Matroska-without-WebM-
+    /// marker, FLV, ASF, MPEG-TS and MPEG-PS, i.e. formats the editor decodes
+    /// perfectly well. Those now resolve through the shared registry, which is
+    /// only consulted after the exact arms above have declined and which still
+    /// has to name a concrete picture or motion-picture container to answer.
+    RegistryVideo,
+    /// Same, for a picture the registry recognises.
+    RegistryImage,
     Unknown,
 }
 
@@ -83,15 +97,37 @@ pub fn detect_magic(bytes: &[u8]) -> MagicKind {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return MagicKind::WebP;
     }
-    MagicKind::Unknown
+    // Everything else the product supports, decided by the shared registry.
+    //
+    // Only a picture or motion-picture container counts. The registry also
+    // answers `Audio` and `Text`; neither is accepted here, because this
+    // validator's job is to prove a fetched file is the media it claimed to be,
+    // and `MediaKind` has no audio arm to check against. Text in particular
+    // must stay refused — an HTML error page is printable, and printing is not
+    // evidence of media.
+    match ner_decoder::formats::class_from_magic(bytes) {
+        Some(ner_decoder::MediaClass::Video) => MagicKind::RegistryVideo,
+        Some(ner_decoder::MediaClass::Image) => MagicKind::RegistryImage,
+        _ => MagicKind::Unknown,
+    }
 }
 
 fn magic_matches_kind(magic: MagicKind, kind: &MediaKind) -> bool {
     match kind {
-        MediaKind::Video => matches!(magic, MagicKind::Mp4 | MagicKind::WebM | MagicKind::Ogg),
+        MediaKind::Video => matches!(
+            magic,
+            MagicKind::Mp4
+                | MagicKind::WebM
+                | MagicKind::Ogg
+                | MagicKind::RegistryVideo
+        ),
         MediaKind::Image => matches!(
             magic,
-            MagicKind::Png | MagicKind::Jpeg | MagicKind::Gif | MagicKind::WebP
+            MagicKind::Png
+                | MagicKind::Jpeg
+                | MagicKind::Gif
+                | MagicKind::WebP
+                | MagicKind::RegistryImage
         ),
     }
 }
@@ -105,6 +141,8 @@ fn magic_name(magic: MagicKind) -> &'static str {
         MagicKind::Jpeg => "jpeg",
         MagicKind::Gif => "gif",
         MagicKind::WebP => "webp",
+        MagicKind::RegistryVideo => "video",
+        MagicKind::RegistryImage => "image",
         MagicKind::Unknown => "unknown",
     }
 }
@@ -309,6 +347,66 @@ mod acquisition_validate_tests {
             !magic_matches_kind(MagicKind::Ogg, &MediaKind::Image),
             "an Ogg stream is never image evidence"
         );
+    }
+
+    /// The formats the editor decodes but this validator used to refuse: MOV,
+    /// 3GP, AVIF, MXF, FLV, ASF/WMV, MPEG-PS and MPEG-TS. Each was refused
+    /// because the accepted set was a short allowlist of signatures rather than
+    /// because the content was wrong.
+    #[test]
+    fn the_containers_the_editor_supports_are_no_longer_refused() {
+        let mut mov = b"\x00\x00\x00\x14ftypqt  ".to_vec(); mov.extend_from_slice(&[0u8; 16]);
+        assert_eq!(detect_magic(&mov), MagicKind::RegistryVideo);
+        assert!(magic_matches_kind(detect_magic(&mov), &MediaKind::Video));
+
+        let mut three_gp = b"\x00\x00\x00\x18ftyp3gp5".to_vec(); three_gp.extend_from_slice(&[0u8; 16]);
+        assert!(magic_matches_kind(detect_magic(&three_gp), &MediaKind::Video));
+
+        let mut mxf = b"\x06\x0e\x2b\x34".to_vec(); mxf.extend_from_slice(&[0u8; 32]);
+        assert!(magic_matches_kind(detect_magic(&mxf), &MediaKind::Video));
+
+        let mut flv = b"FLV\x01".to_vec(); flv.extend_from_slice(&[0u8; 32]);
+        assert!(magic_matches_kind(detect_magic(&flv), &MediaKind::Video));
+
+        let asf: Vec<u8> = [
+            0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62,
+            0xCE, 0x6C, 0, 0, 0,
+        ]
+        .to_vec();
+        assert!(magic_matches_kind(detect_magic(&asf), &MediaKind::Video));
+
+        let mut ts = vec![0u8; 600];
+        ts[0] = 0x47;
+        ts[188] = 0x47;
+        ts[376] = 0x47;
+        assert!(magic_matches_kind(detect_magic(&ts), &MediaKind::Video));
+
+        let mut avif = b"\x00\x00\x00\x1cftypavif".to_vec(); avif.extend_from_slice(&[0u8; 24]);
+        assert!(magic_matches_kind(detect_magic(&avif), &MediaKind::Image));
+    }
+
+    /// Broadening the accepted set must not weaken the fence: text, audio and
+    /// unrecognised bytes still fail, and a registry container still never
+    /// satisfies the wrong claimed kind.
+    #[test]
+    fn broadening_the_set_did_not_weaken_the_fence() {
+        // Printable HTML is not media, whatever the server claimed.
+        assert_eq!(
+            detect_magic(b"<!DOCTYPE html><html><body>404</body></html>"),
+            MagicKind::Unknown
+        );
+        // FLAC and MP3 are audio; this validator has no audio kind to match.
+        assert_eq!(detect_magic(b"fLaC\x00\x00\x00\x22"), MagicKind::Unknown);
+        assert_eq!(detect_magic(&[0xFF, 0xFB, 0x90, 0x00]), MagicKind::Unknown);
+        // A video container is never image evidence.
+        assert!(!magic_matches_kind(
+            MagicKind::RegistryVideo,
+            &MediaKind::Image
+        ));
+        assert!(!magic_matches_kind(
+            MagicKind::RegistryImage,
+            &MediaKind::Video
+        ));
     }
 
     #[test]
