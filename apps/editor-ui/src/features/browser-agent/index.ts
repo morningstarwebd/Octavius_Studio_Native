@@ -8,6 +8,15 @@ export { browserService } from "./browser-agent-client";
 // `BrowserAgentWindow` is the only mount point.
 export { BrowserAgentWindow } from "./browser-agent-window";
 export { useEmbeddedBrowserSurface } from "./embedded-surface";
+// The navbar's Window menu toggles the browser workspace from a different
+// subtree, so open/closed intent lives in a module store rather than in the
+// panel's local state. See the file header for why unmount must not own it.
+export {
+	isBrowserWorkspaceOpen,
+	setBrowserWorkspaceOpen,
+	toggleBrowserWorkspace,
+	useBrowserWorkspaceOpen,
+} from "./workspace-visibility";
 export type { EmbeddedSession } from "./browser-agent-client";
 export { ownershipView } from "./ownership";
 export type { OwnershipState, OwnershipView } from "./ownership";
