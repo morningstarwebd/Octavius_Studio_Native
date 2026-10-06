@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
+import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { useUploadStore, addFileToTimeline, addVideoWithAudioExtraction, type UploadedFile, handleFileUpload } from "@/store/upload-store";
 import { useEngineSelector } from "./engine/engine-provider";
 import { setVolume } from "./engine/commands";
@@ -458,7 +459,7 @@ function MediaToolbar() {
     <div className="flex w-full">
       <input
         type="file"
-        accept="video/*,image/*,audio/*"
+        accept={MEDIA_ACCEPT}
         multiple
         onChange={handleFileSelect}
         className="hidden"
