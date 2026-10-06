@@ -466,26 +466,8 @@
       "contractTest": "apps/editor-ui/tests/browser-editor-client-contract.test.ts",
       "wiredOn": "2026-09-24"
     },
-    "octavius_browser_window_set_bounds": {
-      "reason": "Rust/Tauri single-writer control of the visible native browser window bounds.",
-      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
-      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
-      "wiredOn": "2026-09-24"
-    },
     "octavius_browser_window_minimize": {
       "reason": "Rust/Tauri single-writer control of the visible native browser window lifecycle.",
-      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
-      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
-      "wiredOn": "2026-09-24"
-    },
-    "octavius_browser_window_maximize": {
-      "reason": "Rust/Tauri single-writer control of the visible native browser window lifecycle.",
-      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
-      "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
-      "wiredOn": "2026-09-24"
-    },
-    "octavius_browser_window_close": {
-      "reason": "Rust/Tauri single-writer close request for the visible native browser window.",
       "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §7 and §23",
       "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
       "wiredOn": "2026-09-24"
