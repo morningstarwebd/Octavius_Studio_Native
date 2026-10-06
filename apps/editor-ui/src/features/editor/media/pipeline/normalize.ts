@@ -12,7 +12,7 @@
 import type { ImportDiagnostic, MediaProbeResult } from "../types";
 import { MEDIA_PROBE_RESULT_VERSION } from "../types";
 import type { MediaKind } from "../kinds";
-import { deriveKindFromContainer } from "../kinds";
+import { deriveKind } from "../kinds";
 import type { MediaVideoStreamInfo } from "../types";
 
 export interface NormalizedMedia {
@@ -51,7 +51,15 @@ export function normalizeProbeResult(probe: MediaProbeResult): NormalizedMedia {
     });
   }
 
-  const kind: MediaKind = deriveKindFromContainer(probe.container);
+  // The kind comes from the streams the probe actually read, not from the
+  // container id alone. ISO-BMFF and Matroska both carry pictures and samples,
+  // so `.m4a` and an audio-only `.mkv` are the same container as their video
+  // counterparts — classifying them by container put them on a video track,
+  // where the mixer never looks for them and the clip was silent.
+  const kind: MediaKind = deriveKind({
+    streamKinds: probe.streams.map((s) => s.kind),
+    container: probe.container,
+  });
   const durationMs = Math.max(0, Math.round(probe.durationMs.value ?? 0));
   const frameRate =
     probe.frameRate?.value && probe.frameRate.value > 0 ? probe.frameRate.value : undefined;
