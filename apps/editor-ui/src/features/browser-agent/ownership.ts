@@ -13,7 +13,7 @@
 //   - clicking "Take Control" showed "User control" immediately, before the
 //     runtime had accepted anything - so the UI asserted a permission that might
 //     have been refused;
-//   - a genuine user gesture in the Chromium window changed NOTHING in the panel,
+//   - a genuine user gesture in the browser window changed NOTHING in the panel,
 //     because nothing was listening for it, so the panel said "Agent control"
 //     while the user was driving.
 //
