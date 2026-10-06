@@ -1,4 +1,5 @@
 import { handleFileUpload } from "@/store/upload-store";
+import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { Loader2, PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useEngineSelector } from "../engine/engine-provider";
@@ -31,7 +32,7 @@ const SceneEmpty = () => {
 	const handleImportClick = async () => {
 		const input = document.createElement("input");
 		input.type = "file";
-		input.accept = "video/*,image/*,audio/*";
+		input.accept = MEDIA_ACCEPT;
 		input.multiple = true;
 		input.onchange = async () => {
 			const files = input.files ? Array.from(input.files) : [];
