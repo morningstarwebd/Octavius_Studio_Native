@@ -485,8 +485,14 @@ pub async fn run_export_job(
         "Creating MP4",
     );
     let frames = encoder.take_frames();
-    let muxer =
-        Mp4Muxer::new(settings.width, settings.height, fps).with_color_range(settings.color_range);
+    // The profile is resolved from the caller's `ExportSettings`, so the
+    // container and codec the user actually asked for are the ones used. The
+    // illegal-pairing sentence surfaces as a Mux error naming both sides,
+    // rather than an ffmpeg stderr dump at the very end of a long render.
+    let muxer = Mp4Muxer::new(settings.width, settings.height, fps)
+        .try_with_settings(&settings)
+        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
+    tracing::info!("[EXPORT] encoding to {}", muxer.profile().describe());
     muxer
         .mux(
             &frames,
