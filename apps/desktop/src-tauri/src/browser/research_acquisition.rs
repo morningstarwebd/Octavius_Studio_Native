@@ -501,6 +501,8 @@ mod acquisition_contract_tests {
                 provenance_url: url.to_string(),
                 tab_id: None,
                 trust: "untrusted-web-content".to_string(),
+                retrieval_method: crate::browser::research_candidates::RetrievalMethod::BrowserProbe,
+                evidence: None,
             },
             score: Score {
                 total: 51,
