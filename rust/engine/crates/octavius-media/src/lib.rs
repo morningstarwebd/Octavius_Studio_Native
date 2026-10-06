@@ -19,3 +19,17 @@ pub mod source;
 pub use asset_id::AssetId;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry};
 pub use source::{contain_native_asset, resolve_clip_media, resolve_media_source, ResolvedSource};
+
+/// The canonical media-format registry, re-exported.
+///
+/// It lives in `ner-decoder` because that is the lowest layer every crate in the
+/// product depends on — including the Tauri shell's preview providers — so the
+/// editor's import path, the preview decoder, the export decoder and the audio
+/// mixer all answer "what is this file" from one table. Re-exported here so the
+/// engine depends on `octavius-media` rather than reaching past it.
+///
+/// See [`ner_decoder::formats`] for the extension tables, the MIME table and the
+/// magic-byte sniffer, and for why an extension is a routing hint rather than a
+/// permission gate.
+pub use ner_decoder::formats;
+pub use ner_decoder::{class_for_extension, class_for_path, mime_for_extension, MediaClass};
