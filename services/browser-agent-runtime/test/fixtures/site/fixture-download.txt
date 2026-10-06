@@ -1,2 +1,0 @@
-﻿Octavius E2E fixture download.
-This file exists so the download path has something real to fetch.
