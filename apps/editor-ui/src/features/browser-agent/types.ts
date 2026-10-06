@@ -23,11 +23,21 @@
 
 // --- ownership -----------------------------------------------------------
 
-export type BrowserOwner = "agent" | "user" | "paused";
+/**
+ * Who holds the tab.
+ *
+ * `none` (Phase 7) is a real state: the browser exists but nobody is driving it.
+ * It is actionable — the agent may take it — but it is NOT the same claim as
+ * `agent`, which asserts current authority.
+ */
+export type BrowserOwner = "none" | "agent" | "user" | "paused";
 
-/** Whether the agent may act. `user` is a hard refusal, not a retryable state. */
+/**
+ * Whether the agent may act. `user` and `paused` are hard refusals, not
+ * retryable states; `none` is idle and therefore actionable.
+ */
 export function mayAct(owner: BrowserOwner): boolean {
-	return owner === "agent";
+	return owner === "agent" || owner === "none";
 }
 
 export type BrowserLifecycle =
@@ -617,7 +627,7 @@ export interface BrowserCommandResult {
 	/**
 	 * How the pointer was driven for this action (§8.5, correction 5).
 	 *
-	 * `os` means the real Windows cursor moved inside the Chromium window, so
+	 * `os` means the real Windows cursor moved inside the browser window, so
 	 * the user watched it happen. `cdp-fallback` means a guard failed and the
 	 * action went through CDP instead - the page still received the event, but
 	 * nothing moved on screen. Absent for actions that dispatch no pointer
