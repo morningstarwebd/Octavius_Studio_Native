@@ -7,6 +7,10 @@ description = "Audio mixing, resampling, and encoding"
 
 [dependencies]
 ner-protocol.workspace = true
+# The general audio decoder (ffmpeg fallback for containers/codecs symphonia
+# does not carry: ASF/WMA, AC-3, DTS, TrueHD, AMR, APE, AU). Shared with the
+# video decoder so both halves of the product fall back the same way.
+ner-decoder.workspace = true
 anyhow.workspace = true
 symphonia.workspace = true
 rubato.workspace = true
