@@ -24,6 +24,10 @@ import {
 import type { HostViewCursor } from "./host-state";
 import { ownershipView } from "./ownership";
 import { summarizeModel } from "./perception-projection";
+import {
+	setBrowserWorkspaceOpen,
+	useBrowserWorkspaceOpen,
+} from "./workspace-visibility";
 import type {
 	BrowserCommandResult,
 	BrowserObservation,
@@ -80,6 +84,8 @@ export function BrowserAgentWindow() {
 		title: string | null;
 		/** First-open stage from the host stream. Gates the "starting" state. */
 		readiness: import("./browser-agent-client").BrowserReadiness | null;
+		/** A sensitive browser request is waiting for the human (Phase 5/6). */
+		waitingForUser: boolean;
 	} | null>(null);
 	/** What the panel has already rendered — older snapshots are dropped. */
 	const lastView = useRef<HostViewCursor | null>(null);
@@ -107,7 +113,16 @@ export function BrowserAgentWindow() {
 	/** What the strip shows: the newest thing the agent said it was doing. */
 	const latestActivity = activity.length > 0 ? activity[activity.length - 1] : null;
 	const [minimized, setMinimized] = useState(false);
-	const [hidden, setHidden] = useState(false);
+	/**
+	 * Open/closed intent, shared with the navbar's **Window** menu.
+	 *
+	 * This is the manual path in: a person asks for a browser, and the browser
+	 * appears. It used to be local state, which meant the ONLY way to open the
+	 * browser was Agent X calling `browser_open` — the panel was unreachable
+	 * until the agent had used it once. A store is what lets the menu express the
+	 * same intent from another subtree; see `workspace-visibility.ts`.
+	 */
+	const workspaceOpen = useBrowserWorkspaceOpen();
 	/** `null` until the first action reports one. */
 	const [cursor, setCursor] = useState<"os" | "cdp-fallback" | null>(null);
 	/**
@@ -134,12 +149,12 @@ export function BrowserAgentWindow() {
 	const { session: embeddedSession, error: embeddedError, geometry } =
 		useEmbeddedBrowserSurface(
 			surfaceRef,
-			shouldReportSurface({
-				running: Boolean(status?.running),
-				hidden,
-				minimized,
-			}),
-		);
+shouldReportSurface({
+			running: Boolean(status?.running),
+			hidden: !workspaceOpen,
+			minimized,
+		}),
+	);
 
 	const perceive = useCallback(
 		async (nextIntent: PerceptionIntent = intent) => {
@@ -205,12 +220,13 @@ export function BrowserAgentWindow() {
 				url: host.url ?? null,
 				title: host.title ?? null,
 				readiness: host.readiness ?? null,
+				waitingForUser: host.waitingForUser === true,
 			});
 			if (host.live) {
 				// An agent opening the browser is an explicit request to see it,
-				// so a previously hidden panel comes back rather than leaving the
-				// user with a live browser and no window onto it.
-				setHidden(false);
+				// so a previously closed workspace comes back rather than leaving
+				// the user with a live browser and no window onto it.
+				setBrowserWorkspaceOpen(true);
 				// Never clobber an address the user is typing: the stream wins
 				// everywhere except the focused field.
 				if (host.url && document.activeElement !== addressRef.current) {
@@ -365,51 +381,105 @@ export function BrowserAgentWindow() {
 
 	// A hide that preserved the session would be a lie if it called `close()`.
 	// §78: hide ≠ cancel. The session, its tabs and its page state all survive.
+	//
+	// Two things happen, and they are separate on purpose:
+	//   - the input half pauses, so a mid-task hide cannot orphan a run;
+	//   - the native child is told to hide, so the page stops painting over the
+	//     editor while nothing is showing it.
+	// Neither destroys anything. Only an explicit reset does that.
 	const hide = () => {
-		// Pausing the *input* half only. The browser keeps running and stays
-		// visible in its own window, so a mid-task hide cannot orphan a run.
 		void browserService.pause().catch(() => undefined);
+		void browserService.setEmbeddedVisible(false).catch(() => undefined);
 		pushActivity(
 			"system",
 			"Panel hidden — the browser session is still running",
 		);
-		setHidden(true);
+		setBrowserWorkspaceOpen(false);
 	};
 
+	// Escape reopens the workspace from the collapsed pill. Bound to the INTENT,
+	// not to a local flag, so the navbar menu's checkbox and this key agree.
 	useEffect(() => {
-		if (!hidden) return;
+		if (workspaceOpen) return;
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setHidden(false);
+			if (event.key === "Escape") setBrowserWorkspaceOpen(true);
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [hidden]);
+	}, [workspaceOpen]);
 
-	if (hidden) {
+	// THE MANUAL PATH. This is a hook, so it must run on every render — it
+	// lives ABOVE the conditional returns below. If it were after them, closing
+	// the workspace would skip it while opening would add it, and React would
+	// throw "Rendered more hooks than during the previous render".
+	//
+	// Opening the browser is `BrowserHost::ensure` and nothing else: create the
+	// WebView2 environment, the `WS_CHILD` window and the controller, then land on
+	// the search engine. There is no model call, no agent run and no research task
+	// anywhere in it, which is the whole point — a person can browse without ever
+	// opening the AI panel.
+	//
+	// Guarded by `running` so it cannot fight the host for the same creation, and
+	// best-effort so a failure surfaces as the readiness stage rather than an
+	// unhandled rejection. `ensure` is idempotent, so a re-open after a hide costs
+	// nothing and returns the SAME session.
+	useEffect(() => {
+		if (!workspaceOpen || minimized || status?.running) return;
+		let cancelled = false;
+		void browserService
+			.ensureEmbedded()
+			.then(() => {
+				if (cancelled) return;
+				pushActivity("system", "Browser opened");
+			})
+			.catch((error) => {
+				if (cancelled) return;
+				setError(
+					error instanceof Error
+						? `Could not start the browser: ${error.message}`
+						: String(error),
+				);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [workspaceOpen, minimized, status?.running]);
+
+	// CLOSED, by the user's own hand (the Window menu or the Hide button).
+	//
+	// Two sub-cases, and the difference matters. With no native session there is
+	// nothing to show and nothing to say — `null`. With a live session the
+	// browser is still running (hide is not cancel, not destroy), so a restore
+	// affordance is honest and useful. Both are reachable without Agent X.
+	if (!workspaceOpen) {
+		if (!status?.running) return null;
 		return (
 			<button
 				type="button"
-				onClick={() => setHidden(false)}
+				onClick={() => setBrowserWorkspaceOpen(true)}
 				className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/15 bg-[#1c1b22]/95 px-4 py-2 text-xs text-white/80 shadow-2xl"
-				aria-label="Show Agent X browser panel"
+				aria-label="Show the browser workspace"
 			>
-				Agent X Browser — session still running · show panel
+				Browser — session still running · show
 			</button>
 		);
 	}
 
-	// A stopped browser still renders NOTHING, and there is still no manual Open
-	// button: the agent opens it, not a button. What changed is *how this panel
-	// finds out*. It used to read `status()` once on mount and trust the answer
-	// forever, so a panel that hydrated before Agent X's first `browser_open`
-	// decided the browser did not exist and stayed `null` for the rest of the
-	// session — while native created the child, placed it, focused it and drove
-	// it. `running` is now driven by the host lifecycle stream above, so the
-	// workspace appears the moment the browser opens, showing "loading…" before
-	// the page model arrives.
-	if (!status?.running) {
-		return null;
-	}
+	// A browser that is starting must still RENDER its chrome. Returning `null`
+	// here is what made the whole thing feel broken: the user asked for a
+	// browser, React decided it did not exist yet, and the screen showed nothing
+	// at all while native was busy creating it. The readiness machine
+	// (`readinessLabel`) already knows the honest stages — "Starting the
+	// browser…", "Browser is up — placing the page…" — so the panel shows one of
+	// those instead of vanishing.
+	//
+	// React renders the CHROME. It never renders the page. The page is the native
+	// child window, and the surface element below is an empty rectangle that
+	// native paints into.
+	const starting = !status?.running;
+	const readinessText = starting
+		? "Starting the browser…"
+		: readinessLabel({ live: true, readiness: view?.readiness ?? null });
 
 	if (minimized) {
 		return (
@@ -448,7 +518,10 @@ export function BrowserAgentWindow() {
 							{ownership.label}
 						</span>
 						{model?.page.loading ? <span>loading…</span> : null}
-						<span>Octavius-owned Chromium</span>
+						{/* Phase 19: the engine is WebView2/Edge, not a Chromium the user owns.
+					    The user does not care which engine is embedded, and naming the
+					    wrong one was a false claim. */}
+					<span>Octavius Browser</span>
 						{cursor === "cdp-fallback" ? (
 							<span
 								data-testid="cursor-badge"
@@ -490,12 +563,17 @@ export function BrowserAgentWindow() {
 					<button
 						type="button"
 						className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/10"
-						onClick={() => setMinimized(true)}
+						onClick={() => {
+						setMinimized(true);
+						void browserService
+							.setEmbeddedVisible(false)
+							.catch(() => undefined);
+					}}
 						aria-label="Collapse the workspace panel"
 					>
 						▾
 					</button>
-					{/* Hide, not Close. `close()` tears Chromium down and loses the
+					{/* Hide, not Close. `close()` tears the browser down and loses the
 					    session, its tabs and its page state; §78 requires hide ≠ cancel. */}
 					<button
 						type="button"
@@ -627,6 +705,17 @@ export function BrowserAgentWindow() {
 				>
 					{ownership.hint}
 				</div>
+			) : view?.waitingForUser ? (
+				// A sensitive browser request (camera, microphone, geolocation, …) the
+				// agent cannot answer. The exact same tab is offered to the human —
+				// no second browser, no session transfer, no cookie copying.
+				<div
+					data-testid="permission-banner"
+					className="border-b border-sky-300/20 bg-sky-300/10 px-3 py-2 text-[11px] text-sky-100"
+				>
+					This site needs your attention — the agent cannot answer permission
+					prompts. Take control to respond, then Resume Agent.
+				</div>
 			) : null}
 
 			<div className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5 text-[11px]">
@@ -689,19 +778,19 @@ export function BrowserAgentWindow() {
 				// a data table underneath it.
 				className="min-h-0 flex-1 bg-black"
 			>
-				{embeddedSession?.live ? null : (
-					<div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
-						<div className="text-[11px] text-white/55">
-							Live page renders here — inside Octavius, no separate window
-						</div>
-						<div className="max-w-full truncate font-mono text-[10px] text-white/35">
-							{embeddedError ??
-								(embeddedSession
-									? "Starting the embedded browser…"
-									: "Waiting for the browser surface…")}
-						</div>
+{embeddedSession?.live ? null : (
+				<div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
+					<div className="text-[11px] text-white/55">
+						{// Not a stand-in for the page. This rectangle is empty *because the native
+						// page is being placed into it* — React never renders the web page, so the
+						// honest thing here is a stage name, not a fake of one.
+						readinessText ?? "Preparing…"}
 					</div>
-				)}
+					<div className="max-w-full truncate font-mono text-[10px] text-white/35">
+						{embeddedError ?? (embeddedSession ? "" : "…")}
+					</div>
+				</div>
+			)}
 			</div>
 
 			{/*
