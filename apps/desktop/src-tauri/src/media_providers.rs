@@ -312,19 +312,28 @@ fn open_provider_with_timeout(
     let path = octavius_media::resolve_media_source(src, assets_dir)
         .ok_or_else(|| "source does not name a readable file".to_string())?;
 
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    // The extension decides only WHICH decoder to try first. It is never a
+    // permission gate, and there is deliberately no rejection arm: an
+    // unrecognised name falls through to the magic-byte sniffer, and whatever
+    // that decides is handed to ffmpeg, which probes the content itself. That
+    // is what makes every container ffmpeg reads editable here — `ts`, `mts`,
+    // `m2ts`, `mxf`, `flv`, `f4v`, `wmv`, `asf`, `vob`, `ogv`, `dv`, `dif`,
+    // `3gp`, `3g2`, `divx`, `y4m` — instead of the nineteen extensions the old
+    // `match ext` list allowed.
+    let (class, detected_by) = ner_decoder::class_for_path_or_content(&path);
 
-    match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" | "tiff" | "tif" | "avif" => {
-            ner_decoder::ImageProvider::open(&path)
-                .map(|p| Arc::new(p) as Provider)
-                .map_err(|e| format!("{e:#}"))
-        }
-        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" => {
+    match class {
+        // A still picture. `ImageProvider` runs the in-process `image` crate
+        // first and falls back to ffmpeg, which is what makes AVIF, HEIC, JPEG
+        // XL, PSD/PSB, EXR, Radiance HDR, DDS, QOI, PCX and TGA editable rather
+        // than merely recognised.
+        ner_decoder::MediaClass::Image => ner_decoder::ImageProvider::open(&path)
+            .map(|p| Arc::new(p) as Provider)
+            .map_err(|e| format!("{e:#}")),
+        // Everything else that can produce pixels. ffmpeg opens all of it, and
+        // a format it cannot read surfaces as ffmpeg's own error message
+        // instead of a hardcoded "unsupported media extension".
+        _ => {
             if streaming_decode_enabled() {
                 ner_decoder::StreamingVideoProvider::open_blocking_with_timeout(&path, timeout)
                     .map(|p| Arc::new(p) as Provider)
@@ -335,8 +344,19 @@ fn open_provider_with_timeout(
                     .map_err(|e| format!("{e:#}"))
             }
         }
-        other => Err(format!("unsupported media extension '{other}'")),
     }
+    .map_err(|err| {
+        format!(
+            "cannot open {} as {}{}: {err}",
+            path.display(),
+            class.as_str(),
+            match detected_by {
+                ner_decoder::DetectionSource::Extension => " (detected from file name)",
+                ner_decoder::DetectionSource::Magic => " (detected from file content)",
+                ner_decoder::DetectionSource::Fallback => " (format assumed from media default)",
+            }
+        )
+    })
 }
 
 #[cfg(test)]
