@@ -22,6 +22,7 @@ const CHAT = "src/features/editor/ai/hooks/use-agent-chat.ts";
 const MODEL = "src/features/editor/ai/gateway/gateway-model.ts";
 const SEARCH = "../desktop/src-tauri/src/browser/search.rs";
 const RUNTIME = "../desktop/src-tauri/src/browser/runtime.rs";
+const HOST = "../desktop/src-tauri/src/browser/host.rs";
 const ALLOWLIST = "../../verify/bridge-wiring-allowlist.json";
 
 test("TRACE-SURFACE: both commands are defined and registered", () => {
@@ -251,158 +252,138 @@ test("TRACE-BROWSER: the browser search path names every failing step", () => {
 	);
 });
 
-test("TRACE-BROWSER: worker-level outcomes are traced", () => {
-	const runtime = readFileSync(RUNTIME, "utf8");
+test("TRACE-BROWSER: browser startup and readiness are traced", () => {
+	// This replaces three tests that guarded the external Chromium's launch:
+	// "worker-level outcomes are traced", "a Chromium that dies on launch is
+	// named, not guessed at", and "startup and CDP readiness are timed". All
+	// three described a process this product no longer spawns: its stderr pipe,
+	// its `DevToolsActivePort`, its `/json/version` probe, its
+	// `BROWSER_START_EXITED` / `BROWSER_CDP_UNREACHABLE` codes.
+	//
+	// The equivalent evidence now lives in the host, and it is better evidence: a
+	// WebView2 environment failure names its HRESULT and its stage, which is
+	// exactly what "the browser is black" needed and never had.
+	const host = readFileSync(HOST, "utf8");
 	for (const event of [
-		"browser-worker-ok",
-		"browser-worker-operation-error",
-		"browser-worker-empty-response",
+		"browser-env-stage",
+		"browser-surface",
+		"browser-cdp-stage",
 	]) {
-		assert.match(runtime, new RegExp(event), `${event} must be traced`);
+		assert.match(host, new RegExp(`"${event}"`), `${event} must be traced`);
 	}
-	// A worker `operation.error` is an ordinary Ok payload, so without this it
-	// would reach the UI as a bare message with no context.
-	assert.match(
-		runtime,
-		/operation\.error/,
-		"operation.error must be recognised",
-	);
-});
-
-test("TRACE-BROWSER: a Chromium that dies on launch is named, not guessed at", () => {
-	// The failure this replaces: `DevToolsActivePort` is written by a browser
-	// that then crashes, nothing is listening, and the worker's fetch reports
-	// the useless `fetch failed`. 40+ crash dumps accumulated in the profile's
-	// Crashpad dir while the app said nothing, because stderr went to null.
-	const runtime = readFileSync(RUNTIME, "utf8");
-
-	// Chromium's stderr must be captured, not discarded.
-	assert.ok(
-		!/\.stderr\(Stdio::null\(\)\)/.test(runtime),
-		"Chromium stderr must never be discarded again",
-	);
-	assert.match(runtime, /\.stderr\(Stdio::piped\(\)\)/, "stderr must be piped");
-	assert.match(
-		runtime,
-		/"browser-stderr"/,
-		"Chromium's own error lines must reach the trace",
-	);
-	// It must be drained: an unread pipe fills and blocks the browser.
-	assert.match(runtime, /stderr_drain/, "the stderr pipe must be drained");
-
-	// The port file alone is not proof of life, so the endpoint is probed.
-	assert.match(
-		runtime,
-		/fn wait_for_cdp/,
-		"the CDP endpoint must be probed before session.open",
-	);
-	assert.match(runtime, /json\/version/, "the probe must read /json/version");
-	// HTTP/1.1 is mandatory: Chromium's CDP HTTP server rejects HTTP/1.0 with
-	// `http_server.cc: Cannot handle request with protocol: HTTP/1.0` and
-	// returns zero bytes, which made a perfectly healthy browser report
-	// BROWSER_NOT_READY and then get killed.
-	assert.match(
-		runtime,
-		/GET \/json\/version HTTP\/1\.1/,
-		"the CDP probe must speak HTTP/1.1",
-	);
-	assert.ok(
-		!/GET \/json\/version HTTP\/1\.0/.test(runtime),
-		"HTTP/1.0 is rejected by Chromium's CDP server and must never return",
-	);
+	// Every refusal class the host can produce must be nameable: these strings
+	// are what reach the panel and the agent.
 	for (const code of [
-		"BROWSER_START_EXITED",
-		"BROWSER_CDP_UNREACHABLE",
-		"BROWSER_NOT_READY",
+		"HOST_UNAVAILABLE",
+		"HOST_UI_TIMEOUT",
+		"HOST_ENV_FAILED",
+		"HOST_RUNTIME_BROKEN",
+		"HOST_CONTROLLER_FAILED",
+		"HOST_CHILD_FAILED",
+		"HOST_CORE_FAILED",
+		"HOST_CDP_TIMEOUT",
 	]) {
-		assert.match(runtime, new RegExp(code), `${code} must be reported`);
+		assert.match(host, new RegExp(code), `${code} must be a nameable refusal`);
 	}
+	// The one that must never be swallowed: a broken runtime cannot be retried.
 	assert.match(
-		runtime,
-		/browser\.try_wait\(\)/,
-		"a dead browser process must be detected explicitly",
+		host,
+		/fn classify_environment_error/,
+		"environment failures must be classified, not stringified raw",
+	);
+	assert.match(
+		host,
+		/REGDB_E_CLASSNOTREG/,
+		"a registration HRESULT must be recognised as a non-retryable runtime failure",
+	);
+
+	// And nothing may have quietly reintroduced a process launch in its place.
+	assert.doesNotMatch(host, /Command::new/, "the host must never spawn a process");
+	assert.doesNotMatch(
+		host,
+		/browser-start|browser-cdp-ready|browser-worker-/,
+		"a launch-trace event reappeared; the host has no launch phase",
 	);
 });
 
-test("TRACE-BROWSER: startup and CDP readiness are timed", () => {
-	const runtime = readFileSync(RUNTIME, "utf8");
-	assert.match(runtime, /"browser-start"/, "the launch must be traced");
-	assert.match(runtime, /"browser-cdp-ready"/, "CDP readiness must be traced");
-	assert.match(
-		runtime,
-		/"browser-start-failed"/,
-		"a failed launch must be traced with its reason",
-	);
-});
 
-test("BROWSER-HEAL: a profile that kills Chromium is quarantined ONCE and retried", () => {
-	// Reproduced 3/3: the real profile kills Chromium with AND without
-	// `--no-sandbox`, a fresh profile survives both — so it is `Default/`, not
-	// the sandbox. Quarantining `Default/` restores startup (verified: alive +
-	// CDP healthy).
+test("BROWSER-HEAL: a poisoned profile is quarantined ONCE, by rename, and never deleted", () => {
+	// Reproduced 3/3 against the external Chromium: a real profile killed launch
+	// with AND without `--no-sandbox`, a fresh profile survived both — so it is
+	// the profile directory, not the browser. WebView2 stores its equivalent
+	// under `EBWebView/`, and a half-written one (stale lock, interrupted
+	// first-run) fails identically forever while looking like a broken install.
+	//
+	// The self-heal moved with the browser: it used to live on the worker launch
+	// path in `runtime.rs`, and it now lives in `BrowserHost::ensure`, which is
+	// the only thing that creates the environment. Dropping it silently would
+	// have been a robustness regression, not a removal.
+	const host = readFileSync(HOST, "utf8");
 	const runtime = readFileSync(RUNTIME, "utf8");
 
-	// It must be a RENAME, never a delete: this is the user's machine and the
-	// directory holds real browsing state.
 	assert.match(
-		runtime,
-		/fn quarantine_default_profile/,
+		host,
+		/fn quarantine_profile/,
 		"a profile self-heal must exist",
 	);
 	assert.match(
-		runtime,
+		host,
 		/std::fs::rename\(&default, &target\)/,
 		"quarantine must rename, never delete",
 	);
-	assert.ok(
-		!/remove_dir_all/.test(runtime),
-		"the browser profile must never be deleted by the app",
-	);
+	// The invariant that matters most, and the reason it is a rename: the app
+	// must never destroy the user's session.
+	for (const [name, body] of [
+		["host.rs", host],
+		["runtime.rs", runtime],
+	] as const) {
+		assert.ok(
+			!/remove_dir_all/.test(body),
+			`${name} must never delete the browser profile`,
+		);
+	}
 	assert.match(
-		runtime,
-		/Default\.quarantine-/,
+		host,
+		/quarantine-/,
 		"the quarantined directory must be recognisable and recoverable",
 	);
 	assert.match(
-		runtime,
+		host,
 		/"browser-profile-quarantined"/,
 		"quarantining must be traced",
 	);
 
-	// Bounded: exactly one retry, or a broken profile loops forever. Both
-	// failure sites (launch verification, and the worker handshake) may set the
-	// flag, but only after the same "already quarantined?" guard, so the loop
-	// can never spin.
+	// Bounded: exactly one retry, or a broken profile loops forever.
 	assert.match(
-		runtime,
+		host,
 		/let mut quarantined = false;/,
 		"the retry must be bounded by a single flag",
 	);
-	const sets = runtime.match(/quarantined = true;/g)?.length ?? 0;
-	const guards =
-		runtime.match(/quarantined \|\| !self\.quarantine_default_profile\(\)/g)
-			?.length ?? 0;
-	assert.equal(sets, guards, "every quarantine site must sit behind the guard");
-	assert.ok(sets >= 2, "both failure paths must be able to heal");
-	assert.ok(
-		sets <= 2,
-		"there are only two failure paths, so the loop stays bounded",
+	const sets = host.match(/quarantined = true;/g)?.length ?? 0;
+	assert.equal(sets, 1, "there is one environment-creation site, so one retry");
+	assert.match(
+		host,
+		/quarantined \|\| runtime_broken \|\| !quarantine_profile\(&profile\)/,
+		"the retry must sit behind the already-tried guard",
 	);
 });
 
-test("BROWSER-HEAL: a dead browser during session handshake is also retried", () => {
-	// The browser can answer CDP and still die before the worker's handshake
-	// (observed: `browser-cdp-ready` then `session.open … fetch failed`). Same
-	// root cause, so it must take the same remedy.
-	const runtime = readFileSync(RUNTIME, "utf8");
-	const handshake = runtime.slice(
-		runtime.indexOf('"session.open"'),
-		runtime.indexOf("fn quarantine_default_profile"),
-	);
-	assert.ok(handshake.length > 0, "the handshake block must exist");
+test("BROWSER-HEAL: a missing runtime is never healed by touching the profile", () => {
+	// The one thing quarantine must never do. A missing/broken WebView2 runtime
+	// fails identically on a pristine directory, so retrying after a rename
+	// would cost the user their cookies and change nothing — and cookies ARE the
+	// session this whole design is built around. `HOST_RUNTIME_BROKEN` is
+	// therefore exempt from the self-heal, and that exemption is asserted here
+	// rather than left to a comment.
+	const host = readFileSync(HOST, "utf8");
 	assert.match(
-		handshake,
-		/quarantined \|\| !self\.quarantine_default_profile\(\)/,
-		"a failed handshake must trigger the same bounded retry",
+		host,
+		/let runtime_broken = error\.starts_with\(HOST_RUNTIME_BROKEN\);/,
+		"the runtime failure must be detected before any quarantine is attempted",
+	);
+	assert.match(
+		host,
+		/quarantined \|\| runtime_broken \|\| !quarantine_profile\(&profile\)/,
+		"the runtime-broken path must short-circuit the quarantine",
 	);
 });
