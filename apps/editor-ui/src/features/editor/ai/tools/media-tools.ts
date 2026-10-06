@@ -14,6 +14,7 @@ import { handleFileUpload } from "@/store/upload-store";
 import { hasFilePicker, pickFiles } from "../file-picker-bridge";
 import { resolveUploadStrict, resolveFolderStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 
 export function buildMediaTools() {
   return {
@@ -133,7 +134,7 @@ export function buildMediaTools() {
         }
         const files = await pickFiles({
           directory: Boolean(directory),
-          accept: accept ?? "video/*,image/*,audio/*",
+          accept: accept ?? MEDIA_ACCEPT,
         });
         if (!files.length) {
           // Empty from a REGISTERED picker means the user dismissed it — not
