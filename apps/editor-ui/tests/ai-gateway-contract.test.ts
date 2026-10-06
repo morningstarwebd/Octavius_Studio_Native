@@ -61,9 +61,36 @@ test("gateway attaches secrets only at the transport boundary", () => {
 	assert.doesNotMatch(credentials, /apiKey/);
 });
 
-test("browser worker environment remains secret-free", () => {
-	assert.match(workerSpawn, /env_clear/);
-	assert.doesNotMatch(workerSpawn, /API_KEY/);
+test("the browser layer cannot reach the AI credentials", () => {
+	// This used to assert that the Node worker was spawned with `env_clear()`, so
+	// a child browser process could not inherit `API_KEY`. There is no child
+	// process any more, which makes that assertion vacuously true — and a
+	// vacuously-true security assertion is worse than none, because it looks like
+	// coverage.
+	//
+	// The property that survives is stronger and does not depend on a spawn: the
+	// browser module must not reference the credential store or any provider key
+	// at all. The browser browses; it does not authenticate to the model.
+	const browserFiles = [
+		workerSpawn,
+		readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8"),
+		readFileSync("../desktop/src-tauri/src/browser/embedded.rs", "utf8"),
+	];
+	for (const body of browserFiles) {
+		for (const forbidden of [
+			/credentials::/,
+			/CredentialStore/,
+			/get_password/,
+			/API_KEY/,
+			/Authorization:/,
+		]) {
+			assert.doesNotMatch(
+				body,
+				forbidden,
+				`the browser layer must not touch the model credentials: ${forbidden}`,
+			);
+		}
+	}
 });
 
 test("P0-B: two-turn agent probe command is registered with no secret path", () => {
