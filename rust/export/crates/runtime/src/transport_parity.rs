@@ -157,6 +157,7 @@ fn parity_settings() -> ExportSettings {
         container: Container::Mp4,
         quality: Quality::High,
         color_range: ColorRange::Full,
+        ..Default::default()
     }
 }
 
