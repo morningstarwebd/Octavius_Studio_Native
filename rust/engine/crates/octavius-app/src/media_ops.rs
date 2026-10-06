@@ -43,50 +43,36 @@ pub struct ImportedAsset {
 
 /// Map a file extension to the TS media kind.
 ///
-/// Mirrors `upload-store.ts`'s classification: video / image / audio, with
-/// anything unrecognised falling back to `video` exactly as the TS drop path
-/// does (`getFileTypeFromDrag` defaults to `"video"`).
+/// Delegates to the canonical registry in `ner_decoder::formats` so this layer
+/// and the native frame-provider gate can never disagree about what a file is.
+/// That disagreement was the actual bug: extensions the editor UI accepted were
+/// rejected here, and audio extensions that were missing fell through to
+/// `"video"` and landed on a video track, where no audio could ever be decoded
+/// for them.
+///
+/// The registry has no `_ => "video"` catch-all of its own — it returns
+/// `Unknown` for a name it does not know. This function keeps the historical
+/// `video` fallback because the drop path has always assumed motion for an
+/// unrecognised file and a video decoder failing on an audio file is harmless,
+/// whereas refusing to try is not.
 pub fn kind_for_extension(ext: &str) -> &'static str {
-    match ext.to_ascii_lowercase().as_str() {
-        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "mts" | "m2ts" => "video",
-        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "avif" => "image",
-        "mp3" | "wav" | "aac" | "m4a" | "flac" | "ogg" | "opus" | "aiff" => "audio",
-        _ => "video",
+    match octavius_media::class_for_extension(ext) {
+        octavius_media::MediaClass::Video => "video",
+        octavius_media::MediaClass::Image => "image",
+        octavius_media::MediaClass::Audio => "audio",
+        octavius_media::MediaClass::Text => "video",
+        octavius_media::MediaClass::Unknown => "video",
     }
 }
 
 /// Map a file extension to a MIME type.
 ///
-/// The UI stores `contentType` on every upload and the browser path fills it
-/// from `File.type`; the native path had no equivalent, so native rows carried
-/// an empty content type. Unknown extensions fall back to `application/octet-stream`
-/// (honest "we do not know") rather than guessing a media type.
+/// Delegates to the canonical registry for the same reason as
+/// [`kind_for_extension`]. Unknown extensions return
+/// `application/octet-stream` (honest "we do not know") rather than guessing
+/// a media type, which is what lets the content sniffers run.
 pub fn mime_for_extension(ext: &str) -> &'static str {
-    match ext.to_ascii_lowercase().as_str() {
-        "mp4" | "m4v" => "video/mp4",
-        "mov" => "video/quicktime",
-        "mkv" => "video/x-matroska",
-        "webm" => "video/webm",
-        "avi" => "video/x-msvideo",
-        "mpeg" | "mpg" => "video/mpeg",
-        "mts" | "m2ts" => "video/mp2t",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "bmp" => "image/bmp",
-        "webp" => "image/webp",
-        "tif" | "tiff" => "image/tiff",
-        "avif" => "image/avif",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "aac" => "audio/aac",
-        "m4a" => "audio/mp4",
-        "flac" => "audio/flac",
-        "ogg" => "audio/ogg",
-        "opus" => "audio/opus",
-        "aiff" => "audio/aiff",
-        _ => "application/octet-stream",
-    }
+    octavius_media::mime_for_extension(ext)
 }
 
 /// Byte size of a real file, or `0` when it cannot be read.
@@ -359,6 +345,61 @@ mod tests {
         // TS `getFileTypeFromDrag` defaults unknown types to "video".
         assert_eq!(kind_for_extension("xyz"), "video");
         assert_eq!(kind_for_extension(""), "video");
+    }
+
+    /// The product requirement's video list, verbatim.
+    ///
+    /// The bug this guards: the old list named ten video extensions, so `.ts`,
+    /// `.mxf`, `.flv`, `.f4v`, `.wmv`, `.asf`, `.vob`, `.ogv`, `.dv`, `.dif` and
+    /// `.3gp` all fell through to the `video` default — which happened to be
+    /// right by accident for kind, but the native frame provider rejected them
+    /// outright, so they were recognised and unusable. Classification and
+    /// decodability now come from the same table.
+    #[test]
+    fn every_required_video_extension_classifies_as_video_or_image() {
+        for ext in [
+            "mp4", "mov", "avi", "mkv", "webm", "mpeg", "mpg", "ts", "mts", "m2ts", "mxf", "flv",
+            "f4v", "wmv", "asf", "vob", "ogv", "dv", "dif", "3gp", "m4v", "gif",
+        ] {
+            let kind = kind_for_extension(ext);
+            assert!(
+                kind == "video" || kind == "image",
+                "{ext} must be video or image, got {kind}"
+            );
+        }
+    }
+
+    /// The product requirement's audio list, verbatim.
+    ///
+    /// The bug this guards: `.eac3`, `.caf`, `.wma`, `.ac3`, `.pcm`, `.bwf`,
+    /// `.dts`, `.ape`, `.au`, `.amr`, `.mid` and `.midi` were absent from the old
+    /// audio list and silently became `"video"`, which placed them on a video
+    /// track where no audio could ever be decoded for them.
+    #[test]
+    fn every_required_audio_extension_classifies_as_audio() {
+        for ext in [
+            "mp3", "wav", "aac", "m4a", "flac", "ogg", "opus", "aiff", "aif", "caf", "wma", "ac3",
+            "eac3", "pcm", "bwf", "dts", "ape", "au", "amr", "mid", "midi",
+        ] {
+            assert_eq!(
+                kind_for_extension(ext),
+                "audio",
+                "{ext} must classify as audio so it lands on an audio track"
+            );
+        }
+    }
+
+    #[test]
+    fn mime_classification_covers_the_required_lists() {
+        assert_eq!(mime_for_extension("ts"), "video/mp2t");
+        assert_eq!(mime_for_extension("mxf"), "application/mxf");
+        assert_eq!(mime_for_extension("bwf"), "audio/wav");
+        assert_eq!(mime_for_extension("3gp"), "video/3gpp");
+        assert_eq!(mime_for_extension("mid"), "audio/midi");
+        assert_eq!(mime_for_extension("avif"), "image/avif");
+        // Honest unknown rather than a guess, which is what lets the content
+        // sniffers run.
+        assert_eq!(mime_for_extension("xyz"), "application/octet-stream");
     }
 
     #[test]
