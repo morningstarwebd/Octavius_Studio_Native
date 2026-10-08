@@ -8,9 +8,10 @@ import type { EmbeddedBounds, EmbeddedSession } from "./browser-agent-client";
  *
  * React owns layout: it measures the surface element and reports the rectangle
  * (CSS pixels, relative to the webview client area) to native. Native owns
- * lifetime: it creates the `WS_CHILD` window, converts the rectangle with the
- * window's scale factor, clamps it into the real viewport, positions the child,
- * and keeps the session alive.
+ * lifetime: it hosts the real Chromium browser window in that rectangle,
+ * converts the rectangle with the window's scale factor, clamps it into the
+ * real viewport, positions the browser, and keeps the browser process alive
+ * across React unmounts.
  *
  * ## Why this file is not a `ResizeObserver` and a `getBoundingClientRect`
  *
@@ -105,10 +106,7 @@ const EMPTY_MEASURED: Measured = {
  * can therefore differ in the last bit, and comparing them exactly would send a
  * pointless IPC round trip every heartbeat forever.
  */
-function measured(
-	rect: DOMRect | null,
-	dpr: number,
-): Measured | null {
+function measured(rect: DOMRect | null, dpr: number): Measured | null {
 	if (!rect) return null;
 	return {
 		x: Math.round(rect.left * 100) / 100,
@@ -254,9 +252,7 @@ export function useEmbeddedBrowserSurface(
 				setSession(next2);
 			} catch (reason) {
 				if (cancelled) return;
-				setError(
-					reason instanceof Error ? reason.message : String(reason),
-				);
+				setError(reason instanceof Error ? reason.message : String(reason));
 			} finally {
 				inFlight.current = false;
 			}
@@ -326,13 +322,13 @@ export function useEmbeddedBrowserSurface(
 			window.removeEventListener("scroll", schedule, true);
 			window.visualViewport?.removeEventListener("resize", onWindowResize);
 			dprQuery?.removeEventListener("change", onDprChange);
-		if (frame) cancelAnimationFrame(frame);
-		// No `setEmbeddedVisible(false)` here. Unmounting React chrome is not a
-		// browser event: the native host owns the child window, and an unmount
-		// must not issue a hide. Hiding is an explicit intent from the UI
-		// (`hide`, Window menu close, minimise); lifetime is torn down only by
-		// `destroyEmbedded`.
-	};
+			if (frame) cancelAnimationFrame(frame);
+			// No `setEmbeddedVisible(false)` here. Unmounting React chrome is not a
+			// browser event: the native host owns the child window, and an unmount
+			// must not issue a hide. Hiding is an explicit intent from the UI
+			// (`hide`, Window menu close, minimise); lifetime is torn down only by
+			// `destroyEmbedded`.
+		};
 	}, [surfaceRef, enabled]);
 
 	return { session, error, placement, geometry };
