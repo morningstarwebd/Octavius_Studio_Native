@@ -201,8 +201,9 @@ _qtarget/
 typescript-to-rust/.pm-playbook/
 # throwaway stderr dumps from the native verify harness
 verify/*-stderr.txt
-# NOTE: the staged Node runtime, owned Chromium and their staging scripts
-# (`stage-tauri-runtime.mjs` / `fetch-chromium.mjs`) were retired in Phase 22
-# along with the second browser. The production browser is now the embedded
-# WebView2 engine, whose offline installer ships via tauri.conf.json's
-# `webviewInstallMode`; there is no runtime-resources/ payload left to ignore.
+# The pinned Chromium browser runtime payload (the Octavius Browser) is a
+# 200MB redistribution of Chromium for Testing, pinned in manifest.json.
+# The manifest and README are committed; the payload is not.
+apps/desktop/src-tauri/browser-runtime/*
+!apps/desktop/src-tauri/browser-runtime/manifest.json
+!apps/desktop/src-tauri/browser-runtime/README.txt
