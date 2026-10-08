@@ -470,7 +470,10 @@ mod os {
                 mouse_data: 0,
                 dw_flags: flags,
                 time: 0,
-                dw_extra_info: 0,
+                // Agent marker: injected input is re-broadcast system-wide and
+                // would otherwise be read back by the takeover hooks as human
+                // input. See native_input::AGENT_EXTRA_INFO.
+                dw_extra_info: crate::browser::native_input::AGENT_EXTRA_INFO,
             },
         };
         // SAFETY: `input` is a live, correctly sized INPUT and `count` is 1, so
