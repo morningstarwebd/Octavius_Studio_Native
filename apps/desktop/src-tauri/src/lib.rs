@@ -2000,6 +2000,549 @@ fn browser_host_profile_dir(app: &tauri::AppHandle) -> PathBuf {
 /// the tab is necessarily blank); resumed sessions are never navigated.
 const DEFAULT_SEARCH_ENGINE: &str = "https://duckduckgo.com/";
 
+/// Minimal Win32 helpers for the live driver only: a real OS click/keystroke is
+/// the only honest stand-in for a human hand (the native watchdog cannot tell
+/// them apart, which is exactly what the monitor is supposed to detect).
+#[cfg(windows)]
+mod e2e_win32 {
+    pub type HWND = isize;
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct RECT {
+        pub left: i32,
+        pub top: i32,
+        pub right: i32,
+        pub bottom: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct POINT {
+        pub x: i32,
+        pub y: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct MOUSEINPUT {
+        dx: i32,
+        dy: i32,
+        mouse_data: u32,
+        dw_flags: u32,
+        time: u32,
+        dw_extra: usize,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct KEYBDINPUT {
+        w_vk: u16,
+        w_scan: u16,
+        dw_flags: u32,
+        time: u32,
+        dw_extra: usize,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    union INPUTU {
+        mi: MOUSEINPUT,
+        ki: KEYBDINPUT,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct INPUT {
+        input_type: u32,
+        u: INPUTU,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(cls: *const u16, name: *const u16) -> HWND;
+        fn GetParent(h: HWND) -> HWND;
+        fn SetForegroundWindow(h: HWND) -> i32;
+        fn GetWindowRect(h: HWND, r: *mut RECT) -> i32;
+        fn SetCursorPos(x: i32, y: i32) -> i32;
+        fn SendInput(n: u32, p: *mut INPUT, cb: i32) -> u32;
+        fn WindowFromPoint(p: POINT) -> HWND;
+        fn GetForegroundWindow() -> HWND;
+    }
+    pub fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+    pub fn find_window(title: &str) -> HWND {
+        let t = wide(title);
+        unsafe { FindWindowW(std::ptr::null(), t.as_ptr()) }
+    }
+    fn mouse(flags: u32) {
+        let mut input = INPUT {
+            input_type: 0,
+            u: INPUTU {
+                mi: MOUSEINPUT {
+                    dw_flags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        unsafe {
+            SendInput(1, &mut input, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+    fn key(vk: u16, up: bool) {
+        let mut input = INPUT {
+            input_type: 1,
+            u: INPUTU {
+                ki: KEYBDINPUT {
+                    w_vk: vk,
+                    dw_flags: if up { 2 } else { 0 },
+                    ..Default::default()
+                },
+            },
+        };
+        unsafe {
+            SendInput(1, &mut input, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+    pub fn type_text(text: &str) {
+        for b in text.bytes() {
+            let vk = if b.is_ascii_lowercase() {
+                (b - 32) as u16
+            } else {
+                b as u16
+            };
+            key(vk, false);
+            key(vk, true);
+        }
+    }
+    pub fn tap(vk: u16) {
+        key(vk, false);
+        key(vk, true);
+    }
+    /// Click the centre of the live browser child with a real OS click.
+    /// Returns (sent, hit_child): `hit_child` is false when another window
+    /// owns the point, which means the click never reached the watchdog.
+    pub fn click_child_center(child: i64) -> (bool, bool) {
+        if child == 0 {
+            return (false, false);
+        }
+        unsafe {
+            let parent = GetParent(child as HWND);
+            if parent != 0 {
+                SetForegroundWindow(parent);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let mut rect = RECT::default();
+            if GetWindowRect(child as HWND, &mut rect) == 0 {
+                return (false, false);
+            }
+            let x = rect.left + (rect.right - rect.left) / 2;
+            let y = rect.top + (rect.bottom - rect.top) / 2;
+            if x <= 0 || y <= 0 {
+                return (false, false);
+            }
+            SetCursorPos(x, y);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            let hit = WindowFromPoint(POINT { x, y }) == child as HWND;
+            let fg = GetForegroundWindow();
+            let _ = fg;
+            mouse(0x0002);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            mouse(0x0004);
+            (true, hit)
+        }
+    }
+    /// Fill the native auth dialog exactly as a human would: username field
+    /// has focus on open, so select-all + type, Tab through, submit.
+    pub fn type_auth(dialog: HWND) {
+        unsafe {
+            SetForegroundWindow(dialog);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        key(0x11, false);
+        tap(0x41);
+        key(0x11, true);
+        type_text("octavius");
+        tap(0x09);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        key(0x11, false);
+        tap(0x41);
+        key(0x11, true);
+        type_text("secret");
+        tap(0x09);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        tap(0x09);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        tap(0x0D);
+    }
+}
+
+/// Env-gated live driver (`OCTAVIUS_CHROMIUM_E2E=1`): runs the automatable half of
+/// the golden scenario through the real `request_embedded` funnel and writes
+/// every step's outcome to `%TEMP%\octavius_e2e.txt`. Never runs in production.
+fn spawn_chromium_e2e(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        use std::io::Write as _;
+        use tauri::Manager as _;
+        let log_path = std::env::temp_dir().join("octavius_e2e.txt");
+        let log = std::sync::Mutex::new(std::fs::File::create(&log_path).ok());
+        let say = |line: String| {
+            if let Ok(mut guard) = log.lock() {
+                if let Some(file) = guard.as_mut() {
+                    let _ = writeln!(file, "{line}");
+                    let _ = file.flush();
+                }
+            }
+        };
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let state = app.state::<AppState>();
+        let profile = browser_host_profile_dir(&app);
+        say(format!("1 ensure: {:?}", state.browser_host.ensure(&app, profile)));
+        let scale = app
+            .get_webview_window("main")
+            .and_then(|w| w.scale_factor().ok())
+            .unwrap_or(1.0);
+        let rect = browser::region::CssRect::new(40.0, 60.0, 1000.0, 700.0);
+        say(format!(
+            "2 surface: {:?}",
+            state.browser_host.set_surface(&app, rect, scale, true).map(|p| p.applied)
+        ));
+        let run = |label: &str, command: serde_json::Value| {
+            let result = state
+                .browser
+                .lock()
+                .request_embedded(command, &state.browser_host, &app);
+            match result {
+                Ok(value) => {
+                    let obs = value.get("observation");
+                    say(format!(
+                        "{label}: OK url={} title={} owner={}",
+                        obs.and_then(|o| o.get("url")).and_then(|v| v.as_str()).unwrap_or("-"),
+                        obs.and_then(|o| o.get("title")).and_then(|v| v.as_str()).unwrap_or("-"),
+                        obs.and_then(|o| o.get("owner")).and_then(|v| v.as_str()).unwrap_or("-"),
+                    ));
+                }
+                Err(error) => say(format!("{label}: ERR {error}")),
+            }
+        };
+        let dump = |label: &str| {
+            let info = state.browser_host.session_info(&app);
+            let tabs: Vec<String> = info
+                .tabs
+                .iter()
+                .map(|t| format!("{}={}", t.id, t.url.clone().unwrap_or_default()))
+                .collect();
+            say(format!(
+                "{label}: active={:?} child={:?} tabs=[{}]",
+                info.active_tab_id,
+                info.child_handle,
+                tabs.join(", ")
+            ));
+        };
+        let pause = |secs: u64| std::thread::sleep(std::time::Duration::from_secs(secs));
+        let active = || state.browser_host.active_tab_id().unwrap_or_default();
+        // Persistence probe (`OCTAVIUS_CHROMIUM_E2E_PERSIST=write|read`): write a
+        // localStorage marker, quit, start again, read it back. Proves the
+        // Octavius-owned Chromium profile survives a restart.
+        if let Ok(persist_mode) = std::env::var("OCTAVIUS_CHROMIUM_E2E_PERSIST") {
+            let eval = |expr: &str| {
+                let params = serde_json::json!({"expression": expr, "returnByValue": true}).to_string();
+                state
+                    .browser_host
+                    .cdp(&app, None, "Runtime.evaluate", &params)
+                    .unwrap_or_else(|e| format!("ERR {e}"))
+            };
+            run("persist navigate", serde_json::json!({"type":"page.navigate","url":"https://example.com/"}));
+            pause(3);
+            if persist_mode == "write" {
+                say(format!("PERSIST_WRITE set: {}", eval("localStorage.setItem('oct_persist','tab-model-v1')")));
+                say(format!("PERSIST_WRITE readback: {}", eval("localStorage.getItem('oct_persist')")));
+            } else {
+                let info = state.browser_host.session_info(&app);
+                say(format!(
+                    "PERSIST_READ value: {} tabs={} active={:?}",
+                    eval("localStorage.getItem('oct_persist')"),
+                    info.tabs.len(),
+                    info.active_tab_id
+                ));
+            }
+            say("DONE".to_string());
+            return;
+        }
+        // Focused fast modes (`OCTAVIUS_CHROMIUM_E2E_FOCUS=download|input|auth`):
+        // verify one subsystem without the whole suite.
+        if let Ok(focus) = std::env::var("OCTAVIUS_CHROMIUM_E2E_FOCUS") {
+            if focus == "download" {
+                let dl_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+                let dl_seen2 = dl_seen.clone();
+                let _dl_listen = {
+                    use tauri::Listener as _;
+                    app.listen("octavius://browser-download", move |event| {
+                        eprintln!("DL_GOT {}", event.payload());
+                        if let Ok(mut guard) = dl_seen2.lock() {
+                            guard.push(event.payload().to_string());
+                        }
+                    })
+                };
+                run("f navigate", serde_json::json!({"type":"page.navigate","url":"https://example.com/"}));
+                pause(3);
+                run(
+                    "f download",
+                    serde_json::json!({"type":"download.request","url":"https://httpbin.org/response-headers?Content-Disposition=attachment%3B%20filename%3Dtest.txt"}),
+                );
+                say(format!("f downloads: {:?}", state.browser_host.downloads_snapshot()));
+                let stages: Vec<String> = dl_seen
+                    .lock()
+                    .map(|guard| {
+                        guard
+                            .iter()
+                            .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+                            .filter_map(|j| {
+                                j.get("phase").and_then(|s| s.as_str()).or_else(|| j.get("stage").and_then(|s| s.as_str())).map(str::to_string)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                say(format!("f download events on bus: {stages:?}"));
+                say("DONE".to_string());
+                return;
+            }
+            if focus == "input" {
+                run("f navigate", serde_json::json!({"type":"page.navigate","url":"https://example.com/"}));
+                pause(3);
+                pause(2);
+                let seq0 = state.browser_host.human_signal_seq();
+                let child_now =
+                    state.browser_host.session_info(&app).child_handle.unwrap_or(0);
+                let (clicked, hit) = e2e_win32::click_child_center(child_now);
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let seq1 = state.browser_host.human_signal_seq();
+                say(format!("f os-click: clicked={clicked} hit_child={hit} seq {seq0}->{seq1} (expect +1)"));
+                run("f agent ping", serde_json::json!({"type":"tab.list"}));
+                let (clicked_in, hit_in) = e2e_win32::click_child_center(child_now);
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let seq2 = state.browser_host.human_signal_seq();
+                pause(1);
+                let (clicked_after, hit_after) = e2e_win32::click_child_center(child_now);
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let seq3 = state.browser_host.human_signal_seq();
+                say(format!(
+                    "f suppression: in-window clicked={clicked_in} hit={hit_in} advanced={} (expect false), after-window clicked={clicked_after} hit={hit_after} advanced={} (expect true)",
+                    seq2 != seq1,
+                    seq3 != seq2
+                ));
+                say("DONE".to_string());
+                return;
+            }
+            if focus == "auth" {
+                if let Ok(auth_url) = std::env::var("OCTAVIUS_CHROMIUM_E2E_AUTH") {
+                    run("f navigate", serde_json::json!({"type":"page.navigate","url":"https://example.com/"}));
+                    pause(3);
+                    let tab_a = active();
+                    run("f navigate to basic-auth", serde_json::json!({"type":"page.navigate","tabId":tab_a,"url":auth_url}));
+                    for _ in 0..10 {
+                        if state.browser_host.auth_prompt().is_some() {
+                            break;
+                        }
+                        pause(1);
+                    }
+                    let origin = state.browser_host.auth_prompt().unwrap_or_default();
+                    say(format!("f auth prompt={origin:?}"));
+                    let title = format!("Sign in - {origin}");
+                    let mut dialog: isize = 0;
+                    for _ in 0..6 {
+                        dialog = e2e_win32::find_window(&title);
+                        if dialog != 0 {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    say(format!("f native dialog hwnd={dialog} (0 = auto-answered via env)"));
+                    let mut resolved = false;
+                    if dialog != 0 {
+                        say("DIALOG_READY_FOR_SCREENSHOT".to_string());
+                        pause(5);
+                        e2e_win32::type_auth(dialog);
+                        for _ in 0..30 {
+                            if state.browser_host.auth_prompt().is_none() {
+                                resolved = true;
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(500));
+                        }
+                    } else {
+                        for _ in 0..10 {
+                            if state.browser_host.auth_prompt().is_none() {
+                                resolved = true;
+                                break;
+                            }
+                            pause(1);
+                        }
+                    }
+                    pause(2);
+                    say(format!(
+                        "f after dialog: resolved={resolved} prompt={:?} waiting={}",
+                        state.browser_host.auth_prompt(),
+                        state.browser_host.session_info(&app).waiting_for_user
+                    ));
+                    run("f observe after auth", serde_json::json!({"type":"page.observe","tabId":tab_a}));
+                    say("DONE".to_string());
+                    return;
+                }
+            }
+        }
+        run("3 navigate A", serde_json::json!({"type":"page.navigate","url":"https://example.com/"}));
+        pause(3);
+        let tab_a = active();
+        run("4 create B (duckduckgo)", serde_json::json!({"type":"tab.create","url":"https://duckduckgo.com/"}));
+        pause(4);
+        let tab_b = active();
+        run("5 create C (example.org)", serde_json::json!({"type":"tab.create","url":"https://example.org/"}));
+        pause(4);
+        let tab_c = active();
+        say(format!("ids A={tab_a} B={tab_b} C={tab_c} distinct={}", tab_a != tab_b && tab_b != tab_c && tab_a != tab_c));
+        dump("6 after creates");
+        for (name, id) in [("A", &tab_a), ("B", &tab_b), ("C", &tab_c)] {
+            run(
+                &format!("7 observe {name} (own url/title)"),
+                serde_json::json!({"type":"page.observe","tabId":id}),
+            );
+        }
+        for (name, id) in [("A", &tab_a), ("B", &tab_b), ("C", &tab_c)] {
+            run(
+                &format!("8 switch to {name}"),
+                serde_json::json!({"type":"tab.switch","tabId":id}),
+            );
+            dump(&format!("8 after switch {name}"));
+        }
+        run("9 agent navigates B only", serde_json::json!({"type":"page.navigate","tabId":tab_b,"url":"https://example.net/"}));
+        pause(3);
+        for (name, id) in [("A", &tab_a), ("B", &tab_b), ("C", &tab_c)] {
+            run(
+                &format!("10 observe {name} after acting on B"),
+                serde_json::json!({"type":"page.observe","tabId":id}),
+            );
+        }
+        run("11 close B", serde_json::json!({"type":"tab.close","tabId":tab_b}));
+        dump("11 after close B");
+        for (name, id) in [("A", &tab_a), ("C", &tab_c)] {
+            run(
+                &format!("12 observe {name} after closing B"),
+                serde_json::json!({"type":"page.observe","tabId":id}),
+            );
+        }
+        run("13 switch to A", serde_json::json!({"type":"tab.switch","tabId":tab_a}));
+        let child_before = state.browser_host.session_info(&app).child_handle;
+        run("14 take_control A", serde_json::json!({"type":"session.take_control","tabId":tab_a}));
+        run("15 agent refused on A", serde_json::json!({"type":"input.press","key":"Tab","tabId":tab_a}));
+        run("16 resume A", serde_json::json!({"type":"session.resume","tabId":tab_a}));
+        run("17 observe A after resume", serde_json::json!({"type":"page.observe","tabId":tab_a}));
+        let child_after = state.browser_host.session_info(&app).child_handle;
+        say(format!(
+            "18 same A browser after resume: {} (before={child_before:?} after={child_after:?} active={})",
+            child_before == child_after,
+            active()
+        ));
+        // Human-input monitor: a real OS click on the live child, outside any
+        // agent window, must advance humanSeq exactly once.
+        pause(2);
+        let seq0 = state.browser_host.human_signal_seq();
+        let child_now = state.browser_host.session_info(&app).child_handle.unwrap_or(0);
+        let (clicked, hit) = e2e_win32::click_child_center(child_now);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let seq1 = state.browser_host.human_signal_seq();
+        say(format!("18b os-click: clicked={clicked} hit_child={hit} seq {seq0}->{seq1} (expect +1)"));
+        // Suppression: an agent command opens the 750ms window; a click inside
+        // it must NOT advance the sequence, one after it must.
+        run("18c agent ping (opens agent window)", serde_json::json!({"type":"tab.list"}));
+        let (clicked_in, hit_in) = e2e_win32::click_child_center(child_now);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let seq2 = state.browser_host.human_signal_seq();
+        pause(1);
+        let (clicked_after, hit_after) = e2e_win32::click_child_center(child_now);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let seq3 = state.browser_host.human_signal_seq();
+        say(format!(
+            "18c suppression: in-window clicked={clicked_in} hit={hit_in} advanced={} (expect false), after-window clicked={clicked_after} hit={hit_after} advanced={} (expect true)",
+            seq2 != seq1,
+            seq3 != seq2
+        ));
+        // Download events: capture what the Tauri event bus actually carries.
+        let dl_seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let dl_seen2 = dl_seen.clone();
+        let _dl_listen = {
+            use tauri::Listener as _;
+            app.listen("octavius://browser-download", move |event| {
+                if let Ok(mut guard) = dl_seen2.lock() {
+                    guard.push(event.payload().to_string());
+                }
+            })
+        };
+        run(
+            "19 download from A",
+            serde_json::json!({"type":"download.request","tabId":tab_a,"url":"https://httpbin.org/response-headers?Content-Disposition=attachment%3B%20filename%3Dtest.txt"}),
+        );
+        say(format!("20 downloads: {:?}", state.browser_host.downloads_snapshot()));
+        let stages: Vec<String> = dl_seen
+            .lock()
+            .map(|guard| {
+                guard
+                    .iter()
+                    .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+                    .filter_map(|j| {
+                        j.get("phase").and_then(|s| s.as_str()).or_else(|| j.get("stage").and_then(|s| s.as_str())).map(str::to_string)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        say(format!("20b download events on bus: {stages:?} (expect started+completed)"));
+        say(format!("21 popup policy: {:?}", state.browser_host.set_popup_policy("same_browser")));
+        if let Ok(auth_url) = std::env::var("OCTAVIUS_CHROMIUM_E2E_AUTH") {
+            run("22 navigate to basic-auth", serde_json::json!({"type":"page.navigate","tabId":tab_a,"url":auth_url}));
+            for _ in 0..10 {
+                if state.browser_host.auth_prompt().is_some() {
+                    break;
+                }
+                pause(1);
+            }
+            let origin = state.browser_host.auth_prompt().unwrap_or_default();
+            say(format!(
+                "23 auth prompt={origin:?} waiting={}",
+                state.browser_host.session_info(&app).waiting_for_user
+            ));
+            say("AUTH_DIALOG_UP".to_string());
+            // Find the native dialog, give the operator a screenshot window,
+            // then type the credentials exactly as a human would.
+            let title = format!("Sign in - {origin}");
+            let mut dialog: isize = 0;
+            for _ in 0..30 {
+                dialog = e2e_win32::find_window(&title);
+                if dialog != 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            say(format!("23b native dialog hwnd={dialog}"));
+            let mut resolved = false;
+            if dialog != 0 {
+                say("DIALOG_READY_FOR_SCREENSHOT".to_string());
+                pause(10);
+                e2e_win32::type_auth(dialog);
+                for _ in 0..30 {
+                    if state.browser_host.auth_prompt().is_none() {
+                        resolved = true;
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+            }
+            pause(2);
+            say(format!(
+                "24 after dialog: resolved={resolved} prompt={:?} waiting={} humanSeq={}",
+                state.browser_host.auth_prompt(),
+                state.browser_host.session_info(&app).waiting_for_user,
+                state.browser_host.human_signal_seq()
+            ));
+            run("25 observe after auth", serde_json::json!({"type":"page.observe","tabId":tab_a}));
+        }
+        say("DONE".to_string());
+    });
+}
+
 #[tauri::command]
 async fn octavius_browser_host_ensure(
     app: tauri::AppHandle,
@@ -2010,6 +2553,10 @@ async fn octavius_browser_host_ensure(
         crate::ai::trace::ai_trace("browser-host-ensure-failed", &error);
         return Err(error);
     }
+    // The manual-open path must announce the host state exactly like
+    // `octavius_browser_open` does: after a plain `ensureEmbedded()` the React
+    // panel otherwise never learns the browser came up (amendment A0.3.1).
+    emit_browser_host_state(&app, &state);
     Ok(state.browser_host.session_info(&app))
 }
 
@@ -2050,7 +2597,31 @@ async fn octavius_browser_host_set_surface(
     // Geometry and visibility leave together, or not at all: two commands meant
     // two moments where a native event or a second report could slip between a
     // placement and the show that used it.
-    state.browser_host.set_surface(&app, rect, scale, visible)
+    let placement = state.browser_host.set_surface(&app, rect, scale, visible);
+    // The surface placement is a host mutation the panel must hear about,
+    // same as the ensure path above (amendment A0.3.2).
+    emit_browser_host_state(&app, &state);
+    placement
+}
+
+/// The origin of an open HTTP basic/digest auth challenge, if any.
+///
+/// The embedded Chromium browser shows the credential dialog itself (a
+/// browser-owned prompt); this lets the panel know a login wall is up without
+/// owning the browser's auth state.
+#[tauri::command]
+fn octavius_browser_auth_prompt(state: State<'_, AppState>) -> Option<String> {
+    state.browser_host.auth_prompt()
+}
+
+/// Set how new-window/popup requests are handled: `same_browser` (default),
+/// `allow_window`, or `deny`.
+#[tauri::command]
+fn octavius_browser_set_popup_policy(
+    state: State<'_, AppState>,
+    policy: String,
+) -> Result<String, String> {
+    state.browser_host.set_popup_policy(&policy)
 }
 
 /// Every rectangle involved in placing the browser, in one comparable space.
@@ -7172,6 +7743,11 @@ pub fn run() {
         probe_setup.stage(Stage::SetupEnter);
         spawn_playback_clock(app.handle().clone());
         spawn_render_loop(app.handle().clone());
+        // The Chromium browser is owned by BrowserHost::ensure; nothing here
+        // launches a second one.
+        if std::env::var("OCTAVIUS_CHROMIUM_E2E").is_ok() {
+            spawn_chromium_e2e(app.handle().clone());
+        }
         probe_setup.stage(Stage::WorkersSpawned);
         // Watchdog thread: logging always happens on timeout; the native
         // dialog inside is attempted only when a window was already shown
@@ -7300,6 +7876,8 @@ octavius_browser_window_minimize,
         octavius_browser_host_geometry_proof,
         octavius_browser_host_set_visible,
         octavius_browser_host_session_info,
+        octavius_browser_auth_prompt,
+        octavius_browser_set_popup_policy,
         octavius_browser_host_destroy,
         octavius_browser_host_runtime_version,
         octavius_research_extract,
