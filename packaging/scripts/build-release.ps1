@@ -47,6 +47,37 @@ if ($Ffmpeg)  { Copy-Item $Ffmpeg  -Destination $StageDir }
 if ($Ffprobe) { Copy-Item $Ffprobe -Destination $StageDir }
 $Readme = Join-Path $Root "docs\release\README.txt"
 if (Test-Path $Readme) { Copy-Item $Readme -Destination $StageDir }
+
+# The pinned Chromium browser runtime must ship inside the product. It is an
+# internal runtime of Octavius Studio, not a second application: no Start Menu
+# entry, no second taskbar icon, no shortcut. The build FAILS if it is
+# incomplete or unpinned — a release whose browser is missing is a release
+# whose entire Agent X browser feature is dead.
+$BrowserRuntime = Join-Path $Root "apps\desktop\src-tauri\browser-runtime"
+$BrowserManifest = Join-Path $BrowserRuntime "manifest.json"
+if (-not (Test-Path $BrowserManifest)) {
+    throw "browser runtime manifest missing: $BrowserManifest"
+}
+$Manifest = Get-Content $BrowserManifest -Raw | ConvertFrom-Json
+foreach ($field in @("version", "chromiumVersion", "executable", "sha256", "license")) {
+    $value = $Manifest.browser.$field
+    if ([string]::IsNullOrWhiteSpace($value) -or $value -eq "REPLACE_ME") {
+        throw "browser runtime manifest is not pinned: browser.$field is '$value'"
+    }
+}
+foreach ($required in $Manifest.requiredFiles) {
+    $path = Join-Path $BrowserRuntime $required
+    if (-not (Test-Path $path)) {
+        throw "browser runtime is incomplete: missing $required under apps\desktop\src-tauri\browser-runtime"
+    }
+}
+$BrowserStage = Join-Path $StageDir "browser"
+New-Item -ItemType Directory -Force -Path $BrowserStage | Out-Null
+Get-ChildItem $BrowserRuntime | Where-Object { $_.Name -ne "manifest.json" -and $_.Name -ne "README.txt" } | ForEach-Object {
+    Copy-Item $_.FullName -Destination $BrowserStage -Recurse
+}
+Copy-Item $BrowserManifest -Destination $BrowserStage
+Write-Host "  OK: browser runtime $($Manifest.browser.product) $($Manifest.browser.version) staged" -ForegroundColor Green
 $ZipPath = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64.zip"
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 Compress-Archive -Path "$StageDir\*" -DestinationPath $ZipPath -Force
