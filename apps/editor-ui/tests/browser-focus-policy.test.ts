@@ -14,7 +14,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
-const region = readFileSync("../desktop/src-tauri/src/browser/region.rs", "utf8");
+const region = readFileSync(
+	"../desktop/src-tauri/src/browser/region.rs",
+	"utf8",
+);
 const surface = readFileSync(
 	"src/features/browser-agent/embedded-surface.ts",
 	"utf8",
@@ -53,9 +56,15 @@ test("PHASE 9: a tab switch focuses the newly active tab", () => {
 		switches.length >= 3,
 		`focus_child is only called ${switches.length}×; show + switch + focus_active_tab must each reach it`,
 	);
-	// The public focus command delegates to the native imp that calls focus_child.
+	// The public focus command delegates to the browser backend, which focuses
+	// the browser's own hosted window. The backend is named after the substrate,
+	// so the assertion is on the contract rather than one substrate's module name.
 	assert.match(host, /pub fn focus_active_tab\(/);
-	assert.match(host, /imp::focus_active_tab\(/);
+	assert.match(
+		host,
+		/chromium_host::focus_active_tab\(/,
+		"focus must reach the browser backend's focus primitive",
+	);
 });
 
 test("PHASE 9: the geometry contract is untouched (no React focus hack)", () => {
