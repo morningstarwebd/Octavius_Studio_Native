@@ -1447,20 +1447,15 @@ async fn octavius_browser_close(
 
 /// Agent X browser transport: the embedded BrowserHost ONLY.
 ///
-/// There is deliberately no worker fallback here. The previous shape routed to
-/// `BrowserRuntimeManager::request` when the host was not live, and `request`
-/// boots an external Chromium via `start()` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â which is exactly how production
-/// Agent X runs kept producing `browser-start` / `browser-cdp-ready` /
-/// `browser-worker-ok` and a taskbar Chrome icon instead of the WebView2 child.
-/// When the host is not live this returns the embedded path's own
-/// `HOST_UNAVAILABLE` refusal (`request_embedded` fails closed before touching
-/// the worker) and the caller must open the browser first.
-///
-/// The same rule covers the internal flows: `octavius_web_search`,
-/// `octavius_media_search` (keyless) and `octavius_research_extract` ensure
-/// the host and drive it ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no Agent X-reachable command can boot the legacy
-/// worker anymore. `BrowserRuntimeManager::request` is retained for unit
-/// tests and the ignored live smoke only.
+/// Spawn policy (single browser): `octavius_browser_open` and
+/// `octavius_browser_host_ensure` are the sole authorized spawn routes into
+/// `BrowserHost::ensure()`. Entry workflows (`research_start`, `web_search`,
+/// `research_extract`) may ensure the existing owned session via the same
+/// `browser.open` capability; pure drive paths (`command/perceive/act/stop`)
+/// below never spawn — `request_embedded` fails closed with HOST_UNAVAILABLE
+/// and the caller must open the browser first. There is deliberately no worker
+/// fallback and no second browser: Agent X operates the already-running
+/// packaged Chromium session through CDP, shared with the human.
 fn agent_browser_request(
     app: &tauri::AppHandle,
     state: &State<'_, AppState>,
@@ -1981,12 +1976,19 @@ async fn octavius_browser_window_minimize(app: tauri::AppHandle, state: State<'_
 /// belongs to the external Chrome-for-Testing process and its lock file, and
 /// sharing it would mean two browsers fighting over one profile directory. This
 /// folder *is* the session, so it is deliberately stable across launches.
+///
+/// NOTE: historically this was `webview2-profile`, but that directory became a
+/// mixed-use soup (Edge EBWebView data, CEF logs, newer-Chrome Local State).
+/// Chromium-for-Testing 157 hits STATUS_BREAKPOINT (exit 0x80000003) reading
+/// it, so the embedded browser now uses a clean dedicated `chromium-profile`.
+/// The old folder is left untouched (Tauri WebView2 may still use it) — do NOT
+/// point this back.
 fn browser_host_profile_dir(app: &tauri::AppHandle) -> PathBuf {
     use tauri::Manager as _;
     app.path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("webview2-profile")
+        .join("chromium-profile")
 }
 
 /// Where a freshly opened embedded browser lands.
@@ -2075,6 +2077,9 @@ mod e2e_win32 {
             u: INPUTU {
                 mi: MOUSEINPUT {
                     dw_flags: flags,
+                    // Agent marker (see browser::native_input::AGENT_EXTRA_INFO):
+                    // e2e-driven clicks must not read back as human takeover.
+                    dw_extra: crate::browser::native_input::AGENT_EXTRA_INFO,
                     ..Default::default()
                 },
             },
@@ -2090,6 +2095,8 @@ mod e2e_win32 {
                 ki: KEYBDINPUT {
                     w_vk: vk,
                     dw_flags: if up { 2 } else { 0 },
+                    // Same agent marker as mouse() above.
+                    dw_extra: crate::browser::native_input::AGENT_EXTRA_INFO,
                     ..Default::default()
                 },
             },
