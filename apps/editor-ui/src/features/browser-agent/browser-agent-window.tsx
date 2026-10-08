@@ -7,7 +7,7 @@ import {
 	pushActivity,
 	useActivity,
 } from "./activity-feed";
-import { browserService, normaliseAddressInput } from "./browser-agent-client";
+import { browserService } from "./browser-agent-client";
 import { useEmbeddedBrowserSurface } from "./embedded-surface";
 import {
 	ACTION_GROUPS,
@@ -24,10 +24,6 @@ import {
 import type { HostViewCursor } from "./host-state";
 import { ownershipView } from "./ownership";
 import { summarizeModel } from "./perception-projection";
-import {
-	setBrowserWorkspaceOpen,
-	useBrowserWorkspaceOpen,
-} from "./workspace-visibility";
 import type {
 	BrowserCommandResult,
 	BrowserObservation,
@@ -37,6 +33,10 @@ import type {
 	PageModel,
 	PerceptionIntent,
 } from "./types";
+import {
+	setBrowserWorkspaceOpen,
+	useBrowserWorkspaceOpen,
+} from "./workspace-visibility";
 
 /** How many elements the panel shows before it says so. */
 const MAX_SHOWN = 60;
@@ -44,10 +44,12 @@ const MAX_SHOWN = 60;
 /**
  * Agent X Browser — floating Octavius-owned browser workspace.
  *
- * The real webpage renders in the embedded child WebView2 (the same session
- * Agent X drives over CDP), positioned over the surface below by the native
- * host. This shell is the Octavius chrome around it: tabs, address, takeover
- * controls, and the structured model Agent X acts on.
+ * The real browser — a packaged Chromium process whose own window (tabs,
+ * omnibox, back/forward/reload, menu, downloads) is hosted by native inside the
+ * surface below — is the SAME browser Agent X drives over CDP. This shell is
+ * the Octavius side of the workspace: takeover controls, agent activity, and
+ * the structured model Agent X acts on. It renders NO browser chrome: the
+ * browser owns that, and a second copy in React would only ever lag it.
  *
  * **It never renders screenshots or a fake DOM.** The panel below is the same
  * structured model Agent X acts on — the same refs, the same entity grouping, the
@@ -58,27 +60,14 @@ const MAX_SHOWN = 60;
 export function BrowserAgentWindow() {
 	const [status, setStatus] = useState<BrowserStatus | null>(null);
 	const [model, setModel] = useState<PageModel | null>(null);
-	const [tabs, setTabs] = useState<
-		{ id: string; title: string; url: string }[]
-	>([]);
-	const [address, setAddress] = useState("");
-	const addressRef = useRef<HTMLInputElement | null>(null);
 	/**
-	 * The authoritative browser view, straight from the host-state stream:
-	 * tabs, active tab, URL and title with a sequence number. Tabs, the
-	 * address bar and the active tab render from here — never by waiting for
-	 * a full PageModel to learn where the browser is.
+	 * The authoritative browser view, straight from the host-state stream: the
+	 * active tab, URL, title and readiness with a sequence number. React never
+	 * projects the browser's tab list — the browser owns its own real tab strip
+	 * — so this is only what the Octavius panel needs to describe where the
+	 * browser is.
 	 */
 	const [view, setView] = useState<{
-		tabs: {
-			id: string;
-			createdSeq: number;
-			title: string | null;
-			url: string | null;
-			/** Native's label for the strip. Never an id. */
-			displayTitle: string | null;
-			state?: "new" | "loading" | "ready" | "error";
-		}[];
 		activeTabId: string | null;
 		url: string | null;
 		title: string | null;
@@ -111,7 +100,8 @@ export function BrowserAgentWindow() {
 	 */
 	const activity = useActivity();
 	/** What the strip shows: the newest thing the agent said it was doing. */
-	const latestActivity = activity.length > 0 ? activity[activity.length - 1] : null;
+	const latestActivity =
+		activity.length > 0 ? activity[activity.length - 1] : null;
 	const [minimized, setMinimized] = useState(false);
 	/**
 	 * Open/closed intent, shared with the navbar's **Window** menu.
@@ -135,9 +125,10 @@ export function BrowserAgentWindow() {
 	const [showInspector, setShowInspector] = useState(false);
 	const booted = useRef(false);
 	/**
-	 * The rectangle native paints the embedded browser into. React only ever
-	 * reports this element's geometry (see `embedded-surface.ts`); the child
-	 * `WS_CHILD` window, its session, and its lifetime are all native-owned.
+	 * The rectangle native hosts the real Chromium browser window into. React
+	 * only ever reports this element's geometry (see `embedded-surface.ts`); the
+	 * browser's own window, its process, its profile, and its lifetime are all
+	 * native-owned.
 	 * Reporting is active exactly while this panel is on screen — which means
 	 * `status?.running` is part of it. Without that term the hook's effect ran
 	 * once while the surface element did not exist yet (`surfaceRef.current` was
@@ -146,10 +137,13 @@ export function BrowserAgentWindow() {
 	 * destroys.
 	 */
 	const surfaceRef = useRef<HTMLDivElement | null>(null);
-	const { session: embeddedSession, error: embeddedError, geometry } =
-		useEmbeddedBrowserSurface(
-			surfaceRef,
-shouldReportSurface({
+	const {
+		session: embeddedSession,
+		error: embeddedError,
+		geometry,
+	} = useEmbeddedBrowserSurface(
+		surfaceRef,
+		shouldReportSurface({
 			running: Boolean(status?.running),
 			hidden: !workspaceOpen,
 			minimized,
@@ -163,7 +157,6 @@ shouldReportSurface({
 				intent: nextIntent,
 			});
 			setModel(next);
-			setAddress(next.page.url);
 			return next;
 		},
 		[intent],
@@ -176,7 +169,6 @@ shouldReportSurface({
 			.status()
 			.then(async (s) => {
 				setStatus(s);
-				if (s.observation) setAddress(s.observation.url);
 				// Deliberately NO mount-time perception. A full Level-2 model is
 				// a ~600KB AX tree plus an ~800KB DOM on the one WebView2 UI
 				// thread, and the shell collecting one on every mount/reconnect
@@ -191,7 +183,6 @@ shouldReportSurface({
 				setStatus((current) =>
 					current ? { ...current, observation } : current,
 				);
-				setAddress(observation.url);
 			},
 		);
 		const unlistenHost = browserService.listenHostState((host) => {
@@ -208,14 +199,6 @@ shouldReportSurface({
 			// the session.
 			setStatus((current) => applyHostState(current, host));
 			setView({
-				tabs: (host.tabs ?? []).map((tab) => ({
-					id: tab.id,
-					createdSeq: tab.createdSeq,
-					title: tab.title ?? null,
-					url: tab.url ?? null,
-					displayTitle: tab.displayTitle ?? null,
-					state: tab.state,
-				})),
 				activeTabId: host.activeTabId ?? null,
 				url: host.url ?? null,
 				title: host.title ?? null,
@@ -227,11 +210,6 @@ shouldReportSurface({
 				// so a previously closed workspace comes back rather than leaving
 				// the user with a live browser and no window onto it.
 				setBrowserWorkspaceOpen(true);
-				// Never clobber an address the user is typing: the stream wins
-				// everywhere except the focused field.
-				if (host.url && document.activeElement !== addressRef.current) {
-					setAddress(host.url);
-				}
 				// Deliberately NO perception here. This event says the browser
 				// exists; it says nothing about what is on the page. Collecting a
 				// PageModel is a ~600KB AX tree plus an ~800KB DOM, and Agent X
@@ -301,10 +279,6 @@ shouldReportSurface({
 						);
 					}
 				}
-				const nextTabs = (
-					result as { tabs?: { id: string; title: string; url: string }[] }
-				)?.tabs;
-				if (Array.isArray(nextTabs)) setTabs(nextTabs);
 			} catch (reason) {
 				const message =
 					reason instanceof Error ? reason.message : String(reason);
@@ -325,39 +299,11 @@ shouldReportSurface({
 
 	const observation = status?.observation;
 	const ownership = ownershipView(model, observation?.owner);
-	// The view stream is authoritative for chrome: tabs, active tab and URL come
-	// from the host snapshot, not from waiting on a perception.
-	//
-	// The label is `displayTitle` and it is ALWAYS present. `tabs` (from a
-	// `browser_list_tabs` result) can carry a fresher probed title, so it wins
-	// when it has one — but a tab id is never a fallback. Before native owned the
-	// fallback, every inactive tab arrived with `title: null` (the view stream
-	// probes only the active tab, by design) and this chain ended at `tab.id`,
-	// which is how the strip filled with `tab-1`, `tab-2`.
-	const titledById = new Map(tabs.map((tab) => [tab.id, tab]));
-	const viewTabs = (view?.tabs ?? []).map((tab) => ({
-		id: tab.id,
-		title:
-			titledById.get(tab.id)?.title || tab.displayTitle || tab.title || "",
-		url: titledById.get(tab.id)?.url || tab.url || "",
-		state: tab.state,
-	}));
-	const activeTabId =
-		view?.activeTabId ?? model?.tab.id ?? observation?.activeTabId ?? "";
-	const shownTabs =
-		viewTabs.length > 0
-			? viewTabs
-			: tabs.length > 0
-				? tabs
-				: activeTabId
-					? [
-							{
-								id: activeTabId,
-								title: observation?.title ?? "New Tab",
-								url: observation?.url ?? "",
-							},
-						]
-					: [];
+	// The view stream is authoritative for the browser's identity: readiness,
+	// the page URL/title, and whether a sensitive request needs the human. The
+	// tab LIST is deliberately not projected here — the browser draws its own
+	// real tab strip, so React mirroring it would be a second, always-lagging
+	// source of truth.
 
 	// What the panel filters by is DERIVED from agent-owned state, never picked
 	// by the user: an auth wall narrows to the auth groups, everything else
@@ -521,7 +467,7 @@ shouldReportSurface({
 						{/* Phase 19: the engine is WebView2/Edge, not a Chromium the user owns.
 					    The user does not care which engine is embedded, and naming the
 					    wrong one was a false claim. */}
-					<span>Octavius Browser</span>
+						<span>Octavius Browser</span>
 						{cursor === "cdp-fallback" ? (
 							<span
 								data-testid="cursor-badge"
@@ -564,11 +510,11 @@ shouldReportSurface({
 						type="button"
 						className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/10"
 						onClick={() => {
-						setMinimized(true);
-						void browserService
-							.setEmbeddedVisible(false)
-							.catch(() => undefined);
-					}}
+							setMinimized(true);
+							void browserService
+								.setEmbeddedVisible(false)
+								.catch(() => undefined);
+						}}
 						aria-label="Collapse the workspace panel"
 					>
 						▾
@@ -586,114 +532,10 @@ shouldReportSurface({
 				</div>
 			</header>
 
-			<div
-				className="flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#1b1a21] px-2 py-1.5"
-				role="tablist"
-				aria-label="Browser tabs"
-			>
-				{shownTabs.map((tab) => (
-					<button
-						key={tab.id}
-						role="tab"
-						aria-selected={activeTabId === tab.id}
-						type="button"
-						// Browser chrome stays usable while the agent works: tab
-						// switching is a view operation, not an agent action, so it
-						// is never gated on `busy`. The URL follows through the
-						// host-state view stream — no full perception required.
-						onClick={() =>
-							void run(`Switched to ${tab.title || tab.id}`, async () => {
-								const result = await browserService.switchTab(tab.id);
-								return result;
-							})
-						}
-						title={tab.url}
-						className={`max-w-44 truncate rounded-md px-2 py-1 text-[11px] ${
-							activeTabId === tab.id
-								? "bg-white/15 text-white"
-								: "text-white/55 hover:bg-white/10"
-						}`}
-					>
-						{tab.title || tab.id}
-					</button>
-				))}
-				<button
-					type="button"
-					onClick={() =>
-						void run("Opening a tab", () => browserService.createTab())
-					}
-					className="rounded-md px-2 py-1 text-[11px] text-white/55 hover:bg-white/10"
-					aria-label="New tab"
-				>
-					+
-				</button>
-			</div>
-
-			<div className="flex items-center gap-1 border-b border-white/10 p-2">
-				<button
-					type="button"
-					className="rounded bg-white/5 px-2 py-1 text-xs text-white/80"
-					onClick={() => void run("Going back", () => browserService.back())}
-					aria-label="Back"
-				>
-					←
-				</button>
-				<button
-					type="button"
-					className="rounded bg-white/5 px-2 py-1 text-xs text-white/80"
-					onClick={() =>
-						void run("Going forward", () => browserService.forward())
-					}
-					aria-label="Forward"
-				>
-					→
-				</button>
-				<button
-					type="button"
-					className="rounded bg-white/5 px-2 py-1 text-xs text-white/80"
-					onClick={() => void run("Reloading", () => browserService.reload())}
-					aria-label="Reload"
-				>
-					↻
-				</button>
-				<input
-					ref={addressRef}
-					value={address}
-					onChange={(e) => setAddress(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter") {
-							// The address follows through the view stream after the
-							// navigation commits; blocking the op on a full
-							// perception would make the address bar feel frozen.
-							void run("Navigating", async () => {
-								// `user`: someone typed this and pressed Enter. It is
-								// admitted ahead of agent CDP work, and the URL that
-								// comes back through the view stream becomes the new
-								// address — no perception needed to update the bar.
-								//
-								// Normalised first. A person typing `duckduckgo` means
-								// "go to DuckDuckGo", and the fence requires an
-								// authority component — so without this the most ordinary
-								// thing anyone does in an address bar is refused as
-								// `NAVIGATION_BLOCKED`. The fence stays strict; the
-								// human edge adapts to it.
-								const target = normaliseAddressInput(address);
-								if (!target) {
-									throw new Error("Enter a web address to open.");
-								}
-								const result = await browserService.navigate(
-									target,
-									"user",
-								);
-								return result;
-							});
-						}
-					}}
-					className="min-w-0 flex-1 rounded-md bg-black/30 px-2 py-1.5 font-mono text-[11px] text-white/85 outline-none ring-1 ring-white/10"
-					aria-label="Browser address"
-					spellCheck={false}
-				/>
-			</div>
+			{/* No browser chrome here, deliberately. The embedded browser draws its
+			    own real tab strip, omnibox, back/forward/reload and menu — those
+			    controls belong to the browser, not to React. This header is the
+			    Octavius-side workspace: ownership, agent activity, results. */}
 
 			{/* The auth banner distinguishes the two walls. A CAPTCHA behind a
 			    "sign in" message sends the user looking for a form that is not there. */}
@@ -778,19 +620,21 @@ shouldReportSurface({
 				// a data table underneath it.
 				className="min-h-0 flex-1 bg-black"
 			>
-{embeddedSession?.live ? null : (
-				<div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
-					<div className="text-[11px] text-white/55">
-						{// Not a stand-in for the page. This rectangle is empty *because the native
-						// page is being placed into it* — React never renders the web page, so the
-						// honest thing here is a stage name, not a fake of one.
-						readinessText ?? "Preparing…"}
+				{embeddedSession?.live ? null : (
+					<div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
+						<div className="text-[11px] text-white/55">
+							{
+								// Not a stand-in for the page. This rectangle is empty *because the native
+								// page is being placed into it* — React never renders the web page, so the
+								// honest thing here is a stage name, not a fake of one.
+								readinessText ?? "Preparing…"
+							}
+						</div>
+						<div className="max-w-full truncate font-mono text-[10px] text-white/35">
+							{embeddedError ?? (embeddedSession ? "" : "…")}
+						</div>
 					</div>
-					<div className="max-w-full truncate font-mono text-[10px] text-white/35">
-						{embeddedError ?? (embeddedSession ? "" : "…")}
-					</div>
-				</div>
-			)}
+				)}
 			</div>
 
 			{/*
@@ -941,16 +785,16 @@ shouldReportSurface({
 				{model?.page.loading || embeddedSession || view ? (
 					<span className="truncate text-white/35">
 						{model || observation
-							? address || embeddedSession?.title || "…"
+							? model?.page.url || view?.url || embeddedSession?.title || "…"
 							: // The readiness stage, not a bare spinner. Only
 								// `interactive` clears this; a browser stuck at an
 								// earlier stage names where it stopped instead of
 								// saying nothing while the user waits.
 								(readinessLabel({
-										live: true,
-										readiness: view?.readiness ?? null,
-									}) ??
-									"Waiting for Agent X — the page arrives with its first perception…")}
+									live: true,
+									readiness: view?.readiness ?? null,
+								}) ??
+								"Waiting for Agent X — the page arrives with its first perception…")}
 					</span>
 				) : null}
 				{/*
