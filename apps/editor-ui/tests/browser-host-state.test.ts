@@ -240,15 +240,18 @@ test("VIEW-STREAM: mount never collects a full PageModel", () => {
 });
 
 test("VIEW-STREAM: the browser stays usable while the agent works", () => {
-	// The real browser's own chrome is never gated by React — it isn't React's
-	// to gate. What React does own is the ownership-sensitive work: taking
-	// control and handing it back must stay gated on in-flight panel work.
-	assert.ok(
-		windowSource.includes("disabled={busy}"),
-		"Take Control / Resume Agent must stay gated on in-flight panel work",
-	);
-	// And nothing in React may put `busy` in front of a browser control, because
-	// there are no browser controls left to put it in front of.
+	// Surface-only contract: the panel owns NO takeover buttons at all, so
+	// there is nothing to gate. Takeover is automatic (native input hooks
+	// promote the human on real Chromium input) and agent-driven
+	// (browser_take_control / browser_resume tools). The real browser's own
+	// chrome was never gated by React — it isn't React's to gate.
+	for (const marker of ["Take Control", "Resume Agent", "disabled={busy}"]) {
+		assert.ok(
+			!windowSource.includes(marker),
+			`panel gating UI reappeared: ${marker}`,
+		);
+	}
+	// And no browser controls may reappear in React either.
 	assert.ok(
 		!/aria-label="(?:Back|Forward|Reload|New tab|Browser address)"/.test(
 			windowSource,
@@ -426,30 +429,47 @@ test("CHROME: the browser is still hosted and driven over CDP", () => {
 		src.includes("useEmbeddedBrowserSurface"),
 		"React must still report the rectangle the browser is hosted in",
 	);
-	// ...and so does the agent-facing API over that same browser.
-	for (const call of [
+	// ...while Agent X's control of that same browser lives in the service
+	// and agent-tool layers (CDP/native automation, perception, takeover
+	// detection, navigation, downloads) — never as buttons around Chromium.
+	// Takeover is automatic via native input hooks; resume is agent-driven.
+	for (const marker of [
 		"browserService.perceive",
 		"browserService.takeControl",
 		"browserService.resume",
+		"Take Control",
+		"Resume Agent",
 	]) {
 		assert.ok(
-			src.includes(call),
-			`Agent X's control of the one browser must survive: ${call}`,
+			!src.includes(marker),
+			`panel control reappeared around Chromium: ${marker}`,
+		);
+	}
+	const client = readFileSync(
+		"src/features/browser-agent/browser-agent-client.ts",
+		"utf8",
+	);
+	for (const call of ["perceive", "takeControl", "resume"]) {
+		assert.ok(
+			client.includes(call),
+			`Agent X's control of the one browser must survive in the service: ${call}`,
 		);
 	}
 });
 
-test("GEOMETRY: the placement proof is rendered, so it can be read live", () => {
-	// The whole point of the apparatus: during a desktop acceptance session there
-	// is no way to attach a debugger to a HWND, so the numbers have to be visible
-	// on screen. A console-only diagnostic is invisible in the one situation it
-	// exists for.
+test("GEOMETRY: the placement proof stays available without being painted", () => {
+	// Surface-only contract: no debug/geometry text is painted around
+	// Chromium. The proof apparatus itself (dedicated command, described
+	// line, surface geometry reporting) stays intact for diagnostics.
 	const src = readFileSync(
 		"src/features/browser-agent/browser-agent-window.tsx",
 		"utf8",
 	);
-	assert.match(src, /data-testid="browser-geometry"/);
-	assert.match(src, /geometry\}/, "the proof line must be rendered");
+	assert.ok(
+		!src.includes('data-testid="browser-geometry"'),
+		"geometry debug line is painted around Chromium again",
+	);
+	assert.match(src, /useEmbeddedBrowserSurface/);
 });
 
 test("GEOMETRY: the proof compares Windows against us, not us against ourselves", () => {
