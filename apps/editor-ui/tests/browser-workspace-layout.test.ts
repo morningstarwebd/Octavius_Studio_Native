@@ -49,17 +49,14 @@ test("LAYOUT: the real page fills the space, it does not take a fixed minority",
 	);
 });
 
-test("LAYOUT: the page model inspector is opt-in, not the default view", () => {
-	assert.match(
-		src,
-		/useState\(false\)/,
-		"showInspector must default to closed — the page is the default surface",
-	);
-	// Guard the specific decision so a future edit cannot quietly make the
-	// inspector the dominant region again.
+test("LAYOUT: there is no inspector to be opt-in or default", () => {
+	// Surface-only contract: the PageModel inspector no longer exists in the
+	// browser workspace at all — nothing to default open or closed.
 	assert.ok(
-		!/max-h-\[6\d%\]|max-h-\[7\d%\]/.test(src),
-		"the inspector must never claim the majority of the window",
+		!/showInspector|Page model|GroupedElements|EntityList|DiffStrip/.test(
+			src,
+		),
+		"inspector chrome is back in the workspace",
 	);
 });
 
@@ -87,64 +84,52 @@ test("LAYOUT: the duplicate Agent activity pane is gone from the workspace", () 
 	);
 });
 
-test("LAYOUT: the browser says what the agent is doing, in one line", () => {
-	// The rule above forbids a *pane*. It does not forbid a status line, and one
-	// is now required: Agent X spends whole seconds with no visible action (a
-	// perception is ~1.4MB of CDP, a scan batch is several of those, a model turn
-	// is longer), and a completely still browser under a still cursor reads as
-	// hung. "The browser hangs" was reported for what was a quiet round trip.
-	//
-	// So the constraint is precise: exactly one line, from the existing feed,
-	// never a scrollable list.
-	assert.match(
-		src,
-		/useActivity\(\)/,
-		"the strip reads the one feed that already knows what Agent X is doing",
-	);
-	assert.match(
-		src,
-		/data-testid="agent-activity"/,
-		"the strip must render the agent's current activity",
-	);
-	// One entry, not a list: no `.map(` over activity entries in the strip, and
-	// no scrolling region fed by them.
-	const strip = src.slice(
-		src.indexOf('data-testid="agent-activity"'),
-		src.indexOf('data-testid="agent-activity"') + 900,
+test("LAYOUT: no status strip around the native surface", () => {
+	// Surface-only contract: Agent X status lives in the Agent X panel, not
+	// around Chromium. No activity line, no ownership strip, nothing that
+	// reads as a second browser toolbar.
+	for (const marker of [
+		"useActivity()",
+		'data-testid="agent-activity"',
+		'data-testid="status-ownership"',
+		"Take Control",
+		"Resume Agent",
+	]) {
+		assert.ok(
+			!src.includes(marker),
+			`wrapper UI reappeared around Chromium: ${marker}`,
+		);
+	}
+});
+
+test("LAYOUT: takeover needs no painted controls", () => {
+	// Takeover is automatic: native input hooks promote the human the moment
+	// real Chromium input lands outside the agent's suppression window, and
+	// resume is agent-driven. Painting ownership badges and buttons around
+	// Chromium would rebuild the wrapper this contract removes.
+	assert.ok(
+		!src.includes("ownershipView"),
+		"ownership display logic is back in the surface",
 	);
 	assert.ok(
-		!/activity\.map\(/.test(strip) && !/activity\.length\s*>\s*\d/.test(strip),
-		"the strip shows the newest entry only — a list here is the duplicate pane again",
-	);
-	assert.ok(
-		/truncate/.test(strip),
-		"the line must truncate: it is one line, and a wrap would reflow the strip",
+		!src.includes("Take Control") && !src.includes("Resume Agent"),
+		"takeover buttons are back around Chromium",
 	);
 });
 
-test("LAYOUT: ownership state is still visible without the inspector", () => {
-	// Removing the inspector must not remove the human's ability to see whether
-	// they or the agent are driving — that boundary is a safety feature.
-	assert.match(
-		src,
-		/data-testid="status-ownership"/,
-		"the status strip must always report who owns the tab",
-	);
-	assert.match(src, /Take Control/, "takeover stays one click away");
-	assert.match(src, /Resume Agent/, "and resuming the agent stays available");
-});
-
-test("LAYOUT: the manual controls the inspector needed are reachable", () => {
-	// The inspector owns the element-picker and type-into-a-field controls, so
-	// hiding it by default must not remove them from the product entirely.
-	assert.match(
-		src,
-		/Page model/,
-		"there must be a control that opens the inspector",
-	);
-	assert.match(
-		src,
-		/aria-pressed=\{showInspector\}/,
-		"the toggle reports its state for assistive tech",
-	);
+test("LAYOUT: no inspector chrome around the native surface", () => {
+	// Surface-only contract: no PageModel inspector, element picker, or
+	// type-into-field controls painted around Chromium. Agent X tooling
+	// (perceive/act/type) lives in agent tools; the surface shows Chromium.
+	for (const marker of [
+		"Page model",
+		"showInspector",
+		"GroupedElements",
+		"Type into selected element",
+	]) {
+		assert.ok(
+			!src.includes(marker),
+			`inspector UI reappeared around Chromium: ${marker}`,
+		);
+	}
 });
