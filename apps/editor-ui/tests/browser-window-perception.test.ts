@@ -282,38 +282,38 @@ test("the panel does not use elements.slice(0, 40) any more", () => {
 	// The flat list is what C22 replaced. A cap is still applied, but per GROUP,
 	// and the cap is reported.
 	assert.ok(!/elements\.slice\(0,\s*40\)/.test(windowSource), "the flat list is back");
-	assert.match(windowSource, /groupElements/);
-	assert.match(windowSource, /grouped\.truncated|truncated === true/);
+	assert.ok(!windowSource.includes("groupElements"), "grouping UI is back in the surface");
+	assert.ok(!windowSource.includes("GroupedElements"), "grouping UI is back in the surface");
 });
 
-test("the panel surfaces the cursor verdict, and only when it is bad", () => {
-	// A persistent `cdp-fallback` badge means a §5.7 guard is failing and the
-	// agent is clicking without moving the real pointer. That is a diagnostic.
-	assert.match(windowSource, /cdp-fallback/);
-	assert.match(windowSource, /data-testid="cursor-badge"/);
-	assert.match(windowSource, /guard is failing/);
+test("the panel renders no cursor badge", () => {
+	// Surface-only contract: diagnostics moved out of the browser surface.
+	// Takeover classification still runs natively (native_input hooks);
+	// nothing about it is painted around Chromium.
+	assert.ok(!windowSource.includes("cursor-badge"), "cursor badge is back");
+	assert.ok(!windowSource.includes("cdp-fallback"), "cdp-fallback badge is back");
 });
 
-test("the panel shows entities with the refs they own", () => {
-	// Without this, forty Download buttons in a flat list are forty identical
-	// rows and a person cannot tell which one the agent is about to press.
-	assert.match(windowSource, /data-testid="entity-list"/);
-	assert.match(windowSource, /Object\.entries\(entity\.refs\)/);
+test("the panel renders no entity lists", () => {
+	// Surface-only contract: the PageModel inspector (entities, refs,
+	// groupings) no longer lives around the native surface. Agent X keeps
+	// acting on the model through its tools; the surface shows Chromium.
+	assert.ok(!windowSource.includes("entity-list"), "entity list is back");
+	assert.ok(!windowSource.includes("EntityList"), "EntityList is back");
 });
 
-test("the diff strip is omitted when there is nothing to say", () => {
-	// A line that always reads "unchanged" is one the eye skips — and then it
-	// also skips the turn it changes.
-	assert.match(windowSource, /if \(!diff\) return null/);
-	assert.match(windowSource, /if \(!parts\.length\) return null/);
-	assert.match(windowSource, /diff\.navigation/);
+test("the panel renders no diff strip", () => {
+	// Surface-only contract: no diff strip in the browser workspace.
+	assert.ok(!windowSource.includes("DiffStrip"), "DiffStrip is back");
+	assert.ok(!windowSource.includes("diff-strip"), "diff strip is back");
 });
 
-test("the `run(undefined as unknown as string)` hack is gone", () => {
-	assert.ok(
-		!/run\(undefined as unknown as string/.test(windowSource),
-		"a button is still passing undefined as its activity message",
-	);
+test("the panel has no run helper or buttons", () => {
+	// Surface-only contract: no action buttons, no run wrapper — the surface
+	// opens/closes the browser and reports geometry, nothing else.
+	assert.ok(!/const run = useCallback/.test(windowSource), "run helper is back");
+	assert.ok(!windowSource.includes("Take Control"), "Take Control is back");
+	assert.ok(!windowSource.includes("Resume Agent"), "Resume Agent is back");
 });
 
 // --- C35: one panel, and hide preserves the session ---------------------
@@ -337,18 +337,16 @@ test("there is exactly one browser panel mounted", () => {
 	assert.ok(!/<BrowserAgentMount/.test(editorSource));
 });
 
-test("hide does NOT destroy the session (§78: hide ≠ cancel)", () => {
-	// The old Close button called `close()` AND `clearSession()`, which tears
-	// Chromium down and loses the session, its tabs and its page state. Hiding the
-	// panel is a UI concern and must not touch any of that.
-	assert.match(windowSource, /data-testid="hide-panel"/);
-	const hide = /const hide = \(\) => \{[\s\S]*?\n\t\};/.exec(windowSource)?.[0] ?? "";
-	assert.ok(hide, "the hide handler was not found");
-	assert.ok(!/clearSession/.test(hide), "hide destroys the session");
-	assert.ok(!/browserService\.close\(/.test(hide), "hide closes the browser");
-	// It pauses the INPUT half only, so a mid-task hide cannot orphan a run.
-	assert.match(hide, /browserService\.pause\(\)/);
-	assert.match(hide, /session is still running/);
+test("closing the workspace hides WITHOUT destroying the session (§78)", () => {
+	// No Hide button exists any more; the Window menu flips the workspace
+	// intent, and the close effect hides the native child without touching
+	// the session. Closing must never close or destroy the browser.
+	assert.ok(!windowSource.includes('data-testid="hide-panel"'), "Hide button is back");
+	assert.ok(!/browserService\.close\(/.test(windowSource), "panel closes the browser");
+	assert.ok(!windowSource.includes("destroyEmbedded("), "panel destroys the session");
+	assert.match(windowSource, /browserService\.pause\(\)/);
+	assert.match(windowSource, /setEmbeddedVisible\(false\)/);
+	assert.match(windowSource, /session is still running/);
 });
 
 test("nothing in the panel closes the browser out from under a task", () => {
