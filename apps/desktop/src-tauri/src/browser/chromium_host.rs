@@ -13,8 +13,9 @@
 use std::ffi::c_void;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::{Child, Command};
-use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(windows))]
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,6 +41,29 @@ pub struct Shared {
     perceiving: crate::browser::dispatch::PerceiveSlots,
     agent_seq: AtomicU64,
     human_seq: AtomicU64,
+    /// Single-flight generation for the background CDP bringup (see
+    /// `ensure`). Incremented on every fresh spawn and on destroy; the
+    /// bringup thread checks it and exits when it no longer matches, so a
+    /// stale thread can never mark a newer session live.
+    cdp_gen: AtomicU64,
+    /// Last CDP bringup failure for this session, if any. Kept (not cleared
+    /// on read) so agent calls can report WHY the visible browser is not yet
+    /// drivable instead of a bare "not running".
+    cdp_error: Mutex<Option<String>>,
+    /// Singleflight for CDP bringup: held while deciding to start (or skip)
+    /// the background bringup thread, so concurrent ensures never start two.
+    bringup_lock: Mutex<()>,
+    /// The CDP port of the current child, recorded at spawn so the background
+    /// bringup thread can find it without racy re-derivation.
+    bringup_port: AtomicU64,
+    /// The PID of the current child, recorded at spawn for the same reason
+    /// (HWND verify/repair needs it long after `ensure` returned).
+    bringup_pid: AtomicU32,
+    /// Single authority for TabInfo.created_seq. Previously both create_tab
+    /// (sleep+push) and the targetCreated event computed max+1 locally, so two
+    /// concurrent creates could assign the same ordinal. All assignment now
+    /// goes through next_tab_seq().
+    tab_seq: AtomicU64,
     cdp: Mutex<Option<Arc<CdpClient>>>,
     /// The event channel the CDP event stream feeds. `Option` so `destroy()`
     /// can take the receiver away: the old pump exits when it sees `None`, and
@@ -48,7 +72,7 @@ pub struct Shared {
     browser_events: Mutex<Option<mpsc::Receiver<serde_json::Value>>>,
     browser_events_tx: Mutex<mpsc::Sender<serde_json::Value>>,
     downloads: Mutex<Vec<DownloadRecord>>,
-    process: Mutex<Option<Child>>,
+    process: Mutex<Option<BrowserProc>>,
     hwnd: Mutex<Option<isize>>,
     pending_auth: Mutex<Option<(i64, String)>>,
     last_agent_action: Mutex<Option<Instant>>,
@@ -76,6 +100,12 @@ impl Shared {
             perceiving: crate::browser::dispatch::PerceiveSlots::new(Duration::from_millis(750)),
             agent_seq: AtomicU64::new(0),
             human_seq: AtomicU64::new(0),
+            cdp_gen: AtomicU64::new(0),
+            cdp_error: Mutex::new(None),
+            bringup_lock: Mutex::new(()),
+            bringup_port: AtomicU64::new(0),
+            bringup_pid: AtomicU32::new(0),
+            tab_seq: AtomicU64::new(0),
             cdp: Mutex::new(None),
             browser_events: Mutex::new(Some(events_rx)),
             browser_events_tx: Mutex::new(events_tx),
@@ -99,6 +129,29 @@ impl Shared {
 
     fn cdp_client(&self) -> Option<Arc<CdpClient>> {
         self.cdp.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Single-authority tab ordinal. Atomic fetch_add so concurrent
+    /// create_tab calls and targetCreated events never collide.
+    fn next_tab_seq(&self) -> u64 {
+        self.tab_seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Sync tab_seq forward after bulk seeding (ensure path) so later
+    /// assignments continue monotonically.
+    fn sync_tab_seq(&self, max_seen: u64) {
+        let mut cur = self.tab_seq.load(Ordering::SeqCst);
+        while cur < max_seen {
+            match self.tab_seq.compare_exchange(
+                cur,
+                max_seen,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(v) => cur = v,
+            }
+        }
     }
 
     fn is_live_internal(&self) -> bool {
@@ -131,7 +184,8 @@ fn browser_exe_path() -> Result<PathBuf, String> {
             return Ok(path);
         }
         return Err(format!(
-            "{}: OCTAVIUS_BROWSER_EXE points at {}, which does not exist",
+            "{} ({}): OCTAVIUS_BROWSER_EXE points at {}, which does not exist",
+            host::BROWSER_BAD_OVERRIDE,
             host::HOST_ENV_FAILED,
             path.display()
         ));
@@ -163,18 +217,27 @@ fn browser_exe_path() -> Result<PathBuf, String> {
     }
 
     Err(format!(
-        "{}: no browser runtime found (set OCTAVIUS_BROWSER_EXE or place chrome.exe in apps/desktop/src-tauri/browser-runtime)",
-        host::HOST_ENV_FAILED
+        "{} ({}): no browser runtime found (set OCTAVIUS_BROWSER_EXE or place chrome.exe in apps/desktop/src-tauri/browser-runtime) current_exe_dir={} dev_path={}",
+        host::BROWSER_NO_RUNTIME,
+        host::HOST_ENV_FAILED,
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|p| p.display().to_string()))
+            .unwrap_or_else(|| "<unknown>".to_string()),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("browser-runtime")
+            .join("chrome.exe")
+            .display()
     ))
 }
 
 fn free_port() -> Result<u16, String> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
-        .map_err(|e| format!("bind: {e}"))?;
+        .map_err(|e| format!("{}: port alloc failed: bind 127.0.0.1:0: {e}", host::BROWSER_PORT_ALLOC_FAILED))?;
     listener
         .local_addr()
         .map(|addr| addr.port())
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("{}: port alloc failed: {e}", host::BROWSER_PORT_ALLOC_FAILED))
 }
 
 #[cfg(windows)]
@@ -346,6 +409,212 @@ fn attach_browser_window(parent: *mut c_void, child: isize) -> Result<(), String
     Ok(())
 }
 
+/// Post-attach ownership audit: enumerate EVERY top-level window owned by the
+/// Chromium PID and log HWND/class/title/parent/owner/style/exstyle/visible.
+/// The attached window must be the only taskbar-eligible one; any other
+/// visible top-level `Chrome_WidgetWin_1` of the same PID is a second
+/// taskbar icon the user never asked for, so it is hidden (logged).
+/// `expected_parent` must be the Octavius main window — a mismatch means we
+/// parented into the wrong surface.
+#[cfg(windows)]
+fn audit_chromium_windows(pid: u32, attached: isize, expected_parent: *mut c_void) {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetAncestor, GetClassNameW, GetParent, GetWindow, GetWindowLongPtrW,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        ShowWindow, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, SW_HIDE, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
+    };
+
+    struct Win {
+        hwnd: isize,
+        class: String,
+        title: String,
+        parent: isize,
+        owner: isize,
+        root: isize,
+        style: u32,
+        exstyle: u32,
+        visible: bool,
+    }
+    struct Ctx {
+        pid: u32,
+        wins: Vec<Win>,
+    }
+    let mut ctx = Box::new(Ctx { pid, wins: Vec::new() });
+
+    unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+        let mut wpid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut wpid)) };
+        if wpid != ctx.pid {
+            return BOOL(1);
+        }
+        let mut class = [0u16; 256];
+        let n = unsafe { GetClassNameW(hwnd, &mut class) };
+        let class = String::from_utf16_lossy(&class[..n as usize]);
+        let tlen = unsafe { GetWindowTextLengthW(hwnd) };
+        let mut tbuf = vec![0u16; (tlen.max(0) + 1) as usize];
+        let t = unsafe { GetWindowTextW(hwnd, &mut tbuf) };
+        let title = String::from_utf16_lossy(&tbuf[..t as usize]);
+        let null_hwnd = HWND(std::ptr::null_mut());
+        let (parent, owner, root) = unsafe {
+            (
+                GetParent(hwnd).unwrap_or(null_hwnd).0 as isize,
+                GetWindow(hwnd, GW_OWNER).unwrap_or(null_hwnd).0 as isize,
+                GetAncestor(hwnd, GA_ROOT).0 as isize,
+            )
+        };
+        let (style, exstyle) = unsafe {
+            (
+                GetWindowLongPtrW(hwnd, GWL_STYLE) as u32,
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32,
+            )
+        };
+        let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+        ctx.wins.push(Win {
+            hwnd: hwnd.0 as isize,
+            class,
+            title,
+            parent,
+            owner,
+            root,
+            style,
+            exstyle,
+            visible,
+        });
+        BOOL(1)
+    }
+
+    let _ = unsafe { EnumWindows(Some(callback), LPARAM(&mut *ctx as *mut Ctx as isize)) };
+    for w in &ctx.wins {
+        // Taskbar eligibility (documented rule): visible + top-level (no
+        // parent) + unowned + (APPWINDOW set OR TOOLWINDOW clear).
+        let taskbar = w.visible
+            && w.parent == 0
+            && w.owner == 0
+            && (w.exstyle & WS_EX_APPWINDOW.0 != 0 || w.exstyle & WS_EX_TOOLWINDOW.0 == 0);
+        crate::ai::trace::ai_trace(
+            "browser-launch",
+            format!(
+                "hwnd-tree hwnd={:x} class={} title={:?} parent={:x} owner={:x} root={:x} style={:x} exstyle={:x} visible={} taskbar={} {}",
+                w.hwnd,
+                w.class,
+                w.title.chars().take(48).collect::<String>(),
+                w.parent,
+                w.owner,
+                w.root,
+                w.style,
+                w.exstyle,
+                w.visible,
+                taskbar,
+                if w.hwnd == attached { "[attached]" } else { "" }
+            ),
+        );
+    }
+    crate::ai::trace::ai_trace(
+        "browser-launch",
+        format!(
+            "hwnd-parent-verify attached={:x} expected_parent={:x} match={}",
+            attached,
+            expected_parent as isize,
+            ctx.wins
+                .iter()
+                .find(|w| w.hwnd == attached)
+                .map(|w| w.parent == expected_parent as isize || w.root == expected_parent as isize)
+                .unwrap_or(false)
+        ),
+    );
+    // Hide stray visible top-level Chrome windows of OUR pid (fresh profile:
+    // nothing legitimately lives there yet). Each hidden one is logged.
+    for w in ctx.wins.iter().filter(|w| {
+        w.hwnd != attached
+            && w.visible
+            && w.parent == 0
+            && w.class == "Chrome_WidgetWin_1"
+    }) {
+        unsafe {
+            let _ = ShowWindow(HWND(w.hwnd as *mut _), SW_HIDE);
+        }
+        crate::ai::trace::ai_trace(
+            "browser-launch",
+            format!("hwnd-stray-hidden hwnd={:x} title={:?}", w.hwnd, w.title),
+        );
+    }
+}
+
+/// Verify the attached browser window is still the authoritative one and
+/// repair it if Chromium recreated its windows (it does during startup:
+/// the HWND found at attach time can be destroyed and replaced by a new
+/// top-level window, which is exactly the "separate minimizable Chromium
+/// window" symptom). After this call, EITHER `host.hwnd` names a live
+/// visible child of `expected_parent`, OR an error is returned.
+///
+/// Checks, in order: stored HWND still a window → direct parent is the
+/// expected Octavius window → still visible. Any failure re-runs discovery
+/// (largest titled `Chrome_WidgetWin_1` of our PID) and attaches the winner.
+#[cfg(windows)]
+pub fn verify_attachment(
+    host: &Arc<Shared>,
+    pid: u32,
+    expected_parent: *mut c_void,
+) -> Result<isize, String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetParent, IsWindow, IsWindowVisible};
+
+    let stored = *host.hwnd.lock().unwrap_or_else(|e| e.into_inner());
+    let expected = expected_parent as isize;
+    let good = match stored {
+        Some(h) => unsafe {
+            let hwnd = HWND(h as *mut _);
+            !hwnd.0.is_null()
+                && IsWindow(Some(hwnd)).as_bool()
+                && GetParent(hwnd).map(|p| p.0 as isize).unwrap_or(0) == expected
+                && IsWindowVisible(hwnd).as_bool()
+        },
+        None => false,
+    };
+    if good {
+        return Ok(stored.unwrap_or(0));
+    }
+    crate::ai::trace::ai_trace(
+        "browser-launch",
+        format!(
+            "hwnd-repair stored={:x} invalid-or-reparented, rediscovering pid={pid}",
+            stored.unwrap_or(0)
+        ),
+    );
+    let hwnd = find_browser_hwnd_by_pid(pid).ok_or_else(|| {
+        format!("{BROWSER_HWND_REPAIR_FAILED}: no live Chromium window for pid={pid}")
+    })?;
+    attach_browser_window(expected_parent, hwnd).map_err(|e| {
+        format!("{BROWSER_HWND_REPAIR_FAILED}: re-attach hwnd={hwnd:x} failed: {e}")
+    })?;
+    {
+        let mut guard = host.hwnd.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(hwnd);
+    }
+    audit_chromium_windows(pid, hwnd, expected_parent);
+    crate::ai::trace::ai_trace(
+        "browser-launch",
+        format!("hwnd-repaired hwnd={hwnd:x} pid={pid}"),
+    );
+    Ok(hwnd)
+}
+
+#[cfg(windows)]
+const BROWSER_HWND_REPAIR_FAILED: &str = "BROWSER_HWND_REPAIR_FAILED";
+
+#[cfg(not(windows))]
+pub fn verify_attachment(
+    _host: &Arc<Shared>,
+    _pid: u32,
+    _expected_parent: *mut c_void,
+) -> Result<isize, String> {
+    Ok(0)
+}
+
 #[cfg(windows)]
 fn set_child_bounds(child: isize, x: i32, y: i32, width: i32, height: i32) {
     use windows::Win32::Foundation::HWND;
@@ -426,13 +695,7 @@ fn apply_event(host: &Arc<Shared>, event: &serde_json::Value) {
                     if let Some(id) = id {
                         let mut inner = host.lock();
                         if !inner.tabs.iter().any(|t| t.id == id) {
-                            let seq = inner
-                                .tabs
-                                .iter()
-                                .map(|t| t.created_seq)
-                                .max()
-                                .unwrap_or(0)
-                                + 1;
+                            let seq = host.next_tab_seq();
                             let title =
                                 non_empty(info.get("title").and_then(|v| v.as_str()).unwrap_or(""));
                             inner.tabs.push(TabInfo {
@@ -479,6 +742,21 @@ fn apply_event(host: &Arc<Shared>, event: &serde_json::Value) {
                 inner.tabs.retain(|t| t.id != id);
                 if inner.active_tab_id.as_deref() == Some(id) {
                     inner.active_tab_id = inner.tabs.first().map(|t| t.id.clone());
+                }
+            }
+        }
+        "Target.targetActivated" => {
+            // Human Ctrl+Tab (or clicking the Chromium tab strip) changes the
+            // foreground target without any Octavius command. Without this arm
+            // active_tab_id desyncs and Agent X acts on the wrong tab.
+            if let Some(id) = event
+                .get("params")
+                .and_then(|p| p.get("targetId"))
+                .and_then(|v| v.as_str())
+            {
+                let mut inner = host.lock();
+                if inner.tabs.iter().any(|t| t.id == id) {
+                    inner.active_tab_id = Some(id.to_string());
                 }
             }
         }
@@ -712,6 +990,52 @@ pub fn is_live(host: &Arc<Shared>) -> bool {
     host.lock().live
 }
 
+/// True when a native browser window is attached (human-visible), even if CDP
+/// has not converged yet. This is the "visual readiness" half of the split
+/// bootstrap; `is_live` remains the "agent-control readiness" half.
+pub fn has_window(host: &Arc<Shared>) -> bool {
+    host.hwnd.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
+/// Last CDP bringup failure for this session, if any.
+pub fn cdp_error_text(host: &Arc<Shared>) -> Option<String> {
+    host.cdp_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// Block up to `timeout` for CDP liveness. Used by agent command paths:
+/// the human sees the browser immediately after attach, while Agent X waits
+/// here for control readiness instead of failing on a still-converging port.
+pub fn wait_cdp_live(host: &Arc<Shared>, timeout: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if is_live(host) {
+            return Ok(());
+        }
+        // Child died mid-bringup: no point waiting out the clock.
+        if !child_is_alive(host) && !has_window(host) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if is_live(host) {
+        return Ok(());
+    }
+    Err(match cdp_error_text(host) {
+        Some(detail) => format!("{detail} (agent waited for CDP)"),
+        None if has_window(host) => format!(
+            "{}: browser visible but CDP not ready yet; retry the command",
+            host::HOST_UNAVAILABLE
+        ),
+        None => format!(
+            "{}: the embedded browser is not running",
+            host::HOST_UNAVAILABLE
+        ),
+    })
+}
+
 pub fn active_tab_id(host: &Arc<Shared>) -> Option<String> {
     host.lock().active_tab_id.clone()
 }
@@ -724,12 +1048,215 @@ pub fn runtime_version() -> Result<String, String> {
     Ok("chromium-cdp".to_string())
 }
 
+/// Owned Chromium child process.
+///
+/// std `Child` cannot express the spawn recipe Chromium-for-Testing 157
+/// requires on Windows: `CREATE_NEW_CONSOLE` + inheritable handles +
+/// hidden console window. Proven experimentally (Oct 2026):
+/// - `CREATE_NO_WINDOW` + inherited stdio → STATUS_BREAKPOINT when Studio's
+///   own stdio are pipes (always true under `tauri dev`, and there is no
+///   console at all in the packaged GUI exe);
+/// - NUL / pipe / file / redirected stdio → STATUS_BREAKPOINT;
+/// - fresh hidden console + inherit → CDP opens, no visible window.
+/// Raw `CreateProcessW` is the only API that expresses that combination, and
+/// `Child` cannot wrap a raw handle, hence this small owner.
+#[cfg(windows)]
+pub struct BrowserProc {
+    handle: isize,
+    pid: u32,
+}
+
+#[cfg(windows)]
+unsafe impl Send for BrowserProc {}
+#[cfg(windows)]
+unsafe impl Sync for BrowserProc {}
+
+#[cfg(windows)]
+impl BrowserProc {
+    fn id(&self) -> u32 {
+        self.pid
+    }
+
+    fn kill(&mut self) -> std::io::Result<()> {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::TerminateProcess;
+        unsafe {
+            TerminateProcess(HANDLE(self.handle as *mut _), 0)
+                .map_err(|e| std::io::Error::from_raw_os_error(e.code().0))?;
+        }
+        Ok(())
+    }
+
+    fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+        use windows::Win32::System::Threading::{
+            GetExitCodeProcess, WaitForSingleObject, INFINITE,
+        };
+        use std::os::windows::process::ExitStatusExt;
+        unsafe {
+            if WaitForSingleObject(HANDLE(self.handle as *mut _), INFINITE) != WAIT_OBJECT_0 {
+                return Err(std::io::Error::other("WaitForSingleObject failed"));
+            }
+            let mut code: u32 = 0;
+            GetExitCodeProcess(HANDLE(self.handle as *mut _), &mut code)
+                .map_err(|e| std::io::Error::from_raw_os_error(e.code().0))?;
+            Ok(std::process::ExitStatus::from_raw(code))
+        }
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+        use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        use std::os::windows::process::ExitStatusExt;
+        unsafe {
+            let r = WaitForSingleObject(HANDLE(self.handle as *mut _), 0);
+            if r.0 == 258 {
+                // WAIT_TIMEOUT
+                return Ok(None);
+            }
+            if r != WAIT_OBJECT_0 {
+                return Err(std::io::Error::other("WaitForSingleObject failed"));
+            }
+            let mut code: u32 = 0;
+            GetExitCodeProcess(HANDLE(self.handle as *mut _), &mut code)
+                .map_err(|e| std::io::Error::from_raw_os_error(e.code().0))?;
+            Ok(Some(std::process::ExitStatus::from_raw(code)))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for BrowserProc {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::HANDLE;
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(HANDLE(self.handle as *mut _));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+type BrowserProc = std::process::Child;
+
+/// Spawn Chromium with the production recipe (Windows): fresh hidden console,
+/// inheritable handles, stdio inherited (never NUL/pipe/file/redirected).
+/// Returns the owned process + pid. Non-Windows keeps plain `Command`.
+fn spawn_browser_process(
+    exe: &std::path::Path,
+    profile: &std::path::Path,
+    port: u16,
+) -> Result<BrowserProc, String> {
+    let args = [
+        format!("--user-data-dir={}", profile.to_string_lossy()),
+        format!("--remote-debugging-port={port}"),
+        "--remote-debugging-address=127.0.0.1".to_string(),
+        "--no-first-run".to_string(),
+        "--no-default-browser-check".to_string(),
+        "--disable-sync".to_string(),
+        "--disable-search-engine-choice-screen".to_string(),
+        "--disable-features=TranslateUI".to_string(),
+    ];
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{
+            CreateProcessW, CREATE_NEW_CONSOLE, PROCESS_INFORMATION, STARTUPINFOW,
+            STARTF_USESHOWWINDOW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+        use windows::core::PWSTR;
+        // Quote exe + each arg: profile paths contain spaces.
+        let mut cmdline: Vec<u16> = Vec::new();
+        let push_quoted = |buf: &mut Vec<u16>, s: &str| {
+            buf.push(b'"' as u16);
+            buf.extend(s.encode_utf16());
+            buf.push(b'"' as u16);
+            buf.push(b' ' as u16);
+        };
+        push_quoted(&mut cmdline, &exe.to_string_lossy());
+        for a in &args {
+            // Args carry their own `=` values; quote only when spaces present.
+            if a.contains(' ') {
+                push_quoted(&mut cmdline, a);
+            } else {
+                cmdline.extend(a.encode_utf16());
+                cmdline.push(b' ' as u16);
+            }
+        }
+        cmdline.push(0);
+        let mut si = STARTUPINFOW::default();
+        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE.0 as u16;
+        let mut pi = PROCESS_INFORMATION::default();
+        unsafe {
+            CreateProcessW(
+                None,
+                Some(PWSTR(cmdline.as_mut_ptr())),
+                None,
+                None,
+                true, // inherit: Chromium's children need inheritable handles
+                CREATE_NEW_CONSOLE,
+                None,
+                None,
+                &si,
+                &mut pi,
+            )
+            .map_err(|e| {
+                format!(
+                    "{} ({}): spawn browser exe={} profile={} port={port}: {e}",
+                    host::BROWSER_SPAWN_FAILED,
+                    host::HOST_ENV_FAILED,
+                    exe.display(),
+                    profile.display()
+                )
+            })?;
+            // We own the process handle; the thread handle is unused.
+            windows::Win32::Foundation::CloseHandle(pi.hThread).ok();
+            Ok(BrowserProc {
+                handle: pi.hProcess.0 as isize,
+                pid: pi.dwProcessId,
+            })
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new(exe)
+            .args(&args)
+            .spawn()
+            .map_err(|e| {
+                format!(
+                    "{} ({}): spawn browser exe={} profile={} port={port}: {e}",
+                    host::BROWSER_SPAWN_FAILED,
+                    host::HOST_ENV_FAILED,
+                    exe.display(),
+                    profile.display()
+                )
+            })
+    }
+}
+
 pub fn ensure(host: &Arc<Shared>, app: &tauri::AppHandle, profile: PathBuf) -> Result<(), String> {
     {
         let inner = host.lock();
         if inner.initialized && inner.live {
             return Ok(());
         }
+    }
+    // Reuse: an earlier ensure already attached a window and a bringup thread
+    // is converging (or failed and the human keeps browsing). Never spawn a
+    // second browser: re-trigger bringup singleflight and return visible.
+    if host.lock().initialized {
+        if is_live(host) {
+            return Ok(());
+        }
+        if child_is_alive(host) {
+            start_cdp_bringup(host, app, profile);
+            return Ok(());
+        }
+        // Child died without ever going live: fall through to a fresh spawn.
+        *host.hwnd.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        host.lock().initialized = false;
     }
     let exe = browser_exe_path()?;
     let port = free_port()?;
@@ -739,29 +1266,17 @@ pub fn ensure(host: &Arc<Shared>, app: &tauri::AppHandle, profile: PathBuf) -> R
     #[cfg(not(windows))]
     let parent: *mut c_void = std::ptr::null_mut();
 
-    let mut command = Command::new(&exe);
-    command.args([
-        &format!("--user-data-dir={}", profile.to_string_lossy()),
-        &format!("--remote-debugging-port={port}"),
-        "--remote-debugging-address=127.0.0.1",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-sync",
-        "--disable-search-engine-choice-screen",
-        "--disable-features=TranslateUI",
-    ]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let child = command
-        .spawn()
-        .map_err(|e| format!("{}: spawn browser: {e}", host::HOST_ENV_FAILED))?;
+    let child = spawn_browser_process(&exe, &profile, port)?;
     let pid = child.id();
+    host.bringup_port.store(port as u64, Ordering::SeqCst);
+    host.bringup_pid.store(pid, Ordering::SeqCst);
     crate::ai::trace::ai_trace(
         "browser-launch",
-        format!("spawn exe={} pid={pid}", exe.display()),
+        format!(
+            "spawn exe={} pid={pid} profile={} port={port} console=new-hidden args=--user-data-dir,--remote-debugging-port={port},--remote-debugging-address=127.0.0.1",
+            exe.display(),
+            profile.display()
+        ),
     );
     {
         let mut proc_guard = host.process.lock().unwrap_or_else(|e| e.into_inner());
@@ -777,148 +1292,303 @@ pub fn ensure(host: &Arc<Shared>, app: &tauri::AppHandle, profile: PathBuf) -> R
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = events_tx;
 
-    // Everything from here down is transactional: on ANY failure the spawned
-    // browser is killed and reaped so ensure() never returns Err while still
-    // owning a live child process (§26).
-    let result: Result<(), String> = (|| {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let mut ready = false;
-        while Instant::now() < deadline {
-            if CdpClient::probe(port) {
-                ready = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(150));
-        }
-        if !ready {
-            return Err(format!(
-                "{}: browser did not open CDP port",
-                host::HOST_ENV_FAILED
-            ));
-        }
-        crate::ai::trace::ai_trace("browser-launch", format!("cdp-ready port={port}"));
-
-        let events_tx = host
-            .browser_events_tx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let client = Arc::new(CdpClient::new(
-            port,
-            events_tx,
-            profile.join("downloads"),
-        ));
-        {
-            let mut guard = host.cdp.lock().unwrap_or_else(|e| e.into_inner());
-            *guard = Some(Arc::clone(&client));
-        }
-        if let Err(error) = client.start_event_stream() {
-            return Err(format!("{}: browser session: {error}", host::HOST_ENV_FAILED));
-        }
-
-        #[cfg(windows)]
-        {
-            let attach_deadline = Instant::now() + Duration::from_secs(15);
-            let mut attached = false;
-            while Instant::now() < attach_deadline {
-                if let Some(hwnd) = find_browser_hwnd_by_pid(pid) {
-                    if attach_browser_window(parent, hwnd).is_ok() {
-                        let mut guard = host.hwnd.lock().unwrap_or_else(|e| e.into_inner());
-                        *guard = Some(hwnd);
-                        drop(guard);
-                        // Native input observer (§19): subclass the hosted
-                        // Chromium window so deliberate input on the browser's
-                        // own chrome (tab strip, omnibox, menus) promotes the
-                        // tab to Owner::User, exactly like the page marker.
-                        // Failure to observe is never a reason to fail the
-                        // launch; the page-level marker still runs.
-                        if let Err(subclass_error) = crate::browser::native_input::install(
-                            Arc::clone(host),
-                            windows::Win32::Foundation::HWND(hwnd as *mut _),
-                        ) {
-                            crate::ai::trace::ai_trace(
-                                "browser-launch",
-                                format!("native-input-observer-failed error={subclass_error}"),
-                            );
-                        }
-                        attached = true;
-                        break;
-                    }
+    // FAST PATH (visual): attach the native window first so the human sees
+    // the real browser in ~seconds. CDP readiness no longer gates visibility.
+    #[cfg(windows)]
+    {
+        let attach_deadline = Instant::now() + Duration::from_secs(15);
+        let mut attached: Option<isize> = None;
+        while Instant::now() < attach_deadline {
+            if let Some(hwnd) = find_browser_hwnd_by_pid(pid) {
+                if attach_browser_window(parent, hwnd).is_ok() {
+                    attached = Some(hwnd);
+                    break;
                 }
-                std::thread::sleep(Duration::from_millis(100));
             }
-            if !attached {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let hwnd = match attached {
+            Some(h) => h,
+            None => {
+                // Rollback: nothing visible was ever produced; kill and reap.
+                if let Some(mut c) = host
+                    .process
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
                 return Err(format!(
-                    "{}: browser main window not found",
+                    "{} ({}): browser main window not found pid={pid} port={port} (no Chrome_WidgetWin_1 in 15s)",
+                    host::BROWSER_HWND_FAILED,
                     host::HOST_ENV_FAILED
                 ));
             }
-        }
-
+        };
         {
-            let targets = client.list_targets();
+            let mut guard = host.hwnd.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(hwnd);
+        }
+        {
             let mut inner = host.lock();
-            inner.initialized = true;
-            inner.live = true;
             inner.profile = Some(profile.clone());
             inner.visible = true;
-            host.session_generation.fetch_add(1, Ordering::SeqCst);
-            let mut seq = 0u64;
-            for t in targets.into_iter().filter(|t| t.is_page()) {
-                seq += 1;
-                inner.tabs.push(TabInfo {
-                    id: t.id,
-                    title: if t.title.is_empty() { None } else { Some(t.title.clone()) },
-                    url: if t.url.is_empty() { None } else { Some(t.url.clone()) },
-                    created_seq: seq,
-                    display_title: if t.title.is_empty() {
-                        "New Tab".to_string()
-                    } else {
-                        t.title.clone()
-                    },
-                    state: TabState::Ready,
-                    navigation_seq: 0,
-                    title_seq: 0,
-                });
-            }
-            inner.active_tab_id = inner.tabs.first().map(|t| t.id.clone());
-            inner.url = inner.tabs.first().and_then(|t| t.url.clone());
-            inner.title = inner.tabs.first().and_then(|t| t.title.clone());
+            inner.initialized = true;
+        }
+        // Window ownership audit: enumerate every top-level window of our
+        // Chromium PID, verify the attached parent really is the Octavius
+        // main window, and hide stray top-level Chrome windows (each one is
+        // a taskbar icon the user never asked for).
+        audit_chromium_windows(pid, hwnd, parent);
+        // Cross-process input observer (low-level hooks, not subclass: the
+        // browser lives in another process). Best-effort, never fatal.
+        if let Err(hook_error) =
+            crate::browser::native_input::install(Arc::clone(host), hwnd, pid)
+        {
             crate::ai::trace::ai_trace(
                 "browser-launch",
-                format!(
-                    "tabs initial={} active={}",
-                    inner.tabs.len(),
-                    inner.active_tab_id.as_deref().unwrap_or("none")
-                ),
+                format!("native-input-observer-failed error={hook_error}"),
             );
         }
-        Ok(())
-    })();
+        crate::ai::trace::ai_trace(
+            "browser-launch",
+            format!("browser-visible hwnd={hwnd} pid={pid} port={port}"),
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (parent, pid);
+        {
+            let mut inner = host.lock();
+            inner.profile = Some(profile.clone());
+            inner.visible = true;
+            inner.initialized = true;
+        }
+    }
 
-    if let Err(error) = result {
-        // Rollback: kill and reap the child we own, and drop any half-built
-        // CDP client so the next ensure() starts from a clean slate.
-        if let Some(mut c) = host
+    // SLOW PATH (control): CDP converges in the background. Agent calls wait
+    // for it in `request_embedded`; the human already sees the browser.
+    start_cdp_bringup(host, app, profile);
+    Ok(())
+}
+
+/// True when we own a child process that has not exited.
+fn child_is_alive(host: &Arc<Shared>) -> bool {
+    match host
+        .process
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        Some(c) => matches!(c.try_wait(), Ok(None)),
+        None => false,
+    }
+}
+
+/// Start (singleflight) the background CDP bringup for the current session.
+/// Never kills the browser on failure: a CDP-dead browser is still a usable
+/// visible browser for the human; the failure is recorded for agent calls.
+fn start_cdp_bringup(host: &Arc<Shared>, app: &tauri::AppHandle, profile: PathBuf) {
+    let _single = host
+        .bringup_lock
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if is_live(host) {
+        return;
+    }
+    let gen = host.cdp_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let host = Arc::clone(host);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        cdp_bringup_thread(host, app, profile, gen);
+    });
+}
+
+/// Background CDP convergence. Runs `start_cdp_bringup`'s generation; exits
+/// silently when superseded (destroy / fresh spawn) instead of marking a
+/// newer session with an older result.
+fn cdp_bringup_thread(host: Arc<Shared>, app: tauri::AppHandle, profile: PathBuf, gen: u64) {
+    use tauri::Emitter as _;
+    if host.cdp_gen.load(Ordering::SeqCst) != gen {
+        return;
+    }
+    // Recover the spawn port: it is the only per-session value the thread
+    // needs, and it was fixed at spawn. Re-derive from the child's absence
+    // is impossible, so read it from the last spawn trace context stored on
+    // the host.
+    let port = host.bringup_port.load(Ordering::SeqCst) as u16;
+    if port == 0 {
+        *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some("no bringup port recorded".to_string());
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut attempts: u32 = 0;
+    let mut last_err = String::from("no attempt");
+    let mut ready = false;
+    while Instant::now() < deadline {
+        if host.cdp_gen.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        attempts += 1;
+        if CdpClient::probe(port) {
+            ready = true;
+            break;
+        }
+        last_err = CdpClient::probe_error(port).unwrap_or_else(|| "unknown".to_string());
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    if host.cdp_gen.load(Ordering::SeqCst) != gen {
+        return;
+    }
+    if !ready {
+        let (alive, exit_code) = match host
             .process
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .take()
+            .as_mut()
         {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        *host.cdp.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        *host.hwnd.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        crate::ai::trace::ai_trace("browser-launch", format!("rollback pid={pid} error={error}"));
-        return Err(error);
+            Some(c) => match c.try_wait() {
+                Ok(None) => (true, None),
+                Ok(Some(s)) => (false, s.code()),
+                Err(_) => (false, None),
+            },
+            None => (false, None),
+        };
+        let detail = format!(
+            "{} ({}): browser did not open CDP port exe_port={port} attempts={attempts} alive={alive} exit_code={} last={last_err} profile={}",
+            host::BROWSER_CDP_PORT_FAILED,
+            host::HOST_ENV_FAILED,
+            exit_code.map(|c| c.to_string()).unwrap_or_else(|| "<running/none>".to_string()),
+            profile.display()
+        );
+        *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(detail.clone());
+        crate::ai::trace::ai_trace("browser-launch", format!("cdp-bringup-failed {detail}"));
+        let _ = app.emit(
+            "octavius://browser-host-state",
+            session_info(&host, &app),
+        );
+        return;
     }
-
+    crate::ai::trace::ai_trace("browser-launch", format!("cdp-ready port={port}"));
+    let events_tx = host
+        .browser_events_tx
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let client = Arc::new(CdpClient::new(
+        port,
+        events_tx,
+        super::downloads::browser_download_root(),
+    ));
+    {
+        let mut guard = host.cdp.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(Arc::clone(&client));
+    }
+    if let Err(error) = client.start_event_stream() {
+        let detail = format!(
+            "{} ({}): browser session port={port}: {error}",
+            host::BROWSER_CDP_SESSION_FAILED,
+            host::HOST_ENV_FAILED
+        );
+        *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(detail.clone());
+        crate::ai::trace::ai_trace("browser-launch", format!("cdp-bringup-failed {detail}"));
+        let _ = app.emit(
+            "octavius://browser-host-state",
+            session_info(&host, &app),
+        );
+        return;
+    }
+    if host.cdp_gen.load(Ordering::SeqCst) != gen {
+        return;
+    }
+    // The window Chromium showed at attach time may already be stale (it
+    // recreates top-level windows during startup). Verify BEFORE seeding
+    // tabs, so the tab registry and the visible window describe the same
+    // browser. A repair re-attaches; a failed repair is fatal to control
+    // (the human may still see a window, but we refuse to drive a browser
+    // we cannot authoritatively name).
+    #[cfg(windows)]
+    {
+        let pid = host.bringup_pid.load(Ordering::SeqCst);
+        let parent = hwnd_of(&app);
+        match (pid, parent) {
+            (0, _) => {
+                let detail = "bringup lost its child before verify".to_string();
+                *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(detail.clone());
+                crate::ai::trace::ai_trace("browser-launch", format!("cdp-bringup-failed {detail}"));
+                return;
+            }
+            (_, None) => {
+                let detail = "no main window for verify".to_string();
+                *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(detail.clone());
+                crate::ai::trace::ai_trace("browser-launch", format!("cdp-bringup-failed {detail}"));
+                return;
+            }
+            (pid, Some(parent)) => {
+                if let Err(error) = verify_attachment(&host, pid, parent) {
+                    *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(error.clone());
+                    crate::ai::trace::ai_trace(
+                        "browser-launch",
+                        format!("cdp-bringup-failed {error}"),
+                    );
+                    let _ = app.emit(
+                        "octavius://browser-host-state",
+                        session_info(&host, &app),
+                    );
+                    return;
+                }
+            }
+        }
+    }
+    {
+        let targets = client.list_targets();
+        let mut inner = host.lock();
+        inner.live = true;
+        host.session_generation.fetch_add(1, Ordering::SeqCst);
+        for t in targets.into_iter().filter(|t| t.is_page()) {
+            let seq = host.next_tab_seq();
+            inner.tabs.push(TabInfo {
+                id: t.id,
+                title: if t.title.is_empty() { None } else { Some(t.title.clone()) },
+                url: if t.url.is_empty() { None } else { Some(t.url.clone()) },
+                created_seq: seq,
+                display_title: if t.title.is_empty() {
+                    "New Tab".to_string()
+                } else {
+                    t.title.clone()
+                },
+                state: TabState::Ready,
+                navigation_seq: 0,
+                title_seq: 0,
+            });
+        }
+        inner.active_tab_id = inner.tabs.first().map(|t| t.id.clone());
+        inner.url = inner.tabs.first().and_then(|t| t.url.clone());
+        inner.title = inner.tabs.first().and_then(|t| t.title.clone());
+        crate::ai::trace::ai_trace(
+            "browser-launch",
+            format!(
+                "tabs initial={} active={}",
+                inner.tabs.len(),
+                inner.active_tab_id.as_deref().unwrap_or("none")
+            ),
+        );
+    }
     std::thread::spawn({
-        let host = Arc::clone(host);
+        let host = Arc::clone(&host);
         move || pump_events(host)
     });
-    Ok(())
+    let _ = app.emit(
+        "octavius://browser-host-state",
+        session_info(&host, &app),
+    );
 }
 
 pub fn create_tab(
@@ -930,14 +1600,8 @@ pub fn create_tab(
     let target = url.unwrap_or("about:blank");
     let id = client.create_target(target)?;
     std::thread::sleep(Duration::from_millis(150));
+    let seq = host.next_tab_seq();
     let mut inner = host.lock();
-    let seq = inner
-        .tabs
-        .iter()
-        .map(|t| t.created_seq)
-        .max()
-        .unwrap_or(0)
-        + 1;
     let new = TabInfo {
         id: id.clone(),
         title: None,
@@ -994,16 +1658,29 @@ pub fn close_tab(
 /// ordinal, so a tab keeps its place in the strip across a refresh — which is
 /// why this is not simply "read /json/list and index it".
 fn project_tabs(previous: &[TabInfo], targets: &[super::cdp_client::TargetInfo]) -> Vec<TabInfo> {
+    // New targets (unknown to `previous`) get deterministic ordinals above the
+    // previous max, in list order, so a refresh can never assign two tabs the
+    // same created_seq. Live paths (create_tab/targetCreated/ensure) use the
+    // atomic tab_seq; this keeps the pure projection consistent with it.
+    let base = previous.iter().map(|t| t.created_seq).max().unwrap_or(0);
+    let mut fresh = 0u64;
     targets
         .iter()
         .filter(|target| target.is_page())
         .map(|target| {
             let existing = previous.iter().find(|tab| tab.id == target.id);
+            let created_seq = match existing {
+                Some(tab) => tab.created_seq,
+                None => {
+                    fresh += 1;
+                    base + fresh
+                }
+            };
             TabInfo {
                 id: target.id.clone(),
                 title: non_empty(&target.title),
                 url: non_empty(&target.url),
-                created_seq: existing.map(|tab| tab.created_seq).unwrap_or(0),
+                created_seq,
                 display_title: non_empty(&target.title)
                     .unwrap_or_else(|| "New Tab".to_string()),
                 state: TabState::Ready,
@@ -1025,6 +1702,10 @@ pub fn list_tabs(host: &Arc<Shared>, _app: &tauri::AppHandle) -> Vec<TabInfo> {
         let targets = client.list_targets();
         let mut inner = host.lock();
         inner.tabs = project_tabs(&inner.tabs, &targets);
+        let max = inner.tabs.iter().map(|t| t.created_seq).max().unwrap_or(0);
+        drop(inner);
+        host.sync_tab_seq(max);
+        let mut inner = host.lock();
         inner.active_tab_id = inner
             .active_tab_id
             .clone()
@@ -1063,7 +1744,28 @@ pub fn set_region(
     Ok(plan)
 }
 
-pub fn set_visible(host: &Arc<Shared>, _app: &tauri::AppHandle, visible: bool) -> Result<(), String> {
+pub fn set_visible(host: &Arc<Shared>, app: &tauri::AppHandle, visible: bool) -> Result<(), String> {
+    // Showing is the restore path (menu reopen, editor restore): the stored
+    // HWND may be stale if Chromium recreated its windows while hidden, and
+    // showing a dead handle is exactly the "can't bring it back" report.
+    // Repair first, then re-place (a repaired window starts at Chromium's
+    // default placement, not in our rectangle), then show.
+    #[cfg(windows)]
+    if visible {
+        let pid = host.bringup_pid.load(Ordering::SeqCst);
+        if pid != 0 {
+            if let Some(parent) = hwnd_of(app) {
+                let _ = verify_attachment(host, pid, parent);
+            }
+        }
+        if let Some(hwnd) = *host.hwnd.lock().unwrap_or_else(|e| e.into_inner()) {
+            let b = host.lock().bounds;
+            set_child_bounds(hwnd, b.x, b.y, b.width as i32, b.height as i32);
+            show_child(hwnd, true);
+        }
+        host.lock().visible = true;
+        return Ok(());
+    }
     if let Some(hwnd) = *host.hwnd.lock().unwrap_or_else(|e| e.into_inner()) {
         show_child(hwnd, visible);
     }
@@ -1160,6 +1862,10 @@ pub fn session_info(host: &Arc<Shared>, app: &tauri::AppHandle) -> HostSessionIn
         let targets = client.list_targets();
         let mut inner = host.lock();
         inner.tabs = project_tabs(&inner.tabs, &targets);
+        let max = inner.tabs.iter().map(|t| t.created_seq).max().unwrap_or(0);
+        drop(inner);
+        host.sync_tab_seq(max);
+        let mut inner = host.lock();
         inner.active_tab_id = inner
             .active_tab_id
             .clone()
@@ -1194,6 +1900,10 @@ pub fn session_info(host: &Arc<Shared>, app: &tauri::AppHandle) -> HostSessionIn
             title: inner.title.clone(),
             readiness: if inner.live {
                 BrowserReadiness::Visible
+            } else if host.hwnd.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                // Attached but CDP not converged yet: the human sees the real
+                // browser while the agent stack is still coming up.
+                BrowserReadiness::Starting
             } else {
                 BrowserReadiness::Closed
             },
@@ -1223,6 +1933,8 @@ pub fn session_info_cached(host: &Arc<Shared>, _app: &tauri::AppHandle) -> HostS
         title: inner.title.clone(),
         readiness: if inner.live {
             BrowserReadiness::Visible
+        } else if host.hwnd.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            BrowserReadiness::Starting
         } else {
             BrowserReadiness::Closed
         },
@@ -1324,6 +2036,13 @@ pub fn destroy(host: &Arc<Shared>, _app: &tauri::AppHandle) -> Result<(), String
     // 1. Stop the pump so it cannot race the kill.
     host.destroyed
         .store(true, std::sync::atomic::Ordering::SeqCst);
+    // 1b. Cancel any in-flight CDP bringup so a stale thread can never mark
+    // the next session live, and drop its hooks.
+    host.cdp_gen.fetch_add(1, Ordering::SeqCst);
+    *host.cdp_error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    host.bringup_port.store(0, Ordering::SeqCst);
+    host.bringup_pid.store(0, Ordering::SeqCst);
+    crate::browser::native_input::uninstall();
 
     // 2. Kill the process we own.
     if let Some(mut child) = host
@@ -1431,14 +2150,45 @@ pub fn geometry_proof(
         width: (dom_css.width * scale).max(0.0) as u32,
         height: (dom_css.height * scale).max(0.0) as u32,
     };
+    // Real proof: ask Windows where the child actually is. `None` when there
+    // is no child — never a pass. Uses GetWindowRect (screen coords) and the
+    // shared compare_geometry tolerance so DOM-vs-HWND stops being a guess.
+    #[cfg(windows)]
+    let actual_screen: Option<PhysicalRect> = {
+        let hwnd_opt = host.hwnd.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        match hwnd_opt {
+            Some(hwnd) => {
+                use windows::Win32::Foundation::{HWND, RECT};
+                use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+                let mut rect = RECT::default();
+                unsafe {
+                    if GetWindowRect(HWND(hwnd as *mut _), &mut rect).is_ok() {
+                        Some(PhysicalRect {
+                            x: rect.left,
+                            y: rect.top,
+                            width: (rect.right - rect.left).max(0) as u32,
+                            height: (rect.bottom - rect.top).max(0) as u32,
+                        })
+                    } else {
+                        None
+                    }
+                }
+            }
+            None => None,
+        }
+    };
+    #[cfg(not(windows))]
+    let actual_screen: Option<PhysicalRect> = None;
+    let (delta, within_tolerance) =
+        super::region::compare_geometry(expected_screen, actual_screen);
     Ok(GeometryProof {
         dom_css: RegionCssRectWire::from(dom_css),
         scale,
         expected_screen,
         applied_client: applied,
-        actual_screen: None,
-        delta: None,
-        within_tolerance: None,
+        actual_screen,
+        delta,
+        within_tolerance,
     })
 }
 
@@ -1521,8 +2271,8 @@ mod tests {
         assert_eq!(seq("t1"), 1);
         assert_eq!(seq("t2"), 2);
         // A tab the browser created behind our back has no ordinal yet; the
-        // host assigns one rather than pretending it was first.
-        assert_eq!(seq("t3"), 0);
+        // host assigns the next one rather than pretending it was first.
+        assert_eq!(seq("t3"), 3);
     }
 
     #[test]
@@ -1778,8 +2528,7 @@ mod tests {
     }
 
     #[test]
-    fn browser_exe_path_prefers_the_pinned_layout() {
-        // §A.3: resolution is override -> packaged -> single dev path -> fail.
+    fn browser_exe_path_prefers_the_pinned_layout() {        // §A.3: resolution is override -> packaged -> single dev path -> fail.
         // With no env override in the test process, the answer must be the one
         // pinned repo location when it exists, and the failure message must
         // name both remedies when it does not.
@@ -1797,5 +2546,42 @@ mod tests {
                 assert!(message.contains("OCTAVIUS_BROWSER_EXE"));
             }
         }
+    }
+
+    /// Live spawn race test (opt-in): proves the production spawn recipe
+    /// (`spawn_browser_process`: fresh hidden console + inherit) reaches CDP.
+    /// Regression guard for BROWSER_CDP_PORT_FAILED/exit 0x80000003, which was
+    /// caused first by an incomplete dev resource copy (missing locales/) and
+    /// would recur with NUL/pipe/file/redirected stdio or CREATE_NO_WINDOW.
+    /// Run: `$env:OCTAVIUS_LIVE_SPAWN_TEST=1; cargo test --lib live_spawn`
+    #[test]
+    fn live_spawn_reaches_cdp_with_nul_stdio() {
+        if std::env::var("OCTAVIUS_LIVE_SPAWN_TEST").is_err() {
+            return;
+        }
+        let exe = match browser_exe_path() {
+            Ok(p) => p,
+            Err(e) => panic!("no runtime: {e}"),
+        };
+        let profile = std::env::temp_dir().join("octavius-live-spawn-test");
+        let _ = std::fs::create_dir_all(&profile);
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut child = spawn_browser_process(&exe, &profile, port).expect("spawn");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut ok = false;
+        while std::time::Instant::now() < deadline {
+            if CdpClient::probe(port) {
+                ok = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        let exit = child.try_wait().ok().flatten().map(|s| s.code());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(ok, "CDP never opened (exit={exit:?}) — spawn recipe regressed");
     }
 }
