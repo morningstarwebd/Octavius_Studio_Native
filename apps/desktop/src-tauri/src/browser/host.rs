@@ -82,6 +82,17 @@ pub const HOST_UNAVAILABLE: &str = "BROWSER_HOST_UNAVAILABLE";
 pub const HOST_UI_TIMEOUT: &str = "BROWSER_HOST_UI_TIMEOUT";
 /// Refusal code: WebView2 refused to create its environment.
 pub const HOST_ENV_FAILED: &str = "BROWSER_HOST_ENV_FAILED";
+/// Distinct Chromium launch failure codes (Phase 1). The legacy
+/// `BROWSER_HOST_ENV_FAILED` prefix is kept as a log alias, but each site
+/// below is the authoritative machine-readable code so `no runtime` vs
+/// `CDP port` vs `HWND` stop conflating in triage.
+pub const BROWSER_NO_RUNTIME: &str = "BROWSER_NO_RUNTIME";
+pub const BROWSER_BAD_OVERRIDE: &str = "BROWSER_BAD_OVERRIDE";
+pub const BROWSER_SPAWN_FAILED: &str = "BROWSER_SPAWN_FAILED";
+pub const BROWSER_CDP_PORT_FAILED: &str = "BROWSER_CDP_PORT_FAILED";
+pub const BROWSER_CDP_SESSION_FAILED: &str = "BROWSER_CDP_SESSION_FAILED";
+pub const BROWSER_HWND_FAILED: &str = "BROWSER_HWND_FAILED";
+pub const BROWSER_PORT_ALLOC_FAILED: &str = "BROWSER_PORT_ALLOC_FAILED";
 /// Refusal code: the WebView2 Runtime registration is broken or missing
 /// (`REGDB_E_CLASSNOTREG` / `REGDB_E_IIDNOTREG` from environment creation).
 /// Unlike every other host failure this one cannot clear by retrying: it
@@ -633,6 +644,17 @@ impl BrowserHost {
 /// later show, this must still be `true`.
     pub fn is_live(&self) -> bool {
         crate::browser::chromium_host::is_live(&self.inner)
+    }
+
+    /// Whether the native browser window is attached (visible to the human),
+    /// independent of CDP/agent readiness.
+    pub fn has_window(&self) -> bool {
+        crate::browser::chromium_host::has_window(&self.inner)
+    }
+
+    /// Block for CDP/agent-control readiness (see `chromium_host::wait_cdp_live`).
+    pub fn wait_cdp_live(&self, timeout: std::time::Duration) -> Result<(), String> {
+        crate::browser::chromium_host::wait_cdp_live(&self.inner, timeout)
     }
 
     /// The active tab's id, if there is one.
