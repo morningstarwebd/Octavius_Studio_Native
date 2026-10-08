@@ -1,3 +1,222 @@
+//! Build script for the Octavius Studio desktop binary.
+//!
+//! In addition to letting Tauri generate its context, this gates every build
+//! (debug and release) on the pinned Chromium browser runtime being present
+//! and complete under `browser-runtime/`. A developer who deletes or empties
+//! that directory must get a readable failure here — never a binary whose
+//! entire Agent X browser feature is dead at runtime with
+//! `BROWSER_HOST_ENV_FAILED: no browser runtime found`.
+
+use std::path::Path;
+
 fn main() {
-    tauri_build::build()
+    tauri_build::build();
+    verify_browser_runtime();
+    embed_test_manifest();
+}
+
+/// Embed a Common-Controls v6 application manifest into TEST harness
+/// binaries only.
+///
+/// `tauri_build::build()` embeds a manifest into the `bin` target, but NOT
+/// into `cargo test` harness binaries. Without a manifest the loader binds
+/// the old comctl32 v5, which lacks `TaskDialogIndirect` that linked code
+/// imports — every `cargo test` binary then dies at load time with
+/// STATUS_ENTRYPOINT_NOT_FOUND before main() runs.
+///
+/// The manifest is compiled to a .res with the Windows SDK `rc.exe` and
+/// linked into every test target; a resource-level manifest cannot be
+/// reordered away by link-flag handling the way /MANIFESTINPUT can.
+fn embed_test_manifest() {
+    let manifest_xml = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        "\n",
+        r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">"#,
+        "\n",
+        r#"  <dependency>"#,
+        "\n",
+        r#"    <dependentAssembly>"#,
+        "\n",
+        r#"      <assemblyIdentity"#,
+        "\n",
+        r#"        type="win32""#,
+        "\n",
+        r#"        name="Microsoft.Windows.Common-Controls""#,
+        "\n",
+        r#"        version="6.0.0.0""#,
+        "\n",
+        r#"        processorArchitecture="*""#,
+        "\n",
+        r#"        publicKeyToken="6595b64144ccf1df""#,
+        "\n",
+        r#"        language="*""#,
+        "\n",
+        r#"      />"#,
+        "\n",
+        r#"    </dependentAssembly>"#,
+        "\n",
+        r#"  </dependency>"#,
+        "\n",
+        r#"</assembly>"#,
+        "\n",
+    );
+
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");
+    let rc_path = std::path::Path::new(&out_dir).join("test-harness.rc");
+    let res_path = std::path::Path::new(&out_dir).join("test-harness.res");
+
+    // Only recompile when the manifest text changes.
+    let res_up_to_date = std::fs::read_to_string(&res_path)
+        .ok()
+        .map(|existing| existing.len() > 0)
+        .unwrap_or(false)
+        && std::fs::read_to_string(&rc_path)
+            .map(|rc| rc.contains("Common-Controls"))
+            .unwrap_or(false);
+
+    if !res_up_to_date {
+        std::fs::write(
+            &rc_path,
+            format!("LANGUAGE 0x00, 0x00\n1 24 \"test-harness.manifest\"\n"),
+        )
+        .expect("write test-harness.rc");
+        std::fs::write(rc_path.with_file_name("test-harness.manifest"), manifest_xml)
+            .expect("write test-harness.manifest");
+
+        // Locate rc.exe from the Windows SDK (same search Tauri/MSVC tooling
+        // uses). If absent, skip embedding: tests then fail with the loader
+        // error this exists to fix, but the build itself still succeeds.
+        let rc_exe = locate_rc_exe();
+        let Some(rc_exe) = rc_exe else {
+            println!("cargo:warning=rc.exe not found; test binaries will lack the Common-Controls manifest");
+            return;
+        };
+        let status = std::process::Command::new(&rc_exe)
+            .arg("/nologo")
+            .arg(format!("/fo{}", res_path.display()))
+            .arg(&rc_path)
+            .current_dir(std::path::Path::new(&out_dir))
+            .output();
+        match status {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => {
+                panic!(
+                    "rc.exe failed ({}): {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            Err(e) => panic!("failed to run rc.exe: {e}"),
+        }
+    }
+
+    // NOTE: `cargo:rustc-link-arg-tests` covers only integration tests; the
+    // lib unit-test harness is a `--test`-compiled Lib target and would NOT
+    // receive it (rust-lang/cargo#1061). Use the all-targets form so the
+    // harness gets the manifest too. For the `bin` target tauri already
+    // embeds its own id-1 RT_MANIFEST via resource.lib; MSVC keeps the FIRST
+    // id-1 resource it sees, and tauri's res is linked last (it wins for the
+    // bin), so production packaging is unchanged.
+    // All-targets form. The lib unit-test harness is a lib target compiled
+    // with `--test` — the exact binary that dies with
+    // STATUS_ENTRYPOINT_NOT_FOUND without comctl32 v6 — and cargo has no
+    // instruction scoped to it. `bin` targets carry Tauri's own manifest, so
+    // building the bin together with this res trips CVT1100 (duplicate id-1
+    // RT_MANIFEST); run tests with explicit --lib/--test filters.
+    // All-targets: `-tests` does not reach the lib unit-test harness (a lib
+    // target compiled with `--test`), which is the binary that needs this.
+    // The resource is language-neutral (see the .rc below), so it does not
+    // collide with Tauri's own id-1 manifest in the `bin` target.
+    println!("cargo:rustc-link-arg={}", res_path.display());
+}
+
+/// Find Windows SDK rc.exe in the standard kits layout.
+fn locate_rc_exe() -> Option<std::path::PathBuf> {
+    let kits = std::path::Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let mut best: Option<(std::path::PathBuf, String)> = None;
+    let Ok(entries) = std::fs::read_dir(kits) else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let candidate = entry.path().join("x64").join("rc.exe");
+        if candidate.exists() {
+            let ver = entry.file_name().to_string_lossy().to_string();
+            if best.as_ref().map(|(_, v)| ver > *v).unwrap_or(true) {
+                best = Some((candidate, ver));
+            }
+        }
+    }
+    best.map(|(p, _)| p)
+}
+
+/// Fail the build when the pinned Chromium runtime is missing, unpinned
+/// (REPLACE_ME placeholders), or missing a required file. Mirrors the
+/// manifest validation that `packaging/scripts/build-release.ps1` performs
+/// at release time so `cargo check`/`cargo build` catch it earlier.
+fn verify_browser_runtime() {
+    let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("browser-runtime")
+        .join("manifest.json");
+
+    let Ok(manifest_text) = std::fs::read_to_string(&manifest_path) else {
+        fail(&format!(
+            "browser-runtime/manifest.json is missing (expected at {})\n\
+             see docs/system_INFO/final_Browser_experience.md and\n\
+             apps/desktop/src-tauri/browser-runtime/README.txt",
+            manifest_path.display()
+        ));
+    };
+
+    if manifest_text.contains("REPLACE_ME") {
+        fail(
+            "browser-runtime/manifest.json still contains REPLACE_ME placeholders — \
+             the Chromium runtime is not pinned",
+        );
+    }
+
+    // Extract "requiredFiles" without pulling a JSON crate into build-deps:
+    // the manifest is machine-written and this array is one JSON array of
+    // quoted strings, so a line-oriented scan is sufficient and stable.
+    let required: Vec<String> = manifest_text
+        .lines()
+        .skip_while(|line| !line.contains("\"requiredFiles\""))
+        .skip(1)
+        .take_while(|line| !line.contains("]"))
+        .filter_map(|line| {
+            let trimmed = line.trim().trim_end_matches(',');
+            let inner = trimmed.trim_matches('"');
+            if inner.is_empty() || trimmed == inner && !trimmed.starts_with('"') {
+                None
+            } else {
+                Some(inner.to_string())
+            }
+        })
+        .collect();
+
+    if required.is_empty() {
+        fail("browser-runtime/manifest.json has an empty requiredFiles list");
+    }
+
+    let runtime_dir = manifest_path.parent().expect("manifest has a parent");
+    for file in &required {
+        if !runtime_dir.join(file).exists() {
+            fail(&format!(
+                "browser-runtime is missing required file: {file}\n\
+                 populate apps/desktop/src-tauri/browser-runtime/ per README.txt"
+            ));
+        }
+    }
+
+    println!(
+        "cargo:warning=browser runtime pinned: {} files verified",
+        required.len()
+    );
+}
+
+/// Emit a readable warning and fail the build. `cargo:warning=` alone does
+/// not fail, so pair it with an explicit error line and a non-zero exit.
+fn fail(message: &str) -> ! {
+    println!("cargo:warning=BUILD FAILED: {message}");
+    eprintln!("\nerror: browser runtime verification failed: {message}\n");
+    std::process::exit(1);
 }
