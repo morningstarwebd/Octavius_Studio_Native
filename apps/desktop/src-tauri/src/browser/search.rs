@@ -325,7 +325,7 @@ pub(crate) fn ensure_ok(response: &serde_json::Value) -> Result<(), String> {
 ///
 /// The tab is deliberately LEFT OPEN (see module docs): closing it per source
 /// is the banned cycle. Each command goes through `request_embedded` — the
-/// same gates as the worker path, the child WebView2 instead of the worker —
+/// same gates as the worker path, the owned Chromium browser instead of the worker —
 /// so this function can never boot the external Chromium.
 fn search_one_engine(
     manager: &mut BrowserRuntimeManager,
