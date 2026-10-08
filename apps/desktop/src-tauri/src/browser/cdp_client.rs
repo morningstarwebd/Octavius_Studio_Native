@@ -36,6 +36,7 @@ impl TargetInfo {
 }
 
 fn http_get_json(port: u16, path: &str) -> Result<serde_json::Value, String> {
+    use std::io::{Read, Write};
     let addr = format!("127.0.0.1:{port}");
     let mut socket_addrs = addr.to_socket_addrs().map_err(|e| e.to_string())?;
     let address = socket_addrs.next().ok_or("no address")?.clone();
@@ -45,21 +46,91 @@ fn http_get_json(port: u16, path: &str) -> Result<serde_json::Value, String> {
     )
     .map_err(|e| format!("connect {path}: {e}"))?;
     stream
-        .set_read_timeout(Some(Duration::from_millis(1500)))
+        .set_read_timeout(Some(Duration::from_millis(3000)))
+        .ok();
+    stream
+        .set_write_timeout(Some(Duration::from_millis(1500)))
         .ok();
     stream
         .write_all(
-            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
                 .as_bytes(),
         )
-        .map_err(|e| e.to_string())?;
-    let mut buf = String::new();
-    stream.read_to_string(&mut buf).map_err(|e| e.to_string())?;
-    let body = buf
-        .split("\r\n\r\n")
-        .nth(1)
-        .ok_or_else(|| "no http body".to_string())?;
-    serde_json::from_str(body).map_err(|e| format!("bad json from {path}: {e}"))
+        .map_err(|e| format!("write {path}: {e}"))?;
+    // Read headers first, then exactly Content-Length body bytes. The old code
+    // used read_to_string (read-to-EOF): if the DevTools server keeps the
+    // connection open, that blocks until timeout and discards valid bytes.
+    let mut raw: Vec<u8> = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
+    let header_end = loop {
+        match stream.read(&mut tmp) {
+            Ok(0) => break raw.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4),
+            Ok(n) => {
+                raw.extend_from_slice(&tmp[..n]);
+                if let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break Some(i + 4);
+                }
+                if raw.len() > 65536 {
+                    return Err(format!("headers too large from {path}"));
+                }
+            }
+            Err(e) => {
+                if raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break raw.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
+                }
+                return Err(format!("read headers {path}: {e}"));
+            }
+        }
+    };
+    let header_end = header_end.ok_or_else(|| format!("no http headers from {path}"))?;
+    let header_text = String::from_utf8_lossy(&raw[..header_end]);
+    let status_line = header_text.lines().next().unwrap_or("");
+    if !status_line.contains(" 200 ") {
+        return Err(format!("{path} status: {status_line}"));
+    }
+    let content_len: Option<usize> = header_text
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                v.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        })
+        .next();
+    let mut body = raw[header_end..].to_vec();
+    if let Some(len) = content_len {
+        while body.len() < len {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => body.extend_from_slice(&tmp[..n]),
+                Err(e) => {
+                    if body.len() >= len {
+                        break;
+                    }
+                    return Err(format!("read body {path}: have {} want {len}: {e}", body.len()));
+                }
+            }
+        }
+        body.truncate(len);
+    } else {
+        // Close-delimited: take what arrived within the deadline.
+        loop {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => body.extend_from_slice(&tmp[..n]),
+                Err(_) => break,
+            }
+        }
+    }
+    let text = String::from_utf8_lossy(&body);
+    let text = text.trim();
+    serde_json::from_str::<serde_json::Value>(text).map_err(|e| {
+        let snippet: String = text.chars().take(160).collect();
+        format!("bad json from {path}: {e} body={snippet:?}")
+    })
 }
 
 fn ws_of(
@@ -193,6 +264,11 @@ impl CdpClient {
     /// True when the CDP endpoint answers.
     pub fn probe(port: u16) -> bool {
         http_get_json(port, "/json/version").is_ok()
+    }
+
+    /// Probe with the failure reason, for diagnostics (ensure logs this).
+    pub fn probe_error(port: u16) -> Option<String> {
+        http_get_json(port, "/json/version").err()
     }
 
     /// Open the browser-level session immediately so target and download
