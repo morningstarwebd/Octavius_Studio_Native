@@ -586,7 +586,7 @@ pub struct HostSessionInfo {
 /// cross-thread handoff of them fails with `0x80040155`.
 #[derive(Clone)]
 pub struct BrowserHost {
-    inner: Arc<imp::Shared>,
+    inner: Arc<crate::browser::chromium_host::Shared>,
 }
 
 impl std::fmt::Debug for BrowserHost {
@@ -604,10 +604,10 @@ impl Default for BrowserHost {
 }
 
 /// Installed WebView2 Runtime version, without creating anything (see
-/// `imp::runtime_version` for what an answer proves).
+/// `crate::browser::chromium_host::runtime_version` for what an answer proves).
 #[cfg(windows)]
 pub fn webview2_runtime_version() -> Result<String, String> {
-    imp::runtime_version()
+    crate::browser::chromium_host::runtime_version()
 }
 
 /// Non-Windows: there is no WebView2 to version.
@@ -622,7 +622,7 @@ pub fn webview2_runtime_version() -> Result<String, String> {
 impl BrowserHost {
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(imp::Shared::new()),
+            inner: Arc::new(crate::browser::chromium_host::Shared::new()),
         }
     }
 
@@ -632,12 +632,12 @@ impl BrowserHost {
 /// the invariant the embedding slice exists to establish: after a hide and a
 /// later show, this must still be `true`.
     pub fn is_live(&self) -> bool {
-        imp::is_live(&self.inner)
+        crate::browser::chromium_host::is_live(&self.inner)
     }
 
     /// The active tab's id, if there is one.
     pub fn active_tab_id(&self) -> Option<String> {
-        imp::active_tab_id(&self.inner)
+        crate::browser::chromium_host::active_tab_id(&self.inner)
     }
 
     /// The active tab's child window handle, without any CDP round trip.
@@ -647,7 +647,7 @@ impl BrowserHost {
     /// what triggers the perceive. `session_info` would work but costs a
     /// document probe on every click.
     pub fn active_child_handle(&self) -> Option<isize> {
-        imp::active_child_handle(&self.inner)
+        crate::browser::chromium_host::active_child_handle(&self.inner)
     }
 
     /// Create the environment and the first tab if they do not exist yet.
@@ -657,7 +657,7 @@ impl BrowserHost {
     /// Dispatched onto the WebView2 UI thread internally, so it is safe to call
     /// from a Tauri command thread.
     pub fn ensure(&self, app: &tauri::AppHandle, profile: PathBuf) -> Result<(), String> {
-        imp::ensure(&self.inner, app, profile)
+        crate::browser::chromium_host::ensure(&self.inner, app, profile)
     }
 
     /// Open a tab. The new tab becomes active, the way a `Ctrl+T` tab does —
@@ -673,26 +673,26 @@ impl BrowserHost {
         let target = url.map(str::to_string).or_else(|| {
             Some(BROWSER_HOME_URL.to_string())
         });
-        imp::create_tab(&self.inner, app, target.as_deref())
+        crate::browser::chromium_host::create_tab(&self.inner, app, target.as_deref())
     }
 
     /// Make a tab active. The previously active child window hides; the new one
     /// shows at the stored region. Hidden tabs keep their controllers, so their
     /// sessions survive the switch.
     pub fn switch_tab(&self, app: &tauri::AppHandle, id: &str) -> Result<TabInfo, String> {
-        imp::switch_tab(&self.inner, app, id)
+        crate::browser::chromium_host::switch_tab(&self.inner, app, id)
     }
 
     /// Close a tab for good. If it was active, a surviving tab becomes active;
     /// if none survives, the host goes quiet but keeps its environment, so a
     /// later `ensure` is fast.
     pub fn close_tab(&self, app: &tauri::AppHandle, id: &str) -> Result<Vec<TabInfo>, String> {
-        imp::close_tab(&self.inner, app, id)
+        crate::browser::chromium_host::close_tab(&self.inner, app, id)
     }
 
     /// Every tab, active first. Never fails: with no tabs this is empty.
     pub fn list_tabs(&self, app: &tauri::AppHandle) -> Vec<TabInfo> {
-        imp::list_tabs(&self.inner, app)
+        crate::browser::chromium_host::list_tabs(&self.inner, app)
     }
 
     /// Place the browser at the region React reported.
@@ -707,7 +707,7 @@ impl BrowserHost {
         rect: CssRect,
         scale: f64,
     ) -> Result<RegionPlan, String> {
-        imp::set_region(&self.inner, app, rect, scale)
+        crate::browser::chromium_host::set_region(&self.inner, app, rect, scale)
     }
 
     /// Place the surface and set its visibility in ONE UI-thread dispatch.
@@ -733,7 +733,7 @@ impl BrowserHost {
         scale: f64,
         visible: bool,
     ) -> Result<SurfacePlacement, String> {
-        imp::set_surface(&self.inner, app, rect, scale, visible)
+        crate::browser::chromium_host::set_surface(&self.inner, app, rect, scale, visible)
     }
 
     /// Hide without destroying.
@@ -743,12 +743,12 @@ impl BrowserHost {
     /// so a React unmount that destroyed instead of hid would throw away exactly
     /// the state the user is meant to keep.
     pub fn hide(&self, app: &tauri::AppHandle) -> Result<(), String> {
-        imp::set_visible(&self.inner, app, false)
+        crate::browser::chromium_host::set_visible(&self.inner, app, false)
     }
 
     /// Show again at the last applied bounds. The same session comes back.
     pub fn show(&self, app: &tauri::AppHandle) -> Result<(), String> {
-        imp::set_visible(&self.inner, app, true)
+        crate::browser::chromium_host::set_visible(&self.inner, app, true)
     }
 
     /// Give the active tab's controller keyboard focus, natively.
@@ -767,7 +767,7 @@ impl BrowserHost {
     /// asks for the browser, and Phase 9 widens it to the lifecycle transitions
     /// (show, restore, tab switch) that currently have no focus path.
     pub fn focus_active_tab(&self, app: &tauri::AppHandle) -> Result<(), String> {
-        imp::focus_active_tab(&self.inner, app)
+        crate::browser::chromium_host::focus_active_tab(&self.inner, app)
     }
 
     /// Issue one CDP command against a tab's controller and return its raw JSON
@@ -784,7 +784,7 @@ impl BrowserHost {
         method: &str,
         params: &str,
     ) -> Result<String, String> {
-        imp::cdp(&self.inner, app, tab, method, params)
+        crate::browser::chromium_host::cdp(&self.inner, app, tab, method, params)
     }
 
     /// A CDP call whose patience is chosen by the caller rather than inferred
@@ -802,7 +802,7 @@ impl BrowserHost {
         params: &str,
         purpose: CdpPurpose,
     ) -> Result<String, String> {
-        imp::cdp_for(&self.inner, app, tab, method, params, purpose)
+        crate::browser::chromium_host::cdp_for(&self.inner, app, tab, method, params, purpose)
     }
 
     /// Navigate a tab (`None` for the active one).
@@ -812,14 +812,14 @@ impl BrowserHost {
         tab: Option<&str>,
         url: &str,
     ) -> Result<(), String> {
-        imp::navigate(&self.inner, app, tab, url)
+        crate::browser::chromium_host::navigate(&self.inner, app, tab, url)
     }
 
     /// Everything React needs to describe the browser, without assuming it is
     /// alive. Never fails: a dead host reports `live: false` rather than an
     /// error, because "the browser is not up yet" is a normal state.
     pub fn session_info(&self, app: &tauri::AppHandle) -> HostSessionInfo {
-        imp::session_info(&self.inner, app)
+        crate::browser::chromium_host::session_info(&self.inner, app)
     }
 
     /// The same view, read only from cached state — no CDP.
@@ -829,7 +829,7 @@ impl BrowserHost {
     /// dispatch back to the UI thread the callback is already on. Nothing in the
     /// browser calls this from a command; it exists for the event layer.
     pub fn session_info_cached(&self, app: &tauri::AppHandle) -> HostSessionInfo {
-        imp::session_info_cached(&self.inner, app)
+        crate::browser::chromium_host::session_info_cached(&self.inner, app)
     }
 
     /// Every download the engine has announced, newest last.
@@ -838,12 +838,22 @@ impl BrowserHost {
     /// thread by the `DownloadStarting`/`StateChanged` subscriptions and read
     /// here by `download.request` and the panel.
     pub fn downloads_snapshot(&self) -> Vec<DownloadRecord> {
-        imp::downloads_snapshot(&self.inner)
+        crate::browser::chromium_host::downloads_snapshot(&self.inner)
     }
 
     /// Whether a sensitive request on the active tab is waiting for the human.
     pub fn waiting_for_user(&self) -> bool {
-        imp::waiting_for_user(&self.inner)
+        crate::browser::chromium_host::waiting_for_user(&self.inner)
+    }
+
+    /// The origin of the open basic/digest auth challenge, if any.
+    pub fn auth_prompt(&self) -> Option<String> {
+        crate::browser::chromium_host::auth_prompt(&self.inner)
+    }
+
+    /// Set how the CEF host routes popups/new windows.
+    pub fn set_popup_policy(&self, policy: &str) -> Result<String, String> {
+        crate::browser::chromium_host::set_popup_policy(policy)
     }
 
     /// A tab's last-known URL, from the cache the native event layer maintains.
@@ -854,24 +864,24 @@ impl BrowserHost {
     /// event has landed for the tab yet, which callers must treat as "unknown",
     /// never as "unchanged".
     pub fn tab_url(&self, tab: &str) -> Option<String> {
-        imp::tab_url(&self.inner, tab)
+        crate::browser::chromium_host::tab_url(&self.inner, tab)
     }
 
     /// A tab's last-known title, with the same cache contract as [`tab_url`].
     pub fn tab_title(&self, tab: &str) -> Option<String> {
-        imp::tab_title(&self.inner, tab)
+        crate::browser::chromium_host::tab_title(&self.inner, tab)
     }
 
     /// Tell the input monitor an agent command is starting, so the agent's own
     /// synthetic input cannot be mistaken for a person's (Phase 7).
     pub fn note_agent_action(&self) {
-        imp::note_agent_action(&self.inner)
+        crate::browser::chromium_host::note_agent_action(&self.inner)
     }
 
     /// How many human actions have been promoted. The runtime compares this to
     /// its last-seen value to apply a takeover it has not honoured yet.
     pub fn human_signal_seq(&self) -> u64 {
-        imp::human_seq(&self.inner)
+        crate::browser::chromium_host::human_seq(&self.inner)
     }
 
     /// Tear the child window and controller down for good.
@@ -879,7 +889,7 @@ impl BrowserHost {
     /// Reserved for application shutdown and for an explicit user-facing "reset
     /// this browser" affordance. **Never** for a React unmount.
     pub fn destroy(&self, app: &tauri::AppHandle) -> Result<(), String> {
-        imp::destroy(&self.inner, app)
+        crate::browser::chromium_host::destroy(&self.inner, app)
     }
 
     /// Ask long-running browser work to stop. Returns immediately.
@@ -892,7 +902,7 @@ impl BrowserHost {
     /// press is acknowledged in microseconds and the work unwinds at its next
     /// checkpoint.
     pub fn cancel(&self) {
-        imp::cancel(&self.inner);
+        crate::browser::chromium_host::cancel(&self.inner);
     }
 
     /// Clear the cancel flag, at the start of the next run.
@@ -900,17 +910,17 @@ impl BrowserHost {
     /// Separate from [`BrowserHost::cancel`] so a cancelled run cannot cancel
     /// the run that follows it.
     pub fn reset_cancel(&self) {
-        imp::reset_cancel(&self.inner);
+        crate::browser::chromium_host::reset_cancel(&self.inner);
     }
 
     /// True once [`BrowserHost::cancel`] has been called.
     pub fn is_cancelled(&self) -> bool {
-        imp::is_cancelled(&self.inner)
+        crate::browser::chromium_host::is_cancelled(&self.inner)
     }
 
     /// A clone of the signal, for code that polls it across an await.
     pub fn cancellation(&self) -> super::dispatch::Cancellation {
-        imp::cancellation(&self.inner)
+        crate::browser::chromium_host::cancellation(&self.inner)
     }
 
     /// Hold the tab's single perception slot for one collection.
@@ -921,7 +931,7 @@ impl BrowserHost {
         &self,
         tab: Option<&str>,
     ) -> super::dispatch::PerceiveSlotGuard {
-        imp::perceive_slot(&self.inner, tab)
+        crate::browser::chromium_host::perceive_slot(&self.inner, tab)
     }
 
     /// Rank every CDP request beneath this one as at least `priority`.
@@ -931,7 +941,7 @@ impl BrowserHost {
     /// requests. A guard held across an `await`-equivalent (a blocking CDP wait)
     /// is exactly the intended use.
     pub fn admission_floor(&self, priority: super::dispatch::Priority) -> OriginFloorGuard {
-        imp::admission_floor(&self.inner, priority)
+        crate::browser::chromium_host::admission_floor(&self.inner, priority)
     }
 
     /// Collect every rectangle involved in placing the browser, in one comparable
@@ -947,12 +957,12 @@ impl BrowserHost {
         dom_css: CssRect,
         scale: f64,
     ) -> Result<super::region::GeometryProof, String> {
-        imp::geometry_proof(&self.inner, app, dom_css, scale)
+        crate::browser::chromium_host::geometry_proof(&self.inner, app, dom_css, scale)
     }
 
     /// Whether a full collection is currently in flight for `tab`.
     pub fn perception_in_flight(&self, tab: Option<&str>) -> bool {
-        imp::perception_in_flight(&self.inner, tab)
+        crate::browser::chromium_host::perception_in_flight(&self.inner, tab)
     }
 }
 
@@ -961,8 +971,8 @@ impl BrowserHost {
 /// Owning the restoration in `Drop` is the point: a command that returns early,
 /// or fails, must not leave the next command ranking itself as a human's.
 pub struct OriginFloorGuard {
-    host: Arc<imp::Shared>,
-    previous: u8,
+    pub(crate) host: Arc<crate::browser::chromium_host::Shared>,
+    pub(crate) previous: u8,
 }
 
 impl Drop for OriginFloorGuard {
@@ -978,7 +988,7 @@ impl Drop for OriginFloorGuard {
 const HANDLER_POOL_CAP: usize = 64;
 
 /// The Windows implementation.
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 mod imp {
     use super::{
         HostSessionInfo, CHILD_CLASS, CDP_TIMEOUT_MS, HANDLER_POOL_CAP,
@@ -1636,13 +1646,8 @@ view_seq: std::sync::atomic::AtomicU64::new(0),
         host: &Arc<Shared>,
         priority: Priority,
     ) -> super::OriginFloorGuard {
-        let previous = host
-            .origin_floor
-            .swap(priority.as_rank(), std::sync::atomic::Ordering::SeqCst);
-        super::OriginFloorGuard {
-            host: Arc::clone(host),
-            previous,
-        }
+        let _ = (host, priority);
+        panic!("imp::admission_floor is test-only after the CEF swap");
     }
 
     /// Whether a full collection is in flight for `tab`. Diagnostics.
@@ -4426,7 +4431,7 @@ fn focus_child(child: isize, controller: &ICoreWebView2Controller) {
 
 /// Non-Windows stub. The crate targets Windows in practice, but the commands are
 /// registered unconditionally and the crate still has to build elsewhere.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), test))]
 mod imp {
     use super::{HostSessionInfo, TabInfo};
     use crate::browser::region::{CssRect, PhysicalRect, RegionPlan};
