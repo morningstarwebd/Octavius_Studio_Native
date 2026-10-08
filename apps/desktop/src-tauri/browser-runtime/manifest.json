@@ -1,0 +1,25 @@
+{
+  "browser": {
+    "distribution": "chromium-for-testing",
+    "product": "Chromium",
+    "version": "157.0.8090.0",
+    "chromiumVersion": "157.0.8090.0",
+    "executable": "chrome.exe",
+    "sha256": "5C6D8B95A1D37EAAA206213FED158D31C08A17AC19EE29CF5F9E9F518571C9F1",
+    "license": "BSD-3-Clause",
+    "sourceUrl": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8090.0/win64/chrome-win64.zip"
+  },
+  "requiredFiles": [
+    "chrome.exe",
+    "chrome_elf.dll",
+    "chrome.dll",
+    "resources.pak",
+    "icudtl.dat",
+    "v8_context_snapshot.bin",
+    "locales",
+    "vulkan-1.dll",
+    "vk_swiftshader.dll",
+    "vk_swiftshader_icd.json"
+  ],
+  "notes": "Pinned Chromium for Testing (CfT) Win64 build, downloaded from Google's chrome-for-testing-public bucket and checksum-pinned above. M157 no longer ships snapshot_blob.bin (V8 merged it into v8_context_snapshot.bin) and ships SwiftShader as vk_swiftshader.dll + vulkan-1.dll instead of a swiftshader/ directory. The release build verifies every requiredFiles entry before the installer is built. Never a user's installed Chrome or Edge, and never their profile."
+}
