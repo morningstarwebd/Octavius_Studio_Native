@@ -143,11 +143,23 @@ test("PERMISSIONS: no second browser, no cookie or session transfer", () => {
 	);
 });
 
-test("CHROME: the panel renders the waiting-for-user state from the host stream", () => {
+test("CHROME: the panel tracks waiting-for-user without painting banners", () => {
 	const window = readFileSync(
 		"src/features/browser-agent/browser-agent-window.tsx",
 		"utf8",
 	);
-	assert.match(window, /permission-banner/);
+	// Surface-only contract: no permission/auth banners painted around
+	// Chromium. The handoff itself is unchanged (native marks the tab, the
+	// agent run notifies through the Agent X panel, the human acts on the
+	// real page); only the painted banner is gone.
+	assert.ok(
+		!window.includes("permission-banner"),
+		"permission banner is back around Chromium",
+	);
+	assert.ok(
+		!window.includes("auth-banner"),
+		"auth banner is back around Chromium",
+	);
+	// ...but the panel still tracks the signal in the view stream.
 	assert.match(window, /waitingForUser: host\.waitingForUser === true/);
 });
