@@ -1,4 +1,4 @@
-//! **The embedded transport: worker-dialect responses from the child WebView2.**
+//! **The embedded transport: worker-dialect responses from the owned Chromium browser.**
 //!
 //! `BrowserRuntimeManager::request()` speaks one protocol on the outside (the
 //! command types the agent tools emit) and today speaks the Node worker's
@@ -15,7 +15,7 @@
 //!   BrowserRuntimeManager::request()
 //!        │  gates (unchanged)
 //!        ├── worker ──▶ external Chrome + JS perception   (legacy)
-//!        └── embedded ─▶ child WebView2 + Rust perception (here)
+//!        └── embedded ─▶ owned Chromium browser + Rust perception (here)
 //!                          │
 //!                    collect.rs ─▶ perception::cdp::observe
 //!                          │
