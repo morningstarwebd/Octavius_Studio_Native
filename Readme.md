@@ -1,841 +1,1169 @@
-# Octavius Studio Native
+<div align="center">
 
-**Hybrid NLE — Next.js editor + Rust engine + Tauri desktop shell + Native Export Runtime + FCP7 Connector + Agent X (AI + Browser).** A timeline-based, GPU-accelerated non-linear editor that runs browser-first, migrates state authority to Rust crate-by-crate, renders exports through a frozen `rust/export` engine, and carries an in-process AI agent (176 capabilities / 162 tools) plus a controlled real-browser runtime (CDP).
+# 🎬 Octavius Studio Native
 
-> Ground-truth derived from the current codebase via `graft` graph analysis. All `file:line` cites are authoritative. `video-editor/` does not exist; the actual front-end is `apps/editor-ui/`.
+**Hybrid NLE — Next.js editor · Rust engine · Tauri desktop shell · Frozen Rust export runtime · FCP7 connector · Agent X (AI + embedded Chromium)**
 
-## Contents
+A timeline-based, GPU-accelerated non-linear editor that runs browser-first, migrates state authority to Rust crate-by-crate, renders exports through a frozen `rust/export` engine, and carries an in-process AI agent plus a **real, visible, owned Chromium** the user can watch and take over.
 
-- [What It Is](#what-it-is)
-- [System Architecture](#system-architecture)
-- [Repository Topology](#repository-topology)
-- [Layer A — `apps/editor-ui` (Next.js Browser Editor)](#layer-a--appseditor-ui-nextjs-browser-editor)
-- [Layer B — `apps/desktop` (Tauri Shell)](#layer-b--appsdesktop-tauri-shell)
-- [Layer C — `rust/engine` (Native Editing Engine)](#layer-c--rustengine-native-editing-engine)
-- [Layer D — `rust/export` (Frozen Export Runtime)](#layer-d--rustexport-frozen-export-runtime)
-- [Sidecar 1 — `connector/` (NLE Interchange)](#sidecar-1--connector-nle-interchange)
-- [Sidecar 2 — `power-word-detection/` (AI Caption Pipeline)](#sidecar-2--power-word-detection-ai-caption-pipeline)
-- [Sidecar 3 — `services/browser-agent-runtime/` (Browser Agent)](#sidecar-3--servicesbrowser-agent-runtime-browser-agent)
-- [Data & Control Flow Diagrams](#data--control-flow-diagrams)
-- [IPC Surface Reference (114 commands)](#ipc-surface-reference-114-commands)
-- [Feature Inventory](#feature-inventory)
-- [Tech Stack (pinned)](#tech-stack-pinned)
-- [Installation & Running](#installation--running)
-- [Verification & Guards](#verification--guards)
-- [Repo Facts](#repo-facts)
+[![commits](https://img.shields.io/badge/commits-3259-8b5cf6?logo=git)](https://github.com/samm329-ui/Octavius_Studio_Native/commits)
+[![tracked files](https://img.shields.io/badge/tracked-2098%20files-4c8bf6)](https://github.com/samm329-ui/Octavius_Studio_Native)
+[![tauri commands](https://img.shields.io/badge/IPC-129%20octavius_*%20commands-c0392b)](apps/desktop/src-tauri/src/lib.rs)
+[![rust crates](https://img.shields.io/badge/rust-20%20crates%20%2B%20sdk-e36209)](rust)
+[![agent tools](https://img.shields.io/badge/agent-185%20tools%20%2F%20188%20capabilities-7c3aed)](apps/editor-ui/src/features/editor/ai)
+[![browser](https://img.shields.io/badge/browser-Chromium%20157.0.8090.0-2ea44f)](apps/desktop/src-tauri/browser-runtime)
+[![gates](https://img.shields.io/badge/CI-2%20workflows%20%2F%20123%20allow--listed%20surfaces-brightgreen)](verify/bridge-wiring-gate.mjs)
+
+</div>
 
 ---
 
-## What It Is
+> **Ground truth.** Every `file:line` cite in this document was read from the working tree at commit `f180ca2d`. Where a count is machine-checked it is marked ✅ and the command to re-derive it is given. **Only the source is truth — docs summarize, including this one.**
+>
+> **`video-editor/` does not exist.** The front-end is `apps/editor-ui/`.
 
-Octavius Studio Native is **six coordinated planes** over a shared project model:
+---
 
-1. **Web plane** — `apps/editor-ui` owns the React UI, the `EngineStore` reducer, `Remotion`/`WebGL` preview, `IndexedDB`/FFmpeg WASM client export & bake cache, and the Agent X webview half (capability planner, tool catalog, chat UI).
-2. **Native plane** — `rust/engine` (`octavius-core` / `octavius-app` / `octavius-media` / `octavius-playback`) is a TS-exact port of `apps/editor-ui/src/features/editor/engine/engine-core.ts`. It owns `Project` state, the reducer, undo/redo, transport clock, media probing, and timeline ops. Web and native `create_empty_project` are byte-identical.
-3. **Shell plane** — `apps/desktop/src-tauri` is an *additive* Tauri wrapper that loads the **exact** `apps/editor-ui` dev server (`devUrl` → Next dev). It does not rebuild UI. It hosts one authoritative `AppState` (22 fields) and registers **114 `octavius_*` Tauri commands** across 12 domains, plus the AI gateway vault and the browser runtime manager.
-4. **Export plane** — `rust/export` (headless `ner-*` engine), a frozen runtime reused by both the web path and the desktop shell — never forked.
-5. **Interchange plane** — `connector/` (XMEML/manifest/SRT packager) for Premiere / Resolve round-trips.
-6. **Caption plane** — `power-word-detection/` (15-step WhisperX pipeline) for AI captions.
+## 📑 Contents
 
-**Browser agent:** `services/browser-agent-runtime/` is a dependency-free Node worker (CDP over a spawned Chromium/Edge) that the Tauri shell launches as a child process. It gives Agent X a *visible* real-browser session for grounded web search, media search, research extraction, and page interaction.
+| | | |
+|---|---|---|
+| [🧭 What It Is](#-what-it-is) | [🏛️ System Architecture](#-system-architecture) | [🗺️ Repository Topology](#-repository-topology) |
+| [🅰️ Layer A — `apps/editor-ui`](#-layer-a--appseditor-ui-nextjs-browser-editor) | [🅱️ Layer B — `apps/desktop`](#-layer-b--appsdesktop-tauri-shell) | [🅲️ Layer C — `rust/engine`](#-layer-c--rustengine-native-editing-engine) |
+| [🅳️ Layer D — `rust/export`](#-layer-d--rustexport-frozen-export-runtime) | [🔌 Connector](#-connector-nle-interchange) | [🎙️ Caption Pipeline](#-power-word-detection-ai-caption-pipeline) |
+| [🌐 Browser Agent](#-browser-agent-embedded-chromium) | [🤖 Agent X](#-agent-x-ai-subsystem) | [🔁 Data & Control Flow](#-data--control-flow) |
+| [📡 IPC Surface (129)](#-ipc-surface-reference-129-commands) | [🧾 Feature Inventory](#-feature-inventory) | [🧰 Tech Stack](#-tech-stack-pinned) |
+| [🚀 Installation & Running](#-installation--running) | [🛡️ Verification & Guards](#-verification--guards) | [📚 Document Index](#-document-index) |
+| [🔢 Repo Facts](#-repo-facts) | [⚠️ Known Drift](#-known-drift-do-not-trust) | |
 
-**Current policy:** per `rust/engine/crates/octavius-app/src/preview_default.rs` + `NATIVE_MIGRATION_PLAN_V2.md` *Lock 6*, native preview is **opt-in** until the GATE 2 proof run is recorded — `PreviewConfig::default()` reads `default_preview_enabled()` so `enabled=false` during migration. Native rendering phases 11–14 are not started.
+---
 
-## System Architecture
+## 🧭 What It Is
 
-```
-   ┌───────────────────────────────────────────────────────────────────────────┐
-   │                    apps/editor-ui  (Next.js 16 · React 19)              │
-   │  EngineStore ──► Reducer ──► UI        Agent X webview half:            │
-   │  Player (Remotion)  Timeline  Panels   capability-planner → tool catalog  │
-   │  WebGL pipelines  FFmpeg WASM  IndexedDB  → 17 profiles / 162 tools     │
-   │  BrowserAgentWindow (Agent X panel)                                   │
-   └───────┬──────────────────────────────────┬──────────────────────────────┘
-           │ invoke("octavius_*")  /  emit()  │ invoke("octavius_ai_stream")
-           ▼                                  ▼
-   ┌───────────────────────────────────────────────────────────────────────────┐
-   │              apps/desktop  Tauri shell (src-tauri/src/lib.rs)           │
-   │  AppState { 22 fields }: store, playback, preview, audio, audio_sources,│
-   │  frame_cache, export, perf, media, assets_base, blob_uploads,           │
-   │  preview_scheduler/delivery/tap/sink/snapshot/generation/raster_scale_  │
-   │  milli/sink_us_ema/waker, browser, ai                                 │
-   │  114 octavius_* commands · AI gateway vault · BrowserRuntimeManager     │
-   └──────┬──────────────┬───────────────────────┬──────────────────────────┘
-          │ render_monitor │ invoke                │ spawn node worker
-          ▼              ▼                       ▼
-   ┌──────────────┐ ┌──────────────────┐  ┌──────────────────────────────┐
-   │ rust/engine  │ │ rust/export      │  │ browser-agent-runtime worker │
-   │ octavius-    │ │ ner-* crates     │  │ adapter.mjs → cdp/transport  │
-   │  core        │ │ protocol/snapshot│  │ → perception → actions       │
-   │  app         │ │ /decoder/renderer│  │ (CDP over Chromium/Edge)     │
-   │  media       │ │ /gpu/encoder/    │  └──────────────┬───────────────┘
-   │  playback    │ │ audio/muxer/…    │                 │ CDP ws://
-   └──────────────┘ └────────┬───────┘                 ▼
-                            │ bake/package      Visible browser (tabs,
-                            ▼                   DOM, media, auth)
-                  ┌──────────────────┐
-                  │ connector/src    │
-                  │ classify→bake-   │
-                  │ groups→XMEML+SRT │
-                  │ +manifest→zip    │
-                  └──────────────────┘
-                            │
-   ┌───────────────────────────────────────────────────────────────────────────┐
-   │ power-word-detection  (Python FastAPI :8000)                          │
-   │ caption_engine/main.py run_pipeline — 15-step:                        │
-   │ FFmpeg→librosa→Groq Whisper→LLM judge→dual scorer→WhisperX align→SRT  │
-   │ backend/ (aiosqlite jobs + WebSocket progress) · frontend/ (Next.js 14) │
-   └───────────────────────────────────────────────────────────────────────────┘
+Octavius Studio Native is **seven coordinated planes** over one shared project model:
+
+| # | Plane | Owns |
+|---|---|---|
+| 1 | **Web** — `apps/editor-ui` | React UI, the `EngineStore` reducer, WebGL/canvas preview, FFmpeg-WASM client export, bake cache, and the Agent X control plane |
+| 2 | **Native engine** — `rust/engine` | `Project` state, the reducer, undo/redo, transport clock, media probe, timeline ops — a TS-exact port of `engine-core.ts` |
+| 3 | **Shell** — `apps/desktop/src-tauri` | Additive Tauri wrapper that loads the *exact* editor dev server; hosts one `AppState` and **129 `octavius_*` commands** |
+| 4 | **Export** — `rust/export` | Frozen headless `ner-*` engine: decode → evaluate → render → encode → mux. Reused, never forked |
+| 5 | **Interchange** — `connector/` | XMEML / manifest / SRT packager for Premiere & Resolve round-trips |
+| 6 | **Captions** — `power-word-detection/` | 15-step WhisperX + LLM-judge pipeline for AI captions |
+| 7 | **Browser** — `apps/desktop/.../browser/` + `native/cef-host` | An **owned Chromium 157** spawned hidden, reparented into the app window, driven over WebSocket CDP |
+
+### The one architectural idea
+
+> **The UI never changes.** The same React components, the same `EditorCommand` union, the same project JSON — only the *writer* moves. Web mode writes through `EngineStore` in TypeScript; desktop mode writes through `Store` in Rust. The webview becomes a read-only subscriber. That is why this is a migration and not a rewrite.
+
+### Current policy
+
+Per `rust/engine/crates/octavius-app/src/preview_default.rs:86-94` and `docs/system_INFO/NATIVE_MIGRATION_PLAN_V2.md`:
+
+```rust
+pub const PREVIEW_DEFAULT: PreviewDefault = PreviewDefault::NativeOnly; // :86
+pub const PROOF_RECORDED: bool = false;                                 // :94
 ```
 
-**Workspace membership (verified from manifests):**
+Native rendering is **opt-in** until the GATE 2 proof run is recorded. Flipping `PROOF_RECORDED` alone is rejected at `preview_default.rs:113-139`.
 
-- `rust/engine/Cargo.toml:3-8` — members: `octavius-core`, `octavius-app`, `octavius-media`, `octavius-playback`. `rust/export` is *not* a member — reused via `path = "../export/crates/..."` (`rust/engine/Cargo.toml:14-16`, plan §4: reuse engine as-is, never fork, no second engine).
-- `rust/export/Cargo.toml:3-23` — members: `protocol`, `runtime`, `decoder`, `renderer`, `gpu`, `encoder`, `audio`, `muxer`, `snapshot`, `capabilities`, `evaluation`, `effects`, `preflight`, `render-graph`, `forensic`, `tests`; `crates/bootstrap` **excluded**.
-- `apps/desktop/src-tauri/Cargo.toml:59-79` — reuses `octavius-*` + `ner-*` as path deps (`protocol-asset` feature required by `tauri.conf.json`).
-- `connector/package.json:1-3` — standalone `type: module` library, `main: dist/index.js`, consumed as `@octavius/connector: file:../../connector` by `apps/editor-ui`.
-- `services/browser-agent-runtime/package.json` — `@octavius/browser-agent-runtime`, zero runtime deps, Node ≥ 22.
+---
 
-## Repository Topology
+## 🏛️ System Architecture
+
+```mermaid
+flowchart TB
+    subgraph WEB["🌐 apps/editor-ui — Next.js 16 · React 19"]
+        direction TB
+        ES["EngineStore<br/>engine-core.ts:1122<br/>MAX_HISTORY=10 :935"]
+        RD["reducer()<br/>85 EditorCommand variants :720"]
+        UI["React UI<br/>850 files · 29 subsystems"]
+        BR["bridge/native-*-client.ts"]
+        AX["Agent X control plane<br/>185 tools · 188 capabilities"]
+        ES --> RD --> UI
+        UI --> ES
+    end
+
+    subgraph SHELL["🪟 apps/desktop — Tauri 2 shell"]
+        direction TB
+        AS["AppState — 24 fields<br/>lib.rs:96-235"]
+        IPC["129 octavius_* commands<br/>generate_handler! lib.rs:7773"]
+        PV["Preview pipeline<br/>FrameScheduler · PreviewRing"]
+        EX["ExportQueue"]
+        AI["AI Gateway<br/>vault + SSE + retry"]
+        BRS["BrowserRuntimeManager<br/>browser/ — 36 modules"]
+        AS --- IPC
+    end
+
+    subgraph NATIVE["🦀 rust/engine — 4 crates"]
+        direction TB
+        CORE["octavius-core<br/>44,839 lines"]
+        APP["octavius-app<br/>Store · dispatch.rs:91"]
+        MEDIA["octavius-media<br/>probe · hash · thumb"]
+        PB["octavius-playback<br/>clock · FrameCache"]
+        APP --> CORE
+    end
+
+    subgraph EXPORT["🎞️ rust/export — 16 crates + tests (frozen)"]
+        direction LR
+        EV["evaluation"] --> RG["render-graph"] --> RD2["renderer + gpu"]
+        DEC["decoder"] --> ENC["encoder"] --> MUX["muxer"] --> AUD["audio"]
+    end
+
+    subgraph SIDECAR["🔌 Sidecars"]
+        CON["connector/<br/>XMEML · manifest · SRT"]
+        PWD["power-word-detection/<br/>FastAPI :8000 + Next 14"]
+    end
+
+    subgraph CHROME["🌐 Owned Chromium 157.0.8090.0"]
+        WIN["reparented HWND<br/>real tabs · omnibox · downloads"]
+    end
+
+    UI -- "invoke octavius_dispatch" --> IPC
+    UI -. "hydrate (read-only)" .-> BR
+    AX -- "octavius_ai_stream" --> AI
+    AX -- "octavius_browser_*" --> BRS
+    IPC --> AS
+    AS --> APP
+    AS --> PB
+    AS --> PV
+    AS --> EX
+    EX --> EXPORT
+    EXPORT --> CON
+    UI --> PWD
+    BRS -- "tungstenite CDP" --> CHROME
+
+    style WEB fill:#0d1b2a,stroke:#1b98e0,color:#e6f7ff
+    style SHELL fill:#1a1423,stroke:#9d4edd,color:#f3e8ff
+    style NATIVE fill:#14211a,stroke:#2d6a4f,color:#e9fff4
+    style EXPORT fill:#241a10,stroke:#f77f00,color:#fff4e6
+    style SIDECAR fill:#101c1c,stroke:#2a9d8f,color:#e0fffb
+    style CHROME fill:#1c1c1c,stroke:#adb5bd,color:#f8f9fa
+```
+
+### Cross-plane data flow
+
+```mermaid
+flowchart LR
+    U(["👤 User action"]) --> CMD["EditorCommand<br/>85 variants"]
+    CMD --> D{{"Who is<br/>authoritative?"}}
+    D -->|"web mode"| WS["EngineStore.dispatch<br/>engine-core.ts:1122"]
+    D -->|"desktop mode"| RS["Store::dispatch<br/>dispatch.rs:91"]
+    WS --> WRED["reducer → new State"]
+    WRED --> WNOTIFY["listeners → useEngineSelector<br/>shallowEqual"]
+    RS --> FC["frame_cache.clear()"]
+    RS --> PS["preview_snapshot.invalidate()"]
+    RS --> EV{{"emit octavius://project-changed<br/>{revision, changed[]}"}}
+    EV --> HY["webview hydrates<br/>READ-ONLY"]
+    FC --> RENDER["preview re-renders"]
+    PS --> RENDER
+
+    style U fill:#fff3cd,stroke:#d39e00,color:#000
+    style EV fill:#f8d7da,stroke:#c82333,color:#000
+    style HY fill:#d1ecf1,stroke:#0c5460,color:#000
+```
+
+> **Transport mirrors never publish.** `octavius_dispatch` validates `changed_slices::is_transport_mirror` (`octavius-app/src/changed_slices.rs:257`) — a `SET_PLAYHEAD` tick does not clear the frame cache and does not emit `project-changed`.
+
+---
+
+## 🗺️ Repository Topology
+
+```mermaid
+flowchart LR
+    ROOT["📦 Octavius_Studio_Native<br/>2098 tracked files · 3259 commits"]
+
+    ROOT --> A["apps/ 1362"]
+    ROOT --> R["rust/ 393"]
+    ROOT --> D["docs/ 72"]
+    ROOT --> P["power-word-detection/ 69"]
+    ROOT --> V["verify/ 65"]
+    ROOT --> C["connector/ 63"]
+    ROOT --> S["specs/ 53"]
+    ROOT --> N["native/ 6"]
+    ROOT --> M[".github/ 2"]
+    ROOT --> G["packaging/ · tools/ · graft/"]
+
+    A --> A1["editor-ui/<br/>Next 16 · 995 src files"]
+    A --> A2["desktop/<br/>Tauri shell · src-tauri"]
+
+    R --> R1["engine/<br/>4 crates"]
+    R --> R2["export/<br/>16 crates + tests + sdk"]
+
+    N --> N1["cef-host/<br/>CMake · C++17 · C ABI"]
+
+    style ROOT fill:#1a1a2e,stroke:#e94560,color:#fff
+    style A fill:#0d1b2a,stroke:#1b98e0,color:#e6f7ff
+    style R fill:#14211a,stroke:#2d6a4f,color:#e9fff4
+    style N fill:#2a1a1a,stroke:#e94560,color:#ffe6e6
+```
 
 ```
 Octavius_Studio_Native/
 ├── apps/
-│   ├── editor-ui/                # Layer A — the real front-end
-│   │   ├── package.json          #   next 16, react 19, remotion 4.0.448, ai 7, @ffmpeg 0.12
-│   │   ├── next.config.ts · tailwind 4 · postcss · biome
-│   │   ├── src/
-│   │   │   ├── app/              #   App Router: /edit, 14 API route handlers
+│   ├── editor-ui/                    # Layer A — the real front-end
+│   │   ├── package.json              #   next 16, react 19, remotion 4.0.448, ai 7
+│   │   ├── biome.json · .npmrc · tsconfig.json
+│   │   ├── scripts/                  #   dev-stable.js · build-tauri.mjs · 11 w1-* harnesses
+│   │   ├── src/                      #   995 files
+│   │   │   ├── app/                  #     3 pages + 15 API route handlers
 │   │   │   ├── features/
-│   │   │   │   ├── editor/       #   845 files across 30 subsystem dirs
-│   │   │   │   ├── browser-agent/#   Agent X browser panel
+│   │   │   │   ├── editor/           #     850 files / 29 subsystems
+│   │   │   │   ├── browser-agent/    #     12 files — Agent X browser panel
 │   │   │   │   └── media-search/
-│   │   │   ├── components/ lib/ store/ hooks/ utils/ public/ scripts/
-│   │   │   └── tests/            #   197 test suites
-│   │   └── scripts/              #   dev-stable.js (webpack|turbopack), build-tauri.mjs
-│   └── desktop/                  # Layer B — Tauri shell
-│       ├── package.json          #   octavius-tauri-shell
-│       ├── src-tauri/
-│       │   ├── Cargo.toml        #   tauri 2 protocol-asset, octavius-*/ner-* path deps
-│       │   ├── tauri.conf.json   #   devUrl→:3000, assetProtocol on, resources/
-│       │   ├── src/              #   lib.rs (412 KB), preview_pipeline.rs, ai/, browser/…
-│       │   ├── runtime-resources/  # staged copy of services/browser-agent-runtime + node.exe + chromium/
-│       │   └── tests/smoke_startup.rs
-│       └── scripts/              #   stage-tauri-runtime.mjs (sha256 drift guard), fetch-chromium.mjs
+│   │   │   ├── components/ lib/ store/ hooks/ utils/ constants/ public/
+│   │   └── tests/                    #   212 top-level .test.ts (220 recursive)
+│   └── desktop/                      # Layer B — Tauri shell
+│       ├── package.json              #   octavius-tauri-shell (4 scripts)
+│       └── src-tauri/
+│           ├── Cargo.toml            #   tauri 2 + 4 octavius-* + 8 ner-* path deps
+│           ├── tauri.conf.json       #   devUrl :3000 · assetProtocol · offline WebView2
+│           ├── capabilities/default.json
+│           ├── browser-runtime/      #   pinned Chromium 157.0.8090.0 + manifest.json
+│           ├── src/                  #   66 .rs files · 2,440 KB
+│   │   ├── lib.rs            #     578.6 KB — AppState + all 129 commands
+│           │   ├── browser/          #     36 modules (top-level + perception/)
+│           │   ├── ai/               #     gateway · vault · streaming · trace
+│           │   ├── preview_pipeline.rs · preview_sink.rs · media_providers.rs
+│           │   └── html_dom.rs · media_fetch.rs · research.rs · startup_probe.rs
+│           └── tests/smoke_startup.rs
 ├── rust/
-│   ├── engine/                   # Layer C — native editing engine (4 crates)
-│   └── export/                   # Layer D — frozen export runtime (17 crates + sdk)
-├── services/
-│   └── browser-agent-runtime/    # Sidecar 3 — CDP browser worker (zero-dep Node)
-├── connector/                    # Sidecar 1 — Premiere/Resolve interchange library
-├── power-word-detection/         # Sidecar 2 — Python AI caption pipeline
-│   ├── caption_engine/           #   24 pipeline modules
-│   ├── backend/                  #   FastAPI + aiosqlite + pipeline_runner
-│   └── frontend/                 #   Next.js 14.2.29 + React 18 + Tailwind 3
-├── specs/                        # canonical schema, feature registry, perf budgets, template goldens
-├── system_INFO/                  # migration plan V2, conversion ledger, implementation checklists,
-│   │                           #   Agent X plans, architecture .docx set, issue audits
-├── verify/                       # bridge-wiring gate + allowlist + parity harness
-├── graft/                        # repo graph index (map / ask / grep / skeleton / callers)
-├── .github/workflows/            # bridge-wiring-gate.yml · canonical-parity.yml
-├── packaging/                    # build-release.ps1 · Product.wxs (WiX)
-├── scripts/ tools/ story/ docs/  # audits, plan checkers, history
+│   ├── engine/                       # Layer C — 4 crates, TS-exact port
+│   │   ├── crates/{octavius-core,octavius-app,octavius-media,octavius-playback}
+│   │   ├── docs/native/              #   22 inventories + 23 CHECKPOINTS
+│   │   └── tools/{audit,migration}/  #   25 extraction & diff scripts
+│   └── export/                       # Layer D — frozen, 16 crates + tests
+│       ├── crates/{protocol,snapshot,capabilities,evaluation,renderer,gpu,
+│       │           decoder,encoder,audio,muxer,effects,preflight,render-graph,forensic,runtime}
+│       ├── crates/bootstrap/         #   EXCLUDED — Trimora launcher
+│       ├── tests/                    #   24 .rs integration suites
+│       ├── sdk/                      #   TypeScript runtime client
+│       ├── protocol-schema/ · fixtures/ · docs/
+├── connector/                        # Sidecar — XMEML/manifest/SRT packager
+├── power-word-detection/             # Sidecar — caption pipeline
+│   ├── caption_engine/               #   25 modules
+│   ├── backend/                      #   FastAPI + aiosqlite + WebSocket
+│   └── frontend/                     #   Next.js 14.2.29
+├── native/cef-host/                  # CEF native host — gated deletion (see Known Drift)
+├── specs/                            # canonical schema · 20 fixtures · 20 goldens
+├── docs/                             # 60 markdown + 11 .docx architecture docs
+├── verify/                           # bridge-wiring-gate + upload-store-facade-gate + parity
+├── graft/                            # repo code-graph index (gitignored)
+├── packaging/                        # build-release.ps1 · Product.wxs
 └── Readme.md
 ```
 
-**Indexed size (graft map, refreshed this analysis):** **1691 files · 16497 symbols · 32202 edges** (javascript, python, tsx, typescript). Rust is analyzed directly from source.
+> **No `services/` directory exists.** The Node browser worker (`services/browser-agent-runtime`) was **retired** and deleted. See [Browser Agent](#-browser-agent-embedded-chromium).
+>
+> **No `system_INFO/` at the root.** It lives at `docs/system_INFO/`.
 
-**Global hotspots (by inbound references):**
+### Editor subsystem inventory ✅
 
-| Symbol | Location | Inbound |
+`apps/editor-ui/src/features/editor/` — **850 files across 29 directories**:
+
+| Files | Subsystem | Files | Subsystem |
+|---:|---|---:|---|
+| 117 | `render` | 20 | `bridge` |
+| 100 | `panels` | 16 | `scene` |
+| 88 | `motion-presets` | 16 | `rotoscope` |
+| 87 | `ai` | 16 | `data` |
+| 79 | `player` | 16 | `hooks` |
+| 50 | `control-item` | 13 | `curves` |
+| 43 | `engine` | 13 | `menu-item` |
+| 42 | `timeline` | 10 | `store` |
+| 28 | `media` | 8 | `transitions` |
+| 26 | `utils` | 5 | `constants` |
+| 22 | `audio` | 3+3+2+2+1+1+1 | `interfaces` · `interchange` · `drag` · `crop-modal` · `debug` · `types` · `preview-readback` · `native-export` |
+
+---
+
+## 🅰️ Layer A — `apps/editor-ui` (Next.js Browser Editor)
+
+> `apps/editor-ui/package.json:7-21` — `dev: node scripts/dev-stable.js webpack` → `http://localhost:3000`.
+
+### Engine — every verb is a command, every read is a selector
+
+`src/features/editor/engine/engine-core.ts` — **2,859 lines**.
+
+| Symbol | Location | Notes |
 |---|---|---|
-| `format` | `rust/export/crates/gpu/src/texture.rs:167` | 444 |
-| `collect` | `rust/export/crates/audio/src/automation.rs:367` | 351 |
-| `lock` | `apps/desktop/src-tauri/src/ai/trace.rs:32` | 286 |
-| `join` | `apps/desktop/src-tauri/src/ai/providers.rs:80` | 201 |
-| `find` | `apps/desktop/src-tauri/src/browser/runtime.rs:1254` | 165 |
-| `cn` | `apps/editor-ui/src/lib/utils.ts:4` | 151 |
-| `dispatch` | `rust/engine/crates/octavius-app/src/dispatch.rs:91` | 123 |
+| `interface Project` | `engine-core.ts:40` | 24 fields incl. `sequences, tracks, clips, transitions, assets, effects, captions, keyframes, markers, ui, uploads, folders, mediaAssets, fonts, keyframesByClip, background, viewTimeline, timelineMarkers, globalGrading` |
+| `createEmptyProject()` | `engine-core.ts:491` | seeds **1080×1920** vertical canvas `"Main"` with paired `V1`/`A1` |
+| `MAX_HISTORY` | `engine-core.ts:935` | `10` on web — native uses `120` (`octavius-core/src/history.rs:13`) |
+| `type EditorCommand` | `engine-core.ts:720-922` | **85 variants**, exhaustively handled in `reducer()` |
+| `class EngineStore` | `engine-core.ts:1122` | hand-rolled pub/sub — **not** Zustand/Redux |
 
-## Layer A — `apps/editor-ui` (Next.js Browser Editor)
+The `EngineStore` is deliberately small and deliberately fast:
 
-> Entry: `apps/editor-ui/package.json:6-18` — `dev: node scripts/dev-stable.js webpack` → `http://localhost:3000`; `build: tsc -p ../../connector/tsconfig.json && next build`.
+- `dispatch(cmd) → reducer → newState → listeners`, with `past`/`future` stacks.
+- `subscribe(listener, {skipPlayhead})` — stops `SET_PLAYHEAD` ticks from waking 100+ structural selectors.
+- `beginBatch` / `endBatch` / `cancelBatch` for coalescing multi-step edits into one history entry.
+- Telemetry (`_storePerf`) measures synchronous dispatch cost + listener count.
 
-**Source layout** — `src/features/editor/` holds **845 files across 30 subsystem directories**:
+Selectors (`engine/selectors.ts`) memoize with `shallowEqual`; commands (`engine/commands.ts`) are factory builders; `engine/engine-provider.tsx` and `engine-hooks.ts` bridge the store into React via `useSyncExternalStore`.
 
-```
-render (116)  panels (100)  motion-presets (88)  ai (85)  player (79)
-control-item (50)  engine (43)  timeline (42)  media (26)  utils (26)
-audio (22)  bridge (20)  data (16)  scene (16)  rotoscope (16)
-hooks (16)  curves (13)  menu-item (13)  store (10)  transitions (8)
-constants (5)  interfaces (3)  interchange (3)  drag (2)  crop-modal (2)
-debug (1)  types (1)  preview-readback (1)  native-export (1)
-```
+### Subsystems
 
-**Routes** (`src/app/`): `layout.tsx`, `page.tsx`, `edit/page.tsx`, `edit/[...id]/page.tsx`, plus **14 API route handlers**:
-
-`audio/music` · `audio/sfx` · `caption-backend` · `media-search` · `media-search/test` · `pexels` · `pexels-videos` · `render` · `render/[id]` · `research/download` · `transcribe` · `transcribe/[id]` · `uploads/presign` · `uploads/url` · `voices`
-
-**Engine — `src/features/editor/engine/`** — *every verb is a command; every read is a selector*.
-
-- `engine-core.ts:35-913` — **Canonical project model.** `Project { id, name, version, rootSequenceId, sequences, tracks, clips, transitions, assets, effects, captions, keyframes, markers, ui, uploads, folders, mediaAssets, fonts, keyframesByClip, background, viewTimeline, timelineMarkers, globalGrading }` + `Sequence`, `Track { pairedTrackId }`, `Clip { display{from,to}, trim{from,to}, transform{opacity 0-1}, details, appliedEffects, linkGroupId, isRotoscopeSubject, insertionIn/Out, label, isMerged }`, `Transform`, `Transition { placement IN|OUT|BETWEEN, alignment, easing, handles }`, `TimelineMarker`, `UIState { selection, playheadTime, isPlaying, playbackRate, markIn/Out, zoom, activeTool, workspace edit|color, guides{composition,aspectRatio,safeZone,customOverlay} }`. `createEmptyProject()` (`engine-core.ts:484-615`) seeds **1080×1920 vertical** canvas `"Main"` with paired `V1`/`A1`. `clampPlayheadToContent()` (`engine-core.ts:654`) is the single upper bound for every playhead write.
-- `engine-core.ts:711-913` — **`EditorCommand` union** (~75 variants, exhaustively handled in `reducer()`): tracks (`ADD_TRACK`, `INSERT_TRACK_*`, `CLONE_CLIP_TO_NEW_LANE`), clips (`ADD_CLIP`, `DELETE_CLIP`, `MOVE_CLIP`, `CLEAR_ALL`, `SPLIT_CLIP`, `CLONE_CLIP`, `LINK/UNLINK_CLIPS`, `MERGE/UNMERGE_CLIP`, `UPDATE_CLIP`, `TRIM_CLIP`, `TRIM_CLIP_EDGE{edge,ripple,recovery}`), effects (`APPLY/REMOVE/UPDATE/TOGGLE_EFFECT`), transitions (`APPLY/REMOVE/UPDATE_TRANSITION`), UI (`SET_SELECTION`, `SET_PLAYHEAD`, `SET_PLAYING`, `SET_MARK_IN/OUT`, `SET_ZOOM`, `SET_SCROLL`, `SET_CANVAS`, `SET_FPS`), history (`UNDO/REDO`), labels (`SET_CLIP_LABEL`), `LOAD_PROJECT`, layout/grading/rotoscope/crop/export/folder/tool/upload/font/keyframe/marker/cache/guide/ripple-delete. Tests enforce every builder has a reducer case.
-- `engine-core.ts:1026-1165` — **`EngineStore` class** — hand-rolled pub/sub (not Zustand/Redux) with `dispatch(cmd)→ reducer → newState → listeners`, `past/future` stacks capped `MAX_HISTORY=10` web / `120` native, `beginBatch/endBatch/cancelBatch`, `subscribe(listener, {skipPlayhead})` to avoid waking 100+ structural selectors on `SET_PLAYHEAD` ticks. Telemetry (`_storePerf`) measures synchronous dispatch cost + active listener count at `dbg("store")`.
-- Selectors / commands / hooks: `engine/selectors.ts` memoizes with `shallowEqual`; `engine/commands.ts` factory builders; `engine/engine-provider.tsx:96-122 useEngineDispatch`, `engine-hooks.ts:32 useEngineState/useEngineSelector` via `useSyncExternalStore`; `legacy-state-adapter.ts:270 getState()` snapshots legacy shape.
-- Timeline subsystems: `transition-overlap.ts:computeAvailableOutgoingHandle`, `trim-logic.ts:computeTrimEdge`, `ripple-delete.ts:planRippleDelete/applyRippleDeletePlan` — shared by web reducer and native `octavius-core`.
-
-**Player — `src/features/editor/player/`** — `player/player.tsx:301` `Player()` reads `selectDuration`, `selectNaturalEndMs`, `selectFps`, `selectCanvasSize`, `isPlaying`, `playheadTime`; computes `safeDurationInFrames = round(safeDuration/1000*fps)`, drives `Remotion Player` + `segment-cache` (`isBaking`, `useSegmentCache`) with `cachedVideoRef` / `livePlayerRef` handoff and `PreviewCache` bar (green baked / yellow cached / red not-cached). `native-preview-driver.ts`, `native-preview-scrub.ts`, `native-transport-driver.ts` mirror transport when `isNativeShell()` (`bridge/native-event-bridge.ts:79`).
-
-**Timeline — `src/features/editor/timeline/timeline.tsx:183` `Timeline()`** — `selectOrderedTracks`, `selectAllClips`, `selectTransitions`, `snapEngine`, `planRippleDelete` preview → `RIPPLE_DELETE` dispatch, `Shift+Delete` binding, playhead sampled via `engineStore.getState().ui.playheadTime` (not subscribed to ticks), drag-drop `drag-data.ts:setDragData`, ruler canvas, clip items, transition bridges, link groups, markers.
-
-**Render — `src/features/editor/render/`** — `gpu-pipeline/pipeline.ts`, `color-grading-pipeline.ts:568 createColorGradingPipeline`, `effect-executor.ts`, `transition-engine.ts` (ping-pong FBO), `color-grading-engine.ts`, `shared/pipeline-instrumentor.ts`, `shared/features/effects-feature.ts`, `preview-cache/bake-engine.ts:303 bakeSegmentFrames` (canvas `captureStream(0)` + manual `requestFrame` → `MediaRecorder` 8 Mbps, hidden `<video>` per clip, paced at `fps Hz`). Four backends per effect (`video-effects.ts` `executionProfile: css|webgl|webglAdvanced|gpu`).
-
-**Panels — `src/features/editor/panels/`** — `effect-controls-panel.tsx`, `effects-tab.tsx`, `color-workspace/grading-bridge.ts`, per-effect panels (`lumetri-color-panel.tsx`, `gaussian-blur-panel.tsx`, etc.), `project-panel.tsx:677` `ProjectPanel` with native opt-in (`createNativeMediaOptIn` → `native-media-client` pick/probe/import), `animations-section.tsx`, `video-scopes` (waveform/parade/vectorscope/histogram ~30fps, `framer-motion`), subtitles, rotoscope (`rotoscope/browser/` MediaPipe Selfie Segmentation worker + IndexedDB matte store, `player/items/roto-subject.tsx` compositing, `isRotoscopeSubject` / `rotoscopeMatteSetId` / `rotoscopeMatteQuality`).
-
-**Data — `src/features/editor/data/`** (verified counts on disk):
-
-- `video-effects.ts` 82,802 B — **46 video effects** across Adjust (Extract `extract`, Levels `levels`, Lighting Effects `lighting-effects`, ProcAmp `procamp`), Blur & Sharpen (Camera Blur, Directional Blur, Gaussian Blur, Sharpen, Unsharp Mask, Reduce Flicker), Channel (Invert), Color Correction (ASC CDL `asc-cdl`, Brightness & Contrast, Color Balance, **Lumetri `lumetri-color` 7 modules**, Tint, Video Limiter, Brightness/Contrast/Saturation standalone), Distort (Lens Distortion, Magnify, Mirror, Offset, Spherize, Turbulent Displace, Twirl, Wave Warp), Film Impact Essential/Motion/Lights packages, Stylize (Posterize, Sepia, Glow). 19 kinds GPU-capable (`lumetri-color`, `asc-cdl`, `gaussian-blur`, etc. via `isGpuCapable()`).
-- `video-transitions.ts` 32,756 B — **~105 transitions** in 13 families: Dissolve(7), Iris(4), Page Peel(2), Slide(5), Wipe(16), Zoom(1), Film Impact Animation(9)/Distortions(9)/Essentials(17)/Lights & Blurs(11)/Smart Tools(4)/Transformers(12), VR/Immersive(8). Most with GLSL shaders (`render/transition-shaders.ts` 3,600+ lines).
-- `audio-effects.ts` 91,292 B — **22 audio effects/FX** (`amplify-gain`, `normalize`, `loudness-normalize`, `bass-treble`, `parametric-eq`, `compressor`, `limiter`, `noise-gate`, `expander`, `de-esser`, `de-hum`, `noise-reduction`, `speech-focus`, `stereo-tools`, `reverb`, `delay`, `chorus`, `flanger`, `phaser`, `audio-saturation`, `pitch-shift`, `time-stretch`) + meters (`loudness-meter`, `spectrum-analyzer`), presets/racks (`audio-presets.ts`, `getAutomationBindings()`, `isAudioEffectChainable()`).
-- `caption-templates.ts` / `font-definitions.ts` / `fonts.ts` 488,213 B (100+ fonts, 12 categories), `language.ts` 38,587 B, `transitions.ts` (legacy `none|fade|slide|wipe|flip...`), motion presets (`motion-presets/` 88 files).
-
-**Agent X (AI) — `src/features/editor/ai/`** — 85 files, 775 KB. **See [AI Gateway subsystem](#agent-x-ai-subsystem) for the full tool catalog and capability taxonomy.**
-
-**Other subsystems:** `src/features/editor/hooks/` (19 hooks, `use-media-query.ts:22 useIsLargeScreen`), `store/` (`upload-store.ts:10 addFileToTimeline` wires `addVideoWithAudioExtraction`), `utils/` (`utils.ts:4 cn`), `media/pipeline/import-pipeline.ts`, `constants/`, `interchange/adapter.ts:75 runConnectorExport`, `bridge/native-*-client.ts` (cache, history, content, ingest, waveform), `scene/guides/types.ts` (`PreviewGuideState`), `native-export/`, `preview-readback/`.
-
-**Browser Agent panel — `src/features/browser-agent/`** (9 files): `browser-agent-window.tsx:44-606 BrowserAgentWindow()`, `browser-agent-client.ts`, `activity-feed.ts`, `browser-context.ts`, `grouping.ts`, `ownership.ts`, `perception-projection.ts`, `types.ts`.
-
-**Tests** — `apps/editor-ui/tests/` = **197 suites** (`node --import tsx --test tests/*.test.ts`): history-depth, lock8, native-authority, audio-visualization contracts, canonical-schema, gateway-conformance, ai-trace-contract, browser-open-intent, tool-execution-regression, native-{media,history,persistence,clipboard,paste,drop,export,cache,readback,waveform,audio-transport,asset-ingest,revision-mirror,keyframe-mask}-contract, etc.
-
-## Layer B — `apps/desktop` (Tauri Shell)
-
-> `apps/desktop/src-tauri/Cargo.toml:1-92` — package `octavius-tauri-shell`, `[[bin]] octavius-tauri-shell` + `[lib] octavius_tauri_shell`, `tauri = { version = "2", features = ["protocol-asset"] }`.
-
-**Source files** (`src-tauri/src/`):
-
-| File | Size | Role |
+| Subsystem | Location | What it does |
 |---|---|---|
-| `lib.rs` | 412 KB | `AppState` (22 fields), 114 commands, preview wiring, `invoke_handler` |
-| `preview_pipeline.rs` | 125 KB | native preview frame render orchestration |
-| `preview_sink.rs` | 35 KB | WebView2 live presentation bridge (`webview2-com` + `windows-core`, one audited `unsafe`) |
-| `html_dom.rs` | 59 KB | hand-rolled HTML parser (`inner_text`, `parse_open_tag`, `first_block`, `all_blocks`, `all_tags`) — zero scraper dep |
-| `media_providers.rs` | 45 KB | media frame providers for native preview |
-| `media_search.rs` | 28 KB | Pexels normalization (`normalize_pexels_video`, `clamp_page_size`, `clean_query`) |
-| `research.rs` | 18 KB | Makra JS extraction with strict bounds (see below) |
-| `startup_probe.rs` | 11 KB | boot probes (`mark_global(IpcReady)`, `versions`) |
-| `media_fetch.rs` | 8.3 KB | server-side download (https-only, public hosts, media types, 200 MiB cap) |
-| `main.rs` | 188 B | binary entry |
+| **Timeline** | `timeline/timeline.tsx:228` `Timeline()` | Ordered tracks, clips, transitions, magnetic snap, `planRippleDelete` preview → `RIPPLE_DELETE`, `Shift+Delete`, ruler canvas, markers, link groups |
+| **Player** | `player/`, `scene/native-preview-surface.tsx` | Transport clock mirroring, segment cache, `PreviewCache` bar. ⚠️ The Remotion `<Player>` component was **removed in Phase 4** — `NativePreviewSurface` / `PreviewSurface` replaced it |
+| **Render** | `render/` (117 files) | `gpu-pipeline/`, `grading/`, `preview-cache/`, `export/`, `shared/` (55), `backends/` |
+| **Baking** | `render/render.worker.ts:541` `bakeSegment()` | Segment bake in a worker. ⚠️ There is **no** `bake-engine.ts` / `bakeSegmentFrames` — `preview-cache/` holds `hash,idb,invalidate-rules,manager,opfs-storage,preview-tiers,types` |
+| **Panels** | `panels/` (100 files) | Effect controls, color workspace (22), rotoscope (4), video scopes (2), components (42) |
+| **AI** | `ai/` (87 files, 874 KB) | See [Agent X](#-agent-x-ai-subsystem) |
+| **Motion presets** | `motion-presets/` (88 files) | Animation presets |
+| **Bridge** | `bridge/` (20 files) | `native-*-client.ts` — cache, history, content, ingest, waveform, event bridge |
+| **Rotoscope** | `rotoscope/browser/` | MediaPipe Selfie Segmentation worker + IndexedDB matte store, fully client-side |
 
-**`AppState` (22 fields, `lib.rs:92-113`)** — the single authoritative host:
+### Data registries ✅
 
-```
-store: Mutex<Store>                        playback: Mutex<PlaybackEngine>
-preview: Mutex<PreviewConfig>              audio: Mutex<PreviewAudioSink>
-audio_sources: Mutex<Vec<AudioSourceReport>>  frame_cache: Mutex<FrameCache>
-export: Mutex<ExportQueue>                 perf: PerfCounters
-media: MediaProviderCache                  assets_base: Mutex<PathBuf>
-blob_uploads: Mutex<HashMap<String, BlobUpload>>  preview_scheduler: FrameScheduler
-preview_delivery: PreviewRing             preview_tap: LastFrameTap
-preview_sink: Mutex<PreviewSinkSelector>   preview_snapshot: SnapshotCache
-preview_generation: AtomicU64              preview_raster_scale_milli: AtomicU32
-preview_sink_us_ema: AtomicU64             preview_waker: PreviewWaker
-browser: Mutex<browser::runtime::BrowserRuntimeManager>
-ai: ai::credentials::AiGatewayState
-```
+| Registry | Location | Entries | Size | Lines |
+|---|---|---:|---:|---:|
+| `VIDEO_EFFECTS` | `data/video-effects.ts:1687` | **46** | 82,802 B | 1,707 |
+| `VIDEO_TRANSITIONS` | `data/video-transitions.ts:617` | **67** | 32,756 B | 669 |
+| `AUDIO_EFFECTS` | `data/audio-effects.ts:1584` | **24** | 91,292 B | 1,791 |
+| `FONT_DEFINITIONS` | `data/font-definitions.ts:42` | **124** (15 categories) | 41,494 B | 204 |
+| `FONTS` | `data/fonts.ts:15` | **992** | 488,213 B | 12,899 |
+| Transition GLSL | `render/transition-shaders.ts` | — | 93,006 B | 2,362 |
 
-**Lifecycle & lock discipline:** commands are thin `Store::dispatch` wrappers (one `dispatch_content()` pattern, `lib.rs:946`). `playback` and `store` are **never held together** (acquire→compute→release). Startup probe: `startup_probe::mark_global(IpcReady)` on `octavius_ping`, `versions` (`shell` + `protocol`).
+Each video effect declares an `executionProfile` — `css` \| `webgl` \| `webglAdvanced` \| `gpu` — so the renderer can fall back when a GPU path is unavailable.
 
-**Lifecycle commands:** `octavius_new_project` / `octavius_project_load` / `octavius_project_hydrate` (boot swap from `localStorage` JSON — loud on shape mismatch per Lock 7; clears `frame_cache`), `octavius_probe_media` (reports `kind` via `kind_for_extension` + `fps/sample_rate/channels/hash/size_bytes/mime`), `octavius_import_media` (transactional `ADD_MEDIA_ASSET`), `octavius_dispatch` (validates `changed_slices::is_transport_mirror` — transport mirrors never publish `octavius://project-changed` nor flush `FrameCache`), `octavius_drop_media` (`DropIntent` → lane resolution → `commit_external_drop` + `emit_project_changed`), `octavius_batch_{begin,end,cancel}`.
+### Routes ✅
 
-**Blob ingest (Phase 0):** `octavius_assets_init` points the shell at project-owned storage once per boot and repoints the provider cache; `octavius_ingest_blob_start/chunk/abort/finish` stage webview-side bytes (fresh File drops + legacy OPFS rows) in chunks so a whole video never crosses IPC as one payload. `octavius_ingest_blob_finish` moves staged bytes into project storage, probes and registers through the normal import path.
+**3 pages:** `app/page.tsx`, `app/edit/page.tsx`, `app/edit/[...id]/page.tsx`
 
-**Clipboard/keyframe/mask/shape:** `octavius_clipboard_copy/paste/cut`, `octavius_effect_copy/copy_all/paste`, `octavius_keyframe_{add,update,remove,move}`, `octavius_mask_{add,update,remove}`, `octavius_shape_add` (rejects non-Shape loudly), `octavius_undo/redo` + `octavius_undo_redo_state`, `octavius_get_project/media/runtime_status`, `octavius_store_revision`.
+**15 API route handlers:** `audio/music` · `audio/sfx` · `caption-backend` · `media-search` · `media-search/test` · `pexels` · `pexels-videos` · `render` · `render/[id]` · `research/download` · `transcribe` · `transcribe/[id]` · `uploads/presign` · `uploads/url` · `voices`
 
-**Playback (Phase 6):** `transport_*` bodies on `AppState` (`play/pause/seek/step/stop/tick/set_rate/set_loop/get_transport/sync_from_store` mirroring `PlaybackEngine` → `Store` `SET_*`; `content_upper_ms` via `select_duration`, `content_fps` via `select_fps`), single-writer invariant `lib.rs:4539 transport_commands_never_leave_engine_and_store_disagreeing_on_playing`.
+### Tests ✅
 
-**Preview pipeline (Phases 2–4, 9, 11–13):** `preview_size_for_canvas()` letterbox-free sizing (`lib.rs:443` table 1920×1080→640×360, 1080×1920→360×640), `PreviewConfig {enabled,width,height}` with `MIN 16 / MAX 3840` + `PREVIEW_LONGEST_EDGE 640`, `is_render_relevant()` (`lib.rs:745 RENDER_SLICES = clips,tracks,sequences,transitions,effects,keyframesByClip,fonts,mediaAssets,background,globalGrading,project`), `FrameScheduler` (newest-wins publish), `PreviewRing` delivery, `SnapshotCache` (`Arc<Project>` + provider map reuse), `PreviewWaker` (parks clock while paused), `LastFrameTap`, `PreviewSinkSelector`, `FrameKey` cache `FrameCache` (cleared on content edits / hydrate / load), `PreviewFrame { transport, width, height, png_base64, skipped_sources }` (PNG+base64 for IPC, `skipped_sources` exposes false-green).
+**212** top-level `tests/*.test.ts` (**220** recursive). Command: `node --import tsx --test tests/*.test.ts` (`package.json:18`).
 
-**Diagnostics commands (read-only, all added to make silent chains visible):** `octavius_preview_diagnostics` (native clip count + duration + blob-URL clip ids — explains "monitor stuck on waiting"), `octavius_audio_diagnose` (per-clip media resolution — explains silent sink), `octavius_preview_decode_diagnosis` (arms/discards streaming-decode stall counters, off by default), `octavius_cache_stats/clear/set_capacity/invalidate/tier`, `octavius_perf_snapshot`, `octavius_preview_readback` (clone newest DELIVERED frame as base64 RGBA8 for scopes/AI vision/eyedropper — `NO_DELIVERED_FRAME` rejection).
+> ⚠️ That glob is expanded by the shell, not Node — it works under bash, and fails under PowerShell/cmd. CI invokes individual test files directly instead, so **CI never exercises the `test` script itself**.
 
-**Audio:** `octavius_audio_{load,play,pause,seek,set_volume,set_fade,playhead,is_active,diagnose,waveform_bytes}` — cpal sink (`audio-device` feature) or `NullSink`; `waveform_bytes` reads the native-stored file over IPC (≤32 MiB) instead of the asset-protocol `details.src` the protocol can refuse with 403.
+---
 
-**Export bridge (N13):** `octavius_export_start/status/cancel/clear` — queue a native export; progress on `octavius://export-progress`, outcome (exactly-once) on `octavius://export-done`; off-shell resolves `null` so the browser export path stays in charge.
+## 🅱️ Layer B — `apps/desktop` (Tauri Shell)
 
-**Media search / fetch (GATE 10):** `octavius_media_search(query,page_size,page,api_key)` — transient per-call BYOK, empty key falls back to keyless browser-first Pexels discovery; `octavius_media_fetch(url,file_name,source_page_url)` — server-side download (https-only, public hosts, media content-types, 200 MiB cap) committed through the shared import tail. Both precede the `/api/*` dev fallbacks.
+> `apps/desktop/src-tauri/Cargo.toml` — package `octavius-tauri-shell`, `[[bin]] octavius-tauri-shell` + `[lib] octavius_tauri_shell`, `tauri = { version = "2", features = ["protocol-asset"] }`.
 
-**Web search / research (GATE 8 / A30):** `octavius_web_search(query,count)` — owned Chromium serves DDG primary + Bing fallback, no key, `SearchCards` tagged `untrusted-web-content`; `octavius_research_extract` — optional Makra JavaScript extraction against an explicit URL and bounded schema.
+### `AppState` — 24 fields ✅
 
-**Research bounds (`research.rs`):** `MAX_PAGE_SOURCE_BYTES = 500_000`, `MAX_PAGE_TEXT_BYTES = 100_000`, `MAX_RESULT_BYTES = 50_000`, `MAX_SCHEMA_FIELDS = 32`, `MAX_SCHEMA_DEPTH = 6`; `validate_schema` + `check_result_bytes` reject before extraction; `ExtractionMethod` enum.
-
-**Media fetch bounds (`media_fetch.rs`):** `MAX_FETCH_BYTES = 200 * 1024 * 1024`; `validate_fetch_url` (public https only), `check_content_type` (media only), `check_content_length` (reject before bytes flow), `sanitize_filename`, `fetch_to_file`, `staging_path`.
-
-**Browser (Agent X):** see [Browser Agent subsystem](#browser-agent-subsystem).
-
-**AI Gateway:** see [AI Gateway subsystem](#agent-x-ai-subsystem).
-
-**Tripwire:** `verify/bridge-wiring-gate.mjs:325` — every `invoke("octavius_*")` / `plugin:` / `octavius://` must be allow-listed — one surface per change (I.10.2). The allow-list carries **108 entries**, each with `reason` + `ledger` anchor + `contractTest` file that exists and references the surface.
-
-**tauri.conf.json:** `devUrl: http://localhost:3000`, `frontendDist: ../../editor-ui/out`, `beforeDevCommand: pnpm --dir ../editor-ui dev`, `beforeBuildCommand: pnpm --dir ../editor-ui build:tauri && pnpm stage:tauri-runtime`, CSP with `asset:`/`ipc:`/`wss:`/`ws://localhost:3000`, `assetProtocol.enable: true` scoped to `$APPDATA/Octavius/**` + `$HOME/{Videos,Pictures,Music,Downloads}/**`, `bundle.resources: runtime-resources/ → resources/`, Windows offline WebView2 installer.
-
-## Layer C — `rust/engine` (Native Editing Engine)
-
-> `rust/engine/Cargo.toml:1-47` — workspace resolver 2, members `octavius-core`, `octavius-app`, `octavius-media`, `octavius-playback`. **NOTE (`Cargo.toml:9-16`):** the Slint window shell was retired — the Tauri shell in `apps/desktop` is the one native window; these crates are the backend library it borrows from. `rust/export` is **not** a member — reused via path deps (plan §4).
-
-**`octavius-core`** — TS-exact domain:
-
-- `model.rs:1-1359` — every type above with serde `rename_all=camelCase/kebab-case`, `skip_serializing_if` for TS-optional fields to byte-match `JSON.stringify`, `create_empty_project("Untitled") → 1080×1920 "Main" + paired V1/A1`, `transition_interval_ms()` (`model.rs:357-380`), `volume_percent()` (`details.volume` 100=unity).
-- `commands.rs:889 set_workspace`, `effects_registry.rs` / `effects.rs` (46-entry parity), `reducer.rs:4639 store_local_commands_are_reducer_noops` (Copy/Cut/Paste are store-local no-ops for reducer), `history.rs` (120 cap natively), `changed_slices.rs:334` (`changed_slices()` returns over-approximated `Project` field names for `is_render_relevant` / `RENDER_SLICES`), `media/` probe/hash/thumb, `ripple_delete.rs` (`re_link_split_groups` at `ripple_delete.rs:1316`).
-
-**`octavius-app`** — Stateful `Store` (`dispatch.rs:91 dispatch(&mut self, cmd: EditorCommand)->bool`) with history/batch/clipboard/undo-redo, `app_state.rs:168 default_workspace()="edit"`, `dispatch_transient()`, `changed_slices` logic shared with shell to keep `is_transport_mirror` consistent (`lib.rs:779`), `timeline_ops::DropIntent` + `commit_external_drop`, `persistence_ops` (bare JSON + legacy envelope), `export_manager` (`ExportJob` queue ownership — execution in `ner-runtime`), `media_ops` (`kind_for_extension`, `file_size_bytes`, `import_media_file`), `shell_bindings.rs:327 bind_shell()`, `preview_default.rs` (`default_preview_enabled()`).
-
-**`octavius-media`** — `media_probe.rs:4 probe_file`, `media_hash.rs:6 sha256_of_file`, `source.rs:6 resolve_media_source`, `media_thumb::extract_thumbnail` (ffmpeg resolver divergence #5 closed).
-
-**`octavius-playback`** — `PlaybackEngine` per-frame clock (separate lock from `Store`; mirrored via `SET_PLAYHEAD/SET_PLAYING/SET_PLAYBACK_RATE`), `scene.rs:21 render_monitor + evaluate_scene`, `frame_cache.rs:183 FrameCache` + `frame_cache.rs:L183 contains`, prediction, `PreviewAudioSink` (cpal `audio-device` or `NullSink`), `clamp_playback_rate`, `TransportState`.
-
-**Engine integration tests** (`rust/engine/crates/*/tests/`): `octavius-app/tests/{bridge_wire_contract,drop_wire_contract,parity_replay}.rs`, `octavius-media/tests/probe_parity.rs`, `octavius-playback/tests/{export_parity,scene_parity}.rs`.
-
-## Layer D — `rust/export` (Frozen Export Runtime)
-
-> `rust/export/Cargo.toml:1-133` — resolver 2; tokio `full`, `tokio-tungstenite 0.24`, `wgpu 0.19`, `ffmpeg-next 6`, `symphonia 0.5 all`, `rubato 0.14`, `axum 0.7 multipart`, `reqwest 0.12 blocking`, `mp4 0.14`, `ab_glyph 0.2`, `image 0.25`, `rayon 1.10`, `parking_lot 0.12`, `sha2 0.10`, `uuid >=1.10 <1.12 v4`, `tempfile >=3.10 <3.15`, `clap 4 derive`, `num-rational 0.4`.
-
-**17 member crates:**
-
-| Crate | Role | Key symbols |
-|---|---|---|
-| `protocol` | wire types | `snapshot::ExportSnapshot` (`version:2`, `evaluator_version:1`, `scene_revision:1`, `fps`, `width`, `height`, `duration_ms`, `total_frames`, `background`, `tracks`, `clips`, `transitions`, `keyframes_by_clip`, `fonts`, `global_grading`), `messages::ConnectorPackageSubmit` + `ConnectorBakeSubmit { bake_settings: {bake_id,width,height,fps,window_ms,handles,alpha,codec:ProRes4444} }` |
-| `snapshot` | project→snapshot | `project_state.rs:46 from_snapshot`, `validate.rs:19 validate_snapshot` |
-| `capabilities` | feature detection | capability registry |
-| `evaluation` | clip/grading/effect eval | `lib.rs:42 evaluate()`, `grading.rs:193 parse_global_grading`, `types.rs:318 EffectParams` / `629 from_browser`, `text_renderer.rs:39`, `canonical.rs`, `word_resolve.rs`, `typography_eval.rs`, `transition_eval.rs`, `clip_eval.rs`, `transition_catalog.rs` |
-| `renderer` | CPU compositing | `lib.rs:39 new`, `lib.rs:41 split`, `lib.rs:1434 apply_effects` (per-effect `match` with `color_matrix` + `masks`, checksum before/after on representative frames), `pipeline.rs:28 with_backend`, `apply_transition_pixel`, `build_font_store` / `used_families_for` |
-| `gpu` | wgpu compute | `texture.rs:167 format` (**444 inbound — top hotspot**), `executor.rs:507 execute` + `new`, `shaders.rs` |
-| `decoder` | frame providers | `lib.rs:22 new`, `lib.rs:85 kill_child_tree` (Windows `taskkill /PID /T /F`), `streaming.rs:151 StreamingVideoProvider` (frame cache + stall diagnosis), ffprobe/ffmpeg resolver |
-| `encoder` | video encode | ffmpeg-next / wgpu encode |
-| `audio` | DSP + mixdown | `automation.rs:367 collect` (**351 inbound**), `dsp.rs:260 lowpass`, `render_audio`, rack pipeline, `symphonia` decode + `rubato` resample |
-| `muxer` | container | `lib.rs:10 mux`, `mp4 0.14`, `find_ffmpeg` |
-| `effects` | color_matrix | `lib.rs:4 new`, `color_matrix.rs` (`apply_brightness`, `apply_hue_rotate`) |
-| `preflight` | validation | `lib.rs:21 with_default_registry`, `validators.rs:38 warn` |
-| `render-graph` | DAG build | `builder.rs:32 build`, `validate.rs:13 validate`, `types.rs:9 node_id`, `cache.rs:202 test_structure_check` |
-| `forensic` | provenance | `lib.rs:53 glyph_level_enabled`, `property_trace.rs:12 store`, `validators.rs:42 warn` |
-| `runtime` | orchestration | `pipeline.rs:41 PipelineInput {job_id,snapshot,state,settings,assets_dir,output_path}`, `bake_job.rs:72 bake_inner` (real `render_bake_to_prores` → fallback `lavfi color=black@0 + prores_ks 4444 yuva444p10le`, verification with `ffprobe`), `package_job.rs:59 package_inner` (sha256 assets → zip `format!("{}.zip", sanitize_package_name())`), WebSocket server + session + HTTP file serving (`axum`, exports at `127.0.0.1:{port}/exports/`), `export_diag.rs` |
-| `tests` | integration | 23 suites incl. `bake_generates_prores_mov_with_correct_structure` (needs ffmpeg/ffprobe), `canonical_parity_test`, `transition_parity_18`, `feature_coverage_test`, `end_to_end_test`, `representation_audit_test` |
-
-**Excluded:** `crates/bootstrap` (health/launcher: `health.rs:2 check_connection`, `launcher.rs:2 is_process_alive`, `read_service_json`).
-
-**`rust/export/sdk/`** — TS client: `runtime-client.ts` (`handleMessage`), `package.json`.
-
-**Native export flow:** `ExportManager` (queue, single-flight, EventSink progress, cooperative cancellation) → `snapshot::from_snapshot(project)` → `PipelineInput` → `runtime` orchestrates: `evaluation` → `render-graph` build+validate → `renderer`+`gpu` (CPU→wgpu via `with_backend`) → `decoder` frame providers → `encoder` → `audio` mixdown → `muxer` mp4 → temp `native-export/{job}.mp4` → served at `http://127.0.0.1:{port}/exports/{job}.mp4`.
-
-## Sidecar 1 — `connector/` (NLE Interchange)
-
-> `connector/src/index.ts:15-53` — standalone public API `classify`, `buildPackage`, `buildBakeGroups`, `buildXmeml`, `buildSrt`, `buildManifest`, `buildMediaMap`, `buildPrunedSnapshot`.
-
-**Structure:** `src/classifier/{classifier.ts, bake-groups.ts, rules.ts}`, `src/package/{package-builder.ts, media-map.ts, media-naming.ts, bake-helpers.ts}`, `src/writers/{xmeml-writer.ts, manifest-writer.ts, srt-writer.ts}`, `src/types/{manifest.ts, snapshot.ts, transfer-plan.ts}`, `src/utils/{time.ts, validation.ts, xml.ts}`, `fixtures/{premiere-reference.xml, resolve-reference.xml}`, 6 test suites (`classifier`, `manifest`, `compatibility-matrix`, `bake-helpers`, `xmeml`, `m1-gate`).
-
-- **Classifier `classifier/classifier.ts`** — evaluates each clip/transition against `destination: "premiere"|"resolve"` registry: decisions `native | translate | baked | manual` with `confidence` and `TransferWarning[]`. Bake candidates carry `bakeType: CLIP_BAKE|TRANSITION_BAKE|OVERLAY_BAKE|FULL_COMPOSITE_BAKE`.
-- **Bake groups `classifier/bake-groups.ts:26 buildBakeGroups`** — sorts by `windowMs`, merges overlapping windows (two-pass stable merge), resolves `FULL_COMPOSITE > OVERLAY > TRANSITION > CLIP`, emits `R-001, R-002…` with `windowMs:[number,number]`, `clipIds/transitionIds`, `alpha`, `handles`.
-- **Writers** — `writers/xmeml-writer.ts:4 buildXmeml` (FCP7 XML `sequence`/`track`/`clipitem` with `msToFrames` via `utils/time.ts:4`, `escapeXml`), `writers/manifest-writer.ts:2 buildManifest` (`ConnectorManifest { connector, timeline, media:ManifestMediaEntry[], bakes:ManifestBakeEntry[], objects, text, warnings, summary{native,translate,baked,manual}, imports, exports }`), `writers/srt-writer.ts`.
-- **Package `package/package-builder.ts:3 buildPackage`** + runtime mirror `rust/export/crates/runtime/package_job.rs:59` + `media-map.ts:2 buildMediaMap` + `media-naming.ts:3 sanitizeFilename` → zip `{packageRoot}/project.xml + captions.srt + manifest.json + media/{hash} + baked/R-*.mov`, media entries `runtime://sha256:abc...`, download URLs `http://127.0.0.1:{port}/exports/{file}`.
-- **Browser adapter `apps/editor-ui/src/features/editor/interchange/adapter.ts:75 runConnectorExport`** — optionally stages `blob:→runtime://sha256` via `runtime-client:stageConnectorAssets`, submits per-group pruned snapshots as `connector_bake_submit` (`adapter.ts:120-150` pruned snapshot + `PREVIEW` sizing), `connector/buildPrunedSnapshot`, runtime `bake_inner` → real Prores or lavfi fallback.
-
-## Sidecar 2 — `power-word-detection/` (AI Caption Pipeline)
-
-> `power-word-detection/caption_engine/main.py:31 run_pipeline` — **15-step deterministic pipeline**, decoupled transcription / alignment.
-
-**Structure:** `caption_engine/` (24 modules: `main`, `audio`, `quality_estimator`, `transcriber`, `lang_detector`, `preprocessor`, `llm_judge`, `lm_check`, `dual_scorer`, `confidence`, `chunk_merger`, `sentence_splitter`, `aligner`, `alignment_models`, `alignment_validator`, `drift_clamp`, `renderer`, `power_detector`, `normalizer`, `cache`, `retry`, `logger`, `config`), `backend/` (`main.py`, `api/jobs.py`, `api/health.py`, `database.py`, `models.py`, `pipeline_runner.py`, `progress.py`), `frontend/` (**Next.js 14.2.29 + React 18 + Tailwind 3 + zustand** — `src/app/{layout,page}.tsx`, `src/components/{UploadScreen,ProcessingScreen,ResultsScreen,VerticalPreviewPage}.tsx` + `preview/{CaptionRenderer,PlaybackController,PreviewHeader,TemplateGallery,VerticalPreviewFrame}.tsx`, `src/lib/{api,templates,template-utils,types,utils}.ts`, `src/store/previewStore.ts`), `tests/test_power_detector.py`, `start.bat`, `requirements.txt`, `.env.template`.
-
-> **Correction vs prior README:** there is **no `web_ui/` directory** and `frontend/` is **Next.js**, not Vite+React.
-
-**Flow `caption_engine/main.py:31-265` + `backend/pipeline_runner.py:57 run_pipeline_sync`:**
-
-`Video → FFmpeg .wav (audio.py) → librosa measure_audio_quality (SNR via HPSS + speech_rate via onset) → adaptive_thresholds → overlap_chunk (normal 30s/2s overlap, strict 15s/3s when snr<10) → per-chunk apply_fade → transcribe_chunk_with_retry (Groq whisper-large-v3) → detect_language (Unicode) / override target_lang en|hi|hinglish → remove_fillers → refine_transcript (Groq llama-3.3-70b temp 0.1) → hallucination_guard (word-count drift + n-grams) → confidence gating → dual_scorer (0.60*semantic similarity (paraphrase-multilingual-MiniLM-L12-v2) + 0.40*keyword_retention, LM pre-check >0.9 shortcut) → chunk merge dedup → sentence_splitter (max 10 words) → WhisperX forced alignment wav2vec2 (EN WAV2VEC2_ASR_BASE_960H, Hindi/Bengali theainerd/Wav2Vec2-large-xlsr-hindi → words:{word,start,end,score}) → drift_clamp (0.02 s gap) → alignment_validator (avg>=0.65 && lowRatio<=30%) → renderer → word-level SRT+VTT (each word one entry)`. **Progress fan-out:** `pipeline_runner.py:57` sync wrapper bridges async `manager.broadcast_progress(job_id,status,percent,details)` (WebSocket) + `update_job_status` (aiosqlite). `power_detector.detect_power_words` surfaces power words.
-
-**Backend `backend/`:** FastAPI `main.py`, `api/jobs.py` (CRUD + WebSocket), `api/health.py`, `database.py` (SQLite `aiosqlite`), `models.py`, `progress.py` (manager), `pipeline_runner.py` thread bridge.
-
-## Sidecar 3 — `services/browser-agent-runtime/` (Browser Agent)
-
-> `services/browser-agent-runtime/package.json` — `@octavius/browser-agent-runtime`, `type: module`, **zero runtime dependencies**, Node ≥ 22. `src/index.mjs` is a JSON-RPC worker over stdio; the Tauri shell (`apps/desktop/src-tauri/src/browser/runtime.rs`) spawns `node.exe` from `runtime-resources/` and speaks the protocol over pipes.
-
-**Structure (34 source files + 26 test files):**
+`apps/desktop/src-tauri/src/lib.rs:96-235`, constructed at `lib.rs:238`.
 
 ```
-src/
-├── index.mjs (17.5 KB)   # worker entry: handle(request) dispatch, respond/fail, safeObservation
-├── adapter.mjs (50 KB)   # CDP adapter: #tab, observe (13 inbound refs), connect/disconnect
-├── observe.mjs           # observation entry
-├── cdp/                  # transport.mjs (WebSocket CDP), targets.mjs (target discovery)
-├── perception/           # index.mjs (20.9 KB orchestrator), ax.mjs (a11y tree), normalize.mjs,
-│                         #   classify.mjs, diff.mjs, dom.mjs, entities.mjs, geometry.mjs,
-│                         #   links.mjs, page-model.mjs, page-types.mjs, refs.mjs, relations.mjs,
-│                         #   source.mjs, text.mjs, actions.mjs, auth.mjs
-│   └── extractors/       # generic.mjs, media.mjs, pexels.mjs, search.mjs, index.mjs
-├── actions/              # act.mjs (19.5 KB), forms.mjs (16.6 KB), verify.mjs, resolve.mjs,
-│                         #   settle.mjs (8.6 KB), drag.mjs
-└── session/research.mjs  # research session (14 KB)
+store: Mutex<Store>                            preview_scheduler: FrameScheduler
+playback: Mutex<PlaybackEngine>                preview_delivery: PreviewRing
+preview: Mutex<PreviewConfig>                  preview_tap: LastFrameTap
+audio: Mutex<PreviewAudioSink>                 preview_sink: Mutex<PreviewSinkSelector>
+audio_sources: Mutex<Vec<AudioSourceReport>>   preview_snapshot: SnapshotCache
+frame_cache: Mutex<FrameCache>                 preview_generation: AtomicU64
+export: Mutex<ExportQueue>                    preview_raster_scale_milli: AtomicU32
+perf: PerfCounters                             preview_sink_us_ema: AtomicU64
+media: MediaProviderCache                      preview_cancel: Mutex<Arc<AtomicBool>>
+assets_base: Mutex<PathBuf>                   preview_waker: PreviewWaker
+blob_uploads: Mutex<HashMap<..>>               browser: Mutex<BrowserRuntimeManager>
+                                               browser_host: BrowserHost
+                                               ai: AiGatewayState
 ```
 
-**Protocol v1.2** (`src/browser/protocol.rs` + `src/index.mjs` handle dispatch) — `hello` / `roundtrip` handshake, then command tags:
+**Lock discipline:** `playback` and `store` are **never held together** — acquire → compute → release.
 
-| Domain | Commands |
+### Source files
+
+| File | KB | Role |
+|---|---:|---|
+| `lib.rs` | **578.6** | `AppState`, all 129 commands, preview wiring, `generate_handler!` at `:7773` |
+| `browser/host.rs` | 218.8 | Compatibility facade over `chromium_host` — ⚠️ its WebView2 module docs and COM impl are `cfg(all(windows, test))` only |
+| `browser/chromium_host.rs` | 94.7 | **The real substrate** — spawns `chrome.exe`, reparents its HWND, drives WebSocket CDP |
+| `preview_pipeline.rs` | 122.3 | Native preview frame render orchestration |
+| `ai/gateway.rs` | 72.3 | Request validation, retry/backoff, SSE streaming, 2-turn agent probe |
+| `html_dom.rs` | 58.0 | Hand-rolled HTML parser — zero scraper dependency |
+| `media_providers.rs` | 45.7 | Frame providers for native preview |
+| `preview_sink.rs` | 34.5 | Presentation bridge |
+
+66 `.rs` files, **2,440 KB** total in `src/`.
+
+### Preview pipeline
+
+```mermaid
+flowchart TD
+    T["transport playTick"] --> FS["FrameScheduler.publish<br/>newest-wins"]
+    FS --> G{"is_render_relevant?"}
+    G -->|"no"| SKIP["skip — per-tick rebuild avoided"]
+    G -->|"yes"| FC{"FrameCache.contains?"}
+    FC -->|"hit"| CACHED["reuse cached frame"]
+    FC -->|"miss"| RM["render_monitor_with_providers<br/>SnapshotCache + MediaProviderCache"]
+    RM --> PR["PreviewRing.deliver(frame)"]
+    PR --> PNG["encode PNG base64"]
+    PNG --> EV{{"PreviewFrame {transport, png_base64,<br/>skipped_sources, width, height}"}}
+    EV --> IMG["img element with data:image/png base64 src"]
+
+    PW["PreviewWaker"] -.->|"parks clock while paused"| T
+    SK["skipped_sources exposes<br/>false-green frames"] -.-> EV
+
+    style G fill:#fff3cd,stroke:#d39e00,color:#000
+    style FC fill:#fff3cd,stroke:#d39e00,color:#000
+    style EV fill:#d1ecf1,stroke:#0c5460,color:#000
+    style SK fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+`PreviewConfig {enabled, width, height}` is bounded `MIN 16 / MAX 3840` with `PREVIEW_LONGEST_EDGE 640`. `skipped_sources` exists specifically so a frame that silently dropped a source cannot read as healthy.
+
+### Diagnostics — commands added to make silent chains visible
+
+| Command | Explains |
 |---|---|
-| session | `session.open` `session.close` `session.pause` `session.resume` `session.status` `session.take_control` |
-| tab | `tab.create` `tab.close` `tab.list` `tab.switch` |
-| page | `page.navigate` `page.back` `page.forward` `page.reload` `page.observe` `page.perceive` `page.links` `page.source` |
-| input | `input.click` `input.doubleClick` `input.hover` `input.type` `input.keyboard` `input.press` `input.select` `input.scroll` `input.drag` `input.upload` `input.check` `input.radio` `input.act` `input.setDate` `input.slider` |
-| download | `download.request` `download.status` |
+| `octavius_preview_diagnostics` | "monitor stuck on waiting" |
+| `octavius_audio_diagnose` | silent audio sink |
+| `octavius_preview_decode_diagnosis` | streaming-decode stalls (off by default) |
+| `octavius_preview_readback` | clone newest DELIVERED frame as RGBA8 for scopes / AI vision / eyedropper |
+| `octavius_cache_{stats,clear,set_capacity,invalidate,tier}` | frame-cache behaviour |
+| `octavius_perf_snapshot` | dispatch and render timings |
 
-**Invariants (enforced by tests):** every documented command deserializes; every ref-taking mutating command requires a page state (`page_state_id`); the two tag lists (ref-taking vs not) are disjoint and cover every variant; `act_kind` serialises in camelCase and maps to its tag; the `ref` field is wire-named `ref`; `v1.2` adds twelve tags.
+### Safety bounds
 
-**Perception model** — `perception/index.mjs` builds a `PageModel` with `trust: "untrusted-web-content"` tagging, per-tab budget, `elements[]` with `ref`s, `relevant_text`, `delta {added, removed, textChanged}`, `changed_since_previous_state`. `safeObservation()` (`index.mjs:116-133`) returns a fully-shaped empty observation when the adapter is disconnected (no throw path).
+| Bound | Value | Location |
+|---|---:|---|
+| `MAX_FETCH_BYTES` | 200 MiB | `media_fetch.rs:12` |
+| `MAX_PAGE_SOURCE_BYTES` | 500,000 | `research.rs:29` |
+| `MAX_PAGE_TEXT_BYTES` | 100,000 | `research.rs:31` |
+| `MAX_RESULT_BYTES` | 50,000 | `research.rs:33` |
+| `MAX_SCHEMA_FIELDS` | 32 | `research.rs:35` |
+| `MAX_SCHEMA_DEPTH` | 6 | `research.rs:37` |
 
-**Action pipeline** — `actions/act.mjs` (chord policy, click/type/drag), `actions/forms.mjs` (select/checkbox/radio/date/slider/upload), `actions/settle.mjs` (wait for settle), `actions/verify.mjs` (post-action verification evidence), `actions/resolve.mjs` (ref resolution), `actions/drag.mjs` (two-ref drag). Mutation checks (`test/mutation-check.mjs`, `chord-policy-mutation.mjs`, `upload-policy-mutation.mjs`) prove the worker never mutates outside policy.
+`media_fetch` additionally enforces https-only public hosts and media content-types; `research` validates the schema and result size *before* extraction.
 
-**Test harness** — `test/harness.mjs` provides `createFakeCdp` + `FakeWebSocket` so the whole perception/action stack runs against a fake CDP with no real browser; `test/fixtures/site/` is a local fixture site (login, search, forms, interactive, captcha frames, item pages).
+### `tauri.conf.json`
 
-**Staging / drift guard** — `apps/desktop/scripts/stage-tauri-runtime.mjs`:
-1. `findRuntimeDrift()` sha256-compares `services/browser-agent-runtime/src` against the staged `src-tauri/runtime-resources/browser-agent-runtime/src` (both directions — missing + orphaned files are drift).
-2. `OCTAVIUS_REQUIRE_RUNTIME_SYNC=1` makes any drift a **hard build failure** (a release must never ship a worker that differs from the source it was tested against).
-3. Re-stages surgically — only `browser-agent-runtime`, `node.exe`, `chromium.manifest.json` are replaced; the downloaded `chromium/` cache (~350 MB) is a *convenience* and is never deleted, so removing it cannot destroy the staged browser.
-4. Copies `resources/` → `target/release/resources/` (no-bundle path).
+`devUrl: http://localhost:3000` · `frontendDist: ../../editor-ui/out` · `beforeDevCommand: pnpm --dir ../editor-ui dev` · `assetProtocol.enable: true` scoped to `$APPDATA/Octavius/**` + `$HOME/{Videos,Pictures,Music,Downloads}/**` · `bundle.resources: browser-runtime/**/* → browser/` · `webviewInstallMode.type: "offlineInstaller"`.
 
-**Chromium** — `apps/desktop/scripts/fetch-chromium.mjs` downloads the owned Chromium into `chromium/`; until it runs the browser reports `BROWSER_RUNTIME_UNAVAILABLE`.
+> ⚠️ `beforeBuildCommand` is only `pnpm --dir ../editor-ui build:tauri`. The Chromium staging step that older docs describe no longer exists.
 
-**Rust manager** — `apps/desktop/src-tauri/src/browser/runtime.rs` (90 KB): `BrowserRuntimeManager` spawns the worker (`spawn(script)`), `request(value)` with `WORKER_REQUEST_TIMEOUT_MS = 30_000`, `DIAGNOSTICS_LIMIT = 200`, `MAX_SCROLL_DELTA = 2000.0`; `BrowserObservation` / `BrowserStatus`; `REF_TAKING_ACTIONS`, `OWNERSHIP_LOCKOUT_ACTIONS`, `CURSOR_ACTIONS` (`input.click`, `input.act`, `input.doubleClick`, `input.hover`) with `CURSOR_STEPS = 12` × `CURSOR_STEP_DELAY_MS = 8` for a visible OS pointer move (`cursor.rs` 43 KB); `AuthorizationBinding` + `consume_authorization` / `authorize` (one-time native capabilities bound to session + page state); `research_budget.rs` (24 KB), `upload_policy.rs` (21 KB), `chord_policy.rs` (18 KB), `window_state.rs` (37 KB), `policy.rs` (25 KB), `model.rs` (26 KB), `cache.rs`, `path_policy.rs`, `downloads.rs`, `session.rs`, `chromium.rs` (11.6 KB).
+---
 
-## Agent X AI Subsystem
+## 🅲️ Layer C — `rust/engine` (Native Editing Engine)
 
-The AI agent is a **two-half** system: a Rust gateway (transport + credential vault) in `apps/desktop/src-tauri/src/ai/` and a webview control plane (capability planner + tool catalog + chat) in `apps/editor-ui/src/features/editor/ai/`. **The API key never leaves Rust.**
+> `rust/engine/Cargo.toml:3-8` — resolver 2, members `octavius-core`, `octavius-app`, `octavius-media`, `octavius-playback`. **`rust/export` is not a member** — reused via path deps (`Cargo.toml:14-16`).
 
-### Rust gateway — `apps/desktop/src-tauri/src/ai/`
+> 📌 `Cargo.toml:9-12` records that the Slint window shell was retired 2026-09-17. The Tauri shell in `apps/desktop` is the one native window; these crates are the backend library it borrows from.
 
-| File | Size | Role |
+| Crate | Files | Lines | Role |
+|---|---:|---:|---|
+| `octavius-core` | 26 | **44,839** | TS-exact domain model, commands, reducer, history |
+| `octavius-app` | 24 | 11,292 | Stateful `Store`, persistence, export queue, timeline ops |
+| `octavius-playback` | 14 | 7,404 | Transport clock, `FrameCache`, audio sink binding |
+| `octavius-media` | 7 | 1,389 | Probe, hash, thumbnail, source resolution |
+| **Total** | **71** | **64,924** | |
+
+### Key symbols
+
+| Symbol | Location |
+|---|---|
+| `create_empty_project` | `octavius-core/src/model.rs:941` |
+| `enum EditorCommand` | `octavius-core/src/commands.rs:86` |
+| `reduce` | `octavius-core/src/reducer.rs:69` |
+| `MAX_DEPTH = 120` | `octavius-core/src/history.rs:13` |
+| `Store::dispatch` | `octavius-app/src/dispatch.rs:91` |
+| `changed_slices` | `octavius-app/src/changed_slices.rs:90` |
+| `is_transport_mirror` | `octavius-app/src/changed_slices.rs:257` |
+| `commit_external_drop` | `octavius-app/src/timeline_ops.rs:1801` |
+| `ExportManager` | `octavius-app/src/export_manager.rs:77` |
+| `kind_for_extension` | `octavius-app/src/media_ops.rs:58` |
+| `PREVIEW_DEFAULT` / `PROOF_RECORDED` | `octavius-app/src/preview_default.rs:86` / `:94` |
+| `evaluate_scene` / `render_monitor` | `octavius-playback/src/scene.rs:647` / `:676` |
+| `FrameCache` | `octavius-playback/src/frame_cache.rs:122` |
+| `PlaybackEngine` | `octavius-playback/src/engine.rs:90` |
+| `probe_file` / `sha256_of_file` | `octavius-media/src/media_probe.rs:38` / `media_hash.rs:14` |
+
+### Integration tests ✅ (6 files)
+
+`octavius-app/tests/{bridge_wire_contract, drop_wire_contract, parity_replay}.rs` · `octavius-media/tests/probe_parity.rs` · `octavius-playback/tests/{export_parity, scene_parity}.rs`
+
+> `octavius-core` has no `tests/` directory — its parity is enforced through `octavius-app`.
+
+### Migration tooling ✅
+
+`rust/engine/docs/native/` holds 22 machine-generated inventories (`COMMAND_INVENTORY.json` 3,751 lines, `FONT_INVENTORY.json` 15,835 lines, `EFFECT_INVENTORY.json`, `TRANSITION_INVENTORY.json`, `MIGRATION_GRAPH_RAW.json` 51,794 lines …) plus 23 `CHECKPOINTS/cycle-NN.md`. `rust/engine/tools/` holds 25 extraction and diff scripts that regenerate them.
+
+---
+
+## 🅳️ Layer D — `rust/export` (Frozen Export Runtime)
+
+> `rust/export/Cargo.toml:3-23` — resolver 2, **16 members + `tests`**, with `crates/bootstrap` explicitly **excluded**.
+
+### The 16 crates ✅
+
+| Crate | Files | Lines | Role |
+|---|---:|---:|---|
+| `evaluation` | 23 | **30,843** | Frame evaluation — clips, effects, typography, transitions, word animation |
+| `gpu` | 8 | 13,859 | wgpu execution + WGSL shader library |
+| `renderer` | 6 | 10,112 | CPU compositing, font store, Lumetri, parallel path |
+| `runtime` | 20 | 8,335 | Pipeline orchestration, WebSocket + HTTP server, bake, package |
+| `decoder` | 4 | 3,628 | Video / audio / image providers, streaming, prefetch |
+| `audio` | 4 | 3,346 | Mixing, resampling, rack DSP |
+| `forensic` | 8 | 3,007 | Per-stage JSON / RGBA / hash dumps, first-divergence report |
+| `preflight` | 5 | 2,316 | Capability registry, snapshot validation, walker |
+| `muxer` | 2 | 2,366 | MP4 container |
+| `render-graph` | 6 | 2,291 | DAG builder, validator, transition cache |
+| `effects` | 4 | 1,913 | Blur, color matrix, effect definitions |
+| `snapshot` | 4 | 1,428 | Project → `ExportSnapshot`, normalization, validation |
+| `protocol` | 6 | 974 | Wire types |
+| `encoder` | 1 | 106 | RGBA → YUV420P + H.264 NAL packaging |
+| `capabilities` | 1 | 84 | GPU / hardware detection |
+| **Total** | **102** | **84,608** | *(excludes `bootstrap`)* |
+
+**Excluded:** `crates/bootstrap` — `trimora-bootstrap`, a binary-only Trimora runtime launcher with its own dependency set (`zip`, `rand`), deliberately outside the workspace.
+
+### Key symbols
+
+| Symbol | Location |
+|---|---|
+| `ExportSnapshot` | `crates/protocol/src/snapshot.rs:66` |
+| `ProjectState::from_snapshot` | `crates/snapshot/src/project_state.rs:172` |
+| `validate_snapshot` | `crates/snapshot/src/validate.rs:104` |
+| `evaluate` | `crates/evaluation/src/lib.rs:72` |
+| `TimelineRenderer::new` | `crates/renderer/src/lib.rs:233` |
+| `RenderGraphExecutor::execute` | `crates/gpu/src/executor.rs:507` |
+| `PipelineInput` | `crates/runtime/src/pipeline.rs:41` |
+| `bake_inner` | `crates/runtime/src/bake_job.rs:72` |
+| `package_inner` | `crates/runtime/src/package_job.rs:59` |
+| `Mp4Muxer::mux` | `crates/muxer/src/lib.rs:178` |
+
+### Native export flow
+
+```mermaid
+flowchart LR
+    CLI(["Export request"]) --> EM["ExportManager<br/>queue · single-flight<br/>cooperative cancel"]
+    EM --> SNAP["snapshot::from_snapshot"]
+    SNAP --> PI["PipelineInput"]
+    PI --> EV["evaluation<br/>clip · effect · grading · typography"]
+    EV --> RG["render-graph<br/>build + validate"]
+    RG --> RE{"backend"}
+    RE -->|"wgpu"| GPU["gpu executor<br/>+ WGSL shaders"]
+    RE -->|"fallback"| CPU["renderer<br/>CPU compositing"]
+    GPU --> ENC["encoder"]
+    CPU --> ENC
+    DEC["decoder<br/>frame providers"] --> RE
+    ENC --> AUD["audio<br/>mixdown · rubato · symphonia"]
+    ENC --> MUX["muxer<br/>mp4 0.14"]
+    AUD --> MUX
+    MUX --> OUT["native-export/{job}.mp4"]
+    OUT --> HTTP["served at<br/>127.0.0.1:{port}/exports/{job}.mp4"]
+
+    EM -.->|"progress"| PE{{"octavius://export-progress"}}
+    EM -.->|"exactly once"| DE{{"octavius://export-done"}}
+
+    style RE fill:#fff3cd,stroke:#d39e00,color:#000
+    style PE fill:#d1ecf1,stroke:#0c5460,color:#000
+    style DE fill:#d1ecf1,stroke:#0c5460,color:#000
+```
+
+**Tests:** 15 crate-level integration files + 24 in the `tests` member = **39 `.rs` test files**, plus 62 inline `#[cfg(test)]` modules across 12 crates.
+
+> `ffmpeg-next = "6"` is declared at `rust/export/Cargo.toml:64` but **no crate references it** — a dead workspace dependency.
+
+---
+
+## 🔌 `connector/` (NLE Interchange)
+
+> `connector/src/index.ts` — standalone `type: module` library, consumed by `apps/editor-ui` as `@octavius/connector` via `file:../../connector`.
+
+**18 functions + 1 constant** exported. 17 source files, 6 test suites.
+
+| Stage | Location | Does |
 |---|---|---|
-| `gateway.rs` | 74 KB | request validation, chat body, retry/backoff, SSE streaming, 2-turn agent probe |
-| `credentials.rs` | 32 KB | OS credential vault + session credential store |
-| `streaming.rs` | 27 KB | SSE frame parsing → `GatewayEvent` |
-| `security.rs` | 9.5 KB | secret redaction + provider URL validation |
-| `providers.rs` | 8.3 KB | provider presets + endpoint resolution + capability flags |
-| `trace.rs` | 7.3 KB | structured `ai-trace.log` (see below) |
-| `mod.rs` | 109 B | module root |
+| Classify | `src/classifier/classifier.ts` | Per clip/transition decision: `native \| translate \| baked \| manual` with `confidence` + `TransferWarning[]` against a `premiere \| resolve` registry |
+| Bake groups | `src/classifier/bake-groups.ts` | Sort by window, two-pass stable overlap merge, resolve `FULL_COMPOSITE > OVERLAY > TRANSITION > CLIP`, emit `R-001, R-002…` |
+| Write XMEML | `src/writers/xmeml-writer.ts` | FCP7 XML `sequence`/`track`/`clipitem` with `msToFrames` |
+| Write manifest | `src/writers/manifest-writer.ts` | `ConnectorManifest` with media, bakes, objects, warnings, summary, imports, exports |
+| Write SRT | `src/writers/srt-writer.ts` | Caption sidecar |
+| Package | `src/package/package-builder.ts` | zip rooted at `sanitizeFilename(projectName)` |
 
-**Credential vault (`credentials.rs`):**
+**Browser adapter:** `apps/editor-ui/src/features/editor/interchange/adapter.ts:75` `runConnectorExport` stages `blob:` → `runtime://sha256`, submits per-group pruned snapshots, and the runtime bakes real ProRes 4444 (`yuva444p10le`) with an ffmpeg `lavfi` fallback.
+
+```mermaid
+flowchart LR
+    SNAP(["ExportSnapshot"]) --> CLS["classify"]
+    CLS --> PLAN["TransferPlan<br/>native · translate · baked · manual"]
+    PLAN --> BG["buildBakeGroups<br/>R-001, R-002…"]
+    BG --> PRUNE["buildPrunedSnapshot<br/>transparent isolated scene"]
+    PRUNE --> SUB["ConnectorBakeSubmit<br/>prores4444 · alpha · handles"]
+    SUB --> BAKE["runtime bake_inner<br/>→ verify_bake_output"]
+    BAKE --> PKG["package_inner<br/>sha256 media + baked/*.mov"]
+    PKG --> ZIP["project.xml + captions.srt<br/>+ manifest.json + media/ + baked/<br/>→ .zip"]
+
+    style PLAN fill:#fff3cd,stroke:#d39e00,color:#000
+    style ZIP fill:#d4edda,stroke:#155724,color:#000
+```
+
+---
+
+## 🎙️ `power-word-detection/` (AI Caption Pipeline)
+
+> `caption_engine/main.py:31` `run_pipeline` — the pipeline entry. Python is authoritative for transcription and alignment.
+
+### Pipeline ✅
+
+| Step | Function | Line |
+|---:|---|---:|
+| pre | `extract_audio` (FFmpeg → `.wav`) | `:54` |
+| pre | `apply_fade` — anti-pop, per chunk | `:78` |
+| 1 | `measure_audio_quality` + `adaptive_thresholds` — SNR via HPSS, speech rate via onset | `:58` |
+| 2 | `overlap_chunk` — 30 s / 2 s normal, 15 s / 3 s when `snr < 10` | `:67` |
+| 3 | `transcribe_chunk_with_retry` — Groq `whisper-large-v3` | `:81` |
+| 4 | `detect_language` — Unicode script, target `en \| hi \| hinglish` | `:89` |
+| 5 | `remove_fillers` | `:103` |
+| 6 | `refine_transcript` — Groq `llama-3.3-70b`, temp 0.1 | `:107` |
+| 7 | `check_hallucination` — word-count drift + n-grams | `:116` |
+| 8 | `determine_confidence_threshold` + `compute_dual_score` — `0.60 ×` semantic (paraphrase-multilingual-MiniLM-L12-v2) `+ 0.40 ×` keyword retention | `:134` / `:141` |
+| 9 | `lightweight_lm_check` — LM pre-check `> 0.9` shortcut | `:131` |
+| 10 | `merge_chunks` — order-safe dedup | `:171` |
+| 11 | *global consistency pass* — **commented out** | `:174` |
+| 12 | `split_sentences_v2` — max 10 words | `:182` |
+| 13 | `align_text` — WhisperX forced alignment, wav2vec2 | `:210` |
+| 14 | `clamp_alignment_drift` — 0.02 s gap | `:221` |
+| 15 | `validate_alignment` — `avg ≥ 0.65 && lowRatio ≤ 30%` | `:226` |
+| 16 | `detect_power_words` | `:234` |
+| — | `generate_srt` / `generate_vtt` — word-level, one entry per word | `:237` / `:238` |
+
+> The docstring calls this a "15-upgrade pipeline", but inline step comments run **1–16** plus a pre-step, and steps 8 and 9 are interleaved. The counts differ because the pipeline has grown past its own label.
+
+### Backend — FastAPI ✅
+
+`backend/main.py` — FFmpeg PATH bootstrap runs **before any other import** (`_setup_ffmpeg_path()` at `:7`, invoked `:31`), because a console-less Windows GUI process has no reliable PATH.
+
+| Method | Path | Handler |
+|---|---|---|
+| `GET` | `/api/health` | `api/health.py:12` |
+| `POST` | `/api/jobs` | `api/jobs.py:25` |
+| `GET` | `/api/jobs/` | `api/jobs.py:83` |
+| `GET` | `/api/jobs/{job_id}` | `api/jobs.py:114` |
+| `GET` | `/api/jobs/{job_id}/segments` | `api/jobs.py:150` |
+| `GET` | `/api/jobs/{job_id}/video` | `api/jobs.py:172` |
+| `GET` | `/api/jobs/{job_id}/export` | `api/jobs.py:188` |
+| `WS` | `/api/jobs/{job_id}/ws` | `api/jobs.py:244` |
+
+CORS is `allow_origins=["*"]`. Progress fans out over WebSocket via `progress.manager`.
+
+> ⚠️ The WebSocket path is **`/api/jobs/{job_id}/ws`**, not `ws://:8000/ws/{job_id}` as older docs state.
+
+### Frontend ✅
+
+Next.js **14.2.29** (exact pin) · React 18.3.1 · Tailwind 3.4.17 · zustand 5 — 18 source files under `frontend/src/`.
+
+---
+
+## 🌐 Browser Agent (embedded Chromium)
+
+> **The Node worker is gone.** `services/browser-agent-runtime` and the entire `services/` directory were deleted (`git log`: *"retire the Node browser worker"*). `apps/editor-ui/tests/browser-perception-contract.test.ts` now **asserts its absence**.
+>
+> `apps/desktop/scripts/` — `stage-tauri-runtime.mjs`, `fetch-chromium.mjs` — no longer exist. `runtime-resources/` no longer exists.
+
+### The current stack
+
+```mermaid
+flowchart TB
+    subgraph WEBVIEW["🅰️ Webview — React"]
+        ESURF["embedded-surface.ts<br/>React owns layout<br/>reports rect in CSS px"]
+        HSTATE["host-state.ts<br/>running derives from host liveness<br/>events, never polling"]
+        PANEL["browser-agent-window.tsx<br/>+ activity-feed · ownership<br/>+ perception-projection"]
+    end
+
+    subgraph RUST["🅱️ Rust — 36 modules in src/browser/"]
+        BRM["BrowserRuntimeManager<br/>runtime.rs:94<br/>request_embedded() :549"]
+        ET["EmbeddedTransport<br/>embedded.rs:82"]
+        PROTO["WorkerRequest enum<br/>protocol.rs:127<br/>PROTOCOL_VERSION 1.2 :11"]
+        BH["BrowserHost<br/>host.rs:599<br/>delegating facade"]
+        CH["chromium_host.rs<br/>spawn · reparent · CDP"]
+        CDP["cdp_client.rs<br/>tungstenite WebSocket CDP"]
+        PERC["perception/<br/>cdp::observe · ax · dom<br/>geometry · PageModel"]
+        POL["policy: chord · upload · research_budget"]
+    end
+
+    subgraph NATIVE["🌐 Owned Chromium 157.0.8090.0"]
+        HWND["reparented HWND<br/>Chrome_WidgetWin_1"]
+        UI["real tabs · omnibox<br/>downloads · popup policy"]
+    end
+
+    PANEL --> HSTATE
+    PANEL --> ESURF
+    ESURF -- "octavius_browser_host_set_surface" --> BH
+    HSTATE -- "octavius://browser-host-state" --> PANEL
+    PANEL -- "octavius_browser_perceive / _act" --> BRM
+    BRM --> ET --> PROTO
+    PROTO --> BH --> CH --> CDP
+    CDP <--> HWND
+    CDP --> PERC
+    PERC --> PM["PageModel<br/>trust: untrusted-web-content"]
+    POL -.->|"authorize / gate"| BRM
+
+    style WEBVIEW fill:#0d1b2a,stroke:#1b98e0,color:#e6f7ff
+    style RUST fill:#1a1423,stroke:#9d4edd,color:#f3e8ff
+    style NATIVE fill:#1c1c1c,stroke:#adb5bd,color:#f8f9fa
+    style PM fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+### How it actually works
+
+1. **Spawn** — `chromium_host.rs` launches `chrome.exe` with `CREATE_NEW_CONSOLE` + `SW_HIDE`, `--user-data-dir`, `--remote-debugging-port`, `--remote-debugging-address=127.0.0.1`.
+2. **Locate** — `find_browser_hwnd_by_pid` (`:279`) finds the window by PID **requiring class `Chrome_WidgetWin_1`**.
+3. **Reparent** — `attach_browser_window` (`:370`) parents that HWND into the Octavius client area. The browser gets real tabs, a real omnibox, and real downloads for free.
+4. **Drive** — `cdp_client.rs` speaks WebSocket CDP via `tungstenite`.
+5. **Perceive** — `perception/cdp/observe.rs` builds a `PageModel` tagged `trust: "untrusted-web-content"` with per-tab budget and refs.
+
+Executable resolution order: `OCTAVIUS_BROWSER_EXE` → `<exe-dir>/browser/chrome.exe` → `chromium.exe` → pinned dev path → fail (`chromium_host.rs:179-230`).
+
+### Two halves, two owners
+
+| Rule | Why |
+|---|---|
+| `embedded-surface.ts` — React owns **layout**, native owns **lifetime** | A `ResizeObserver` misses *position* changes at the `xl` breakpoint; reports were dropped rather than coalesced; bounds and visibility were two separate commands |
+| `host-state.ts` — `status()` is **introspection, not a mechanism** | A panel that polls once on mount is the invisible-browser bug. Every liveness edge arrives as an **event**; `running` derives from host liveness |
+| `acceptHostView` rejects stale snapshots by `(sessionGeneration, viewSeq)` | A late-arriving snapshot must not resurrect a stale URL |
+
+### Commands ✅ — 33 `octavius_browser_*`
+
+| Group | Count | Commands |
+|---|---:|---|
+| **Host** | 13 | `host_ensure` `host_set_bounds` `host_set_surface` `host_geometry_proof` `host_set_visible` `host_session_info` `host_destroy` `host_runtime_version` `auth_prompt` `set_popup_policy` `status` `close` `diagnostics` |
+| **Window** | 2 | `window_front` `window_minimize` |
+| **Agent dialect** | 9 | `open` `command` `perceive` `act` `stop` `authorize` `list_sessions` `clear_session` `import_download` |
+| **Research** | 8 | `research_{status,expand,takeover,resume,start,discover,acquire,fulfill}` |
+| **Timeline** | 1 | `add_to_timeline` |
+
+`octavius_browser_perceive` is **typed** (returns a Rust-validated `PageModel` with trust tag and budget) while `octavius_browser_command` is an **untyped passthrough** that silently drops those fields. They are deliberately separate — a caller that cannot see the difference will describe an unvalidated model as a checked one.
+
+### The frozen product contract
+
+`docs/browser-architecture-contract.md` records twelve invariants. Nine are live; **#6** (user can browse without the agent) and **#10** (browser survives agent stop) are pending phases 2–3. Ownership model: `None → Agent → User → Paused`, enforced by `OWNERSHIP_LOCKOUT_ACTIONS`.
+
+---
+
+## 🤖 Agent X (AI Subsystem)
+
+A **two-half** system. **The API key never leaves Rust.**
+
+```mermaid
+flowchart TB
+    MSG(["💬 User message"]) --> PLAN["capability-planner<br/>planRequest(text, slash, attached)"]
+    PLAN --> P["Plan {profiles, activeTools,<br/>requiresToolCalling, requiresVision}"]
+    P --> PROF["tool-profiles<br/>18 profiles × 32 families"]
+    PROF --> TS["ToolSet subset<br/>of 185 registry tools"]
+    TS --> GS["gatewayStream({messages, tools, stream:true})"]
+    GS --> INV{{"invoke octavius_ai_stream<br/>streamId registered BEFORE first byte"}}
+    INV --> VAULT["Rust: vault attaches bearer auth"]
+    VAULT --> SSE["provider /chat/completions — SSE"]
+    SSE --> CH["Channel&lt;GatewayEvent&gt;<br/>text_delta · reasoning<br/>tool_call_delta · usage · error · done"]
+    CH --> RUN["agent-run state machine — 10 states"]
+    RUN --> TC{"tool_call_delta?"}
+    TC -->|"yes"| PRE["preconditions → approval-policy"]
+    PRE --> HANDLER["registry tool handler"]
+    HANDLER --> TR["tool_result → next turn"]
+    TR --> GS
+    TC -->|"no"| DONE["done {finish_reason}"]
+
+    CANCEL(["cancelRun(reason)"]) --> CANC{{"octavius_ai_cancel"}}
+    CANC -.->|"ACTION_CANCELLED + channel disposed"| GS
+
+    TRACE["ai-trace.ts webview"] -.-> TRC{{"octavius_ai_trace"}}
+    TRC -.-> LOG["ai-trace.log — redacted, 8 MiB ring"]
+
+    style PLAN fill:#fff3cd,stroke:#d39e00,color:#000
+    style INV fill:#d1ecf1,stroke:#0c5460,color:#000
+    style CH fill:#d1ecf1,stroke:#0c5460,color:#000
+    style LOG fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+### Counts ✅
+
+| Thing | Count | Location |
+|---|---:|---|
+| Capabilities | **188** | `ai/capability-map.ts:90-3043` |
+| Registry tools | **185** | `ai/tools/registry.ts:226` `buildEditorTools()` — 34 builders |
+| Capability families | **32** | `ai/tools/tool-catalog.ts:31-104` |
+| Tool profiles | **18** | `ai/tools/tool-profiles.ts:24-97` |
+| Agent run states | **10** | `ai/runtime/agent-run.ts:22-39` |
+| `GatewayEvent` variants | **7** | `ai/gateway/gateway-client.ts:24-53` |
+| AI source files | **87** (874 KB) | `ai/` |
+
+**Capability categories:** `research 52` · `clip 21` · `effect 18` · `grading 13` · `read 12` · `keyframe 8` · `transport 8` · `project 8` · `media 7` · `text 6` · `marker 6` · `track 6` · `sequence 4` · `help 4` · `transition 3` · `motion 3` · `selection 3` · `view 2` · `render 2` · `caption 2`
+
+**Status split:** 185 `implemented`, 3 `ui-only` (`new_project`, `open_project`, `save_project` — excluded from the registry by `CATALOG_EXCLUDED` at `tool-catalog.ts:136-140`).
+
+**Profiles → families:** `editor_core` (11 families) · `web` · `deep_browser` · `media` · `extract` · `caption` · `export` · `keyframe` · `color` · `mask` · `audio` · `media_library` · `vision` · `sequence` · `motion` · `render` · `help` · `research_only`
+
+The planner's job is to make it **structurally impossible** for a plain edit request to receive a browser tool it cannot meaningfully call: browser-flagged tools are dropped from every profile except `deep_browser` and `extract` (`BROWSER_PROFILES`, `tool-profiles.ts:100`).
+
+### The vault
+
+`apps/desktop/src-tauri/src/ai/credentials.rs`:
 
 - `SERVICE_NAME = "studio.octavius.editor"`, `LLM_ACTIVE_META = "llm/active"`.
-- `CredentialStore` holds a **session** credential (in-memory `Zeroizing<String>`) and a **persisted** credential (OS vault via `keyring 3` with `windows-native` → Windows Credential Manager / DPAPI; without `windows-native` it silently falls back to a per-entry in-memory mock — set succeeds, cross-entry get ⇒ `NoEntry`).
-- `AiStatus { connected, provider, model, persisted }` — never carries key material.
-- `configure(provider, model, key, persist)` — write-only; the key travels one way into the vault. Empty provider/key rejected. Empty key + `persist` promotes the session credential.
-- `activate_provider(provider, model)` — P0-C vault-authoritative switch: promotes an already-stored OS credential into the session slot without retyping the key. Unknown provider or missing entry ⇒ `AI_PROVIDER_CREDENTIAL_REQUIRED`; UI state must not change.
-- `activate` persists a marker (`llm/active`) so a restart keeps the active provider/model **without loading the secret**; a session-only credential leaves no marker.
-- `service_set / service_secret_for / service_clear` — a **separate namespace** (`service_account(name)`) from LLM credentials (`llm_account(provider)`).
-- `AiGatewayState { vault, … }`, `PENDING_CANCEL_TTL = 300 s` (pre-registration cancel parking).
-- `clear(wipe_vault)` — drops the session credential; `wipe_vault=true` also removes the OS entry.
+- A **session** credential (in-memory `Zeroizing<String>`) and a **persisted** credential (OS vault via `keyring 3` + `windows-native` → Windows Credential Manager / DPAPI).
+- Without `windows-native` it silently falls back to a per-entry in-memory mock — set succeeds, cross-entry get returns `NoEntry`.
+- `configure()` is **write-only**. `activate()` persists a *marker*, never the secret, so a restart restores the active provider without loading the key.
 
-**Security (`security.rs`):** `redact_secrets` scans for `SECRET_PREFIXES = ["sk-", "pk-", "rk-", "org-", "AI-", "api-"]` with sufficient length, bearer tokens, and case-insensitive query keys; `MAX_BODY_BYTES = 8 MiB`; `validate_provider_url` blocks bad schemes and embedded credentials. Redaction survives multibyte characters and never panics on dense unicode.
+### Security
 
-**Providers (`providers.rs`):** `PRESETS: &[ProviderPreset]` (fixed URLs; a preset override must match exactly), `resolve_endpoint(provider_id, base_url) → ResolvedEndpoint`, `normalize_base`, `capabilities_for(provider_id) → ProviderCapabilities` (streaming / tool-calling / vision flags that drive `stream_options`).
+`ai/security.rs` — `redact_secrets` scans for `SECRET_PREFIXES = ["sk-", "pk-", "rk-", "org-", "AI-", "api-"]`, bearer tokens, and case-insensitive query keys; `MAX_BODY_BYTES = 8 MiB`; `validate_provider_url` blocks bad schemes and embedded credentials. Redaction survives multibyte characters and never panics on dense unicode.
 
-**Gateway request/response (`gateway.rs`):**
+### Retry policy
 
-- `LlmRequest { provider_id, model, messages, tools?, base_url?, headers?, stream, stream_options? }`, `LlmUsage { input_tokens, output_tokens }`, `LlmResponse`, `ConnectionTest { ok, category, rate_limited }`.
-- `validate_request` (empty model/messages rejected; oversized tool payloads rejected with a byte breakdown), `chat_body(request, stream)`.
-- `categorize(status, message) → (retryable, category, rate_limited)`; `error_message`; `error_code_of` extracts a structured code prefix.
-- **Retry policy** (`retry_decision`, `send_with_retry`, `backoff`, `sleep_or_cancelled`): `MAX_SLEEP = 60 s`; `parse_retry_after_secs` honors `Retry-After` (seconds only) with a cap; rate-limit retries twice then gives up; gateway errors and network get one retry; client errors (4xx) **never** retry; post-stream timeout never retries. `sleep_or_cancelled` honors a cooperative `Arc<AtomicBool>` cancel.
-- `StreamFault { code, status, retry_after_secs }`, `first_transport_error(events)` (falls back to a message prefix), `RETRY_MARKER = "__RETRY__"` injected as a synthetic event so a retried stream is distinguishable.
+`MAX_SLEEP = 60 s`. Rate-limit retries **twice** then gives up. Gateway errors and network get **one** retry. Client errors (4xx) **never** retry. Post-stream timeout never retries. `RETRY_MARKER = "__RETRY__"` is injected as a synthetic event so a retried stream stays distinguishable.
 
-**Streaming (`octavius_ai_stream`, `stream_into_sink`):** the caller generates a `stream_id` that is **registered before the first byte** so `octavius_ai_cancel` is valid immediately. Events flow over a Tauri `Channel<GatewayEvent>`; the channel is always disposed on terminal event, error, or cancel. `StreamStats` tracks tokens/latency. `octavius_ai_cancel(stream_id)` sets the cancellation flag — the in-flight task emits `ACTION_CANCELLED` and the channel is disposed; unknown ids return `false` (no-op, never an error).
+> `octavius_ai_stream` registers the `stream_id` **before the first byte**, so `octavius_ai_cancel` is valid immediately. The channel is always disposed on terminal event, error, or cancel. Unknown cancel ids return `false` — a no-op, never an error.
 
-**2-turn agent probe (`octavius_ai_stream_probe`, `gateway_agent_probe`):** P0-B proof that the provider can run the *real agent contract* server-side — not just reachability. Runs streaming + tool-call emission + side-effect-free `ping` tool execution + tool-result round-trip + final text, and returns a per-step `ProbeReport { steps: ProbeSteps, … }` with `ping_tool_schema`, `find_ping_call`, `execute_ping` (echoes `v` as `pong`, rejects non-JSON), `turn2_messages` (links a result to the observed call id), `missing_id_is_synthesized_deterministically`, `pre_registration_cancel_is_parked_then_consumed`. Backs the settings "agent-path probe".
+### Why `octavius_ai_trace` exists
 
-**Non-streaming** `octavius_ai_generate` — the OpenAI-compatible body is forwarded verbatim and the vault attaches bearer auth server-side. Serves the V3 adapter's `doGenerate`.
+The half of a run that decides whether the provider is ever reached — planner mode, tool payload size, the two-turn readiness probe, per-step token usage — executes **entirely in the webview**, where native-only logging cannot observe it. And the previous sink (`println!`) is discarded by a console-less Windows GUI process. Fire-and-forget, never awaited on a request path; writes only `k=v` shape data, never message text or key material.
 
-**Discovery / test:** `octavius_ai_discover(provider_id, base_url)` — vault-authenticated `/models` listing (model ids only; auth failures surface as categorized `AI_AUTH` errors without exposing the key). Replaces a deleted browser-side discovery that carried the key in fetch headers. `octavius_ai_test(provider_id, base_url, model)` — vault-authenticated minimal inference probe (single-word OK) backing Test Connection; returns `ok/category/rate_limited` so the UI distinguishes auth vs rate-limit vs model errors.
+---
 
-**Trace (`trace.rs`):** `ai-trace.log`, `MAX_BYTES = 8 MiB` ring, `LOCK` (a `OnceLock<Mutex<()>>` — the file's `lock` fn is the repo's #3 hotspot at 286 inbound refs), `PATH` (`OnceLock<Option<PathBuf>>`), `iso_utc(epoch_ms)`, `one_line` (newlines cannot forge extra records), `append`, `emit(layer, level, event, detail)`, `ai_trace(event, detail)`, `ai_debug_log(label, body)`, `ai_trace_from_webview(event, detail)`, `ai_trace_path()`. **Secrets are redacted before write** (`redact_secrets_for_test` proves it); the trace never panics and always writes a record.
+## 🔁 Data & Control Flow
 
-> Why `octavius_ai_trace` exists: the half of a run that decides whether the provider is ever reached — planner mode, tool payload size, the two-turn readiness probe, per-step token usage — executes entirely in the webview, where native-only logging cannot observe it, and the previous sink (`println!`) is discarded by a console-less Windows GUI process. Fire-and-forget, never awaited on a request path; writes only `k=v` shape data, never message text or key material.
+### Edit loop
 
-### Webview control plane — `apps/editor-ui/src/features/editor/ai/`
-
-**Gateway client (`gateway/gateway-client.ts`):** `GatewayEvent` union — `text_delta`, `reasoning` (live thinking from reasoning-first models; never part of the answer), `tool_call_delta {index, id?, name?, arguments}`, `usage {input_tokens, output_tokens}`, `error {message, code?, status?, retry_after_secs?}`, `done {finish_reason}`, `unknown {rawType, keys[]}` (locally produced by `registerChannel` normalization when the IPC payload has no known `type` — the raw shape is captured as metadata only, discriminator string + top-level keys, values never retained, so the next `AI_EMPTY_RESPONSE` names the dropped shape; never terminal, never progress). `GatewayTransport` abstraction (`invoke<T>(command, args)` + `registerChannel(onEvent)`) with a `nativeTransport` default; off-shell (web build, unit tests) resolves `null`. `gatewayStream` arms a **grace timer** (`__setGraceTimingsForTests`, `settle`, `armGraceTimer`, `tick`) so a stalled stream settles instead of hanging.
-
-**Gateway model (`gateway/gateway-model.ts`, 35 KB):** typed request/response/model metadata mirroring of the Rust shapes.
-
-**Capability taxonomy** — three layers:
-
-1. **`capability-map.ts` (64 KB) — 176 capabilities**, each `{ id, category, status, approval, destructive, nl, resolver }`. Category distribution: `research 40`, `clip 21`, `effect 18`, `grading 13`, `read 12`, `keyframe 8`, `transport 8`, `project 8`, `media 7`, `marker 6`, `track 6`, `text 6`, `sequence 4`, `help 4`, `selection 3`, `transition 3`, `motion 3`, `caption 2`, `view 2`, `render 2`.
-2. **`tool-catalog.ts` — 32 capability families** (the taxonomy the control plane reasons in): `project_read`, `project_validate`, `visual_inspection`, `clip_edit`, `timeline_edit`, `track_edit`, `transform`, `keyframe`, `color`, `mask`, `text`, `audio`, `effect`, `transition`, `marker`, `selection`, `transport`, `view`, `web_search`, `media_search`, `browser`, `extraction`, `transcription`, `captions`, `render`, `export`, `media_library`, `sequence`, `motion`, `skills`, `help`, `agent_meta`. Every registry tool is assigned to ≥1 family (unless `CATALOG_EXCLUDED` — `save_project`/`new_project`/`open_project` are ui-only). Derives per-tool flags: `readOnly`, `mutatesEditor`, `mutatesBrowser`, `approval`, `browserRelated`, `mediaRelated`, `requiresVision`, `requiresToolCalling`, `abortable`, `nl`.
-3. **`tool-profiles.ts` — 17 generated profiles** (GATE 6, locked plan §9): `editor_core`, `web`, `deep_browser`, `media`, `extract`, `caption`, `export`, `keyframe`, `color`, `mask`, `audio`, `media_library`, `vision`, `sequence`, `motion`, `render`, `help`. `PROFILE_FAMILIES` maps a profile → families; `TOOL_PROFILES` is generated from the catalog (the audited "162 registry / 45 reachable / 117 stripped" condition is structurally impossible — adding a tool to the registry puts it in a family, and every family belongs to a profile). Browser-flagged tools are dropped from every profile except `deep_browser`/`extract`, so a plain edit request never receives a browser tool it cannot meaningfully call.
-
-**Registry (`tools/registry.ts`):** `buildEditorTools() → ToolSet` — **162 registry tools**. 30+ tool modules: `agent-tools`, `ai-tools`, `animation-tools`, `approval-describe`, `approval-policy`, `audio-tools` (17.8 KB), `browser-tools` (28.4 KB), `capability-planner` (22.5 KB), `caption-tools`, `clip-ops-tools`, `control-tools`, `effects-tools`, `export-tools`, `help-tools`, `keyframe-tools` (19.4 KB), `lumetri-tools` (16.8 KB), `marker-tools`, `mask-tools`, `media-search-tools` (18.5 KB), `media-tools`, `motion-graphics-tools`, `placement`, `preconditions`, `project-ops-tools`, `project-tools`, `render-tools`, `research-tools`, `resolve`, `run-tool`, `semantic-resolve`, `sequence-tools`, `silence-modes`, `skill-tools`, `style-tools`, `text-tools`, `timeline-tools`, `tool-catalog`, `tool-profiles`, `track-tools`, `transform-tools`, `transition-tools`, `verification`, `view-tools`, `visual-tools`, `web-search-tools`.
-
-**Capability planner (`tools/capability-planner.ts`):** `Capability = "edit" | "web" | "deep_browser" | "media" | "extract" | "caption" | "export" | "keyframe" | "color" | "mask" | "audio" | "media_library" | "vision" | "sequence" | "motion" | "render" | "help"`. `planCapabilities(text, slash) → Plan`, `slashPlan(slash)`, `planActiveTools`, `planRequest(text, slash, attached, opts) → Plan & { activeTools }`, `composeToolNames(profiles)`, `withCarrier` (interim deep_browser carrier), `finalize`, `mediaScore`, `browserWorthyResearch`, `grantBrowserForMedia`, `isTrivialIntent`, `isActionableRequest`, `noToolsNotice`, `extractPlanningText`. The planner decides **which profile(s)** a request needs, so the LLM only ever sees the tools for the job.
-
-**Agent run state machine (`runtime/agent-run.ts`):** `AgentRunState = "planning" | "streaming" | "tool-executing" | "awaiting-approval" | "awaiting-clarification" | "awaiting-selection" | "awaiting-user-auth" | "verifying" | "done" | "cancelled"`. `AgentRun`, `beginRun` (returns `{runId, generation}`), `cancelRun(reason)`, `onTransition(runId, to)`, `isCurrentRun`, `getRunTelemetry`, `getCancelReason`, `useAgentRunState()` (React), `__resetAgentRunForTests`. A parameter decision the agent must not invent (mode, language, …) keeps the run live in `awaiting-clarification` so the next user message resumes the same task.
-
-**Runtime modules:** `agent-tasks.ts` (24 KB), `pending-tasks.ts`, `task-context.ts`, `context-plan.ts`, `context-digest.ts`, `capability-grant.ts`, `frame-capture.ts`, `model-capabilities.ts`, `agent-readiness.ts`, `usage-store.ts`, `ai-trace.ts` (webview half of the trace — `octavius_ai_trace`), `agent-readiness`.
-
-**Chat / UI:** `hooks/use-agent-chat.ts` (25.6 KB), `ui/ai-panel.tsx` (36.9 KB), `ui/ai-input.tsx` (21 KB), `ui/ai-settings-dialog.tsx` (27.5 KB), `ui/ai-model-menu.tsx`, `ui/model-selection.tsx`, `ui/agent-icons.tsx`, `ui/agent-busy.ts`, `ui/cancel-parts.ts`, `ui/message-mapper.ts`, `ui/tool-approval-card.tsx`, `ui/web-search-panel.tsx`, `store/ai-store.ts`, `security/credentials.ts`, `skills/skills-store.ts`, `slash-commands.ts` (18 KB), `provider-registry.ts` (13.7 KB), `types.ts`, `transport.ts`, `model-client.ts`, `index.ts`, `export-bridge.ts`, `file-picker-bridge.ts`, `utils/transcribe.ts`.
-
-**Provider registry (`provider-registry.ts`):** the webview-side list of providers (ids, labels, default base URLs) shown in the settings/model pickers; the authoritative endpoint resolution lives in Rust (`providers.rs`).
-
-**AI store (`store/ai-store.ts`):** holds the returned `AiStatus` only — never key material. `submitKey` → `gatewayConfigure`; `forgetKey` → `gatewayClear`; provider switch → `gatewayActivateProvider`.
-
-## Browser Agent Subsystem
-
-The browser agent gives Agent X a **visible, real browser** — not a headless one — so a user can watch the agent search, navigate, log in, and pull media. It spans three layers:
-
-```
-  BrowserAgentWindow (React panel)          apps/editor-ui/src/features/browser-agent/
-    │  browserService.{status,perceive,act,listen,run}
-    │  invoke("octavius_browser_*")  /  listen("octavius://browser-event")
-    ▼
-  BrowserRuntimeManager (Rust)              apps/desktop/src-tauri/src/browser/
-    │  spawn(node.exe) → stdio JSON-RPC (protocol v1.2)
-    │  authorize / consume_authorization (one-time capabilities)
-    │  cursor.rs: visible OS pointer move (12 steps × 8 ms) for click/act/doubleClick/hover
-    ▼
-  browser-agent-runtime worker (Node)       services/browser-agent-runtime/src/
-    │  adapter.mjs → cdp/transport.mjs (WebSocket) → cdp/targets.mjs
-    ▼
-  Owned Chromium / Edge (visible window)    runtime-resources/chromium/
-```
-
-**Rust surface (`apps/desktop/src-tauri/src/browser/`)** — 16 files, `runtime.rs` (90 KB) the hub. Commands (18 `octavius_browser_*` + 5 window):
-
-- `octavius_browser_status` — status incl. `observation` and `running`.
-- `octavius_browser_open` — starts the controlled visible Chromium/Edge session and its isolated CDP worker.
-- `octavius_browser_close` — closes the browser session without affecting the editor process.
-- `octavius_browser_command` — routes constrained navigation, observation, interaction, ownership, and download commands to the worker (untyped passthrough).
-- `octavius_browser_perceive` — **typed** perception surface: returns a `PageModel` Rust has already validated, including the `trust` tag and per-tab budget, so the panel cannot be handed a model the worker never checked. Kept separate from `octavius_browser_command` because the untyped passthrough silently drops those fields.
-- `octavius_browser_act` — **typed** action surface: returns a `BrowserCommandResult` carrying the verification evidence for what the action actually did, plus a cursor report distinguishing a visible OS pointer move from a CDP fallback. A caller that cannot see that difference will describe a fallback as an interaction the user watched.
-- `octavius_browser_stop` — stops the current action while preserving the visible browser session.
-- `octavius_browser_authorize` — issues one-time native authorization capabilities bound to the current browser session and page state.
-- `octavius_browser_list_sessions`, `octavius_browser_clear_session` (clears the session + pending authorizations).
-- `octavius_browser_import_download` — imports a validated browser download into the authoritative native media store.
-- `octavius_browser_add_to_timeline` — imports and places a browser download through native drop semantics as one revision-aware transaction.
-- `octavius_browser_diagnostics` — worker stderr snapshot + diagnostics ring.
-- `octavius_browser_window_{set_bounds,minimize,maximize,close,front}` — Rust/Tauri single-writer control of the visible native browser window (bounds, lifecycle, z-order).
-
-**React panel (`browser-agent-window.tsx:44-606`):** `BrowserAgentWindow()` holds `status`, `model` (`PageModel`), `tabs`, `address`, `typeText`, `selectedRef`, `intent` (`PerceptionIntent`), `error`, `busy`, `minimized`, `hidden`, `cursor` (`"os" | "cdp-fallback" | null` until the first action reports one), and an `activity` feed. `perceive(nextIntent)` calls `browserService.perceive({level: 2, intent})`; `run(message, operation)` pushes a user activity entry, executes the operation, and folds any `observation` back into status. Boot: `browserService.status()` then best-effort `perceive()` (a failed first perceive leaves the panel showing the legacy observation rather than nothing), and `browserService.listen(observation)` updates status + address live.
-
-**Supporting modules:** `browser-agent-client.ts` (20.4 KB — the `invoke`/`listen` client), `activity-feed.ts`, `browser-context.ts`, `grouping.ts` (groups page elements), `ownership.ts` (ownership/lockout state), `perception-projection.ts` (projects a `PageModel` for display), `types.ts` (18.3 KB), `index.ts`.
-
-**Research session (`session/research.mjs`, 14 KB):** a multi-step research flow over the same worker — open, search, navigate, perceive, extract — used by the `research_extract` tool and `web_search` grounding.
-
-**Media extractors (`perception/extractors/`):** `generic.mjs`, `media.mjs`, `pexels.mjs` (Pexels video normalization), `search.mjs` (search-result cards), `index.mjs`. These let Agent X pull stock media and page media into the editor through `octavius_browser_import_download` / `octavius_media_fetch`.
-
-## Data & Control Flow Diagrams
-
-### 1. Authoritative state
-
-Exactly one of `apps/editor-ui` `EngineStore` (web) **or** `apps/desktop` `AppState.store: Store` (desktop) writes the project at a time.
-
-```
-  WEB (authoritative = EngineStore)                DESKTOP (authoritative = AppState.store)
-  ──────────────────────────────                  ──────────────────────────────────────────
-  Component → useEngineDispatch()                React → invoke("octavius_dispatch", {command})
-    → EditorCommand                                → AppState.dispatch_content()
-    → engineStore.dispatch(cmd)                    → Store::dispatch(cmd)
-    → reducer → new State                          → frame_cache.clear()
-    → subscribers                                  → preview_snapshot.invalidate()
-    → useEngineSelector(shallowEqual) → re-render  → emit(octavius://project-changed {revision, changed[]})
-                                                    → UI hydrates (READ-ONLY subscribe)
-```
-
-### 2. Edit loop (web vs native)
-
-| Flow | Path | Mechanism |
+| Mode | Path | Mechanism |
 |---|---|---|
-| **Edit (web)** | `Component → useEngineDispatch() → EditorCommand → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render` | Pub/sub `engine-core.ts:1026 EngineStore` (`MAX_HISTORY`, `skipPlayhead` opts), `dispatch.rs:91` is the native mirror |
-| **Edit (desktop)** | `React → invoke("octavius_dispatch", {command}) → AppState.dispatch_content → frameCache.clear + preview_snapshot.invalidate + emit(octavius://project-changed{revision, changed[]}) → UI hydrates` | Tauri IPC + `emit_project_changed()`; `bridge/native-event-bridge.ts`, `native-history-client.ts` mirror `changed` slices to avoid re-reading untouched state |
+| **Web** | `Component → useEngineDispatch() → EditorCommand → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render` | Pub/sub, `MAX_HISTORY = 10` (`engine-core.ts:935`), `skipPlayhead` subscription option |
+| **Desktop** | `React → invoke("octavius_dispatch", {command}) → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed", {revision, changed[]}) → UI hydrates read-only` | Tauri IPC; `bridge/native-event-bridge.ts` mirrors `changed` slices so untouched state is not re-read |
 
-### 3. Native preview frame pipeline (Phases 11–13)
+### Blob ingest (Phase 0)
 
-```
-  transport playTick
-    → FrameScheduler.publish(key)                      [newest-wins]
-    → render worker: if key != inFlight → drop
-    → render_monitor_with_providers(Arc<Project>)      [SnapshotCache + MediaProviderCache]
-    → PreviewRing.deliver(frame)
-    → encode PNG base64
-    → emit PreviewFrame { transport, png_base64, skipped_sources, width, height }
-    → <img src="data:image/png;base64,...">
-  Gates:
-    dispatch → is_render_relevant() (lib.rs:745 RENDER_SLICES) avoids per-tick rebuild
-    FrameCache.contains() short-circuits an already-cached frame
-    PreviewWaker parks the clock while paused
-```
-
-### 4. Playback clock
-
-`PlaybackEngine.play(upper)` where `upper = select_duration(project)`; tick every ~16 ms; after each tick `store.dispatch(SET_PLAYHEAD)`; `anchor = {playhead_ms, epoch_ms, rate, playing}`; browser `rAF` interpolates `current = anchor.playhead + (now-anchor.epoch)*rate` (`lib.rs:1306 transport_play()` + `lib.rs:328 PlaybackAnchor`, `native-transport-driver.ts`). **Never holds `playback` + `store` together.** Single-writer invariant `lib.rs:4539`.
-
-### 5. Agent X turn (AI agent loop)
-
-```
-  User message
-    → capability-planner.planRequest(text, slash, attached)
-        → Plan { profiles, activeTools, requiresToolCalling, requiresVision }
-    → buildToolsForProfile(profile) → ToolSet (subset of 162 registry tools)
-    → gatewayStream({ messages, tools: activeTools, stream: true })
-        → invoke("octavius_ai_stream", { providerId, model, messages, tools, streamId, runId, generation })
-        → Rust: vault attaches bearer → provider /chat/completions (SSE)
-        → Channel<GatewayEvent>: text_delta | reasoning | tool_call_delta | usage | error | done
-    → on tool_call_delta:
-        → run-tool.ts: preconditions.ts → approval-policy.ts (approval card if destructive)
-        → registry tool handler (e.g. add_clip, apply_color_grading, browser_perceive)
-        → result → next turn (tool_result message)
-    → done { finish_reason } → AgentRunState "done"
-  Cancellable at any point: cancelRun(reason) → octavius_ai_cancel(streamId)
-  Observability: ai-trace.ts (webview) → octavius_ai_trace → ai-trace.log (Rust, redacted)
+```mermaid
+sequenceDiagram
+    participant F as File (webview)
+    participant N as Native storage
+    F->>N: octavius_ingest_blob_start({fileName})
+    N-->>F: {uploadId}
+    loop chunks
+        F->>N: octavius_ingest_blob_chunk({uploadId, chunkBase64})
+    end
+    alt success
+        F->>N: octavius_ingest_blob_finish({uploadId})
+        N-->>F: import row — path written into details.src
+    else failure
+        F->>N: octavius_ingest_blob_abort({uploadId})
+        Note over N: staged bytes deleted<br/>a half-written upload is never finishable
+    end
 ```
 
-### 6. Browser agent loop
+### Events ✅ — 12 distinct `octavius://` names
 
-```
-  Agent tool: browser_perceive({ level: 2, intent })
-    → invoke("octavius_browser_perceive")
-    → BrowserRuntimeManager.request({ cmd: "page.perceive", … })
-    → worker: adapter.observe() → perception/index.mjs → PageModel { trust, elements[], refs }
-    → Rust validates model → BrowserAgentWindow.setModel
-  Agent tool: browser_act({ action: "click", ref })
-    → invoke("octavius_browser_act")
-    → authorize(action, target) → one-time AuthorizationBinding (session + page_state bound)
-    → worker: actions/act.mjs → resolve ref → cursor.rs (visible OS pointer, 12×8 ms) → CDP Input
-    → actions/verify.mjs → BrowserCommandResult { observation, verification, cursor: "os"|"cdp-fallback" }
-  Agent tool: web_search({ query })
-    → invoke("octavius_web_search") → owned Chromium → DDG primary / Bing fallback → SearchCards
-  Agent tool: media_fetch({ url, file_name, source_page_url })
-    → invoke("octavius_media_fetch") → Rust server-side download (https, media types, ≤200 MiB)
-    → shared import tail → native media store
-```
+| Event | Emitted from |
+|---|---|
+| `octavius://project-changed` | `lib.rs:507` |
+| `octavius://playback-tick` · `-anchor` · `-ended` | `lib.rs:6246` · `:6167` · `:6188` |
+| `octavius://export-progress` · `-done` | `lib.rs:5585` · `:5911` |
+| `octavius://preview-frame` | `preview_sink.rs:443` |
+| `octavius://browser-host-state` | 7 sites |
+| `octavius://browser-event` | 4 sites |
+| `octavius://browser-tab-event` · `-model` · `-download` | `host.rs` ×3 · `lib.rs:1533` · `runtime.rs:49` |
 
-### 7. Native export (headless)
+> `octavius://export-done` fires **exactly once**. `octavius://project-changed` never fires for transport-only mirrors.
 
-`ExportManager` (queue, single-flight) → `snapshot::from_snapshot(project)` → `PipelineInput {snapshot, state:ProjectState, settings, assets_dir, output_path}` → `runtime` orchestrates: `evaluation` (clip/grading/effect params) → `render-graph` builder+validation → `renderer`+`gpu` (CPU→wgpu dispatch via `with_backend`) → `decoder` (frame providers) → `encoder` (`ffmpeg-next` or wgpu encode) → `audio` (mixdown + `rubato` + `symphonia`) → `muxer` (`mp4 0.14`) → `native-export/{job}.mp4` → served at `http://127.0.0.1:{port}/exports/{job}.mp4`. Progress on `octavius://export-progress`, exactly-once outcome on `octavius://export-done`.
+---
 
-### 8. NLE interchange (Premiere / Resolve)
+## 📡 IPC Surface Reference (129 commands)
 
-`createExportSnapshot()` → `classify(snapshot, {destination, handles}) → TransferPlan` (native/translate/baked/manual per object) → `buildBakeGroups()` (sorted + stable two-pass overlap merge) → per-group `buildPrunedSnapshot()` (transparent isolated scene) → `ConnectorBakeSubmit{width,height,fps,window_ms,alpha,codec:prores4444}` → `bake_inner()` → `verify_bake_output` → `package_inner()` sha256 `media[]` + `baked/R-*.mov` → `buildXmeml()/buildManifest()/buildSrt() → buildPackage() → .zip` rooted at `sanitizeFilename(projectName)`.
-
-### 9. AI captions
-
-Python side is authoritative; the Next editor calls `power-word-detection` `POST /api/jobs` then polls/broadcasts via `ws://:8000/ws/{job_id}`. Pipeline covers init→audio extraction→quality/adaptive thresholds→profile-aware chunking→anti-pop fade→Whisper retry→language detect→filler strip→LLM refine (critical vs normal by SNR)→hallucination guard→dual scoring→chunk merge→sentence split→WhisperX wav2vec2 alignment→drift clamp→validation→SRT/VTT. First-frame rotoscope mattes are a separate client-side worker (`rotoscope/browser/`) + IndexedDB store, not the Python service.
-
-### 10. Blob ingest (Phase 0)
-
-`bridge/native-ingest.ts streamFileToNativeStorage` → `octavius_ingest_blob_start({fileName})` → `{uploadId}` → loop `octavius_ingest_blob_chunk({uploadId, chunkBase64})` → `octavius_ingest_blob_finish({uploadId})` → returns the import row whose path the caller writes into `details.src`. On any failure `octavius_ingest_blob_abort({uploadId})` deletes staged bytes so a half-written upload is never finishable.
-
-## IPC Surface Reference (114 commands)
-
-All 114 `octavius_*` commands registered in `apps/desktop/src-tauri/src/lib.rs:5718` `tauri::generate_handler![…]`, grouped by domain (each with its allow-list reason + contract test in `verify/bridge-wiring-allowlist.json`):
+All **129** are `octavius_*`-prefixed, defined in `lib.rs`, and registered in `tauri::generate_handler![…]` at `lib.rs:7773` (entries `7774-7902`). Verified 1:1 — nothing defined-but-unregistered, nothing registered-but-undefined.
 
 | Domain | Count | Commands |
+|---|---:|---|
+| **Browser** | **33** | `status` `open` `close` `command` `perceive` `act` `stop` `authorize` `diagnostics` `list_sessions` `clear_session` `import_download` `add_to_timeline` `auth_prompt` `set_popup_policy` `window_front` `window_minimize` `host_{ensure,set_bounds,set_surface,geometry_proof,set_visible,session_info,destroy,runtime_version}` `research_{status,expand,takeover,resume,start,discover,acquire,fulfill}` |
+| **AI gateway** | 12 | `status` `configure` `clear` `generate` `stream` `cancel` `discover` `test` `stream_probe` `trace` `trace_path` `activate_provider` |
+| **Audio** | 10 | `load` `play` `pause` `seek` `set_volume` `set_fade` `playhead` `is_active` `diagnose` `waveform_bytes` |
+| **Playback** | 10 | `play` `pause` `stop` `seek` `step_frame` `set_rate` `set_loop` `get_transport` `tick` `sync_from_store` |
+| **Preview** | 5 | `config` `get_config` `diagnostics` `readback` `decode_diagnosis` |
+| **Cache** | 5 | `stats` `clear` `set_capacity` `invalidate` `tier` |
+| **Media ingest** | 10 | `probe_media` `pick_media` `import_media` `drop_media` `extract_thumbnail` `assets_init` `ingest_blob_{start,chunk,abort,finish}` |
+| **Dispatch / history / clipboard / effects** | 14 | `dispatch` `undo` `redo` `undo_redo_state` `batch_{begin,end,cancel}` `clipboard_{copy,paste,cut}` `effect_{copy,copy_all,paste}` `shape_add` |
+| **Project I/O** | 4 | `project_{save,load,hydrate}` `pick_project_file` |
+| **Export** | 4 | `export_{start,status,cancel,clear}` |
+| **Keyframes** | 4 | `keyframe_{add,update,remove,move}` |
+| **Search / extract** | 4 | `web_search` `media_search` `media_fetch` `research_extract` |
+| **Masks** | 3 | `mask_{add,update,remove}` |
+| **Render / scene** | 3 | `render_frame` `evaluate_scene` `evaluate_scene_at_playhead` |
+| **Core / diagnostics** | 8 | `ping` `versions` `new_project` `runtime_status` `get_project` `store_revision` `get_media` `perf_snapshot` |
+
+**Total: 129.** ✅ Re-derive with:
+
+```powershell
+$h = (Get-Content apps/desktop/src-tauri/src/lib.rs)[7773..7902] -join "`n"
+([regex]::Matches($h,'octavius_[a-z_]+') | %{$_.Value} | Sort-Object -Unique).Count   # 129
+```
+
+**Off-shell contract:** every command resolves `null` / `false` — never an error — when `invoke` is unavailable (web build, unit tests), so the browser path stays in charge.
+
+---
+
+## 🧾 Feature Inventory
+
+| Domain | Implemented (in code) | Partial / Guarded |
 |---|---|---|
-| **Lifecycle / diagnostics** | 8 | `octavius_ping`, `octavius_versions`, `octavius_new_project`, `octavius_runtime_status`, `octavius_get_project`, `octavius_store_revision`, `octavius_get_media`, `octavius_perf_snapshot` |
-| **Project I/O** | 4 | `octavius_project_save`, `octavius_project_load`, `octavius_project_hydrate`, `octavius_pick_project_file` |
-| **Media ingest** | 10 | `octavius_probe_media`, `octavius_pick_media`, `octavius_import_media`, `octavius_drop_media`, `octavius_extract_thumbnail`, `octavius_assets_init`, `octavius_ingest_blob_start`, `octavius_ingest_blob_chunk`, `octavius_ingest_blob_abort`, `octavius_ingest_blob_finish` |
-| **Dispatch / history / clipboard** | 21 | `octavius_dispatch`, `octavius_undo`, `octavius_redo`, `octavius_undo_redo_state`, `octavius_batch_begin`, `octavius_batch_end`, `octavius_batch_cancel`, `octavius_clipboard_copy`, `octavius_clipboard_paste`, `octavius_clipboard_cut`, `octavius_effect_copy`, `octavius_effect_copy_all`, `octavius_effect_paste`, `octavius_keyframe_add`, `octavius_keyframe_update`, `octavius_keyframe_remove`, `octavius_keyframe_move`, `octavius_mask_add`, `octavius_mask_update`, `octavius_mask_remove`, `octavius_shape_add` |
-| **Playback** | 10 | `octavius_playback_play`, `octavius_playback_pause`, `octavius_playback_stop`, `octavius_playback_seek`, `octavius_playback_step_frame`, `octavius_playback_set_rate`, `octavius_playback_set_loop`, `octavius_playback_get_transport`, `octavius_playback_tick`, `octavius_playback_sync_from_store` |
-| **Preview / render** | 8 | `octavius_preview_diagnostics`, `octavius_preview_config`, `octavius_preview_get_config`, `octavius_preview_readback`, `octavius_preview_decode_diagnosis`, `octavius_render_frame`, `octavius_evaluate_scene`, `octavius_evaluate_scene_at_playhead` |
-| **Audio** | 10 | `octavius_audio_load`, `octavius_audio_play`, `octavius_audio_pause`, `octavius_audio_seek`, `octavius_audio_set_volume`, `octavius_audio_set_fade`, `octavius_audio_playhead`, `octavius_audio_is_active`, `octavius_audio_diagnose`, `octavius_audio_waveform_bytes` |
-| **Cache** | 5 | `octavius_cache_stats`, `octavius_cache_clear`, `octavius_cache_set_capacity`, `octavius_cache_invalidate`, `octavius_cache_tier` |
-| **Export** | 4 | `octavius_export_start`, `octavius_export_status`, `octavius_export_cancel`, `octavius_export_clear` |
-| **Browser** | 13 | `octavius_browser_status`, `octavius_browser_open`, `octavius_browser_close`, `octavius_browser_command`, `octavius_browser_perceive`, `octavius_browser_act`, `octavius_browser_diagnostics`, `octavius_browser_stop`, `octavius_browser_authorize`, `octavius_browser_list_sessions`, `octavius_browser_clear_session`, `octavius_browser_import_download`, `octavius_browser_add_to_timeline` |
-| **Browser window** | 5 | `octavius_browser_window_set_bounds`, `octavius_browser_window_minimize`, `octavius_browser_window_maximize`, `octavius_browser_window_close`, `octavius_browser_window_front` |
-| **Search / extract** | 4 | `octavius_web_search`, `octavius_media_search`, `octavius_media_fetch`, `octavius_research_extract` |
-| **AI gateway** | 12 | `octavius_ai_status`, `octavius_ai_configure`, `octavius_ai_clear`, `octavius_ai_generate`, `octavius_ai_stream`, `octavius_ai_cancel`, `octavius_ai_discover`, `octavius_ai_test`, `octavius_ai_stream_probe`, `octavius_ai_trace`, `octavius_ai_trace_path`, `octavius_ai_activate_provider` |
+| **Timeline** | Video/Audio/Text/Caption/Overlay/MotionGraphic tracks with `TrackGroup.pairedTrackId`; clips with `display`+`trim`+`transform`; linked clips (`linkGroupId`); `RIPPLE_DELETE` with `planRippleDelete` scoping `all-unlocked \| selected-tracks` + `preserveLinkedSync`; `CLONE_CLIP_TO_NEW_LANE`; magnetic snap; Mark In/Out; lock/hide/mute per track; waveforms; preview cache bar; timeline markers | Slip/Slide/Rolling/Razor/RateStretch tools present behind guards |
+| **Effects** | 46 video effects with `executionProfile` backend selection; 24 audio effects; per-clip `appliedEffects[]`; mask-aware `apply_effects`; keyframable params | GPU fallback chain `preferred → [webgl, canvas2d]`; some Film Impact FX are param shells pending shader wiring |
+| **Transitions** | 67 registered kinds, 2,362 lines of GLSL, ping-pong FBO compositor, placement `IN\|OUT\|BETWEEN`, alignment `center\|start\|end`, handle clamping with warning | VR transitions are parity wrappers |
+| **Text / Captions** | `text`+`caption` clips; per-word template styles; 124 font definitions across 15 categories, 992 font records; fill/gradient/glass/stroke/glow/shadow; autocaption → word-level SRT → clip-per-word | 42+ animations, entrance/loop/exit per character |
+| **Color** | Lumetri 7 modules via `createColorGradingPipeline`; `GlobalGradingState` + `parse_global_grading` + preflight validators; scopes (waveform/parade/vectorscope/histogram) | DaVinci-style `<workspace color>` toggle |
+| **Keyframes / Masks** | `keyframesByClip: Record<clipId, Record<property, KeyframeTrack>>`; `Keyframe{id,value,timeMs,interpolation}`; masks `oval\|rect\|custom` with feather, expansion, inversion | Bulk `SET_KEYFRAME_TRACK/REMOVE/CLEAR`; curve-editor Revert uses `cancelBatch(restore)` |
+| **Media / Audio** | Native probe (kind/dims/fps/hash/size/mime), transactional import, native thumbnails, 24 DSP FX, `AudioSink` following transport | `nativeOptIn` gates `pick_media`; browser keeps blob + OPFS when off |
+| **Rotoscope** | Clip flags `isRotoscopeSubject/matteSetId/matteVersion/matteQuality`, IndexedDB matte store, MediaPipe Selfie Segmentation worker, `sendTextBehindRotoscopeSubject` lane rule | Fully client-side — no Python dependency |
+| **Preview** | Transport clock mirroring, per-frame LRU `FrameCache`, `SnapshotCache` gated by `is_render_relevant`, newest-wins scheduler + `PreviewRing` | Native preview **opt-in** until GATE 2; the Remotion `<Player>` was removed in Phase 4 |
+| **Agent X** | 188 capabilities / 185 tools / 18 profiles / 32 families; request scoping; approval cards for destructive tools; 10-state run machine; 2-turn agent probe; vault-authoritative activation; dual trace | Browser tools only in `deep_browser` / `extract`; `inspect_frame` requires vision |
+| **Browser agent** | Owned Chromium with real chrome; typed perceive/act with trust tags; one-time session+page-state-bound authorization; ownership lockout; research session; media/search extractors | Contract invariants #6 and #10 pending; `host.rs` still carries dead WebView2 vocabulary |
+| **Interchange** | `classify` → `buildBakeGroups` → `buildPrunedSnapshot` → `buildPackage`; runtime `bake_inner` / `package_inner`; ProRes 4444 `yuva444p10le` | OMF/AAF/EDL are placeholders |
+| **Captions** | 15-step pipeline; job API + WebSocket progress; autocaption wiring | Global consistency pass is commented out at `main.py:174` |
+| **Project I/O** | `project_{save,load,hydrate}` (bare JSON + legacy envelope, loud on shape mismatch); history 10 web / 120 native; `beginBatch`/`endBatch` coalescing | `Save As` / `Save a Copy` / `Save as Template` are placeholders |
 
-**Events** (`octavius://`): `octavius://project-changed` (Lock 3 sync `{revision, changed}` after every applied content mutation — transport-only mirrors never publish), `octavius://export-progress` (`ExportProgress {job_id, name, progress_0_1, stage, done_frames, total_frames}`), `octavius://export-done` (exactly-once `ExportDone {job_id, name, ok, cancelled, output, error}`), `octavius://browser-event` (compact browser session events).
+---
 
-**Off-shell contract:** every command resolves `null`/`false` (never errors) when `invoke` is unavailable (web build, unit tests), so the browser path stays in charge.
+## 🧰 Tech Stack (pinned)
 
-## Feature Inventory
-
-| Domain | Implemented (in code) | Partial / Guarded | Placeholder (menu exists, handler = toast/coming-soon) |
-|---|---|---|---|
-| **Timeline** | Video/Audio/Text/Caption/Overlay/MotionGraphic tracks + `TrackGroup` pairing `pairedTrackId` (not name); clips with `display`+`trim`+`transform`; linked clips (`linkGroupId` move/enable/delete together); `RIPPLE_DELETE` (`Shift+Delete`, `timeline.tsx:doRipple`) with `planRippleDelete` scoping `all-unlocked|selected-tracks` + `preserveLinkedSync`; `CLONE_CLIP_TO_NEW_LANE` (above/below); snap `magneticSnap` with guidelines; Mark In/Out `I/O` + `Shift+P` clear; lock/hide/mute per track; color matte/adjustment layers; waveforms; preview cache bar; 10 `MarkerColor` timeline markers with `TimelineMarker{ label,color,type,clipId}` | Slip/Slide/Ripple/Rolling/Razor/RateStretch tools (`editing-toolbar.tsx` ids `select|trackSelect|rippleEdit|razor|pen|rectangle|hand|text`) — edit modes present, some hedged behind guards | `timeline-toolbar` `cut/slip` ids are toolbar-local, not engine `ActiveTool` (`model.rs:435`) |
-| **Effects** | 46 video effects (82,802 B registry) with `executionProfile` backend selection (CSS/WebGL/WebGL Advanced/GPU); 22 audio effects + 2 meters; per-clip `appliedEffects[] {id,kind,params,enabled}` with `effectIds` indirection; mask-aware `apply_effects` pipeline (`renderer/lib.rs:1434`); keyframable params (`EffectControl.animatable`) | GPU fallback chain `preferred→[webgl,canvas2d]` etc.; preset save/copy-paste via `octavius_effect_*` | Some `Film Impact` FX are param shells pending shader wiring |
-| **Transitions** | ~105 kinds, 3,600+ lines GLSL, ping-pong FBO compositor, placement `IN|OUT|BETWEEN`, alignment `center|start|end`, easing including `ease-in-out-cubic`, handles `left/rightAvailableMs` with warning clamping | WebGL vs CSS per-kind selection | VR transitions are parity wrappers |
-| **Text/Captions** | `text`+`caption` clips; templates `caption-templates.ts`, per-word `getTemplateTextStyles`; 100+ fonts (font-definitions/fonts.ts), 12 categories; text styling (fill/gradient/glass background, stroke, glow, shadow), autocaption→word-level SRT→clip-per-word flow via `power-word-detection` | Animations 42+ (`animations-section.tsx`) entrance/loop/exit per-character | |
-| **Color** | Lumetri Color 7 modules (Basic/Creative/Curves/Color Wheels/HSL Secondary/Vignette/Mask) via `createColorGradingPipeline`; global grading `GlobalGradingState {enabled, params{}}` + `parse_global_grading()` + preflight validators; scopes panel (waveform/parade/vectorscope/histogram @ ~30fps) | | DaVinci-Resolve `<workspace color>` toggle (`workspace edit|color` via `setWorkspace`) |
-| **Keyframes/Masks** | Per-clip `keyframesByClip: Record<clipId, Record<property, KeyframeTrack>>` with `Keyframe{ id,value,timeMs,interpolation:linear|bezier|hold|ease* }`, `KeyframeHandle`; masks `Mask {shape oval|rect|custom, centerX/Y, radiusX/Y, points[], handleIn/Out, feather,opacity,expansion,inverted}` + `CustomMaskSegment`; ports via `octavius_keyframe_*/mask_*` | `SET_KEYFRAME_TRACK/REMOVE/CLEAR` bulk commands | Curve editor Revert uses `cancelBatch(restore)` |
-| **Media/Audio** | Native probe `octavius_probe_media` (kind/dims/fps/hash/size/mime), `octavius_import_media` (`ADD_MEDIA_ASSET` + sha256), native thumb `octavius_extract_thumbnail`, audio graph panel (`audioGraphPanelOpen`), 22 DSP FX + meters, `AudioSink` following transport | `nativeOptIn` toggle gates `pickMedia` (browser keeps blob+OPFS when off) | |
-| **Rotoscope** | `octavius_core` clip flags `isRotoscopeSubject/matteSetId/matteVersion/matteQuality`, IndexedDB matte store + MediaPipe Selfie Segmentation worker, `roto-subject.tsx` compositing, `sendTextBehindRotoscopeSubject` lane rule | First-frame matte `first_frame_mask` + brush `refine` Python endpoints additive | |
-| **Preview** | Remotion live player + `bakeSegmentFrames` (`MediaRecorder` 8 Mbps `webm`), transport clock mirroring (`engine playing == store is_playing` invariant `lib.rs:4539`), `FrameCache` per-frame LRU, `SnapshotCache` (`Arc<Project>` clone per frame) gated by `is_render_relevant`, newest-wins scheduler + `PreviewRing` delivery | Native preview opt-in `default_preview_enabled()==false` until GATE 2 | Screen capture overlay / custom guides `PreviewGuideState` |
-| **Agent X (AI)** | 176 capabilities / 162 tools / 17 profiles / 32 families; capability-planner request scoping; approval cards for destructive tools; agent run state machine (10 states); streaming + non-streaming; 2-turn agent probe; vault-authoritative provider activation; webview+native dual trace | Browser tools only in `deep_browser`/`extract` profiles; `inspect_frame` requires vision | |
-| **Browser agent** | Visible Chromium/Edge session via CDP worker; typed perceive/act with trust tags + verification evidence; visible OS cursor (12×8 ms) with CDP-fallback report; one-time session+page-state-bound authorization; ownership lockout; research session; media/search extractors | | OMF/AAF/EDL listed as placeholders |
-| **Interchange** | Connector `classify`→`buildBakeGroups`→`buildPrunedSnapshot`→`buildPackage` (`project.xml` XMEML + `captions.srt` + `manifest.json` + `media/` + `baked/R-*.mov`); runtime `package_inner`/`bake_inner` (Prores 4444 `yuva444p10le`, handles=0, alpha flag); `runConnectorExport` staging `blob:→runtime://sha256` | Handles = user `handles` knob; bake windows merge overlap deterministically | |
-| **Captions** | 15-step pipeline (see Sidecar 2); job API + WebSocket progress; `power-word-detection/frontend` `createJob`/`PlaybackController`; editor auto-caption modal wiring `ai/` | | |
-| **Project I/O** | `octavius_project_save/load/hydrate` (bare JSON + legacy envelope, loud on shape mismatch), `Store.replace_project` (drops history+ bumps revision, emits `project-changed`), `FileDialog` pickers, history 10 (web) / 120 (native) with `beginBatch/endBatch` coalescing | | `Save As / Save a Copy / Save as Template` placeholders |
-
-## Tech Stack (pinned)
-
-| Layer | Deps | Version |
+| Layer | Dependency | Version |
 |---|---|---|
 | **Web** | `next` | `^16.0.7` |
 | | `react` / `react-dom` | `^19.0.0` |
-| | `typescript` | `^5` |
-| | `remotion` / `@remotion/*` | `4.0.448` (player, renderer, lottie, transitions, shapes, media-utils, three, paths, cli) |
-| | `tailwindcss` / `@tailwindcss/postcss` | `^4` / `^4` |
+| | `remotion` + `@remotion/{cli,renderer,three,transitions,shapes,paths,media-utils,lottie}` | `4.0.448` |
 | | `@ffmpeg/ffmpeg` / `core` / `util` | `^0.12.15` / `^0.12.10` / `^0.12.2` |
-| | `@google/genai` | `^1.6.0` |
-| | `ai` / `@ai-sdk/openai-compatible` / `@ai-sdk/react` / `@ai-sdk/provider` | `^7.0.83` / `^3.0.39` / `^4.0.86` / `4.0.8` |
-| | `zustand` | `^5.0.14` |
-| | `@tanstack/react-query` (+devtools) | `^5.81.5` |
-| | `framer-motion` / `motion` | `^11.18.2` / `^12.12.1` |
-| | `@radix-ui/*` | 11 primitives (accordion/avatar/checkbox/collapsible/dialog/dropdown-menu/label/popover/progress/scroll-area/select/separator/slider/slot/switch/tabs/toast/toggle/toggle-group/tooltip) |
-| | `kysely` / `pg` | `^0.28.2` / `^8.16.3` |
-| | `zod` | `^3.25.3` |
-| | other | `twgl.js ^7`, `mediainfo.js ^0.3.7`, `@mediapipe/tasks-vision 0.10.18`, `comlink ^4`, `jszip ^3`, `shiki 1`, `lucide-react ^0.511`, `next-themes ^0.4.6`, `vaul ^1.1.2`, `cmdk ^1.1.1`, `culori ^4`, `tinycolor2 ^1.6`, `remeda 2`, `lottie-web ^5.13`, `cheerio ^1.2`, `axios ^1.10`, `idb-keyval ^6`, `@stripe/stripe-js ^4.10`, `@vercel/analytics ^1.4`, `socket.io-client ^4.8.1`, `react-resizable-panels ^3`, `react-dropzone ^14`, `react-markdown 10`, `remark-gfm 4`, `biome 1.9.4`, `tsx ^4.20.3` |
-| **Engine (Rust)** | `serde/serde_json` | `1` |
-| | `uuid` | `1` v4 serde |
-| | `parking_lot` | `0.12` |
-| | `tokio` | `1` (time/fs/io-util in shell; full in export) |
-| | `cpal` | `0.15` |
-| **Export (Rust)** | `wgpu` | `0.19` |
-| | `ffmpeg-next` | `6` |
-| | `symphonia` | `0.5 all` |
-| | `rubato` | `0.14` |
-| | `axum` | `0.7 multipart` |
-| | `reqwest` | `0.12 blocking` |
-| | `mp4` | `0.14` |
-| | `ab_glyph` / `image` / `rayon` | `0.2` / `0.25` / `1.10` |
-| | `tokio-tungstenite` | `0.24` |
-| **Shell (Rust)** | `tauri` | `2` protocol-asset |
-| | `tauri-plugin-dialog` / `tauri-plugin-fs` | `2` |
-| | `reqwest` | `0.12 json+stream+multipart` |
-| | `keyring` | `3` windows-native |
-| | `zeroize` | `1` |
-| | `rfd` | `0.14` |
-| | `png` / `base64` | `0.17` / `0.21` |
-| | `webview2-com` / `windows` (Windows only) | `=0.38.2` / `=0.61.3` |
-| **Connector** | `typescript` | `^5.9.3` dev |
-| **Browser runtime** | (none) | zero runtime deps, Node ≥ 22 |
-| **Caption** | `groq` (whisper-large-v3 + llama-3.3-70b) + `whisperx` + `wav2vec2` + `sentence-transformers paraphrase-multilingual-MiniLM-L12-v2` + `librosa` + `pydub` + `fastapi`/`uvicorn`/`aiosqlite` | `requirements.txt` |
-| **Caption frontend** | `next` / `react` / `tailwindcss` / `zustand` | `14.2.29` / `^18.3.1` / `^3.4.17` / `^5.0.14` |
+| | `ai` / `@ai-sdk/{react,openai-compatible}` | `^7.0.83` / `^4.0.86` / `^3.0.39` |
+| | `tailwindcss` / `@tailwindcss/postcss` | `^4` |
+| | `zustand` / `zod` / `kysely` / `framer-motion` | `^5.0.14` / `^3.25.3` / `^0.28.2` / `^11.18.2` |
+| | `@octavius/connector` | `file:../../connector` |
+| | `@biomejs/biome` / `tsx` / `typescript` | `1.9.4` / `^4.20.3` / `^5` |
+| **Engine (Rust)** | `serde` / `serde_json` / `uuid` / `thiserror` / `anyhow` / `parking_lot` | `1` / `1` / `1` v4+serde / `1` / `1` / `0.12` |
+| | `cpal` (optional, `audio-device` feature) | `0.15` |
+| **Export (Rust)** | `wgpu` / `ffmpeg-next` / `symphonia` / `rubato` | `0.19` / `6` / `0.5 all` / `0.14` |
+| | `axum` / `reqwest` / `tokio` / `tokio-tungstenite` | `0.7 multipart` / `0.12 blocking` / `1 full` / `0.24` |
+| | `mp4` / `ab_glyph` / `image` / `rayon` / `num-rational` | `0.14` / `0.2` / `0.25` / `1.10` / `0.4` |
+| **Shell (Rust)** | `tauri` | `2` `protocol-asset` |
+| | `tauri-plugin-dialog` / `tauri-plugin-fs` / `@tauri-apps/cli` | `2` / `2` / `^2` |
+| | `keyring` / `zeroize` / `rfd` | `3 windows-native` / `1` / `0.14` |
+| | `tungstenite` | `0.24` (raw CDP WebSocket) |
+| | `png` / `base64` / `sha2` / `hex` | `0.17` / `0.21` / `0.11.0` / `0.4.3` |
+| | `webview2-com` / `windows` (Windows only, exact pins) | `=0.38.2` / `=0.61.3` |
+| **Browser** | Chromium for Testing | **157.0.8090.0** (pinned + SHA-256, build-failing gate) |
+| **Connector** | `typescript` / `tsx` | `^5.9.3` / `^4.23.13` |
+| **Caption backend** | `whisperx` · `faster-whisper` · `groq` · `sentence-transformers` · `pyspellchecker` · `librosa` · `soundfile` · `numpy` · `langdetect` · `pydub` · `fastapi` · `uvicorn[standard]` · `aiosqlite` · `python-multipart` · `aiofiles` · `python-dotenv` · `websockets` | 17 packages, **no version pins** |
+| **Caption frontend** | `next` / `react` / `tailwindcss` / `zustand` | `14.2.29` (exact) / `^18.3.1` / `^3.4.17` / `^5.0.14` |
 
-## Installation & Running
+> **No root workspace file.** There is no root `package.json`, `pnpm-workspace.yaml`, or `Cargo.toml`. Lockfiles are per-subtree, and there are **three independent Cargo workspaces** (`rust/engine`, `rust/export`, `apps/desktop/src-tauri`) each with its own `Cargo.lock` — `cargo` must be invoked per manifest.
+>
+> **One toolchain pin exists in the whole repo:** `rust/export/rust-toolchain.toml` (`channel = "stable"`). No `.nvmrc`, no `packageManager`, no `engines` in any `package.json`. Node 20 and pnpm 10 appear **only in CI**.
 
-> **Package manager:** `pnpm` for the editor workspace. Do **not** run `npm install` inside `apps/editor-ui` — it creates a conflicting `package-lock.json`.
+---
+
+## 🚀 Installation & Running
+
+> **Package manager:** `pnpm`. Do **not** run `npm install` inside `apps/editor-ui` — it creates a conflicting `package-lock.json` next to `pnpm-lock.yaml`.
 
 ```bash
-# 0) Clone
-git clone https://github.com/samm329-ui/AutoCaptionSoftware.git
+# ── 0) Clone ────────────────────────────────────────────────────────────────
+git clone https://github.com/samm329-ui/Octavius_Studio_Native.git
 cd Octavius_Studio_Native
 
-# 1) Web editor — Next.js (http://localhost:3000)
+# ── 1) Web editor — Next.js on http://localhost:3000 ────────────────────────
 cd apps/editor-ui
 pnpm install
-pnpm dev            # webpack stable (scripts/dev-stable.js)
-# or pnpm dev:turbo
-pnpm build          # tsc -p ../../connector/tsconfig.json && next build
-pnpm lint && pnpm typecheck
-pnpm test           # node --import tsx --test tests/*.test.ts  (197 suites)
+pnpm dev              # webpack (scripts/dev-stable.js) — crash-restarting supervisor
+pnpm dev:turbo        # or turbopack
+pnpm build            # tsc -p ../../connector/tsconfig.json && next build
+pnpm typecheck
+pnpm lint             # scoped: browser-agent + 2 tool modules + 3 contract tests
+bash -c 'pnpm test'  # 212 suites — needs a bash-like shell for the glob
 
-# 2) Desktop shell — Tauri (loads apps/editor-ui at devUrl; Rust must be installed)
+# ── 2) Desktop shell — Tauri 2 (Rust toolchain required) ───────────────────
 cd apps/desktop
-pnpm dev:web        # terminal 1: editor dev server
-pnpm dev            # terminal 2: tauri dev (spawns editor + browser runtime)
-pnpm stage:tauri-runtime   # re-stage worker + node.exe + chromium (sha256 drift guard)
+pnpm dev:web          # terminal 1 — editor dev server
+pnpm dev              # terminal 2 — tauri dev
+
 cd src-tauri
 cargo check
-cargo test          # incl. tests/smoke_startup.rs
+cargo test            # incl. tests/smoke_startup.rs
 
-# 3) Owned Chromium for the browser agent (one-time, ~350 MB)
-cd apps/desktop
-node scripts/fetch-chromium.mjs
-# until run, browser reports BROWSER_RUNTIME_UNAVAILABLE
-
-# 4) Native engine crates
-cd rust/engine
+# ── 3) Native engine ───────────────────────────────────────────────────────
+cd ../../rust/engine
 cargo check
 cargo test -p octavius-core -p octavius-app
-# isolated guards:
 cargo test -p octavius-app --test lock8_effects_boundary
 cargo test -p octavius-app changed_slices
 cargo test -p octavius-app preview_default
+
+# ── 4) Frozen export runtime ────────────────────────────────────────────────
 cd ../export
-cargo test          # 23 suites incl. bake_generates_prores_mov_with_correct_structure (needs ffmpeg/ffprobe)
+cargo test            # 39 test files; needs ffmpeg/ffprobe for the bake suite
 
-# 5) Connector (standalone, built as part of editor build)
-cd connector
-npm run build       # tsc -p tsconfig.json → dist/
-npm test            # classifier / manifest / compatibility matrix
+# ── 5) Connector ────────────────────────────────────────────────────────────
+cd ../../connector
+npm install && npm run build && npm test    # 6 suites
 
-# 6) Browser agent runtime (zero-dep Node worker)
-cd services/browser-agent-runtime
-node --test "test/**/*.test.mjs"   # 26 suites against a fake CDP
-
-# 7) AI caption backend + frontend (requires Python 3.10+, FFmpeg, GROQ_API_KEY)
-cd power-word-detection
+# ── 6) AI captions — Python 3.10+, FFmpeg, GROQ_API_KEY ────────────────────
+cd ../power-word-detection
 pip install -r requirements.txt
-cp .env.template .env   # set GROQ_API_KEY=gsk_... and FFMPEG_PATH
-python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000  # http://localhost:8000/docs
-# Windows one-click: start.bat  (installs deps + starts both backend & frontend)
-# Vite→Next frontend (separate):
-cd frontend
-pnpm install && pnpm dev   # or: npm run dev
+cp .env.template .env        # set GROQ_API_KEY and FFMPEG_PATH
+python -m uvicorn backend.main:app --reload --port 8000
+#   → http://localhost:8000/api/health
+# Windows one-click: start.bat
+
+cd frontend && pnpm install && pnpm dev      # Next 14 caption UI
 ```
 
-**Ports:** web `3000`, caption backend `8000`, native export runtime `9876 WS + 9877 HTTP` (when sidecar running), connector zip download `127.0.0.1:{port}/exports/`.
+**Ports:** web `3000` · caption backend `8000` · export runtime serves `127.0.0.1:{port}/exports/` · connector zip downloads from the same origin.
 
-**Rotoscope:** runs entirely client-side (`src/features/editor/rotoscope/browser/` worker + IndexedDB) — menu `Rotoscope Subject…` / Window ▸ Rotoscope Panel / navbar Rotoscope button all open `RotoscopePanel`; no Python dependency.
+**Browser runtime:** Chromium 157 lives at `apps/desktop/src-tauri/browser-runtime/`. ⚠️ **Only `manifest.json` and `README.txt` are committed** — the ~350 MB payload is gitignored (`.gitignore:207-209`), so a fresh clone has **no browser binary** until you populate it. `build.rs` fails the build if the staged manifest does not validate. There is no `fetch-chromium.mjs` any more. Resolution order: `OCTAVIUS_BROWSER_EXE` → `<exe-dir>/browser/chrome.exe` → `chromium.exe` → pinned dev path.
 
-## Verification & Guards
+**Rotoscope** runs entirely client-side (`rotoscope/browser/` worker + IndexedDB) — no Python dependency.
 
-All runnable; all expected to pass on `main`:
+---
+
+## 🛡️ Verification & Guards
+
+### The tripwire ✅ — passes right now
+
+```bash
+node verify/bridge-wiring-gate.mjs --recount
+```
+
+```
+bridge-wiring gate — ledger §10.5 / App. F.6 / GATE 1.1
+-----------------------------------------------------
+EditorCommand variants      : 97
+Tauri commands defined      : 129
+Tauri commands registered   : 129
+UI bridge callers           : 125
+Allow-listed wired surfaces : 123
+-----------------------------------------------------
+
+OK (recount)
+```
+
+`verify/bridge-wiring-gate.mjs:325` `run()` enforces **six rules**:
+
+1. Every command in `generate_handler![]` has a matching `fn octavius_*`. The inverse is a **warning** only ("dead endpoint").
+2. Every UI invocation is wired — FAILs on an un-allow-listed core-plugin command, a malformed `plugin:`, an unregistered command, or a registered-but-un-allow-listed one.
+3. `@tauri-apps/*` imports and `octavius://` event names count as wiring.
+4. **Stale** allow-list entries FAIL (an allow-listed command the shell does not register).
+5. **Unused** allow-list entries FAIL.
+6. **Provability** — each of the 123 entries needs a non-blank `reason`, a non-blank `ledger` anchor, and a `contractTest` that (a) stays inside the repo, (b) matches `/\.(test|spec)\.(ts|tsx|js|jsx|mjs)$/`, (c) **exists**, and (d) actually references the surface as a string literal after comment stripping.
+
+> A gate that has never failed is not a gate — `verify/bridge-wiring-gate.test.mjs` runs the **negative tests first** in CI, proving the tripwire fires.
+
+### Other guards ✅
+
+```bash
+node verify/upload-store-facade-gate.mjs
+# PASS — the timeline path routes lane/clip through the facade.
+```
+
+Guards **Lock 1** (one dispatch facade): `upload-store.ts` may not call `engineStore.dispatch(addTrack(` / `addClip(` directly, and `motion-graphics-tools.ts` may contain **no** bare `engineStore.dispatch(` at all — reads via `getState()` stay legal. Both must still reference `dispatchEditorCommand(s)`.
+
+### Guard matrix
 
 | Check | Command | Guards |
 |---|---|---|
-| Bridge wiring tripwire | `node verify/bridge-wiring-gate.mjs` | Every UI `invoke`/`plugin:`/`octavius://` reaches a registered Tauri command + allow-list entry (I.10.2). Runs in CI on **every** push/PR (no path filter — a nested `invoke(...)` must not slip past review). Each of the 108 allow-list entries needs `reason` + `ledger` anchor + a `contractTest` file that exists and references the surface. |
-| Bridge wiring negative tests | `node verify/bridge-wiring-gate.test.mjs` | Proves the tripwire actually fires (a gate that has never failed is not a gate) |
+| Bridge wiring | `node verify/bridge-wiring-gate.mjs` | Every UI `invoke` / `plugin:` / `octavius://` reaches a registered command + allow-list entry |
+| Bridge negative | `node verify/bridge-wiring-gate.test.mjs` | Proves the tripwire actually fires |
+| Upload facade | `node verify/upload-store-facade-gate.mjs` | Lock 1 — one dispatch path |
 | Lock 8 boundary | `cargo test -p octavius-app --test lock8_effects_boundary` | No effect/transition DSP leaks into Rust |
 | Lock 3 slices | `cargo test -p octavius-app changed_slices` | `changed_slices()` names real `Project` fields |
 | Lock 6 policy | `cargo test -p octavius-app preview_default` | Native preview stays opt-in until proof |
 | Lock 2 authority | `node --import tsx --test apps/editor-ui/tests/native-authority-contract.test.ts` | Rust is sole writer in native mode |
-| Canonical text parity | `.github/workflows/canonical-parity.yml` (path-scoped) | TS + Rust + transition-GPU parity gates + perf budgets (TS golden writer ≤ 1000 ms, Rust parity gate ≤ 500 ms) |
-| Parity | `verify/parity/` harness + `RUST_CONVERSION_LEDGER.md` | Web vs native project JSON byte-identical |
-| Runtime drift | `node apps/desktop/scripts/stage-tauri-runtime.mjs` (`OCTAVIUS_REQUIRE_RUNTIME_SYNC=1`) | Staged browser worker is byte-identical to `services/browser-agent-runtime/src` |
-| Startup smoke | `cargo test -p octavius-tauri-shell --test smoke_startup` | Shell boots, probes logs |
+| Browser perception | `node --import tsx --test apps/editor-ui/tests/browser-perception-contract.test.ts` | The retired Node worker **stays** retired |
+| Startup smoke | `cargo test -p octavius-tauri-shell --test smoke_startup` | Shell boots and probes |
+| Canonical parity | `.github/workflows/canonical-parity.yml` | 4 jobs: `ts-parity`, `rust-parity`, `transition-parity`, `perf-budget` |
 
-**CI workflows (`.github/workflows/`):**
+### CI workflows (2)
 
-- `bridge-wiring-gate.yml` — **always-on** (no path filter). Negative tests first, then the real invariant + the A11 recount (command-surface counts printed on every run so drift is visible in the log).
-- `canonical-parity.yml` — path-scoped to `specs/canonical-text-schema/**`, `canonical*.ts`, `caption-*-evaluator.ts`, `caption-layout.ts`, `rust/export/crates/evaluation/src/{canonical,word_resolve,typography_eval,transition_eval,clip_eval}.rs`, `canonical_parity_test.rs`, `transition_parity_18.rs`, `gpu/src/{executor,shaders}.rs`, `render-graph/src/builder.rs`. Four jobs: `ts-parity` (golden write + parity gate + schema validation), `rust-parity` (`canonical_parity_test` + `ner-evaluation` lib), `transition-parity` (`transition_parity_18`, GPU preferred / CPU fallback), `perf-budget` (needs ts+rust; TS ≤ 1000 ms, Rust ≤ 500 ms).
+| Workflow | Trigger | Jobs |
+|---|---|---|
+| `bridge-wiring-gate.yml` | **always** — bare `on: push, pull_request`, **no path filter** (deliberate: a nested `invoke(...)` must not slip past review) | 1 job, 4 steps |
+| `canonical-parity.yml` | path-scoped to the canonical schema, render/evaluation sources, GPU executor + shaders, render-graph builder | `ts-parity`, `rust-parity`, `transition-parity`, `perf-budget` (TS ≤ 1000 ms, Rust ≤ 500 ms) |
 
-**Plan docs (read before picking up native work):** `system_INFO/NATIVE_MIGRATION_PLAN_V2.md` (8 locks, Phases 0–14), `docs/NATIVE_PARITY_MEMORY.md` (live per-surface ownership & gate results), `docs/NATIVE_IMPLEMENTATION_MEMORY.md` (D3 blob-vs-native decisions, unpark log), `system_INFO/RUST_CONVERSION_LEDGER.md` (per-command ledger anchors), `system_INFO/AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md` + `system_INFO/agent-x-implementation-plan/` (11-part Agent X plan), `graft/INDEX.md` for the indexed graph. Only the source is truth — docs summarize.
-
-## Repo Facts
-
-| Fact | Value |
-|---|---|
-| Commits | 2651 |
-| Contributor | samm329-ui (sole) |
-| Active range | 2026-09-14 → 2026-10-02 |
-| Graft-indexed | 1691 files · 16497 symbols · 32202 edges |
-| Rust workspaces | 3 (`rust/engine`, `rust/export`, `apps/desktop/src-tauri`) |
-| Rust crates | 4 engine + 17 export + 1 shell + 1 excluded bootstrap + sdk |
-| Tauri commands | 114 (12 domains) |
-| Allow-list entries | 108 |
-| AppState fields | 22 |
-| Agent X | 176 capabilities · 162 tools · 17 profiles · 32 families |
-| Browser protocol | v1.2 · 6 session + 4 tab + 8 page + 15 input + 2 download commands |
-| Browser runtime | zero-dep Node worker · 26 test suites · fake-CDP harness |
-| Editor UI | 845 files / 30 subsystem dirs · 197 test suites · 14 API routes |
-| Effects / transitions / audio FX | 46 / ~105 / 22 (+2 meters) |
-| Fonts | 100+ in 12 categories |
-| Test suites (total) | 197 editor-ui + 26 browser + 23 export + 6 engine + 6 connector + 2 python + 1 smoke |
-| CI workflows | 2 (bridge-wiring-gate always-on; canonical-parity path-scoped) |
-| Indexing | `graft/` — `graft map` / `ask` / `grep` / `skeleton` / `callers` |
+> The push and pull-request path filters in `canonical-parity.yml` are **not identical** — the PR list adds `transition_parity_18.rs`, `gpu/src/{executor,shaders}.rs`, `evaluation/src/{types,transition_catalog}.rs`, and `render-graph/src/builder.rs`.
 
 ---
 
-*Built for creators who want NLE-grade timeline, GPU effects, AI captions, and a grounded browser agent without leaving the canvas — web today, Tauri-native tomorrow, same project JSON either way.*
+## 📚 Document Index
 
+| Document | Size | What it is |
+|---|---:|---|
+| `docs/system_INFO/NATIVE_MIGRATION_PLAN_V2.md` | ~41 KB | **The approved plan.** Eight architectural locks, Phases 0–14. Explicitly out of scope: effect DSP math, transition shader execution |
+| `docs/system_INFO/RUST_CONVERSION_LEDGER.md` | ~190 KB | Largest doc. Per-command TS ↔ Rust ledger with `file:line` anchors |
+| `docs/NATIVE_PARITY_MEMORY.md` | ~47 KB | Live per-surface ownership, gate results, open/parked scopes |
+| `docs/NATIVE_IMPLEMENTATION_MEMORY.md` | ~21 KB | Reread anchor for implementation turns — current position, files touched, gates, rust-core protocol rules |
+| `docs/system_INFO/AGENT_X_IMPLEMENTATION_PLAN.md` | ~30 KB | Final plan v4.1, LOCKED — one active provider/credential/model per session |
+| `docs/system_INFO/AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md` | ~66 KB | Agent X interactive browser specification |
+| `docs/browser-architecture-contract.md` | ~7 KB | The frozen 12-invariant browser contract *(partially stale — see below)* |
+| `docs/release/CHROMIUM_CUTOVER_NOTES.md` | ~12 KB | What shipped in the Chromium cutover and what remains |
+| `docs/system_INFO/CHROMIUM_CUTOVER_PLAN.md` | ~50 KB | The cutover plan itself |
+| `docs/story/history.md` | ~6.5 KB | Why this exists: pure-web export was losing customers |
+| `docs/system_INFO/docs/` | 11 `.docx` | Architecture document set (`00_Repository_Architecture_Map` … `10_Editor_Feature_Implementation_Index`) |
+| `specs/canonical-text-schema/` | 20 fixtures + 20 goldens | The canonical text schema, feature registry, field inventory, perf budgets |
+| `rust/engine/docs/native/` | 22 inventories | Generated by `rust/engine/tools/` — the migration audit trail |
 
+`docs/system_INFO/` holds **40** markdown files, plus `Issues/` (9 audits), `agent-x-implementation-plan/` (11 parts), and `docs/` (11 `.docx`).
 
+---
 
+## 🔢 Repo Facts
 
+| Fact | Value |
+|---|---|
+| Commits | **3,259** |
+| Tracked files | **2,098** |
+| Contributor | `samm329-ui` (sole) |
+| Active range | 2026-09-14 → 2026-10-09 |
+| Tauri commands | **129** (12+ domains, all `octavius_*`) |
+| Allow-listed surfaces | **123** |
+| `AppState` fields | **24** |
+| UI bridge callers | **125** |
+| EditorCommand variants (Rust) | **97** · (TS union) **85** |
+| Agent X | 188 capabilities · 185 tools · 32 families · 18 profiles · 10 run states |
+| Browser commands | 33 `octavius_browser_*` |
+| Browser protocol | `PROTOCOL_VERSION = "1.2"` — now an in-process command enum, not a wire protocol |
+| Tauri events | 12 distinct `octavius://` names |
+| Editor UI | 995 `src/` files · 850 in `features/editor` · 29 subsystems · 212 test suites · 15 API routes |
+| Effects / transitions / audio FX | 46 / 67 / 24 |
+| Fonts | 124 definitions (15 categories) · 992 records |
+| Rust workspaces | 3 (`rust/engine`, `rust/export`, `apps/desktop/src-tauri`) |
+| Rust crates | 4 engine + 16 export + `tests` + 1 excluded bootstrap + TS sdk |
+| Rust lines | engine 64,924 · export 84,608 · shell 66 files / 2,440 KB |
+| Test files | 212 editor-ui · 39 export · 6 connector · 6 engine · python |
+| CI workflows | 2 |
+| Chromium | 157.0.8090.0 (pinned + SHA-256) |
+| Docs | 60 markdown + 11 `.docx` |
 
+---
 
+## ⚠️ Known Drift (Do Not Trust)
 
+Verified defects found while auditing this repository. Listed because a README that hides them is worse than no README.
+
+| # | Issue | Evidence |
+|---|---|---|
+| 1 | **`packaging/scripts/build-release.ps1` cannot build.** It runs `cargo build --release --bin OctaviusStudio` from `apps/desktop`. The only declared bin is `octavius-tauri-shell` (`src-tauri/Cargo.toml:8`), and there is **no `apps/desktop/Cargo.toml`**. Step 1 fails on both counts. | `build-release.ps1:14-26` |
+| 2 | **The MSI omits the browser runtime.** The release script treats a missing Chromium as fatal ("a release whose browser is missing is a release whose entire Agent X browser feature is dead"), stages it into the ZIP — then `Product.wxs` installs only `OctaviusStudio.exe`, `ffmpeg.exe`, `ffprobe.exe`. | `Product.wxs:13-26` |
+| 3 | **`pnpm test` is shell-dependent.** The glob `tests/*.test.ts` is expanded by the shell, so it fails under PowerShell/cmd. CI never runs the script — it invokes files directly. | `package.json:18` |
+| 4 | **Stale AI counts in code comments.** `tool-catalog.ts:5` and `tool-profiles.ts:15` both say "162 registry tools / 45 reachable / 117 stripped". The registry is **185**. | verified against `registry.ts` |
+| 5 | **A cited test does not exist.** `tool-catalog.ts:16` names `tests/tool-catalog.test.ts` as the enforcing test. No such file exists anywhere in the repo. | verified |
+| 6 | **`browser/host.rs` carries dead architecture.** Its module docs describe WebView2 in a `WS_CHILD` window, its error codes are `BROWSER_HOST_{ENV_FAILED,RUNTIME_BROKEN,CONTROLLER_FAILED}`, and the entire COM implementation is `#[cfg(all(windows, test))]`. `BrowserHost` is now a one-field newtype (`host.rs:598-601`) delegating to `chromium_host::Shared`. | `host.rs:1-71`, `:598-601`, `:1013` |
+| 7 | **`docs/browser-architecture-contract.md` premise is stale.** It states the webpage is native WebView2. Production runs packaged `chrome.exe` with a reparented HWND over WebSocket CDP. Invariants #4 and #5 read differently against that reality. | `browser-architecture-contract.md:5` |
+| 8 | **`docs/system_INFO/cef-integration-status.md` is superseded.** Its path line ends `BrowserHost → cef_host → CEF`. No `cef_host` module exists. The C ABI survives in exactly one live reference — `cdp_client.rs` — plus the gated `native/cef-host/` tree. | `mod.rs:1-36` |
+| 9 | **`CHROMIUM_CUTOVER_NOTES.md` lists a blocked edit that has landed.** Edit 1 (adding `&self.inner` to `chromium_host::auth_prompt`) is present at `host.rs:872-874`. Edits 2–4 appear unapplied. | `host.rs:872` |
+| 10 | **`ffmpeg-next` is a dead workspace dependency** in `rust/export` — declared at `Cargo.toml:64`, referenced by no crate. | `rust/export/Cargo.toml:64` |
+| 11 | **`apps/desktop/package.json` description references `../video-editor`** — a path that does not exist. | `package.json:5` |
+| 12 | **`octavius_cef.cpp` at the repo root is 0 bytes.** The real source is `native/cef-host/src/octavius_cef.cpp` (1,464 lines). CEF deletion is gated, not done. | `git ls-files` |
+| 13 | **Caption pipeline step 11 (global consistency pass) is a deliberate no-op**, commented out with the reason *"passing the entire text through the LLM destroys the exact chunk-level temporal boundaries"* — while the surrounding steps are numbered as if it runs. Steps 8 and 9 are also interleaved (9 executes at `:131`, 8 at `:141`), so the numbering does not match execution order. | `main.py:172-174` |
+| 15 | **A fresh clone has no browser binary.** `.gitignore:207-209` excludes `browser-runtime/*` and re-admits only `manifest.json` + `README.txt`. | `.gitignore:207` |
+| 14 | **No `LICENSE` file is tracked**, though both Cargo workspaces declare `license = "MIT"`. | `git ls-files` |
+
+---
+
+<div align="center">
+
+**Built for creators who want NLE-grade timeline, GPU effects, AI captions, and a grounded browser agent — without leaving the canvas. Web today, Tauri-native tomorrow, same project JSON either way.**
+
+<sub>Next.js · React · Rust · Tauri · wgpu · ffmpeg · Chromium · WhisperX</sub>
+
+</div>
