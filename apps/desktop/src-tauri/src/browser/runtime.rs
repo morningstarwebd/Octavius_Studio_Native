@@ -25,6 +25,29 @@ use super::protocol::PROTOCOL_VERSION;
 /// could drift, and a drift in the wrong direction was invisible to both sides.
 const MAX_SCROLL_DELTA: f64 = 2000.0;
 
+/// Announce one download lifecycle step to the React panel.
+///
+/// The CEF host announces a download through `OnBeforeDownload` and tracks it
+/// until completion; this surfaces the same three states (`started`, `progress`,
+/// `completed`/`failed`) the WebView2 `DownloadStarting`/`StateChanged` pair
+/// used to raise, so the panel needs no new dialect.
+fn emit_download_event(
+    app: &tauri::AppHandle,
+    phase: &str,
+    record: &super::host::DownloadRecord,
+) {
+    let payload = serde_json::json!({
+        "phase": phase,
+        "id": record.id,
+        "url": record.url,
+        "filename": record.filename,
+        "path": record.path,
+        "bytesReceived": record.bytes_received,
+        "totalBytes": record.total_bytes,
+    });
+    eprintln!("DL_EMIT phase={phase} id={}", record.id);
+    let _ = app.emit("octavius://browser-download", payload);
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserObservation {
@@ -650,9 +673,14 @@ impl BrowserRuntimeManager {
         }
         self.embedded_owners
             .insert(tab.clone(), super::perception::model::Owner::User);
+        // The user's clicks just created page state the agent has never seen.
+        // The cached PageModel still describes the pre-takeover page; the very
+        // next agent action after resume must perceive afresh, not act on
+        // refs the human has invalidated (cutover plan SS21).
+        self.models.forget(&tab);
         ai_trace(
             "browser-ownership",
-            format!("human takeover applied to {tab}"),
+            format!("human takeover applied to {tab}; perception cache invalidated"),
         );
         // The panel learns from the same stream it always reads; the owner is
         // derived from the next observation, and this makes the view current now.
@@ -1071,6 +1099,7 @@ impl BrowserRuntimeManager {
         host.navigate(app, tab, url)
             .map_err(|error| format!("DOWNLOAD_FAILED: {error}"))?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut announced = false;
         loop {
             let newest = host
                 .downloads_snapshot()
@@ -1078,6 +1107,10 @@ impl BrowserRuntimeManager {
                 .rev()
                 .find(|record| !before.contains(&record.id));
             if let Some(record) = newest {
+                if !announced {
+                    announced = true;
+                    emit_download_event(app, "started", &record);
+                }
                 match record.state {
                     super::events::DownloadState::Completed => {
                         let name = filename
@@ -1086,6 +1119,7 @@ impl BrowserRuntimeManager {
                         self.downloads.insert(record.id.clone(), name.clone());
                         self.download_sources
                             .insert(record.id.clone(), record.url.clone());
+                        emit_download_event(app, "completed", &record);
                         return Ok(serde_json::json!({
                             "id": record.id,
                             "filename": name,
@@ -1096,6 +1130,7 @@ impl BrowserRuntimeManager {
                         }));
                     }
                     super::events::DownloadState::Interrupted => {
+                        emit_download_event(app, "failed", &record);
                         return Err(format!(
                             "DOWNLOAD_FAILED: {}",
                             record.error.clone().unwrap_or_else(|| format!(
@@ -1104,7 +1139,9 @@ impl BrowserRuntimeManager {
                             ))
                         ));
                     }
-                    super::events::DownloadState::InProgress => {}
+                    super::events::DownloadState::InProgress => {
+                        emit_download_event(app, "progress", &record);
+                    }
                 }
             }
             if std::time::Instant::now() > deadline {
