@@ -1,4 +1,7 @@
 pub mod act;
+pub mod chromium;
+pub mod chromium_host;
+pub mod cdp_client;
 pub mod collect;
 pub mod cursor;
 pub mod dispatch;
@@ -7,6 +10,7 @@ pub mod embedded;
 pub mod events;
 pub mod host;
 pub mod interaction;
+pub mod native_input;
 pub mod path_policy;
 pub mod perception;
 pub mod protocol;
