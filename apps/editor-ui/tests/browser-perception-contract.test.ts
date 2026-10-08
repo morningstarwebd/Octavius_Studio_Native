@@ -307,10 +307,9 @@ test("no makra string survives anywhere in the repo", () => {
 	// in a stack trace. Checked across every source tree, not just the ones that
 	// used it.
 	const roots = [RUST_SRC, join(REPO, "apps/editor-ui/src")];
-	/** @type {string[]} */
-	const hits = [];
+	const hits: string[] = [];
 	for (const root of roots) {
-		let candidates;
+		let candidates: string[];
 		try {
 			candidates = [
 				...filesUnder(root, ".mjs"),
@@ -369,46 +368,75 @@ test("there is no external browser-automation dependency", () => {
 	}
 });
 
-test("there is no second browser process, and one profile for the one that exists", () => {
-	// §0.D.3, restated after the legacy runtime was removed. Two browsers means
+test("there is no second browser process, and one Octavius-owned profile", () => {
+	// §0.D.3, restated for the packaged-Chromium substrate. Two browsers means
 	// the agent drives one and the user watches another, which is the failure the
 	// entire single-session design exists to prevent.
 	//
-	// The single profile comes from the WebView2 environment, which takes a
-	// user-data directory directly (`CreateCoreWebView2EnvironmentWithOptions`),
-	// so the profile is owned by the browser engine rather than by a command line
-	// we wrote.
+	// The profile IS ours: one Chromium process, launched once, with exactly one
+	// `--user-data-dir` under Octavius's app data. That is what makes cookies,
+	// logins and history persist across restarts without ever touching the
+	// user's own Chrome or Edge profile.
 	const rust = rustFiles(RUST_SRC).map((file) =>
 		code(readFileSync(file, "utf8")),
 	);
 
+	// `user-data-dir` appears exactly once: one launch, one Octavius-owned
+	// profile. Two would be a second browser, or two browsers fighting over one.
 	assert.equal(
 		rust.filter((body) => body.includes("user-data-dir")).length,
-		0,
-		"a --user-data-dir flag is a Chromium command line; the profile is now the WebView2 environment's",
-	);
-	assert.equal(
-		rust.filter((body) => body.includes("CreateCoreWebView2EnvironmentWithOptions"))
-			.length,
 		1,
-		"the single environment must be created exactly once — that call IS the profile",
+		"exactly one place may pass --user-data-dir: the one browser launch",
 	);
+	// A user's installed browser is never the product's browser.
 	for (const launcher of [
-		/Command::new\s*\(\s*(?:chrome|msedge|chromium|brave)/i,
-		/Command::new\s*\(\s*browser_path/i,
-		/--remote-debugging-port/,
-		/DevToolsActivePort/,
+		/Command::new\s*\(\s*["'](?:chrome|msedge|chromium|brave)\.exe["']/i,
+		/Command::new\s*\(\s*(?:chrome|msedge|chromium|brave)\b(?!\.exe)/i,
+		/"C:\\\\Program Files[^"]*\\(?:Chrome|Edge)\\/i,
 	]) {
 		assert.equal(
 			rust.filter((body) => launcher.test(body)).length,
 			0,
-			`a second browser launch path reappeared: ${launcher}`,
+			`the user's installed browser must never be launched: ${launcher}`,
 		);
 	}
+	// Exactly one place launches a browser process at all.
 	assert.equal(
-		rust.filter((body) => /\bnode\.exe\b|browser-agent-runtime/.test(body)).length,
+		rust.filter((body) => /Command::new\s*\(&?\s*exe\b/.test(body)).length,
+		1,
+		"there is exactly one browser launch path",
+	);
+	assert.ok(
+		rust.some((body) => body.includes("remote-debugging-port")),
+		"the packaged browser must be launched with a CDP endpoint",
+	);
+	assert.equal(
+		rust.filter((body) => /\bnode\.exe\b|browser-agent-runtime/.test(body))
+			.length,
 		0,
 		"the Node worker is gone; nothing may resolve or spawn it",
+	);
+});
+
+test("the browser substrate is Chromium over CDP, not CEF", () => {
+	// The migration replaced the substrate, not the product: no CEF import
+	// library, no C ABI, no CEF window, anywhere in the production Rust tree.
+	const rust = rustFiles(RUST_SRC).map(
+		(file) => [relative(file), code(readFileSync(file, "utf8"))] as const,
+	);
+
+	assert.ok(rust.length > 0, "no Rust sources were inspected");
+	for (const [file, body] of rust) {
+		assert.ok(
+			!/octavius_cef_|libcef|CefBrowser|CefWindow/i.test(body),
+			`${file} still reaches for CEF; the production browser is packaged Chromium`,
+		);
+	}
+	assert.ok(
+		rust.some(
+			([, body]) => body.includes("set_parent") || body.includes("SetParent"),
+		),
+		"native hosts the real Chromium window instead of creating a CEF child window",
 	);
 });
 
