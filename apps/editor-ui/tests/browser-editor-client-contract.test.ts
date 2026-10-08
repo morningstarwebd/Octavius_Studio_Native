@@ -73,7 +73,12 @@ test("floating browser workspace is mounted in the editor", () => {
 		"src/features/browser-agent/browser-agent-window.tsx",
 		"utf8",
 	);
-	assert.match(windowUi, /Take Control/);
-	assert.match(windowUi, /Resume Agent/);
-	assert.match(windowUi, /untrusted web content/);
+	// Surface-only contract: no Take Control / Resume Agent buttons in the
+	// panel. Takeover is automatic (native input hooks promote the human on
+	// real Chromium input) and agent-driven (browser_take_control /
+	// browser_resume tools + browserService). The panel must not duplicate
+	// browser-adjacent controls around the native surface.
+	assert.doesNotMatch(windowUi, /Take Control/);
+	assert.doesNotMatch(windowUi, /Resume Agent/);
+	assert.match(windowUi, /never renders screenshots or a fake DOM/);
 });
