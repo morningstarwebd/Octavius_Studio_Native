@@ -553,10 +553,18 @@ impl BrowserRuntimeManager {
         app: &tauri::AppHandle,
     ) -> Result<serde_json::Value, String> {
         if !host.is_live() {
-            return Err(format!(
-                "{}: the embedded browser is not running",
-                super::host::HOST_UNAVAILABLE
-            ));
+            // Split bootstrap: the browser can be visible (HWND attached) while
+            // CDP is still converging. Agent calls wait for control readiness
+            // here instead of failing on a browser the human already sees; a
+            // browser that was never opened still fails fast below.
+            if host.has_window() {
+                host.wait_cdp_live(std::time::Duration::from_secs(30))?;
+            } else {
+                return Err(format!(
+                    "{}: the embedded browser is not running",
+                    super::host::HOST_UNAVAILABLE
+                ));
+            }
         }
         let command_type = command
             .get("type")
