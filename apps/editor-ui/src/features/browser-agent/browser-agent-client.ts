@@ -506,54 +506,6 @@ export interface TabCreateEvent {
 }
 
 /**
- * Turn what a person typed in the address bar into something navigable.
- *
- * A live run typed `duckduckgo` into the address bar and got
- * `NAVIGATION_BLOCKED`. The fence was right and the input was wrong:
- * `validate_navigation_url` splits on `://`, so a bare hostname — or a plain
- * phrase — has no authority component and is refused. That is correct
- * behaviour for a security boundary and useless for an address bar, which every
- * browser in existence accepts `example.com` in.
- *
- * So the normalisation belongs HERE, at the human edge, and not in the fence:
- * weakening `validate_navigation_url` to tolerate a missing scheme would weaken
- * it for the agent too, and the SSRF rule is the one thing here that must not
- * move. Two rules, in order:
- *
- * 1. **Looks like a host** → `https://` it. A single whitespace-free token with a
- *    dot, or a bare `localhost`/bracketed IPv6/loopback host.
- * 2. **Anything else** → a search on the browser's home engine, because that is
- *    what a person typing words into a browser means. Notably NOT the agent's
- *    path: the agent types into the page visibly, and must never have its query
- *    turned into a constructed URL behind the user's back.
- *
- * Returns `null` only for input that is neither: an empty bar, or a string with
- * spaces that also looks like a malformed URL rather than a query.
- */
-export function normaliseAddressInput(raw: string): string | null {
-	const text = raw.trim();
-	if (!text) return null;
-
-	// Already a URL. Left exactly as typed — no re-writing a scheme the user chose.
-	if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
-
-	// A host: a single whitespace-free token whose FIRST segment looks like a
-	// host, optionally followed by a port and a path. The path is split off
-	// first because `example.com/some/path` is a host plus a path, and treating
-	// the whole thing as a search term would send a URL into a query string.
-	const first = text.split(/[/?#]/, 1)[0];
-	const hostOnly = first.replace(/:\d+$/, "");
-	const host = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
-	const bareHost = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
-	if (!/\s/.test(text) && (host.test(hostOnly) || bareHost.test(hostOnly))) {
-		return `https://${text}`;
-	}
-
-	// A search. Words, a phrase, or a sentence.
-	return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
-}
-
-/**
  * Every rectangle involved in placing the browser, in one comparable space.
  *
  * This is the diagnostic that settles "the browser is clipped". Three layers
@@ -584,8 +536,9 @@ export interface GeometryProof {
 
 /** One line, so it can be read out of a log or a screenshot without parsing. */
 export function describeGeometryProof(proof: GeometryProof): string {
-	const box = (r: { x: number; y: number; width: number; height: number } | null) =>
-		r ? `${r.width}x${r.height}+${r.x}+${r.y}` : "none";
+	const box = (
+		r: { x: number; y: number; width: number; height: number } | null,
+	) => (r ? `${r.width}x${r.height}+${r.x}+${r.y}` : "none");
 	return [
 		`[browser-geometry] domCss=${box(proof.domCss)}`,
 		`scale=${proof.scale}`,
