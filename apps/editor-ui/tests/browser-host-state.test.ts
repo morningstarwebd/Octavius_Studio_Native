@@ -29,7 +29,6 @@ import {
 	readinessLabel,
 	shouldReportSurface,
 } from "../src/features/browser-agent/host-state";
-import { normaliseAddressInput } from "../src/features/browser-agent/browser-agent-client";
 import type { BrowserStatus } from "../src/features/browser-agent/types";
 
 function status(overrides: Partial<BrowserStatus> = {}): BrowserStatus {
@@ -209,18 +208,20 @@ const windowSource = readFileSync(
 	"utf8",
 );
 
-test("VIEW-STREAM: chrome renders from the view stream, not from perception", () => {
-	for (const marker of [
-		"acceptHostView",
-		"viewTabs",
-		"Waiting for Agent X",
-		"addressRef",
-	]) {
+test("VIEW-STREAM: the panel describes the browser from the view stream", () => {
+	// Not chrome — the browser draws that. What the panel needs from the stream
+	// is *where the browser is*: stale snapshots dropped, active tab, URL,
+	// title, readiness, and the waiting-for-human signal.
+	for (const marker of ["acceptHostView", "Waiting for Agent X", "setView"]) {
 		assert.ok(
 			windowSource.includes(marker),
-			`the panel must render chrome from the view stream: ${marker}`,
+			`the panel must describe the browser from the view stream: ${marker}`,
 		);
 	}
+	assert.ok(
+		!windowSource.includes("viewTabs"),
+		"React must not project the browser's own tab strip",
+	);
 });
 
 test("VIEW-STREAM: mount never collects a full PageModel", () => {
@@ -238,24 +239,21 @@ test("VIEW-STREAM: mount never collects a full PageModel", () => {
 	);
 });
 
-test("VIEW-STREAM: browser chrome stays usable while the agent works", () => {
-	// Back/forward/reload/tabs/new-tab are view operations, not agent actions.
-	// Gating them on `busy` makes the address bar unusable because an agent is
-	// analyzing a page — the opposite of a real browser.
-	for (const label of ["Back", "Forward", "Reload", "New tab"]) {
-		const at = windowSource.indexOf(`aria-label="${label}"`);
-		assert.ok(at > 0, `${label} chrome was not found`);
-		const open = windowSource.lastIndexOf("<button", at);
-		const block = windowSource.slice(open, at);
-		assert.ok(
-			!block.includes("disabled"),
-			`${label} chrome is gated while the agent works`,
-		);
-	}
-	// Ownership-sensitive actions (not chrome) stay gated.
+test("VIEW-STREAM: the browser stays usable while the agent works", () => {
+	// The real browser's own chrome is never gated by React — it isn't React's
+	// to gate. What React does own is the ownership-sensitive work: taking
+	// control and handing it back must stay gated on in-flight panel work.
 	assert.ok(
 		windowSource.includes("disabled={busy}"),
 		"Take Control / Resume Agent must stay gated on in-flight panel work",
+	);
+	// And nothing in React may put `busy` in front of a browser control, because
+	// there are no browser controls left to put it in front of.
+	assert.ok(
+		!/aria-label="(?:Back|Forward|Reload|New tab|Browser address)"/.test(
+			windowSource,
+		),
+		"a browser control reappeared in React; the browser owns those",
 	);
 });
 
@@ -269,9 +267,9 @@ test("VIEW-STREAM: browser chrome stays usable while the agent works", () => {
 test("READINESS: each stage says something different, and only interactive says nothing", () => {
 	// A single permanent spinner is what made the failure undiagnosable. Each
 	// stage must be distinguishable, because each is a different bug.
-	const labels = (["closed", "starting", "host_ready", "surface_ready", "visible"] as const).map(
-		(stage) => readinessLabel({ live: true, readiness: stage }),
-	);
+	const labels = (
+		["closed", "starting", "host_ready", "surface_ready", "visible"] as const
+	).map((stage) => readinessLabel({ live: true, readiness: stage }));
 	for (const [index, label] of labels.entries()) {
 		assert.ok(label, `stage ${index} must say something`);
 	}
@@ -379,78 +377,67 @@ test("TAB-ACK: creation order comes from native as a monotonic ordinal", () => {
 		"utf8",
 	);
 	assert.match(client, /createdSeq: number;/);
-	const host = readFileSync(
-		"src/features/browser-agent/host-state.ts",
-		"utf8",
-	);
+	const host = readFileSync("src/features/browser-agent/host-state.ts", "utf8");
 	assert.ok(
 		host.includes("createdSeq") || host.includes("HostViewTab"),
 		"the host view contract must carry the creation ordinal",
 	);
 });
 
-// ── address bar: the fence stays strict, the human edge adapts ───
+// ── no browser chrome in React ───
 //
-// A live run typed `duckduckgo` into the address bar and got
-// `NAVIGATION_BLOCKED`. The fence was right and the input was wrong:
-// `validate_navigation_url` splits on `://`, so a bare host has no authority
-// component and is refused. Weakening the fence would weaken the SSRF rule for
-// the agent too, so the normalisation belongs at the human edge instead.
+// The address bar, back/forward/reload and the tab strip belong to the
+// browser, which draws its own. React used to rebuild them, which is how the
+// project ended up with two half-browsers. What stays here is the Octavius
+// side: takeover, activity, results — and the navigation fence for Agent X,
+// which stays strict.
 
-test("ADDRESS: a bare hostname is accepted and given a scheme", () => {
-	assert.equal(normaliseAddressInput("duckduckgo.com"), "https://duckduckgo.com");
-	assert.equal(normaliseAddressInput("example.com"), "https://example.com");
-	assert.equal(normaliseAddressInput("example.com/some/path"), "https://example.com/some/path");
-	// Hosts with no dot are still hosts when they are dev/loopback names.
-	assert.equal(normaliseAddressInput("localhost:5173"), "https://localhost:5173");
-	assert.equal(normaliseAddressInput("127.0.0.1:8080"), "https://127.0.0.1:8080");
-});
-
-test("ADDRESS: an explicit scheme is never rewritten", () => {
-	// The user chose it. Re-writing a scheme they typed is the fence's job to
-	// judge, not the address bar's job to "fix".
-	assert.equal(normaliseAddressInput("http://example.com"), "http://example.com");
-	assert.equal(normaliseAddressInput("https://example.com"), "https://example.com");
-	// `about:blank` has no authority, so the navigation fence refuses it
-	// regardless of what the bar does. It therefore resolves as a search term
-	// rather than pretending to be navigable — asserting the opposite would be
-	// asserting a round trip that cannot succeed.
-	const blank = normaliseAddressInput("about:blank");
-	assert.match(blank!, /q=about%3Ablank$/);
-});
-
-test("ADDRESS: words in the address bar are a search, which is what a browser does", () => {
-	// The user's own acceptance step is `search "duckduckgo"`. A person typing
-	// words into a browser means search, and every browser does this.
-	const search = normaliseAddressInput("duckduckgo");
-	assert.ok(search, "a plain word must resolve to something navigable");
-	assert.ok(search!.startsWith("https://duckduckgo.com/?q="), search);
-	assert.match(search!, /q=duckduckgo$/);
-	// A phrase is encoded, never interpolated raw into the query string.
-	const phrase = normaliseAddressInput("desert dune footage vertical");
-	assert.match(phrase!, /q=desert%20dune%20footage%20vertical$/);
-});
-
-test("ADDRESS: an empty bar is refused rather than navigated", () => {
-	assert.equal(normaliseAddressInput(""), null);
-	assert.equal(normaliseAddressInput("   "), null);
-});
-
-test("ADDRESS: the address bar normalises before it navigates", () => {
+test("CHROME: React renders no browser chrome at all", () => {
 	const src = readFileSync(
 		"src/features/browser-agent/browser-agent-window.tsx",
 		"utf8",
 	);
-	assert.match(
-		src,
-		/normaliseAddressInput\(address\)/,
-		"the bar must normalise human input before crossing the fence",
+	for (const label of [
+		"Browser address",
+		"Browser tabs",
+		'aria-label="Back"',
+		'aria-label="Forward"',
+		'aria-label="Reload"',
+		'aria-label="New tab"',
+	]) {
+		assert.ok(
+			!src.includes(label),
+			`the panel must not render browser chrome (${label}); the browser owns it`,
+		);
+	}
+	assert.ok(
+		!src.includes("normaliseAddressInput"),
+		"address normalisation belonged to the old React address bar",
 	);
-	assert.match(src, /browserService\.navigate\(\s*target,\s*"user"/);
-	// And a bar with nothing usable in it must not dispatch at all.
-	assert.match(src, /Enter a web address to open/);
 });
 
+test("CHROME: the browser is still hosted and driven over CDP", () => {
+	const src = readFileSync(
+		"src/features/browser-agent/browser-agent-window.tsx",
+		"utf8",
+	);
+	// The surface the native browser window is hosted into still exists...
+	assert.ok(
+		src.includes("useEmbeddedBrowserSurface"),
+		"React must still report the rectangle the browser is hosted in",
+	);
+	// ...and so does the agent-facing API over that same browser.
+	for (const call of [
+		"browserService.perceive",
+		"browserService.takeControl",
+		"browserService.resume",
+	]) {
+		assert.ok(
+			src.includes(call),
+			`Agent X's control of the one browser must survive: ${call}`,
+		);
+	}
+});
 
 test("GEOMETRY: the placement proof is rendered, so it can be read live", () => {
 	// The whole point of the apparatus: during a desktop acceptance session there
