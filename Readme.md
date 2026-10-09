@@ -205,14 +205,14 @@ Octavius_Studio_Native/
 │   │   ├── package.json              #   next 16, react 19, remotion 4.0.448, ai 7
 │   │   ├── biome.json · .npmrc · tsconfig.json
 │   │   ├── scripts/                  #   dev-stable.js · build-tauri.mjs · 11 w1-* harnesses
-│   │   ├── src/                      #   995 files
+│   │   ├── src/                      #   972 files
 │   │   │   ├── app/                  #     3 pages + 15 API route handlers
 │   │   │   ├── features/
-│   │   │   │   ├── editor/           #     850 files / 29 subsystems
+│   │   │   │   ├── editor/           #     827 files / 29 subsystems
 │   │   │   │   ├── browser-agent/    #     12 files — Agent X browser panel
 │   │   │   │   └── media-search/
 │   │   │   ├── components/ lib/ store/ hooks/ utils/ constants/ public/
-│   │   └── tests/                    #   212 top-level .test.ts (220 recursive)
+│   │   └── tests/                    #   200 top-level .test.ts (208 recursive)
 │   └── desktop/                      # Layer B — Tauri shell
 │       ├── package.json              #   octavius-tauri-shell (4 scripts)
 │       └── src-tauri/
@@ -259,7 +259,7 @@ Octavius_Studio_Native/
 
 ### Editor subsystem inventory ✅
 
-`apps/editor-ui/src/features/editor/` — **850 files across 29 directories**:
+`apps/editor-ui/src/features/editor/` — **827 files across 29 directories**:
 
 | Files | Subsystem | Files | Subsystem |
 |---:|---|---:|---|
@@ -271,7 +271,7 @@ Octavius_Studio_Native/
 | 50 | `control-item` | 13 | `curves` |
 | 43 | `engine` | 13 | `menu-item` |
 | 42 | `timeline` | 10 | `store` |
-| 28 | `media` | 8 | `transitions` |
+| 6 | `media` | 8 | `transitions` |
 | 26 | `utils` | 5 | `constants` |
 | 22 | `audio` | 3+3+2+2+1+1+1 | `interfaces` · `interchange` · `drag` · `crop-modal` · `debug` · `types` · `preview-readback` · `native-export` |
 
@@ -313,7 +313,7 @@ Selectors (`engine/selectors.ts`) memoize with `shallowEqual`; commands (`engine
 | **Panels** | `panels/` (100 files) | Effect controls, color workspace (22), rotoscope (4), video scopes (2), components (42) |
 | **AI** | `ai/` (87 files, 874 KB) | See [Agent X](#-agent-x-ai-subsystem) |
 | **Motion presets** | `motion-presets/` (88 files) | Animation presets |
-| **Bridge** | `bridge/` (20 files) | `native-*-client.ts` — cache, history, content, ingest, waveform, event bridge |
+| **Bridge** | `bridge/` (19 files) | `native-*-client.ts` — cache, history, content, ingest, waveform, event bridge |
 | **Rotoscope** | `rotoscope/browser/` | MediaPipe Selfie Segmentation worker + IndexedDB matte store, fully client-side |
 
 ### Data registries ✅
@@ -337,7 +337,7 @@ Each video effect declares an `executionProfile` — `css` \| `webgl` \| `webglA
 
 ### Tests ✅
 
-**212** top-level `tests/*.test.ts` (**220** recursive). Command: `node --import tsx --test tests/*.test.ts` (`package.json:18`).
+**200** top-level `tests/*.test.ts` (**208** recursive). Command: `node --import tsx --test tests/*.test.ts` (`package.json:18`).
 
 > ⚠️ That glob is expanded by the shell, not Node — it works under bash, and fails under PowerShell/cmd. CI invokes individual test files directly instead, so **CI never exercises the `test` script itself**.
 
@@ -580,7 +580,7 @@ flowchart LR
 | Write SRT | `src/writers/srt-writer.ts` | Caption sidecar |
 | Package | `src/package/package-builder.ts` | zip rooted at `sanitizeFilename(projectName)` |
 
-**Browser adapter:** `apps/editor-ui/src/features/editor/interchange/adapter.ts:75` `runConnectorExport` stages `blob:` → `runtime://sha256`, submits per-group pruned snapshots, and the runtime bakes real ProRes 4444 (`yuva444p10le`) with an ffmpeg `lavfi` fallback.
+**Browser adapter:** `apps/editor-ui/src/features/editor/interchange/adapter.ts:75` `runConnectorExport` stages fetchable sources (`blob:` legacy rows, native asset-protocol URLs) → `runtime://sha256`, submits per-group pruned snapshots, and the runtime bakes real ProRes 4444 (`yuva444p10le`) with an ffmpeg `lavfi` fallback.
 
 ```mermaid
 flowchart LR
@@ -829,7 +829,9 @@ The half of a run that decides whether the provider is ever reached — planner 
 | **Web** | `Component → useEngineDispatch() → EditorCommand → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render` | Pub/sub, `MAX_HISTORY = 10` (`engine-core.ts:935`), `skipPlayhead` subscription option |
 | **Desktop** | `React → invoke("octavius_dispatch", {command}) → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed", {revision, changed[]}) → UI hydrates read-only` | Tauri IPC; `bridge/native-event-bridge.ts` mirrors `changed` slices so untouched state is not re-read |
 
-### Blob ingest (Phase 0)
+### Media import (native-only)
+
+Import is a single path. The retired browser pipeline (WebCrypto hash → `blob:` URL → OPFS copy → WASM probe) is gone: every byte enters through the shell, lands in project-owned content-addressed storage, and is addressed by an asset-protocol URL the Rust resolver can decode.
 
 ```mermaid
 sequenceDiagram
@@ -842,12 +844,14 @@ sequenceDiagram
     end
     alt success
         F->>N: octavius_ingest_blob_finish({uploadId})
-        N-->>F: import row — path written into details.src
+        N-->>F: ImportResult {id, source_name, kind, duration_ms, width, height, fps, path, size_bytes, mime}
     else failure
         F->>N: octavius_ingest_blob_abort({uploadId})
         Note over N: staged bytes deleted<br/>a half-written upload is never finishable
     end
 ```
+
+`ImportResult.path` is the canonical identity (`<appdata>/projects/project-<id>/assets/<hash16>.<ext>`); `source_name` preserves the user's filename for the panel. Both stores register the identical row under one id — `AddMediaAsset` is idempotent by id on both reducers, so the mirror is never a duplicate. Off-shell, import reports a failure naming the missing desktop app instead of silently producing a `blob:` row that would die on reload anyway.
 
 ### Events ✅ — 12 distinct `octavius://` names
 
@@ -971,7 +975,7 @@ pnpm dev:turbo        # or turbopack
 pnpm build            # tsc -p ../../connector/tsconfig.json && next build
 pnpm typecheck
 pnpm lint             # scoped: browser-agent + 2 tool modules + 3 contract tests
-bash -c 'pnpm test'  # 212 suites — needs a bash-like shell for the glob
+bash -c 'pnpm test'  # 200 suites — needs a bash-like shell for the glob
 
 # ── 2) Desktop shell — Tauri 2 (Rust toolchain required) ───────────────────
 cd apps/desktop
@@ -1123,13 +1127,13 @@ Guards **Lock 1** (one dispatch facade): `upload-store.ts` may not call `engineS
 | Browser commands | 33 `octavius_browser_*` |
 | Browser protocol | `PROTOCOL_VERSION = "1.2"` — now an in-process command enum, not a wire protocol |
 | Tauri events | 12 distinct `octavius://` names |
-| Editor UI | 995 `src/` files · 850 in `features/editor` · 29 subsystems · 212 test suites · 15 API routes |
+| Editor UI | 972 `src/` files · 827 in `features/editor` · 29 subsystems · 200 test suites · 15 API routes |
 | Effects / transitions / audio FX | 46 / 67 / 24 |
 | Fonts | 124 definitions (15 categories) · 992 records |
 | Rust workspaces | 3 (`rust/engine`, `rust/export`, `apps/desktop/src-tauri`) |
 | Rust crates | 4 engine + 16 export + `tests` + 1 excluded bootstrap + TS sdk |
 | Rust lines | engine 64,924 · export 84,608 · shell 66 files / 2,440 KB |
-| Test files | 212 editor-ui · 39 export · 6 connector · 6 engine · python |
+| Test files | 200 editor-ui · 39 export · 6 connector · 6 engine · python |
 | CI workflows | 2 |
 | Chromium | 157.0.8090.0 (pinned + SHA-256) |
 | Docs | 60 markdown + 11 `.docx` |
