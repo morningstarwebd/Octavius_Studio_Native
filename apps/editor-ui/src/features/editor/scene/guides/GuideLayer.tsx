@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import { nativeFileUrl } from "../../bridge/native-asset-url";
 import { ASPECT_PRESETS, SAFE_ZONE_PRESETS } from "./guide-constants";
 import { aspectMaskPath, compositionLines, computeActiveFrame, customOverlayRect } from "./guide-geometry";
 import type { PreviewGuideState, Rect, SafeZoneKind } from "./types";
@@ -56,15 +57,22 @@ const GuideLayer: React.FC = () => {
           if (!cancelled) setCustomUrl(assetId);
           return;
         }
-        // Try resolve via AssetResolver / uploads lookup
+        // Try resolve via the media rows (upload / library)
         const { engineStore } = await import("../../engine/engine-core");
         const state = engineStore.getState() as unknown as {
-          uploads?: Array<{ id: string; assetRef?: string; objectUrl?: string }>;
+          uploads?: Array<{ id: string; nativePath?: string; objectUrl?: string }>;
           assets?: Record<string, { url?: string }>;
         };
-        const upload = state.uploads?.find((u) => u.id === assetId || u.assetRef === assetId);
+        const upload = state.uploads?.find((u) => u.id === assetId);
         if (upload?.objectUrl && !cancelled) {
           setCustomUrl(upload.objectUrl);
+          return;
+        }
+        // A stored file with no URL yet: derive the asset-protocol URL from its
+        // real path. The retired OPFS resolver is gone — `nativePath` already
+        // names a real file, so there is nothing else to try.
+        if (upload?.nativePath && !cancelled) {
+          setCustomUrl(nativeFileUrl(upload.nativePath));
           return;
         }
         const asset = state.assets?.[assetId];
@@ -72,18 +80,7 @@ const GuideLayer: React.FC = () => {
           setCustomUrl(asset.url);
           return;
         }
-        // Try AssetResolver
-        try {
-          const mod = await import("../../media/storage/asset-resolver");
-          // asset-resolver exports AssetResolver class or singleton — try both
-          const resolver = (mod as unknown as { assetResolver?: { createObjectUrl: (r: string) => Promise<string | null> } }).assetResolver;
-          if (resolver) {
-            const url = await resolver.createObjectUrl(assetId);
-            if (url && !cancelled) { setCustomUrl(url); return; }
-          }
-        } catch { /* ignore */ }
-        // Last resort: treat assetId as-is if it looks like a path
-        if (!cancelled) setCustomUrl(assetId);
+        if (!cancelled) setCustomUrl(null);
       } catch {
         if (!cancelled) setCustomUrl(null);
       }
