@@ -36,7 +36,7 @@ test("ACCEPT A: the browser opens manually, without Agent X", () => {
 	// The navbar Window menu shares an open-intent store with the panel; the
 	// surface seeds the NATIVE host directly. No `browser_open`, no Agent X.
 	assert.match(visibility, /workspace|open/i, "shared open-intent store exists");
-	assert.match(surface, /ensureEmbedded\(\)/, "the manual path seeds the native host");
+	assert.match(surface, /\.ensureEmbedded\(/, "the manual path seeds the native host");
 	assert.doesNotMatch(
 		surface,
 		/octavius_browser_open|browserService\.open\(/,
