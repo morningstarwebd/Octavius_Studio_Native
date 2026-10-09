@@ -11,9 +11,10 @@
  *   - probe failures arrive as data (ProbeResult.error), not throws — a
  *     corrupt file is a product outcome, not an IPC fault;
  *   - off-shell every leg resolves null and issues nothing.
- *   - SCOPE NOTE (M1, still OPEN): the blob→native path cutover is a pending
- *     product decision, so no upload-pipeline rerouting lands here. These legs
- *     are API-complete, tested, and allowlisted; the pipeline switch waits.
+ *   - SCOPE NOTE (landed): the native-only cutover is complete. Every byte that
+ *     enters the editor goes through this client (`ingestBlob*` for webview
+ *     files, `importMedia` for dialog-picked paths); the retired browser
+ *     pipeline minted `blob:` rows that no longer exist.
  *
  * TDD: written BEFORE the client exists. Failures prove the gap.
  *
