@@ -70,6 +70,11 @@ pub enum AssetError {
 
     #[error("provider failed for {0}: {1}")]
     Provider(String, String),
+
+    /// One or more in-range clip sources could not be resolved to a decodable
+    /// file. Export stops rather than writing transparent frames for them.
+    #[error("media sources unresolvable for this export: {0:?}")]
+    MissingSources(Vec<String>),
 }
 
 /// Mux-stage failures.
@@ -80,4 +85,10 @@ pub enum MuxError {
 
     #[error("output missing after mux: {0}")]
     MissingOutput(String),
+
+    /// The muxed file failed post-mux validation (reopen/decode/stream
+    /// checks). The temp output was removed and any previous final output
+    /// was left untouched.
+    #[error("export validation failed: {0}")]
+    Validation(String),
 }
