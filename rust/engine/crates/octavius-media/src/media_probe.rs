@@ -172,6 +172,7 @@ pub fn probe_to_record(path: &Path, id: &str, hash: &str) -> Result<AssetRecord>
         duration_ms: media.duration_ms,
         width: media.width,
         height: media.height,
+        fps: media.fps,
     })
 }
 
