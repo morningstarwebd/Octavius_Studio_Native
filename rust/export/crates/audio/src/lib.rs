@@ -62,28 +62,22 @@ impl AudioMixer {
 
             if let Some(src) = clip.details.get("src") {
                 if let Some(src_str) = src.as_str() {
-                    let asset_path = if let Some(hash) = src_str.strip_prefix("runtime://sha256:") {
-                        let p = assets_dir.join(hash);
-                        if p.exists() {
-                            p
-                        } else {
-                            let mut found = None;
-                            for ext in &["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm"] {
-                                let p_ext = assets_dir.join(format!("{}.{}", hash, ext));
-                                if p_ext.exists() {
-                                    found = Some(p_ext);
-                                    break;
-                                }
-                            }
-                            found.unwrap_or(p)
-                        }
-                    } else {
-                        assets_dir.join(src_str)
-                    };
-                    if !asset_path.exists() {
-                        warn!("Audio asset not found: {}", asset_path.display());
+                    // One shared interpretation with the video providers
+                    // (`ner_decoder::resolve_media_path`): `nativePath` first,
+                    // then asset-protocol URLs, content hashes, file URLs and
+                    // paths. Joining an asset URL against the assets dir (the
+                    // old behavior) produced garbage that mixed as silence.
+                    let native = clip
+                        .details
+                        .get("nativePath")
+                        .or_else(|| clip.details.get("native_path"))
+                        .and_then(|v| v.as_str());
+                    let Some(asset_path) =
+                        ner_decoder::resolve_media_path(src_str, native, assets_dir)
+                    else {
+                        warn!("Audio asset not found: {src_str}");
                         continue;
-                    }
+                    };
 
                     match self.decode_audio_file(&asset_path) {
                         Ok(decoded) => {
@@ -596,4 +590,145 @@ struct DecodedAudioData {
     channels: u16,
     samples: Vec<f32>,
     duration_secs: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Write a minimal PCM WAV (no ffmpeg needed): 0.5s 440Hz sine,
+    /// 44100Hz stereo 16-bit — forces the mixer through its resample leg
+    /// (target 48000) exactly like real imports.
+    fn write_sine_wav(path: &Path) {
+        let rate: u32 = 44100;
+        let frames: usize = (rate as f64 * 0.5) as usize;
+        let mut data = Vec::with_capacity(44 + frames * 4);
+        data.extend_from_slice(b"RIFF");
+        data.extend_from_slice(&((36 + frames * 4) as u32).to_le_bytes());
+        data.extend_from_slice(b"WAVEfmt ");
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&2u16.to_le_bytes());
+        data.extend_from_slice(&rate.to_le_bytes());
+        data.extend_from_slice(&(rate * 4).to_le_bytes());
+        data.extend_from_slice(&4u16.to_le_bytes());
+        data.extend_from_slice(&16u16.to_le_bytes());
+        data.extend_from_slice(b"data");
+        data.extend_from_slice(&(frames as u32 * 4).to_le_bytes());
+        for i in 0..frames {
+            let s = ((i as f64 / rate as f64) * 440.0 * 2.0 * std::f64::consts::PI).sin();
+            let v = (s * 20000.0) as i16;
+            data.extend_from_slice(&v.to_le_bytes());
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(path, data).unwrap();
+    }
+
+    fn mix_snapshot_with_src(src: &str) -> ExportSnapshot {
+        use ner_protocol::snapshot::{
+            ExportClip, ExportTrack, TimeRange, SNAPSHOT_VERSION,
+        };
+        let mut details = std::collections::HashMap::new();
+        details.insert(
+            "src".to_string(),
+            serde_json::Value::String(src.to_string()),
+        );
+        ExportSnapshot {
+            version: SNAPSHOT_VERSION,
+            evaluator_version: 2,
+            scene_revision: 1,
+            id: "mix-test".into(),
+            name: "mix-test".into(),
+            fps: 30.0,
+            width: 64,
+            height: 64,
+            duration_ms: 500.0,
+            start_frame: 0,
+            end_frame: 15,
+            total_frames: 15,
+            background: Default::default(),
+            tracks: vec![ExportTrack {
+                id: "a1t".into(),
+                track_type: "audio".into(),
+                group: String::new(),
+                name: "A1".into(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec!["a1".into()],
+            }],
+            clips: vec![ExportClip {
+                id: "a1".into(),
+                clip_type: "audio".into(),
+                track_id: "a1t".into(),
+                name: "a1".into(),
+                display: TimeRange { from: 0.0, to: 500.0 },
+                trim: TimeRange { from: 0.0, to: 500.0 },
+                transform: Default::default(),
+                details,
+                applied_effects: vec![],
+                keyframe_ids: vec![],
+                source_fps: None,
+                source_duration: None,
+                is_merged: Some(false),
+                merged_clip_data: None,
+            }],
+            transitions: vec![],
+            keyframes_by_clip: Default::default(),
+            fonts: vec![],
+            global_grading: Default::default(),
+        }
+    }
+
+    /// An absolute-path wav must mix to non-silent PCM through the shared
+    /// resolver — the regression test for "asset URL joined against the
+    /// assets dir mixes as silence".
+    #[test]
+    fn absolute_wav_mixes_to_audible_pcm() {
+        let dir = std::env::temp_dir().join("ner-audio-mix-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        write_sine_wav(&wav);
+        let snapshot = mix_snapshot_with_src(&wav.to_string_lossy());
+        let mixed = AudioMixer::new(48000, 2)
+            .render_audio(&snapshot, &dir)
+            .expect("mix must succeed");
+        let peak = mixed.samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!(
+            peak > 0.1,
+            "mixed sine must be audible (peak {peak}), not silence"
+        );
+        // 0.5s at 48kHz stereo = 48000 samples nominal; the 44100→48000
+        // rubato leg drops edge frames (~0.6%), so bound below nominal.
+        assert!(
+            mixed.samples.len() >= 46000,
+            "0.5s clip at 48kHz stereo must yield ~48000 samples, got {}",
+            mixed.samples.len()
+        );
+    }
+
+    /// The native-import shape — asset-protocol `src` plus `nativePath` —
+    /// must mix the stored file, not the URL.
+    #[test]
+    fn asset_url_with_native_path_mixes_the_stored_file() {
+        let dir = std::env::temp_dir().join("ner-audio-mix-nativepath");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("stored-tone.wav");
+        write_sine_wav(&wav);
+        let mut snapshot = mix_snapshot_with_src("http://asset.localhost/C:/scope-denied/tone.wav");
+        let details = &mut snapshot.clips[0].details;
+        details.insert(
+            "nativePath".to_string(),
+            serde_json::Value::String(wav.to_string_lossy().into_owned()),
+        );
+        let mixed = AudioMixer::new(48000, 2)
+            .render_audio(&snapshot, &dir)
+            .expect("mix must succeed");
+        let peak = mixed.samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!(
+            peak > 0.1,
+            "nativePath target must mix audible (peak {peak}) despite dead asset src"
+        );
+    }
 }
