@@ -56,6 +56,38 @@ fn export_canvas(project: &Project, cfg: &ExportConfig) -> (u32, u32) {
     crate::scene::scene_canvas(project)
 }
 
+/// Refuse to render media clips with no provider for their source.
+///
+/// A `details.src` with no map entry renders transparent — the exact
+/// provider-less defect the preview carried. Naming the missing sources here
+/// turns a "successful" black export into an actionable error.
+fn refuse_providerless_media(
+    project: &Project,
+    providers: &HashMap<String, Arc<dyn FrameProvider>>,
+) -> Result<()> {
+    use octavius_core::model::ClipType;
+    let mut missing: Vec<String> = project
+        .clips
+        .values()
+        .filter(|c| matches!(c.clip_type, ClipType::Video | ClipType::Image))
+        .filter_map(|c| c.details.get("src").and_then(|v| v.as_str()))
+        .filter(|src| !src.trim().is_empty() && !providers.contains_key(*src))
+        .map(str::to_string)
+        .collect();
+    missing.sort();
+    missing.dedup();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "export refused: {} clip source(s) have no media provider and would render \
+         transparent: {}. Pass the snapshot's provider map via \
+         export_project_to_mp4_with_providers.",
+        missing.len(),
+        missing.join(", ")
+    )
+}
+
 /// Run the export end-to-end and return the on-disk mp4 path plus a
 /// summary of what was rendered (frame count + audio sample count).
 ///
@@ -100,13 +132,40 @@ pub fn export_project_to_mp4_with_progress(
     let (width, height) = export_canvas(project, &config);
     let total_frames = ((state.duration_ms / 1000.0) * fps as f64).round().max(1.0) as u32;
 
+    // An empty provider map renders every media clip transparent — the same
+    // defect the old preview had. Callers with real media must use
+    // `export_project_to_mp4_with_providers`; reaching here with media clips
+    // and no providers is refused loudly, never exported black.
+    let empty: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    refuse_providerless_media(project, &empty)?;
+
+    export_project_to_mp4_with_providers(project, asset_dir, config, &empty, on_progress)
+}
+
+/// Same as [`export_project_to_mp4_with_progress`] but with explicit media
+/// providers. Production callers pass the snapshot's provider map so video
+/// and image clips render their decoded frames; the provider-less entry
+/// above is only valid for procedural (media-free) projects.
+#[allow(clippy::too_many_arguments)]
+pub fn export_project_to_mp4_with_providers(
+    project: &Project,
+    asset_dir: &Path,
+    config: ExportConfig,
+    providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    on_progress: &mut dyn FnMut(u32, u32) -> bool,
+) -> Result<ExportSummary> {
+    let state = project_to_state(project);
+    let fps = config.fps.max(1);
+    let (width, height) = export_canvas(project, &config);
+    let total_frames = ((state.duration_ms / 1000.0) * fps as f64).round().max(1.0) as u32;
+    refuse_providerless_media(project, providers)?;
+
     let frame_ms = |i: u32| (i as f64) * (1000.0 / fps as f64);
-    let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
 
     let mut encoder = VideoEncoder::new(width, height, fps);
     for i in 0..total_frames {
         let t_ms = frame_ms(i);
-        let frame = render_monitor_with_providers(project, t_ms, width, height, &providers)
+        let frame = render_monitor_with_providers(project, t_ms, width, height, providers)
             .with_context(|| format!("render frame {i} at {t_ms}ms"))?;
         // Match encoder's RGBA size expectation exactly.
         let expected = (width as usize) * (height as usize) * 4;
@@ -333,6 +392,41 @@ mod tests {
         assert!(
             msg.contains("t1"),
             "error must name the offending transition id: {msg}"
+        );
+        assert!(
+            !out.exists(),
+            "a refused export must not leave a partial file behind"
+        );
+    }
+
+    /// STAGE 4: a media clip with no provider for its source must REFUSE the
+    /// export rather than render transparent frames into a "successful" file.
+    /// This is the legacy path's version of the old preview defect
+    /// (`render_monitor`'s empty map); the refusal names the source so the
+    /// caller can supply providers via `export_project_to_mp4_with_providers`.
+    /// No ffmpeg is needed: the gate runs before any render/encode/mux work.
+    #[test]
+    fn export_refuses_providerless_media_instead_of_rendering_black() {
+        let mut p = minimal_project();
+        let clip = p.clips.get("c1").expect("c1").clone();
+        p.clips.insert(
+            "c1".into(),
+            octavius_core::model::Clip {
+                clip_type: ClipType::Video,
+                details: json!({"src": "gone.mp4", "width": 320, "height": 240}),
+                ..clip
+            },
+        );
+        let dir = std::env::temp_dir().join("octavius-n13-export-noproviders");
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("refused.mp4");
+        let cfg = ExportConfig::new(&out, 30);
+        let err = export_project_to_mp4(&p, &dir, cfg)
+            .expect_err("provider-less media must refuse the export");
+        let msg = format!("{err:?}");
+        assert!(
+            msg.contains("gone.mp4"),
+            "error must name the missing source: {msg}"
         );
         assert!(
             !out.exists(),
