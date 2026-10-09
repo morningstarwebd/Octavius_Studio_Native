@@ -1889,7 +1889,13 @@ pub fn render_frame_fast(
 /// compute it from the snapshot's required sources minus what providers it
 /// actually got — anything missing is by definition a clip the renderer
 /// silently dropped.
-fn collect_skipped(snapshot: &RenderSnapshot, time_ms: f64) -> Vec<String> {
+///
+/// This is ALSO what the on-demand scrub path (`render_frame_png` in lib.rs)
+/// must report: the failure map alone omits sources that timed out before
+/// ever being attempted, and a frame missing such a clip with an empty skip
+/// list is the false green this diagnostic exists to prevent. Both delivery
+/// paths share this one computation so they can never disagree.
+pub(crate) fn collect_skipped(snapshot: &RenderSnapshot, time_ms: f64) -> Vec<String> {
     let present: HashSet<&str> = snapshot.providers.keys().map(String::as_str).collect();
     let missing: Vec<String> = snapshot
         .required_sources
@@ -3002,6 +3008,41 @@ mod tests {
         assert!(
             skipped.is_empty(),
             "every source present → no skips; got {skipped:?}"
+        );
+    }
+
+    /// The regression behind the scrub/stream skip parity fix: a source the
+    /// snapshot never attempted (deadline timeout) has NO provider AND NO
+    /// failure record — so the failure map alone reports a clean frame while
+    /// the clip is transparent. `collect_skipped` must name it; both delivery
+    /// paths (scrub `render_frame_png`, streaming worker) share this one
+    /// computation precisely so they cannot disagree about it.
+    #[test]
+    fn collect_skipped_names_never_attempted_sources_the_failure_map_omits() {
+        let snap = RenderSnapshot {
+            revision: 0,
+            complete: true,
+            project: Arc::new(octavius_core::model::create_empty_project("")),
+            state: Arc::new(octavius_playback::scene::project_to_state(&Arc::new(
+                octavius_core::model::create_empty_project(""),
+            ))),
+            // "ghost.mp4" was never attempted: no provider, and — critically —
+            // no failure record either (timeouts are transient, never poisoned).
+            required_sources: vec!["ghost.mp4".to_string()],
+            providers: Arc::new(Default::default()),
+            font_store: Arc::new(FontStore::new()),
+            font_key: vec![],
+        };
+        let skipped = collect_skipped(&snap, 0.0);
+        assert_eq!(skipped, vec!["ghost.mp4".to_string()]);
+
+        // The contrast that motivated the fix: a fresh failure map is empty
+        // here, so any path reporting `unresolved_sources()` alone would emit
+        // an empty skip list for a frame missing ghost.mp4 — the false green.
+        let cache = crate::media_providers::MediaProviderCache::new(std::path::PathBuf::from("."));
+        assert!(
+            cache.unresolved_sources().is_empty(),
+            "a never-attempted source leaves no failure record by design"
         );
     }
 
