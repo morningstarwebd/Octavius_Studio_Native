@@ -59,7 +59,7 @@ test("OPEN-INTENT: opening the browser is a host operation, not an agent one", (
 	);
 	assert.match(
 		src,
-		/\.ensureEmbedded\(\)/,
+		/\.ensureEmbedded\(/,
 		"the manual path opens via the native host, not via a browser tool",
 	);
 	assert.ok(
@@ -91,7 +91,7 @@ test("VISIBILITY: the panel learns the browser opened from the host, not a snaps
 	);
 	assert.match(
 		src,
-		/setBrowserWorkspaceOpen\(true\)/,
+		/restoreBrowserWorkspace\(\)/,
 		"an agent-triggered open must reveal a workspace the user had closed",
 	);
 	// The hook only wires its observer once the element exists, so `running` has
