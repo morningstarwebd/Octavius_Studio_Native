@@ -26,6 +26,7 @@ pub mod export_diag;
 pub mod native_config;
 pub mod pipeline;
 pub mod service;
+pub(crate) mod validate;
 
 #[cfg(test)]
 mod transport_parity;
