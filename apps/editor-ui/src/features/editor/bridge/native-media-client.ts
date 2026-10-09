@@ -54,11 +54,27 @@ export interface NativeProbeResult {
 /** `ImportResult` wire shape. */
 export interface NativeImportResult {
 	id: string;
+	/**
+	 * Display name for the media library. Equals the stored file's name unless
+	 * an original filename was preserved, in which case it is what the user
+	 * actually picked (`holiday.mp4`, not `a1b2c3d4e5f67890.mp4`).
+	 */
 	name: string;
+	/**
+	 * The user's original filename, always preserved. Project storage is
+	 * content-addressed, so this is the only record of the real name once the
+	 * bytes have been copied. Absent in older builds — fall back to `name`.
+	 */
+	source_name?: string;
 	kind: string;
 	duration_ms: number | null;
 	width: number | null;
 	height: number | null;
+	/**
+	 * Real probed frame rate. Absent in older builds. Needed to time the clip
+	 * that import produces; without it the editor falls back to a flat 30fps.
+	 */
+	fps?: number | null;
 	/** Absolute native path — the asset's canonical source identity. */
 	path?: string;
 	/** Real on-disk size in bytes. */
