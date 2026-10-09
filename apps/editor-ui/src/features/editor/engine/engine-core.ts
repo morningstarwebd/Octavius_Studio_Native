@@ -2690,7 +2690,20 @@ function reducer(state: Project, command: EditorCommand): Project {
     }
 
     case "ADD_MEDIA_ASSET":
-      return { ...state, mediaAssets: [command.payload.asset, ...(state.mediaAssets ?? [])] };
+      // Idempotent by id: the native import registers the asset in the
+      // authoritative store, then this mirror dispatch re-registers the
+      // identical row so the TS store can render it. Blindly prepending
+      // produced two rows per import. Replace-in-place keeps newest-first for a
+      // genuinely new asset and makes a re-registration a no-op.
+      return {
+        ...state,
+        mediaAssets: [
+          command.payload.asset,
+          ...(state.mediaAssets ?? []).filter(
+            (existing) => existing.id !== command.payload.asset.id,
+          ),
+        ],
+      };
 
     case "SET_UPLOAD_MODAL":
       return { ...state, showUploadModal: command.payload.show };
