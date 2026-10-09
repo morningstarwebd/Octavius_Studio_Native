@@ -46,8 +46,7 @@ import {
 } from "./engine/engine-core";
 import { normalizeAdjustmentEffects } from "./engine/adjustment-effects";
 import { setPlayhead, setScroll, setSelection, setZoom, setGlobalGrading, updateUpload, removeUpload } from "./engine/commands";
-import { assetResolver } from "./media/storage/asset-resolver";
-import { isAssetRef } from "./media/storage/asset-ref";
+import { nativeFileUrl } from "./bridge/native-asset-url";
 // Engine is the single source of truth for project state
 
 // Color Grading Engine initialization
@@ -289,57 +288,70 @@ function loadProjectFromStorage(): Project {
 				return createEmptyProject();
 			}
 
-			// Filter out uploads with invalid blob URLs (development mode issue)
-			// Also filter out adjustment layers and color mattes â€” they are
-			// synthetic canvas-generated items that should not persist across refreshes.
-			// Preserve uploads with assetRef (persisted to OPFS) even if their
-			// objectUrl is a blob URL â€” they will be resolved asynchronously.
-			const validUploads = (parsed.uploads || []).filter((upload) => {
-				if (!upload.objectUrl) return false;
-				if (upload.type === "adjustment" || upload.type === "colormatte") return false;
-				// Keep uploads with assetRef â€” resolve their URL async after load
-				if (upload.assetRef) return true;
-				try {
-					if (upload.objectUrl.startsWith("blob:")) {
-						return false;
-					}
-					return true;
-				} catch {
-					return false;
-				}
-			});
+		// Filter out uploads that no longer point at anything resolvable.
+		//
+		// Native import writes an asset-protocol URL plus `nativePath`, so the
+		// identity to test is `nativePath`, not the URL scheme. A `blob:` string
+		// alone means a row created by the retired browser import pipeline: the
+		// object URL died with the document and there is no file behind it, so
+		// keeping it only produces a panel entry that cannot play.
+		//
+		// Synthetic canvas-generated items (adjustment layers, color mattes) are
+		// still dropped — they have no file to point at by design.
+		const validUploads = (parsed.uploads || []).filter((upload) => {
+			if (!upload.objectUrl) return false;
+			if (upload.type === "adjustment" || upload.type === "colormatte") return false;
+			if (upload.nativePath) return true;
+			return !upload.objectUrl.startsWith("blob:");
+		});
+		// assetId → native path, so a clip can be rescued from a stale `blob:`
+		// src by re-pointing it at the row's real file. This is what the old
+		// `!src.startsWith("blob:")` test got wrong: it deleted every clip whose
+		// src happened to be a blob string, even when its media still existed.
+		const nativePathByAssetId = new Map<string, string>();
+		for (const upload of validUploads) {
+			if (upload.nativePath) nativePathByAssetId.set(upload.id, upload.nativePath);
+		}
 
-			// Clear clips that reference invalid upload URLs or are adjustment/colormatte
-			const validClipIds = new Set<string>();
-			const validClips = { ...parsed.clips };
-			for (const [clipId, clip] of Object.entries(validClips)) {
-				const clipAny = clip as any;
-				// Remove adjustment and color matte clips â€” they are synthetic
-				if (clipAny?.type === "adjustment" || clipAny?.type === "colormatte") {
-					delete validClips[clipId];
-					continue;
-				}
-				const src = clipAny?.details?.src || clipAny?.metadata?.previewUrl;
-				if (src && !src.startsWith("blob:")) {
-					validClipIds.add(clipId);
-				} else {
-					delete validClips[clipId];
-				}
+		// Clear clips that reference invalid upload URLs or are adjustment/colormatte
+		const validClipIds = new Set<string>();
+		const validClips = { ...parsed.clips };
+		for (const [clipId, clip] of Object.entries(validClips)) {
+			const clipAny = clip as any;
+			// Remove adjustment and color matte clips — they are synthetic
+			if (clipAny?.type === "adjustment" || clipAny?.type === "colormatte") {
+				delete validClips[clipId];
+				continue;
 			}
+			const src = clipAny?.details?.src || clipAny?.metadata?.previewUrl;
+			// Re-point a stale blob src at the media's real stored file.
+			const nativePath = clipAny?.assetId ? nativePathByAssetId.get(clipAny.assetId) : undefined;
+			if (nativePath && typeof src === "string" && src.startsWith("blob:")) {
+				const resolved = nativeFileUrl(nativePath);
+				clipAny.details = { ...clipAny.details, src: resolved };
+				clipAny.metadata = { ...clipAny.metadata, previewUrl: resolved };
+				validClipIds.add(clipId);
+			} else if (src && !src.startsWith("blob:")) {
+				validClipIds.add(clipId);
+			} else {
+				delete validClips[clipId];
+			}
+		}
 
-			// Clear mediaAssets with invalid URLs
-			const validMediaAssets = (parsed.mediaAssets || []).filter(
-				(asset: any) => {
-					const url = asset?.url || asset?.src;
-					if (!url) return false;
-					try {
-						if (url.startsWith("blob:")) return false;
-						return true;
-					} catch {
-						return false;
-					}
-				},
-			);
+		// Drop media-library rows that no longer point at a real file.
+		//
+		// `MediaAsset` has no `url`/`src` field, so the previous filter compared
+		// two fields that are never written and discarded every row — the media
+		// library silently emptied itself on every reload. The identity is
+		// `nativePath` (a file in project storage) or `sourceUrl` (a remote clip).
+		const validMediaAssets = (parsed.mediaAssets || []).filter(
+			(asset: any) => {
+				if (!asset) return false;
+				const identity = asset.nativePath || asset.sourceUrl;
+				if (!identity) return false;
+				return !String(identity).startsWith("blob:");
+			},
+		);
 
 			// Backfill canonical appliedEffects from legacy details adjustments
 			for (const [clipId, clip] of Object.entries(validClips)) {
@@ -1547,27 +1559,15 @@ function EditorShell() {
 					console.error("[editor] native media migration failed", error);
 				}
 			})();
-		}
+	}
 
-		// Resolve assetRef uploads asynchronously â€” these were persisted to OPFS
-		// and their blob URLs are stale after reload. Ghosts (OPFS file missing)
-		// are auto-removed so the media panel doesn't fill with broken entries.
-		const state = engineStore.getState();
-		for (const upload of state.uploads) {
-			if (!upload.assetRef || !isAssetRef(upload.assetRef)) continue;
-			// Skip if the objectUrl is already a valid non-blob URL
-			if (upload.objectUrl && !upload.objectUrl.startsWith("blob:")) continue;
-			assetResolver.createObjectUrl(upload.assetRef).then((resolvedUrl) => {
-				if (resolvedUrl) {
-					engineStore.dispatch(updateUpload(upload.id, { objectUrl: resolvedUrl }));
-				} else {
-					engineStore.dispatch(removeUpload(upload.id));
-				}
-			}).catch(() => {
-				engineStore.dispatch(removeUpload(upload.id));
-			});
-		}
-	}, []);
+	// Native-project hydration and media migration are the shell's boot path.
+	// There is deliberately no OPFS rehydration pass here any more: every row the
+	// editor keeps now carries a `nativePath` naming a real file in project
+	// storage, so there is nothing to resolve asynchronously and no ghost row to
+	// evict. The browser pipeline that made `blob:` / OPFS rows is gone, and the
+	// reload filter above already re-points any legacy row it finds.
+}, []);
 
 	// Native transport surface (GATE 1.2, ledger W7.1). Subscribes to the Rust
 	// shell's `octavius://playback-tick` so the native playback clock is
