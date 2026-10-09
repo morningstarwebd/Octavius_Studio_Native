@@ -49,6 +49,7 @@ pub struct PipelineInput {
 }
 
 /// Successful run summary. Paths only — no URLs.
+#[derive(Debug)]
 pub struct PipelineSummary {
     pub output_path: PathBuf,
     pub frame_count: u64,
@@ -364,6 +365,7 @@ pub async fn run_export_job(
     // ── Providers (populated — never the empty-map shortcut) ────────────
     let mut providers = HashMap::new();
     let (mut provider_ok, mut provider_fail) = (0u32, 0u32);
+    let mut failed_sources: Vec<String> = Vec::new();
     for clip in &project.clips {
         if clip.clip_type == ner_snapshot::ClipType::Audio {
             continue;
@@ -377,6 +379,7 @@ pub async fn run_export_job(
                     }
                     Err(e) => {
                         provider_fail += 1;
+                        failed_sources.push(src.to_string());
                         log(
                             sink,
                             &job_id,
@@ -399,6 +402,36 @@ pub async fn run_export_job(
         format!("[VERIFY-2] Providers: {provider_ok} created, {provider_fail} failed"),
     );
     crate::export_diag::log_asset_validation(&job_id, &snapshot, &providers).await;
+
+    // ── Phase 1b: missing footage blocks, never exports silently ─────────
+    // A failed provider renders its clips transparent. Failing LOUD here —
+    // naming every unresolvable in-range source — is the only honest outcome:
+    // the alternative is a "successful" file missing the user's footage.
+    // Out-of-range clips cannot appear in this export, so their sources are
+    // reported as warnings above but do not block.
+    if !failed_sources.is_empty() {
+        let export_ms = (total_frames as f64 / fps as f64) * 1000.0;
+        let mut blocking: Vec<String> = failed_sources
+            .into_iter()
+            .filter(|src| {
+                project.clips.iter().any(|c| {
+                    c.details
+                        .get("src")
+                        .and_then(|s| s.as_str())
+                        .is_some_and(|s| s == src)
+                        && c.display.from < export_ms
+                        && c.display.to > 0.0
+                })
+            })
+            .collect();
+        blocking.sort();
+        blocking.dedup();
+        if !blocking.is_empty() {
+            return Err(ExportError::Asset(crate::error::AssetError::MissingSources(
+                blocking,
+            )));
+        }
+    }
 
     // ── Frame loop: evaluate → render → encode ──────────────────────────
     for frame_idx in 0..total_frames {
@@ -493,25 +526,56 @@ pub async fn run_export_job(
         .try_with_settings(&settings)
         .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
     tracing::info!("[EXPORT] encoding to {}", muxer.profile().describe());
-    muxer
+
+    // ── Mux to TEMP, validate, then promote ───────────────────────────
+    // The final path is never written directly: a crash, cancel or corrupt
+    // mux must not leave a half-file where the user expects a movie, and
+    // must never destroy a previous good output. Any error below removes the
+    // temp file and leaves the destination untouched.
+    let work_path = crate::validate::temp_output_path(&output_path, &job_id);
+    let work_str = work_path.to_string_lossy().into_owned();
+    let mux_result = muxer
         .mux(
             &frames,
             Some(&mixed_audio.samples),
             mixed_audio.sample_rate,
             mixed_audio.channels,
-            &output_str,
+            &work_str,
             Some(cancel),
         )
-        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
+        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())));
+    if let Err(e) = mux_result {
+        crate::validate::discard_temp(&work_path);
+        return Err(e);
+    }
+    if cancel.is_cancelled() {
+        crate::validate::discard_temp(&work_path);
+        return Err(ExportError::Cancelled);
+    }
 
-    let output_size = std::fs::metadata(&output_path)
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let output_size = std::fs::metadata(&work_path).map(|m| m.len()).unwrap_or(0);
     if output_size <= 1000 {
+        crate::validate::discard_temp(&work_path);
         return Err(ExportError::Mux(MuxError::MissingOutput(format!(
-            "{output_str} (size {output_size})"
+            "{work_str} (size {output_size})"
         ))));
     }
+    // Reopen with the native decoding stack and prove picture + sound before
+    // the file is allowed to become the job's output.
+    let total_ms = (total_frames as f64 / fps as f64) * 1000.0;
+    crate::validate::validate_export_output(
+        &work_path,
+        &crate::validate::ExportExpectation {
+            width: settings.width,
+            height: settings.height,
+            fps,
+            total_ms,
+            expect_audio: !mixed_audio.samples.is_empty(),
+        },
+    )
+    .await?;
+    crate::validate::promote_output(&work_path, &output_path)?;
+
     log(
         sink,
         &job_id,
@@ -579,4 +643,444 @@ pub fn default_assets_dir() -> PathBuf {
 /// Best-effort cleanup of a cancelled/failed job's partial output.
 pub fn discard_partial_output(path: &Path) {
     let _ = std::fs::remove_file(path);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ner_protocol::messages::{
+        AudioCodec, ColorRange, Container, ExportSettings, Quality, VideoCodec,
+    };
+    use ner_decoder::FrameProvider;
+    use ner_protocol::snapshot::{
+        ExportClip, ExportSnapshot, ExportTrack, TimeRange, Transform, SNAPSHOT_VERSION,
+    };
+    use ner_snapshot::ProjectState;
+
+    /// Identity transform, spelled out. `Transform::default()` is scale-0 /
+    /// opacity-0 (Rust `Default` for f64, NOT the serde `default_scale` /
+    /// `default_opacity` used on deserialization) — a clip built with it is
+    /// invisible and exports black for reasons that look exactly like a
+    /// provider defect.
+    fn identity_transform() -> Transform {
+        Transform {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            opacity: 1.0,
+            flip_x: false,
+            flip_y: false,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
+        }
+    }
+
+    fn tiny_settings(w: u32, h: u32, fps: u32) -> ExportSettings {
+        ExportSettings {
+            width: w,
+            height: h,
+            fps,
+            codec: VideoCodec::H264,
+            container: Container::Mp4,
+            quality: Quality::Low,
+            color_range: ColorRange::Full,
+            audio: AudioCodec::Unknown,
+        }
+    }
+
+    fn video_track() -> ExportTrack {
+        ExportTrack {
+            id: "v1".into(),
+            track_type: "video".into(),
+            group: String::new(),
+            name: "V1".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec!["c1".into()],
+        }
+    }
+
+    fn audio_track() -> ExportTrack {
+        ExportTrack {
+            id: "a1t".into(),
+            track_type: "audio".into(),
+            group: String::new(),
+            name: "A1".into(),
+            order: 1,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec!["a1".into()],
+        }
+    }
+
+    fn clip_with_src(
+        id: &str,
+        kind: &str,
+        track: &str,
+        src: &str,
+        extra: &[(&str, &str)],
+        from: f64,
+        to: f64,
+    ) -> ExportClip {
+        let mut details = HashMap::new();
+        details.insert(
+            "src".to_string(),
+            serde_json::Value::String(src.to_string()),
+        );
+        for (k, v) in extra {
+            details.insert(
+                (*k).to_string(),
+                serde_json::Value::String((*v).to_string()),
+            );
+        }
+        ExportClip {
+            id: id.into(),
+            clip_type: kind.into(),
+            track_id: track.into(),
+            name: id.into(),
+            display: TimeRange { from, to },
+            trim: TimeRange { from: 0.0, to: to - from },
+            transform: identity_transform(),
+            details,
+            applied_effects: vec![],
+            keyframe_ids: vec![],
+            source_fps: None,
+            source_duration: None,
+            is_merged: Some(false),
+            merged_clip_data: None,
+        }
+    }
+
+    fn snapshot_with_clips(
+        clips: Vec<ExportClip>,
+        tracks: Vec<ExportTrack>,
+        total_frames: u32,
+        duration_ms: f64,
+        w: u32,
+        h: u32,
+    ) -> ExportSnapshot {
+        ExportSnapshot {
+            version: SNAPSHOT_VERSION,
+            evaluator_version: 2,
+            scene_revision: 1,
+            id: "stage4".into(),
+            name: "stage4".into(),
+            fps: 30.0,
+            width: w,
+            height: h,
+            duration_ms,
+            start_frame: 0,
+            end_frame: total_frames,
+            total_frames,
+            background: Default::default(),
+            tracks,
+            clips,
+            transitions: vec![],
+            keyframes_by_clip: Default::default(),
+            fonts: vec![],
+            global_grading: Default::default(),
+        }
+    }
+
+    fn require_ffmpeg() -> String {
+        ner_decoder::find_ffmpeg().unwrap_or_else(|_| {
+            panic!(
+                "ffmpeg is required to verify the export path end to end. \
+                 A machine without ffmpeg cannot mux or validate, so a pass \
+                 here would be a false green for an untested path."
+            )
+        })
+    }
+
+    /// STAGE 4A: an in-range source no provider can open must FAIL the job
+    /// naming the source — never export transparent frames as success.
+    /// Fails at the provider stage, before any frame renders (no ffmpeg needed).
+    #[tokio::test]
+    async fn missing_media_source_blocks_export_with_its_name() {
+        let dir = std::env::temp_dir().join("ner-stage4-missing");
+        std::fs::create_dir_all(&dir).unwrap();
+        let snapshot = snapshot_with_clips(
+            vec![clip_with_src("c1", "video", "v1", "gone.mp4", &[], 0.0, 1000.0)],
+            vec![video_track()],
+            2,
+            66.7,
+            64,
+            36,
+        );
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("missing-out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "stage4-missing".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 36, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+        };
+        let err = run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect_err("unresolvable in-range source must block export");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("gone.mp4"),
+            "error must name the missing source: {msg}"
+        );
+        assert!(
+            !out.exists(),
+            "a blocked export must not leave any output behind"
+        );
+    }
+
+    /// STAGE 4A (negative control): an UNRESOLVABLE source entirely outside
+    /// the exported range warns but does not block — it cannot appear in the
+    /// output, so failing on it would hold usable exports hostage.
+    #[tokio::test]
+    async fn out_of_range_missing_source_does_not_block() {
+        require_ffmpeg();
+        let dir = std::env::temp_dir().join("ner-stage4-oor");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Colormatte covers the whole export; the broken clip sits far outside it.
+        let mut snapshot = snapshot_with_clips(
+            vec![clip_with_src("c1", "video", "v1", "gone.mp4", &[], 5000.0, 6000.0)],
+            vec![video_track()],
+            2,
+            66.7,
+            64,
+            36,
+        );
+        // Colormatte clip carrying the visible range.
+        let mut details = HashMap::new();
+        details.insert(
+            "color".to_string(),
+            serde_json::Value::String("#ff8000".to_string()),
+        );
+        snapshot.clips.push(ExportClip {
+            id: "bg".into(),
+            clip_type: "colormatte".into(),
+            track_id: "v1".into(),
+            name: "bg".into(),
+            display: TimeRange { from: 0.0, to: 66.7 },
+            trim: TimeRange { from: 0.0, to: 66.7 },
+            transform: identity_transform(),
+            details,
+            applied_effects: vec![],
+            keyframe_ids: vec![],
+            source_fps: None,
+            source_duration: None,
+            is_merged: Some(false),
+            merged_clip_data: None,
+        });
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("oor-out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "stage4-oor".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 36, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+        };
+        run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("out-of-range missing source must not block");
+        assert!(out.is_file(), "export must complete");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    fn generate_av_fixtures(dir: &Path) -> (PathBuf, PathBuf) {
+        let ffmpeg = require_ffmpeg();
+        let video = dir.join("stage4-video.mp4");
+        let audio = dir.join("stage4-audio.wav");
+        for (args, out) in [
+            (
+                vec![
+                    "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=30:duration=1",
+                    "-c:v", "mpeg4", "-pix_fmt", "yuv420p",
+                ],
+                &video,
+            ),
+            (
+                vec![
+                    "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                    "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
+                ],
+                &audio,
+            ),
+        ] {
+            let status = std::process::Command::new(&ffmpeg)
+                .args(&args)
+                .arg(out)
+                .status()
+                .unwrap_or_else(|e| panic!("run ffmpeg for {}: {e}", out.display()));
+            assert!(status.success(), "fixture generation failed for {}", out.display());
+        }
+        (video, audio)
+    }
+
+    fn mean_abs_diff(a: &[u8], b: &[u8]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| x.abs_diff(*y) as u64)
+            .sum::<u64>() as f64
+            / a.len() as f64
+    }
+
+    fn mean_luma(rgba: &[u8]) -> f64 {
+        assert!(!rgba.is_empty());
+        rgba.chunks_exact(4)
+            .map(|p| (p[0] as u64 + p[1] as u64 + p[2] as u64) / 3)
+            .sum::<u64>() as f64
+            / (rgba.len() / 4) as f64
+    }
+
+    /// STAGE 4 end to end: real video + real audio through the production
+    /// pipeline must yield a validated file whose pixels match the source at
+    /// the same timestamp — the direct regression test for provider-less
+    /// (black/silent) exports reported as success.
+    #[tokio::test]
+    async fn media_export_contains_the_source_picture_and_sound() {
+        let dir = std::env::temp_dir().join("ner-stage4-media");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (video_src, audio_src) = generate_av_fixtures(&dir);
+        let snapshot = snapshot_with_clips(
+            vec![
+                clip_with_src(
+                    "c1", "video", "v1",
+                    &video_src.to_string_lossy(), &[], 0.0, 1000.0,
+                ),
+                clip_with_src(
+                    "a1", "audio", "a1t",
+                    &audio_src.to_string_lossy(), &[], 0.0, 1000.0,
+                ),
+            ],
+            vec![video_track(), audio_track()],
+            30,
+            1000.0,
+            64,
+            64,
+        );
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("media-out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "stage4-media".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 64, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+        };
+        let summary =
+            run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+                .await
+                .expect("media export must succeed");
+        assert_eq!(summary.output_path, out);
+        assert!(out.is_file(), "validated output must be promoted");
+        // No temp siblings left behind.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".part-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files must not linger: {leftovers:?}");
+
+        // Exported pixels at t must match the SOURCE pixels at the same t:
+        // re-encode is lossy, so bounded — not exact — but a provider-less
+        // (black) export diverges by ~100 and fails loudly here.
+        let t_ms = 500.0;
+        let src_frame = ner_decoder::VideoProvider::open_blocking(&video_src)
+            .expect("open fixture")
+            .get_frame(t_ms)
+            .expect("fixture frame")
+            .data;
+        let out_frame = ner_decoder::VideoProvider::open_blocking(&out)
+            .expect("reopen export")
+            .get_frame(t_ms)
+            .expect("export frame")
+            .data;
+        let diff = mean_abs_diff(&src_frame, &out_frame);
+        let luma = mean_luma(&out_frame);
+        assert!(
+            luma > 20.0,
+            "exported frame must carry picture, not black (luma {luma:.1})"
+        );
+        assert!(
+            diff < 40.0,
+            "exported frame must match the source at the same timestamp (mean diff {diff:.1})"
+        );
+
+        // Sound: the mixed sine must have survived into the container.
+        // Decoded through the general ffmpeg path: symphonia returns empty
+        // data for this AAC-in-MP4 shape (pre-existing decoder gap, covered
+        // by the container-level `has_audio` validation above — not papering
+        // over it here with a decoder that cannot read it).
+        let audio = ner_decoder::decode_audio_via_ffmpeg(&out).expect("decode export audio");
+        let peak = audio
+            .data
+            .iter()
+            .fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!(
+            peak > 0.05,
+            "exported file must contain audible audio (peak {peak})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// STAGE 4B: a file that fails validation never replaces a previous good
+    /// output — the temp is removed, the destination bytes are untouched.
+    #[test]
+    fn failed_validation_preserves_the_previous_output() {
+        let dir = std::env::temp_dir().join("ner-stage4-preserve");
+        std::fs::create_dir_all(&dir).unwrap();
+        let final_path = dir.join("keep.mp4");
+        std::fs::write(&final_path, b"previous-good-output").unwrap();
+        let temp = dir.join("keep.mp4.part-x.tmp.mp4");
+        std::fs::write(&temp, b"garbage").unwrap();
+
+        let exp = crate::validate::ExportExpectation {
+            width: 64,
+            height: 64,
+            fps: 30,
+            total_ms: 1000.0,
+            expect_audio: false,
+        };
+        // validate_export_output is async: drive it without a runtime dep.
+        let result = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(crate::validate::validate_export_output(&temp, &exp));
+        assert!(result.is_err(), "garbage must not validate");
+        assert!(!temp.exists(), "failed temp must be removed");
+        assert_eq!(
+            std::fs::read(&final_path).unwrap(),
+            b"previous-good-output",
+            "previous output must be byte-identical"
+        );
+        let _ = std::fs::remove_file(&final_path);
+    }
+
+    /// Temp paths are unique per job, siblings of the final path (same
+    /// filesystem → atomic rename), and never equal to it.
+    #[test]
+    fn temp_paths_are_job_unique_siblings() {
+        let final_path = PathBuf::from("/tmp/exports/film.mp4");
+        let a = crate::validate::temp_output_path(&final_path, "job-a");
+        let b = crate::validate::temp_output_path(&final_path, "job-b");
+        assert_ne!(a, b);
+        assert_ne!(a, final_path);
+        assert_eq!(a.parent(), final_path.parent());
+    }
 }
