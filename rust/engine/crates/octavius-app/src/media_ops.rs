@@ -39,6 +39,18 @@ pub struct ImportedAsset {
     /// Absolute filesystem path — the canonical native source identity.
     pub path: String,
     pub hash: String,
+    /// Real frame rate from the probe, so the UI never falls back to a
+    /// fabricated 30fps and mis-times the clip it is about to create.
+    pub fps: Option<f64>,
+    /// The user's original filename, preserved across the content-addressed
+    /// copy. `name` is the stored hash name (`a1b2c3…mp4`) because project
+    /// storage dedupes by content; the panel must still show what the user
+    /// dropped in, so this rides alongside it.
+    pub source_name: String,
+    /// Whether the stored hash name was replaced by `source_name` in the media
+    /// library. A rename that found no matching row stays `false` and keeps the
+    /// storage name, so the panel can never show a name the store rejected.
+    pub renamed: bool,
 }
 
 /// Map a file extension to the TS media kind.
@@ -95,6 +107,40 @@ pub fn import_media_file(store: &mut Store, path: &Path) -> Result<ImportedAsset
     import_media_file_with_provenance(store, path, None)
 }
 
+/// Import a media file, keeping the user's original filename in the media library.
+///
+/// Project storage names files by content hash (`a1b2c3…mp4`) so identical bytes
+/// dedupe instead of duplicating. That is correct for the filesystem but wrong
+/// for the panel: the user dropped `holiday.mp4` and must keep seeing that. This
+/// entry point carries the original name through to `MediaAsset.name` while the
+/// stored path keeps the hash name.
+pub fn import_media_file_as(
+    store: &mut Store,
+    path: &Path,
+    original_name: Option<&str>,
+) -> Result<ImportedAsset> {
+    let imported = import_media_file_with_provenance(store, path, None)?;
+    let Some(original) = original_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .filter(|name| *name != imported.name)
+    else {
+        return Ok(imported);
+    };
+
+    // One command, one identity: the reducer's `AddMediaAsset` is prepend-only,
+    // so re-adding would duplicate the row. Instead the store is asked to replace
+    // the name in place through the same update path the UI uses, keeping the id
+    // (and therefore every clip pointing at it) untouched.
+    let renamed = update_media_asset_name(store, &imported.id, original);
+    Ok(ImportedAsset {
+        name: original.to_string(),
+        source_name: original.to_string(),
+        renamed,
+        ..imported
+    })
+}
+
 pub fn import_media_file_with_provenance(
     store: &mut Store,
     path: &Path,
@@ -126,7 +172,9 @@ pub fn import_media_file_with_provenance(
         duration: record.duration_ms,
         width: record.width,
         height: record.height,
-        fps: None,
+        // Real probe value. It used to be hardcoded `None`, which made the UI
+        // fall back to 30fps and mis-time every clip it created from this asset.
+        fps: record.fps,
         probe: None,
         persist_status: None,
         asset_ref: Some(id.clone()),
@@ -146,15 +194,30 @@ pub fn import_media_file_with_provenance(
 
     Ok(ImportedAsset {
         id,
-        name,
+        name: name.clone(),
+        source_name: name,
+        renamed: false,
         kind: kind.to_string(),
         duration_ms: record.duration_ms,
         width: record.width,
         height: record.height,
+        fps: record.fps,
         size_bytes: file_size_bytes(path),
         path: path.to_string_lossy().into_owned(),
         hash,
     })
+}
+
+/// Rename an already-inserted media asset in place, without changing its id.
+///
+/// Returns `false` when no asset carries that id, so a caller can report the
+/// rename as skipped rather than claiming a name the panel will not show.
+fn update_media_asset_name(store: &mut Store, id: &str, name: &str) -> bool {
+    let Some(asset) = store.project.media_assets.iter_mut().find(|a| a.id == id) else {
+        return false;
+    };
+    asset.name = name.to_string();
+    true
 }
 
 /// One row for the Project panel's media list.
@@ -447,6 +510,77 @@ mod tests {
         // direct field write).
         assert!(s.undo());
         assert_eq!(media_rows(&s).len(), 1);
+    }
+
+    #[test]
+    fn importing_under_a_display_name_renames_in_place_without_duplicating() {
+        // Project storage names files by content hash so identical bytes dedupe.
+        // The panel must still show what the user picked, which means renaming
+        // the row the reducer already inserted — re-adding it would leave two
+        // entries for one file, the "duplicate media" defect.
+        let dir = std::env::temp_dir().join("octavius-n12-rename");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("holiday.mov");
+        write_png(&src, 8, 8);
+
+        // Reproduce the real sequence: ingest into project storage first (which
+        // renames the file to `<hash16>.<ext>`), then import THAT path under the
+        // name the user actually picked.
+        let base = dir.join("store");
+        let stored = crate::asset_store::ingest_media_file(&base, "proj", "Project", &src)
+            .expect("ingest");
+        assert_ne!(
+            stored.path.file_name().unwrap(),
+            std::ffi::OsStr::new("holiday.mov"),
+            "content addressing must rewrite the stored filename"
+        );
+        assert_eq!(stored.source_name, "holiday.mov");
+
+        let mut s = Store::new("media");
+        let imported =
+            import_media_file_as(&mut s, &stored.path, Some(&stored.source_name)).expect("import");
+
+        assert_eq!(imported.source_name, "holiday.mov");
+        assert!(imported.renamed, "the supplied name must be applied");
+        assert_eq!(media_rows(&s).len(), 1, "a rename must not add a second row");
+        assert_eq!(
+            media_rows(&s)[0].name, "holiday.mov",
+            "the library must display the user's filename"
+        );
+        // The id is the identity every clip points at; a rename must not move it.
+        assert_eq!(
+            s.project.media_assets[0].id, imported.id,
+            "renaming must not change the asset id"
+        );
+    }
+
+    #[test]
+    fn a_blank_or_identical_display_name_is_a_no_op() {
+        let dir = std::env::temp_dir().join("octavius-n12-rename-noop");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("clip.png");
+        write_png(&src, 4, 4);
+
+        let mut s = Store::new("media");
+        // Same name as the file on disk: nothing to rename.
+        let same = import_media_file_as(&mut s, &src, Some("clip.png")).expect("import");
+        assert!(!same.renamed);
+        assert_eq!(same.source_name, "clip.png");
+
+        // Blank and whitespace names must not blank out a real row.
+        let other = dir.join("second.png");
+        write_png(&other, 4, 4);
+        let blank = import_media_file_as(&mut s, &other, Some("   ")).expect("import");
+        assert!(!blank.renamed);
+        assert_eq!(
+            media_rows(&s)
+                .iter()
+                .find(|row| row.name == "second.png")
+                .map(|row| row.name.clone()),
+            Some("second.png".to_string()),
+            "a blank display name must leave the real filename alone"
+        );
+        assert_eq!(media_rows(&s).len(), 2, "still one row per file");
     }
 
     #[test]
