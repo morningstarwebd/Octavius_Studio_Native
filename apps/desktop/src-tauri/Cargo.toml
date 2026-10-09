@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Tauri shell wrapping the EXACT React UI (../editor-ui) with the existing Rust engine crates. No UI rebuild, no visual changes."
 license = "MIT"
+# `cargo run` (used by `tauri dev`) must pick the shell even though the
+# diagnostic `chrome_launch_probe` bin also exists in src/bin/.
+default-run = "octavius-tauri-shell"
 
 [[bin]]
 name = "octavius-tauri-shell"
@@ -104,4 +107,4 @@ webview2-com = "=0.38.2"
 # human-input observer installs on the browser's child window (Phase 7).
 # `Win32_UI_WindowsAndMessaging` is what reparents the Chromium browser window
 # into the Octavius browser workspace and resizes it.
-windows = { version = "=0.61.3", features = ["Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation"] }
+windows = { version = "=0.61.3", features = ["Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation"] }
