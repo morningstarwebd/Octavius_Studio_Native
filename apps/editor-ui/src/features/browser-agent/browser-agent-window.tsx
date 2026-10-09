@@ -13,7 +13,12 @@ import {
 import type { HostViewCursor } from "./host-state";
 import type { BrowserObservation, BrowserStatus } from "./types";
 import {
-	setBrowserWorkspaceOpen,
+	closeBrowserWorkspace,
+	isBrowserWorkspaceMinimized,
+	isBrowserWorkspaceVisible,
+	restoreBrowserWorkspace,
+	setBrowserWorkspaceMinimized,
+	useBrowserWorkspaceMinimized,
 	useBrowserWorkspaceOpen,
 } from "./workspace-visibility";
 
@@ -59,6 +64,13 @@ export function BrowserAgentWindow() {
 	 * another subtree; see `workspace-visibility.ts`.
 	 */
 	const workspaceOpen = useBrowserWorkspaceOpen();
+	const minimized = useBrowserWorkspaceMinimized();
+	/**
+	 * The ONE value every control agrees on: menu tick, panel X, minimize,
+	 * pill, Escape. Visible = open && !minimized. Closing or minimizing
+	 * clears this (tick unchecks); restoring sets it (tick rechecks).
+	 */
+	const visible = workspaceOpen && !minimized;
 	const booted = useRef(false);
 	/**
 	 * The rectangle native hosts the real Chromium browser window into. React
@@ -71,10 +83,12 @@ export function BrowserAgentWindow() {
 		surfaceRef,
 		shouldReportSurface({
 			running: Boolean(status?.running),
-			hidden: !workspaceOpen,
+			hidden: !visible,
 			minimized: false,
 		}),
 	);
+	/** Tracks native liveness across host events to detect session death. */
+	const wasLive = useRef(false);
 
 	useEffect(() => {
 		if (booted.current) return;
@@ -119,14 +133,25 @@ export function BrowserAgentWindow() {
 				waitingForUser: host.waitingForUser === true,
 			});
 			if (host.live) {
-				// An agent opening the browser is an explicit request to see it,
-				// so a previously closed workspace comes back rather than leaving
-				// the user with a live browser and no window onto it.
-				setBrowserWorkspaceOpen(true);
+				// Rising edge only: a FRESH open (agent `browser_open`, first
+				// ensure) reveals a workspace the user had closed. Steady-state
+				// live events (navigation, tab updates) must NOT restore —
+				// restoring on every one of them un-does a minimize or a
+				// tick-off behind the user's back and makes the menu look dead.
+				if (!wasLive.current) {
+					restoreBrowserWorkspace();
+				}
+				wasLive.current = true;
 				// Deliberately NO perception here. This event says the browser
 				// exists; it says nothing about what is on the page. Agent X
 				// owns perception — Waiting for Agent X: the page arrives with
 				// its first perception through the native window.
+			} else if (wasLive.current) {
+				// The native session died under us (process exit, native close).
+				// Clear the intent so the Window menu tick unchecks instead of
+				// lying that a browser is on screen.
+				wasLive.current = false;
+				closeBrowserWorkspace();
 			}
 		});
 		const unlistenTab = browserService.listenTabEvents((event) => {
@@ -155,10 +180,10 @@ export function BrowserAgentWindow() {
 	// `ensure` is idempotent, so a re-open after a hide costs nothing and
 	// returns the SAME session.
 	useEffect(() => {
-		if (!workspaceOpen || status?.running) return;
+		if (!visible || status?.running) return;
 		let cancelled = false;
 		void browserService
-			.ensureEmbedded()
+			.ensureEmbedded({ entry: "manual-ui" })
 			.then(() => {
 				if (cancelled) return;
 				pushActivity("system", "Browser opened");
@@ -175,51 +200,118 @@ export function BrowserAgentWindow() {
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceOpen, status?.running]);
+	}, [visible, status?.running]);
 
-	// Closing the workspace hides the native child WITHOUT destroying anything.
-	// hide ≠ cancel, hide ≠ destroy: the session, its tabs and its page state
-	// all survive. Hiding stays an explicit UI intent (the Window menu), never
-	// a side effect of unmounting — see `embedded-surface.ts`.
-	const wasOpen = useRef(workspaceOpen);
+	// Closing or minimizing the workspace hides the native child WITHOUT
+	// destroying anything. hide ≠ cancel, hide ≠ destroy: the session, its
+	// tabs and its page state all survive. Hiding stays an explicit UI intent
+	// (the Window menu, the panel X, minimize), never a side effect of
+	// unmounting — see `embedded-surface.ts`.
+	//
+	// The deferred re-hide is the tick-off-must-hide guarantee: the surface
+	// loop's in-flight `setSurface(…, visible=true)` can land AFTER this
+	// effect's hide and re-show the child. Re-hiding ~300ms later (only while
+	// still not visible) collapses that race without touching the surface
+	// hook's no-hide-on-unmount contract.
+	const wasVisible = useRef(visible);
 	useEffect(() => {
-		const previously = wasOpen.current;
-		wasOpen.current = workspaceOpen;
-		if (previously && !workspaceOpen) {
+		const previously = wasVisible.current;
+		wasVisible.current = visible;
+		if (previously && !visible) {
 			void browserService.pause().catch(() => undefined);
 			void browserService.setEmbeddedVisible(false).catch(() => undefined);
+			const timer = window.setTimeout(() => {
+				// Guarded: a reopen inside the window cancels the re-hide, so a
+				// fast tick-off/tick-on cannot hide a live restore.
+				if (!isBrowserWorkspaceVisible()) {
+					void browserService.setEmbeddedVisible(false).catch(() => undefined);
+				}
+			}, 300);
 			pushActivity(
 				"system",
 				"Browser hidden — the browser session is still running",
 			);
+			return () => window.clearTimeout(timer);
 		}
-	}, [workspaceOpen]);
+		if (!previously && visible) {
+			// Restore shows the already-live child immediately; the surface
+			// loop's `setSurface(…, true)` follows with exact placement.
+			void browserService.setEmbeddedVisible(true).catch(() => undefined);
+		}
+		return undefined;
+	}, [visible]);
 
-	// Escape reopens the workspace from the collapsed pill. Bound to the INTENT,
-	// not to a local flag, so the navbar menu's checkbox and this key agree.
+	// Escape restores the workspace from the pill (closed or minimized).
+	// Bound to the INTENT, not to a local flag, so the navbar menu's checkbox
+	// and this key agree.
 	useEffect(() => {
-		if (workspaceOpen) return;
+		if (visible) return;
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setBrowserWorkspaceOpen(true);
+			if (event.key === "Escape") restoreBrowserWorkspace();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [workspaceOpen]);
+	}, [visible]);
 
-	// CLOSED, by the user's own hand (the Window menu). With no native session
-	// there is nothing to show — `null`. With a live session the browser is
-	// still running, so a restore affordance is honest and useful. Both are
-	// reachable without Agent X.
-	if (!workspaceOpen) {
+	// NATIVE-TO-REACT sync: the tick follows the real window. The user can
+	// minimize or close the native Chromium window behind React's back
+	// through its own title-bar buttons; without this the store keeps a
+	// stale checked tick forever. Module functions (not state) are read
+	// inside the interval so there is no stale closure to fight.
+	// Only the external-minimize direction is followed into `minimized`;
+	// a visible window while closed is left alone (the native hide hammer
+	// re-hides strays) so this can never fight an intentional hide.
+	useEffect(() => {
+		let cancelled = false;
+		const poll = async () => {
+			if (cancelled || !wasLive.current) return;
+			let s;
+			try {
+				s = await browserService.nativeWindowState();
+			} catch {
+				return;
+			}
+			if (cancelled || !s) return;
+			if (!s.exists) {
+				// Closed via the native ✕: drop the intent so the tick
+				// unchecks instead of lying that a browser is on screen.
+				wasLive.current = false;
+				closeBrowserWorkspace();
+				return;
+			}
+			if (s.minimized && isBrowserWorkspaceVisible()) {
+				setBrowserWorkspaceMinimized(true);
+			} else if (!s.minimized && s.visible && isBrowserWorkspaceMinimized()) {
+				// Restored via the taskbar: follow it back so the tick
+				// rechecks instead of lying that nothing is on screen.
+				restoreBrowserWorkspace();
+			}
+		};
+		const timer = window.setInterval(() => {
+			void poll();
+		}, 1000);
+		return () => {
+			cancelled = true;
+			window.clearInterval(timer);
+		};
+	}, []);
+
+	// HIDDEN (closed or minimized), by the user's own hand. With no native
+	// session there is nothing to show — `null`. With a live session the
+	// browser is still running, so a restore affordance is honest and useful:
+	// minimized says "minimized · restore", closed says "session still
+	// running · show". Both restore through the same intent the menu tick
+	// reads, so all three agree. Reachable without Agent X.
+	if (!visible) {
 		if (!status?.running) return null;
 		return (
 			<button
 				type="button"
-				onClick={() => setBrowserWorkspaceOpen(true)}
+				onClick={() => restoreBrowserWorkspace()}
 				className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/15 bg-[#1c1b22]/95 px-4 py-2 text-xs text-white/80 shadow-2xl"
-				aria-label="Show the browser"
+				aria-label={minimized ? "Restore the minimized browser" : "Show the browser"}
 			>
-				Browser — session still running · show
+				{minimized ? "Browser — minimized · restore" : "Browser — session still running · show"}
 			</button>
 		);
 	}
@@ -244,8 +336,21 @@ export function BrowserAgentWindow() {
 			aria-label="Browser host region"
 			// Invisible host: no frame, border, background or shadow. The native
 			// Chromium window paints into the surface below; any React frame
-			// would read as a second browser around it.
-			className="fixed inset-x-3 top-14 bottom-24 z-50 flex flex-col bg-transparent md:left-16 xl:right-[390px]"
+			// would read as a second browser around it. The slim control bar is
+			// the exception: panel window controls (minimize / close) that the
+			// native child cannot provide for itself. It mimics no browser
+			// chrome — no tabs, no omnibox, no navigation.
+			//
+			// `pointer-events-none`: the React layer must never eat clicks. The
+			// surface div is only a measurement hole — the real window is a
+			// separate native HWND that receives OS-level mouse events
+			// directly, never through the DOM. A transparent fixed div at z-50
+			// still hit-tests, so without this the React overlay itself becomes
+			// an invisible click wall over the editor wherever the native
+			// window isn't. There are deliberately NO React window controls:
+			// the Window menu tick is the single close control and the pill
+			// is the restore control — the browser itself is the UI.
+			className="pointer-events-none fixed inset-x-3 top-14 bottom-24 z-50 flex flex-col bg-transparent md:left-16 xl:right-[390px]"
 		>
 			{/*
 			 * The embedded browser surface. Native paints the real Chromium
