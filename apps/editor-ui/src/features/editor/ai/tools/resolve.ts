@@ -1,8 +1,6 @@
 import { engineStore } from "@/features/editor/engine";
 import type { Clip, UploadedFile, MediaAsset, ProjectFolder, Track } from "@/features/editor/engine";
-import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
-import { assetRefFileName } from "@/features/editor/media/storage/asset-ref";
-import { opfsMediaStore } from "@/features/editor/media/storage/opfs-media-store";
+import { nativeFileUrl } from "@/features/editor/bridge/native-asset-url";
 import { resolveClipRef, type ClipResolution } from "./semantic-resolve";
 
 /** Read-only access to the live editor state for agent tools. */
@@ -247,9 +245,10 @@ export function resolutionError<T>(
 /**
  * Resolve a clip's playable source URL from its linked media asset.
  *
- * Uses the canonical AssetResolver so persisted (OPFS) assets resolve after a
- * reload, not just in-memory object URLs. Returns null only when no playable
- * source can be found.
+ * Native import writes an asset-protocol URL into `objectUrl`, so a row's source
+ * is resolvable by construction — there is no OPFS second copy to fetch and no
+ * stale `blob:` string to detect. `nativePath` is the fallback that turns a
+ * stored file into a loadable URL when `objectUrl` was never populated.
  */
 export async function getClipSourceUrl(clip: Clip): Promise<string | null> {
   const s = engineStore.getState();
@@ -260,18 +259,16 @@ export async function getClipSourceUrl(clip: Clip): Promise<string | null> {
     return typeof src === "string" ? src : null;
   }
   if (upload.objectUrl) return upload.objectUrl;
-  if (upload.assetRef) {
-    const url = await assetResolver.createObjectUrl(upload.assetRef);
-    if (url) return url;
-  }
+  if (upload.nativePath) return nativeFileUrl(upload.nativePath);
   const src = (clip.details as { src?: unknown })?.src;
   return typeof src === "string" ? src : null;
 }
 
 /**
- * Recover a File for an upload regardless of where its bytes live:
- * in-memory File → refetched object URL → OPFS-backed blob. Returns null when
- * the asset cannot be materialized (e.g. missing persisted file).
+ * Recover a File for an upload regardless of whether its bytes are still in
+ * memory. Native import always leaves the bytes on disk in project storage, so
+ * the file can be re-read from the asset-protocol URL even after a reload —
+ * there is no separate OPFS blob to look for.
  */
 export async function resolveUploadFile(upload: UploadedFile): Promise<File | null> {
   if (upload.file) return upload.file;
@@ -280,19 +277,13 @@ export async function resolveUploadFile(upload: UploadedFile): Promise<File | nu
       type: upload.contentType || blob.type || "application/octet-stream",
     });
 
-  if (upload.objectUrl) {
+  const fetchable = upload.nativePath ? nativeFileUrl(upload.nativePath) : upload.objectUrl;
+  if (fetchable) {
     try {
-      const blob = await (await fetch(upload.objectUrl)).blob();
+      const blob = await (await fetch(fetchable)).blob();
       return makeFile(blob);
     } catch {
-      // fall through to OPFS
-    }
-  }
-  if (upload.assetRef) {
-    const fileName = assetRefFileName(upload.assetRef);
-    if (fileName) {
-      const blob = await opfsMediaStore.get(fileName);
-      if (blob) return makeFile(blob);
+      // fall through
     }
   }
   return null;
