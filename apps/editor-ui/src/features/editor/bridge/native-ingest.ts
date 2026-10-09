@@ -47,12 +47,20 @@ export async function streamFileToNativeStorage(
 	onProgress?: (fraction: number) => void,
 	client: NativeMediaClient = nativeMediaClient,
 ): Promise<NativeImportResult> {
+	// [media-debug] import diagnosis: trace the bytes shell-side and back.
+	console.debug("[media-debug] ingest start", {
+		fileName,
+		size: source.size,
+		chunks: Math.ceil(source.size / NATIVE_INGEST_CHUNK_BYTES),
+	});
 	const uploadId = await client.ingestBlobStart(fileName);
 	if (!uploadId) {
+		console.debug("[media-debug] ingest start returned no uploadId (off-shell?)", { fileName });
 		throw new Error(
 			"Native blob ingest is unavailable outside the desktop app.",
 		);
 	}
+	console.debug("[media-debug] ingest session", { fileName, uploadId });
 	try {
 		const size = source.size;
 		let sent = 0;
@@ -64,12 +72,34 @@ export async function streamFileToNativeStorage(
 			sent += chunk.byteLength;
 			onProgress?.(size > 0 ? sent / size : 1);
 		}
+		console.debug("[media-debug] ingest chunks done, finishing", { fileName, uploadId, sent });
 		const imported = await client.ingestBlobFinish(uploadId);
 		if (!imported) {
 			throw new Error("Native blob ingest finished without an import row.");
 		}
+		console.debug("[media-debug] ingest finish -> import row", {
+			fileName,
+			id: imported.id,
+			name: imported.name,
+			source_name: imported.source_name ?? null,
+			kind: imported.kind,
+			duration_ms: imported.duration_ms,
+			width: imported.width,
+			height: imported.height,
+			fps: imported.fps ?? null,
+			rotation_deg: imported.rotation_deg ?? null,
+			vfr: imported.vfr ?? null,
+			path: imported.path ?? null,
+			size_bytes: imported.size_bytes ?? null,
+			mime: imported.mime ?? null,
+		});
 		return imported;
 	} catch (error) {
+		console.debug("[media-debug] ingest failed, aborting session", {
+			fileName,
+			uploadId,
+			error: error instanceof Error ? error.message : String(error),
+		});
 		await client.ingestBlobAbort(uploadId).catch(() => null);
 		throw error;
 	}
