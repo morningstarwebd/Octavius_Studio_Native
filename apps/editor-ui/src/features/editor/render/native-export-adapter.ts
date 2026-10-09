@@ -204,9 +204,24 @@ export async function uploadAsset(
 /**
  * Collect all blob: URLs from a clip and its merged children (recursive).
  */
+/**
+ * A clip source the webview can fetch and stage to the runtime.
+ *
+ * Native-only import writes asset-protocol URLs (`http://asset.localhost/…`,
+ * the retired `asset://…` spellings) into `details.src`; the legacy `blob:`
+ * rows they replaced are still collected so old snapshots keep exporting.
+ */
+function isStagableSource(src: string): boolean {
+  if (src.startsWith("blob:")) return true;
+  if (src.startsWith("http://asset.localhost/")) return true;
+  if (src.startsWith("https://asset.localhost/")) return true;
+  if (src.startsWith("asset://")) return true;
+  return false;
+}
+
 export function collectBlobUrls(clip: ConvertibleClip, set: Set<string>): void {
   const src = clip.details?.src;
-  if (typeof src === "string" && src.startsWith("blob:")) {
+  if (typeof src === "string" && isStagableSource(src)) {
     set.add(src);
   }
   if (clip.mergedClipData) {
@@ -217,7 +232,8 @@ export function collectBlobUrls(clip: ConvertibleClip, set: Set<string>): void {
 }
 
 /**
- * Walk snapshot clips, find blob: URLs in details.src,
+ * Walk snapshot clips, find webview-fetchable sources in details.src
+ * (`blob:` legacy rows and native asset-protocol URLs alike),
  * upload each to the runtime, and return a mapping.
  */
 export async function uploadAllAssets(
@@ -705,11 +721,15 @@ export async function tryNativeExport(
   // 5. Submit export
   const jobId = crypto.randomUUID();
 
-  // DIAGNOSTIC: Verify snapshot has no blob URLs before sending
+  // DIAGNOSTIC: Verify every clip source is runtime-resolvable before sending.
+  // Anything that is neither a staged `runtime://` ID nor a remote `http(s):`
+  // URL — a leftover `blob:` or an unstaged asset-protocol URL — will fail to
+  // resolve in the export runtime, so name it loudly instead of submitting it.
   const snapshotForLog = snapshotData as Record<string, unknown>;
   const clips = snapshotForLog.clips as Array<Record<string, unknown>> | undefined;
   let blobCount = 0;
   let runtimeCount = 0;
+  let unstagedNativeCount = 0;
   if (clips) {
     for (const clip of clips) {
       const details = clip.details as Record<string, unknown> | undefined;
@@ -717,12 +737,16 @@ export async function tryNativeExport(
       if (typeof src === "string") {
         if (src.startsWith("blob:")) blobCount++;
         else if (src.startsWith("runtime://sha256:")) runtimeCount++;
+        else if (isStagableSource(src)) unstagedNativeCount++;
       }
     }
   }
-  console.log(`[NATIVE-EXPORT] Submitting: ${clips?.length ?? 0} clips (${runtimeCount} runtime URIs, ${blobCount} blob URLs)`);
+  console.log(`[NATIVE-EXPORT] Submitting: ${clips?.length ?? 0} clips (${runtimeCount} runtime URIs, ${blobCount} blob URLs, ${unstagedNativeCount} unstaged native)`);
   if (blobCount > 0) {
     console.warn(`[NATIVE-EXPORT-WARN] ${blobCount} clips still have blob: URLs — runtime will fail to resolve them`);
+  }
+  if (unstagedNativeCount > 0) {
+    console.warn(`[NATIVE-EXPORT-WARN] ${unstagedNativeCount} clips still carry native asset URLs that were never staged — runtime will fail to resolve them`);
   }
 
   const submitMsg: ExportSubmitMsg = {
