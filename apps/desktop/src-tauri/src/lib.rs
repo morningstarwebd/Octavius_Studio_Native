@@ -1519,7 +1519,10 @@ async fn octavius_browser_open(
     // unit tests and the ignored live smoke only.
     let was_live = state.browser_host.is_live();
     let profile = browser_host_profile_dir(&app);
-    if let Err(error) = state.browser_host.ensure(&app, profile) {
+    if let Err(error) = state
+        .browser_host
+        .ensure_with_entry(&app, profile, "agent-open")
+    {
         // Terminal-observable: a tool failure only reaches the model, so
         // without this line the next debugging session starts from "it didn't
         // open" with the HRESULT nowhere in the log. The full string (code +
@@ -1716,6 +1719,79 @@ fn octavius_browser_diagnostics(state: State<'_, AppState>) -> serde_json::Value
     })
 }
 
+/// Permanent browser diagnostics snapshot: real native state (process, CDP,
+/// window, last error) plus the recent correlated event ring and the durable
+/// trace path. This is what the in-app Browser Diagnostics panel renders —
+/// never a React checkbox — and what gets pasted into bug reports.
+#[tauri::command]
+fn octavius_browser_diag_snapshot(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> serde_json::Value {
+    let snap = state.browser_host.diag_snapshot(&app);
+    let ring = browser::diag::snapshot_envelope();
+    serde_json::json!({
+        "snapshot": snap,
+        "events": ring.events.iter().rev().take(120).collect::<Vec<_>>(),
+        "lastFailure": ring.last_failure,
+        "tracePath": ring.trace_path,
+    })
+}
+
+/// On-demand spawn-matrix: replays every Chromium `CreateProcess` recipe
+/// variant against throwaway profiles and logs which ones survive with CDP.
+/// Fire-and-forget (takes ~1 minute in the background); results land in the
+/// `browser-spawn-matrix` / `browser-chrome-log` diag lines and the in-memory
+/// ring the diagnostics panel reads. Auto-runs once per process after the
+/// first `BROWSER_PROC_EXITED`; this command re-runs it on demand.
+#[tauri::command]
+fn octavius_browser_spawn_matrix() -> bool {
+    std::thread::spawn(|| {
+        crate::browser::chromium_host::run_matrix_and_log("on-demand command");
+    });
+    true
+}
+
+/// On-demand minimal reproducer: runs the standalone `chrome_launch_probe`
+/// (ordinary `Command`-style spawn, no custom flags) as our child and logs
+/// its verdict. Fire-and-forget (~30s background); results land in the
+/// `browser-reproducer*` diag lines. See the verdict semantics on
+/// `chromium_host::run_reproducer_and_log`.
+#[tauri::command]
+fn octavius_browser_spawn_reproducer() -> bool {
+    std::thread::spawn(|| {
+        crate::browser::chromium_host::run_reproducer_and_log("on-demand command");
+    });
+    true
+}
+
+/// Recent correlated browser/agent diagnostic events, oldest first.
+/// Optional filters: `subsystem` ("browser"|"agent"), `launchId` substring,
+/// `limit` (default 200, max 300).
+#[tauri::command]
+fn octavius_browser_diag_events(
+    subsystem: Option<String>,
+    launch_id: Option<String>,
+    limit: Option<usize>,
+) -> serde_json::Value {
+    let cap = limit.unwrap_or(200).clamp(1, 300);
+    let events: Vec<_> = browser::diag::snapshot()
+        .into_iter()
+        .filter(|r| {
+            subsystem.as_ref().map(|s| &r.subsystem == s).unwrap_or(true)
+                && launch_id
+                    .as_ref()
+                    .map(|q| r.launch_id.contains(q.as_str()))
+                    .unwrap_or(true)
+        })
+        .collect();
+    let start = events.len().saturating_sub(cap);
+    serde_json::json!({
+        "events": &events[start..],
+        "tracePath": crate::ai::trace::ai_trace_path(),
+    })
+}
+
 #[tauri::command]
 async fn octavius_browser_stop(
     app: tauri::AppHandle,
@@ -1795,7 +1871,7 @@ fn octavius_web_search(
 	query: String,
 	count: Option<u8>,
 ) -> Result<browser::search::WebSearchReport, String> {
-	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	state.browser_host.ensure_with_entry(&app, browser_host_profile_dir(&app), "agent-search")?;
 	browser::search::web_search(
 		&mut state.browser.lock(),
 		&state.browser_host,
@@ -1833,7 +1909,7 @@ async fn octavius_browser_research_expand(
 	state: State<'_, AppState>,
 	task_id: String,
 ) -> Result<browser::research_expand::ExpandReport, String> {
-	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	state.browser_host.ensure_with_entry(&app, browser_host_profile_dir(&app), "research-expand")?;
 	let report = browser::research_expand::expand_once(
 		&mut state.browser.lock(),
 		&state.browser_host,
@@ -1924,7 +2000,7 @@ async fn octavius_browser_research_resume(
 	task_id: String,
 	tab_id: Option<String>,
 ) -> Result<browser::research_resume::ResumeReport, String> {
-	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	state.browser_host.ensure_with_entry(&app, browser_host_profile_dir(&app), "research-resume")?;
 	browser::research_resume::resume_once(
 		&mut state.browser.lock(),
 		&state.browser_host,
@@ -1948,7 +2024,7 @@ async fn octavius_browser_research_start(
 	query: String,
 	count: Option<u8>,
 ) -> Result<browser::research_start::ResearchStartReport, String> {
-	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	state.browser_host.ensure_with_entry(&app, browser_host_profile_dir(&app), "research-start")?;
 	let mut manager = state.browser.lock();
 	// The task is minted BEFORE the search, so a failure mid-recipe still
 	// leaves a task holding the query: the agent can then report what was
@@ -2019,7 +2095,7 @@ async fn octavius_browser_research_discover(
 	state: State<'_, AppState>,
 	task_id: String,
 ) -> Result<serde_json::Value, String> {
-	state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+	state.browser_host.ensure_with_entry(&app, browser_host_profile_dir(&app), "research-discover")?;
 	let mut manager = state.browser.lock();
 	let query = manager
 		.with_research_task(&task_id, |task| task.next_discovery_query())?
@@ -2700,9 +2776,23 @@ fn spawn_chromium_e2e(app: tauri::AppHandle) {
 async fn octavius_browser_host_ensure(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
+    entry: Option<String>,
+    request_id: Option<String>,
 ) -> Result<browser::host::HostSessionInfo, String> {
     let profile = browser_host_profile_dir(&app);
-    if let Err(error) = state.browser_host.ensure(&app, profile) {
+    let origin = entry.unwrap_or_else(|| "manual-ui".to_string());
+    if let Some(req) = request_id {
+        crate::browser::diag::emit_agent(
+            "INFO",
+            "browser-ensure-request",
+            &format!("request_id={req}"),
+            format!("entry={origin}"),
+        );
+    }
+    if let Err(error) = state
+        .browser_host
+        .ensure_with_entry(&app, profile, &origin)
+    {
         crate::ai::trace::ai_trace("browser-host-ensure-failed", &error);
         return Err(error);
     }
@@ -2824,6 +2914,17 @@ async fn octavius_browser_host_set_visible(
     }
     emit_browser_host_state(&app, &state);
     Ok(visible)
+}
+
+/// OS-level facts about the attached browser window (exists / visible /
+/// minimized) for the Window menu tick: the user can minimize or close the
+/// native window behind React's back through its own title-bar buttons, and
+/// the tick must follow the window, not the other way around.
+#[tauri::command]
+fn octavius_browser_host_window_state(
+    state: State<'_, AppState>,
+) -> browser::chromium_host::NativeWindowState {
+    state.browser_host.native_window_state()
 }
 
 #[tauri::command]
@@ -3811,7 +3912,7 @@ async fn octavius_research_extract(
     url: String,
     schema: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    state.browser_host.ensure(&app, browser_host_profile_dir(&app))?;
+    state.browser_host.ensure_with_entry(&app, browser_host_profile_dir(&app), "research-extract")?;
     research::research_extract(
         &state.ai,
         &state.browser,
@@ -8019,6 +8120,10 @@ pub fn run() {
         octavius_browser_perceive,
         octavius_browser_act,
         octavius_browser_diagnostics,
+        octavius_browser_diag_snapshot,
+        octavius_browser_diag_events,
+        octavius_browser_spawn_matrix,
+        octavius_browser_spawn_reproducer,
         octavius_browser_stop,
         octavius_browser_authorize,
         octavius_browser_list_sessions,
@@ -8043,6 +8148,7 @@ octavius_browser_window_minimize,
         octavius_browser_host_set_surface,
         octavius_browser_host_geometry_proof,
         octavius_browser_host_set_visible,
+        octavius_browser_host_window_state,
         octavius_browser_host_session_info,
         octavius_browser_auth_prompt,
         octavius_browser_set_popup_policy,
