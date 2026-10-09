@@ -16,9 +16,12 @@ import { engineStore } from "./engine/engine-core";
 import { EditorNoticeHost, showEditorNotice, promptEditorText } from "./editor-notice";
 import { useShortcut, getRegisteredShortcuts } from "./hooks/use-shortcuts";
 import {
-  isBrowserWorkspaceOpen,
-  toggleBrowserWorkspace,
+  closeBrowserWorkspace,
+  isBrowserWorkspaceVisible,
+  restoreBrowserWorkspace,
+  useBrowserWorkspaceMinimized,
   useBrowserWorkspaceOpen,
+  useBrowserWorkspaceVisible,
 } from "@/features/browser-agent/workspace-visibility";
 import type { PanelVisibility } from "./panel-visibility-context";
 import {
@@ -633,7 +636,7 @@ export function getMenuItems(
       { separator: true },
       { label: "Rotoscope Panel", checked: !!panelVisibility?.rotoscopePanel, onClick: () => togglePanel?.("rotoscopePanel") },
       { separator: true },
-      { label: "Browser", checked: isBrowserWorkspaceOpen(), onClick: () => toggleBrowserWorkspace() },
+      { label: "Browser", checked: isBrowserWorkspaceVisible(), onClick: () => (isBrowserWorkspaceVisible() ? closeBrowserWorkspace() : restoreBrowserWorkspace()) },
     ],
     Help: [
       { label: "Keyboard Shortcuts", shortcut: "Ctrl+Alt+K", onClick: openShortcutsDialog },
@@ -1057,11 +1060,14 @@ export default function MenuBar({
     hasAnyClips: (Object.keys(engineStore.getState().clips ?? {}).length) > 0,
   };
 
-  // Subscribes to the workspace's open/closed store so the Browser menu
-  // checkbox re-renders when the *workspace* toggles, not only when the
-  // component's props change. getMenuItems re-reads isBrowserWorkspaceOpen()
-  // on that re-render.
+  // Subscribes to the workspace's open/closed + minimized stores so the
+  // Browser menu checkbox re-renders when the *workspace* toggles, not only
+  // when the component's props change. getMenuItems re-reads
+  // isBrowserWorkspaceVisible() on that re-render, so the tick, the panel X,
+  // minimize and the restore pill can never disagree.
   useBrowserWorkspaceOpen();
+  useBrowserWorkspaceMinimized();
+  useBrowserWorkspaceVisible();
   const menuItems = getMenuItems(
     onImport,
     onUndo,
