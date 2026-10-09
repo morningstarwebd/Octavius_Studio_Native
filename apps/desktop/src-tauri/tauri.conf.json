@@ -20,11 +20,12 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https: data: blob:; connect-src 'self' ipc: http://ipc.localhost https: wss: ws://localhost:3000; frame-src 'self' https:; object-src 'none'; base-uri 'self';",
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost https: data: blob:; media-src 'self' asset: http://asset.localhost blob: data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost https: blob: wss: ws://localhost:3000; frame-src 'self' https:; object-src 'none'; base-uri 'self';",
       "assetProtocol": {
         "enable": true,
         "scope": [
           "$APPDATA/Octavius/**",
+          "$APPDATA/projects/**",
           "$HOME/Videos/**",
           "$HOME/Pictures/**",
           "$HOME/Music/**",
