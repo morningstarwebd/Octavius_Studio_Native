@@ -93,6 +93,12 @@ pub const BROWSER_CDP_PORT_FAILED: &str = "BROWSER_CDP_PORT_FAILED";
 pub const BROWSER_CDP_SESSION_FAILED: &str = "BROWSER_CDP_SESSION_FAILED";
 pub const BROWSER_HWND_FAILED: &str = "BROWSER_HWND_FAILED";
 pub const BROWSER_PORT_ALLOC_FAILED: &str = "BROWSER_PORT_ALLOC_FAILED";
+/// The Chromium process exited before its window could be discovered (and
+/// usually before CDP opened). Distinct from `BROWSER_HWND_FAILED`, which
+/// means the process is alive but produced no acceptable window: retrying an
+/// exited process's window search is pointless, while a live one's may just
+/// need more time or a filter fix.
+pub const BROWSER_PROC_EXITED: &str = "BROWSER_PROC_EXITED";
 /// Refusal code: the WebView2 Runtime registration is broken or missing
 /// (`REGDB_E_CLASSNOTREG` / `REGDB_E_IIDNOTREG` from environment creation).
 /// Unlike every other host failure this one cannot clear by retrying: it
@@ -682,6 +688,28 @@ impl BrowserHost {
         crate::browser::chromium_host::ensure(&self.inner, app, profile)
     }
 
+    /// Same as `ensure` but names the caller for diagnostics (`manual-ui`,
+    /// `agent-open`, `research-start`, ...). Every Tauri entry point must pass
+    /// its own origin so manual and agent launches trace separately even
+    /// though they share the native runtime.
+    pub fn ensure_with_entry(
+        &self,
+        app: &tauri::AppHandle,
+        profile: PathBuf,
+        entry: &str,
+    ) -> Result<(), String> {
+        crate::browser::chromium_host::ensure_with_entry(&self.inner, app, profile, entry)
+    }
+
+    /// Current native diagnostic snapshot (process, CDP, window, last error).
+    /// The panel renders this, never a React checkbox, as browser truth.
+    pub fn diag_snapshot(
+        &self,
+        _app: &tauri::AppHandle,
+    ) -> crate::browser::chromium_host::BrowserDiagSnapshot {
+        crate::browser::chromium_host::diag_snapshot(&self.inner)
+    }
+
     /// Open a tab. The new tab becomes active, the way a `Ctrl+T` tab does —
     /// the page the user sees is the page the agent will act on next.
     pub fn create_tab(
@@ -771,6 +799,16 @@ impl BrowserHost {
     /// Show again at the last applied bounds. The same session comes back.
     pub fn show(&self, app: &tauri::AppHandle) -> Result<(), String> {
         crate::browser::chromium_host::set_visible(&self.inner, app, true)
+    }
+
+    /// OS-level facts about the attached window (exists / visible /
+    /// minimized) for the Window menu tick: the user can minimize or close
+    /// the native window behind React's back, and the tick must follow the
+    /// window, not the other way around.
+    pub fn native_window_state(
+        &self,
+    ) -> crate::browser::chromium_host::NativeWindowState {
+        crate::browser::chromium_host::native_window_state(&self.inner)
     }
 
     /// Give the active tab's controller keyboard focus, natively.
