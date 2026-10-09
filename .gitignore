@@ -207,3 +207,5 @@ verify/*-stderr.txt
 apps/desktop/src-tauri/browser-runtime/*
 !apps/desktop/src-tauri/browser-runtime/manifest.json
 !apps/desktop/src-tauri/browser-runtime/README.txt
+
+filmcraft-main
