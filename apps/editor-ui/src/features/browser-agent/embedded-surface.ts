@@ -194,7 +194,7 @@ export function useEmbeddedBrowserSurface(
 			}
 			inFlight.current = true;
 			try {
-				await browserService.ensureEmbedded();
+				await browserService.ensureEmbedded({ entry: "manual-ui" });
 				// Re-read after the await: the await is a real round trip and the
 				// layout may have moved during it. Reporting the pre-await
 				// rectangle would be reporting history.
