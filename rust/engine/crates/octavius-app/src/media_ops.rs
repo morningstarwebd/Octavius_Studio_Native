@@ -42,6 +42,11 @@ pub struct ImportedAsset {
     /// Real frame rate from the probe, so the UI never falls back to a
     /// fabricated 30fps and mis-times the clip it is about to create.
     pub fps: Option<f64>,
+    /// Display rotation in degrees, when the probe detected one.
+    pub rotation_deg: Option<f64>,
+    /// Variable-frame-rate flag: average rate in `fps`/`duration_ms`, with
+    /// unevenly spaced frames underneath.
+    pub vfr: bool,
     /// The user's original filename, preserved across the content-addressed
     /// copy. `name` is the stored hash name (`a1b2c3…mp4`) because project
     /// storage dedupes by content; the panel must still show what the user
@@ -202,6 +207,8 @@ pub fn import_media_file_with_provenance(
         width: record.width,
         height: record.height,
         fps: record.fps,
+        rotation_deg: record.rotation_deg,
+        vfr: record.vfr,
         size_bytes: file_size_bytes(path),
         path: path.to_string_lossy().into_owned(),
         hash,
