@@ -56,8 +56,8 @@ use octavius_app::changed_slices;
 use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{
-    file_size_bytes, import_media_file, import_media_file_with_provenance, kind_for_extension,
-    media_rows, mime_for_extension,
+    file_size_bytes, import_media_file, import_media_file_as,
+    import_media_file_with_provenance, kind_for_extension, media_rows, mime_for_extension,
 };
 use octavius_app::persistence_ops;
 use octavius_app::timeline_ops::DropIntent;
@@ -402,11 +402,19 @@ pub struct ProjectIo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportResult {
     pub id: String,
+    /// Display name. Equals the stored file's name unless an original filename
+    /// was supplied, in which case it is what the user actually picked.
     pub name: String,
+    /// The user's original filename, always preserved. Project storage names
+    /// files by content hash; this is what the Project panel displays.
+    pub source_name: String,
     pub kind: String,
     pub duration_ms: Option<f64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Real probed frame rate. The TS side needs it to time the clip it is
+    /// about to create; without it the editor falls back to a fabricated 30.
+    pub fps: Option<f64>,
     /// Absolute native path ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the asset's canonical source identity, and what
     /// the timeline clip's `details.src` must carry so the native renderer can
     /// resolve it without a blob/object-URL step.
@@ -962,23 +970,45 @@ fn project_ingest_source(state: &AppState, source: &Path) -> Result<PathBuf, Str
 /// and project the IPC result. Shared by file import and blob finish: both
 /// end with the identical transactional `ADD_MEDIA_ASSET`.
 fn import_stored_media(state: &AppState, stored: &Path) -> Result<ImportResult, String> {
+    import_stored_media_as(state, stored, None)
+}
+
+/// [`import_stored_media`] with the user's original filename preserved as the
+/// media library's display name.
+///
+/// Project storage is content-addressed, so the stored file is named
+/// `<hash16>.<ext>`. Without this the Project panel would list every import as
+/// `a1b2c3d4e5f67890.mp4` instead of the file the user actually picked. The
+/// stored *path* still hashes; only the name the UI renders changes.
+fn import_stored_media_as(
+    state: &AppState,
+    stored: &Path,
+    original_name: Option<&str>,
+) -> Result<ImportResult, String> {
     let ext = stored
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     let mut store = state.store.lock();
-    let imported = import_media_file(&mut store, stored).map_err(|e| format!("{e:#}"))?;
+    let imported = if let Some(name) = original_name {
+        import_media_file_as(&mut store, stored, Some(name))
+    } else {
+        import_media_file(&mut store, stored)
+    }
+    .map_err(|e| format!("{e:#}"))?;
     drop(store);
     state.invalidate_render_caches();
     state.sync_project_assets()?;
     Ok(ImportResult {
         id: imported.id,
         name: imported.name,
+        source_name: imported.source_name,
         kind: imported.kind,
         duration_ms: imported.duration_ms,
         width: imported.width,
         height: imported.height,
+        fps: imported.fps,
         path: imported.path,
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).to_string(),
@@ -994,8 +1024,12 @@ fn import_stored_media(state: &AppState, stored: &Path) -> Result<ImportResult, 
 /// `details.src` must carry so the native resolver can decode it.
 #[tauri::command]
 fn octavius_import_media(state: State<'_, AppState>, path: String) -> Result<ImportResult, String> {
+    let original_name = Path::new(&path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_string);
     let stored = project_ingest_source(&state, Path::new(&path))?;
-    import_stored_media(&state, &stored)
+    import_stored_media_as(&state, &stored, original_name.as_deref())
 }
 
 /// Begin a blob/OPFS migration upload: stage `file_name`'s bytes in a temp
@@ -1098,7 +1132,7 @@ fn octavius_ingest_blob_abort(state: State<'_, AppState>, upload_id: String) -> 
 /// Finish a migration upload: move the staged bytes into project-owned
 /// storage and register them through the normal import path (testable half
 /// of `octavius_ingest_blob_finish`).
-fn blob_upload_finish(state: &AppState, upload_id: &str) -> Result<PathBuf, String> {
+fn blob_upload_finish(state: &AppState, upload_id: &str) -> Result<(PathBuf, String), String> {
     let upload = state
         .blob_uploads
         .lock()
@@ -1116,13 +1150,14 @@ fn blob_upload_finish(state: &AppState, upload_id: &str) -> Result<PathBuf, Stri
             state.assets_base.lock().clone(),
         )
     };
-    let bytes = std::fs::read(&upload.tmp_path)
-        .map_err(|error| format!("read staged upload {}: {error}", upload.tmp_path.display()))?;
-    let stored =
-        octavius_app::asset_store::ingest_media_bytes(&base, &id, &name, &upload.file_name, &bytes)
-            .map_err(|error| error.to_string())?;
+    // The staged file is already on disk, so hand it to the file-based ingest:
+    // it hashes and copies through the filesystem in constant memory. Reading it
+    // back into a `Vec<u8>` would undo the very chunking that got it here — a
+    // 2 GiB clip would be pulled wholly into RAM just to be hashed.
+    let stored = octavius_app::asset_store::ingest_media_file(&base, &id, &name, &upload.tmp_path)
+        .map_err(|error| error.to_string())?;
     let _ = std::fs::remove_file(&upload.tmp_path);
-    Ok(stored.path)
+    Ok((stored.path, upload.file_name))
 }
 
 /// Finish a blob/OPFS migration upload: move the staged bytes into
@@ -1138,8 +1173,8 @@ fn octavius_ingest_blob_finish(
     // `import_stored_media` registers the stored copy, so `result.path`
     // already names the project-owned file the caller must write into
     // `details.src`.
-    let stored = blob_upload_finish(&state, &upload_id)?;
-    import_stored_media(&state, &stored)
+    let (stored, original_name) = blob_upload_finish(&state, &upload_id)?;
+    import_stored_media_as(&state, &stored, Some(&original_name))
 }
 
 /// Extract a single-frame thumbnail PNG for an already-imported asset.
@@ -3477,10 +3512,12 @@ fn commit_staged_import(
     Ok(ImportResult {
         id: imported.id,
         name: imported.name,
+        source_name: imported.source_name,
         kind: imported.kind,
         duration_ms: imported.duration_ms,
         width: imported.width,
         height: imported.height,
+        fps: imported.fps,
         path: imported.path,
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).into(),
@@ -10615,17 +10652,30 @@ mod tests {
         let id = blob_upload_start(&app, "migrated.png".to_string()).expect("start");
         let total = blob_upload_chunk(&app, &id, &png_bytes).expect("chunk");
         assert_eq!(total, png_bytes.len() as u64);
-        let stored = blob_upload_finish(&app, &id).expect("finish");
+        let (stored, original_name) = blob_upload_finish(&app, &id).expect("finish");
         assert!(
             stored.starts_with(app.media.assets_dir()),
             "finished bytes must land in project storage"
+        );
+        assert_eq!(
+            original_name, "migrated.png",
+            "the user's filename must survive the content-addressed copy"
         );
         assert!(
             !app.blob_uploads.lock().contains_key(&id),
             "finish must drain the session"
         );
-        let result = import_stored_media(&app, &stored).expect("register");
+        let result =
+            import_stored_media_as(&app, &stored, Some(&original_name)).expect("register");
         assert_eq!(result.path, stored.to_string_lossy());
+        assert_eq!(
+            result.name, "migrated.png",
+            "the media library must display the original name, not the hash name"
+        );
+        assert!(
+            result.source_name == "migrated.png",
+            "the original filename must always survive an import"
+        );
 
         let doomed = blob_upload_start(&app, "doomed.png".to_string()).expect("start");
         let staged = app.blob_uploads.lock()[&doomed].tmp_path.clone();
