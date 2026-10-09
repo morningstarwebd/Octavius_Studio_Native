@@ -317,6 +317,22 @@ function buildDragPayload(file: UploadedFile) {
     file.objectUrl ||
     "";
 
+  // [media-debug] source-panel diagnosis: the exact row dragged from the library.
+  console.debug("[media-debug] library drag payload", {
+    id: file.id,
+    fileName: file.fileName,
+    type: file.type,
+    filePath: (file as UploadedFile).filePath ?? null,
+    objectUrl: file.objectUrl,
+    nativePath: (file as UploadedFile).nativePath ?? null,
+    duration: file.duration ?? null,
+    width: (file as { width?: unknown }).width ?? null,
+    height: (file as { height?: unknown }).height ?? null,
+    fps: (file as { fps?: unknown }).fps ?? null,
+    playableSrc,
+    playableSrcScheme: playableSrc ? playableSrc.split(":")[0] : null,
+  });
+
   return JSON.stringify({
     id: file.id,
     kind: "media",
