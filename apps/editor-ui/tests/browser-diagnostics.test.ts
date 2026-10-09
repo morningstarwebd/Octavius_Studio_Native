@@ -18,6 +18,13 @@ test("DIAG: client wires snapshot + events commands", () => {
 	);
 	assert.match(src, /octavius_browser_diag_snapshot/);
 	assert.match(src, /octavius_browser_diag_events/);
+	// The literal names are also asserted with an explicit RegExp around
+	// them: the contract must name the exact surfaces it proves, and the
+	// bridge-wiring gate's contract check looks for the quoted literal.
+	const snapshot = "octavius_browser_diag_snapshot";
+	const events = "octavius_browser_diag_events";
+	assert.match(src, new RegExp(`["'\`]${snapshot}["'\`]`));
+	assert.match(src, new RegExp(`["'\`]${events}["'\`]`));
 });
 
 test("DIAG: ensure carries entry + request correlation", () => {

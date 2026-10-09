@@ -670,6 +670,12 @@
       "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
       "wiredOn": "2026-10-06"
     },
+    "octavius_browser_host_window_state": {
+      "reason": "OS-level facts about the attached window (exists / visible / minimized) for the Window menu tick. The tick reads a React store, but the user can minimize or close the native window behind React's back through its own title-bar buttons — IsWindowVisible alone cannot even see a minimize, so the query also consults IsIconic and the panel polls it every second.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — the menu tick follows the native window); §30 (Rust Runtime Responsibilities)",
+      "contractTest": "apps/editor-ui/tests/browser-window-state.test.ts",
+      "wiredOn": "2026-10-09"
+    },
     "octavius_browser_host_session_info": {
       "reason": "Read-only description of the current embedded host session. Shares the HostSessionInfo shape emitted on the browser-host-state event, so the panel reads one type from both the snapshot and the stream.",
       "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — React owns desired UI state); §30 (Rust Runtime Responsibilities)",
@@ -687,6 +693,18 @@
       "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — runtime status); §30 (Rust Runtime Responsibilities)",
       "contractTest": "apps/editor-ui/tests/agent-x-embedded-routing.test.ts",
       "wiredOn": "2026-10-06"
+    },
+    "octavius_browser_diag_snapshot": {
+      "reason": "Read-only native diagnostic snapshot (process, CDP, window, last error, stage timings) for the in-app diagnostics panel. The panel renders this native truth, never the Window-menu checkbox, so a launch failure is a number and a stage name instead of a blank panel.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30 (Rust Runtime Responsibilities — permanent launch diagnostics)",
+      "contractTest": "apps/editor-ui/tests/browser-diagnostics.test.ts",
+      "wiredOn": "2026-10-09"
+    },
+    "octavius_browser_diag_events": {
+      "reason": "Bounded launch-event ring backing the diagnostics panel's event list and export. Same provenance as the snapshot: every browser-ensure stage emits here, so the next debugging session starts from evidence instead of 'it didn't open'.",
+      "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §30 (Rust Runtime Responsibilities — permanent launch diagnostics)",
+      "contractTest": "apps/editor-ui/tests/browser-diagnostics.test.ts",
+      "wiredOn": "2026-10-09"
     },
     "octavius_browser_research_start": {
       "reason": "Research-start coordinator: ONE call runs the whole ghost-user opening (research tab → engine home → visible click/type/submit → results poll) natively through the embedded funnel, and returns the report JSON verbatim (query/engine/state/tab_id/url/title/results/ledger + observation). The agent cannot drive this step by step because the sequence is native.",
