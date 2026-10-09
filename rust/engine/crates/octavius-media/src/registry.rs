@@ -46,6 +46,10 @@ pub struct AssetRecord {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
+    /// Real frame rate from the probe. Carried so the import path can populate
+    /// `MediaAsset.fps` instead of writing `None` and letting the UI invent 30.
+    #[serde(default)]
+    pub fps: Option<f64>,
 }
 
 #[derive(Debug, Default)]
