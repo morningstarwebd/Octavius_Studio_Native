@@ -4,18 +4,31 @@
  * Run with: node --import tsx --test tests/media-format-support.test.ts
  *
  * This file is the guard on the product requirement that every listed media
- * format be editable exactly like an MP4. It covers the browser half of the
- * contract; the native half is pinned by Rust tests in
- * `ner_decoder::formats` and `octavius_media::registry`.
+ * format be editable exactly like an MP4. It covers the PICKER half of the
+ * contract: the extension tables that decide what the file dialog offers, and
+ * the classification that sends a file to the right track family. The decode
+ * half is native — it is pinned in Rust by `ner_decoder::formats`,
+ * `octavius_media::registry` and the `media_ops` import tests.
+ *
+ * WHAT THIS USED TO COVER
+ * -----------------------
+ * Before native-only import, this file also asserted the browser decode
+ * capability matrix (`CapabilityRegistry` / `resolveDecodeStrategy` /
+ * `resolveImportPlan`) and a stream-driven `deriveKind`. Those existed to decide
+ * whether the *browser* could open a picked file, or whether it had to be
+ * rejected/transcoded. That whole decision belongs to the import pipeline that
+ * has now been removed: the webview no longer decodes media, so there is no
+ * browser capability to compute and no `blob:` result to classify. Kind now
+ * comes from the native import's `ImportResult.kind`, which is ffprobe-derived.
+ * The relevant native assertions live in `octavius-app`'s `media_ops` tests.
  *
  * The failure mode it exists to prevent: a format the decoder opens but the UI
- * cannot pick, cannot classify, or routes to the wrong track. Those three are
- * what make a supported format feel unsupported, and none of them is caught by a
- * test that only asks "does the decoder open this".
+ * cannot pick, or routes to the wrong track. None of that is caught by a test
+ * that only asks "does the decoder open this".
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,11 +43,6 @@ import {
 } from "../src/features/editor/media/detect/extension-tables";
 import { MEDIA_ACCEPT, supportedFormatCount } from "../src/features/editor/media/detect/accept";
 import { getExtensionHint } from "../src/features/editor/media/detect/extension";
-import { deriveKind } from "../src/features/editor/media/kinds";
-import { getContainerProfile } from "../src/features/editor/media/capabilities/format-profiles";
-import { CapabilityRegistry } from "../src/features/editor/media/capabilities/capability-registry";
-import { resolveDecodeStrategy, resolveImportPlan } from "../src/features/editor/media/capabilities/strategy";
-import type { MediaContainerId } from "../src/features/editor/media/types";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..", "..");
@@ -112,45 +120,19 @@ test("audio formats classify to the audio track family", () => {
   // mixer never looks for it, and the clip is silent no matter what the user
   // does to it.
   //
-  // Note `deriveKind` and not `deriveKindFromContainer`: `.m4a` and `.m4b` are
-  // `mp4` containers, so the container id alone cannot decide them. That is a
-  // real bug that predates this work — every M4A in the product landed on a
-  // video track — and it is why the container id is only a hint here.
+  // `.m4a` and `.m4b` are `mp4` containers, so a container id alone cannot
+  // decide them. That is a real bug that predates this work — every M4A in the
+  // product landed on a video track — and it is why the hint comes from the
+  // EXTENSION, not the container.
   for (const ext of REQUIRED_AUDIO) {
     const hint = getExtensionHint(`sample.${ext}`);
     assert.ok(hint, `${ext} must have an extension hint`);
-    assert.equal(hint.kind, "audio", `${ext} hint kind must be audio`);
     assert.equal(
-      deriveKind({ container: hint.container, hintedKind: hint.kind }),
+      hint.kind,
       "audio",
-      `${ext} must derive the audio kind so it lands on an audio track`,
+      `${ext} hint kind must be audio so it lands on an audio track`,
     );
   }
-});
-
-test("a probed audio-only ISO-BMFF file is audio, not video", () => {
-  // The streams the probe actually read are the authority over the container.
-  // An `.m4a` and a `.mp4` are the same container; only the streams differ.
-  assert.equal(
-    deriveKind({ streamKinds: ["audio"], container: "mp4" }),
-    "audio",
-    "an mp4 container with no picture stream is audio",
-  );
-  assert.equal(
-    deriveKind({ streamKinds: ["video", "audio"], container: "mp4" }),
-    "video",
-    "an mp4 container with a picture stream is video",
-  );
-  assert.equal(
-    deriveKind({ streamKinds: ["audio"], container: "mkv" }),
-    "audio",
-    "an audio-only Matroska file is audio",
-  );
-});
-
-test("subtitles alone never turn a file into audio", () => {
-  // A subtitle stream in an otherwise empty container is not a media clip.
-  assert.equal(deriveKind({ streamKinds: ["subtitle"], container: "mkv" }), "video");
 });
 
 test("video and image formats classify to the video track family", () => {
@@ -161,11 +143,6 @@ test("video and image formats classify to the video track family", () => {
       hint.kind === "video" || hint.kind === "image",
       `${ext} must be video or image`,
     );
-    assert.equal(
-      deriveKind({ container: hint.container, hintedKind: hint.kind }),
-      hint.kind,
-      `${ext} container must derive its own family`,
-    );
   }
 });
 
@@ -175,109 +152,7 @@ test("subtitle formats classify to text", () => {
   }
 });
 
-// ── 4. No required format is treated as unrecognised media ────────────────────
-
-test("every required format's container is a known container", () => {
-  // `known: false` means the capability tables have never heard of the
-  // container, which is what made several of these look unsupported.
-  for (const ext of [...REQUIRED_VIDEO, ...REQUIRED_AUDIO]) {
-    const hint = getExtensionHint(`clip.${ext}`)!;
-    // `svg` is deliberately `unknown`: it is XML text with no container
-    // signature, so the deep probe supplies the truth. Its KIND is still right.
-    if (hint.container === "unknown") continue;
-    const profile = getContainerProfile(hint.container);
-    assert.ok(
-      profile.known,
-      `${ext} (${hint.container}) must be a known container`,
-    );
-  }
-});
-
-test("every required format routes to a decoder instead of being refused", () => {
-  // The desktop app is the authoritative path: the native decoder is ffmpeg.
-  // A format the capability tables have never seen must still route to it and
-  // let it report a real error, rather than being refused up front.
-  const registry = CapabilityRegistry.withRuntimeMatrix(() => null);
-
-  for (const ext of [...REQUIRED_VIDEO, ...REQUIRED_AUDIO]) {
-    const hint = getExtensionHint(`clip.${ext}`)!;
-    const capabilities = registry.get({
-      container: hint.container,
-      kind: hint.kind,
-      videoCodec: "unknown",
-    });
-    const strategy = resolveDecodeStrategy(capabilities, {
-      nativeRuntimeAvailable: true,
-      ffmpegAvailable: false,
-    });
-    assert.notEqual(
-      strategy,
-      "unsupported",
-      `${ext} must not be refused by the strategy resolver`,
-    );
-
-    const plan = resolveImportPlan(capabilities, {
-      nativeRuntimeAvailable: true,
-      ffmpegAvailable: false,
-    }, { container: hint.container });
-    assert.equal(plan.action, "accept", `${ext} must be accepted on import`);
-  }
-});
-
-test("an unrecognised container is not promised a decoder by the browser tables", () => {
-  // The browser capability tables must not claim a container nothing in the
-  // registry recognises. A promise they cannot keep is worse than no promise:
-  // it turns a clear "unknown format" into a decode that fails later with
-  // nothing to act on.
-  //
-  // Where such a file is actually rescued is the NATIVE resolver, which sniffs
-  // the content and hands anything ffmpeg reads to the decoder regardless of
-  // its name. That half is pinned in Rust, by
-  // `ner_decoder::formats::class_for_path_or_content` and by the absence of any
-  // rejection arm in the shell's `open_provider_with_timeout`.
-  const registry = CapabilityRegistry.withRuntimeMatrix(() => null);
-  const capabilities = registry.get({
-    container: "unknown",
-    kind: "video",
-    videoCodec: "unknown",
-  });
-  assert.equal(
-    capabilities.nativeDecodable,
-    false,
-    "an unrecognised container must not be promised to the browser tables",
-  );
-
-  const strategy = resolveDecodeStrategy(capabilities, {
-    nativeRuntimeAvailable: false,
-    ffmpegAvailable: false,
-  });
-  assert.equal(
-    strategy,
-    "unsupported",
-    "without a runtime there is genuinely nothing to try, and the plan says so",
-  );
-});
-
-test("a recognised container with an unlisted codec is still not refused", () => {
-  // The other half of the same rule, and the one that matters most: the
-  // registry recognises the container, so the native decoder is offered the
-  // file whatever codec is inside it.
-  const registry = CapabilityRegistry.withRuntimeMatrix(() => null);
-  const capabilities = registry.get({
-    container: "mxf",
-    kind: "video",
-    videoCodec: "unknown",
-  });
-  assert.equal(
-    resolveDecodeStrategy(capabilities, {
-      nativeRuntimeAvailable: true,
-      ffmpegAvailable: false,
-    }),
-    "native",
-  );
-});
-
-// ── 5. The TS mirror matches the Rust registry ────────────────────────────────
+// ── 4. The TS mirror matches the Rust registry ────────────────────────────────
 
 /**
  * Parse the extension literals out of `ner_decoder::formats` and compare with
@@ -288,7 +163,7 @@ test("a recognised container with an unlisted codec is still not refused", () =>
  * disagreed with the decoder — the exact class of bug that made `.ts`, `.mxf`,
  * `.wmv` and the audio tail look unsupported.
  */
-test("the browser mirror and the Rust registry declare the same extensions", () => {
+test("the picker mirror and the Rust registry declare the same extensions", () => {
   const rustPath = join(
     REPO_ROOT,
     "rust",
@@ -327,12 +202,12 @@ test("the browser mirror and the Rust registry declare the same extensions", () 
     assert.deepEqual(
       missingInTs,
       [],
-      `${name}: these are in Rust but not the browser mirror`,
+      `${name}: these are in Rust but not the picker mirror`,
     );
     assert.deepEqual(
       missingInRust,
       [],
-      `${name}: these are in the browser mirror but not Rust`,
+      `${name}: these are in the picker mirror but not Rust`,
     );
   }
 });
