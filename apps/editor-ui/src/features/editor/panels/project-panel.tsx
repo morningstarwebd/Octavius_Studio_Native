@@ -38,8 +38,6 @@ import { useUploadStoreWithActions, addFileToTimeline, addVideoWithAudioExtracti
 import { parseMediaDragPayload } from "@/components/shared/media-drop-contract";
 import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-media-drag";
 import EffectsTab from "./effects-tab";
-import { isNativeShell } from "../bridge/native-event-bridge";
-import { createNativeMediaOptIn } from "../bridge/native-media-opt-in";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
 
 const ADD_VIDEO = "ADD_VIDEO";
@@ -687,66 +685,6 @@ const ProjectPanel: React.FC = () => {
   //
   // The row is a COMPLETE asset record: real fileSize and contentType from the
   // native probe/import, and `objectUrl` set to the asset-protocol URL for the
-  // native path. That last part is what makes the row usable — the timeline
-  // copies `objectUrl` into the clip's `details.src`, the React player loads it
-  // as a normal media URL, and the Rust renderer decodes the same URL back to
-  // the file. Previously the row carried `fileSize: 0` and `objectUrl: ""`,
-  // which is exactly the "0B / unusable" symptom.
-  const [nativeOptIn, setNativeOptIn] = useState(false);
-  const nativeImporter = useMemo(
-    () =>
-      createNativeMediaOptIn({
-        storage:
-          typeof window !== "undefined" && window.localStorage
-            ? window.localStorage
-            : { getItem: () => null, setItem: () => {} },
-        pickMedia: () =>
-          import("../bridge/native-media-client").then((m) => m.nativeMediaClient.pickMedia()),
-        probeMedia: (path: string) =>
-          import("../bridge/native-media-client").then((m) => m.nativeMediaClient.probeMedia(path)),
-        importMedia: (path: string) =>
-          import("../bridge/native-media-client").then((m) => m.nativeMediaClient.importMedia(path)),
-        addBinRow: (row) => {
-          const kind = row.kind === "video" || row.kind === "image" || row.kind === "audio" ? row.kind : "video";
-          addUpload({
-            id: row.id,
-            fileName: row.fileName,
-            filePath: row.nativePath,
-            // Real size from the probe/import — `undefined` (unknown) rather
-            // than 0, which is what made a good file look broken.
-            fileSize: row.sizeBytes ?? 0,
-            contentType: row.mime ?? kind,
-            type: kind,
-            objectUrl: row.objectUrl,
-            nativePath: row.nativePath,
-            status: "completed",
-            progress: 100,
-            createdAt: Date.now(),
-            duration: row.duration,
-            width: row.width,
-            height: row.height,
-          } as UploadedFile);
-        },
-      }),
-    [addUpload],
-  );
-  useEffect(() => {
-    setNativeOptIn(nativeImporter.isOptedIn());
-  }, [nativeImporter]);
-  const handleNativeImport = useCallback(async () => {
-    const { toast } = await import("sonner");
-    try {
-      const result = await nativeImporter.importViaNative();
-      if (result.ok) {
-        toast.success(`Imported ${result.name} natively`);
-      } else if (!result.cancelled) {
-        toast.error(result.error ?? "Native import failed");
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    }
-  }, [nativeImporter]);
-
   const filtered = uploads.filter((f) =>
     f.fileName.toLowerCase().includes(search.toLowerCase())
   );
@@ -996,38 +934,6 @@ const ProjectPanel: React.FC = () => {
               <Upload className="w-3 h-3 shrink-0" />
               Import
             </button>
-            {isNativeShell() && (
-              <button
-                onClick={handleNativeImport}
-                disabled={!nativeOptIn}
-                className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-foreground border border-[rgba(155,115,255,0.35)] hover:border-[rgba(155,115,255,0.6)] transition-[border-color,color] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-                title={
-                  nativeOptIn
-                    ? "Import via the native engine (opt-in slice: dialog → probe → import; blob pipeline untouched)"
-                    : "Enable the M1 toggle first — native import is opt-in"
-                }
-              >
-                <Upload className="w-3 h-3 shrink-0" />
-                Native
-              </button>
-            )}
-            {isNativeShell() && (
-              <label
-                className="shrink-0 flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap cursor-pointer"
-                title="M1 opt-in: when on, the Native button is the migration path under test"
-              >
-                <input
-                  type="checkbox"
-                  checked={nativeOptIn}
-                  onChange={(e) => {
-                    nativeImporter.setOptedIn(e.target.checked);
-                    setNativeOptIn(e.target.checked);
-                  }}
-                  className="h-3 w-3 accent-[#9B73FF]"
-                />
-                M1
-              </label>
-            )}
             <div className="shrink-0 flex rounded-md overflow-hidden border border-border/40 bg-black/30">
               <button onClick={() => setView("list")} className={cn("p-1 transition-colors", view === "list" ? "bg-white/10" : "hover:bg-white/5")} title="List view">
                 <List className="w-3 h-3" />
