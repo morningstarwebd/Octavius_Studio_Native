@@ -372,6 +372,10 @@ pub struct ProbeResult {
     pub fps: Option<f64>,
     pub sample_rate: Option<u32>,
     pub channels: Option<u16>,
+    /// Display rotation in degrees, when the probe detected one.
+    pub rotation_deg: Option<f64>,
+    /// Variable-frame-rate flag from the probe.
+    pub vfr: bool,
     pub hash: Option<String>,
     /// Real on-disk byte size. Without this the UI had no size to show and
     /// rendered a `0B` placeholder for a perfectly good file.
@@ -415,6 +419,10 @@ pub struct ImportResult {
     /// Real probed frame rate. The TS side needs it to time the clip it is
     /// about to create; without it the editor falls back to a fabricated 30.
     pub fps: Option<f64>,
+    /// Display rotation in degrees, when the probe detected one.
+    pub rotation_deg: Option<f64>,
+    /// Variable-frame-rate flag from the probe.
+    pub vfr: bool,
     /// Absolute native path ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the asset's canonical source identity, and what
     /// the timeline clip's `details.src` must carry so the native renderer can
     /// resolve it without a blob/object-URL step.
@@ -787,6 +795,8 @@ fn octavius_probe_media(path: String) -> ProbeResult {
             fps: m.fps,
             sample_rate: m.sample_rate,
             channels: m.channels,
+            rotation_deg: m.rotation_deg,
+            vfr: m.vfr,
             hash,
             size_bytes,
             mime,
@@ -801,6 +811,8 @@ fn octavius_probe_media(path: String) -> ProbeResult {
             fps: None,
             sample_rate: None,
             channels: None,
+            rotation_deg: None,
+            vfr: false,
             hash,
             size_bytes,
             mime,
@@ -943,8 +955,65 @@ fn octavius_assets_init(app: tauri::AppHandle, state: State<'_, AppState>) -> Re
         .join("projects");
     std::fs::create_dir_all(&base)
         .map_err(|error| format!("create asset base {}: {error}", base.display()))?;
-    *state.assets_base.lock() = base;
+    *state.assets_base.lock() = base.clone();
+    // [media-debug] import diagnosis (terminal): the storage root every
+    // asset-protocol URL must resolve under — compare against
+    // `assetProtocol.scope` in tauri.conf.json when media 403s.
+    eprintln!("[media-debug] assets base: {}", base.display());
     let dir = state.sync_project_assets()?;
+    eprintln!("[media-debug] project assets dir: {}", dir.display());
+    // [media-debug] effective-scope verdict (terminal): expand the RUNNING
+    // build's own loaded scope through Tauri's resolver and report whether
+    // THIS project dir is servable — no guessing from the config file.
+    // `$APPDATA` already includes the bundle identifier (`app_data_dir()`),
+    // so scope entries sit relative to `.../Roaming/studio.octavius.editor`,
+    // NOT to the Roaming root: `$APPDATA/projects/**` is the narrow entry
+    // that covers project storage (`$APPDATA/<identifier>/**` would double
+    // the identifier and match nothing).
+    {
+        let scope = &app.config().app.security.asset_protocol.scope;
+        let dir_norm = dir.to_string_lossy().replace('\\', "/");
+        let mut covered_by: Option<String> = None;
+        for raw in scope.allowed_paths() {
+            match app.path().parse(raw) {
+                Ok(expanded) => {
+                    let pattern = expanded.to_string_lossy().replace('\\', "/");
+                    // Mirror Tauri's `/**` semantics: the pattern covers the
+                    // directory itself and everything beneath it. (The
+                    // runtime additionally matches canonicalized variants,
+                    // which only widens — a prefix hit here is definitive.)
+                    let hit = match pattern.strip_suffix("/**") {
+                        Some(prefix) => {
+                            dir_norm == prefix || dir_norm.starts_with(&format!("{prefix}/"))
+                        }
+                        None => dir.starts_with(&expanded),
+                    };
+                    eprintln!(
+                        "[media-debug] asset scope entry {:?} -> {:?} covers_project_dir={hit}",
+                        raw.to_string_lossy(),
+                        expanded
+                    );
+                    if hit && covered_by.is_none() {
+                        covered_by = Some(raw.to_string_lossy().into_owned());
+                    }
+                }
+                Err(error) => {
+                    eprintln!(
+                        "[media-debug] asset scope entry {:?} failed to expand: {error}",
+                        raw.to_string_lossy()
+                    );
+                }
+            }
+        }
+        eprintln!(
+            "[media-debug] asset scope verdict project_dir={} servable={} {}",
+            dir.display(),
+            covered_by.is_some(),
+            covered_by
+                .map(|p| format!("via {p}"))
+                .unwrap_or_else(|| "(every file under it gets 403)".to_string()),
+        );
+    }
     Ok(dir.to_string_lossy().into_owned())
 }
 
@@ -1009,6 +1078,8 @@ fn import_stored_media_as(
         width: imported.width,
         height: imported.height,
         fps: imported.fps,
+        rotation_deg: imported.rotation_deg,
+        vfr: imported.vfr,
         path: imported.path,
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).to_string(),
@@ -1154,8 +1225,24 @@ fn blob_upload_finish(state: &AppState, upload_id: &str) -> Result<(PathBuf, Str
     // it hashes and copies through the filesystem in constant memory. Reading it
     // back into a `Vec<u8>` would undo the very chunking that got it here — a
     // 2 GiB clip would be pulled wholly into RAM just to be hashed.
-    let stored = octavius_app::asset_store::ingest_media_file(&base, &id, &name, &upload.tmp_path)
-        .map_err(|error| error.to_string())?;
+    // The staging file is `<upload_id>.part`: pass the ORIGINAL filename so
+    // the stored copy keeps a real extension (`<hash>.mp4`, not `<hash>.part`
+    // with `mime=application/octet-stream`).
+    let stored = octavius_app::asset_store::ingest_media_file_as(
+        &base,
+        &id,
+        &name,
+        &upload.tmp_path,
+        &upload.file_name,
+    )
+    .map_err(|error| error.to_string())?;
+    // [media-debug] import diagnosis (terminal): bytes in vs file out.
+    eprintln!(
+        "[media-debug] blob staged upload={upload_id} bytes={} tmp={} stored={}",
+        upload.bytes_written,
+        upload.tmp_path.display(),
+        stored.path.display()
+    );
     let _ = std::fs::remove_file(&upload.tmp_path);
     Ok((stored.path, upload.file_name))
 }
@@ -1174,7 +1261,31 @@ fn octavius_ingest_blob_finish(
     // already names the project-owned file the caller must write into
     // `details.src`.
     let (stored, original_name) = blob_upload_finish(&state, &upload_id)?;
-    import_stored_media_as(&state, &stored, Some(&original_name))
+    // [media-debug] import diagnosis (terminal): staged bytes -> stored file.
+    eprintln!(
+        "[media-debug] ingest finish upload={upload_id} original={original_name:?} stored={}",
+        stored.display()
+    );
+    let result = import_stored_media_as(&state, &stored, Some(&original_name))?;
+    // [media-debug] import diagnosis (terminal): the full probe + identity the
+    // webview turns into library rows, drag payloads and clip sources.
+    eprintln!(
+        "[media-debug] import row id={} name={:?} source_name={:?} kind={} duration_ms={:?} {}x{} fps={:?} rotation_deg={:?} vfr={} path={} size_bytes={} mime={}",
+        result.id,
+        result.name,
+        result.source_name,
+        result.kind,
+        result.duration_ms,
+        result.width.map(|v| v.to_string()).unwrap_or_else(|| "?".into()),
+        result.height.map(|v| v.to_string()).unwrap_or_else(|| "?".into()),
+        result.fps,
+        result.rotation_deg,
+        result.vfr,
+        result.path,
+        result.size_bytes,
+        result.mime,
+    );
+    Ok(result)
 }
 
 /// Extract a single-frame thumbnail PNG for an already-imported asset.
@@ -3518,6 +3629,8 @@ fn commit_staged_import(
         width: imported.width,
         height: imported.height,
         fps: imported.fps,
+        rotation_deg: imported.rotation_deg,
+        vfr: imported.vfr,
         path: imported.path,
         size_bytes: imported.size_bytes,
         mime: mime_for_extension(&ext).into(),
@@ -4551,9 +4664,13 @@ impl AppState {
             width: rendered.width,
             height: rendered.height,
             png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
-            // Read AFTER the render above, so the failure map is pruned to
-            // this project and this frame's skip list describes THIS frame.
-            skipped_sources: self.media.unresolved_sources(),
+            // The SAME skip computation the streaming worker emits
+            // (`collect_skipped`): required snapshot sources minus provided
+            // ones, plus unrenderable in-range clips. The failure map alone
+            // would omit sources that timed out before ever being attempted —
+            // a frame missing such a clip with an empty skip list is the
+            // false green this diagnostic exists to prevent.
+            skipped_sources: preview_pipeline::collect_skipped(&snapshot, time_ms),
         })
     }
 }
@@ -6667,7 +6784,14 @@ fn render_worker_main(app: tauri::AppHandle) {
                     // PNG. The PNG fallback encodes (once per key) downstream.
                     rgba: cached.rgba,
                     encoded_png: None,
-                    skipped_sources: state.media.unresolved_sources(),
+                    // Same shared computation as every other delivery path.
+                    // A lock-free read of the current snapshot only — never a
+                    // rebuild on this hot path; without one, the failure map.
+                    skipped_sources: state
+                        .preview_snapshot
+                        .current()
+                        .map(|s| preview_pipeline::collect_skipped(&s, time_ms))
+                        .unwrap_or_else(|| state.media.unresolved_sources()),
                 };
                 let control = FrameControl::new(
                     transport.sequence,
@@ -10459,6 +10583,49 @@ mod tests {
     /// A `Video` clip on `track_id` whose `src` is a webview-only `blob:` URL ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
     /// exactly what the OLD web import path produces, and the one source Rust
     /// can never resolve.
+    /// Scrub and stream must SHARE one skip computation. This pins the wiring:
+    /// the on-demand `render_frame_png` response must equal `collect_skipped`
+    /// over the snapshot it rendered from — not the failure map alone, which
+    /// omits never-attempted (timed-out) sources and would emit a false-green
+    /// empty list for a frame missing such a clip.
+    #[test]
+    fn render_frame_png_skip_list_matches_snapshot_computation() {
+        let app = seeded_app();
+        {
+            let mut s = app.store.lock();
+            let track_id = s
+                .project
+                .tracks
+                .values()
+                .find(|t| t.track_type == octavius_core::model::TrackType::Video)
+                .map(|t| t.id.clone())
+                .expect("the seeded project must have a video track");
+            let clip = blob_sourced_video_clip(&track_id);
+            s.project.clips.insert(clip.id.clone(), clip.clone());
+            s.project
+                .tracks
+                .get_mut(&track_id)
+                .expect("the track we just found")
+                .clip_ids
+                .push(clip.id.clone());
+        }
+
+        let view = app
+            .render_frame_png(0.0, 32, 32)
+            .expect("a project with an unresolvable clip must still render");
+        let snapshot =
+            ensure_snapshot(&app).expect("the scrub path builds a servable snapshot");
+        assert_eq!(
+            view.skipped_sources,
+            preview_pipeline::collect_skipped(&snapshot, 0.0),
+            "scrub response and snapshot computation must be the same list"
+        );
+        assert!(
+            !view.skipped_sources.is_empty(),
+            "the unresolvable clip must be named, never an empty list"
+        );
+    }
+
     fn blob_sourced_video_clip(track_id: &str) -> octavius_core::model::Clip {
         let value = serde_json::json!({
             "id": "blob-clip",
@@ -10689,6 +10856,48 @@ mod tests {
         assert!(
             blob_upload_finish(&app, "no-such-upload").is_err(),
             "finishing an unknown id must fail loudly"
+        );
+    }
+
+    #[test]
+    fn blob_finish_never_exposes_the_part_staging_path() {
+        // Regression: staged bytes live at `<upload_id>.part`, and the
+        // finished path briefly inherited that staging name (`<hash>.part`),
+        // which the timeline clip then carried as its `src` — a temporary
+        // file the asset protocol refuses to serve. Finish must return the
+        // FINALIZED project-owned path with the ORIGINAL extension, and the
+        // staging file must be gone.
+        let app = AppState::new();
+        let base = std::env::temp_dir().join(format!("octavius-blob-final-{}", std::process::id()));
+        *app.assets_base.lock() = base;
+        app.sync_project_assets().expect("sync must succeed");
+
+        let id = blob_upload_start(&app, "Holiday Clip.mp4".to_string()).expect("start");
+        let staged = app.blob_uploads.lock()[&id].tmp_path.clone();
+        assert_eq!(
+            staged.extension().and_then(|s| s.to_str()),
+            Some("part"),
+            "staging keeps the .part convention during upload"
+        );
+        blob_upload_chunk(&app, &id, b"video-bytes").expect("chunk");
+        let (stored, original_name) = blob_upload_finish(&app, &id).expect("finish");
+        assert_eq!(
+            stored.extension().and_then(|s| s.to_str()),
+            Some("mp4"),
+            "the finalized path keeps the ORIGINAL extension, never .part"
+        );
+        assert!(
+            !stored
+                .to_string_lossy()
+                .ends_with(".part"),
+            "no consumer may ever see a staging path: {}",
+            stored.display()
+        );
+        assert_eq!(original_name, "Holiday Clip.mp4");
+        assert!(!staged.exists(), "finish must delete the staging file");
+        assert!(
+            stored.is_file(),
+            "the finalized path must be a real file the asset protocol can serve"
         );
     }
 
