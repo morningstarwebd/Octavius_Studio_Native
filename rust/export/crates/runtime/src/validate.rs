@@ -1,0 +1,244 @@
+//! Post-mux output validation: prove a reported success is a usable file.
+//!
+//! The pipeline muxes to a TEMPORARY sibling first, reopens it with the same
+//! native decoding components the preview uses, and only then promotes it to
+//! the requested path. A validation failure removes the temp file, preserves
+//! any previous output untouched, and fails loudly — the file the user keeps
+//! must contain the expected picture and sound, not just a valid container.
+//!
+//! What is checked:
+//! - the container opens and reports a decodable video stream with the
+//!   expected dimensions;
+//! - at least one frame decodes to non-empty pixels of those dimensions;
+//! - when the job mixed audio, an audio stream is present;
+//! - the probed duration is within tolerance of the requested timeline.
+//!
+//! Reuses `ner_decoder` (ffprobe discovery, provider decode). No new engine.
+
+use std::path::{Path, PathBuf};
+
+use crate::error::{ExportError, MuxError};
+
+/// What the finished file must contain.
+pub(crate) struct ExportExpectation {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    /// Timeline length in ms the job rendered.
+    pub total_ms: f64,
+    /// True when the job mixed a non-empty audio track.
+    pub expect_audio: bool,
+}
+
+/// Temp sibling of the final path: same directory (so promotion is an atomic
+/// same-filesystem rename), unique per job (no cross-job collisions), and
+/// unmistakable in the output dir (never mistaken for a finished export).
+pub(crate) fn temp_output_path(final_path: &Path, job_id: &str) -> PathBuf {
+    let file_name = final_path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "export.mp4".to_string());
+    let parent = final_path.parent().unwrap_or_else(|| Path::new("."));
+    parent.join(format!(".{file_name}.part-{job_id}.tmp.mp4"))
+}
+
+/// Remove a temp file best-effort. Failure to clean is never itself an error.
+fn remove_temp(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+/// Pipeline-visible temp cleanup (mux/cancel/error legs).
+pub(crate) fn discard_temp(path: &Path) {
+    remove_temp(path);
+}
+
+/// Reopen `path` and verify it is a usable export. On ANY failure the temp
+/// file is removed and a loud `Mux::Validation` error is returned — the
+/// caller must leave the previous final output untouched.
+pub(crate) async fn validate_export_output(
+    path: &Path,
+    exp: &ExportExpectation,
+) -> Result<(), ExportError> {
+    let fail = |reason: String| -> ExportError {
+        remove_temp(path);
+        ExportError::Mux(MuxError::Validation(format!(
+            "{} (temp output removed, previous output preserved)",
+            reason
+        )))
+    };
+
+    let meta = std::fs::metadata(path).map_err(|_| {
+        fail(format!("validated file missing: {}", path.display()))
+    })?;
+    if meta.len() <= 1000 {
+        return Err(fail(format!(
+            "validated file too small to be usable ({} bytes): {}",
+            meta.len(),
+            path.display()
+        )));
+    }
+
+    let probe = probe_container(path).map_err(fail)?;
+    if !probe.has_video {
+        return Err(fail(format!(
+            "no decodable video stream in {}",
+            path.display()
+        )));
+    }
+    if probe.video_width != exp.width || probe.video_height != exp.height {
+        return Err(fail(format!(
+            "video dimensions {}x{} do not match requested {}x{}",
+            probe.video_width, probe.video_height, exp.width, exp.height
+        )));
+    }
+    if exp.expect_audio && !probe.has_audio {
+        return Err(fail(format!(
+            "job mixed audio but {} has no audio stream",
+            path.display()
+        )));
+    }
+    if let Some(dur_ms) = probe.duration_ms {
+        let drift = (dur_ms - exp.total_ms).abs();
+        // Container rounding + encoder priming allowance: 1.5s or 15%.
+        let tolerance = (1500.0f64).max(exp.total_ms * 0.15);
+        if drift > tolerance {
+            return Err(fail(format!(
+                "probed duration {dur_ms:.0}ms drifts too far from requested {:.0}ms",
+                exp.total_ms
+            )));
+        }
+    }
+
+    // Pixels, not just container: decode a mid-timeline frame through the
+    // same provider stack the preview uses.
+    let frame = decode_check_frame(path, exp).await.map_err(fail)?;
+    if frame.is_empty() {
+        return Err(fail(format!(
+            "decoded frame from {} is empty",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+struct ContainerProbe {
+    has_video: bool,
+    has_audio: bool,
+    video_width: u32,
+    video_height: u32,
+    duration_ms: Option<f64>,
+}
+
+fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
+    let ffprobe =
+        ner_decoder::find_ffprobe().map_err(|e| format!("ffprobe unavailable for validation: {e}"))?;
+    let output = std::process::Command::new(&ffprobe)
+        .arg("-v")
+        .arg("error")
+        .arg("-show_entries")
+        .arg("stream=codec_type,width,height")
+        .arg("-show_entries")
+        .arg("format=duration")
+        .arg("-of")
+        .arg("json")
+        .arg(path)
+        .output()
+        .map_err(|e| format!("failed to run ffprobe: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "ffprobe rejected the output: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let v: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("ffprobe output unreadable: {e}"))?;
+    let mut probe = ContainerProbe {
+        has_video: false,
+        has_audio: false,
+        video_width: 0,
+        video_height: 0,
+        duration_ms: None,
+    };
+    for stream in v
+        .get("streams")
+        .and_then(|s| s.as_array())
+        .into_iter()
+        .flatten()
+    {
+        match stream.get("codec_type").and_then(|t| t.as_str()) {
+            Some("video") => {
+                probe.has_video = true;
+                // First video stream defines the picture (same rule as the
+                // import probe: thumbnails/attached pics must not win).
+                if probe.video_width == 0 {
+                    probe.video_width =
+                        stream.get("width").and_then(|w| w.as_u64()).unwrap_or(0) as u32;
+                    probe.video_height =
+                        stream.get("height").and_then(|h| h.as_u64()).unwrap_or(0) as u32;
+                }
+            }
+            Some("audio") => probe.has_audio = true,
+            _ => {}
+        }
+    }
+    probe.duration_ms = v
+        .get("format")
+        .and_then(|f| f.get("duration"))
+        .and_then(|d| d.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| d.as_f64()))
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map(|d| d * 1000.0);
+    Ok(probe)
+}
+
+async fn decode_check_frame(path: &Path, exp: &ExportExpectation) -> Result<Vec<u8>, String> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut store = ner_decoder::AssetStore::new(parent.to_path_buf());
+    let key = path.to_string_lossy().into_owned();
+    let provider = store
+        .get_provider(&key)
+        .await
+        .map_err(|e| format!("cannot open exported file for decode check: {e}"))?;
+    let (w, h) = provider.dimensions();
+    if w != exp.width || h != exp.height {
+        return Err(format!(
+            "decoded frame is {w}x{h}, requested {}x{}",
+            exp.width, exp.height
+        ));
+    }
+    // Mid-timeline: frame 0 can be encoder priming; the middle must be real.
+    let t_ms = (exp.total_ms / 2.0).max(0.0);
+    let frame = provider
+        .get_frame(t_ms)
+        .map_err(|e| format!("cannot decode frame at {t_ms:.0}ms: {e}"))?;
+    if frame.data.len() != (w as usize) * (h as usize) * 4 {
+        return Err(format!(
+            "decoded {} bytes, expected {} for {w}x{h} RGBA",
+            frame.data.len(),
+            (w as usize) * (h as usize) * 4
+        ));
+    }
+    Ok(frame.data)
+}
+
+/// Promote a validated temp file to its final destination. Removes a previous
+/// output ONLY after validation succeeded — a validation failure never
+/// reaches this function, so a failed job cannot destroy a good file.
+pub(crate) fn promote_output(temp: &Path, final_path: &Path) -> Result<(), ExportError> {
+    if final_path.exists() {
+        std::fs::remove_file(final_path).map_err(|e| {
+            remove_temp(temp);
+            ExportError::Mux(MuxError::Validation(format!(
+                "cannot replace previous output {}: {e} (temp output removed)",
+                final_path.display()
+            )))
+        })?;
+    }
+    std::fs::rename(temp, final_path).map_err(|e| {
+        remove_temp(temp);
+        ExportError::Io(std::io::Error::other(format!(
+            "cannot promote validated export to {}: {e}",
+            final_path.display()
+        )))
+    })?;
+    Ok(())
+}
