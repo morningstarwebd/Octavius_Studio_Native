@@ -50,6 +50,15 @@ pub struct AssetRecord {
     /// `MediaAsset.fps` instead of writing `None` and letting the UI invent 30.
     #[serde(default)]
     pub fps: Option<f64>,
+    /// Display rotation in degrees, when the probe detected one. `width` /
+    /// `height` are already compensated, so this is informational for
+    /// diagnostics and future decoder fast paths.
+    #[serde(default)]
+    pub rotation_deg: Option<f64>,
+    /// Variable-frame-rate flag from the probe. Unknown-rate footage must stay
+    /// unknown; VFR footage keeps its average rate with this set.
+    #[serde(default)]
+    pub vfr: bool,
 }
 
 #[derive(Debug, Default)]
