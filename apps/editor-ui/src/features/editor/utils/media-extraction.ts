@@ -30,16 +30,35 @@ export async function extractAudioOnly(
   outTime: number
 ): Promise<ExtractedMedia> {
   return new Promise((resolve, reject) => {
+    // [media-debug] extraction diagnosis: the exact source handed to the element.
+    console.debug("[media-debug] extractAudioOnly enter", {
+      sourceUrl,
+      scheme: sourceUrl.split(":")[0],
+      inTime,
+      outTime,
+      crossOrigin: sourceUrl.startsWith("blob:") ? "(none — blob)" : "anonymous",
+    });
     const audio = new Audio();
     // Only set crossOrigin for non-blob URLs (blob URLs are same-origin)
     if (!sourceUrl.startsWith("blob:")) {
       audio.crossOrigin = "anonymous";
     }
     audio.src = sourceUrl;
+    console.debug("[media-debug] extractAudioOnly element init", {
+      srcAttr: audio.getAttribute("src"),
+      networkState: audio.networkState,
+      readyState: audio.readyState,
+    });
 
     audio.onloadedmetadata = async () => {
       try {
         console.log("[extractAudio] Metadata loaded, duration:", audio.duration);
+        console.debug("[media-debug] extractAudioOnly metadata", {
+          currentSrc: audio.currentSrc || null,
+          duration: audio.duration,
+          networkState: audio.networkState,
+          readyState: audio.readyState,
+        });
         const duration = Math.max(0.1, outTime - inTime);
         const clampedInTime = Math.max(0, Math.min(inTime, audio.duration));
         const clampedOutTime = Math.max(clampedInTime, Math.min(outTime, audio.duration));
@@ -71,6 +90,12 @@ export async function extractAudioOnly(
         }
         
         const wavBlob = audioBufferToWav(trimmedBuffer);
+        console.debug("[media-debug] extractAudioOnly encoded wav", {
+          wavBytes: wavBlob.size,
+          fileDurationSec: trimmedBuffer.duration,
+          sampleRate: trimmedBuffer.sampleRate,
+          channels: trimmedBuffer.numberOfChannels,
+        });
         const file = new File([wavBlob], `extracted-audio-${nanoid()}.wav`, {
           type: "audio/wav",
         });
@@ -92,6 +117,17 @@ export async function extractAudioOnly(
 
     audio.onerror = (e) => {
       console.error("[extractAudio] Audio element error:", audio.error);
+      // [media-debug] extraction diagnosis: MediaError serializes as {} — log its fields.
+      const code = audio.error?.code ?? null;
+      console.debug("[media-debug] extractAudioOnly element error", {
+        sourceUrl,
+        currentSrc: audio.currentSrc || null,
+        errorCode: code,
+        errorName: code === 1 ? "ABORTED" : code === 2 ? "NETWORK" : code === 3 ? "DECODE" : code === 4 ? "SRC_NOT_SUPPORTED" : "UNKNOWN",
+        errorMessage: (audio.error as unknown as { message?: unknown } | null)?.message ?? null,
+        networkState: audio.networkState,
+        readyState: audio.readyState,
+      });
       reject(new Error(`Failed to load audio source: ${audio.error?.message || "unknown error"}`));
     };
   });
@@ -109,6 +145,15 @@ export async function extractVideoOnly(
   height: number = 1080
 ): Promise<ExtractedMedia> {
   return new Promise((resolve, reject) => {
+    // [media-debug] extraction diagnosis: video-only path inputs.
+    console.debug("[media-debug] extractVideoOnly enter", {
+      sourceUrl,
+      scheme: sourceUrl.split(":")[0],
+      inTime,
+      outTime,
+      width,
+      height,
+    });
     const video = document.createElement("video");
     video.src = sourceUrl;
     video.crossOrigin = "anonymous";
@@ -220,6 +265,16 @@ export async function extractVideoOnly(
     };
 
     video.onerror = () => {
+      const code = video.error?.code ?? null;
+      console.debug("[media-debug] extractVideoOnly element error", {
+        sourceUrl,
+        currentSrc: video.currentSrc || null,
+        errorCode: code,
+        errorName: code === 1 ? "ABORTED" : code === 2 ? "NETWORK" : code === 3 ? "DECODE" : code === 4 ? "SRC_NOT_SUPPORTED" : "UNKNOWN",
+        errorMessage: (video.error as unknown as { message?: unknown } | null)?.message ?? null,
+        networkState: video.networkState,
+        readyState: video.readyState,
+      });
       reject(new Error("Failed to load video source"));
     };
   });
