@@ -4,6 +4,7 @@ pub mod chromium_host;
 pub mod cdp_client;
 pub mod collect;
 pub mod cursor;
+pub mod diag;
 pub mod dispatch;
 pub mod downloads;
 pub mod embedded;
