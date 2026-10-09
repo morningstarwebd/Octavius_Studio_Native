@@ -160,6 +160,29 @@ pub fn ingest_media_file(
     project_name: &str,
     source: &Path,
 ) -> Result<StoredAsset, AssetStoreError> {
+    let file_name = source
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("asset");
+    ingest_media_file_as(base_dir, project_id, project_name, source, file_name)
+}
+
+/// [`ingest_media_file`] with an explicit display name for the stored copy.
+///
+/// The blob-ingest path stages bytes in `<upload_id>.part`, which has no
+/// usable extension: deriving the stored name from the staging path produced
+/// `<hash>.part` with `mime=application/octet-stream`, so the webview and
+/// every extension-keyed consumer saw a mystery file. The staged bytes are
+/// identical to the user's file, so the ORIGINAL filename supplies the
+/// extension hint (and `source_name`); only the directory + stem stay
+/// content-addressed.
+pub fn ingest_media_file_as(
+    base_dir: &Path,
+    project_id: &str,
+    project_name: &str,
+    source: &Path,
+    file_name: &str,
+) -> Result<StoredAsset, AssetStoreError> {
     if !source.is_file() {
         return Err(AssetStoreError::NotAFile {
             path: source.to_string_lossy().into_owned(),
@@ -170,10 +193,14 @@ pub fn ingest_media_file(
             path: source.to_string_lossy().into_owned(),
             error: e.to_string(),
         })?;
-    let file_name = source
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("asset");
+    let file_name = if file_name.is_empty() {
+        source
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("asset")
+    } else {
+        file_name
+    };
     let dest = stored_destination(base_dir, project_id, project_name, file_name, &hash)?;
     if !dest.exists() {
         fs::copy(source, &dest).map_err(|e| AssetStoreError::Copy {
@@ -257,6 +284,25 @@ mod tests {
             stored.path.extension().and_then(|s| s.to_str()),
             Some("bin")
         );
+    }
+
+    #[test]
+    fn staged_part_files_keep_the_original_extension() {
+        // Blob ingest stages bytes as `<upload_id>.part`, which carries no
+        // usable extension. The stored copy must take the extension from the
+        // ORIGINAL filename, never the staging name — `<hash>.part` shipped
+        // `mime=application/octet-stream` to the webview.
+        let base = scratch("part-ext");
+        let staging = base.join("fa63b397-434e-40b7-bb88-d70e06b416de.part");
+        std::fs::write(&staging, b"payload").unwrap();
+        let stored = ingest_media_file_as(&base, "p", "P", &staging, "Holiday Clip.mp4")
+            .expect("store staged bytes under the original name");
+        assert_eq!(
+            stored.path.extension().and_then(|s| s.to_str()),
+            Some("mp4"),
+            "stored copy keeps the real extension, not .part"
+        );
+        assert_eq!(stored.source_name, "Holiday Clip.mp4");
     }
 
     #[test]
