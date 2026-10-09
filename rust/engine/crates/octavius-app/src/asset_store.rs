@@ -46,8 +46,6 @@ pub enum AssetStoreError {
         to: String,
         error: String,
     },
-    #[error("write file {path}: {error}")]
-    Write { path: String, error: String },
 }
 
 /// An asset now owned by the project's native storage.
@@ -59,6 +57,10 @@ pub struct StoredAsset {
     pub hash: String,
     /// Exact byte size of the stored copy.
     pub size_bytes: u64,
+    /// The user's original filename, captured before content addressing
+    /// rewrote it to `<hash16>.<ext>`. The panel shows this; the file on disk
+    /// keeps the hash name.
+    pub source_name: String,
 }
 
 /// Keep only filesystem-safe characters, capped so overlong project names
@@ -128,7 +130,11 @@ fn stored_destination(
     Ok(dir.join(format!("{stem}.{}", clean_extension(file_name))))
 }
 
-fn stored_asset_of(path: &Path, hash: String) -> Result<StoredAsset, AssetStoreError> {
+fn stored_asset_of(
+    path: &Path,
+    hash: String,
+    source_name: &str,
+) -> Result<StoredAsset, AssetStoreError> {
     let size_bytes = fs::metadata(path)
         .map(|m| m.len())
         .map_err(|e| AssetStoreError::Hash {
@@ -139,6 +145,7 @@ fn stored_asset_of(path: &Path, hash: String) -> Result<StoredAsset, AssetStoreE
         path: path.to_path_buf(),
         hash,
         size_bytes,
+        source_name: source_name.to_string(),
     })
 }
 
@@ -175,31 +182,7 @@ pub fn ingest_media_file(
             error: e.to_string(),
         })?;
     }
-    stored_asset_of(&dest, hash)
-}
-
-/// Store raw bytes (the blob/OPFS migration path) into project-owned storage.
-///
-/// Same content addressing as [`ingest_media_file`]: identical bytes land on
-/// the identical path. `file_name` supplies only the extension + nothing else.
-pub fn ingest_media_bytes(
-    base_dir: &Path,
-    project_id: &str,
-    project_name: &str,
-    file_name: &str,
-    bytes: &[u8],
-) -> Result<StoredAsset, AssetStoreError> {
-    let mut hasher = octavius_media::media_hash::Sha256::new();
-    hasher.update(bytes);
-    let hash = hasher.hex_digest();
-    let dest = stored_destination(base_dir, project_id, project_name, file_name, &hash)?;
-    if !dest.exists() {
-        fs::write(&dest, bytes).map_err(|e| AssetStoreError::Write {
-            path: dest.to_string_lossy().into_owned(),
-            error: e.to_string(),
-        })?;
-    }
-    stored_asset_of(&dest, hash)
+    stored_asset_of(&dest, hash, file_name)
 }
 
 #[cfg(test)]
@@ -265,27 +248,41 @@ mod tests {
     }
 
     #[test]
-    fn ingest_bytes_round_trips_with_content_addressing() {
-        let base = scratch("bytes");
-        let bytes = b"blob-migration-payload";
-        let first = ingest_media_bytes(&base, "p", "P", "clip.MP4", bytes).expect("store");
-        let second = ingest_media_bytes(&base, "p", "P", "other-name.mp4", bytes).expect("store");
-        assert_eq!(first.path, second.path);
-        assert_eq!(
-            first.path.extension().and_then(|s| s.to_str()),
-            Some("mp4"),
-            "extension is cleaned, original name never reaches disk"
-        );
-        assert_eq!(std::fs::read(&first.path).unwrap(), bytes);
-    }
-
-    #[test]
     fn unknown_extensions_fall_back_to_bin() {
         let base = scratch("ext");
-        let stored = ingest_media_bytes(&base, "p", "P", "weird", b"x").expect("store");
+        let source = base.join("weird");
+        std::fs::write(&source, b"x").unwrap();
+        let stored = ingest_media_file(&base, "p", "P", &source).expect("store");
         assert_eq!(
             stored.path.extension().and_then(|s| s.to_str()),
             Some("bin")
+        );
+    }
+
+    #[test]
+    fn the_original_filename_is_preserved_across_the_hash_rename() {
+        // Project storage names files by content hash, so the only record of
+        // what the user actually dropped in has to ride alongside the copy.
+        let base = scratch("preserve-name");
+        let source = base.join("Holiday Clip.MOV");
+        std::fs::write(&source, b"payload").unwrap();
+        let stored = ingest_media_file(&base, "p", "P", &source).expect("store");
+
+        assert_eq!(
+            stored.path.file_name().and_then(|s| s.to_str()),
+            Some(
+                stored
+                    .hash
+                    .get(..16)
+                    .map(|h| format!("{h}.mov"))
+                    .unwrap_or_default()
+                    .as_str()
+            ),
+            "the on-disk name is content-addressed"
+        );
+        assert_eq!(
+            stored.source_name, "Holiday Clip.MOV",
+            "the user's filename must survive the content-addressed copy"
         );
     }
 }
