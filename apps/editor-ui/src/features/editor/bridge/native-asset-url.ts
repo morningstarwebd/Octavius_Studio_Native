@@ -69,15 +69,28 @@ export function nativeFileUrl(path: string): string {
 	if (!looksLikeFilePath(path)) return path;
 
 	const convert = injectedConvertFileSrc();
-	if (convert) return convert(path);
+	// [media-debug] import/display diagnosis: which converter produced the URL matters —
+	// the injected Tauri helper and the fallback replica encode differently.
+	console.debug("[media-debug] nativeFileUrl", {
+		path,
+		injectedConvertPresent: convert !== null,
+		userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "no-navigator",
+	});
+	if (convert) {
+		const url = convert(path);
+		console.debug("[media-debug] nativeFileUrl -> injected", { path, url });
+		return url;
+	}
 
 	// Replica of Tauri 2's `convertFileSrc` for a host that does not expose it.
 	const encoded = encodeURIComponent(path);
 	const isWindows =
 		typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent);
-	return isWindows
+	const url = isWindows
 		? `http://asset.localhost/${encoded}`
 		: `asset://localhost/${encoded}`;
+	console.debug("[media-debug] nativeFileUrl -> fallback-replica", { path, url, isWindows });
+	return url;
 }
 
 /**
@@ -91,6 +104,15 @@ export function preferredMediaSrc(record: {
 	nativePath?: string | null;
 	objectUrl?: string | null;
 }): string {
-	if (record.nativePath) return nativeFileUrl(record.nativePath);
-	return record.objectUrl ?? "";
+	// [media-debug] single decision point for "what goes into details.src" —
+	// log which branch won so a blank monitor can be traced to its source.
+	const winner = record.nativePath ? "nativePath" : record.objectUrl ? "objectUrl" : "empty";
+	const src = record.nativePath ? nativeFileUrl(record.nativePath) : (record.objectUrl ?? "");
+	console.debug("[media-debug] preferredMediaSrc", {
+		winner,
+		nativePath: record.nativePath ?? null,
+		objectUrl: record.objectUrl ?? null,
+		src,
+	});
+	return src;
 }
