@@ -8,13 +8,20 @@
  */
 
 import type { MediaContainerId } from "../types";
-import type { MediaKind } from "../kinds";
+/**
+ * The media family an extension implies.
+ *
+ * Declared here rather than in a shared `kinds.ts`: the browser importer that
+ * derived a kind from a container plus its streams is gone, and with native
+ * import the authoritative kind comes back as `ImportResult.kind`
+ * (ffprobe-derived). All this table needs is the extension-family hint.
+ */
+export type MediaKind = "video" | "audio" | "image" | "text";
 
 export interface ExtensionHint {
   container: MediaContainerId;
   kind: MediaKind;
 }
-
 const EXTENSION_HINTS: Record<string, ExtensionHint> = {
   // Video containers
   mp4: { container: "mp4", kind: "video" },
