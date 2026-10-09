@@ -12,6 +12,7 @@ import {
   nanoid,
   type Clip,
   type EditorCommand,
+  type MediaAsset,
   type UploadedFile,
   type ProjectFolder,
 } from "@/features/editor/engine/engine-core";
@@ -22,7 +23,6 @@ import {
   setCanvas,
   setFps,
   addUpload as addUploadCmd,
-  updateUpload as updateUploadCmd,
   removeUpload as removeUploadCmd,
   clearUploads as clearUploadsCmd,
   addFolder as addFolderCmd,
@@ -39,9 +39,6 @@ import {
   dispatchEditorCommands,
 } from "@/features/editor/bridge/dispatch-facade";
 import { useUploads, useFolders, useMediaAssets, useShowUploadModal } from "@/features/editor/engine";
-import { importPipeline } from "@/features/editor/media/pipeline/import-pipeline";
-import { importEventBus, type ImportPersistFinishedEvent } from "@/features/editor/media/events";
-import { assetResolver } from "@/features/editor/media/storage/asset-resolver";
 import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
 import { nativeFileUrl, preferredMediaSrc } from "@/features/editor/bridge/native-asset-url";
 import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
@@ -89,7 +86,7 @@ export function useUploadStoreWithActions() {
     engineStore.dispatch(moveFileToFolderCmd(fileId, folderId));
   }, []);
 
-  const addMediaAssetAction = useCallback((asset: import("@/features/editor/engine/engine-core").MediaAsset) => {
+  const addMediaAssetAction = useCallback((asset: MediaAsset) => {
     engineStore.dispatch(addMediaAssetCmd(asset));
   }, []);
 
@@ -254,51 +251,14 @@ async function adoptExtractedAudioUrl(extracted: {
   }
 }
 
-// ── Dead blob detection — blob URLs die on reload; ?? cannot detect a dead string ──
-async function isBlobUrlAlive(url: string): Promise<boolean> {
-  if (!url.startsWith("blob:")) return true;
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 3000);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (res.body) {
-      try { await res.body.cancel(); } catch { /* ignore */ }
-    }
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    window.clearTimeout(timeout);
-  }
-}
-
-/**
- * Resolve a playable source URL for an upload.
- * - If objectUrl is a live blob or a non-blob URL (https, asset://), use it.
- * - If the blob is dead, recover via assetRef (OPFS) and patch the store so the fix sticks.
- * - Returns null when no playable source can be recovered. Never throws.
- */
-export async function resolvePlayableSource(upload: UploadedFile): Promise<string | null> {
-  if (upload.objectUrl) {
-    let alive = true;
-    try {
-      const isBlob = upload.objectUrl.startsWith("blob:");
-      alive = isBlob ? await isBlobUrlAlive(upload.objectUrl) : true;
-    } catch { alive = false; }
-    if (alive) return upload.objectUrl;
-  }
-  if (upload.assetRef) {
-    try {
-      const resolved = await assetResolver.createObjectUrl(upload.assetRef);
-      if (resolved) {
-        try { engineStore.dispatch(updateUploadCmd(upload.id, { objectUrl: resolved })); } catch { /* ignore */ }
-        return resolved;
-      }
-    } catch { /* OPFS error — treat as unrecoverable */ }
-  }
-  if (upload.objectUrl && !upload.objectUrl.startsWith("blob:")) return upload.objectUrl;
-  return null;
-}
+// ── Native media is always resolvable ──
+//
+// `blob:` URLs die with the document, so the old browser pipeline needed a
+// liveness probe (`isBlobUrlAlive`) and an OPFS fallback (`resolvePlayableSource`)
+// to recover a dead clip. Native import writes an asset-protocol URL pointing at
+// a real file in project storage, so a stored upload's source is resolvable by
+// construction — there is nothing to probe and nothing to recover. Keeping the
+// dead-string check would only reintroduce the failure it was written for.
 
 export async function addFileToTimeline(
   upload: UploadedFile,
@@ -328,23 +288,17 @@ export async function addFileToTimeline(
   const nativeSrc = preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl });
   const needsPlayableSource = upload.type === "video" || upload.type === "image" || upload.type === "audio";
   let playableSrc: string | null = nativeSrc || upload.objectUrl || null;
-  if (needsPlayableSource) {
-    if (nativeSrc) {
-      playableSrc = nativeSrc;
-      if (nativeSrc !== upload.objectUrl) {
-        upload = { ...upload, objectUrl: nativeSrc } as UploadedFile;
-      }
-    } else {
-      const resolved = await resolvePlayableSource(upload);
-      if (!resolved) {
-        return { success: false, error: "Media file missing — please re-import." };
-      }
-      playableSrc = resolved;
-      // Keep the sanitized upload in sync so details/metadata use the recovered URL
-      if (resolved !== upload.objectUrl) {
-        upload = { ...upload, objectUrl: resolved } as UploadedFile;
-      }
-    }
+  // A native source is preferred even when `objectUrl` already holds something
+  // playable, and the row is rewritten so every later read of `details.src`
+  // agrees with the asset the Rust decoder will open.
+  if (needsPlayableSource && nativeSrc && nativeSrc !== upload.objectUrl) {
+    upload = { ...upload, objectUrl: nativeSrc } as UploadedFile;
+  }
+  if (needsPlayableSource && !playableSrc) {
+    // Only reachable by a row imported before native-only import landed, or
+    // synthesized by a menu-item with no source at all. Nothing to recover:
+    // there is no OPFS second copy to fall back on any more.
+    return { success: false, error: "Media file missing — please re-import." };
   }
 
   const state = engineStore.getState();
@@ -673,16 +627,12 @@ export async function addVideoWithAudioExtraction(
   audioClipId?: string | null;
 }> {
   // Normalize duration and resolve playable source before anything else.
-  // Dead blob URLs (after reload/Fast Refresh) must be detected via fetch and
-  // recovered through OPFS — the old ?? logic kept dead strings.
   const sourceDurationSec = sanitizePositiveFiniteDuration((upload as any).duration);
   const sourceRange = resolveMediaInsertionRange(sourceDurationSec * 1000, range);
   // Native-preview fixation: prefer the asset-protocol URL for native
   // uploads (see addFileToTimeline) so the video clip's `details.src`
   // stays Rust-resolvable.
-  const sourceUrl =
-    preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl }) ||
-    (await resolvePlayableSource(upload));
+  const sourceUrl = preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl });
 
   console.log("[audio-split] Starting audio extraction for:", upload.fileName, "source:", sourceUrl ? sourceUrl.slice(0, 60) : "null");
   if (!sourceUrl) {
@@ -921,100 +871,97 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
   const uploaded: UploadedFile[] = [];
   const failed: Array<{ name: string; reason: string }> = [];
 
-  // Subscribe to persist-finished events to update upload status async
-  const unsubscribe = importEventBus.on("import:persist-finished", (event: ImportPersistFinishedEvent) => {
-    // `persistStatus` is project state, so it goes through the facade. It is
-    // low frequency (a status transition, not a 0-100 progress tick), so the
-    // native leg is not a per-frame cost.
-    void dispatchEditorCommand(updateUploadCmd(event.fileId, {
-      persistStatus: event.status,
-    }));
-  });
-
+  // NATIVE-ONLY IMPORT.
+  //
+  // Every byte that enters the editor goes through `octavius_ingest_blob_*`:
+  // the webview streams the file to the shell in 1 MiB chunks, the shell copies
+  // it into project-owned content-addressed storage, ffprobe measures it, and
+  // the Rust reducer records the `MediaAsset`. The `objectUrl` we then write is
+  // an asset-protocol URL (`http://asset.localhost/…`) pointing at that stored
+  // copy — the only `src` `octavius_media::resolve_media_source` can decode.
+  //
+  // This replaced a parallel browser pipeline that hashed the whole file with
+  // WebCrypto, minted a `blob:` URL, and persisted a second copy into OPFS.
+  // Two copies, two hashes, two probes, and a `blob:` src the native renderer
+  // had to skip (black monitor) — while `editor.tsx` deleted every such clip on
+  // reload anyway. There is now one copy and one identity.
   try {
     for (const file of files) {
       try {
-        const result = await importPipeline.importFile({ file });
+        // Off-shell this throws with an actionable message rather than
+        // silently falling back to a browser import, which no longer exists.
+        const { streamFileToNativeStorage } = await import(
+          "@/features/editor/bridge/native-ingest"
+        );
+        const imported = await streamFileToNativeStorage(file, file.name);
 
-        // Phase 0 default ingest (shell): the pipeline's blob row is only the
-        // fallback identity. Stream the bytes into project-owned native
-        // storage and let the native URL win — it is the only `src` the Rust
-        // resolver can decode. A native failure keeps the blob row (the web
-        // player still shows it) but is reported loudly, never swallowed.
-        let nativeStoredPath: string | undefined;
-        let nativeSizeBytes: number | undefined;
-        // The native import is what registers the media row in the authoritative
-        // store, so its id is the one identity both stores must agree on.
-        // Adopting it here (instead of keeping the pipeline's local id) is what
-        // stops the file existing twice in the media library — once as the
-        // pipeline blob row and once as the native row — which used to show up
-        // as a duplicate entry until the next reload re-hydrated from native.
-        let nativeAssetId: string | undefined;
-        if (isNativeShell()) {
-          try {
-            const { streamFileToNativeStorage } = await import(
-              "@/features/editor/bridge/native-ingest"
-            );
-            const imported = await streamFileToNativeStorage(file, file.name);
-            nativeStoredPath = imported.path;
-            nativeSizeBytes = imported.size_bytes ?? undefined;
-            nativeAssetId = imported.id;
-          } catch (nativeError) {
-            console.error("[upload] native ingest failed, keeping blob row", nativeError);
-          }
+        // The native import is what registers the media row in the
+        // authoritative store, so its id is the one identity both stores agree
+        // on. Adopting it here is what stops the file existing twice in the
+        // media library.
+        const nativeAssetId = imported.id;
+        const storedPath = imported.path;
+        if (!storedPath) {
+          throw new Error("Native import finished without a stored path.");
         }
-        // One id for the media asset and its upload row, always.
-        const assetId = nativeAssetId ?? result.assetId;
-        const runtimeObjectUrl =
-          nativeStoredPath !== undefined ? nativeFileUrl(nativeStoredPath) : result.runtimeUrl;
+        const nativeSrc = nativeFileUrl(storedPath);
+        // `source_name` is the file the user picked; project storage renamed it
+        // to `<hash16>.<ext>` for dedupe. Prefer the original so the panel does
+        // not show a hash. Older shells omit it, hence the fallback.
+        const displayName = imported.source_name || imported.name || file.name;
+        const durationSec =
+          typeof imported.duration_ms === "number" ? imported.duration_ms / 1000 : undefined;
+        // Real probe values only. `undefined` means "unknown" — never a
+        // fabricated 0, which is what made a perfectly good file look broken.
+        const width = imported.width ?? undefined;
+        const height = imported.height ?? undefined;
+        const fps = imported.fps ?? undefined;
+        const sizeBytes = imported.size_bytes ?? undefined;
 
-        // Extract metadata from the normalized probe result
-        const videoStream = result.probe.streams.find((s) => s.kind === "video");
-        const durationMs = result.probe.durationMs?.value ?? 0;
-        const fps = result.probe.frameRate?.value ?? (videoStream as { frameRate?: { value?: number } } | undefined)?.frameRate?.value;
-
-        // Dispatch MediaAsset. Through the facade: this row is project state,
-        // so it has to land in the authoritative store, not only the local
-        // mirror (a local-only dispatch here left the media library empty after
-        // a reload).
-        void dispatchEditorCommand(addMediaAssetCmd({
-          id: assetId,
-          name: result.fileName,
-          kind: result.kind as "video" | "image" | "audio",
-          duration: durationMs > 0 ? durationMs / 1000 : undefined,
-          width: videoStream && "width" in videoStream ? videoStream.width : undefined,
-          height: videoStream && "height" in videoStream ? videoStream.height : undefined,
-          fps,
-          probe: result.probe,
-          persistStatus: result.assetRef ? "pending" : "skipped",
-          assetRef: result.assetRef,
-          decodeStrategy: result.plan.strategy,
-        }));
-
-        // Dispatch UploadedFile
         const upload: UploadedFile = {
-          id: assetId,
-          fileName: result.fileName,
-          filePath: `local/${Date.now()}_${result.fileName}`,
-          fileSize: nativeSizeBytes ?? result.fileSize,
-          contentType: file.type,
-          type: result.kind as "video" | "image" | "audio",
-          objectUrl: runtimeObjectUrl,
-          nativePath: nativeStoredPath ?? undefined,
+          id: nativeAssetId,
+          fileName: displayName,
+          filePath: storedPath,
+          fileSize: sizeBytes ?? 0,
+          contentType: imported.mime || file.type || imported.kind,
+          type: (imported.kind === "image" || imported.kind === "audio"
+            ? imported.kind
+            : "video") as UploadedFile["type"],
+          objectUrl: nativeSrc,
+          nativePath: storedPath,
           file,
           status: "completed",
           progress: 100,
           createdAt: Date.now(),
-          duration: durationMs > 0 ? durationMs / 1000 : undefined,
-          width: videoStream && "width" in videoStream ? videoStream.width : undefined,
-          height: videoStream && "height" in videoStream ? videoStream.height : undefined,
+          duration: durationSec,
+          width,
+          height,
           fps,
-          probe: result.probe,
-          persistStatus: result.assetRef ? "pending" : "skipped",
-          assetRef: result.assetRef,
-          decodeStrategy: result.plan.strategy,
         };
 
+        // Both rows carry the SAME id: the native command already registered the
+        // `MediaAsset` in the authoritative store, and this mirror dispatch
+        // re-registers the identical row so the TS store can render it. The
+        // reducer is idempotent by id, so this is a mirror, not a second entry —
+        // the divergence this replaces was two ids (pipeline-local vs native)
+        // for one file, which showed up as a duplicate row until reload.
+        const mediaAsset: MediaAsset = {
+          id: nativeAssetId,
+          name: displayName,
+          kind: (imported.kind === "image" || imported.kind === "audio"
+            ? imported.kind
+            : "video") as MediaAsset["kind"],
+          duration: durationSec,
+          width,
+          height,
+          fps,
+          nativePath: storedPath,
+        };
+        void dispatchEditorCommand(addMediaAssetCmd(mediaAsset));
+
+        // Through the facade so the row lands in the authoritative store, not
+        // only the local mirror (a local-only dispatch left the media library
+        // empty after a reload).
         void dispatchEditorCommand(addUploadCmd(upload));
         uploaded.push(upload);
       } catch (error) {
@@ -1026,7 +973,7 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
       }
     }
   } finally {
-    unsubscribe();
+    // Nothing to unsubscribe: the browser pipeline's persist event bus is gone.
   }
 
   return {
