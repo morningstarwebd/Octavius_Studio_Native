@@ -658,6 +658,14 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             true
         }
         EditorCommand::AddMediaAsset { asset } => {
+            // Idempotent by id: the same import arrives twice by design — the
+            // native command registers the asset in the authoritative store,
+            // then the webview mirrors the identical row back through
+            // `octavius_dispatch` so the TS store can show it. Blindly
+            // prepending produced two entries per import. Replace-in-place
+            // keeps the newest-first ordering for a genuinely new asset while
+            // making a re-registration a no-op instead of a duplicate.
+            project.media_assets.retain(|existing| existing.id != asset.id);
             project.media_assets.insert(0, asset);
             true
         }
