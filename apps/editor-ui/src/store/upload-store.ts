@@ -184,14 +184,30 @@ export function resolveMediaInsertionRange(totalDurationMs: number, range?: Medi
   return { sourceInMs, sourceOutMs, durationMs: sourceOutMs - sourceInMs };
 }
 
-// ── Centralized sanitization — invariant: no clip with NaN/Infinity/negative display may enter state ──
-function sanitizePositiveFiniteDuration(raw: unknown): number {
+// ── Unknown metadata stays unknown — never fabricated ──
+//
+// A probe that cannot determine duration/fps/dimensions reports `undefined`.
+// Inventing 5s / 30fps / 1920×1080 here is what corrupted timeline geometry
+// and project settings for perfectly valid files. The only default below is
+// the still-image hold duration, which is an explicit UI convention for media
+// that has no temporal extent (stills), not probe data.
+export const STILL_IMAGE_DEFAULT_DURATION_SEC = 5;
+
+/** Finite positive seconds, or `undefined` when the probe could not tell. */
+function knownDurationSec(raw: unknown): number | undefined {
   const n = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(n) && n > 0 ? n : 5;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 }
-function sanitizeFiniteNumber(raw: unknown, fallback: number): number {
+
+/** Finite positive number, or `undefined` when the probe could not tell. */
+function knownPositive(raw: unknown): number | undefined {
   const n = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(n) ? n : fallback;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** True for uploads with no temporal extent: a hold duration is a UI choice. */
+function isStillUpload(type: UploadedFile["type"]): boolean {
+  return type === "image" || type === "adjustment" || type === "colormatte";
 }
 function finiteDisplayToValues(clips: Record<string, Clip | undefined>): number[] {
   return Object.values(clips)
@@ -225,30 +241,41 @@ function finiteDisplayToValues(clips: Record<string, Clip | undefined>): number[
 async function adoptExtractedAudioUrl(extracted: {
   url: string;
   file: File;
-}): Promise<{ url: string; nativePath: string | null; assetId: string | null }> {
+}): Promise<{
+  url: string;
+  nativePath: string;
+  assetId: string;
+  durationSec?: number;
+  sizeBytes?: number;
+  displayName: string;
+}> {
   if (!isNativeShell())
-    return { url: extracted.url, nativePath: null, assetId: null };
-  try {
-    const { streamFileToNativeStorage } = await import(
-      "@/features/editor/bridge/native-ingest"
+    throw new Error(
+      "Extracted audio requires the native shell; refusing to leave a blob-only companion clip.",
     );
-    const fileName = extracted.file.name || "extracted-audio.m4a";
-    const imported = await streamFileToNativeStorage(extracted.file, fileName);
-    if (!imported.path)
-      return { url: extracted.url, nativePath: null, assetId: null };
-    return {
-      url: nativeFileUrl(imported.path),
-      nativePath: imported.path,
-      assetId: imported.id,
-    };
-  } catch (error) {
-    console.error(
-      "[audio-split] native ingest of extracted audio failed; the companion clip " +
-        "stays a blob and native playback will be silent",
-      error,
+  const { streamFileToNativeStorage } = await import(
+    "@/features/editor/bridge/native-ingest"
+  );
+  const rawName = (extracted.file.name || "extracted-audio.wav").trim();
+  const fileName = rawName.toLowerCase().endsWith(".wav")
+    ? rawName
+    : `${rawName.replace(/\.[a-z0-9]+$/i, "") || "extracted-audio"}.wav`;
+  const imported = await streamFileToNativeStorage(extracted.file, fileName);
+  if (!imported.path || !imported.id)
+    throw new Error(
+      "Native ingest of extracted audio finished without a stored path/identity; refusing to leave a blob-only companion clip.",
     );
-    return { url: extracted.url, nativePath: null, assetId: null };
-  }
+  return {
+    url: nativeFileUrl(imported.path),
+    nativePath: imported.path,
+    assetId: imported.id,
+    durationSec:
+      typeof imported.duration_ms === "number"
+        ? imported.duration_ms / 1000
+        : undefined,
+    sizeBytes: imported.size_bytes ?? undefined,
+    displayName: imported.source_name || imported.name || fileName,
+  };
 }
 
 // ── Native media is always resolvable ──
@@ -266,17 +293,26 @@ export async function addFileToTimeline(
   dropTimeMs?: number,
   range?: MediaInsertionRange
 ): Promise<{ success: boolean; error: string | null; clipId?: string }> {
-  // Normalize ingestion fields at the boundary — covers Pexels, research-download, and direct imports
-  const safeUpload: UploadedFile = {
-    ...upload,
-    duration: sanitizePositiveFiniteDuration((upload as any).duration),
-    fps: sanitizeFiniteNumber((upload as any).fps, 30),
-    width: sanitizeFiniteNumber((upload as any).width, 1920),
-    height: sanitizeFiniteNumber((upload as any).height, 1080),
-  } as UploadedFile;
-  // Use the sanitized copy for the rest of the pipeline
-  upload = safeUpload;
+  // Unknown probe values pass through untouched — covers Pexels,
+  // research-download, and direct imports. Fabricating duration/fps/dimensions
+  // here is what mis-timed clips and mis-set project settings; the explicit
+  // checks below decide what an unknown value means for each upload kind.
   console.log("[addFileToTimeline] upload:", upload.fileName, "type:", upload.type, "targetTrackId:", targetTrackId?.slice(0,6), "dropTimeMs:", dropTimeMs);
+
+  // Resolve the clip's temporal extent. Stills use the documented hold
+  // duration; video/audio REQUIRE a measured duration — a timeline clip
+  // cannot be honest about its geometry without one, and the library row is
+  // already imported, so refusing placement loses nothing but a lie.
+  const measuredSec = knownDurationSec((upload as any).duration);
+  const sourceDurationSec =
+    measuredSec ?? (isStillUpload(upload.type) ? STILL_IMAGE_DEFAULT_DURATION_SEC : undefined);
+  if (sourceDurationSec === undefined) {
+    return {
+      success: false,
+      error:
+        "Media duration is unknown — the file imported but its length could not be determined. Please re-import or re-probe the file.",
+    };
+  }
 
   // Resolve playable source before placing: dead blob URLs (after reload) must recover via assetRef.
   // Native-preview fixation: when the upload carries a native reference,
@@ -288,6 +324,16 @@ export async function addFileToTimeline(
   const nativeSrc = preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl });
   const needsPlayableSource = upload.type === "video" || upload.type === "image" || upload.type === "audio";
   let playableSrc: string | null = nativeSrc || upload.objectUrl || null;
+  // [media-debug] timeline diagnosis: what the clip's src resolves to.
+  console.debug("[media-debug] addFileToTimeline source resolution", {
+    fileName: upload.fileName,
+    type: upload.type,
+    uploadObjectUrl: upload.objectUrl,
+    uploadNativePath: upload.nativePath ?? null,
+    nativeSrc,
+    playableSrc,
+    rowRewritten: needsPlayableSource && !!nativeSrc && nativeSrc !== upload.objectUrl,
+  });
   // A native source is preferred even when `objectUrl` already holds something
   // playable, and the row is rewritten so every later read of `details.src`
   // agrees with the asset the Rust decoder will open.
@@ -309,22 +355,21 @@ export async function addFileToTimeline(
   const sequence = rootSeqId ? state.sequences[rootSeqId] : null;
   
   if (existingClips === 0 && upload.type === "video") {
-    // First video sets PROJECT settings (canvas size and fps)
-    const projectWidth = upload.width || 1920;
-    const projectHeight = upload.height || 1080;
-    const projectFps = upload.fps || 30;
-    
-    // Set canvas to match first video's resolution
-    if (projectWidth && projectHeight) {
+    // First video sets PROJECT settings — but ONLY from measured values. An
+    // unknown dimension/fps must leave the project defaults alone, never stamp
+    // an arbitrary 1920×1080@30 over them.
+    const projectWidth = knownPositive((upload as any).width);
+    const projectHeight = knownPositive((upload as any).height);
+    const projectFps = knownPositive((upload as any).fps);
+
+    if (projectWidth !== undefined && projectHeight !== undefined) {
       dispatchEditorCommand(setCanvas(projectWidth, projectHeight));
     }
-    // Set FPS to match first video
-    if (projectFps) {
+    if (projectFps !== undefined) {
       dispatchEditorCommand(setFps(projectFps));
     }
   }
-  
-  const sourceDurationSec = sanitizePositiveFiniteDuration(upload.duration);
+
   const sourceRange = resolveMediaInsertionRange(sourceDurationSec * 1000, range);
   const durationSec = sourceRange.durationMs / 1000;
   const durationMs = sourceRange.durationMs;
@@ -531,8 +576,16 @@ export async function addFileToTimeline(
     },
     details: {
       src: playableSrc ?? upload.objectUrl,
-      width: upload.width ?? 1920,
-      height: upload.height ?? 1080,
+      // Canonical native identity, mirroring the extracted-audio companion:
+      // `octavius_media::resolve_clip_media` prefers `nativePath` outright, so
+      // every imported clip carries it. Clips without one (pre-native rows)
+      // keep resolving through `src` exactly as before.
+      ...(upload.nativePath ? { nativePath: upload.nativePath } : {}),
+      // Unknown dimensions are 0, never a fabricated 1920×1080: the native
+      // renderer (`canonical_details`) treats non-positive dims as unknown and
+      // falls back to canvas units, while the decoder supplies real pixels.
+      width: upload.width ?? 0,
+      height: upload.height ?? 0,
       name: upload.fileName,
       volume: 100,
       playbackRate: 1,
@@ -542,7 +595,9 @@ export async function addFileToTimeline(
     appliedEffects: [],
     effectIds: [],
     keyframeIds: [],
-    sourceFps: upload.fps,
+    // Measured rate or unknown — never a fabricated 30. Unknown stays unknown
+    // so future VFR-aware timing can distinguish "not probed" from "is 30".
+    sourceFps: knownPositive((upload as any).fps),
     sourceDuration: sourceDurationSec,
     insertionIn: sourceRange.sourceInMs,
     insertionOut: sourceRange.sourceOutMs,
@@ -551,10 +606,28 @@ export async function addFileToTimeline(
       duration: sourceDurationSec,
       width: upload.width,
       height: upload.height,
-      fps: upload.fps,
+      fps: knownPositive((upload as any).fps),
     },
   };
 
+  // [media-debug] timeline diagnosis: the exact clip identity the renderers get.
+  console.debug("[media-debug] addFileToTimeline placing clip", {
+    clipId,
+    name: clip.name,
+    clipType,
+    assetId: clip.assetId,
+    trackId: track.id,
+    trackName: track.name,
+    createdNewTrack,
+    display: clip.display,
+    trim: clip.trim,
+    detailsSrc: (clip.details as any)?.src ?? null,
+    detailsNativePath: (clip.details as any)?.nativePath ?? null,
+    detailsWidth: (clip.details as any)?.width ?? null,
+    detailsHeight: (clip.details as any)?.height ?? null,
+    sourceFps: clip.sourceFps ?? null,
+    sourceDuration: clip.sourceDuration ?? null,
+  });
   const nativeBatch: EditorCommand[] = [];
   if (createdNewTrack) nativeBatch.push(addTrack(track));
   nativeBatch.push(addClip(clip, track.id));
@@ -626,8 +699,18 @@ export async function addVideoWithAudioExtraction(
   videoClipId?: string | null;
   audioClipId?: string | null;
 }> {
-  // Normalize duration and resolve playable source before anything else.
-  const sourceDurationSec = sanitizePositiveFiniteDuration((upload as any).duration);
+  // Splitting needs a measured duration to bound the extraction — and to place
+  // two honest clips. Unknown stays unknown: refuse loudly, place nothing.
+  const sourceDurationSec = knownDurationSec((upload as any).duration);
+  if (sourceDurationSec === undefined) {
+    return {
+      success: false,
+      error:
+        "Media duration is unknown — the file imported but its length could not be determined. Please re-import or re-probe the file.",
+      videoClipId: null,
+      audioClipId: null,
+    };
+  }
   const sourceRange = resolveMediaInsertionRange(sourceDurationSec * 1000, range);
   // Native-preview fixation: prefer the asset-protocol URL for native
   // uploads (see addFileToTimeline) so the video clip's `details.src`
@@ -635,40 +718,41 @@ export async function addVideoWithAudioExtraction(
   const sourceUrl = preferredMediaSrc({ nativePath: upload.nativePath, objectUrl: upload.objectUrl });
 
   console.log("[audio-split] Starting audio extraction for:", upload.fileName, "source:", sourceUrl ? sourceUrl.slice(0, 60) : "null");
+  // [media-debug] timeline diagnosis: full-fidelity split inputs.
+  console.debug("[media-debug] audio-split enter", {
+    fileName: upload.fileName,
+    uploadId: upload.id,
+    uploadType: upload.type,
+    uploadObjectUrl: upload.objectUrl,
+    uploadNativePath: upload.nativePath ?? null,
+    uploadDuration: (upload as any).duration ?? null,
+    sourceUrl,
+    sourceUrlScheme: sourceUrl ? sourceUrl.split(":")[0] : null,
+    sourceRange,
+    targetTrackId: targetTrackId ?? null,
+    dropTimeMs: dropTimeMs ?? null,
+  });
   if (!sourceUrl) {
     return { success: false, error: "Media file missing — please re-import.", videoClipId: null, audioClipId: null };
   }
   // Keep upload in sync with the recovered URL for the downstream addFileToTimeline call
   const resolvedUpload: UploadedFile = sourceUrl !== upload.objectUrl ? ({ ...upload, objectUrl: sourceUrl } as UploadedFile) : upload;
 
-  let extractedAudioUrl: string;
-  let extractedAudioNativePath: string | null = null;
-  let extractedAudioAssetId: string | null = null;
+  // Stage 1 invariant: no timeline clip may reference a `blob:` URL in a
+  // native project. Browser-side decode failures fall back to an audible
+  // video-only clip (the video file itself still carries audio for the native
+  // mixer). Native-ingest failures are NOT a fallback case: nothing is placed
+  // on the timeline, so a muted video + unresolvable companion can never make
+  // the project silently lose audio.
+  let extracted: { url: string; file: File };
   try {
     const extraction = extractAudioOnly(sourceUrl, sourceRange.sourceInMs / 1000, sourceRange.sourceOutMs / 1000);
     // Watchdog: if metadata never loads / decode hangs, don't leave the + button dead forever.
     const timeoutMs = 25000;
-    const extracted = await Promise.race([
+    extracted = await Promise.race([
       extraction,
       new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Audio extraction timed out")), timeoutMs)),
     ]);
-    // Phase 0 follow-up (the "imported video plays silent" defect): the
-    // extraction re-encodes the audio into a FRESH blob, so this companion
-    // clip's `src` is a `blob:` URL that the Rust resolver cannot open. The
-    // video clip is deliberately muted (volume 0) with the audio living here,
-    // so an unresolvable companion means the whole timeline is SILENT even
-    // though the original upload was migrated correctly.
-    //
-    // Stream the extracted bytes into the same project-owned native storage the
-    // original file went into, and point the clip at that — BOTH the
-    // web-loadable asset URL (`details.src`) AND the absolute stored path
-    // (`details.nativePath`, which the native resolver prefers and which never
-    // depends on the asset protocol's authorization).
-    const adopted = await adoptExtractedAudioUrl(extracted);
-    extractedAudioUrl = adopted.url;
-    extractedAudioNativePath = adopted.nativePath;
-    extractedAudioAssetId = adopted.assetId;
-    console.log("[audio-split] Audio extracted successfully:", extractedAudioUrl);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const isTimeout = msg.includes("timed out");
@@ -676,6 +760,33 @@ export async function addVideoWithAudioExtraction(
     const r = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
     return { success: r.success, error: r.error, videoClipId: r.clipId ?? null };
   }
+  // The extraction re-encodes audio into FRESH bytes. They must go through the
+  // same project-owned native storage as every other import, and the companion
+  // clip points at that stored file via BOTH the asset URL (`details.src`) AND
+  // the absolute stored path (`details.nativePath`, preferred by
+  // `octavius_media::resolve_clip_media`). A failure here aborts the whole
+  // split — no muted video, no blob companion, no silent timeline.
+  let adopted: Awaited<ReturnType<typeof adoptExtractedAudioUrl>>;
+  try {
+    adopted = await adoptExtractedAudioUrl(extracted);
+  } catch (err) {
+    console.error("[audio-split] native ingest of extracted audio failed; refusing to place a silent split", err);
+    const reason = err instanceof Error ? err.message : String(err);
+    return { success: false, error: `Audio split failed during native import: ${reason}`, videoClipId: null, audioClipId: null };
+  }
+  const extractedAudioUrl = adopted.url;
+  const extractedAudioNativePath = adopted.nativePath;
+  const extractedAudioAssetId = adopted.assetId;
+  console.log("[audio-split] Audio extracted successfully:", extractedAudioUrl);
+  // [media-debug] timeline diagnosis: what the companion clip will reference.
+  console.debug("[media-debug] audio-split adopted", {
+    extractedAudioUrl,
+    extractedAudioNativePath,
+    extractedAudioAssetId,
+    displayName: adopted.displayName,
+    durationSec: adopted.durationSec ?? null,
+    sizeBytes: adopted.sizeBytes ?? null,
+  });
 
   // Step 1: Add the video clip (muted, since audio is extracted) — use the resolved upload so details.src is playable
   const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
@@ -705,14 +816,43 @@ export async function addVideoWithAudioExtraction(
   const videoStartMs = videoClip?.display.from ?? 0;
   const videoEndMs = videoClip?.display.to ?? videoStartMs + sourceRange.durationMs;
 
+  // Mirror the natively registered wav asset into the TS store so the media
+  // library, persistence and reopen resolve the same identity the Rust reducer
+  // already holds (import_stored_media_as registered it under adopted.assetId).
+  const wavAsset: MediaAsset = {
+    id: extractedAudioAssetId,
+    name: adopted.displayName,
+    kind: "audio",
+    duration: adopted.durationSec ?? sourceDurationSec,
+    nativePath: extractedAudioNativePath,
+  };
+  void dispatchEditorCommand(addMediaAssetCmd(wavAsset));
+  void dispatchEditorCommand(
+    addUploadCmd({
+      id: extractedAudioAssetId,
+      fileName: adopted.displayName,
+      filePath: extractedAudioNativePath,
+      fileSize: adopted.sizeBytes ?? 0,
+      contentType: "audio/wav",
+      type: "audio",
+      objectUrl: extractedAudioUrl,
+      nativePath: extractedAudioNativePath,
+      status: "completed",
+      progress: 100,
+      createdAt: Date.now(),
+      duration: adopted.durationSec ?? sourceDurationSec,
+    } as UploadedFile),
+  );
+
   const audioClipId = nanoid();
   const audioClip: Clip = {
     id: audioClipId,
     type: "audio",
     trackId: audioTrack.id,
-    // The companion's media is the INGESTED wav, not the video upload: pointing
-    // `assetId` at the video row would attribute the wrong asset to this clip.
-    assetId: extractedAudioAssetId ?? upload.id,
+    // The companion's media is the INGESTED wav, not the video upload. Never
+    // fall back to the video asset id: that misattributes bytes and breaks
+    // reopen/probe accounting for both clips.
+    assetId: extractedAudioAssetId,
     name: upload.fileName,
     display: { from: videoStartMs, to: videoEndMs },
     trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
@@ -728,9 +868,9 @@ export async function addVideoWithAudioExtraction(
       src: extractedAudioUrl,
       // Native identity for `octavius_media::resolve_clip_media` (preferred
       // over `src`, immune to asset-protocol scope/authorization failures).
-      // Absent in the browser build and when native ingest failed — the
-      // resolver then falls back to `src` exactly as before.
-      ...(extractedAudioNativePath ? { nativePath: extractedAudioNativePath } : {}),
+      // Always present: adoptExtractedAudioUrl throws rather than returning
+      // a blob fallback, so reaching here with no native path is impossible.
+      nativePath: extractedAudioNativePath,
       width: 0, height: 0,
       name: upload.fileName,
       volume: 100,
@@ -776,13 +916,40 @@ export async function placeMediaDrop({
   dropTimeMs,
   range,
 }: MediaDropPlacement): Promise<{ success: boolean; error: string | null }> {
+  // [media-debug] timeline diagnosis: every placement enters here.
+  console.debug("[media-debug] placeMediaDrop enter", {
+    id: upload.id,
+    fileName: upload.fileName,
+    type: upload.type,
+    contentType: (upload as any).contentType ?? null,
+    objectUrl: upload.objectUrl,
+    nativePath: (upload as any).nativePath ?? null,
+    duration: (upload as any).duration ?? null,
+    width: (upload as any).width ?? null,
+    height: (upload as any).height ?? null,
+    fps: (upload as any).fps ?? null,
+    targetTrackId: targetTrackId ?? null,
+    dropTimeMs: dropTimeMs ?? null,
+    range: range ?? null,
+    route: upload.type === "video" ? "audio-split" : "direct",
+  });
   const existingUploads = engineStore.getState().uploads || [];
   if (!existingUploads.find((candidate) => candidate.id === upload.id)) {
     void dispatchEditorCommand(addUploadCmd(upload));
   }
-  return upload.type === "video"
-    ? addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range)
-    : addFileToTimeline(upload, targetTrackId, dropTimeMs, range);
+  const result = upload.type === "video"
+    ? await addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range)
+    : await addFileToTimeline(upload, targetTrackId, dropTimeMs, range);
+  console.debug("[media-debug] placeMediaDrop result", {
+    id: upload.id,
+    fileName: upload.fileName,
+    success: result.success,
+    error: (result as any).error ?? null,
+    clipId: (result as any).clipId ?? null,
+    videoClipId: (result as any).videoClipId ?? null,
+    audioClipId: (result as any).audioClipId ?? null,
+  });
+  return result;
 }
 
 /**
@@ -888,6 +1055,14 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
   try {
     for (const file of files) {
       try {
+        // [media-debug] import diagnosis: what the user picked, byte-for-byte.
+        console.debug("[media-debug] import picked file", {
+          name: file.name,
+          size: file.size,
+          type: file.type,
+          lastModified: file.lastModified,
+          isNativeShell: isNativeShell(),
+        });
         // Off-shell this throws with an actionable message rather than
         // silently falling back to a browser import, which no longer exists.
         const { streamFileToNativeStorage } = await import(
@@ -959,6 +1134,24 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
         };
         void dispatchEditorCommand(addMediaAssetCmd(mediaAsset));
 
+        // [media-debug] import diagnosis: the exact rows both stores receive.
+        console.debug("[media-debug] import dispatching rows", {
+          upload: {
+            id: upload.id,
+            fileName: upload.fileName,
+            filePath: upload.filePath,
+            fileSize: upload.fileSize,
+            contentType: upload.contentType,
+            type: upload.type,
+            objectUrl: upload.objectUrl,
+            nativePath: upload.nativePath,
+            duration: upload.duration,
+            width: upload.width,
+            height: upload.height,
+            fps: (upload as any).fps,
+          },
+          mediaAsset,
+        });
         // Through the facade so the row lands in the authoritative store, not
         // only the local mirror (a local-only dispatch left the media library
         // empty after a reload).
