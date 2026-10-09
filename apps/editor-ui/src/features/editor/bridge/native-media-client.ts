@@ -43,6 +43,10 @@ export interface NativeProbeResult {
 	fps: number | null;
 	sample_rate: number | null;
 	channels: number | null;
+	/** Display rotation in degrees, when the probe detected one. */
+	rotation_deg?: number | null;
+	/** Variable-frame-rate flag: average rate reported, frames unevenly spaced. */
+	vfr?: boolean;
 	hash: string | null;
 	/** Real on-disk size. Absent in older builds — treat as unknown, never 0. */
 	size_bytes?: number;
@@ -75,6 +79,10 @@ export interface NativeImportResult {
 	 * that import produces; without it the editor falls back to a flat 30fps.
 	 */
 	fps?: number | null;
+	/** Display rotation in degrees, when the probe detected one. */
+	rotation_deg?: number | null;
+	/** Variable-frame-rate flag: average rate reported, frames unevenly spaced. */
+	vfr?: boolean;
 	/** Absolute native path — the asset's canonical source identity. */
 	path?: string;
 	/** Real on-disk size in bytes. */
