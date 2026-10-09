@@ -1056,9 +1056,16 @@ export const browserService = {
 	// creates, positions, hides and destroys the window). A React unmount must
 	// call `setEmbeddedVisible(false)` — never the destroy command — so the
 	// session survives the panel being closed and reopened.
-	ensureEmbedded: async (): Promise<EmbeddedSession> => {
+	ensureEmbedded: async (opts?: {
+		entry?: string;
+		requestId?: string;
+	}): Promise<EmbeddedSession> => {
 		const pending = invokeNative<EmbeddedSession>(
 			"octavius_browser_host_ensure",
+			{
+				entry: opts?.entry ?? "manual-ui",
+				requestId: opts?.requestId ?? null,
+			},
 		);
 		if (!pending) throw shellError();
 		return pending;
@@ -1139,6 +1146,27 @@ export const browserService = {
 			"octavius_browser_host_session_info",
 		);
 		if (!pending) throw shellError();
+		return pending;
+	},
+	/**
+	 * OS-level facts about the attached window, for the menu tick.
+	 *
+	 * The tick reads a React store, but the user can minimize or close the
+	 * native window behind React's back. Never throws: `null` off-shell or
+	 * before the first open, so the 1s poll in `BrowserAgentWindow` stays
+	 * silent when there is nothing to follow.
+	 */
+	nativeWindowState: async (): Promise<{
+		exists: boolean;
+		visible: boolean;
+		minimized: boolean;
+	} | null> => {
+		const pending = invokeNative<{
+			exists: boolean;
+			visible: boolean;
+			minimized: boolean;
+		}>("octavius_browser_host_window_state");
+		if (!pending) return null;
 		return pending;
 	},
 	/**
