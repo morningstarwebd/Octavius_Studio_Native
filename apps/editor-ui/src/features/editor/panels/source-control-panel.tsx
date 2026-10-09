@@ -53,6 +53,39 @@ function sourceNumberField(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+// [media-debug] source-panel diagnosis: one log shape for every media-element
+// lifecycle event, so a blank monitor / failed load can be told apart as
+// wrong-URL vs 403/scope vs CSP vs decode failure.
+const MEDIA_ERROR_NAMES: Record<number, string> = {
+	1: "ABORTED",
+	2: "NETWORK",
+	3: "DECODE",
+	4: "SRC_NOT_SUPPORTED",
+};
+
+function logMediaElementState(tag: string, event: string, el: HTMLMediaElement | null) {
+	if (!el) {
+		console.debug(`[media-debug] ${tag} ${event}`, { element: null });
+		return;
+	}
+	const src = el.currentSrc || el.getAttribute("src") || "";
+	console.debug(`[media-debug] ${tag} ${event}`, {
+		srcAttr: el.getAttribute("src"),
+		currentSrc: el.currentSrc || null,
+		scheme: src ? src.split(":")[0] : null,
+		// networkState: 0 EMPTY, 1 IDLE, 2 LOADING, 3 NO_SOURCE
+		networkState: el.networkState,
+		// readyState: 0 NOTHING, 1 METADATA, 2 CURRENT_DATA, 3 FUTURE_DATA, 4 ENOUGH_DATA
+		readyState: el.readyState,
+		errorCode: el.error?.code ?? null,
+		errorName: el.error ? (MEDIA_ERROR_NAMES[el.error.code] ?? "UNKNOWN") : null,
+		errorMessage: (el.error as unknown as { message?: unknown } | null)?.message ?? null,
+		duration: Number.isFinite(el.duration) ? el.duration : String(el.duration),
+		videoWidth: (el as HTMLVideoElement).videoWidth ?? null,
+		videoHeight: (el as HTMLVideoElement).videoHeight ?? null,
+	});
+}
+
 export default function SourceControlPanel() {
 	const { selectedPanel } = usePanelSelection();
 	const videoRef = useRef<HTMLVideoElement>(null);
@@ -146,6 +179,20 @@ export default function SourceControlPanel() {
 	useEffect(() => {
 		if (videoRef.current) videoRef.current.muted = muted;
 	}, [sourceSrc, muted]);
+
+	// [media-debug] source-panel diagnosis: every source change, with identity.
+	useEffect(() => {
+		console.debug("[media-debug] source state", {
+			sourceSrc,
+			scheme: sourceSrc ? sourceSrc.split(":")[0] : null,
+			sourceName,
+			sourceAssetId,
+			sourceNativePath: sourceNativePath ?? null,
+			sourceMediaType,
+			sourceType,
+			duration,
+		});
+	}, [sourceSrc, sourceName, sourceAssetId, sourceNativePath, sourceMediaType, sourceType, duration]);
 
 	const handleEnded = useCallback(() => {
 		if (inFrameClamped !== null && outFrameClamped !== null) {
@@ -416,9 +463,26 @@ export default function SourceControlPanel() {
 			e.stopPropagation();
 			setDragOver(false);
 
-			const item = readMediaDragPayload(e.dataTransfer, getDragData());
-			const itemSrc = sourceTextField(item?.src) ?? sourceTextField(item?.details?.src);
-			if (item && itemSrc) {
+		const item = readMediaDragPayload(e.dataTransfer, getDragData());
+		// [media-debug] source-panel diagnosis: the raw payload that arrived.
+		console.debug("[media-debug] source drop raw payload", {
+			hasItem: !!item,
+			topSrc: sourceTextField(item?.src),
+			detailsSrc: sourceTextField(item?.details?.src),
+			mediaType: (item as any)?.mediaType ?? null,
+			fileType: (item as any)?.fileType ?? null,
+			type: (item as any)?.type ?? null,
+			id: sourceTextField((item as any)?.id),
+			name: sourceTextField((item as any)?.name),
+			nativePath: sourceTextField((item as any)?.nativePath) ?? sourceTextField((item as any)?.details?.nativePath),
+			duration: sourceNumberField((item as any)?.duration) ?? null,
+			durationMs: sourceNumberField((item as any)?.durationMs) ?? null,
+			metadataDuration: sourceNumberField((item as any)?.metadata?.duration) ?? null,
+			width: sourceNumberField((item as any)?.width) ?? sourceNumberField((item as any)?.details?.width) ?? null,
+			height: sourceNumberField((item as any)?.height) ?? sourceNumberField((item as any)?.details?.height) ?? null,
+		});
+		const itemSrc = sourceTextField(item?.src) ?? sourceTextField(item?.details?.src);
+		if (item && itemSrc) {
 				const mediaType = normalizeSourceMediaType(item.mediaType ?? item.fileType ?? item.type);
 				const mediaId = sourceTextField(item.id);
 				if (!mediaType) return;
@@ -432,10 +496,21 @@ export default function SourceControlPanel() {
 						? durationSec
 						: 5;
 
-				setSourceSrc(itemSrc);
-				setSourceName(sourceTextField(item.name) ?? "Dropped clip");
-				setSourceAssetId(mediaId);
-				setSourceNativePath(sourceTextField(item.nativePath) ?? sourceTextField(item.details?.nativePath) ?? undefined);
+			// [media-debug] source-panel diagnosis: what the monitor will load.
+			console.debug("[media-debug] source drop resolved", {
+				itemSrc,
+				scheme: itemSrc.split(":")[0],
+				mediaType,
+				mediaId,
+				name: sourceTextField(item.name) ?? "Dropped clip",
+				nativePath: sourceTextField(item.nativePath) ?? sourceTextField(item.details?.nativePath) ?? undefined,
+				resolvedDurationSec: dur,
+				renderBranch: isAudio ? "audio-element" : isVideo ? "video-element" : "none",
+			});
+			setSourceSrc(itemSrc);
+			setSourceName(sourceTextField(item.name) ?? "Dropped clip");
+			setSourceAssetId(mediaId);
+			setSourceNativePath(sourceTextField(item.nativePath) ?? sourceTextField(item.details?.nativePath) ?? undefined);
 				setSourceMediaType(mediaType);
 				setSourceType(isAudio ? "audio" : isVideo ? "video" : null);
 				setDuration(dur);
@@ -589,15 +664,24 @@ export default function SourceControlPanel() {
 						onPointerCancel={handlePointerCancel}
 						style={{ touchAction: "none" }}
 					>
-						<video
-							ref={videoRef}
-							src={sourceSrc}
-							className="w-full h-full object-contain cursor-pointer"
-							playsInline
-							onLoadedMetadata={handleLoadedMetadata}
-							onEnded={handleEnded}
-							onClick={togglePlay}
-						/>
+					<video
+						ref={videoRef}
+						src={sourceSrc}
+						className="w-full h-full object-contain cursor-pointer"
+						playsInline
+						onLoadStart={(e) => logMediaElementState("source-video", "loadstart", e.currentTarget)}
+						onLoadedMetadata={(e) => { logMediaElementState("source-video", "loadedmetadata", e.currentTarget); handleLoadedMetadata(); }}
+						onLoadedData={(e) => logMediaElementState("source-video", "loadeddata", e.currentTarget)}
+						onCanPlay={(e) => logMediaElementState("source-video", "canplay", e.currentTarget)}
+						onCanPlayThrough={(e) => logMediaElementState("source-video", "canplaythrough", e.currentTarget)}
+						onStalled={(e) => logMediaElementState("source-video", "stalled", e.currentTarget)}
+						onSuspend={(e) => logMediaElementState("source-video", "suspend", e.currentTarget)}
+						onAbort={(e) => logMediaElementState("source-video", "abort", e.currentTarget)}
+						onEmptied={(e) => logMediaElementState("source-video", "emptied", e.currentTarget)}
+						onError={(e) => logMediaElementState("source-video", "error", e.currentTarget)}
+						onEnded={handleEnded}
+						onClick={togglePlay}
+					/>
 					</div>
 				) : sourceSrc && sourceMediaType === "image" ? (
 					<div
@@ -617,12 +701,21 @@ export default function SourceControlPanel() {
 					>
 						<AudioLines className="w-12 h-12 opacity-30" />
 						<span className="text-xs">{sourceName}</span>
-						<audio
-							ref={videoRef as any}
-							src={sourceSrc}
-							onLoadedMetadata={handleLoadedMetadata}
-							onEnded={handleEnded}
-						/>
+					<audio
+						ref={videoRef as any}
+						src={sourceSrc}
+						onLoadStart={(e) => logMediaElementState("source-audio", "loadstart", e.currentTarget)}
+						onLoadedMetadata={(e) => { logMediaElementState("source-audio", "loadedmetadata", e.currentTarget); handleLoadedMetadata(); }}
+						onLoadedData={(e) => logMediaElementState("source-audio", "loadeddata", e.currentTarget)}
+						onCanPlay={(e) => logMediaElementState("source-audio", "canplay", e.currentTarget)}
+						onCanPlayThrough={(e) => logMediaElementState("source-audio", "canplaythrough", e.currentTarget)}
+						onStalled={(e) => logMediaElementState("source-audio", "stalled", e.currentTarget)}
+						onSuspend={(e) => logMediaElementState("source-audio", "suspend", e.currentTarget)}
+						onAbort={(e) => logMediaElementState("source-audio", "abort", e.currentTarget)}
+						onEmptied={(e) => logMediaElementState("source-audio", "emptied", e.currentTarget)}
+						onError={(e) => logMediaElementState("source-audio", "error", e.currentTarget)}
+						onEnded={handleEnded}
+					/>
 					</div>
 				) : (
 					<div className="flex flex-col items-center gap-2 text-muted-foreground">
