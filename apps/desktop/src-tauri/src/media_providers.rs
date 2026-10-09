@@ -488,6 +488,39 @@ mod tests {
         );
     }
 
+    /// STAGE 2 ↔ STAGE 3 CONTRACT: the probe's reported geometry must equal
+    /// the decoder's output geometry for the same file.
+    ///
+    /// The probe reports *display* dimensions (rotation-compensated), and the
+    /// decoder relies on ffmpeg's default autorotate to emit display-oriented
+    /// pixels — no `-noautorotate` anywhere in the decode spawns, and none
+    /// must be added. If either side drifts (probe reports coded dims, or a
+    /// decode flag disables rotation), portrait footage renders sideways or
+    /// stretched, and this is the test that names the seam.
+    #[test]
+    fn probe_geometry_matches_decoder_output_geometry() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        assert!(fixture.is_file(), "video fixture missing: {}", fixture.display());
+
+        let probe = octavius_media::media_probe::probe_file(&fixture)
+            .expect("the committed fixture must probe cleanly");
+        let (_project, providers) = open_fixture();
+        let provider = providers.get(VIDEO_SRC).expect("keyed by src verbatim");
+
+        assert_eq!(
+            (probe.width, probe.height),
+            (Some(FIXTURE_W), Some(FIXTURE_H)),
+            "probe must report the display geometry"
+        );
+        assert_eq!(
+            provider.dimensions(),
+            (probe.width.unwrap(), probe.height.unwrap()),
+            "decoder output dims must equal probe display dims — a mismatch \
+             means rotation (or scaling) is applied on one side only"
+        );
+    }
+
     /// END-TO-END, for VIDEO: a video file on disk must reach the rendered frame.
     ///
     /// This is the decisive regression test for the black-program-monitor defect
