@@ -109,18 +109,21 @@ test("the migration imports the facade it depends on", () => {
 
 test("a fresh upload adopts the native import's media id (no duplicate row)", () => {
 	const src = code(read(UPLOAD_STORE));
+	// The native command is the only writer of media identity now — the browser
+	// pipeline that minted a competing local id is gone, so the upload row must
+	// take the import's id verbatim rather than invent its own.
 	assert.ok(
-		src.includes("nativeAssetId"),
-		`${UPLOAD_STORE} must capture the native import id`,
+		src.includes("const nativeAssetId = imported.id"),
+		`${UPLOAD_STORE} must adopt the native import's id as the single media identity`,
 	);
 	assert.ok(
-		/nativeAssetId\s*\?\?\s*result\.assetId/.test(src),
-		`${UPLOAD_STORE} must fall back to the pipeline id only when there is no ` +
-			`native id, so both stores agree on one media identity`,
+		!src.includes("result.assetId"),
+		`${UPLOAD_STORE} must not reference a pipeline asset id — the browser ` +
+			`import pipeline no longer exists, so any reference is a dead branch`,
 	);
 	// Both the media asset and its upload row must use the shared id, otherwise
 	// the file still appears twice.
-	const idUses = src.split("id: assetId").length - 1;
+	const idUses = src.split("id: nativeAssetId").length - 1;
 	assert.ok(
 		idUses >= 2,
 		`${UPLOAD_STORE} must use the shared id for BOTH the media asset and the ` +
@@ -130,9 +133,8 @@ test("a fresh upload adopts the native import's media id (no duplicate row)", ()
 
 test("the fresh-upload path routes its project-state writes through the facade", () => {
 	const src = code(read(UPLOAD_STORE));
-	// The import block specifically: the media asset, the upload row, and the
-	// persist-status transition. All three are project state that must survive
-	// a reload, so all three need the native leg.
+	// The import block specifically: the media asset and the upload row. Both are
+	// project state that must survive a reload, so both need the native leg.
 	for (const factory of ["addMediaAssetCmd(", "addUploadCmd("]) {
 		assert.ok(
 			src.includes(`dispatchEditorCommand(${factory}`),
