@@ -25,6 +25,7 @@
 
 import type { EditorCommand, Clip, Track, Transform, AppliedEffect, TimelineMarker, KeyframeTrack, MediaAsset, ProjectFolder, UploadedFile, FontData, Transition, TransitionPlacement } from "./engine-core";
 import { nanoid } from "./engine-core";
+import type { TransitionParams } from "../transitions/params";
 
 // ─── Clip CRUD ────────────────────────────────────────────────────────────────
 
@@ -584,7 +585,7 @@ export function applyTransition(
   incomingClipId: string | null,
   kind: string,
   durationMs: number,
-  params: Record<string, number> = {},
+  params: TransitionParams = {},
   options?: {
     alignment?: "center" | "start" | "end";
     easing?: Transition["easing"];
