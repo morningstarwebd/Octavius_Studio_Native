@@ -209,7 +209,7 @@ fn coverage_audit_emits_matrix() {
         fps: snapshot.fps,
         width: snapshot.width,
         height: snapshot.height,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
     let evaluated = engine.evaluate(&project, &ctx);
