@@ -192,8 +192,8 @@ mod tests {
     #[test]
     fn direction_param_mirrors_wipe_output() {
         let mut p = cut_project();
-        let mut left_params = HashMap::new();
-        left_params.insert("direction".to_string(), 0.0);
+        let mut left_params: HashMap<String, serde_json::Value> = HashMap::new();
+        left_params.insert("direction".to_string(), serde_json::json!(0.0));
         reduce(
             &mut p,
             apply_transition(
