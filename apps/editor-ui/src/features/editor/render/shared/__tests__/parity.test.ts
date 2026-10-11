@@ -9,6 +9,8 @@ import { evaluateSceneAtTime, evaluateClipAtTime } from "../preview-evaluation";
 import { LiveEvaluationInput } from "../evaluation-input";
 import type { EvaluationInput, EvaluableClip } from "../evaluation-input";
 import type { ExportSnapshot, ExportKeyframeTrack } from "../../export/types";
+import { encodeTransitionParams } from "../../../transitions/params";
+import { getTransitionDef } from "../../../data/video-transitions";
 import type { EvaluatedScene } from "../evaluated-scene";
 
 // ─── Test Helpers ──────────────────────────────────────────────────────────
@@ -91,7 +93,10 @@ function createTestInput(overrides?: Partial<ExportSnapshot>): EvaluationInput {
       return new Map(snapshot.tracks.map((t, i) => [t.id, i]));
     },
     getTransitions() {
-      return snapshot.transitions;
+      return snapshot.transitions.map((t) => ({
+        ...t,
+        params: encodeTransitionParams(getTransitionDef(t.kind), t.params),
+      }));
     },
     getKeyframes(clipId: string) {
       return snapshot.keyframesByClip[clipId] as Record<string, ExportKeyframeTrack> | undefined;
