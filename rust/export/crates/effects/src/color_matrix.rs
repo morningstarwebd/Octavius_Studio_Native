@@ -400,7 +400,11 @@ pub fn apply_procamp(pixels: &mut [u8], brightness: f32, contrast: f32, saturati
 }
 
 pub fn apply_posterize(pixels: &mut [u8], levels: f32) {
-    let levels = levels.max(2.0).min(32.0);
+    // Donor def absolute range 2..255 (effect.rs:550; slider 2..32).
+    // The old 32 cap diverged from the GPU shader (unbounded above) inside
+    // the panel's own 2..64 range; clamp at the donor absolute max so CPU
+    // and GPU agree everywhere the UI can reach.
+    let levels = levels.max(2.0).min(255.0);
     let step = 255.0 / (levels - 1.0);
     for chunk in pixels.chunks_exact_mut(4) {
         chunk[0] = ((chunk[0] as f32 / step).round() * step) as u8;
