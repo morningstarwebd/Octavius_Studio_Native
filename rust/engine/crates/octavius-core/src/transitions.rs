@@ -23,6 +23,8 @@
 //! Generated data: [`crate::transitions_registry`] (exact transcription via
 //! `tools/migration/extract-transition-inventory.cjs`).
 
+use std::collections::HashMap;
+
 /// Mirror of TS `TransitionControlType`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionControlType {
@@ -72,10 +74,25 @@ pub struct VideoTransitionDef {
 
 /// Mirror of TS `getTransitionDef(kind)` INCLUDING the canonical aliases:
 /// the editor stores `fade` for cross-dissolve and `circle` for iris-round.
+/// Donor (FilmCraft) legacy ids resolve to their pixel-identical base arms
+/// (`filmcraft-main/crates/render/src/transitions/legacy.rs`); `split_legacy`
+/// is excluded on purpose (donor `split` differs from host center-split and
+/// is adopted as its own kind).
 pub fn transition_by_kind(kind: &str) -> Option<&'static VideoTransitionDef> {
     let canonical = match kind {
         "cross-dissolve" => "fade",
         "iris-round" => "circle",
+        "cross_dissolve_legacy" | "morph_cut" => "fade",
+        "additive_dissolve_legacy" => "additive-dissolve",
+        "film_dissolve_legacy" => "film-dissolve",
+        "dip_to_black_legacy" => "dip-to-black",
+        "dip_to_white_legacy" => "dip-to-white",
+        "clock_wipe_legacy" => "clockWipe",
+        "radial_wipe_legacy" => "radial-wipe",
+        "push_legacy" => "push",
+        "whip_legacy" => "whip",
+        "slide_legacy" => "slide",
+        "cross_zoom_legacy" => "cross-zoom",
         other => other,
     };
     crate::transitions_registry::VIDEO_TRANSITIONS
@@ -98,6 +115,130 @@ pub fn is_transition_disabled(kind: &str) -> bool {
     transition_by_kind(kind)
         .map(|d| d.disabled)
         .unwrap_or(false)
+}
+
+/// Typed apply-time defaults: `defaultTransitionParams(def)` in TS.
+///
+/// The bag is `HashMap<String, serde_json::Value>` so a colour control
+/// keeps its hex string and a toggle its boolean — the previous
+/// `Num(_) | _ => 0.0` coercion silently turned every non-numeric control
+/// into 0 at apply time, which is what made colour/toggle transition
+/// controls uneditable in the native store.
+pub fn default_transition_params(kind: &str) -> HashMap<String, serde_json::Value> {
+    use serde_json::Value;
+    let mut out = HashMap::new();
+    if let Some(def) = transition_by_kind(kind) {
+        for c in def.controls {
+            let v = match c.default {
+                TransitionDefault::Num(n) => Value::from(n),
+                TransitionDefault::Str(s) => Value::from(s),
+                TransitionDefault::Bool(b) => Value::from(b),
+                TransitionDefault::None => continue,
+            };
+            out.insert(c.key.to_string(), v);
+        }
+    }
+    out
+}
+
+/// Encode a typed transition-param bag into shader uniforms — the Rust
+/// counterpart of `transitions/params.ts::encodeTransitionParams` and the
+/// single sanctioned crossing into `HashMap<String, f64>`.
+///
+///   range  → number verbatim
+///   select → option INDEX (numeric values are already an index)
+///   toggle → 1.0 / 0.0
+///   color  → `<key>R` / `<key>G` / `<key>B` (0..255)
+///
+/// Non-numeric values are dropped rather than emitted, so no string can
+/// ever reach a numeric consumer (the WebGL/CPU preview paths both treat
+/// the bag as uniforms). Keys not declared by the def pass through when
+/// already numeric.
+pub fn encode_transition_params(
+    kind: &str,
+    params: &HashMap<String, serde_json::Value>,
+) -> HashMap<String, f64> {
+    use serde_json::Value;
+    let def = transition_by_kind(kind);
+    let mut out = HashMap::new();
+    for (key, value) in params {
+        let ctrl = def.and_then(|d| d.controls.iter().find(|c| c.key == key));
+        if let Some(c) = ctrl {
+            match c.kind {
+                TransitionControlType::Range => {
+                    if let Some(n) = value.as_f64() {
+                        if n.is_finite() {
+                            out.insert(key.clone(), n);
+                        }
+                    }
+                }
+                TransitionControlType::Select => {
+                    if let Some(n) = value.as_f64() {
+                        if n.is_finite() {
+                            out.insert(key.clone(), n);
+                        }
+                    } else if let Some(s) = value.as_str() {
+                        let idx = c.options.iter().position(|(_, v)| *v == s);
+                        let fallback = c.options.iter().position(|(_, v)| {
+                            *v == match c.default {
+                                TransitionDefault::Str(d) => d,
+                                _ => "",
+                            }
+                        });
+                        let i = idx.or(fallback).unwrap_or(0);
+                        out.insert(key.clone(), i as f64);
+                    }
+                }
+                TransitionControlType::Toggle => {
+                    out.insert(
+                        key.clone(),
+                        if value.as_bool().unwrap_or(false) {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                    );
+                }
+                TransitionControlType::Color => {
+                    let hex =
+                        value
+                            .as_str()
+                            .map(|s| s.to_string())
+                            .unwrap_or_else(|| match c.default {
+                                TransitionDefault::Str(s) => s.to_string(),
+                                _ => "#000000".to_string(),
+                            });
+                    let (r, g, b) = parse_hex_rgb(&hex);
+                    out.insert(format!("{key}R"), r);
+                    out.insert(format!("{key}G"), g);
+                    out.insert(format!("{key}B"), b);
+                }
+            }
+            continue;
+        }
+        // Unknown key: legacy uniform name — pass through only when numeric.
+        if let Some(n) = value.as_f64() {
+            if n.is_finite() {
+                out.insert(key.clone(), n);
+            }
+        }
+    }
+    out
+}
+
+/// `#rgb` / `#rrggbb` → 0..255 channels; anything else → black.
+fn parse_hex_rgb(hex: &str) -> (f64, f64, f64) {
+    let ch = |s: &str| u8::from_str_radix(s, 16).map(f64::from).unwrap_or(0.0);
+    let h = hex.trim().trim_start_matches('#');
+    match h.len() {
+        3 => (
+            ch(&h[0..1].repeat(2)),
+            ch(&h[1..2].repeat(2)),
+            ch(&h[2..3].repeat(2)),
+        ),
+        6 => (ch(&h[0..2]), ch(&h[2..4]), ch(&h[4..6])),
+        _ => (0.0, 0.0, 0.0),
+    }
 }
 
 /// Apply-time default: `Math.round((def.defaultDuration ?? 0.5) * 1000)`
@@ -164,6 +305,32 @@ mod tests {
         assert_eq!(transition_by_kind("iris-round").unwrap().kind, "circle");
         assert_eq!(transition_by_kind("circle").unwrap().kind, "circle");
         assert_eq!(transition_by_kind("nope"), None);
+    }
+
+    #[test]
+    fn donor_legacy_aliases_resolve_to_host_canonical_kinds() {
+        for (legacy, base) in [
+            ("cross_dissolve_legacy", "fade"),
+            ("morph_cut", "fade"),
+            ("additive_dissolve_legacy", "additive-dissolve"),
+            ("film_dissolve_legacy", "film-dissolve"),
+            ("dip_to_black_legacy", "dip-to-black"),
+            ("dip_to_white_legacy", "dip-to-white"),
+            ("clock_wipe_legacy", "clockWipe"),
+            ("radial_wipe_legacy", "radial-wipe"),
+            ("push_legacy", "push"),
+            ("whip_legacy", "whip"),
+            ("slide_legacy", "slide"),
+            ("cross_zoom_legacy", "cross-zoom"),
+        ] {
+            assert_eq!(
+                transition_by_kind(legacy).unwrap().kind,
+                base,
+                "{legacy} must resolve to {base}"
+            );
+        }
+        // split_legacy excluded on purpose (donor split != center-split).
+        assert_eq!(transition_by_kind("split_legacy"), None);
     }
 
     #[test]
