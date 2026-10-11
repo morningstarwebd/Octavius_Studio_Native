@@ -640,6 +640,28 @@ export function getTransitionDef(kind: string): VideoTransitionDef | undefined {
   // names. Resolve aliases before lookup so preview and pipeline stay consistent.
   if (kind === "cross-dissolve") kind = "fade";
   if (kind === "iris-round") kind = "circle";
+  // Donor (FilmCraft) legacy ids: pixel-identical to the base arms
+  // (filmcraft-main/crates/render/src/transitions/legacy.rs strips "_legacy"
+  // and dispatches on the base id). Resolve to host canonical kinds.
+  // NOTE: split_legacy is intentionally NOT mapped: donor `split` (two halves
+  // sliding horizontally) differs from host center-split (four quadrants
+  // moving diagonally). It is adopted as its own kind in the wipe batch.
+  const DONOR_LEGACY_ALIAS: Record<string, string> = {
+    cross_dissolve_legacy: "cross-dissolve",
+    additive_dissolve_legacy: "additive-dissolve",
+    film_dissolve_legacy: "film-dissolve",
+    dip_to_black_legacy: "dip-to-black",
+    dip_to_white_legacy: "dip-to-white",
+    clock_wipe_legacy: "clockWipe",
+    radial_wipe_legacy: "radial-wipe",
+    push_legacy: "push",
+    whip_legacy: "whip",
+    slide_legacy: "slide",
+    cross_zoom_legacy: "cross-zoom",
+    morph_cut: "cross-dissolve",
+  };
+  if (DONOR_LEGACY_ALIAS[kind] !== undefined) kind = DONOR_LEGACY_ALIAS[kind];
+  if (kind === "cross-dissolve") kind = "fade";
   return VIDEO_TRANSITIONS.find((t) => t.kind === kind);
 }
 
