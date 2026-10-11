@@ -23,6 +23,8 @@ import type {
   MaskData,
 } from "./render-types";
 import type { Clip, Track, Transition } from "../engine/engine-core";
+import { encodeTransitionParams } from "../transitions/params";
+import { getTransitionDef } from "../data/video-transitions";
 
 export interface EngineStateSnapshot {
   clips: Record<string, Clip>;
@@ -255,7 +257,11 @@ function compileTransition(
     easing: transition.easing,
     direction: transition.reverse ? "reverse" : "forward",
     progress: eased,
-    params: Object.keys(transition.params).length > 0 ? transition.params : undefined,
+    // The graph node carries shader uniforms; encode the typed project bag
+    // here (single crossing point, see transitions/params.ts).
+    params: Object.keys(transition.params).length > 0
+      ? encodeTransitionParams(getTransitionDef(transition.kind), transition.params)
+      : undefined,
   };
 }
 
