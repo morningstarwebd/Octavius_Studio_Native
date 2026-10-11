@@ -37,6 +37,7 @@ use ai::streaming::GatewayEvent;
 pub mod ai;
 pub mod browser;
 pub mod html_dom;
+pub mod mask_tracking;
 pub mod media_fetch;
 pub mod media_providers;
 pub mod media_search;
@@ -1763,6 +1764,43 @@ fn octavius_browser_spawn_reproducer() -> bool {
         crate::browser::chromium_host::run_reproducer_and_log("on-demand command");
     });
     true
+}
+
+/// Native mask tracking (Phase 7): run the vendored donor tracker
+/// (Shi-Tomasi features + pyramidal Lucas-Kanade + RANSAC fit) across the
+/// clip's decoded frames and return per-frame mask keyframes. The caller
+/// (Mask Path -> Play) writes the result into the existing keyframe system.
+///
+/// Runs on a worker thread: decoding + tracking a range is seconds of work.
+#[tauri::command]
+async fn octavius_track_mask(
+    state: tauri::State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    // Lock 4: snapshot the project and release the store lock before any
+    // ffmpeg spawn / heavy decode work.
+    let (project_value, providers) = {
+        let store = state.store.lock();
+        let value = serde_json::to_value(&store.project)
+            .map_err(|e| format!("serialize project: {e}"))?;
+        let providers = state.media.snapshot(&store.project);
+        (value, providers)
+    };
+    let inner = serde_json::json!({
+        "project": project_value,
+        "clipId": payload.get("clipId"),
+        "maskId": payload.get("maskId"),
+        "timesMs": payload.get("timesMs"),
+        "method": payload.get("method"),
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        match crate::mask_tracking::track_mask_with_providers(&inner, &providers) {
+            Ok(result) => serde_json::to_value(result).map_err(|e| format!("serialize: {e}")),
+            Err(e) => Err(e),
+        }
+    })
+    .await
+    .map_err(|e| format!("join: {e}"))?
 }
 
 /// Recent correlated browser/agent diagnostic events, oldest first.
@@ -8123,6 +8161,7 @@ pub fn run() {
         octavius_browser_diag_snapshot,
         octavius_browser_diag_events,
         octavius_browser_spawn_matrix,
+        octavius_track_mask,
         octavius_browser_spawn_reproducer,
         octavius_browser_stop,
         octavius_browser_authorize,
