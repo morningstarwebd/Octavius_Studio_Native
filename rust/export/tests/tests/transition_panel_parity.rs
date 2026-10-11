@@ -28,27 +28,41 @@ use ner_evaluation::{
 /// The editor transition panel source, resolved across the possible workspace
 /// layouts (test runs from `native-export-runtime/tests`; the editor lives in
 /// the sibling `video-editor` directory of the repo root).
+/// The editor transition panel source, resolved by walking up from the CWD
+/// to the repo root (the marker is `Cargo.toml` at `rust/engine`), so this
+/// works regardless of which workspace directory cargo runs the test from.
 fn panel_source() -> String {
-    const CANDIDATES: &[&str] = &[
-        // repo-root layout: native-export-runtime/tests → ../../video-editor
-        "../../video-editor/src/features/editor/data/video-transitions.ts",
-        // native-export-runtime as CWD
+    const REL: &str = "apps/editor-ui/src/features/editor/data/video-transitions.ts";
+
+    // Walk up from the CWD looking for a directory that contains the editor
+    // path. The repo root is above `rust/export`, `rust/engine`, etc.
+    let mut dir = std::env::current_dir().ok();
+    let mut checked: Vec<String> = Vec::new();
+    while let Some(d) = dir {
+        let candidate = d.join(REL);
+        checked.push(candidate.display().to_string());
+        if let Ok(src) = std::fs::read_to_string(&candidate) {
+            return src;
+        }
+        dir = d.parent().map(|p| p.to_path_buf());
+    }
+
+    // Legacy layouts (a sibling `video-editor` tree) as a fallback.
+    const FALLBACKS: &[&str] = &[
         "../video-editor/src/features/editor/data/video-transitions.ts",
-        // repo root as CWD
         "video-editor/src/features/editor/data/video-transitions.ts",
-        // monorepo fallbacks
         "src/features/editor/data/video-transitions.ts",
-        "../src/features/editor/data/video-transitions.ts",
     ];
-    for path in CANDIDATES {
+    for path in FALLBACKS {
+        checked.push(path.to_string());
         if let Ok(src) = std::fs::read_to_string(path) {
             return src;
         }
     }
+
     panic!(
-        "transition_panel_parity: cannot locate video-transitions.ts — run from repo root \
-         or native-export-runtime/tests. Checked: {}",
-        CANDIDATES.join(", ")
+        "transition_panel_parity: cannot locate video-transitions.ts. Checked: {}",
+        checked.join(", ")
     );
 }
 
