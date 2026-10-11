@@ -137,7 +137,7 @@ fn torture_text_full_pipeline() {
         fps: project.fps,
         width: project.width,
         height: project.height,
-        cancel_token: ner_evaluation::types::CancellationToken::new(),
+        cancellation: ner_evaluation::types::CancellationToken::new(),
         measurer: None,
     };
 
@@ -449,7 +449,7 @@ async fn torture_gpu_preview_export_parity() {
         fps: project.fps,
         width: project.width,
         height: project.height,
-        cancel_token: ner_evaluation::types::CancellationToken::new(),
+        cancellation: ner_evaluation::types::CancellationToken::new(),
         measurer: None,
     };
 
@@ -691,7 +691,7 @@ async fn torture_browser_preview_parity() {
         fps: project.fps,
         width: project.width,
         height: project.height,
-        cancel_token: ner_evaluation::types::CancellationToken::new(),
+        cancellation: ner_evaluation::types::CancellationToken::new(),
         measurer: None,
     };
     let engine = EvaluationEngine::new();
