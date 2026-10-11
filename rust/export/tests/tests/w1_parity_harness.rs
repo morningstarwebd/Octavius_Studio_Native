@@ -193,7 +193,7 @@ async fn render_frame_cpu(
         fps: snapshot.fps,
         width: w,
         height: h,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: Some(font_store.clone()),
     };
     let evaluated = eval.evaluate(&project, &ctx);
