@@ -225,7 +225,7 @@ fn render_graph_for_snapshot(snapshot: &ExportSnapshot) -> ner_render_graph::typ
         fps: snapshot.fps,
         width: snapshot.width,
         height: snapshot.height,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
     let evaluated = engine.evaluate(&project, &ctx);
@@ -427,7 +427,7 @@ fn audit_text_caption_produces_text_node() {
         fps: 30.0,
         width: 640,
         height: 360,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
     let evaluated = engine.evaluate(&project, &ctx);
@@ -467,7 +467,7 @@ fn audit_colormatte_produces_solid_color_node() {
         fps: 30.0,
         width: 640,
         height: 360,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
     let evaluated = engine.evaluate(&project, &ctx);
@@ -507,7 +507,7 @@ fn audit_adjustment_produces_adjustment_node() {
         fps: 30.0,
         width: 640,
         height: 360,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
     let evaluated = engine.evaluate(&project, &ctx);
@@ -560,7 +560,7 @@ fn audit_mask_produces_mask_node() {
         fps: 30.0,
         width: 640,
         height: 360,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
     let evaluated = engine.evaluate(&project, &ctx);
