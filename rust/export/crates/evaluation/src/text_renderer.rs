@@ -10,6 +10,12 @@ use crate::types::*;
 /// exports stay readable instead of drawing TEXT_FALLBACK rectangles.
 const FALLBACK_FONT_BYTES: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 
+/// Raw bytes of the bundled Inter fallback for single-line burn-in effects
+/// (`simple-text`, `timecode`) rasterized in `ner-renderer`.
+pub fn fallback_font_bytes() -> &'static [u8] {
+    FALLBACK_FONT_BYTES
+}
+
 /// Lazy-parse the bundled fallback once (bytes leaked for a 'static ref).
 fn fallback_font() -> &'static FontRef<'static> {
     static FALLBACK: OnceLock<FontRef<'static>> = OnceLock::new();
