@@ -22,7 +22,7 @@ import { TOOL_PROFILES } from "../src/features/editor/ai/tools/tool-profiles";
 
 const REPO = process.cwd().replace(/[\\/]apps[\\/]editor-ui$/, "");
 const MATRIX = readFileSync(
-	`${REPO}/system_INFO/agent-x-implementation-plan/08-parity-matrix.md`,
+	`${REPO}/docs/system_INFO/agent-x-implementation-plan/08-parity-matrix.md`,
 	"utf8",
 );
 
