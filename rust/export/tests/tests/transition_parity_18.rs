@@ -225,7 +225,7 @@ async fn render_pipe_frame(
         fps: FPS,
         width: W,
         height: H,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
