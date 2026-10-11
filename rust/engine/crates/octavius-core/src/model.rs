@@ -313,7 +313,7 @@ pub struct Transition {
     pub alignment: TransitionAlignment,
     pub easing: TransitionEasing,
     #[serde(default)]
-    pub params: HashMap<String, f64>,
+    pub params: HashMap<String, serde_json::Value>,
     #[serde(default)]
     pub reverse: bool,
     pub handles: TransitionHandles,
