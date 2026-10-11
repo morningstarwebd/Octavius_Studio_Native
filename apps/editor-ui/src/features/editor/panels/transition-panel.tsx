@@ -40,6 +40,14 @@ import {
   type TransitionCategory,
 } from "../data/video-transitions";
 import { isParityVerified } from "../transitions/parity-verified";
+import { AdoptedTransitionBrowser } from "./adopted-transition-panel";
+import {
+  defaultTransitionParams,
+  readBoolParam,
+  readNumberParam,
+  readStringParam,
+  type TransitionParamValue,
+} from "../transitions/params";
 
 /* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
  * Shared styles
@@ -101,15 +109,16 @@ const TransitionCustomControls: React.FC<{
     engineDispatch(command);
   };
 
+  // The project-state bag is TYPED (number | string | boolean) and is only
+  // narrowed to shader uniforms at the render bridge
+  // (`encodeTransitionParams`). No cast: a color/toggle/select value stays
+  // the type its control authored, so `gl.uniform1f` can never receive a
+  // string and silently become NaN.
   const updateParam = useCallback(
-    (key: string, value: number | string | boolean) => {
+    (key: string, value: TransitionParamValue) => {
       dispatch(
         updateTransition(transition.id, {
-          // NOTE: controls can author string/boolean values (colors, toggles);
-          // the engine Transition.params bag is typed Record<string, number>
-          // for shader uniforms, so the widened value requires this cast here.
-          // Unifying the params-bag contract is deferred (see cleanup notes).
-          params: { ...transition.params, [key]: value } as Record<string, number>,
+          params: { ...transition.params, [key]: value },
         })
       );
     },
@@ -137,34 +146,29 @@ const TransitionCustomControls: React.FC<{
                   min={ctrl.min ?? 0}
                   max={ctrl.max ?? 1}
                   step={ctrl.step ?? 0.01}
-                  value={
-                    (transition.params[ctrl.key] as number) ??
-                    (typeof ctrl.default === "number" ? ctrl.default : 0)
-                  }
+                  value={readNumberParam(transition.params, ctrl)}
                   onChange={(e) => updateParam(ctrl.key, Number(e.target.value))}
                   className="flex-1 accent-primary h-1"
                 />
                 <span className="text-[9px] tabular-nums w-10 text-right text-muted-foreground">
-                  {(
-                    (transition.params[ctrl.key] as number) ??
-                    (typeof ctrl.default === "number" ? ctrl.default : 0)
-                  ).toFixed(2)}
+                  {readNumberParam(transition.params, ctrl).toFixed(2)}
                 </span>
               </div>
             )}
 
             {ctrl.type === "select" && ctrl.options && (() => {
-              const currentVal = transition.params[ctrl.key];
+              // Selects store the option VALUE in the typed bag; the shader
+              // uniform is the option index (see encodeTransitionParams).
+              const currentValue = readStringParam(transition.params, ctrl);
               const currentIdx =
-                typeof currentVal === "number"
-                  ? currentVal
-                  : ctrl.options.findIndex((o) => o.value === ctrl.default);
+                ctrl.options.findIndex((o) => o.value === currentValue);
               return (
                 <select
                   value={String(currentIdx >= 0 ? currentIdx : 0)}
-                  onChange={(e) =>
-                    updateParam(ctrl.key, Number(e.target.value))
-                  }
+                  onChange={(e) => {
+                    const opt = ctrl.options?.[Number(e.target.value)];
+                    if (opt) updateParam(ctrl.key, opt.value);
+                  }}
                   className="h-6 text-[10px] bg-transparent border border-border/40 rounded px-1.5"
                 >
                   {ctrl.options.map((opt, idx) => (
@@ -179,9 +183,7 @@ const TransitionCustomControls: React.FC<{
             {ctrl.type === "color" && (
               <input
                 type="color"
-                value={String(
-                  transition.params[ctrl.key] ?? ctrl.default ?? "#000000"
-                )}
+                value={readStringParam(transition.params, ctrl) || "#000000"}
                 onChange={(e) => updateParam(ctrl.key, e.target.value)}
                 className="w-6 h-6 rounded cursor-pointer border border-border/40"
               />
@@ -190,14 +192,11 @@ const TransitionCustomControls: React.FC<{
             {ctrl.type === "toggle" && (
               <button
                 onClick={() =>
-                  updateParam(
-                    ctrl.key,
-                    !(transition.params[ctrl.key] ?? ctrl.default)
-                  )
+                  updateParam(ctrl.key, !readBoolParam(transition.params, ctrl))
                 }
                 className={cn(
                   "w-9 h-4 rounded-full transition-colors",
-                  transition.params[ctrl.key] ?? ctrl.default
+                  readBoolParam(transition.params, ctrl)
                     ? "bg-primary"
                     : "bg-muted"
                 )}
@@ -205,8 +204,7 @@ const TransitionCustomControls: React.FC<{
                 <div
                   className={cn(
                     "w-3 h-3 rounded-full bg-white transition-transform mx-0.5",
-                    (transition.params[ctrl.key] ?? ctrl.default) &&
-                      "translate-x-4"
+                    readBoolParam(transition.params, ctrl) && "translate-x-4"
                   )}
                 />
               </button>
@@ -670,12 +668,9 @@ const TransitionBrowser: React.FC = () => {
         return;
       }
 
-      // Build default params and dispatch.
-      const params: Record<string, number> = {};
-      t.controls.forEach((ctrl) => {
-        params[ctrl.key] =
-          typeof ctrl.default === "number" ? ctrl.default : 0;
-      });
+      // Build default params from the def (typed, so a color control gets
+      // its hex string and a toggle its boolean — not a coerced 0).
+      const params = defaultTransitionParams(t);
 
       const placement = effectivePlacement;
 
@@ -905,6 +900,9 @@ const TransitionPanel: React.FC = () => {
           <TabsTrigger value="transition" className="text-[11px] h-full px-4 rounded-none font-medium">
             Transition
           </TabsTrigger>
+          <TabsTrigger value="adopted" className="text-[11px] h-full px-4 rounded-none font-medium">
+            Adopted
+          </TabsTrigger>
           <TabsTrigger value="keyframes" className="text-[11px] h-full px-4 rounded-none font-medium">
             Keyframes
           </TabsTrigger>
@@ -914,6 +912,9 @@ const TransitionPanel: React.FC = () => {
         </TabsList>
         <TabsContent value="transition" className="flex-1 overflow-hidden mt-0">
           <TransitionTabContent />
+        </TabsContent>
+        <TabsContent value="adopted" className="flex-1 overflow-hidden mt-0">
+          <AdoptedTransitionBrowser />
         </TabsContent>
         <TabsContent value="keyframes" className="flex-1 overflow-hidden mt-0">
           <KeyframesTabContent />
