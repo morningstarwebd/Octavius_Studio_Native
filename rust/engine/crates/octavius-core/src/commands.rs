@@ -216,7 +216,7 @@ pub enum EditorCommand {
         #[serde(default)]
         easing: Option<TransitionEasing>,
         #[serde(default)]
-        params: Option<std::collections::HashMap<String, f64>>,
+        params: Option<std::collections::HashMap<String, serde_json::Value>>,
         #[serde(default)]
         reverse: Option<bool>,
         #[serde(default)]
@@ -656,7 +656,7 @@ pub fn apply_transition(
     incoming_clip_id: Option<String>,
     kind: &str,
     duration_ms: f64,
-    params: std::collections::HashMap<String, f64>,
+    params: std::collections::HashMap<String, serde_json::Value>,
     alignment: Option<TransitionAlignment>,
     easing: Option<TransitionEasing>,
     reverse: Option<bool>,
@@ -1415,8 +1415,8 @@ mod tests {
             }},
         ]);
 
-        let parsed: Vec<EditorCommand> = serde_json::from_value(batch)
-            .expect("a drop batch must deserialize as a unit");
+        let parsed: Vec<EditorCommand> =
+            serde_json::from_value(batch).expect("a drop batch must deserialize as a unit");
         assert_eq!(parsed.len(), 2);
         assert!(matches!(parsed[0], EditorCommand::AddTrack { .. }));
         assert!(matches!(parsed[1], EditorCommand::AddClip { .. }));
