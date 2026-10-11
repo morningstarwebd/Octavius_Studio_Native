@@ -5,6 +5,7 @@ import {
   hasTransitionShader,
 } from "../render/transition-shaders";
 import { getTransitionDef } from "../data/video-transitions";
+import { encodeTransitionParams, type TransitionParams } from "./params";
 import {
   FAMILY_RENDERER,
   UnsupportedTransitionError,
@@ -23,8 +24,8 @@ export interface TransitionRenderRequest {
   durationMs: number;
   easing?: string;
   direction?: string;
-  /** User/engine supplied control values keyed by uniform name. */
-  params?: Record<string, number>;
+  /** User/engine supplied control values in project state (typed). */
+  params?: TransitionParams;
   outgoing: HTMLCanvasElement | HTMLVideoElement;
   incoming: HTMLCanvasElement | HTMLVideoElement;
   size: RenderSize;
@@ -83,10 +84,15 @@ export function resolveFamily(kind: string): TransitionFamily {
 /**
  * Stage 3: resolve parameters by merging the shader's default uniforms with
  * any caller-supplied control values.
+ *
+ * `params` is the TYPED project-state bag. Colors become R/G/B numeric
+ * channels, toggles 0/1, selects their option index — the only sanctioned
+ * crossing into shader-uniform space (`transitions/params.ts`). The legacy
+ * numeric-only signature is preserved for callers that already uniforms.
  */
 export function resolveParameters(
   kind: string,
-  params?: Record<string, number>,
+  params?: TransitionParams | Record<string, number>,
 ): Record<string, number> {
   const controls: Record<string, number> = {};
   if (hasTransitionShader(kind)) {
@@ -95,7 +101,7 @@ export function resolveParameters(
       .defaultUniforms;
     if (defaults) Object.assign(controls, defaults);
   }
-  if (params) Object.assign(controls, params);
+  if (params) Object.assign(controls, encodeTransitionParams(getTransitionDef(kind), params));
   return controls;
 }
 
