@@ -18,6 +18,8 @@
 
 import { engineStore } from "../../engine/engine-core";
 import type { ExportSnapshot } from "../export/types";
+import { encodeTransitionParams } from "../../transitions/params";
+import { getTransitionDef } from "../../data/video-transitions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -179,7 +181,8 @@ function convertSnapshotToRust(snapshot: ExportSnapshot): Record<string, unknown
       duration_ms: t.durationMs,
       alignment: t.alignment,
       easing: t.easing,
-      params: t.params,
+      // Rust's params map is numeric-only: send the encoded uniform bag.
+      params: encodeTransitionParams(getTransitionDef(t.kind), t.params),
       resolved_controls: t.resolvedControls,
       reverse: t.reverse,
     })),
