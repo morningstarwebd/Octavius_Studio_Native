@@ -63,7 +63,8 @@ pub fn build_clip_from_fixture(fixture: &Value) -> Clip {
     }
 
     Clip {
-        id,
+        id: id.clone(),
+        name: id,
         clip_type: ct,
         track_id: "t0".to_string(),
         display: ner_protocol::snapshot::TimeRange {
@@ -125,7 +126,8 @@ pub fn build_clip_from_suite_entry(entry: &Value) -> Clip {
     }
 
     Clip {
-        id,
+        id: id.clone(),
+        name: id,
         clip_type: ClipType::Caption,
         track_id: "t0".to_string(),
         display: ner_protocol::snapshot::TimeRange {
