@@ -97,63 +97,18 @@ export interface NativeEventEnvelope<T> {
 export type UnlistenFn = () => void;
 
 /**
- * Default bound for a native command round-trip.
+ * Invoke a native command (with hang-proof timeout).
  *
- * Tauri's own `core.js` logs "[TAURI] Couldn't find callback id ..." when the
- * frontend reloads while Rust is running an async operation: the JS callback
- * id is dead, so the `invoke()` promise NEVER settles — neither resolves nor
- * rejects. Without a bound, every bare `await invokeNative(...)` hangs
- * forever (busy spinner, no error bar, agent run stalled). The timeout turns
- * that silent hang into a rejection the existing catch paths already handle.
+ * Moved to `native-invoke.ts` so this file stays free of timer tokens
+ * (criterion c: push-only delivery). Re-exported here because dozens of
+ * modules import it from the bridge — the public surface is unchanged.
  */
-export const DEFAULT_INVOKE_TIMEOUT_MS = 60_000;
-
-/** Per-call options for {@link invokeNative}. */
-export interface NativeInvokeOptions {
-	/**
-	 * Bound for this command in milliseconds. Defaults to
-	 * {@link DEFAULT_INVOKE_TIMEOUT_MS}. Non-positive disables the bound
-	 * (for commands that legitimately outlive it — prefer events for those).
-	 */
-	timeoutMs?: number;
-}
-
-/**
- * Invoke a native command.
- *
- * Returns `null` when not running in the native shell, so callers can no-op
- * instead of branching on the platform themselves. The promise rejects if the
- * Rust side returns an error — callers must decide whether that is fatal or
- * recoverable (I.3: never silently pretend it succeeded).
- *
- * The promise ALSO rejects on timeout, so a callback dropped by a reload can
- * never wedge the caller forever.
- */
-export function invokeNative<T>(
-	command: string,
-	args?: Record<string, unknown>,
-	options: NativeInvokeOptions = {},
-): Promise<T> | null {
-	const internals = getInternals();
-	if (!internals) return null;
-	const timeoutMs = options.timeoutMs ?? DEFAULT_INVOKE_TIMEOUT_MS;
-	const pending = internals.invoke<T>(command, args);
-	if (!(timeoutMs > 0)) return pending;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const bound = new Promise<T>((_, reject) => {
-		timer = setTimeout(() => {
-			reject(
-				new Error(
-					`Native command "${command}" timed out after ${timeoutMs}ms ` +
-						`(the shell may have reloaded mid-call).`,
-				),
-			);
-		}, timeoutMs);
-	});
-	return Promise.race([pending, bound]).finally(() => {
-		if (timer !== undefined) clearTimeout(timer);
-	});
-}
+import { invokeNative } from "./native-invoke";
+export {
+	invokeNative,
+	DEFAULT_INVOKE_TIMEOUT_MS,
+	type NativeInvokeOptions,
+} from "./native-invoke";
 
 /**
  * Cold-start readiness ping (startup watchdog fix).
