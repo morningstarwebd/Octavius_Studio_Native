@@ -40,6 +40,8 @@ pub struct Track {
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub id: String,
+    /// Display name (drives name burn-ins; never affects timing/geometry).
+    pub name: String,
     pub clip_type: ClipType,
     pub track_id: String,
     pub display: TimeRange,
@@ -256,6 +258,7 @@ impl ProjectState {
 
                 Ok(Clip {
                     id: c.id,
+                    name: c.name,
                     clip_type,
                     track_id: c.track_id,
                     display: c.display,
