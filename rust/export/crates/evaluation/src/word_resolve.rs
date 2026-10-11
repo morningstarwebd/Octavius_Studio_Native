@@ -1007,6 +1007,7 @@ mod tests {
         }
         let clip = Clip {
             id: "c1".to_string(),
+            name: "c1".to_string(),
             clip_type: ner_snapshot::ClipType::Caption,
             track_id: String::new(),
             display: ner_protocol::snapshot::TimeRange {
