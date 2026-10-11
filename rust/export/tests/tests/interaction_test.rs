@@ -235,7 +235,7 @@ async fn interaction_torture_cpu_succeeds() {
             fps: snapshot.fps,
             width: 64,
             height: 64,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let evaluated = eval.evaluate(&project, &ctx);
@@ -300,7 +300,7 @@ async fn interaction_gpu_subset_succeeds() {
         fps: snapshot.fps,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
@@ -363,7 +363,7 @@ async fn interaction_torture_gpu_with_transition() {
         fps: snapshot.fps,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
@@ -436,7 +436,8 @@ async fn interaction_cpu_hsl_blend_mode_succeeds() {
             local_time_ms: 0.0,
             width: 2.0,
             height: 2.0,
-        }),
+            frame_blend: 0.0,
+}),
         transition_opacity: 1.0,
         additive_blend: false,
         is_adjustment: false,
@@ -508,6 +509,7 @@ async fn interaction_cpu_rejects_unknown_effect() {
             effect_id: "e1".into(),
             kind: "non-existent-effect".into(),
             params: EffectParams::default(),
+            text: String::new(),
             order: 0,
             technology_family: TechnologyFamily::WebGl,
             pipeline_stage: PipelineStage::PreCrop,
