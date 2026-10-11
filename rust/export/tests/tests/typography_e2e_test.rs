@@ -233,7 +233,7 @@ fn typography_animated_text_full_chain_to_mp4() {
             fps: FPS,
             width: W,
             height: H,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let evaluated = eval.evaluate(&project, &ctx);
@@ -281,7 +281,7 @@ fn typography_animated_text_full_chain_to_mp4() {
             fps: FPS,
             width: W,
             height: H,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let evaluated = eval.evaluate(&project, &ctx);
@@ -316,7 +316,7 @@ fn typography_animated_text_full_chain_to_mp4() {
                 fps: FPS,
                 width: W,
                 height: H,
-                cancel_token: CancellationToken::new(),
+                cancellation: CancellationToken::new(),
                 measurer: None,
             };
             let evaluated = eval.evaluate(&project, &ctx);
