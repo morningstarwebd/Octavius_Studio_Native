@@ -598,6 +598,7 @@ fn make_clip(id: &str, from: f64, to: f64) -> Clip {
 fn make_clip_with_handle(id: &str, from: f64, to: f64, trim_from: f64, trim_to: f64) -> Clip {
     Clip {
         id: id.to_string(),
+        name: id.to_string(),
         clip_type: ner_snapshot::ClipType::Video,
         track_id: "track-1".to_string(),
         display: ner_protocol::snapshot::TimeRange { from, to },
@@ -624,7 +625,7 @@ fn make_frame_context(time_ms: f64) -> ner_evaluation::FrameContext {
         fps: 30.0,
         width: 1920,
         height: 1080,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     }
 }
@@ -789,7 +790,8 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
                 local_time_ms: 0.0,
                 width: 1920.0,
                 height: 1080.0,
-            }),
+                frame_blend: 0.0,
+}),
             transition_opacity: 1.0,
             additive_blend: false,
             is_adjustment: false,
@@ -2163,5 +2165,133 @@ fn test_transition_easing_duplicates_agree() {
                 t
             );
         }
+    }
+}
+
+// --- Phase 6: temporal foundation (reverse playback + posterize time) -------
+
+/// Reverse playback mirrors the forward source-time mapping inside the trim
+/// window: source = trim.to − (forward − trim.from). At the display start the
+/// mirrored seek is trim.to (the LAST trimmed frame); at the display end it is
+/// trim.from. The trim clamp holds edges identically in both directions.
+#[test]
+fn test_reverse_playback_mirrors_source_time() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+    let mut clip = make_clip_with_handle("rev", 0.0, 1000.0, 2000.0, 3000.0);
+    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.details.insert("reverse".to_string(), serde_json::json!(true));
+    let project = minimal_video_project(clip);
+
+    let ctx = make_frame_context(0.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let media = ev.media.as_ref().expect("video clip has media");
+    assert!(
+        (media.local_time_ms - 3000.0).abs() < 1e-6,
+        "display start → source trim.to (3000), got {}",
+        media.local_time_ms
+    );
+
+    let ctx = make_frame_context(500.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let media = ev.media.as_ref().unwrap();
+    assert!(
+        (media.local_time_ms - 2500.0).abs() < 1e-6,
+        "display mid → mirrored midpoint (2500), got {}",
+        media.local_time_ms
+    );
+
+    // One frame before the display end (the clip is no longer evaluated at
+    // t == display.to): the mirrored seek has reached trim.from.
+    let ctx = make_frame_context(999.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let media = ev.media.as_ref().unwrap();
+    assert!(
+        (media.local_time_ms - 2001.0).abs() < 1e-6,
+        "display end → source ≈ trim.from (2001 at t=999), got {}",
+        media.local_time_ms
+    );
+}
+
+/// Forward (non-reverse) playback is unchanged by the reverse guard.
+#[test]
+fn test_forward_playback_unchanged_without_reverse_flag() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+    let mut clip = make_clip_with_handle("fwd", 0.0, 1000.0, 2000.0, 3000.0);
+    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    let project = minimal_video_project(clip);
+
+    let ctx = make_frame_context(0.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let media = ev.media.as_ref().expect("video clip has media");
+    assert!((media.local_time_ms - 2000.0).abs() < 1e-6);
+}
+
+/// Posterize Time: the evaluated effect carries the donor quantization seek
+/// delta (floor(t·rate)/rate − t) resolved from clip-local time.
+#[test]
+fn test_posterize_time_seek_delta_quantizes_clip_time() {
+    use ner_evaluation::effect_eval::evaluate_effect;
+
+    // t = 0.1 s clip-local, rate 12 fps → q = 1/12 ≈ 0.08333 s → delta ≈ −16.67 ms.
+    let effect = make_effect_json("posterize-time", serde_json::json!({ "rate": 12.0 }).as_object().unwrap().clone());
+    let out = evaluate_effect(&effect, 0, None, 100.0, "clip-1", 0, false);
+    let expected = (1.0f64 / 12.0 - 0.1) * 1000.0;
+    assert!(
+        (out.params.posterize_seek_delta_ms - expected).abs() < 1e-6,
+        "delta = {} expected ≈ {}",
+        out.params.posterize_seek_delta_ms,
+        expected
+    );
+
+    // On a quantized boundary (t = 1/12 s exactly) the delta is 0 → no re-seek.
+    let out = evaluate_effect(&effect, 0, None, 1000.0 / 12.0, "clip-1", 0, false);
+    assert!(out.params.posterize_seek_delta_ms.abs() < 1e-6);
+
+    // Echo operator encoding: select string → donor ECHO_OPERATORS index.
+    let echo = make_effect_json("echo", serde_json::json!({ "operator": "screen" }).as_object().unwrap().clone());
+    let out = evaluate_effect(&echo, 0, None, 0.0, "clip-1", 0, false);
+    assert!((out.params.echo_op_operator - 3.0).abs() < 1e-9, "screen = 3");
+    assert!((out.params.echo_op_time - (-0.033)).abs() < 1e-9, "donor default time");
+    assert!((out.params.echo_op_count - 1.0).abs() < 1e-9, "donor default count");
+}
+
+/// Minimal single-video-clip project (Phase 6 temporal tests).
+fn minimal_video_project(clip: Clip) -> ner_snapshot::ProjectState {
+    ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 2000.0,
+        total_frames: 60,
+        background: ner_protocol::snapshot::Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
+        tracks: vec![ner_snapshot::Track {
+            id: "track-1".to_string(),
+            track_type: "video".to_string(),
+            order: 0,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+        }],
+        clips: vec![clip],
+        transitions: vec![],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
+    }
+}
+
+/// make_effect with a raw JSON param map (Phase 6 tests).
+fn make_effect_json(kind: &str, params: serde_json::Map<String, serde_json::Value>) -> Effect {
+    Effect {
+        id: "fx-p6".to_string(),
+        kind: kind.to_string(),
+        params: params.into_iter().collect(),
+        enabled: true,
     }
 }
