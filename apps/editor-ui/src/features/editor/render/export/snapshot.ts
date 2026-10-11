@@ -18,7 +18,9 @@ import { canonicalizeClipKeyframes, canonicalizeCropDetails } from "./snapshot-c
 import { canonicalizeClipMasks, canonicalizeEffectMasks } from "./mask-canonicalize";
 import { FONT_DEFINITIONS } from "../../data/font-definitions";
 import { getFamily } from "../../transitions/family-map";
-import { resolveParameters } from "../../transitions/pipeline";
+import { resolveUniformBag } from "../../transitions/params";
+import { getTransitionDef } from "../../data/video-transitions";
+import { getTransitionShader } from "../transition-shaders";
 
 const FONT_WEIGHT_SUFFIXES = [
   "regular", "bold", "light", "medium", "semibold", "demibold",
@@ -182,7 +184,14 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
       alignment: t.alignment,
       easing: t.easing,
       params: { ...t.params },
-      resolvedControls: resolveParameters(t.kind, t.params),
+      // Colors → R/G/B channels, toggles → 0/1, selects → option index,
+      // ranges verbatim. See transitions/params.ts for the contract.
+      resolvedControls: resolveUniformBag(
+        getTransitionDef(t.kind),
+        t.params,
+        (getTransitionShader(t.kind) as { defaultUniforms?: Record<string, number> })
+          ?.defaultUniforms,
+      ),
       reverse: t.reverse,
       // Editor placement (IN / OUT / BETWEEN) — the native runtime needs it to
       // anchor edge transitions at the correct clip edge and blend against
