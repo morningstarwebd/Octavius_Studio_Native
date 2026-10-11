@@ -1,7 +1,7 @@
 //! N6 effects registry API.
 //!
 //! TS sources (frozen, behavioral spec):
-//! - `data/video-effects.ts` — `VIDEO_EFFECTS` (46 entries, order kept),
+//! - `data/video-effects.ts` — `VIDEO_EFFECTS` (63 entries, order kept),
 //!   `EffectControl` shapes, `DISABLED_EFFECT_CATEGORIES`,
 //!   `isEffectDisabled(kind)`.
 //! - `engine/engine-core.ts` — `APPLY_EFFECT` (append, id-guard dedupe),
@@ -31,6 +31,9 @@ pub enum EffectControlType {
     Color,
     Select,
     Toggle,
+    /// Authored-string control (simple-text content). Evaluates with hold
+    /// semantics; never interpolated.
+    Text,
 }
 
 /// Mirror of a TS control `default` (number | string | boolean).
@@ -195,7 +198,7 @@ mod tests {
     fn registry_count_matches_ts_video_effects() {
         assert_eq!(
             crate::effects_registry::VIDEO_EFFECTS.len(),
-            46,
+            120,
             "native == ts VIDEO_EFFECTS entries"
         );
     }
@@ -208,7 +211,11 @@ mod tests {
         for d in defs {
             assert!(ids.insert(d.id), "duplicate id {}", d.id);
             assert!(kinds.insert(d.kind), "duplicate kind {}", d.kind);
-            assert!(!d.controls.is_empty(), "effect {} has no controls", d.kind);
+            // Param-less donor ops (black-white, flips) carry no controls.
+            let paramless = ["black-white", "horizontal-flip", "vertical-flip"];
+            if !paramless.contains(&d.kind) {
+                assert!(!d.controls.is_empty(), "effect {} has no controls", d.kind);
+            }
         }
         // Source order anchors (first/last entries of VIDEO_EFFECTS).
         assert_eq!(defs.first().unwrap().kind, "extract");
@@ -226,6 +233,69 @@ mod tests {
         let dims = gb.controls.iter().find(|c| c.key == "dimensions").unwrap();
         assert_eq!(dims.kind, EffectControlType::Select);
         assert_eq!(dims.default, EffectDefault::Str("both"));
+        // Batch B/C donor-adopted kinds mirror their TS controls.
+        let bk = effect_by_kind("bokeh-blur").unwrap();
+        assert_eq!(bk.id, "blur-bokeh");
+        let shape = bk.controls.iter().find(|c| c.key == "shape").unwrap();
+        assert_eq!(shape.default, EffectDefault::Str("hexagon"));
+        let uk = effect_by_kind("ultra-key").unwrap();
+        assert_eq!(uk.id, "key-ultra");
+        let kc = uk.controls.iter().find(|c| c.key == "keyColor").unwrap();
+        assert_eq!(kc.default, EffectDefault::Str("#00cc33"));
+        let lk = effect_by_kind("luma-key").unwrap();
+        let th = lk.controls.iter().find(|c| c.key == "threshold").unwrap();
+        assert_eq!(th.default, EffectDefault::Num(0.0));
+        // Wave 1 donor-adopted kinds mirror their TS controls.
+        let cm = effect_by_kind("channel-mix").unwrap();
+        assert_eq!(cm.id, "ic-channel-mix");
+        assert_eq!(cm.controls.len(), 13);
+        let uk = effect_by_kind("ultra-key").unwrap();
+        let setting = uk.controls.iter().find(|c| c.key == "setting").unwrap();
+        assert_eq!(setting.default, EffectDefault::Str("default"));
+        assert!(uk.controls.iter().any(|c| c.key == "choke"));
+        let hf = effect_by_kind("horizontal-flip").unwrap();
+        assert_eq!(hf.id, "transform-hflip");
+        assert!(hf.controls.is_empty());
+        // Wave 3 donor-adopted kinds mirror their TS controls. The stylize
+        // category is enabled now that every kind has a real CPU kernel.
+        let bs = effect_by_kind("brush-strokes").unwrap();
+        assert_eq!(bs.id, "stylize-brush-strokes");
+        assert_eq!(bs.controls.len(), 7);
+        let surf = bs.controls.iter().find(|c| c.key == "surface").unwrap();
+        assert_eq!(surf.default, EffectDefault::Str("original"));
+        let re = effect_by_kind("roughen-edges").unwrap();
+        assert_eq!(re.controls.len(), 12);
+        let et = re.controls.iter().find(|c| c.key == "edgeType").unwrap();
+        assert_eq!(et.default, EffectDefault::Str("roughen"));
+        let mo = effect_by_kind("mosaic").unwrap();
+        assert_eq!(mo.id, "stylize-mosaic");
+        let sk = effect_by_kind("stroke").unwrap();
+        assert_eq!(sk.id, "utility-stroke");
+        assert_eq!(sk.controls.len(), 5);
+        // Wave 3 Batch 2 lights mirror their TS controls.
+        let eg = effect_by_kind("echo-glow").unwrap();
+        assert_eq!(eg.id, "lights-echo-glow");
+        assert_eq!(eg.controls.len(), 7);
+        let gl = effect_by_kind("glint").unwrap();
+        let rays = gl.controls.iter().find(|c| c.key == "rays").unwrap();
+        assert_eq!(rays.default, EffectDefault::Str("4"));
+        let lf = effect_by_kind("lens-flare").unwrap();
+        assert_eq!(lf.id, "lights-lens-flare");
+        assert_eq!(lf.controls.len(), 8);
+        let lt = lf.controls.iter().find(|c| c.key == "lensType").unwrap();
+        assert_eq!(lt.default, EffectDefault::Str("zoom"));
+        // Wave 3 Batch 3 generate + perspective mirror their TS controls.
+        let gr = effect_by_kind("gradient").unwrap();
+        assert_eq!(gr.id, "generate-gradient");
+        assert_eq!(gr.controls.len(), 10);
+        let sh = gr.controls.iter().find(|c| c.key == "shape").unwrap();
+        assert_eq!(sh.default, EffectDefault::Str("linear"));
+        let fc = effect_by_kind("four-color-gradient").unwrap();
+        assert_eq!(fc.controls.len(), 6);
+        let ds = effect_by_kind("drop-shadow").unwrap();
+        assert_eq!(ds.id, "perspective-drop-shadow");
+        let b3 = effect_by_kind("basic-3d").unwrap();
+        assert_eq!(b3.controls.len(), 3);
     }
 
     #[test]
@@ -234,12 +304,59 @@ mod tests {
         assert!(!is_effect_disabled("gaussian-blur"));
         assert!(!is_effect_disabled("brightness"));
         assert!(!is_effect_disabled("extract"));
-        // FilmImpact, distort, stylize are panel-disabled but renderable.
+        // Distort is enabled now that every kind has a real CPU kernel
+        // (Batch A); FilmImpact stays panel-disabled but renderable.
         assert!(is_effect_disabled("fi-blur-fx"));
         assert!(is_effect_disabled("fi-camera-shake-fx"));
-        assert!(is_effect_disabled("lens-distortion"));
-        assert!(is_effect_disabled("posterize"));
-        assert!(is_effect_disabled("sepia"));
+        assert!(!is_effect_disabled("lens-distortion"));
+        assert!(!is_effect_disabled("twirl"));
+        assert!(!is_effect_disabled("corner-pin"));
+        // Batch B/C blur-sharpen + keying stay applicable (real CPU kernels).
+        assert!(!is_effect_disabled("bokeh-blur"));
+        assert!(!is_effect_disabled("channel-blur"));
+        assert!(!is_effect_disabled("compound-blur"));
+        assert!(!is_effect_disabled("focus-blur"));
+        assert!(!is_effect_disabled("ultra-key"));
+        assert!(!is_effect_disabled("color-key"));
+        assert!(!is_effect_disabled("luma-key"));
+        // Wave 1 image-control / keying / transform kinds stay applicable.
+        assert!(!is_effect_disabled("black-white"));
+        assert!(!is_effect_disabled("color-pass"));
+        assert!(!is_effect_disabled("gamma-correction"));
+        assert!(!is_effect_disabled("channel-mix"));
+        assert!(!is_effect_disabled("color-replace"));
+        assert!(!is_effect_disabled("alpha-adjust"));
+        assert!(!is_effect_disabled("horizontal-flip"));
+        assert!(!is_effect_disabled("vertical-flip"));
+        assert!(!is_effect_disabled("logo-cutout"));
+        // Stylize is enabled now that every kind has a real kernel
+        // (posterize/sepia/glow were already fully supported; Wave 3
+        // completes the category with donor ports).
+        assert!(!is_effect_disabled("posterize"));
+        assert!(!is_effect_disabled("sepia"));
+        assert!(!is_effect_disabled("glow"));
+        assert!(!is_effect_disabled("brush-strokes"));
+        assert!(!is_effect_disabled("color-emboss"));
+        assert!(!is_effect_disabled("roughen-edges"));
+        assert!(!is_effect_disabled("mosaic"));
+        assert!(!is_effect_disabled("find-edges"));
+        assert!(!is_effect_disabled("strobe"));
+        assert!(!is_effect_disabled("stroke"));
+        // Wave 3 Batch 2 lights stay applicable (real CPU kernels).
+        assert!(!is_effect_disabled("echo-glow"));
+        assert!(!is_effect_disabled("edge-glow"));
+        assert!(!is_effect_disabled("glint"));
+        assert!(!is_effect_disabled("light-leaks"));
+        assert!(!is_effect_disabled("rgb-split"));
+        assert!(!is_effect_disabled("volumetric-rays"));
+        assert!(!is_effect_disabled("wonder-glow"));
+        assert!(!is_effect_disabled("lens-flare"));
+        // Wave 3 Batch 3 generate + perspective stay applicable.
+        assert!(!is_effect_disabled("gradient"));
+        assert!(!is_effect_disabled("four-color-gradient"));
+        assert!(!is_effect_disabled("long-shadow"));
+        assert!(!is_effect_disabled("drop-shadow"));
+        assert!(!is_effect_disabled("basic-3d"));
         // Unknown kinds are not disabled (TS Set.has parity).
         assert!(!is_effect_disabled("nope"));
     }
