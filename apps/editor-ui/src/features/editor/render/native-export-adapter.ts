@@ -8,6 +8,8 @@
  */
 
 import type { ExportSnapshot } from "./export/types";
+import { encodeTransitionParams } from "../transitions/params";
+import { getTransitionDef } from "../data/video-transitions";
 
 const SCHEMA_VERSION = 1;
 const CONNECT_TIMEOUT_MS = 2000;
@@ -530,7 +532,11 @@ export function convertSnapshot(snapshot: ExportSnapshot): unknown {
       duration_ms: t.durationMs,
       alignment: t.alignment,
       easing: t.easing,
-      params: t.params,
+      // Rust's Transition.params is HashMap<String, f64>: send the ENCODED
+      // uniform bag, not the typed project bag (a hex colour would otherwise
+      // fail deserialization). resolved_controls remains the authoritative
+      // merged bag.
+      params: encodeTransitionParams(getTransitionDef(t.kind), t.params),
       resolved_controls: t.resolvedControls,
       reverse: t.reverse,
       placement: t.placement ?? (t.incomingClipId ? "BETWEEN" : "OUT"),
