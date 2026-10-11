@@ -360,6 +360,7 @@ pub fn project_to_state(project: &Project) -> ProjectState {
             };
             Some(SnapshotClip {
                 id: c.id.clone(),
+                name: c.name.clone(),
                 clip_type,
                 track_id: c.track_id.clone(),
                 display: TimeRange {
@@ -420,8 +421,13 @@ pub fn project_to_state(project: &Project) -> ProjectState {
                 incoming_clip_id: t.incoming_clip_id.clone(),
                 duration_ms: t.duration_ms,
                 easing: easing_str(&t.easing).to_string(),
-                params: t.params.clone(),
-                resolved_controls: t.params.clone(),
+                // The snapshot contract is numeric uniforms: encode here so a
+                // colour/toggle control keeps working through evaluation and
+                // both render backends (never a NaN uniform).
+                params: octavius_core::transitions::encode_transition_params(&t.kind, &t.params),
+                resolved_controls: octavius_core::transitions::encode_transition_params(
+                    &t.kind, &t.params,
+                ),
                 alignment: alignment_str(&t.alignment).to_string(),
                 placement,
             }
@@ -653,7 +659,7 @@ pub fn evaluate_scene(project: &Project, time_ms: f64) -> EvaluatedFrame {
         fps,
         width: state.width,
         height: state.height,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     EvaluationEngine::new().evaluate(&state, &ctx)
@@ -706,7 +712,7 @@ pub fn render_monitor_with_providers(
         fps,
         width: full_w,
         height: full_h,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let frame = EvaluationEngine::new().evaluate(&state, &ctx);
@@ -951,7 +957,7 @@ impl PreviewRenderContext {
             fps,
             width: full_w,
             height: full_h,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let engine = self.engine.get_or_insert_with(EvaluationEngine::new);
