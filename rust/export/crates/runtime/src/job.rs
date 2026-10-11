@@ -35,8 +35,8 @@ impl JobManager {
         lifecycle: Arc<LifecycleManager>,
     ) {
         let job_id = submit.job_id.clone();
-        let cancel_token = CancellationToken::new();
-        self.active_job = Some((job_id.clone(), cancel_token.clone()));
+        let cancellation = CancellationToken::new();
+        self.active_job = Some((job_id.clone(), cancellation.clone()));
         info!("Export job submitted: {}", job_id);
 
         tokio::spawn(async move {
@@ -48,14 +48,14 @@ impl JobManager {
                 completion_tx.clone(),
                 log_tx,
                 cmd_tx.clone(),
-                cancel_token.clone(),
+                cancellation.clone(),
                 submit.diagnostic,
                 lifecycle,
             )
             .await
             {
                 // Cancellation sends ExportFailed(CANCELLED), not ExportCompleted
-                if cancel_token.is_cancelled() {
+                if cancellation.is_cancelled() {
                     info!("Export cancelled: {}", job_id);
                     let failed = ExportFailed {
                         job_id: job_id.clone(),
@@ -218,7 +218,7 @@ pub(crate) async fn run_export_pipeline(
     completion_tx: broadcast::Sender<String>,
     log_tx: broadcast::Sender<ExportLog>,
     cmd_tx: mpsc::Sender<String>,
-    cancel_token: CancellationToken,
+    cancellation: CancellationToken,
     diagnostic: bool,
     lifecycle: Arc<LifecycleManager>,
 ) -> anyhow::Result<()> {
@@ -569,7 +569,7 @@ pub(crate) async fn run_export_pipeline(
         .await;
     }
 
-    if cancel_token.is_cancelled() {
+    if cancellation.is_cancelled() {
         anyhow::bail!("Export cancelled");
     }
 
@@ -598,7 +598,7 @@ pub(crate) async fn run_export_pipeline(
             }
         });
 
-    if cancel_token.is_cancelled() {
+    if cancellation.is_cancelled() {
         anyhow::bail!("Export cancelled");
     }
 
@@ -988,7 +988,7 @@ pub(crate) async fn run_export_pipeline(
         // `std::process::exit(0)`, dropping the socket with code 1006.
         lifecycle.record_activity();
 
-        if frame_idx % 10 == 0 && cancel_token.is_cancelled() {
+        if frame_idx % 10 == 0 && cancellation.is_cancelled() {
             anyhow::bail!("Export cancelled");
         }
 
@@ -1021,7 +1021,7 @@ pub(crate) async fn run_export_pipeline(
             fps: fps as f64,
             width: settings.width,
             height: settings.height,
-            cancel_token: EvalCancellationToken::new(),
+            cancellation: EvalCancellationToken::new(),
             measurer: Some(font_store.clone()),
         };
 
@@ -1205,7 +1205,7 @@ pub(crate) async fn run_export_pipeline(
     let encode_start = std::time::Instant::now();
 
     // Phase 5: Muxing
-    if cancel_token.is_cancelled() {
+    if cancellation.is_cancelled() {
         anyhow::bail!("Export cancelled");
     }
 
@@ -1258,7 +1258,7 @@ pub(crate) async fn run_export_pipeline(
         mixed_audio.sample_rate,
         mixed_audio.channels,
         &output_path,
-        Some(&cancel_token),
+        Some(&cancellation),
     )?;
 
     let mux_elapsed = mux_start.elapsed().as_millis();
