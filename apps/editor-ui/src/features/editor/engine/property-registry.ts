@@ -139,6 +139,8 @@ export function isEffectPropertyId(id: string): boolean {
  *   color  → color  (interpolated in sRGB by the evaluator)
  *   toggle → boolean (discrete / hold only)
  *   select → enum   (discrete / hold only)
+ *   text   → enum   (discrete / hold only; authored strings are not
+ *                   interpolatable, so they evaluate with hold semantics)
  */
 export function effectControlToPropertyDef(effectId: string, control: EffectControl): PropertyDefinition {
   switch (control.type) {
@@ -152,6 +154,15 @@ export function effectControlToPropertyDef(effectId: string, control: EffectCont
         discrete: true,
       };
     case "select":
+      return {
+        id: makeEffectPropertyId(effectId, control.key),
+        scope: "effect",
+        valueType: "enum",
+        label: control.label,
+        defaultValue: String(control.default ?? ""),
+        discrete: true,
+      };
+    case "text":
       return {
         id: makeEffectPropertyId(effectId, control.key),
         scope: "effect",
