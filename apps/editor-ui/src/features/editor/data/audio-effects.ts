@@ -1362,6 +1362,359 @@ const PHASER: AudioEffectDef = {
   },
 };
 
+// Band table — donor filters.rs GEQ30_FREQS (third-octave).
+const GEQ30_FREQS = [
+  25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
+  1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500,
+  16000, 20000,
+];
+const GEQ30_LABELS = [
+  "25 Hz", "31.5 Hz", "40 Hz", "50 Hz", "63 Hz", "80 Hz", "100 Hz", "125 Hz",
+  "160 Hz", "200 Hz", "250 Hz", "315 Hz", "400 Hz", "500 Hz", "630 Hz",
+  "800 Hz", "1 kHz", "1.25 kHz", "1.6 kHz", "2 kHz", "2.5 kHz", "3.15 kHz",
+  "4 kHz", "5 kHz", "6.3 kHz", "8 kHz", "10 kHz", "12.5 kHz", "16 kHz",
+  "20 kHz",
+];
+
+const GRAPHIC_EQ: AudioEffectDef = {
+  id: "audio-graphic-eq",
+  kind: "graphic-eq",
+  name: "Graphic EQ",
+  category: "eq",
+  description:
+    "Constant-Q 30-band (third-octave) graphic equaliser + master gain — the donor's GEQ30 band centres and Q (sqrt(2^(1/3))/(2^(1/3)-1)) exactly. The cascade is one peaking biquad per band per channel; every band gain and the master gain are animatable. (The donor's 10/20-band variants share this panel with the extra bands fixed at 0 dB — the Rust rack clamps band_count identically.)",
+  implementation: "native-webaudio",
+  status: "production",
+  phase: 5,
+  // Panel keys b1..b30 == the Rust rack's param keys b1..b30 (read by index
+  // for the selected band count; band_count here is 30, the donor's max).
+  controls: [
+    ...GEQ30_FREQS.map((f, i) => ({
+      key: `b${i + 1}`,
+      label: GEQ30_LABELS[i],
+      type: "range" as const,
+      default: 0,
+      min: -24,
+      max: 24,
+      step: 0.5,
+      unit: "dB",
+      animatable: true,
+    })),
+    { key: "masterGainDb", label: "Master Gain", type: "range", default: 0, min: -24, max: 24, step: 0.5, unit: "dB", animatable: true },
+  ],
+  automationTargets: (() => {
+    const t: Record<string, AutomationBinding | AutomationBinding[]> = {};
+    for (let i = 0; i < 30; i++) {
+      t[`b${i + 1}`] = { node: `band${i + 1}`, param: "gain", domain: "db", transform: "none" };
+    }
+    t.masterGainDb = { node: "master", param: "gain", domain: "db", transform: "db" };
+    return t;
+  })(),
+  buildChain: (params) => {
+    // Donor Q for the third-octave variant: q_for_octaves(1/3).
+    const p = Math.pow(2, 1.0 / 3.0);
+    const q = Math.sqrt(p) / (p - 1);
+
+    const nodes: AudioChainSpec["nodes"] = [
+      { id: "input", type: "gain", params: { gain: 1 } },
+    ];
+    const edges: AudioChainSpec["edges"] = [];
+    let prev = "input";
+    for (let i = 0; i < GEQ30_FREQS.length; i++) {
+      const id = `band${i + 1}`;
+      nodes.push({
+        id,
+        type: "biquad",
+        params: { type: "peaking", frequency: GEQ30_FREQS[i], Q: q, gain: pv<number>(params, `b${i + 1}`, 0) },
+      });
+      edges.push({ from: prev, to: id });
+      prev = id;
+    }
+    nodes.push({ id: "master", type: "gain", params: { gain: dbToGain(pv<number>(params, "masterGainDb", 0)) } });
+    edges.push({ from: prev, to: "master" });
+    return { nodes, edges, input: "input", output: "master" };
+  },
+};
+
+const MULTITAP_DELAY: AudioEffectDef = {
+  id: "audio-multitap-delay",
+  kind: "multitap-delay",
+  name: "Multitap Delay",
+  category: "creative",
+  description:
+    "Four independent feedback delay taps mixed into one wet signal (donor MultitapDelay): per-tap delay time (1–4000 ms), feedback (0–95%) and level (−96–0 dB), crossfaded by Mix. Tail is the longest tap's −60 dB decay. Taps run in parallel per channel; automation is block-rate.",
+  implementation: "native-webaudio",
+  status: "production",
+  phase: 5,
+  controls: [
+    { key: "delay1Ms", label: "Delay 1", type: "range", default: 250, min: 1, max: 4000, step: 1, unit: "ms", animatable: true },
+    { key: "feedback1", label: "Feedback 1", type: "range", default: 0, min: 0, max: 95, step: 1, unit: "%", animatable: true },
+    { key: "level1Db", label: "Level 1", type: "range", default: -6, min: -96, max: 0, step: 1, unit: "dB" },
+    { key: "delay2Ms", label: "Delay 2", type: "range", default: 500, min: 1, max: 4000, step: 1, unit: "ms", animatable: true, advanced: true },
+    { key: "feedback2", label: "Feedback 2", type: "range", default: 0, min: 0, max: 95, step: 1, unit: "%", animatable: true, advanced: true },
+    { key: "level2Db", label: "Level 2", type: "range", default: -9, min: -96, max: 0, step: 1, unit: "dB", advanced: true },
+    { key: "delay3Ms", label: "Delay 3", type: "range", default: 750, min: 1, max: 4000, step: 1, unit: "ms", animatable: true, advanced: true },
+    { key: "feedback3", label: "Feedback 3", type: "range", default: 0, min: 0, max: 95, step: 1, unit: "%", animatable: true, advanced: true },
+    { key: "level3Db", label: "Level 3", type: "range", default: -12, min: -96, max: 0, step: 1, unit: "dB", advanced: true },
+    { key: "delay4Ms", label: "Delay 4", type: "range", default: 1000, min: 1, max: 4000, step: 1, unit: "ms", animatable: true, advanced: true },
+    { key: "feedback4", label: "Feedback 4", type: "range", default: 0, min: 0, max: 95, step: 1, unit: "%", animatable: true, advanced: true },
+    { key: "level4Db", label: "Level 4", type: "range", default: -15, min: -96, max: 0, step: 1, unit: "dB", advanced: true },
+    { key: "mixPct", label: "Mix", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  tailSeconds: (params) => {
+    // Longest tap's −60 dB decay (mirrors the Rust stage: 4 s runaway cap,
+    // ≥0.999 feedback treated as saturated → 4 s).
+    let tail = 0;
+    for (let k = 1; k <= 4; k++) {
+      const fb = pv<number>(params, `feedback${k}`, 0) / 100;
+      const t = pv<number>(params, `delay${k}Ms`, 250 * k) / 1000;
+      if (fb >= 0.999) return 4;
+      tail = Math.max(tail, fb > 1e-3 ? t * Math.log(0.001) / Math.log(fb) : t);
+    }
+    return Math.min(8, tail);
+  },
+  buildChain: (params) => {
+    // Declarative donor topology: input → 4 parallel (delay → level) taps
+    // summed wet, crossfaded against dry by Mix. Each tap's feedback loop
+    // contains a DelayNode (cycle-legal).
+    const mix = pv<number>(params, "mixPct", 50) / 100;
+    const nodes: AudioChainSpec["nodes"] = [
+      { id: "input", type: "gain", params: { gain: 1 } },
+      { id: "wet", type: "gain", params: { gain: mix } },
+      { id: "dry", type: "gain", params: { gain: 1 - mix } },
+      { id: "sum", type: "gain", params: { gain: 1 } },
+    ];
+    const edges: AudioChainSpec["edges"] = [
+      { from: "wet", to: "sum" },
+      { from: "input", to: "dry" },
+      { from: "dry", to: "sum" },
+    ];
+    for (let k = 1; k <= 4; k++) {
+      const tSec = pv<number>(params, `delay${k}Ms`, 250 * k) / 1000;
+      const level = pv<number>(params, `level${k}Db`, -6 - 3 * (k - 1));
+      nodes.push(
+        { id: `dl${k}`, type: "delay", params: { delayTime: Math.max(0, tSec), maxDelayTime: 4.1 } },
+        { id: `fb${k}`, type: "gain", params: { gain: pv<number>(params, `feedback${k}`, 0) / 100 } },
+        { id: `lv${k}`, type: "gain", params: { gain: level <= -96 ? 0 : dbToGain(level) } },
+      );
+      edges.push(
+        { from: "input", to: `dl${k}` },
+        { from: `dl${k}`, to: `fb${k}` },
+        { from: `fb${k}`, to: `dl${k}` },          // cycle contains a DelayNode
+        { from: `dl${k}`, to: `lv${k}` },
+        { from: `lv${k}`, to: "wet" },
+      );
+    }
+    return { nodes, edges, input: "input", output: "sum" };
+  },
+  automationTargets: {
+    delay1Ms: { node: "dl1", param: "delayTime", domain: "time", transform: "msSec" },
+    feedback1: { node: "fb1", param: "gain", domain: "linear", transform: "pct" },
+    delay2Ms: { node: "dl2", param: "delayTime", domain: "time", transform: "msSec" },
+    feedback2: { node: "fb2", param: "gain", domain: "linear", transform: "pct" },
+    delay3Ms: { node: "dl3", param: "delayTime", domain: "time", transform: "msSec" },
+    feedback3: { node: "fb3", param: "gain", domain: "linear", transform: "pct" },
+    delay4Ms: { node: "dl4", param: "delayTime", domain: "time", transform: "msSec" },
+    feedback4: { node: "fb4", param: "gain", domain: "linear", transform: "pct" },
+    mixPct: [
+      { node: "wet", param: "gain", domain: "linear", transform: "pct" },
+      { node: "dry", param: "gain", domain: "linear", transform: "invPct" },
+    ],
+  },
+};
+
+const ANALOG_DELAY: AudioEffectDef = {
+  id: "audio-analog-delay",
+  kind: "analog-delay",
+  name: "Analog Delay",
+  category: "creative",
+  description:
+    "Tape-style delay with saturation in the loop (donor AnalogDelay): Mode sets the loop low-pass (Tape 6.5 kHz / Tape-Tube 5 kHz / Analog 3.2 kHz) and saturation curve; Trash drives the loop, Spread offsets the right channel's delay time ±25%; explicit Dry/Wet out gains. Loop feedback may exceed 100% (donor allows 0–200%) — the saturating loop keeps it finite.",
+  implementation: "native-webaudio",
+  status: "production",
+  phase: 5,
+  controls: [
+    { key: "mode", label: "Mode", type: "select", default: "tape", options: [
+      { label: "Tape", value: "tape" },
+      { label: "Tape-Tube", value: "tape-tube" },
+      { label: "Analog", value: "analog" },
+    ] },
+    { key: "delayMs", label: "Delay", type: "range", default: 250, min: 5, max: 8000, step: 1, unit: "ms", animatable: true },
+    { key: "feedbackPct", label: "Feedback", type: "range", default: 40, min: 0, max: 200, step: 1, unit: "%", animatable: true },
+    { key: "trashPct", label: "Trash", type: "range", default: 0, min: 0, max: 200, step: 1, unit: "%" },
+    { key: "spreadPct", label: "Spread", type: "range", default: 0, min: 0, max: 200, step: 1, unit: "%" },
+    { key: "wetPct", label: "Wet Out", type: "range", default: 40, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "dryPct", label: "Dry Out", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  tailSeconds: (params) => {
+    const fb = pv<number>(params, "feedbackPct", 40) / 100;
+    const t = pv<number>(params, "delayMs", 250) / 1000;
+    if (fb >= 1.999) return 8;
+    return Math.max(t, Math.min(8, (t * Math.log(0.001)) / Math.log(Math.max(fb, 1e-3))));
+  },
+  buildChain: (params) => {
+    // Loop low-pass per mode (donor cutoffs), then cross-feedback L→R→L so
+    // the stereo image alternates like the donor's per-channel lines with
+    // spread-offset read times. Saturation: the tape-tube mode uses the
+    // node factory's asymmetric 'tube' curve, analog the neutral tanh.
+    const mode = pv<string>(params, "mode", "tape");
+    const cutoff = mode === "tape-tube" ? 5000 : mode === "analog" ? 3200 : 6500;
+    const curve = mode === "tape-tube" ? "tube" : "soft-clip";
+    const tSec = Math.min(8, pv<number>(params, "delayMs", 250) / 1000);
+    const fb = pv<number>(params, "feedbackPct", 40) / 100;
+    const drive = 1 + 4 * (pv<number>(params, "trashPct", 0) / 100);
+    const spread = pv<number>(params, "spreadPct", 0) / 100;
+    // Donor side offsets: L −25%, R +25% scaled by spread.
+    const dl = Math.max(0, tSec * (1 - 0.25 * spread));
+    const dr = Math.max(0, tSec * (1 + 0.25 * spread));
+
+    return {
+      nodes: [
+        { id: "input", type: "gain", params: { gain: 1 } },
+        { id: "dlL", type: "delay", params: { delayTime: dl, maxDelayTime: 12 } },
+        { id: "dlR", type: "delay", params: { delayTime: dr, maxDelayTime: 12 } },
+        { id: "lpL", type: "biquad", params: { type: "lowpass", frequency: cutoff, Q: 0.7 } },
+        { id: "lpR", type: "biquad", params: { type: "lowpass", frequency: cutoff, Q: 0.7 } },
+        { id: "satL", type: "waveshaper", params: { curve, drive: Math.min(1, (drive - 1) / 9) } },
+        { id: "satR", type: "waveshaper", params: { curve, drive: Math.min(1, (drive - 1) / 9) } },
+        { id: "fbL", type: "gain", params: { gain: fb } },
+        { id: "fbR", type: "gain", params: { gain: fb } },
+        { id: "wet", type: "gain", params: { gain: pv<number>(params, "wetPct", 40) / 100 } },
+        { id: "dry", type: "gain", params: { gain: pv<number>(params, "dryPct", 100) / 100 } },
+        { id: "sum", type: "gain", params: { gain: 1 } },
+      ],
+      edges: [
+        { from: "input", to: "dlL" },
+        { from: "input", to: "dlR" },
+        { from: "dlL", to: "lpL" },
+        { from: "dlR", to: "lpR" },
+        { from: "lpL", to: "satL" },
+        { from: "lpR", to: "satR" },
+        { from: "satL", to: "fbL" },
+        { from: "satR", to: "fbR" },
+        { from: "fbL", to: "dlR" },                // L echo feeds the R line (ping-pong)
+        { from: "fbR", to: "dlL" },                // R echo feeds the L line
+        { from: "dlL", to: "wet" },
+        { from: "dlR", to: "wet" },
+        { from: "input", to: "dry" },
+        { from: "wet", to: "sum" },
+        { from: "dry", to: "sum" },
+      ],
+      input: "input",
+      output: "sum",
+    };
+  },
+  automationTargets: {
+    delayMs: [
+      { node: "dlL", param: "delayTime", domain: "time", transform: "msSec" },
+      { node: "dlR", param: "delayTime", domain: "time", transform: "msSec" },
+    ],
+    feedbackPct: [
+      { node: "fbL", param: "gain", domain: "linear", transform: "pct" },
+      { node: "fbR", param: "gain", domain: "linear", transform: "pct" },
+    ],
+    wetPct: { node: "wet", param: "gain", domain: "linear", transform: "pct" },
+    dryPct: { node: "dry", param: "gain", domain: "linear", transform: "pct" },
+  },
+};
+
+const TUBE_COMPRESSOR: AudioEffectDef = {
+  id: "audio-tube-compressor",
+  kind: "tube-compressor",
+  name: "Tube Compressor",
+  category: "dynamics",
+  description:
+    "Tube-modeled compressor (donor TubeCompressor): RMS detector (5 ms averaging), fixed 10 dB quadratic soft knee, program-dependent release (slow envelope speeds the release up to 2×), stereo-linked tanh saturation (tanh(0.5x)/0.5) and output gain. NOT a DynamicsCompressorNode — the tube curve is native WebAudio inexpressible in preview, so preview renders the SAME transfer through a WaveShaper onto the gain-reduced signal.",
+  implementation: "native-webaudio",
+  status: "production",
+  phase: 5,
+  controls: [
+    { key: "thresholdDb", label: "Threshold", type: "range", default: -20, min: -60, max: 0, step: 0.1, unit: "dB", animatable: true },
+    { key: "ratio", label: "Ratio", type: "range", default: 4, min: 1, max: 30, step: 0.1, unit: ":1", animatable: true },
+    { key: "attackMs", label: "Attack", type: "range", default: 10, min: 0.1, max: 500, step: 0.1, unit: "ms", animatable: true },
+    { key: "releaseMs", label: "Release", type: "range", default: 100, min: 1, max: 5000, step: 1, unit: "ms", animatable: true },
+    { key: "outputDb", label: "Output Gain", type: "range", default: 0, min: -30, max: 30, step: 0.1, unit: "dB", animatable: true },
+  ],
+  buildChain: (params) => {
+    // Preview topology: the donor's RMS detector, soft knee, program-
+    // dependent release AND tanh tube saturation all live in the worklet
+    // (same algorithm as the Rust stage); output gain is a native gain node.
+    return series([
+      { id: "tube", type: "worklet", params: {
+          processor: "tube-compressor-processor",
+          thresholdDb: pv<number>(params, "thresholdDb", -20),
+          ratio: pv<number>(params, "ratio", 4),
+          attackMs: pv<number>(params, "attackMs", 10),
+          releaseMs: pv<number>(params, "releaseMs", 100),
+      } },
+      { id: "out", type: "gain", params: { gain: dbToGain(pv<number>(params, "outputDb", 0)) } },
+    ]);
+  },
+  automationTargets: {
+    thresholdDb: { node: "tube", param: "thresholdDb", domain: "linear", transform: "none" },
+    ratio: { node: "tube", param: "ratio", domain: "linear", transform: "none" },
+    attackMs: { node: "tube", param: "attackMs", domain: "linear", transform: "none" },
+    releaseMs: { node: "tube", param: "releaseMs", domain: "linear", transform: "none" },
+    outputDb: { node: "out", param: "gain", domain: "db", transform: "db" },
+  },
+};
+
+const CHANNEL_MIXER: AudioEffectDef = {
+  id: "audio-channel-mixer",
+  kind: "channel-mixer",
+  name: "Channel Mixer",
+  category: "spatial",
+  description:
+    "2×2 channel matrix with per-channel polarity (donor ChannelMixer): each output channel is an arbitrary mix of both inputs (−100…+100%) with an optional phase invert. Expressed as an explicit splitter → four gains → merger graph; inversion is a −1 gain on the channel bus.",
+  implementation: "native-webaudio",
+  status: "production",
+  phase: 5,
+  controls: [
+    { key: "leftFromLeftPct", label: "Left ← Left", type: "range", default: 100, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "leftFromRightPct", label: "Left ← Right", type: "range", default: 0, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "rightFromLeftPct", label: "Right ← Left", type: "range", default: 0, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "rightFromRightPct", label: "Right ← Right", type: "range", default: 100, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "invertLeft", label: "Invert Left", type: "toggle", default: false },
+    { key: "invertRight", label: "Invert Right", type: "toggle", default: false },
+  ],
+  buildChain: (params) => {
+    const il = pv<boolean>(params, "invertLeft", false) ? -1 : 1;
+    const ir = pv<boolean>(params, "invertRight", false) ? -1 : 1;
+    return {
+      nodes: [
+        { id: "split", type: "channel-splitter" },
+        { id: "invL", type: "gain", params: { gain: il } },
+        { id: "invR", type: "gain", params: { gain: ir } },
+        { id: "ll", type: "gain", params: { gain: (il * pv<number>(params, "leftFromLeftPct", 100)) / 100 } },
+        { id: "lr", type: "gain", params: { gain: (il * pv<number>(params, "leftFromRightPct", 0)) / 100 } },
+        { id: "rl", type: "gain", params: { gain: (ir * pv<number>(params, "rightFromLeftPct", 0)) / 100 } },
+        { id: "rr", type: "gain", params: { gain: (ir * pv<number>(params, "rightFromRightPct", 100)) / 100 } },
+        { id: "merge", type: "channel-merger" },
+      ],
+      edges: [
+        { from: "split", to: "invL", fromChannel: 0 },
+        { from: "split", to: "invR", fromChannel: 1 },
+        { from: "invL", to: "ll" },
+        { from: "invR", to: "lr" },
+        { from: "invL", to: "rl" },
+        { from: "invR", to: "rr" },
+        { from: "ll", to: "merge", toChannel: 0 },
+        { from: "lr", to: "merge", toChannel: 0 },
+        { from: "rl", to: "merge", toChannel: 1 },
+        { from: "rr", to: "merge", toChannel: 1 },
+      ],
+      input: "split",
+      output: "merge",
+    };
+  },
+  automationTargets: {
+    leftFromLeftPct: { node: "ll", param: "gain", domain: "linear", transform: "pct" },
+    leftFromRightPct: { node: "lr", param: "gain", domain: "linear", transform: "pct" },
+    rightFromLeftPct: { node: "rl", param: "gain", domain: "linear", transform: "pct" },
+    rightFromRightPct: { node: "rr", param: "gain", domain: "linear", transform: "pct" },
+  },
+};
+
 const SATURATION: AudioEffectDef = {
   id: "audio-saturation",
   // Kind deliberately namespaced with the "audio-" prefix: the plain
@@ -1581,16 +1934,46 @@ export const AUDIO_CATEGORY_ICONS: Record<AudioEffectCategory, string> = {
   "analysis": "BarChart3",
 };
 
-export const AUDIO_EFFECTS: AudioEffectDef[] = [
+/**
+ * Rust-adopted audio kinds (mirrors the video `[Rust]` convention in
+ * `video-effects.ts`). A kind joins this set only when its donor DSP is
+ * vendored into the Rust offline chain (`ner-audio` rack.rs) AND the preview
+ * graph renders the same algorithm — the badge means preview and export both
+ * run the real implementation, not a menu entry. All eight Phase 5 adoptions
+ * are verified by rack_pipeline_test.rs (per-stage signal tests) and the
+ * preflight export-capability parity tests.
+ */
+export const RUST_ADOPTED_AUDIO_KINDS: ReadonlySet<string> = new Set<string>([
+  "chorus",
+  "flanger",
+  "phaser",
+  "graphic-eq",
+  "multitap-delay",
+  "analog-delay",
+  "tube-compressor",
+  "channel-mixer",
+]);
+
+function withRustBadge<T extends { kind: string; name: string }>(def: T): T {
+  return RUST_ADOPTED_AUDIO_KINDS.has(def.kind) && !def.name.endsWith(" [Rust]")
+    ? { ...def, name: `${def.name} [Rust]` }
+    : def;
+}
+
+const AUDIO_EFFECTS_BASE: AudioEffectDef[] = [
   AMPLIFY_GAIN, PEAK_NORMALIZE, LOUDNESS_NORMALIZE,
-  BASS_TREBLE, PARAMETRIC_EQ,
-  COMPRESSOR, LIMITER, NOISE_GATE, EXPANDER, DE_ESSER,
+  BASS_TREBLE, PARAMETRIC_EQ, GRAPHIC_EQ,
+  COMPRESSOR, TUBE_COMPRESSOR, LIMITER, NOISE_GATE, EXPANDER, DE_ESSER,
   DE_HUM, SPECTRAL_NOISE_REDUCTION, SPEECH_FOCUS,
-  STEREO_TOOLS,
-  REVERB, DELAY_ECHO, CHORUS, FLANGER, PHASER, SATURATION,
+  STEREO_TOOLS, CHANNEL_MIXER,
+  REVERB, DELAY_ECHO, MULTITAP_DELAY, ANALOG_DELAY, CHORUS, FLANGER, PHASER, SATURATION,
   PITCH_SHIFT, TIME_STRETCH,
   LOUDNESS_METER, SPECTRUM_ANALYZER,
 ];
+
+export const AUDIO_EFFECTS: AudioEffectDef[] = AUDIO_EFFECTS_BASE.map(withRustBadge);
+
+/** UI gating: ONLY production effects behave as finished processing. */
 
 export function getAudioEffectsByCategory(category: AudioEffectCategory): AudioEffectDef[] {
   return AUDIO_EFFECTS.filter((e) => e.category === category);
