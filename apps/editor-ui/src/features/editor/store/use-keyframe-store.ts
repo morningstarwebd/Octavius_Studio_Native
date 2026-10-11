@@ -77,7 +77,8 @@ export type AnimatableProperty =
   | "cropRight"
   | "cropTop"
   | "cropBottom"
-  | "timeRemap";
+  | "timeRemap"
+  | "frameBlend";
 
 /** Any canonical property path (built-in name or "effect.*" path). */
 export type PropertyId = string;
