@@ -330,7 +330,7 @@ async fn run_export_pipeline(
             fps: snapshot.fps,
             width: snapshot.width,
             height: snapshot.height,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let evaluated = eval.evaluate(&project, &ctx);
