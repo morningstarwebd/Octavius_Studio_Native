@@ -240,7 +240,7 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
             fps: FPS,
             width: W,
             height: H,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
@@ -535,7 +535,7 @@ fn between_invariant_pixels_show_interior_blend() {
                 fps: FPS,
                 width: W,
                 height: H,
-                cancel_token: CancellationToken::new(),
+                cancellation: CancellationToken::new(),
                 measurer: None,
             };
             let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
