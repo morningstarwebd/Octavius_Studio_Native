@@ -115,7 +115,7 @@ async fn render_frame_cpu(
         fps: snapshot.fps,
         width: w,
         height: h,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
@@ -420,7 +420,7 @@ fn golden_harness_regression_project() {
             fps: snap.fps,
             width: snap.width,
             height: snap.height,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let evaluated = eval.evaluate(&project, &ctx);
