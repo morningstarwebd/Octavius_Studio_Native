@@ -334,7 +334,7 @@ fn produce() -> Evidence {
                 fps: FPS,
                 width: W,
                 height: H,
-                cancel_token: CancellationToken::new(),
+                cancellation: CancellationToken::new(),
                 measurer: None,
             };
             let ev = eval.evaluate(&project, &ctx);
@@ -352,7 +352,7 @@ fn produce() -> Evidence {
             fps: FPS,
             width: W,
             height: H,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let ev = eval.evaluate(&project, &ctx);
@@ -404,7 +404,7 @@ fn produce() -> Evidence {
             fps: FPS,
             width: W,
             height: H,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let ev = eval.evaluate(&project, &ctx);
