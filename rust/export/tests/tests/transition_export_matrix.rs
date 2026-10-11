@@ -217,7 +217,7 @@ async fn render_pipe_frame(
         fps: FPS,
         width: W,
         height: H,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
@@ -349,7 +349,7 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                     fps: FPS,
                     width: W,
                     height: H,
-                    cancel_token: CancellationToken::new(),
+                    cancellation: CancellationToken::new(),
                     measurer: None,
                 };
                 let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
@@ -459,7 +459,7 @@ fn transition_export_matrix_edge_out_fades_to_black() {
                     fps: FPS,
                     width: W,
                     height: H,
-                    cancel_token: CancellationToken::new(),
+                    cancellation: CancellationToken::new(),
                     measurer: None,
                 };
                 let _evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
