@@ -216,7 +216,7 @@ async fn render_bake_to_prores(
             fps: fps as f64,
             width,
             height,
-            cancel_token: ner_evaluation::CancellationToken::new(),
+            cancellation: ner_evaluation::CancellationToken::new(),
             measurer: Some(font_store.clone()),
         };
         let evaluated = eval_engine.evaluate(&project, &ctx);
