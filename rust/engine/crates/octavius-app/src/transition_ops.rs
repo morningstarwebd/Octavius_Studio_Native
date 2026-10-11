@@ -134,22 +134,10 @@ pub fn effective_placement(incoming: &Option<String>) -> TransitionPlacement {
     }
 }
 
-/// Numeric control defaults for apply (`typeof default === number ? d : 0`).
-pub fn default_transition_params(kind: &str) -> HashMap<String, f64> {
-    octavius_core::transitions::transition_by_kind(kind)
-        .map(|d| {
-            d.controls
-                .iter()
-                .map(|c| {
-                    let v = match c.default {
-                        octavius_core::transitions::TransitionDefault::Num(n) => n,
-                        _ => 0.0,
-                    };
-                    (c.key.to_string(), v)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+/// Typed control defaults for apply — mirrors TS `defaultTransitionParams`
+/// (a colour keeps its hex, a toggle its boolean).
+pub fn default_transition_params(kind: &str) -> HashMap<String, serde_json::Value> {
+    octavius_core::transitions::default_transition_params(kind)
 }
 
 /// Duplicate pair + placement already stored (panel info path).
@@ -281,12 +269,18 @@ mod tests {
     }
 
     #[test]
-    fn numeric_defaults_mirror_panel_params_build() {
+    fn typed_defaults_keep_each_controls_authored_type() {
         let params = default_transition_params("cross-zoom");
-        assert_eq!(params.get("duration"), Some(&0.5));
-        assert_eq!(params.get("zoomAmount"), Some(&200.0));
-        // String/select defaults become 0 (TS `typeof default === number`).
-        assert_eq!(params.get("easing"), Some(&0.0));
+        assert_eq!(params.get("duration"), Some(&serde_json::json!(0.5)));
+        assert_eq!(params.get("zoomAmount"), Some(&serde_json::json!(200.0)));
+        // Select defaults keep their string value (no 0.0 coercion).
+        assert_eq!(
+            params.get("easing"),
+            Some(&serde_json::json!("ease-in-out"))
+        );
+        // A colour control keeps its hex string.
+        let dip = default_transition_params("dip-to-white");
+        assert_eq!(dip.get("dipColor"), Some(&serde_json::json!("#ffffff")));
     }
 
     #[test]
