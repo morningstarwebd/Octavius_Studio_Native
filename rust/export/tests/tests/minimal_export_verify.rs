@@ -237,7 +237,7 @@ async fn render_frame_gpu(
         fps: FPS,
         width: CANVAS_W,
         height: CANVAS_H,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: Some(font_store),
     };
     let evaluated = eval.evaluate(&project, &ctx);
@@ -673,7 +673,7 @@ fn evaluate_snapshot(
         fps: FPS,
         width: CANVAS_W,
         height: CANVAS_H,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     Ok(eval.evaluate(&project, &ctx))
