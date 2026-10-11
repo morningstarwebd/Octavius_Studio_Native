@@ -87,7 +87,11 @@ test("discovery resolves effect param names through the effect catalogue", () =>
   assert.ok(blur, "effect param discovered");
   assert.equal(blur!.group, "effects");
   assert.equal(blur!.effectId, EFFECT_ID);
-  assert.equal(blur!.effectName, "Gaussian Blur", "display name resolved via catalogue");
+  assert.equal(
+  	blur!.effectName,
+  	"Gaussian Blur [Rust]",
+  	"display name resolved via catalogue (with the adopted [Rust] badge)",
+  );
   assert.equal(blur!.label, "Bluriness", "param label from EffectControl schema");
   assert.equal(blur!.def.min, 0);
   assert.equal(blur!.def.max, 100);
