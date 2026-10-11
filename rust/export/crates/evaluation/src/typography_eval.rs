@@ -2342,6 +2342,7 @@ fn evaluate_gallery_word(
 fn empty_clip() -> Clip {
     Clip {
         id: String::new(),
+        name: String::new(),
         clip_type: ner_snapshot::ClipType::Text,
         track_id: String::new(),
         display: TimeRange { from: 0.0, to: 0.0 },
