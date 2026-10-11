@@ -1,4 +1,4 @@
-use anyhow::Result;
+﻿use anyhow::Result;
 use ner_decoder::FrameProvider;
 use ner_effects::color_matrix;
 use ner_evaluation::types::*;
@@ -15,6 +15,7 @@ pub mod grading;
 pub mod lumetri;
 pub mod parallel;
 pub mod pipeline;
+pub mod vendor;
 /// Re-export FontStore from the evaluation crate (canonical home).
 /// The GPU executor also depends on ner-evaluation, so this avoids a
 /// circular dependency between ner-gpu and ner-renderer.
@@ -162,6 +163,85 @@ pub struct TimelineRenderer {
     height: u32,
     font_store: std::sync::Arc<FontStore>,
     cancel: Option<Arc<AtomicBool>>,
+    /// Shared temporal frame-access (Phase 6 foundation). See `TemporalFrameCache`.
+    temporal_frame_cache: std::sync::Mutex<TemporalFrameCache>,
+}
+
+// ─── Shared temporal frame-access foundation (Phase 6) ────────────────────
+
+/// Maximum frames the per-renderer temporal cache retains. Posterize-time on
+/// a 30 fps clip needs ≤1 neighbour per frame; echo with 30 echoes needs 30;
+/// frame blend needs 2. 64 covers every current consumer with headroom while
+/// bounding memory (a 1080p frame is ~8 MB, so the cap is ~512 MB worst case
+/// at the absolute ceiling — the LRU keeps real usage far below it).
+const TEMPORAL_CACHE_CAPACITY: usize = 64;
+
+/// LRU cache of decoded frames keyed by (source id, source time in ms).
+/// Time is quantized to whole milliseconds so repeated identical seeks hit.
+struct TemporalFrameCache {
+    entries: std::collections::VecDeque<((String, i64), ner_decoder::VideoFrame)>,
+    capacity: usize,
+}
+
+impl TemporalFrameCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            entries: std::collections::VecDeque::new(),
+            capacity,
+        }
+    }
+
+    fn get(&mut self, key: &(String, i64)) -> Option<ner_decoder::VideoFrame> {
+        // Move-to-back LRU: find, pop, re-push, clone out.
+        let idx = self.entries.iter().position(|(k, _)| k == key)?;
+        let entry = self.entries.remove(idx)?;
+        self.entries.push_back(entry.clone());
+        Some(entry.1)
+    }
+
+    fn put(&mut self, key: (String, i64), frame: ner_decoder::VideoFrame) {
+        if self.entries.len() >= self.capacity {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((key, frame));
+    }
+}
+
+impl TimelineRenderer {
+    /// Fetch the decoded frame at `time_ms` for `src` through the shared
+    /// temporal cache. On a miss this runs a blocking provider decode —
+    /// temporal effects are the one caller that legitimately needs a frame
+    /// the sequential scan has not reached yet (or has already passed).
+    /// Frames are normalized by the CALLER (this returns the provider's
+    /// native size so analysis code can pick its own working scale).
+    fn temporal_frame(
+        &self,
+        providers: &HashMap<String, Arc<dyn FrameProvider>>,
+        src: &str,
+        time_ms: f64,
+    ) -> Option<ner_decoder::VideoFrame> {
+        let provider = providers.get(src)?;
+        // Clamp to the source duration when the provider knows it (same
+        // hold-last-frame semantic as the sequential media path).
+        let dur = provider.duration_ms();
+        let t = if dur > 0.0 { time_ms.max(0.0).min(dur) } else { time_ms.max(0.0) };
+        let key = (src.to_string(), t.round() as i64);
+        let mut cache = self
+            .temporal_frame_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = cache.get(&key) {
+            return Some(hit);
+        }
+        drop(cache);
+        let frame = provider.get_frame(t).ok()?;
+        let mut cache = self
+            .temporal_frame_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.put(key, frame.clone());
+        Some(frame)
+    }
 }
 
 // â”€â”€â”€ Diagnostic capture (gated by NATIVE_DIAG env var) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -228,6 +308,163 @@ fn diag_capture_rgba(data: &[u8], width: u32, height: u32, label: &str, suffix: 
         a_sum as f64 / nf,
     );
 }
+/// Every effect `kind` the CPU renderer can dispatch, i.e. the complete set
+/// of string literals matched in [`TimelineRenderer::apply_effects`] (the
+/// `_ =>` catch-all excluded).
+///
+/// This is the authoritative "what can actually render" list. Preflight
+/// (`CapabilityRegistry::with_currently_supported()`) must cover all of it,
+/// and `preflight/tests/export_capability_parity.rs` enforces exactly that:
+/// a kind that renders but is missing from the live export preflight aborts
+/// the export at Phase 0 with `PIPELINE_ERROR`.
+///
+/// When you add a dispatch arm, add its literal here too.
+pub const CPU_EFFECT_KINDS: &[&str] = &[
+    // Color / adjust / blur / keying (color_matrix, lumetri, vendor/blur, vendor/keying)
+    "blur",
+    "gaussian-blur",
+    "brightness",
+    "contrast",
+    "saturate",
+    "saturation",
+    "hue-rotate",
+    "sepia",
+    "grayscale",
+    "invert",
+    "sharpen",
+    "tint",
+    "color-balance",
+    "extract",
+    "lumetri-color",
+    "asc-cdl",
+    "brightness-contrast",
+    "levels",
+    "procamp",
+    "posterize",
+    "video-limiter",
+    "lighting-effects",
+    "glow",
+    "camera-blur",
+    "directional-blur",
+    "unsharp-mask",
+    "reduce-interlace-flicker",
+    "bokeh-blur",
+    "channel-blur",
+    "compound-blur",
+    "focus-blur",
+    "ultra-key",
+    "color-key",
+    "luma-key",
+    // vendor/color.rs — Wave 1 + Batch 4
+    "black-white",
+    "color-pass",
+    "gamma-correction",
+    "channel-mix",
+    "color-replace",
+    "alpha-adjust",
+    "horizontal-flip",
+    "vertical-flip",
+    "logo-cutout",
+    "vignette",
+    "cineon-converter",
+    "noise",
+    // vendor/rounded_crop.rs, vendor/clone.rs, vendor/auto_align.rs — Batch 4
+    "rounded-crop",
+    "clone",
+    "auto-align",
+    // vendor/adopted.rs — Batch 5 donor ports (grid/circle/replicate/median/ramp)
+    "grid",
+    "circle",
+    "replicate",
+    "median",
+    "ramp",
+    // vendor/adopted.rs — Batch 6 donor ports (crop/edge-feather/leave/change/transform)
+    "crop",
+    "edge-feather",
+    "leave-color",
+    "change-to-color",
+    "transform",
+    // vendor/adopted.rs — Batch 7 donor ports (ellipse/checkerboard/cell/paint/bevel/glow/dissolve)
+    "ellipse",
+    "checkerboard",
+    "cell-pattern",
+    "paint-bucket",
+    "bevel-alpha",
+    "alpha-glow",
+    "block-dissolve",
+    // vendor/adopted.rs — Batch 8 text burn-in (simple-text/timecode)
+    "simple-text",
+    "timecode",
+    "clip-name",
+    "metadata-burnin",
+    // vendor/adopted.rs — Lightning (stylize)
+    "lightning",
+    // vendor/temporal.rs — Phase 6 temporal adoptions
+    "posterize-time",
+    "echo",
+    // vendor/adopted.rs — Linear Wipe (stylize legacy)
+    "linear-wipe",
+    // vendor/stylize.rs
+    "brush-strokes",
+    "color-emboss",
+    "roughen-edges",
+    "mosaic",
+    "find-edges",
+    "strobe",
+    "stroke",
+    // vendor/lights.rs
+    "echo-glow",
+    "edge-glow",
+    "glint",
+    "light-leaks",
+    "rgb-split",
+    "volumetric-rays",
+    "wonder-glow",
+    "lens-flare",
+    // vendor/generate.rs, vendor/perspective.rs
+    "gradient",
+    "four-color-gradient",
+    "long-shadow",
+    "drop-shadow",
+    "basic-3d",
+    // vendor/transform.rs
+    "grow",
+    "shrink",
+    "move",
+    "spin",
+    "wiggle",
+    "camera-shake",
+    "rotate-3d",
+    "spacer",
+    // vendor/distort family
+    "twirl",
+    "lens-distortion",
+    "magnify",
+    "mirror",
+    "offset",
+    "spherize",
+    "turbulent-displace",
+    "wave-warp",
+    "corner-pin",
+    // CSS-FX family
+    "fi-camera-shake-fx",
+    "fi-alpha-fx",
+    "fi-blur-fx",
+    "fi-vignette-fx",
+    "fi-mosaic-fx",
+    "fi-rounded-crop-fx",
+    "fi-stroke-fx",
+    "fi-long-shadow-fx",
+    "fi-echo-glow-fx",
+    "fi-edge-glow-fx",
+    "fi-rgb-split-fx",
+    "fi-bokeh-blur-fx",
+    "fi-focus-blur-fx",
+    "fi-glint-fx",
+    "fi-light-leaks-fx",
+    "fi-volumetric-rays-fx",
+    "fi-wonder-glow-fx",
+];
 
 impl TimelineRenderer {
     pub fn new(width: u32, height: u32) -> Self {
@@ -236,6 +473,9 @@ impl TimelineRenderer {
             height,
             font_store: std::sync::Arc::new(FontStore::new()),
             cancel: None,
+            temporal_frame_cache: std::sync::Mutex::new(TemporalFrameCache::new(
+                TEMPORAL_CACHE_CAPACITY,
+            )),
         }
     }
 
@@ -691,6 +931,12 @@ impl TimelineRenderer {
         );
         // Diagnostic only: effects leg of this media clip.
         let fx_t0 = std::time::Instant::now();
+        // Temporal pre-pass (Phase 6): effects that look at OTHER frames —
+        // posterize-time re-seeks the source, echo composites neighbours —
+        // run through the shared temporal frame cache BEFORE the per-pixel
+        // effect chain. This mirrors the donor's `is_temporal` skip in
+        // `FxEnv::frame` (no recursion through temporal effects).
+        self.apply_temporal_effects(&mut working, &frame, clip, providers, frame_idx, is_representative)?;
         self.apply_effects(
             &mut working,
             frame.width,
@@ -1578,7 +1824,8 @@ impl TimelineRenderer {
                                     .get("height")
                                     .and_then(|v| v.as_f64())
                                     .unwrap_or(0.0),
-                            })
+                                frame_blend: 0.0,
+})
                         });
 
                     if let Some(media) = media {
@@ -1591,6 +1838,20 @@ impl TimelineRenderer {
                                     .enumerate()
                                     .map(|(i, e)| {
                                         let kind = e.kind.clone();
+                                        // Merged-clip path mirrors `evaluate_effect`: authored
+                                        // strings bypass the f64 map; generated texts come
+                                        // from media-local time (donor `cx.timecode`).
+                                        // Name burn-ins need the owning clip's name, which
+                                        // merged interiors don't carry — they render
+                                        // through the evaluated (clip_eval) path instead.
+                                        let text = if kind == "timecode" {
+                                            ner_evaluation::effect_eval::format_timecode(
+                                                media.local_time_ms,
+                                                ner_evaluation::effect_eval::sequence_fps(),
+                                            )
+                                        } else {
+                                            e.params.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string()
+                                        };
                                         EvaluatedEffect {
                                             effect_id: e.id.clone(),
                                             kind: kind.clone(),
@@ -1603,6 +1864,7 @@ impl TimelineRenderer {
                                                     })
                                                     .collect(),
                                             ),
+                                            text,
                                             order: i as u32,
                                             technology_family: TechnologyFamily::classify(&kind),
                                             pipeline_stage: PipelineStage::for_effect(&kind),
@@ -1689,6 +1951,131 @@ impl TimelineRenderer {
                         }
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Temporal pre-pass (Phase 6, donor `vfx/temporal.rs`): effects that
+    /// look at other frames, driven through the shared `TemporalFrameCache`.
+    ///
+    /// * `posterize-time` — replaces the frame with the source frame at the
+    ///   donor-quantized clip-local time (`posterize_seek_delta_ms`, resolved
+    ///   per-frame in evaluation).
+    /// * `echo` — composites `count` neighbour frames (each `echo_op_time`
+    ///   seconds away, weighted `start · decay^k`) over the current frame
+    ///   with the donor's seven Echo Operators.
+    ///
+    /// Runs BEFORE the per-pixel effect chain; the chain then still applies
+    /// its non-temporal effects to the (possibly replaced) frame, mirroring
+    /// the donor's ordering (temporal effects skip their own recursion).
+    fn apply_temporal_effects(
+        &self,
+        pixels: &mut [u8],
+        frame: &ner_decoder::VideoFrame,
+        clip: &EvaluatedClip,
+        providers: &HashMap<String, Arc<dyn FrameProvider>>,
+        frame_idx: u64,
+        is_representative: bool,
+    ) -> Result<()> {
+        let _ = (frame_idx, is_representative);
+        let media = match &clip.media {
+            Some(m) => m,
+            None => return Ok(()),
+        };
+        // Frame Blend (Phase 6): when the clip carries details.frameBlend > 0,
+        // cross-fade the neighbouring source frame into the current one
+        // (vendor::temporal::blend_frames, donor linear-light blending).
+        // Runs before effects so the chain sees the blended frame. The
+        // neighbour is one source-frame step away (provider fps when known,
+        // otherwise 30 fps).
+        if media.frame_blend > 0.0 {
+            let step_ms = {
+                let fps = providers
+                    .get(&media.src)
+                    .map(|p| p.fps())
+                    .unwrap_or(0.0);
+                if fps > 0.0 { 1000.0 / fps } else { 1000.0 / 30.0 }
+            };
+            let neighbour_time = if media.local_time_ms > 0.0 {
+                media.local_time_ms - step_ms
+            } else {
+                media.local_time_ms + step_ms
+            };
+            if let Some(neighbour) =
+                self.temporal_frame(providers, &media.src, neighbour_time)
+            {
+                if neighbour.width == frame.width
+                    && neighbour.height == frame.height
+                    && neighbour.data.len() >= pixels.len()
+                {
+                    vendor::temporal::blend_frames(
+                        pixels,
+                        &neighbour.data[..pixels.len()],
+                        (media.frame_blend / 100.0) as f32,
+                    );
+                }
+            }
+        }
+        for effect in &clip.effects {
+            match effect.kind.as_str() {
+                "posterize-time" => {
+                    let delta = effect.params.posterize_seek_delta_ms;
+                    if delta.abs() < 1e-6 {
+                        continue; // already on a quantized boundary
+                    }
+                    if let Some(quantized) = self
+                        .temporal_frame(providers, &media.src, media.local_time_ms + delta)
+                    {
+                        // Donor `*img = f`: full-frame replace. Only valid
+                        // when the decoded frame matches the working size
+                        // (same provider, same stream — always true here).
+                        if quantized.width == frame.width
+                            && quantized.height == frame.height
+                            && quantized.data.len() >= pixels.len()
+                        {
+                            pixels.copy_from_slice(&quantized.data[..pixels.len()]);
+                        }
+                    }
+                }
+                "echo" => {
+                    let p = &effect.params;
+                    let dt = p.echo_op_time;
+                    let count = p.echo_op_count.clamp(0.0, 30.0) as usize;
+                    if count == 0 || dt.abs() < 1e-6 {
+                        continue;
+                    }
+                    let start = p.echo_op_start.clamp(0.0, 1.0);
+                    let decay = p.echo_op_decay.max(0.0);
+                    let op = p.echo_op_operator as u32;
+                    // Layer 0 = current frame at full `start` weight (donor
+                    // `layers = [(img, start)]`), then k-th neighbour at
+                    // `start · decay^k`.
+                    let mut layers: Vec<(Vec<u8>, f32)> = vec![(pixels.to_vec(), start)];
+                    for k in 1..=count {
+                        if let Some(f) = self.temporal_frame(
+                            providers,
+                            &media.src,
+                            media.local_time_ms + dt * 1000.0 * k as f64,
+                        ) {
+                            if f.width == frame.width
+                                && f.height == frame.height
+                                && f.data.len() >= pixels.len()
+                            {
+                                layers.push((
+                                    f.data[..pixels.len()].to_vec(),
+                                    start * decay.powi(k as i32),
+                                ));
+                            }
+                        }
+                    }
+                    let refs: Vec<vendor::temporal::EchoLayer<'_>> = layers
+                        .iter()
+                        .map(|(px, w)| vendor::temporal::EchoLayer { pixels: px, weight: *w })
+                        .collect();
+                    vendor::temporal::combine_echoes(pixels, &refs, op);
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -1916,18 +2303,1036 @@ impl TimelineRenderer {
                         self.height,
                     );
                 }
-                // â”€â”€ CSS-FX family (distort + FilmImpact looks) â”€â”€
+                // ── Batch B/C donor ports (vendor/blur.rs, vendor/keying.rs) ──
+                "bokeh-blur" => {
+                    apply_bokeh_blur(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.bokeh_amount,
+                        effect.params.bokeh_shape,
+                        effect.params.bokeh_rotation_deg,
+                        effect.params.bokeh_highlight,
+                        effect.params.bokeh_threshold,
+                    );
+                }
+                "channel-blur" => {
+                    apply_channel_blur(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.channel_blur,
+                        effect.params.channel_repeat_edge,
+                        effect.params.channel_dimensions,
+                    );
+                }
+                "compound-blur" => {
+                    apply_compound_blur(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.compound_max,
+                        effect.params.compound_invert,
+                    );
+                }
+                "focus-blur" => {
+                    apply_focus_blur(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.focus_amount,
+                        effect.params.focus_cx_pct,
+                        effect.params.focus_cy_pct,
+                        effect.params.focus_shape,
+                        effect.params.focus_angle_deg,
+                        effect.params.focus_size_px,
+                        effect.params.focus_feather_px,
+                        effect.params.focus_show,
+                    );
+                }
+                "ultra-key" => {
+                    apply_ultra_key(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.ultra_key_color,
+                        effect.params.ultra_output,
+                        effect.params.ultra_setting,
+                        effect.params.ultra_transparency,
+                        effect.params.ultra_highlight,
+                        effect.params.ultra_shadow,
+                        effect.params.ultra_tolerance,
+                        effect.params.ultra_pedestal,
+                        effect.params.ultra_choke,
+                        effect.params.ultra_soften,
+                        effect.params.ultra_spill,
+                        effect.params.ultra_contrast,
+                        effect.params.ultra_mid_point,
+                        effect.params.ultra_desaturate,
+                        effect.params.ultra_spill_range,
+                        effect.params.ultra_spill_luma,
+                        effect.params.ultra_cc_saturation,
+                        effect.params.ultra_cc_hue,
+                        effect.params.ultra_cc_luminance,
+                    );
+                }
+                "color-key" => {
+                    apply_color_key(
+                        pixels,
+                        effect.params.color_key_color,
+                        effect.params.color_tolerance,
+                        effect.params.color_feather,
+                    );
+                }
+                "luma-key" => {
+                    apply_luma_key(
+                        pixels,
+                        effect.params.luma_threshold,
+                        effect.params.luma_cutoff,
+                    );
+                }
+                // ── Wave 1 donor ports (vendor/color.rs) ──
+                "black-white" => {
+                    apply_black_white(pixels);
+                }
+                "color-pass" => {
+                    apply_color_pass(
+                        pixels,
+                        effect.params.pass_key_color,
+                        effect.params.pass_similarity,
+                        effect.params.pass_reverse,
+                    );
+                }
+                "gamma-correction" => {
+                    apply_gamma_correction(pixels, effect.params.gamma_value);
+                }
+                "channel-mix" => {
+                    apply_channel_mix(pixels, effect.params.mix_matrix, effect.params.mix_mono);
+                }
+                "color-replace" => {
+                    apply_color_replace(
+                        pixels,
+                        effect.params.replace_similarity,
+                        effect.params.replace_solid,
+                        effect.params.replace_target,
+                        effect.params.replace_color,
+                    );
+                }
+                "alpha-adjust" => {
+                    apply_alpha_adjust(
+                        pixels,
+                        effect.params.alpha_opacity,
+                        effect.params.alpha_ignore,
+                        effect.params.alpha_invert,
+                        effect.params.alpha_mask_only,
+                    );
+                }
+                "horizontal-flip" => {
+                    apply_hflip(pixels, width, height);
+                }
+                "vertical-flip" => {
+                    apply_vflip(pixels, width, height);
+                }
+                "logo-cutout" => {
+                    apply_logo_cutout(
+                        pixels,
+                        effect.params.logo_bg,
+                        effect.params.logo_color,
+                        effect.params.logo_threshold,
+                        effect.params.logo_softness,
+                        effect.params.logo_unmult,
+                        effect.params.logo_invert,
+                    );
+                }
+                // ── Wave 3 donor ports (vendor/color.rs: vignette/cineon/noise) ──
+                "vignette" => {
+                    apply_vignette(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.vignette_amount,
+                        effect.params.vignette_midpoint,
+                        effect.params.vignette_roundness,
+                        effect.params.vignette_feather,
+                        effect.params.vignette_color,
+                    );
+                }
+                "cineon-converter" => {
+                    apply_cineon(
+                        pixels,
+                        effect.params.cineon_mode,
+                        effect.params.cineon_black10,
+                        effect.params.cineon_white10,
+                        effect.params.cineon_black_internal,
+                        effect.params.cineon_white_internal,
+                        effect.params.cineon_gamma,
+                        effect.params.cineon_rolloff,
+                    );
+                }
+                "noise" => {
+                    apply_noise(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.noise_amount,
+                        effect.params.noise_colored,
+                        effect.params.noise_clip,
+                        effect.params.noise_grain_size,
+                        effect.params.noise_t,
+                    );
+                }
+                // ── Wave 3 donor ports (vendor/rounded_crop.rs, vendor/clone.rs,
+                // vendor/auto_align.rs) ──
+                "rounded-crop" => {
+                    vendor::rounded_crop::rounded_crop(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.rp_left,
+                        effect.params.rp_top,
+                        effect.params.rp_right,
+                        effect.params.rp_bottom,
+                        effect.params.rp_radius,
+                        effect.params.rp_feather,
+                        effect.params.rp_border,
+                        effect.params.rp_border_color,
+                    );
+                }
+                "clone" => {
+                    vendor::clone::clone_fx(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.clone_columns as u32,
+                        effect.params.clone_rows as u32,
+                        effect.params.clone_gap,
+                        effect.params.clone_mirror,
+                    );
+                }
+                "auto-align" => {
+                    vendor::auto_align::auto_align(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.aa_horizontal as u32,
+                        effect.params.aa_vertical as u32,
+                        effect.params.aa_margin_x,
+                        effect.params.aa_margin_y,
+                    );
+                }
+                // ── Batch 5 donor ports (vendor/adopted.rs) ──
+                "grid" => {
+                    vendor::adopted::grid(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.grid_size_px,
+                        effect.params.grid_border_px,
+                        effect.params.grid_color,
+                        effect.params.grid_opacity_pct,
+                    );
+                }
+                "circle" => {
+                    vendor::adopted::circle(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.circle_cx_pct / 100.0 * width as f32,
+                        effect.params.circle_cy_pct / 100.0 * height as f32,
+                        effect.params.circle_radius_px,
+                        effect.params.circle_color,
+                        effect.params.circle_opacity_pct,
+                    );
+                }
+                "replicate" => {
+                    vendor::adopted::replicate(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.replicate_count as usize,
+                        sample_bilinear,
+                    );
+                }
+                "median" => {
+                    vendor::adopted::median(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.median_radius.round() as isize,
+                    );
+                }
+                "ramp" => {
+                    vendor::adopted::ramp(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.ramp_start_x_pct / 100.0 * width as f32,
+                        effect.params.ramp_start_y_pct / 100.0 * height as f32,
+                        effect.params.ramp_start_color,
+                        effect.params.ramp_end_x_pct / 100.0 * width as f32,
+                        effect.params.ramp_end_y_pct / 100.0 * height as f32,
+                        effect.params.ramp_end_color,
+                        effect.params.ramp_radial,
+                        effect.params.ramp_blend_pct,
+                    );
+                }
+                // ── Batch 6 donor ports (vendor/adopted.rs: crop/edge-feather,
+                // leave/change-color, transform) ──
+                "crop" => {
+                    apply_crop(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.crop_left_pct,
+                        effect.params.crop_top_pct,
+                        effect.params.crop_right_pct,
+                        effect.params.crop_bottom_pct,
+                        effect.params.crop_zoom,
+                        effect.params.crop_feather_px,
+                    );
+                }
+                "edge-feather" => {
+                    apply_edge_feather(pixels, width, height, effect.params.edge_feather_amount);
+                }
+                "leave-color" => {
+                    vendor::adopted::leave_color(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.leave_color,
+                        effect.params.leave_amount_pct,
+                        effect.params.leave_tolerance_pct,
+                        effect.params.leave_softness,
+                    );
+                }
+                "change-to-color" => {
+                    vendor::adopted::change_to_color(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.change_from_color,
+                        effect.params.change_to_color,
+                        effect.params.change_hue_tol_pct,
+                        effect.params.change_softness_pct,
+                    );
+                }
+                "transform" => {
+                    apply_transform(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.transform_anchor_x_pct,
+                        effect.params.transform_anchor_y_pct,
+                        effect.params.transform_pos_x_pct,
+                        effect.params.transform_pos_y_pct,
+                        effect.params.transform_uniform,
+                        effect.params.transform_scale_w_pct as f64,
+                        effect.params.transform_scale_h_pct as f64,
+                        effect.params.transform_skew_deg as f64,
+                        effect.params.transform_skew_axis_deg as f64,
+                        effect.params.transform_rotation_deg as f64,
+                        effect.params.transform_opacity_pct,
+                    );
+                }
+                // ── Batch 7 donor ports (vendor/adopted.rs: ellipse,
+                // checkerboard, cell-pattern, paint-bucket, bevel-alpha,
+                // alpha-glow, block-dissolve) ──
+                "ellipse" => {
+                    apply_ellipse(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.ellipse_cx_pct,
+                        effect.params.ellipse_cy_pct,
+                        effect.params.ellipse_width_px,
+                        effect.params.ellipse_height_px,
+                        effect.params.ellipse_thickness_px,
+                        effect.params.ellipse_softness_pct,
+                        effect.params.ellipse_inside,
+                        effect.params.ellipse_outside,
+                        effect.params.ellipse_composite,
+                    );
+                }
+                "checkerboard" => {
+                    apply_checkerboard(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.checker_anchor_x_pct,
+                        effect.params.checker_anchor_y_pct,
+                        effect.params.checker_width_px,
+                        effect.params.checker_height_px,
+                        effect.params.checker_square,
+                        effect.params.checker_feather_px,
+                        effect.params.checker_color,
+                        effect.params.checker_opacity_pct,
+                        effect.params.checker_mode,
+                    );
+                }
+                "cell-pattern" => {
+                    apply_cell_pattern(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.cell_pattern,
+                        effect.params.cell_invert,
+                        effect.params.cell_contrast_pct,
+                        effect.params.cell_overflow,
+                        effect.params.cell_disperse,
+                        effect.params.cell_size_px,
+                        effect.params.cell_offset_x_px,
+                        effect.params.cell_offset_y_px,
+                        effect.params.cell_evolution_deg,
+                        effect.params.cell_seed,
+                    );
+                }
+                "paint-bucket" => {
+                    apply_paint_bucket(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.paint_point_x_pct,
+                        effect.params.paint_point_y_pct,
+                        effect.params.paint_selector,
+                        effect.params.paint_tolerance,
+                        effect.params.paint_invert,
+                        effect.params.paint_color,
+                        effect.params.paint_opacity_pct,
+                        effect.params.paint_mode,
+                    );
+                }
+                "bevel-alpha" => {
+                    vendor::adopted::bevel_alpha(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.bevel_thickness_px,
+                        effect.params.bevel_angle_deg,
+                        effect.params.bevel_intensity_pct,
+                    );
+                }
+                "alpha-glow" => {
+                    apply_alpha_glow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.aglow_radius,
+                        effect.params.aglow_brightness,
+                        effect.params.aglow_start,
+                        effect.params.aglow_end,
+                        effect.params.aglow_use_end,
+                        effect.params.aglow_fade_out,
+                    );
+                }
+                "block-dissolve" => {
+                    vendor::adopted::block_dissolve(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.block_completion_pct,
+                        effect.params.block_w_px,
+                        effect.params.block_h_px,
+                        effect.params.block_feather_pct,
+                        effect.params.block_soft,
+                    );
+                }
+                // ── Batch 8 text burn-in (vendor/adopted.rs `burn_text`) ──
+                "simple-text" => {
+                    vendor::adopted::burn_text(
+                        pixels,
+                        width,
+                        height,
+                        &effect.text,
+                        effect.params.simple_pos_x_pct / 100.0 * width as f32,
+                        effect.params.simple_pos_y_pct / 100.0 * height as f32,
+                        effect.params.simple_size_px,
+                        effect.params.simple_align as u32,
+                        effect.params.simple_color,
+                        effect.params.simple_bg_opacity_pct,
+                        ner_evaluation::text_renderer::fallback_font_bytes(),
+                    );
+                }
+                "timecode" => {
+                    // Donor `effects.rs:462-468`: centered white text, box
+                    // alpha = opacity·0.8, size = size%·h·0.5 (min 6).
+                    vendor::adopted::burn_text(
+                        pixels,
+                        width,
+                        height,
+                        &effect.text,
+                        effect.params.timecode_pos_x_pct / 100.0 * width as f32,
+                        effect.params.timecode_pos_y_pct / 100.0 * height as f32,
+                        (effect.params.timecode_size_pct / 100.0 * height as f32 * 0.5).max(6.0),
+                        1,
+                        [255.0, 255.0, 255.0],
+                        effect.params.timecode_opacity_pct * 0.8,
+                        ner_evaluation::text_renderer::fallback_font_bytes(),
+                    );
+                }
+                "clip-name" => {
+                    // Donor `effects.rs:462-468`: centered Inter, box 80%.
+                    vendor::adopted::burn_text(
+                        pixels,
+                        width,
+                        height,
+                        &effect.text,
+                        effect.params.clipname_pos_x_pct / 100.0 * width as f32,
+                        effect.params.clipname_pos_y_pct / 100.0 * height as f32,
+                        (effect.params.clipname_size_pct / 100.0 * height as f32 * 0.5).max(6.0),
+                        1,
+                        [255.0, 255.0, 255.0],
+                        80.0,
+                        ner_evaluation::text_renderer::fallback_font_bytes(),
+                    );
+                }
+                "metadata-burnin" => {
+                    // Donor `vfx/text.rs:74-90`: alignment presets + custom.
+                    let (w, h) = (width as f32, height as f32);
+                    let size_px =
+                        (effect.params.burnin_size_pct / 100.0 * h * 0.5).max(6.0);
+                    let margin = size_px * 1.2;
+                    let (px, py, al) = match effect.params.burnin_align as u32 {
+                        1 => (margin, h - margin, 0),
+                        2 => (w - margin, h - margin, 2),
+                        3 => (w / 2.0, margin, 1),
+                        4 => (margin, margin, 0),
+                        5 => (w - margin, margin, 2),
+                        7 => (
+                            effect.params.burnin_pos_x_pct / 100.0 * w,
+                            effect.params.burnin_pos_y_pct / 100.0 * h,
+                            1,
+                        ),
+                        _ => (w / 2.0, h - margin, 1),
+                    };
+                    vendor::adopted::burn_text(
+                        pixels,
+                        width,
+                        height,
+                        &effect.text,
+                        px,
+                        py,
+                        size_px,
+                        al,
+                        effect.params.burnin_color,
+                        effect.params.burnin_opacity_pct,
+                        ner_evaluation::text_renderer::fallback_font_bytes(),
+                    );
+                }
+                "lightning" => {
+                    vendor::adopted::lightning(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.lightning_start_x_pct / 100.0 * width as f32,
+                        effect.params.lightning_start_y_pct / 100.0 * height as f32,
+                        effect.params.lightning_end_x_pct / 100.0 * width as f32,
+                        effect.params.lightning_end_y_pct / 100.0 * height as f32,
+                        effect.params.lightning_segments as usize,
+                        effect.params.lightning_amplitude_pct,
+                        effect.params.lightning_detail as usize,
+                        effect.params.lightning_detail_amp,
+                        effect.params.lightning_branching,
+                        effect.params.lightning_width_px,
+                        effect.params.lightning_core,
+                        effect.params.lightning_outside,
+                        effect.params.lightning_inside,
+                        effect.params.lightning_seed.max(0.0) as u64,
+                        effect.params.lightning_strike.max(0.0) as u64,
+                        effect.params.lightning_mode as u32,
+                    );
+                }
+                "linear-wipe" => {
+                    vendor::adopted::linear_wipe(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.linear_wipe_completion_pct,
+                        effect.params.linear_wipe_angle_deg,
+                        effect.params.linear_wipe_feather_px,
+                    );
+                }
+                // ── Wave 3 donor ports (vendor/stylize.rs) ──
+                "brush-strokes" => {
+                    apply_brush_strokes(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.brush_angle_deg,
+                        effect.params.brush_size,
+                        effect.params.brush_length,
+                        effect.params.brush_density,
+                        effect.params.brush_randomness,
+                        effect.params.brush_surface,
+                        effect.params.brush_blend,
+                    );
+                }
+                "color-emboss" => {
+                    apply_color_emboss(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.emboss_dir_deg,
+                        effect.params.emboss_relief,
+                        effect.params.emboss_contrast,
+                        effect.params.emboss_blend,
+                    );
+                }
+                "roughen-edges" => {
+                    apply_roughen_edges(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.rough_edge_type,
+                        effect.params.rough_edge_color,
+                        effect.params.rough_border_px,
+                        effect.params.rough_sharp,
+                        effect.params.rough_influence,
+                        effect.params.rough_scale_pct,
+                        effect.params.rough_stretch,
+                        effect.params.rough_off_x,
+                        effect.params.rough_off_y,
+                        effect.params.rough_complexity,
+                        effect.params.rough_evolution_deg,
+                        effect.params.rough_seed,
+                    );
+                }
+                "mosaic" => {
+                    apply_mosaic(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.mosaic_bx,
+                        effect.params.mosaic_by,
+                        effect.params.mosaic_soft,
+                    );
+                }
+                "find-edges" => {
+                    apply_find_edges(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.edge_invert,
+                        effect.params.edge_blend,
+                    );
+                }
+                "strobe" => {
+                    apply_strobe(
+                        pixels,
+                        effect.params.strobe_on,
+                        effect.params.strobe_color,
+                        effect.params.strobe_blend,
+                    );
+                }
+                "stroke" => {
+                    apply_stroke(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.stroke_color,
+                        effect.params.stroke_width_px,
+                        effect.params.stroke_position,
+                        effect.params.stroke_opacity,
+                        effect.params.stroke_only,
+                    );
+                }
+                // ── Wave 3 Batch 2 donor ports (vendor/lights.rs) ──
+                "echo-glow" => {
+                    apply_echo_glow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.echo_threshold,
+                        effect.params.echo_count,
+                        effect.params.echo_radius_px,
+                        effect.params.echo_spread,
+                        effect.params.echo_intensity,
+                        effect.params.echo_decay,
+                        effect.params.echo_color,
+                    );
+                }
+                "edge-glow" => {
+                    apply_edge_glow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.edge_threshold,
+                        effect.params.edge_width_px,
+                        effect.params.edge_radius_px,
+                        effect.params.edge_intensity,
+                        effect.params.edge_color,
+                        effect.params.edge_only,
+                    );
+                }
+                "glint" => {
+                    apply_glint(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.glint_threshold,
+                        effect.params.glint_rays,
+                        effect.params.glint_length_px,
+                        effect.params.glint_rotation_deg,
+                        effect.params.glint_intensity,
+                        effect.params.glint_color,
+                        effect.params.glint_colorize,
+                    );
+                }
+                "light-leaks" => {
+                    apply_light_leaks(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.leaks_c1,
+                        effect.params.leaks_c2,
+                        effect.params.leaks_intensity,
+                        effect.params.leaks_scale_pct,
+                        effect.params.leaks_direction_deg,
+                        effect.params.leaks_t,
+                        effect.params.leaks_seed,
+                        effect.params.leaks_mode,
+                    );
+                }
+                "rgb-split" => {
+                    apply_rgb_split(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.rgb_radial,
+                        effect.params.rgb_amount_px,
+                        effect.params.rgb_angle_deg,
+                        effect.params.rgb_cx_pct,
+                        effect.params.rgb_cy_pct,
+                        effect.params.rgb_blend,
+                    );
+                }
+                "volumetric-rays" => {
+                    apply_volumetric_rays(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.vol_cx_pct,
+                        effect.params.vol_cy_pct,
+                        effect.params.vol_threshold,
+                        effect.params.vol_length_pct,
+                        effect.params.vol_intensity,
+                        effect.params.vol_color,
+                        effect.params.vol_only,
+                    );
+                }
+                "wonder-glow" => {
+                    apply_wonder_glow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.wonder_threshold,
+                        effect.params.wonder_radius_px,
+                        effect.params.wonder_intensity,
+                        effect.params.wonder_saturation,
+                        effect.params.wonder_use_color,
+                        effect.params.wonder_color,
+                        effect.params.wonder_screen,
+                    );
+                }
+                "lens-flare" => {
+                    apply_lens_flare(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.flare_cx_pct,
+                        effect.params.flare_cy_pct,
+                        effect.params.flare_brightness,
+                        effect.params.flare_blend,
+                        effect.params.flare_lens_type,
+                        effect.params.flare_color,
+                        effect.params.flare_size_pct,
+                        effect.params.flare_ghosts,
+                    );
+                }
+                // ── Wave 3 Batch 3 donor ports (vendor/generate.rs,
+                // vendor/perspective.rs) ──
+                "gradient" => {
+                    apply_gradient(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.grad_start_x_pct,
+                        effect.params.grad_start_y_pct,
+                        effect.params.grad_start_color,
+                        effect.params.grad_end_x_pct,
+                        effect.params.grad_end_y_pct,
+                        effect.params.grad_end_color,
+                        effect.params.grad_shape,
+                        effect.params.grad_scatter,
+                        effect.params.grad_midpoint,
+                        effect.params.grad_blend,
+                    );
+                }
+                "four-color-gradient" => {
+                    apply_four_color_gradient(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.four_c1,
+                        effect.params.four_c2,
+                        effect.params.four_c3,
+                        effect.params.four_c4,
+                        effect.params.four_blend,
+                        effect.params.four_opacity,
+                    );
+                }
+                "long-shadow" => {
+                    apply_long_shadow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.long_angle_deg,
+                        effect.params.long_length_px,
+                        effect.params.long_color,
+                        effect.params.long_opacity,
+                        effect.params.long_fade,
+                        effect.params.long_only,
+                    );
+                }
+                "drop-shadow" => {
+                    apply_drop_shadow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.drop_color,
+                        effect.params.drop_opacity,
+                        effect.params.drop_direction_deg,
+                        effect.params.drop_distance_px,
+                        effect.params.drop_softness,
+                        effect.params.drop_only,
+                    );
+                }
+                "basic-3d" => {
+                    apply_basic_3d(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.basic_swivel_deg,
+                        effect.params.basic_tilt_deg,
+                        effect.params.basic_distance,
+                    );
+                }
+                // ── Transform presets (vendor/transform.rs) ──
+                "grow" => {
+                    apply_grow_shrink(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.grow_scale_pct,
+                        effect.params.grow_cx_pct,
+                        effect.params.grow_cy_pct,
+                    );
+                }
+                "shrink" => {
+                    apply_grow_shrink(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.shrink_scale_pct,
+                        effect.params.shrink_cx_pct,
+                        effect.params.shrink_cy_pct,
+                    );
+                }
+                "move" => {
+                    apply_move_fx(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.move_from_x,
+                        effect.params.move_from_y,
+                        effect.params.move_to_x,
+                        effect.params.move_to_y,
+                        effect.params.move_easing,
+                        effect.params.move_progress,
+                        effect.params.move_blur,
+                        effect.params.move_span,
+                    );
+                }
+                "spin" => {
+                    apply_spin(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.spin_angle_deg,
+                        effect.params.spin_cx_pct,
+                        effect.params.spin_cy_pct,
+                        effect.params.spin_scale_pct,
+                    );
+                }
+                "wiggle" => {
+                    apply_wiggle(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.wiggle_t,
+                        effect.params.wiggle_seed,
+                        effect.params.wiggle_amount_px,
+                        effect.params.wiggle_rotation_deg,
+                        effect.params.wiggle_scale_pct,
+                        effect.params.wiggle_dims,
+                    );
+                }
+                "camera-shake" => {
+                    apply_camera_shake(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.shake_t0,
+                        effect.params.shake_freq,
+                        effect.params.shake_seed,
+                        effect.params.shake_amount_px,
+                        effect.params.shake_rotation_deg,
+                        effect.params.shake_zoom_pct,
+                        effect.params.shake_octaves,
+                        effect.params.shake_blur,
+                        effect.params.shake_fps,
+                    );
+                }
+                "rotate-3d" => {
+                    apply_rotate_3d(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.rot3d_ax_deg,
+                        effect.params.rot3d_ay_deg,
+                        effect.params.rot3d_az_deg,
+                        effect.params.rot3d_z,
+                        effect.params.rot3d_persp,
+                        effect.params.rot3d_hide_back,
+                    );
+                }
+                "spacer" => {
+                    apply_spacer(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.spacer_left,
+                        effect.params.spacer_top,
+                        effect.params.spacer_right,
+                        effect.params.spacer_bottom,
+                        effect.params.spacer_uniform,
+                        effect.params.spacer_radius,
+                        effect.params.spacer_fill,
+                        effect.params.spacer_color,
+                    );
+                }
+                // ── True warp kernels (Batch A donor ports; see vendor/*) ──
+                "twirl" => {
+                    apply_twirl(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.twirl_angle_deg,
+                        effect.params.twirl_radius_px,
+                        effect.params.twirl_cx_pct,
+                        effect.params.twirl_cy_pct,
+                    );
+                }
+                "lens-distortion" => {
+                    apply_lens_distortion(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.lens_curvature,
+                        effect.params.lens_h_dec,
+                        effect.params.lens_v_dec,
+                    );
+                }
+                "magnify" => {
+                    apply_magnify(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.mag_pct,
+                        effect.params.mag_cx_pct,
+                        effect.params.mag_cy_pct,
+                        effect.params.mag_size_px,
+                        effect.params.mag_square,
+                        effect.params.mag_feather_px,
+                        effect.params.mag_opacity_pct,
+                        effect.params.mag_mode,
+                    );
+                }
+                "mirror" => {
+                    apply_mirror(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.mirror_angle_deg,
+                        effect.params.mirror_cx_pct,
+                        effect.params.mirror_cy_pct,
+                    );
+                }
+                "offset" => {
+                    apply_offset(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.offset_shift_x,
+                        effect.params.offset_shift_y,
+                        effect.params.offset_blend_pct,
+                    );
+                }
+                "spherize" => {
+                    apply_spherize(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.spherize_radius_pct,
+                        effect.params.spherize_axis,
+                        effect.params.spherize_cx_pct,
+                        effect.params.spherize_cy_pct,
+                    );
+                }
+                "turbulent-displace" => {
+                    use vendor::turbulent::TurbulentOffset;
+                    let turb_offset = if effect.params.turb_offset_point {
+                        TurbulentOffset::Point(
+                            effect.params.turb_offset_x_pct,
+                            effect.params.turb_offset_y_pct,
+                        )
+                    } else {
+                        TurbulentOffset::LegacyScalar(effect.params.turb_offset)
+                    };
+                    apply_turbulent_displace(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.turb_kind as u32,
+                        effect.params.turb_amount,
+                        effect.params.turb_size,
+                        turb_offset,
+                        effect.params.turb_complexity,
+                        effect.params.turb_evolution_deg,
+                        effect.params.turb_cycle,
+                        effect.params.turb_cycle_revs,
+                        effect.params.turb_seed,
+                        effect.params.turb_pinning as u32,
+                    );
+                }
+                "wave-warp" => {
+                    apply_wave_warp(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.wave_height_px,
+                        effect.params.wave_width_px,
+                        effect.params.wave_dir_deg,
+                        effect.params.wave_phase_rad,
+                        effect.params.wave_shape,
+                    );
+                }
+                "corner-pin" => {
+                    apply_corner_pin(pixels, width, height, effect.params.corner_pin);
+                }
+                // ── CSS-FX family (FilmImpact looks; distort now has real kernels) ──
                 // All rendered by one canonical stage chain matching the GPU
                 // generic shader and the browser's CSS buildFilter semantics.
-                "lens-distortion"
-                | "magnify"
-                | "mirror"
-                | "offset"
-                | "spherize"
-                | "turbulent-displace"
-                | "twirl"
-                | "wave-warp"
-                | "fi-camera-shake-fx"
+                "fi-camera-shake-fx"
                 | "fi-alpha-fx"
                 | "fi-blur-fx"
                 | "fi-vignette-fx"
@@ -4344,6 +5749,3274 @@ fn css_ring_band(pixels: &mut [u8], width: u32, height: u32, size_px: f32, color
     }
 }
 
+/// True Twirl warp, driving the vendored donor coordinate math
+/// (`vendor::twirl::Twirl`, copied from
+/// `filmcraft-main/crates/render/src/effects.rs:209-224`).
+///
+/// Sampling is edge-clamped bilinear (`sample_bilinear`), matching the
+/// donor's clamp-to-edge fetch
+/// (`filmcraft-main/crates/render/src/image.rs:29-30`).
+///
+/// Parameter mapping (donor `twirl`,
+/// `filmcraft-main/crates/project/src/effect.rs:638-646`):
+/// donor `radius` is % of `min(w,h)`; Octavius `radius` is px, so the kernel
+/// takes px directly. Donor `center` NaN defaults to image center; Octavius
+/// `centerX/centerY` are % with 50/50 default — the same point.
+/// Angle 0 or radius <= 0 is the exact identity (via `Twirl::new` → `None`).
+pub fn apply_twirl(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    angle_deg: f32,
+    radius_px: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let Some(twirl) = vendor::twirl::Twirl::new(
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+        angle_deg as f64,
+        radius_px as f64,
+    ) else {
+        return;
+    };
+    let src = pixels.to_vec();
+    for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
+        for x in 0..width as usize {
+            let (u, v) = twirl.map(x as f64 + 0.5, y as f64 + 0.5);
+            // Transparent-outside, verbatim donor `warp` (see apply_warp_map).
+            let (r, g, b, a) = sample_bilinear_zero_pad(&src, width, height, u, v);
+            row[x * 4] = r;
+            row[x * 4 + 1] = g;
+            row[x * 4 + 2] = b;
+            row[x * 4 + 3] = a;
+        }
+    }
+}
+
+/// Shared inverse-map warp driver for the vendored distort kernels:
+/// each output pixel center maps to a source coordinate, sampled with
+/// transparent-outside bilinear — verbatim donor `warp`/`warp_opt`
+/// (`get_or_clear`: `filmcraft-main/crates/render/src/image.rs:43-62`).
+/// `None` maps resolve to transparent (corner pin).
+fn apply_warp_map(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    mut map: impl FnMut(f64, f64) -> Option<(f64, f64)>,
+) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let src = pixels.to_vec();
+    for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
+        for x in 0..width as usize {
+            match map(x as f64 + 0.5, y as f64 + 0.5) {
+                Some((u, v)) => {
+                    let (r, g, b, a) = sample_bilinear_zero_pad(&src, width, height, u, v);
+                    row[x * 4] = r;
+                    row[x * 4 + 1] = g;
+                    row[x * 4 + 2] = b;
+                    row[x * 4 + 3] = a;
+                }
+                None => {
+                    row[x * 4] = 0;
+                    row[x * 4 + 1] = 0;
+                    row[x * 4 + 2] = 0;
+                    row[x * 4 + 3] = 0;
+                }
+            }
+        }
+    }
+}
+
+/// Wave Warp (`vendor::wave`). `shape_code`: 0 sine, 1 square, 2 triangle,
+/// 3 noise.
+pub fn apply_wave_warp(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    height_px: f32,
+    width_px: f32,
+    dir_deg: f32,
+    phase_rad: f32,
+    shape_code: f32,
+) {
+    use vendor::wave::{WaveShape, WaveWarp};
+    let shape = match shape_code as u32 {
+        1 => WaveShape::Square,
+        2 => WaveShape::Triangle,
+        3 => WaveShape::Noise,
+        _ => WaveShape::Sine,
+    };
+    let Some(warp) = WaveWarp::new(
+        height_px as f64,
+        width_px as f64,
+        dir_deg as f64,
+        phase_rad as f64,
+        shape,
+    ) else {
+        return;
+    };
+    apply_warp_map(pixels, width, height, |x, y| Some(warp.map(x, y)));
+}
+
+/// Lens Distortion (`vendor::lens`).
+pub fn apply_lens_distortion(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    curvature: f32,
+    h_dec: f32,
+    v_dec: f32,
+) {
+    use vendor::lens::LensDistortion;
+    let Some(lens) = LensDistortion::new(
+        curvature as f64,
+        h_dec as f64,
+        v_dec as f64,
+        width as f64,
+        height as f64,
+    ) else {
+        return;
+    };
+    apply_warp_map(pixels, width, height, |x, y| Some(lens.map(x, y)));
+}
+
+/// Spherize (`vendor::spherize`). `axis_code`: 0 both, 1 horizontal,
+/// 2 vertical. Center is Octavius % (donor point, 50/50 = image center).
+pub fn apply_spherize(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    radius_pct: f32,
+    axis_code: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+) {
+    use vendor::spherize::{Spherize, SpherizeAxis};
+    let axis = match axis_code as u32 {
+        1 => SpherizeAxis::Horizontal,
+        2 => SpherizeAxis::Vertical,
+        _ => SpherizeAxis::Both,
+    };
+    let Some(sph) = Spherize::new(
+        radius_pct as f64,
+        axis,
+        cx_pct as f64,
+        cy_pct as f64,
+        width as f64,
+        height as f64,
+    ) else {
+        return;
+    };
+    apply_warp_map(pixels, width, height, |x, y| Some(sph.map(x, y)));
+}
+
+/// Mirror (`vendor::mirror`): reflection angle + center (%).
+pub fn apply_mirror(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    angle_deg: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+) {
+    use vendor::mirror::Mirror;
+    let Some(mirror) = Mirror::new(
+        angle_deg as f64,
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+        width as f64,
+        height as f64,
+    ) else {
+        return;
+    };
+    apply_warp_map(pixels, width, height, |x, y| Some(mirror.map(x, y)));
+}
+
+/// Offset with wrap-around (`vendor::mirror::Offset`) + donor blend
+/// (`gpufx.rs:661`): `out = shifted + (unshifted − shifted)·blend`.
+pub fn apply_offset(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    shift_x: f32,
+    shift_y: f32,
+    blend_pct: f32,
+) {
+    use vendor::mirror::Offset;
+    let Some(off) = Offset::new(shift_x as f64, shift_y as f64, width as f64, height as f64) else {
+        return;
+    };
+    let (w, h) = (width as f64, height as f64);
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0) as f64;
+    let src = pixels.to_vec();
+    // Donor samples the shifted tap CLAMPED (`sample_bilinear_clamped`,
+    // `gpufx.rs:658`) — unlike the other warps, offset never goes
+    // transparent at the border.
+    for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
+        for x in 0..width as usize {
+            let (u, v) = off.map(x as f64 + 0.5, y as f64 + 0.5, w, h);
+            let (r, g, b, a) = sample_bilinear(&src, width, height, u, v);
+            let i = x * 4;
+            if blend <= 0.0 {
+                row[i] = r;
+                row[i + 1] = g;
+                row[i + 2] = b;
+                row[i + 3] = a;
+            } else {
+                // Donor: p + (o − p)·blend with p = shifted, o = unshifted src.
+                row[i] = (f64::from(r) + (f64::from(src[i]) - f64::from(r)) * blend) as u8;
+                row[i + 1] = (f64::from(g) + (f64::from(src[i + 1]) - f64::from(g)) * blend) as u8;
+                row[i + 2] = (f64::from(b) + (f64::from(src[i + 2]) - f64::from(b)) * blend) as u8;
+                row[i + 3] = (f64::from(a) + (f64::from(src[i + 3]) - f64::from(a)) * blend) as u8;
+            }
+        }
+    }
+}
+
+/// Magnify loupe (`vendor::magnify`): circle/square loupe with feather,
+/// opacity and SIMPLE_BLEND modes, verbatim donor (`distort.rs:62-93`),
+/// composited in straight space.
+pub fn apply_magnify(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    mag_pct: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+    size_px: f32,
+    square: bool,
+    feather_px: f32,
+    opacity_pct: f32,
+    blend_mode: f32,
+) {
+    use vendor::magnify::Magnify;
+    use vendor::warp::blend_simple;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let Some(loupe) = Magnify::new(
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+        mag_pct as f64,
+        size_px as f64,
+        square,
+        feather_px as f64,
+        opacity_pct,
+    ) else {
+        return;
+    };
+    let src = pixels.to_vec();
+    let mode = blend_mode.clamp(0.0, 4.0) as u32;
+    for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
+        for x in 0..width as usize {
+            if let Some(((u, v), k)) = loupe.sample(x as f64 + 0.5, y as f64 + 0.5) {
+                // Transparent-outside, verbatim donor `magnify`
+                // (`src.sample_bilinear`, `distort.rs:81`).
+                let (r, g, b, a) = sample_bilinear_zero_pad(&src, width, height, u, v);
+                let kf = f64::from(k);
+                let i = x * 4;
+                let base = [
+                    row[i] as f32 / 255.0,
+                    row[i + 1] as f32 / 255.0,
+                    row[i + 2] as f32 / 255.0,
+                ];
+                let smp = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0];
+                // Donor `distort.rs:83-89`: blend the unpremultiplied source
+                // onto the base, then cover by k (which already holds opacity).
+                let mixed = blend_simple(mode, base, smp);
+                row[i] = (row[i] as f64 + (f64::from(mixed[0]) * 255.0 - row[i] as f64) * kf) as u8;
+                row[i + 1] =
+                    (row[i + 1] as f64 + (f64::from(mixed[1]) * 255.0 - row[i + 1] as f64) * kf) as u8;
+                row[i + 2] =
+                    (row[i + 2] as f64 + (f64::from(mixed[2]) * 255.0 - row[i + 2] as f64) * kf) as u8;
+                row[i + 3] = (row[i + 3] as f64 + (f64::from(a) - row[i + 3] as f64) * kf) as u8;
+            }
+        }
+    }
+}
+
+/// Turbulent Displace, all donor kinds (`vendor::turbulent`, verbatim
+/// `distort.rs:114-177`).
+pub fn apply_turbulent_displace(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    kind: u32,
+    amount: f32,
+    size_px: f32,
+    offset: vendor::turbulent::TurbulentOffset,
+    complexity: f32,
+    evolution_deg: f32,
+    cycle: bool,
+    cycle_revs: f32,
+    seed: f32,
+    pinning: u32,
+) {
+    use vendor::turbulent::TurbulentDisplace;
+    let Some(field) = TurbulentDisplace::new(
+        kind,
+        amount,
+        size_px,
+        offset,
+        complexity,
+        evolution_deg,
+        cycle,
+        cycle_revs,
+        seed,
+        pinning,
+        width as f32,
+        height as f32,
+    ) else {
+        return;
+    };
+    apply_warp_map(pixels, width, height, |x, y| Some(field.map(x, y)));
+}
+
+/// Inverse-map an affine forward map with transparent-outside sampling
+/// and an opacity-scaled alpha — the host `FxOp::Resample` path
+/// (`gpufx.rs:608-616`: `resample_cpu` + `scale_alpha`). A singular map
+/// yields transparent black, verbatim donor (`Resample{inv:None}`).
+fn apply_affine_resample(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    map: vendor::adopted::Affine2,
+    opacity_pct: f32,
+) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let Some(inv) = map.inverse() else {
+        for v in pixels.iter_mut() {
+            *v = 0;
+        }
+        return;
+    };
+    let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
+    let src = pixels.to_vec();
+    for (y, row) in pixels.chunks_mut(width as usize * 4).enumerate() {
+        for x in 0..width as usize {
+            let (u, v) = inv.apply(x as f64 + 0.5, y as f64 + 0.5);
+            let (r, g, b, a) = sample_bilinear_zero_pad(&src, width, height, u, v);
+            let i = x * 4;
+            row[i] = r;
+            row[i + 1] = g;
+            row[i + 2] = b;
+            row[i + 3] = (a as f32 * op) as u8;
+        }
+    }
+}
+
+/// Crop (`vendor::adopted`, donor `gpufx.rs:323-340`): zoom branch rescales
+/// through the crop box, otherwise the crop-rectangle alpha fade.
+pub fn apply_crop(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    left_pct: f32,
+    top_pct: f32,
+    right_pct: f32,
+    bottom_pct: f32,
+    zoom: bool,
+    feather_px: f32,
+) {
+    use vendor::adopted::{crop_rect_alpha, Affine2};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (l, t, r, b) = (
+        left_pct / 100.0,
+        top_pct / 100.0,
+        right_pct / 100.0,
+        bottom_pct / 100.0,
+    );
+    let (fw, fh) = (width as f64, height as f64);
+    if zoom && l + r < 0.99 && t + b < 0.99 {
+        // Donor `gpufx.rs:330-336`: scale ∘ translate(−l·w, −t·h).
+        let m = Affine2::scale(1.0 / (1.0 - (l + r) as f64), 1.0 / (1.0 - (t + b) as f64))
+            .then_apply(&Affine2::translate(-(l as f64) * fw, -(t as f64) * fh));
+        apply_affine_resample(pixels, width, height, m, 100.0);
+    } else {
+        // Donor `crop()`: x1 = w·(1−r), y1 = h·(1−b).
+        crop_rect_alpha(
+            pixels,
+            width,
+            height,
+            l * width as f32,
+            width as f32 * (1.0 - r),
+            t * height as f32,
+            height as f32 * (1.0 - b),
+            feather_px,
+        );
+    }
+}
+
+/// Edge Feather (`vendor::adopted`, donor `gpufx.rs:341-344`): full-frame
+/// crop-rect fade with `amount` = `amt% · min(w,h) · 0.5`.
+pub fn apply_edge_feather(pixels: &mut [u8], width: u32, height: u32, amount_pct: f32) {
+    use vendor::adopted::crop_rect_alpha;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let amt = amount_pct / 100.0 * (width.min(height) as f32) * 0.5;
+    if amt <= 0.0 {
+        return;
+    }
+    crop_rect_alpha(pixels, width, height, 0.0, width as f32, 0.0, height as f32, amt);
+}
+
+/// Transform (`vendor::adopted::transform_map`, donor `gpufx.rs:345-369`):
+/// anchor/position/scale/skew/rotation/opacity around the anchor point.
+/// Shutter angle is intentionally not exposed: the donor CPU path ignores it
+/// (`FxOp::Resample` carries no shutter).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_transform(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    anchor_x_pct: f32,
+    anchor_y_pct: f32,
+    pos_x_pct: f32,
+    pos_y_pct: f32,
+    uniform: bool,
+    scale_w_pct: f64,
+    scale_h_pct: f64,
+    skew_deg: f64,
+    skew_axis_deg: f64,
+    rotation_deg: f64,
+    opacity_pct: f32,
+) {
+    use vendor::adopted::transform_map;
+    if width == 0 || height == 0 {
+        return;
+    }
+    // Donor points are working-px, NaN → center; host % with 50/50 = center.
+    let m = transform_map(
+        anchor_x_pct as f64 / 100.0 * width as f64,
+        anchor_y_pct as f64 / 100.0 * height as f64,
+        pos_x_pct as f64 / 100.0 * width as f64,
+        pos_y_pct as f64 / 100.0 * height as f64,
+        uniform,
+        scale_w_pct,
+        scale_h_pct,
+        skew_deg,
+        skew_axis_deg,
+        rotation_deg,
+    );
+    apply_affine_resample(pixels, width, height, m, opacity_pct);
+}
+
+/// Batch-7 apply shims (thin %→px mapping over `vendor::adopted`).
+
+/// Ellipse (`vendor::adopted::ellipse`): center % → px.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_ellipse(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    cx_pct: f32,
+    cy_pct: f32,
+    width_px: f32,
+    height_px: f32,
+    thickness_px: f32,
+    softness_pct: f32,
+    inside_255: [f32; 3],
+    outside_255: [f32; 3],
+    composite: bool,
+) {
+    vendor::adopted::ellipse(
+        pixels,
+        width,
+        height,
+        cx_pct / 100.0 * width as f32,
+        cy_pct / 100.0 * height as f32,
+        width_px,
+        height_px,
+        thickness_px,
+        softness_pct,
+        inside_255,
+        outside_255,
+        composite,
+    );
+}
+
+/// Checkerboard (`vendor::adopted::checkerboard`): anchor % → px, square
+/// forces height = width.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_checkerboard(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    anchor_x_pct: f32,
+    anchor_y_pct: f32,
+    cell_w_px: f32,
+    cell_h_px: f32,
+    square: bool,
+    feather_px: f32,
+    color_255: [f32; 3],
+    opacity_pct: f32,
+    mode: f32,
+) {
+    // Donor anchor default is (0,0) px (`vfx.rs:68`).
+    vendor::adopted::checkerboard(
+        pixels,
+        width,
+        height,
+        anchor_x_pct / 100.0 * width as f32,
+        anchor_y_pct / 100.0 * height as f32,
+        cell_w_px,
+        if square { cell_w_px } else { cell_h_px },
+        feather_px,
+        color_255,
+        opacity_pct,
+        mode.clamp(0.0, 5.0) as u32,
+    );
+}
+
+/// Cell Pattern (`vendor::adopted::cell_pattern`).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_cell_pattern(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    pattern: f32,
+    invert: bool,
+    contrast_pct: f32,
+    overflow: f32,
+    disperse: f32,
+    size_px: f32,
+    offset_x_px: f32,
+    offset_y_px: f32,
+    evolution_deg: f32,
+    seed: f32,
+) {
+    vendor::adopted::cell_pattern(
+        pixels,
+        width,
+        height,
+        pattern.clamp(0.0, 7.0) as u32,
+        invert,
+        contrast_pct,
+        overflow.clamp(0.0, 2.0) as u32,
+        disperse,
+        size_px,
+        offset_x_px,
+        offset_y_px,
+        evolution_deg,
+        seed.max(0.0) as u64,
+    );
+}
+
+/// Paint Bucket (`vendor::adopted::paint_bucket`): fill point % → px, 0.5px
+/// feather blur through the host Gaussian (radius rounds to 1).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_paint_bucket(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    point_x_pct: f32,
+    point_y_pct: f32,
+    selector: f32,
+    tolerance_255: f32,
+    invert_fill: bool,
+    color_255: [f32; 3],
+    opacity_pct: f32,
+    mode: f32,
+) {
+    vendor::adopted::paint_bucket(
+        pixels,
+        width,
+        height,
+        point_x_pct / 100.0 * width as f32,
+        point_y_pct / 100.0 * height as f32,
+        selector.clamp(0.0, 3.0) as u32,
+        tolerance_255,
+        invert_fill,
+        color_255,
+        opacity_pct,
+        mode.clamp(0.0, 4.0) as u32,
+        |a, w, h, r| blur_alpha_plane(a, w, h, r),
+    );
+}
+
+/// Alpha Glow (`vendor::adopted::alpha_glow`): blurred alpha plane at radius
+/// glow·0.5 through the host Gaussian.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_alpha_glow(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    glow: f32,
+    brightness_255: f32,
+    start_255: [f32; 3],
+    end_255: [f32; 3],
+    use_end: bool,
+    fade_out: bool,
+) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    // Donor early-out (`lights.rs:353`): r = glow·0.5 ≤ 0.3.
+    let r = glow * 0.5;
+    if r <= 0.3 {
+        return;
+    }
+    let alpha: Vec<f32> = pixels.chunks_exact(4).map(|p| p[3] as f32 / 255.0).collect();
+    let blurred = blur_alpha_plane(&alpha, width, height, r);
+    vendor::adopted::alpha_glow(
+        pixels,
+        width,
+        height,
+        &blurred,
+        brightness_255,
+        start_255,
+        end_255,
+        use_end,
+        fade_out,
+    );
+}
+
+/// Corner Pin (`vendor::cornerpin`): percent corners/// `[ULx,ULy,URx,URy,LRx,LRy,LLx,LLy]`; outside the quad → transparent.
+pub fn apply_corner_pin(pixels: &mut [u8], width: u32, height: u32, corners_pct: [f32; 8]) {
+    use vendor::cornerpin::CornerPin;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (w, h) = (width as f64, height as f64);
+    let corners = [
+        [
+            corners_pct[0] as f64 / 100.0 * w,
+            corners_pct[1] as f64 / 100.0 * h,
+        ],
+        [
+            corners_pct[2] as f64 / 100.0 * w,
+            corners_pct[3] as f64 / 100.0 * h,
+        ],
+        [
+            corners_pct[4] as f64 / 100.0 * w,
+            corners_pct[5] as f64 / 100.0 * h,
+        ],
+        [
+            corners_pct[6] as f64 / 100.0 * w,
+            corners_pct[7] as f64 / 100.0 * h,
+        ],
+    ];
+    let Some(pin) = CornerPin::new(corners, w, h) else {
+        return;
+    };
+    apply_warp_map(pixels, width, height, |x, y| pin.map(x, y));
+}
+
+/// Bokeh Blur (`vendor::blur`): iris-shaped gather blur with highlight boost.
+/// Large radii downsample by 2x steps like the donor (smooth result).
+pub fn apply_bokeh_blur(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    amount: f32,
+    shape: f32,
+    rotation_deg: f32,
+    highlight_pct: f32,
+    threshold_pct: f32,
+) {
+    use vendor::blur::{bokeh_sides, bokeh_taps, luma_srgb, smoothstep};
+    if width == 0 || height == 0 || !amount.is_finite() || amount < 0.5 {
+        return;
+    }
+    let sides = bokeh_sides(shape);
+    let rot = rotation_deg.to_radians();
+    let boost = (highlight_pct.clamp(0.0, 100.0) / 100.0 * 6.0).max(0.0);
+    let th = (threshold_pct.clamp(0.0, 100.0) / 100.0).max(0.0);
+    let Some(taps) = bokeh_taps(amount, sides, rot) else {
+        return;
+    };
+    // Highlight boost on the working buffer (energy, verbatim donor).
+    if boost > 0.0 {
+        for p in pixels.chunks_exact_mut(4) {
+            let a = p[3] as f32 / 255.0;
+            if a <= 1e-6 {
+                continue;
+            }
+            let l = luma_srgb(
+                p[0] as f32 / 255.0,
+                p[1] as f32 / 255.0,
+                p[2] as f32 / 255.0,
+            );
+            let k = 1.0 + boost * smoothstep(th, 1.0, l);
+            for c in p.iter_mut().take(3) {
+                *c = ((*c as f32 * k).clamp(0.0, 255.0)) as u8;
+            }
+        }
+    }
+    let inv = 1.0 / taps.len() as f32;
+    let src = pixels.to_vec();
+    let (w, h) = (width as usize, height as usize);
+    let sample = |x: f32, y: f32| -> [f32; 4] {
+        let xi = x.clamp(0.0, w as f32 - 1.0);
+        let yi = y.clamp(0.0, h as f32 - 1.0);
+        let x0 = xi.floor() as usize;
+        let y0 = yi.floor() as usize;
+        let x1 = (x0 + 1).min(w - 1);
+        let y1 = (y0 + 1).min(h - 1);
+        let (fx, fy) = (xi - x0 as f32, yi - y0 as f32);
+        let at = |xx: usize, yy: usize| -> [f32; 4] {
+            let o = (yy * w + xx) * 4;
+            [
+                src[o] as f32,
+                src[o + 1] as f32,
+                src[o + 2] as f32,
+                src[o + 3] as f32,
+            ]
+        };
+        let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
+        std::array::from_fn(|k| {
+            a[k] * (1.0 - fx) * (1.0 - fy)
+                + b[k] * fx * (1.0 - fy)
+                + c[k] * (1.0 - fx) * fy
+                + d[k] * fx * fy
+        })
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = [0.0f32; 4];
+            for (dx, dy) in &taps {
+                let s = sample(x as f32 + 0.5 + dx, y as f32 + 0.5 + dy);
+                for k in 0..4 {
+                    acc[k] += s[k];
+                }
+            }
+            let o = (y * w + x) * 4;
+            for k in 0..4 {
+                pixels[o + k] = (acc[k] * inv).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+/// Channel Blur (`vendor::blur`): independent Gaussian per R/G/B/A.
+pub fn apply_channel_blur(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    blurriness: [f32; 4],
+    repeat_edge: bool,
+    dimensions: f32,
+) {
+    let _ = repeat_edge;
+    for (ch, v) in blurriness.iter().enumerate() {
+        if !v.is_finite() || *v < 0.6 {
+            continue;
+        }
+        // Donor: sigma = value * px_scale * 0.5; host px_scale = 1.
+        // Host gaussian_blur takes an integer radius; map sigma->radius.
+        let sigma = v * 0.5;
+        let radius = sigma.round().clamp(1.0, 64.0) as u32;
+        let (rx, ry) = match dimensions as u32 {
+            1 => (radius, 0),
+            2 => (0, radius),
+            _ => (radius, radius),
+        };
+        if rx == 0 && ry == 0 {
+            continue;
+        }
+        // Per-channel: extract plane, blur, write back (verbatim donor structure).
+        let n = (width as usize) * (height as usize);
+        let mut plane = vec![0u8; n * 4];
+        for (i, p) in pixels.chunks_exact(4).enumerate() {
+            plane[i * 4] = p[ch];
+            plane[i * 4 + 3] = 255;
+        }
+        let r = rx.max(ry).max(1);
+        ner_effects::blur::gaussian_blur(&mut plane, width, height, r);
+        for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
+            p[ch] = plane[i * 4];
+        }
+    }
+}
+
+/// Compound Blur, own-luminance mapping (`vendor::blur`): blur amount per
+/// pixel from this layer's luminance through the 5-level variable-blur stack.
+pub fn apply_compound_blur(pixels: &mut [u8], width: u32, height: u32, max_px: f32, invert: bool) {
+    use vendor::blur::{luma_srgb, variable_mix, VARIABLE_LEVELS};
+    if width == 0 || height == 0 || !max_px.is_finite() || max_px <= 0.6 {
+        return;
+    }
+    let sigma = max_px * 0.5;
+    let mut stack: Vec<Vec<u8>> = Vec::with_capacity(VARIABLE_LEVELS.len());
+    for &k in &VARIABLE_LEVELS {
+        let mut c = pixels.to_vec();
+        if k > 0.0 {
+            let r = (sigma * k).round().clamp(1.0, 64.0) as u32;
+            ner_effects::blur::gaussian_blur(&mut c, width, height, r);
+        }
+        stack.push(c);
+    }
+    let own = pixels.to_vec();
+    for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
+        let o = i * 4;
+        let mut l = luma_srgb(
+            own[o] as f32 / 255.0,
+            own[o + 1] as f32 / 255.0,
+            own[o + 2] as f32 / 255.0,
+        );
+        if invert {
+            l = 1.0 - l;
+        }
+        let (i0, i1, t) = variable_mix(l);
+        for k in 0..4 {
+            let (a, b) = (stack[i0][o + k] as f32, stack[i1][o + k] as f32);
+            p[k] = (a + (b - a) * t).clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Focus Blur (`vendor::blur`): sharp inside the focus area, variable-blur
+/// outside it through the same 5-level stack.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_focus_blur(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    amount: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+    shape: f32,
+    angle_deg: f32,
+    size_px: f32,
+    feather_px: f32,
+    show: bool,
+) {
+    use vendor::blur::{focus_field, variable_mix, VARIABLE_LEVELS};
+    if width == 0 || height == 0 || !amount.is_finite() || amount <= 0.6 {
+        return;
+    }
+    let sigma = amount * 0.5;
+    let mut stack: Vec<Vec<u8>> = Vec::with_capacity(VARIABLE_LEVELS.len());
+    for &k in &VARIABLE_LEVELS {
+        let mut c = pixels.to_vec();
+        if k > 0.0 {
+            let r = (sigma * k).round().clamp(1.0, 64.0) as u32;
+            ner_effects::blur::gaussian_blur(&mut c, width, height, r);
+        }
+        stack.push(c);
+    }
+    let (w, h) = (width as f64, height as f64);
+    let (cx, cy) = (cx_pct as f64 / 100.0 * w, cy_pct as f64 / 100.0 * h);
+    let (s, co) = (angle_deg as f64).to_radians().sin_cos();
+    let linear = (shape as u32) == 1;
+    let (w_usize, h_usize) = (width as usize, height as usize);
+    for y in 0..h_usize {
+        for x in 0..w_usize {
+            let a = focus_field(
+                x as f64 + 0.5 - cx,
+                y as f64 + 0.5 - cy,
+                linear,
+                s,
+                co,
+                size_px as f64 * 0.5,
+                feather_px as f64,
+            );
+            let (i0, i1, t) = variable_mix(a);
+            let o = (y * w_usize + x) * 4;
+            for k in 0..4 {
+                let (u, v) = (stack[i0][o + k] as f32, stack[i1][o + k] as f32);
+                pixels[o + k] = (u + (v - u) * t).clamp(0.0, 255.0) as u8;
+            }
+            if show && a < 1.0 {
+                let k = (1.0 - a) * 0.35 * 255.0;
+                let p = &mut pixels[o..o + 4];
+                let (sr, sa) = (k, k);
+                p[0] = (sr + p[0] as f32 * (255.0 - sa) / 255.0).clamp(0.0, 255.0) as u8;
+                p[1] = (p[1] as f32 * (255.0 - sa) / 255.0).clamp(0.0, 255.0) as u8;
+                p[2] = (p[2] as f32 * (255.0 - sa) / 255.0).clamp(0.0, 255.0) as u8;
+                p[3] = (sa + p[3] as f32 * (255.0 - sa) / 255.0).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+/// Ultra Key (`vendor::keying`, routed donor impl `vfx/color.rs:263-365`):
+/// chroma-projection matte with setting multipliers, highlight/shadow
+/// recovery, choke/soften cleanup and limit-based spill suppression.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_ultra_key(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    key_color_255: [f32; 3],
+    output: f32,
+    setting: f32,
+    transparency: f32,
+    highlight_pct: f32,
+    shadow_pct: f32,
+    tolerance: f32,
+    pedestal: f32,
+    choke_pct: f32,
+    soften_pct: f32,
+    spill: f32,
+    contrast_pct: f32,
+    mid_point_pct: f32,
+    desaturate_pct: f32,
+    spill_range_pct: f32,
+    spill_luma_pct: f32,
+    cc_saturation_pct: f32,
+    cc_hue_deg: f32,
+    cc_luminance_pct: f32,
+) {
+    use vendor::keying::{
+        rgb_to_ycbcr_bt709, ultra_contrast, ultra_keyness, ultra_matte_params,
+        ultra_spill_correct,
+    };
+    if width == 0 || height == 0 {
+        return;
+    }
+    let kc = [
+        key_color_255[0] / 255.0,
+        key_color_255[1] / 255.0,
+        key_color_255[2] / 255.0,
+    ];
+    let kycc = rgb_to_ycbcr_bt709(kc[0], kc[1], kc[2]);
+    let kmag2 = (kycc[1] * kycc[1] + kycc[2] * kycc[2]).max(1e-6);
+    let (tol, ped, gain) = ultra_matte_params(setting, tolerance, transparency, pedestal);
+    let (hl, sh) = (highlight_pct / 100.0, shadow_pct / 100.0);
+    let dom = if kc[1] >= kc[0] && kc[1] >= kc[2] {
+        1
+    } else if kc[2] >= kc[0] {
+        2
+    } else {
+        0
+    };
+    let n = (width as usize) * (height as usize);
+    let mut alpha = vec![1.0f32; n];
+    for (i, p) in pixels.chunks_exact(4).enumerate() {
+        let a = p[3] as f32 / 255.0;
+        if a <= 1e-6 {
+            alpha[i] = 0.0;
+            continue;
+        }
+        let c = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        let ycc = rgb_to_ycbcr_bt709(c[0], c[1], c[2]);
+        alpha[i] = ultra_keyness(ycc, kycc, kmag2, tol, ped, gain, hl, sh);
+    }
+    // Cleanup: choke (blurred-matte min) then soften (matte blur), verbatim
+    // donor structure (`color.rs:310-318`); blur runs on the alpha plane
+    // through the host Gaussian.
+    if choke_pct > 0.0 {
+        let r = (choke_pct / 100.0 * 4.0).max(0.5);
+        let b = blur_alpha_plane(&alpha, width, height, r);
+        let c = choke_pct / 100.0 * 0.5;
+        for (a, bb) in alpha.iter_mut().zip(b.iter()) {
+            *a = a.min(((bb - c) / (1.0 - c)).clamp(0.0, 1.0));
+        }
+    }
+    if soften_pct > 0.0 {
+        alpha = blur_alpha_plane(&alpha, width, height, soften_pct / 100.0 * 10.0);
+    }
+    // Donor `color.rs:319-322`: matte contrast after blur cleanup.
+    let (contrast_f, mid_f) = (
+        (contrast_pct / 100.0).clamp(0.0, 1.0),
+        (mid_point_pct / 100.0).clamp(0.0, 1.0),
+    );
+    if contrast_f > 0.0 {
+        for a in alpha.iter_mut() {
+            *a = ultra_contrast(*a, contrast_f, mid_f);
+        }
+    }
+    // Donor `color.rs:324-328`: spill + color-correction fractions.
+    let spill_f = (spill / 100.0).clamp(0.0, 1.0);
+    let (range_f, desat_f, sluma_f) = (
+        (spill_range_pct / 100.0).clamp(0.0, 1.0),
+        (desaturate_pct / 100.0).clamp(0.0, 1.0),
+        (spill_luma_pct / 100.0).clamp(0.0, 1.0),
+    );
+    let (cc_s, cc_h, cc_l) = (
+        (cc_saturation_pct / 100.0).clamp(0.0, 2.0),
+        (cc_hue_deg / 360.0).clamp(-1.0, 1.0),
+        (cc_luminance_pct / 100.0).clamp(0.0, 2.0),
+    );
+    let out = output as u32;
+    for (p, a) in pixels.chunks_exact_mut(4).zip(alpha.iter()) {
+        let src_a = p[3] as f32 / 255.0;
+        let mut v = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        v = ultra_spill_correct(v, dom, spill_f, range_f, desat_f, sluma_f, cc_s, cc_h, cc_l);
+        match out {
+            1 => {
+                let g = (a * src_a * 255.0).clamp(0.0, 255.0) as u8;
+                p[0] = g;
+                p[1] = g;
+                p[2] = g;
+            }
+            2 => {
+                p[0] = (v[0] * src_a * 255.0).clamp(0.0, 255.0) as u8;
+                p[1] = (v[1] * src_a * 255.0).clamp(0.0, 255.0) as u8;
+                p[2] = (v[2] * src_a * 255.0).clamp(0.0, 255.0) as u8;
+            }
+            _ => {
+                let na = a * src_a;
+                p[0] = (v[0] * na * 255.0).clamp(0.0, 255.0) as u8;
+                p[1] = (v[1] * na * 255.0).clamp(0.0, 255.0) as u8;
+                p[2] = (v[2] * na * 255.0).clamp(0.0, 255.0) as u8;
+                p[3] = (na * 255.0).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+/// Blur a single-channel alpha plane through the host Gaussian (donor
+/// `blur_plane` equivalent for ultra-key choke/soften cleanup, paint-bucket
+/// feather and alpha-glow fields).
+pub(crate) fn blur_alpha_plane(alpha: &[f32], width: u32, height: u32, radius_px: f32) -> Vec<f32> {
+    let mut buf = vec![0u8; (width as usize) * (height as usize) * 4];
+    for (i, a) in alpha.iter().enumerate() {
+        let v = (a.clamp(0.0, 1.0) * 255.0) as u8;
+        buf[i * 4] = v;
+        buf[i * 4 + 1] = v;
+        buf[i * 4 + 2] = v;
+        buf[i * 4 + 3] = 255;
+    }
+    let r = radius_px.round().clamp(1.0, 64.0) as u32;
+    ner_effects::blur::gaussian_blur(&mut buf, width, height, r);
+    buf.chunks_exact(4).map(|p| p[0] as f32 / 255.0).collect()
+}
+
+/// Color Key (`vendor::keying`): same distance, tolerance/feather shaping.
+pub fn apply_color_key(
+    pixels: &mut [u8],
+    key_color_255: [f32; 3],
+    tolerance_255: f32,
+    feather: f32,
+) {
+    use vendor::keying::{chroma_distance, key_alpha, key_alpha_params, rgb_to_ycbcr_bt709};
+    let kc = [
+        key_color_255[0] / 255.0,
+        key_color_255[1] / 255.0,
+        key_color_255[2] / 255.0,
+    ];
+    let kycc = rgb_to_ycbcr_bt709(kc[0], kc[1], kc[2]);
+    let (tol, soft) = key_alpha_params(tolerance_255, feather);
+    for p in pixels.chunks_exact_mut(4) {
+        let a = p[3] as f32 / 255.0;
+        if a <= 0.0 {
+            continue;
+        }
+        let c = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        let ycc = rgb_to_ycbcr_bt709(c[0], c[1], c[2]);
+        let alpha = key_alpha(chroma_distance(ycc, kycc), tol, soft);
+        let na = a * alpha;
+        p[0] = (c[0] * na * 255.0).clamp(0.0, 255.0) as u8;
+        p[1] = (c[1] * na * 255.0).clamp(0.0, 255.0) as u8;
+        p[2] = (c[2] * na * 255.0).clamp(0.0, 255.0) as u8;
+        p[3] = (na * 255.0).clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Luma Key (`vendor::keying`): verbatim donor ramp on the ENCODE of the
+/// linear luma (`effects.rs:335`: `linear_to_srgb(luma709(unpremul linear))`),
+/// NOT the luma of the encoded channels — the two agree on neutrals but
+/// differ on saturated colors (pure red: donor ~0.50, naive sRGB luma 0.21).
+pub fn apply_luma_key(pixels: &mut [u8], threshold_pct: f32, cutoff_pct: f32) {
+    use vendor::color::{linear_to_srgb, srgb_to_linear};
+    use vendor::keying::luma_alpha;
+    for p in pixels.chunks_exact_mut(4) {
+        let a = p[3] as f32 / 255.0;
+        if a <= 0.0 {
+            continue;
+        }
+        let lin = [
+            srgb_to_linear(p[0] as f32 / 255.0),
+            srgb_to_linear(p[1] as f32 / 255.0),
+            srgb_to_linear(p[2] as f32 / 255.0),
+        ];
+        let l = linear_to_srgb(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]);
+        let k = luma_alpha(l, threshold_pct, cutoff_pct);
+        let na = a * k;
+        p[0] = (p[0] as f32 * k).clamp(0.0, 255.0) as u8;
+        p[1] = (p[1] as f32 * k).clamp(0.0, 255.0) as u8;
+        p[2] = (p[2] as f32 * k).clamp(0.0, 255.0) as u8;
+        p[3] = (na * 255.0).clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Black & White (`vendor::color`, donor `FxOp::BlackWhite`): linear-luma gray.
+pub fn apply_black_white(pixels: &mut [u8]) {
+    use vendor::color::donor_gray;
+    for p in pixels.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        let g = (donor_gray(
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ) * 255.0)
+            .clamp(0.0, 255.0) as u8;
+        p[0] = g;
+        p[1] = g;
+        p[2] = g;
+    }
+}
+
+/// Color Pass (`vendor::color`, donor `FxOp::ColorPass`): keeps pixels near
+/// the key color, grays the rest (optionally reversed).
+pub fn apply_color_pass(pixels: &mut [u8], key_255: [f32; 3], similarity_pct: f32, reverse: bool) {
+    use vendor::color::{color_pass_keep, donor_gray};
+    let key = [key_255[0] / 255.0, key_255[1] / 255.0, key_255[2] / 255.0];
+    let sim = (similarity_pct / 100.0).max(0.0);
+    for p in pixels.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        let c = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        if !color_pass_keep(c, key, sim, reverse) {
+            let g = (donor_gray(c[0], c[1], c[2]) * 255.0).clamp(0.0, 255.0) as u8;
+            p[0] = g;
+            p[1] = g;
+            p[2] = g;
+        }
+    }
+}
+
+/// Gamma Correction (`vendor::color`, donor `FxOp::Gamma`): sRGB power curve
+/// with exponent `gamma/10` (donor `f("gamma")/10`, def 10 = identity).
+pub fn apply_gamma_correction(pixels: &mut [u8], gamma_1_28: f32) {
+    let g = (gamma_1_28 / 10.0).max(0.01);
+    if (g - 1.0).abs() < 1e-6 {
+        return;
+    }
+    for p in pixels.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        for c in p.iter_mut().take(3) {
+            *c = (((*c as f32 / 255.0).max(0.0).powf(g)) * 255.0).clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Channel Mix (`vendor::color`, donor `FxOp::ChannelMix`): 3x3 matrix plus
+/// per-row constant over sRGB, clamped; monochrome reuses the red row.
+pub fn apply_channel_mix(pixels: &mut [u8], matrix_pct_12: [f32; 12], mono: bool) {
+    let m: [[f32; 4]; 3] =
+        std::array::from_fn(|r| std::array::from_fn(|c| matrix_pct_12[r * 4 + c] / 100.0));
+    let rows: [[f32; 4]; 3] = if mono { [m[0], m[0], m[0]] } else { m };
+    for p in pixels.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        let v = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        for k in 0..3 {
+            p[k] = ((rows[k][0] * v[0] + rows[k][1] * v[1] + rows[k][2] * v[2] + rows[k][3])
+                .clamp(0.0, 1.0)
+                * 255.0) as u8;
+        }
+    }
+}
+
+/// Color Replace (`vendor::color`, donor `FxOp::ColorReplace`): pixels near
+/// the target (smoothstep weight) take the replacement color — solid, or the
+/// replacement hue/saturation at the pixel's own luma.
+pub fn apply_color_replace(
+    pixels: &mut [u8],
+    similarity_pct: f32,
+    solid: bool,
+    target_255: [f32; 3],
+    replace_255: [f32; 3],
+) {
+    use vendor::color::color_replace_weight;
+    use vendor::keying::{hsl_to_rgb, rgb_to_hsl};
+    let sim = (similarity_pct / 100.0 * 1.2).max(0.0);
+    let t = [
+        target_255[0] / 255.0,
+        target_255[1] / 255.0,
+        target_255[2] / 255.0,
+    ];
+    let r = [
+        replace_255[0] / 255.0,
+        replace_255[1] / 255.0,
+        replace_255[2] / 255.0,
+    ];
+    let rh = rgb_to_hsl(r[0], r[1], r[2]);
+    for p in pixels.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        let v = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        let d = ((v[0] - t[0]).powi(2) + (v[1] - t[1]).powi(2) + (v[2] - t[2]).powi(2)).sqrt();
+        let k = color_replace_weight(d, sim);
+        if k <= 0.0 {
+            continue;
+        }
+        let target = if solid {
+            r
+        } else {
+            let l = rgb_to_hsl(v[0], v[1], v[2])[2];
+            hsl_to_rgb(rh[0], rh[1], l)
+        };
+        for k3 in 0..3 {
+            p[k3] = ((v[k3] + (target[k3] - v[k3]) * k) * 255.0).clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Alpha Adjust (`vendor::color`, donor `FxOp::AlphaAdjust`): opacity scale
+/// with ignore/invert/mask-only modes.
+pub fn apply_alpha_adjust(
+    pixels: &mut [u8],
+    opacity_pct: f32,
+    ignore: bool,
+    invert: bool,
+    mask_only: bool,
+) {
+    let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
+    for p in pixels.chunks_exact_mut(4) {
+        let mut a = if ignore { 1.0 } else { p[3] as f32 / 255.0 };
+        if invert {
+            a = 1.0 - a;
+        }
+        a = (a * op).clamp(0.0, 1.0);
+        if mask_only {
+            let g = (a * 255.0).clamp(0.0, 255.0) as u8;
+            p[0] = g;
+            p[1] = g;
+            p[2] = g;
+            p[3] = 255;
+        } else {
+            // Straight-alpha buffer: scale color by the alpha ratio so the
+            // displayed color is preserved under the new alpha.
+            let old_a = p[3] as f32 / 255.0;
+            let k = if old_a > 1e-6 { a / old_a } else { 0.0 };
+            for c in p.iter_mut().take(3) {
+                *c = ((*c as f32 * k).clamp(0.0, 255.0)) as u8;
+            }
+            p[3] = (a * 255.0).clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Vignette (`vendor::color`, donor `vfx/color.rs:193-218`): darkens the
+/// frame edges towards Color (negative Amount) or towards white (positive).
+/// The donor blends in encoded (sRGB) space, and Octavius buffers are
+/// already sRGB, so the blend is applied directly with no colour conversion.
+pub fn apply_vignette(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    amount_pct: f32,
+    midpoint_pct: f32,
+    roundness: f32,
+    feather_pct: f32,
+    color_255: [f32; 3],
+) {
+    use vendor::color::{vignette_distance, vignette_mix, vignette_target};
+    let amt = amount_pct / 100.0;
+    if amt.abs() < 1e-5 {
+        return;
+    }
+    let mid = midpoint_pct / 100.0;
+    let round = roundness / 100.0;
+    let feather = (feather_pct / 100.0).max(0.01);
+    let col = [
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+    ];
+    let target = vignette_target(amt, col);
+    let (w, h) = (width as f32, height as f32);
+    let aspect = w / h;
+    for (y, p) in pixels.chunks_exact_mut(width as usize * 4).enumerate() {
+        let ny = (y as f32 + 0.5) / h * 2.0 - 1.0;
+        for (x, p) in p.chunks_exact_mut(4).enumerate() {
+            if p[3] == 0 {
+                continue;
+            }
+            let nx = (x as f32 + 0.5) / w * 2.0 - 1.0;
+            let d = vignette_distance(nx, ny, aspect, round);
+            let edge = vendor::stylize::smoothstep(mid - feather * 0.5, mid + feather * 0.5, d);
+            let c = [
+                p[0] as f32 / 255.0,
+                p[1] as f32 / 255.0,
+                p[2] as f32 / 255.0,
+            ];
+            let o = vignette_mix(c, target, edge, amt);
+            p[0] = (o[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            p[1] = (o[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            p[2] = (o[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+    }
+}
+
+/// Cineon Converter (`vendor::color`, donor `vfx/color.rs:398-436`): Kodak
+/// Cineon printing-density conversion. The donor brackets the conversion
+/// with `enc`/`dec` around a linear-light buffer; Octavius buffers are
+/// already sRGB, so `cineon_value` is applied directly to each channel.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_cineon(
+    pixels: &mut [u8],
+    mode: f64,
+    black10: f64,
+    white10: f64,
+    black_internal: f64,
+    white_internal: f64,
+    gamma: f64,
+    rolloff: f64,
+) {
+    use vendor::color::cineon_value;
+    // Donor: `white10` is raised to at least `black10 + 1`.
+    let black = black10 as f32;
+    let white = (white10 as f32).max(black + 1.0);
+    let (ib, iw) = (black_internal as f32 / 255.0, white_internal as f32 / 255.0);
+    let g = (gamma as f32).max(0.1);
+    let roll = rolloff as f32 / 255.0;
+    let m = mode as u32;
+    for p in pixels.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        for c in p.iter_mut().take(3) {
+            let v = *c as f32 / 255.0;
+            let o = cineon_value(v, m, black, white, ib, iw, g, roll);
+            *c = (o.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+    }
+}
+
+/// Noise (`vendor::color`, donor `vfx/color.rs:439-471`): per-frame random
+/// grain added in display space. The donor works in linear light premultiplied
+/// alpha; Octavius buffers are sRGB straight-alpha, and since the donor's own
+/// `enc`/`dec` bracket cancels on display, adding grain in sRGB reproduces
+/// the same displayed pixels with no colour conversion.
+pub fn apply_noise(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    amount_pct: f32,
+    colored: bool,
+    clip: bool,
+    grain_size: f32,
+    seconds: f64,
+) {
+    use vendor::color::{grain_cell, grain_frame_index, grain_offset};
+    let amt = amount_pct / 100.0;
+    if amt <= 0.0 || width == 0 || height == 0 {
+        return;
+    }
+    // Donor grain size: `max(grain_size, 1)`, at least one pixel per cell.
+    let grain = grain_size.max(1.0).max(1.0);
+    let frame = grain_frame_index(seconds);
+    let w = width as usize;
+    for (y, row) in pixels.chunks_exact_mut(w * 4).enumerate() {
+        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+            let a = p[3] as f32 / 255.0;
+            if a <= 0.0 {
+                continue;
+            }
+            let (gx, gy) = grain_cell(x, y, grain);
+            let n0 = grain_offset(gx, gy, frame, 0);
+            let ns = if colored {
+                [
+                    n0,
+                    grain_offset(gx, gy, frame, 7777),
+                    grain_offset(gx, gy, frame, 99_991),
+                ]
+            } else {
+                [n0; 3]
+            };
+            for c in 0..3 {
+                let mut o = p[c] as f32 / 255.0 + ns[c] * amt;
+                if clip {
+                    o = o.clamp(0.0, 1.0);
+                }
+                p[c] = (o.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+            }
+        }
+    }
+}
+
+/// Horizontal / Vertical Flip (`vendor::color`, donor HFlip/VFlip): lossless
+/// pixel mirroring, always exact.
+pub fn apply_hflip(pixels: &mut [u8], width: u32, height: u32) {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 {
+        return;
+    }
+    for y in 0..h {
+        for x in 0..w / 2 {
+            let a = (y * w + x) * 4;
+            let b = (y * w + (w - 1 - x)) * 4;
+            for k in 0..4 {
+                pixels.swap(a + k, b + k);
+            }
+        }
+    }
+}
+
+/// Vertical Flip (`vendor::color`, donor VFlip).
+pub fn apply_vflip(pixels: &mut [u8], width: u32, height: u32) {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 {
+        return;
+    }
+    for y in 0..h / 2 {
+        for x in 0..w {
+            let a = (y * w + x) * 4;
+            let b = ((h - 1 - y) * w + x) * 4;
+            for k in 0..4 {
+                pixels.swap(a + k, b + k);
+            }
+        }
+    }
+}
+
+/// Logo Cutout (`vendor::color`, donor `color::logo_cutout`): background
+/// differencing matte with fringe unmultiply and optional invert.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_logo_cutout(
+    pixels: &mut [u8],
+    bg_mode: f32,
+    bg_color_255: [f32; 3],
+    threshold_pct: f32,
+    softness_pct: f32,
+    unmult: bool,
+    invert: bool,
+) {
+    use vendor::color::logo_foreground_ratio;
+    let bg = match bg_mode as u32 {
+        1 => [0.0, 0.0, 0.0],
+        2 => [
+            bg_color_255[0] / 255.0,
+            bg_color_255[1] / 255.0,
+            bg_color_255[2] / 255.0,
+        ],
+        _ => [1.0, 1.0, 1.0],
+    };
+    let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
+    let soft = (softness_pct / 100.0).max(1e-3);
+    for p in pixels.chunks_exact_mut(4) {
+        let src_a = p[3] as f32 / 255.0;
+        if src_a <= 1e-6 {
+            continue;
+        }
+        let v = [
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ];
+        let a0 = logo_foreground_ratio(v, bg);
+        let mut a = ((a0 - th) / ((1.0 - th).max(1e-3) * soft)).clamp(0.0, 1.0);
+        if invert {
+            a = 1.0 - a;
+        }
+        let col = if unmult && a0 > 1e-4 && !invert {
+            [0, 1, 2].map(|k| (bg[k] + (v[k] - bg[k]) / a0).clamp(0.0, 1.0))
+        } else {
+            v
+        };
+        let na = a * src_a;
+        p[0] = (col[0] * na * 255.0).clamp(0.0, 255.0) as u8;
+        p[1] = (col[1] * na * 255.0).clamp(0.0, 255.0) as u8;
+        p[2] = (col[2] * na * 255.0).clamp(0.0, 255.0) as u8;
+        p[3] = (na * 255.0).clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Load a straight sRGB `u8` buffer into linear-light premultiplied
+/// `f32` (donor `Image` convention via `dec` on unpremultiplied colour).
+pub(crate) fn load_linear_premult(pixels: &[u8]) -> Vec<f32> {
+    let mut buf = vec![0.0f32; pixels.len()];
+    for (i, p) in pixels.chunks_exact(4).enumerate() {
+        let a = p[3] as f32 / 255.0;
+        let c = vendor::stylize::dec([
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ]);
+        buf[i * 4] = c[0] * a;
+        buf[i * 4 + 1] = c[1] * a;
+        buf[i * 4 + 2] = c[2] * a;
+        buf[i * 4 + 3] = a;
+    }
+    buf
+}
+
+/// Store a linear-light premultiplied `f32` buffer back to straight sRGB
+/// `u8` (donor `enc` on unpremultiplied colour).
+pub(crate) fn store_linear_premult(pixels: &mut [u8], buf: &[f32]) {
+    for (p, px) in pixels.chunks_exact_mut(4).zip(buf.chunks_exact(4)) {
+        let a = px[3].clamp(0.0, 1.0);
+        if a <= 1e-6 {
+            p[0] = 0;
+            p[1] = 0;
+            p[2] = 0;
+            p[3] = 0;
+            continue;
+        }
+        p[0] = (vendor::stylize::linear_to_srgb((px[0] / a).clamp(0.0, 1.0)) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        p[1] = (vendor::stylize::linear_to_srgb((px[1] / a).clamp(0.0, 1.0)) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        p[2] = (vendor::stylize::linear_to_srgb((px[2] / a).clamp(0.0, 1.0)) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        p[3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Brush Strokes (`vendor::stylize`): painterly directional strokes with
+/// bristle texture and paint-surface modes.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_brush_strokes(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    angle_deg: f32,
+    size: f32,
+    length: f32,
+    density: f32,
+    randomness: f32,
+    surface: f32,
+    blend_pct: f32,
+) {
+    use vendor::stylize::{
+        brush_bristle, brush_cell, brush_coverage, brush_jitter, brush_surface, sample_clamped,
+    };
+    if width == 0 || height == 0 {
+        return;
+    }
+    if length < 0.5 && size < 0.5 {
+        return;
+    }
+    let density = density.max(0.05);
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let base_ang = angle_deg.to_radians();
+    let cell = (length.max(2.0) / density).max(2.0);
+    let steps = (length.ceil() as usize).clamp(2, 24);
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let mut out = src.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (cxi, cyi) = brush_cell(px, py, cell);
+            let a = base_ang + brush_jitter(cxi, cyi, randomness);
+            let (dx, dy) = (a.cos(), -a.sin());
+            let (nx, ny) = (-dy, dx);
+            let mut acc = [0.0f32; 4];
+            let mut n = 0.0;
+            for i in 0..steps {
+                let t = (i as f32 / (steps - 1) as f32 - 0.5) * length;
+                for s in [-0.5f32, 0.0, 0.5] {
+                    let q = sample_clamped(
+                        &src,
+                        w,
+                        h,
+                        px + dx * t + nx * s * size,
+                        py + dy * t + ny * s * size,
+                    );
+                    for k in 0..4 {
+                        acc[k] += q[k];
+                    }
+                    n += 1.0;
+                }
+            }
+            let mut o = acc.map(|v| v / n);
+            let bristle = brush_bristle(px, py, dx, dy, nx, ny, size, length, cxi);
+            for v in &mut o[..3] {
+                *v *= bristle;
+            }
+            let cov = brush_coverage(cxi, cyi);
+            let o = brush_surface(o, cov, surface as u32);
+            let oi = (y * w + x) * 4;
+            let orig = [src[oi], src[oi + 1], src[oi + 2], src[oi + 3]];
+            for k in 0..4 {
+                out[oi + k] = o[k] + (orig[k] - o[k]) * blend;
+            }
+        }
+    }
+    store_linear_premult(pixels, &out);
+}
+
+/// Color Emboss (`vendor::stylize`): emboss relief in the picture's colours.
+pub fn apply_color_emboss(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    dir_deg: f32,
+    relief: f32,
+    contrast_pct: f32,
+    blend_pct: f32,
+) {
+    use vendor::stylize::{dec, emboss_offset, emboss_out, enc, luma709, sample_clamped, unpremul};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let relief = relief * 1.0f32.max(0.25);
+    let contrast = contrast_pct / 100.0;
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let (dx, dy) = emboss_offset(dir_deg.to_radians(), relief);
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let mut out = src.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let oi = (y * w + x) * 4;
+            let a = sample_clamped(&src, w, h, x as f32 + 0.5 + dx, y as f32 + 0.5 + dy);
+            let b = sample_clamped(&src, w, h, x as f32 + 0.5 - dx, y as f32 + 0.5 - dy);
+            let d = luma709(unpremul(a)[0], unpremul(a)[1], unpremul(a)[2])
+                - luma709(unpremul(b)[0], unpremul(b)[1], unpremul(b)[2]);
+            let c = [src[oi], src[oi + 1], src[oi + 2]];
+            let o = emboss_out(enc(c), d, contrast, blend);
+            let lin = dec(o);
+            let alpha = src[oi + 3];
+            out[oi] = lin[0] * alpha;
+            out[oi + 1] = lin[1] * alpha;
+            out[oi + 2] = lin[2] * alpha;
+        }
+    }
+    store_linear_premult(pixels, &out);
+}
+
+/// Roughen Edges (`vendor::stylize`): fractal-eroded alpha edges.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_roughen_edges(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    edge_type: f32,
+    edge_color_255: [f32; 3],
+    border_px: f32,
+    sharpness: f32,
+    influence_pct: f32,
+    scale_pct: f32,
+    stretch: f32,
+    off_x: f32,
+    off_y: f32,
+    complexity: f32,
+    evolution_deg: f32,
+    seed: f32,
+) {
+    use vendor::stylize::{dec, enc, fbm, lerp3, luma709, roughen_hole_scale, roughen_k, unpremul};
+    if width == 0 || height == 0 || border_px < 0.5 {
+        return;
+    }
+    let kind = edge_type as u32;
+    let sharp = sharpness.max(0.0);
+    let infl = (influence_pct / 100.0).clamp(0.0, 1.0);
+    let scale = (scale_pct / 100.0 * 30.0).max(0.5);
+    let stretch = 2f32.powf(stretch);
+    let cplx = complexity.clamp(1.0, 10.0);
+    let evo = evolution_deg / 360.0;
+    let seed = seed.max(0.0) as u64;
+    let ec = dec([
+        edge_color_255[0] / 255.0,
+        edge_color_255[1] / 255.0,
+        edge_color_255[2] / 255.0,
+    ]);
+    let colored = matches!(kind, 1 | 5 | 7);
+    let (w, h) = (width as usize, height as usize);
+    // Blurred-alpha depth (donor `blur_plane`): host Gaussian on a u8 plane.
+    let sigma = border_px * 0.5;
+    let mut depth: Vec<f32> = pixels
+        .chunks_exact(4)
+        .map(|p| p[3] as f32 / 255.0)
+        .collect();
+    if sigma > 0.3 {
+        let mut plane = vec![0u8; w * h * 4];
+        for (i, p) in pixels.chunks_exact(4).enumerate() {
+            plane[i * 4] = p[3];
+            plane[i * 4 + 3] = 255;
+        }
+        let r = (sigma.round() as u32).clamp(1, 64);
+        ner_effects::blur::gaussian_blur(&mut plane, width, height, r);
+        depth = plane.chunks_exact(4).map(|p| p[0] as f32 / 255.0).collect();
+    }
+    let mut src = load_linear_premult(pixels);
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let oi = i * 4;
+            if src[oi + 3] <= 1e-6 {
+                continue;
+            }
+            let (u, v) = (
+                (x as f32 + off_x) / (scale * stretch),
+                (y as f32 + off_y) * stretch / scale,
+            );
+            let mut n = fbm(u, v, evo, cplx, seed);
+            if kind == 3 {
+                n = 1.0 - 2.0 * n.abs();
+            }
+            let d = depth[i];
+            let mut k = roughen_k(kind, d, n, sharp, infl);
+            if matches!(kind, 4..=7) {
+                let hole = fbm(u * 2.3 + 11.0, v * 2.3, evo, cplx, seed + 1);
+                k *= roughen_hole_scale(d, hole);
+            }
+            if colored && d < 0.97 {
+                let t = ((1.0 - d) * 1.5).min(1.0);
+                let c = unpremul([src[oi], src[oi + 1], src[oi + 2], src[oi + 3]]);
+                let col = lerp3(c, ec, t);
+                let a = src[oi + 3];
+                for c in 0..3 {
+                    src[oi + c] = col[c] * a;
+                }
+            }
+            if matches!(kind, 6 | 7) {
+                let c = unpremul([src[oi], src[oi + 1], src[oi + 2], src[oi + 3]]);
+                let l = if luma709(enc(c)[0], enc(c)[1], enc(c)[2]) > 0.5 {
+                    1.0
+                } else {
+                    0.0
+                };
+                if kind == 6 {
+                    let a = src[oi + 3];
+                    for c in 0..3 {
+                        src[oi + c] = l * a;
+                    }
+                }
+            }
+            for v in src[oi..oi + 4].iter_mut() {
+                *v *= k;
+            }
+        }
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// Mosaic (`vendor::stylize`, vfx `distort::mosaic` variant): solid blocks
+/// with optional soft interpolation between block colours.
+pub fn apply_mosaic(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    blocks_x: f32,
+    blocks_y: f32,
+    softness_pct: f32,
+) {
+    use vendor::stylize::mosaic_grid;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let soft = (softness_pct / 100.0).clamp(0.0, 1.0);
+    let (w, h) = (width as usize, height as usize);
+    let (bw, bh, nx, ny) =
+        mosaic_grid(w, h, blocks_x.max(1.0) as usize, blocks_y.max(1.0) as usize);
+    let src = pixels.to_vec();
+    let mut small = vec![0u8; nx * ny * 4];
+    for j in 0..ny {
+        for i in 0..nx {
+            let (r, g, b, a) = sample_bilinear(
+                &src,
+                width,
+                height,
+                ((i as f32 + 0.5) * bw) as f64,
+                ((j as f32 + 0.5) * bh) as f64,
+            );
+            let o = (j * nx + i) * 4;
+            small[o] = r;
+            small[o + 1] = g;
+            small[o + 2] = b;
+            small[o + 3] = a;
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let (ti, tj) = ((x as f32 / bw) as usize, (y as f32 / bh) as usize);
+            let ti = ti.min(nx - 1);
+            let tj = tj.min(ny - 1);
+            let so = (tj * nx + ti) * 4;
+            let sharp = [small[so], small[so + 1], small[so + 2], small[so + 3]];
+            let o = if soft > 0.0 {
+                let (r, g, b, a) = sample_bilinear(
+                    &small,
+                    nx as u32,
+                    ny as u32,
+                    ((x as f32 + 0.5) / bw) as f64,
+                    ((y as f32 + 0.5) / bh) as f64,
+                );
+                [
+                    sharp[0] as f32 + (r as f32 - sharp[0] as f32) * soft,
+                    sharp[1] as f32 + (g as f32 - sharp[1] as f32) * soft,
+                    sharp[2] as f32 + (b as f32 - sharp[2] as f32) * soft,
+                    sharp[3] as f32 + (a as f32 - sharp[3] as f32) * soft,
+                ]
+            } else {
+                [
+                    sharp[0] as f32,
+                    sharp[1] as f32,
+                    sharp[2] as f32,
+                    sharp[3] as f32,
+                ]
+            };
+            let d = (y * w + x) * 4;
+            pixels[d] = o[0].clamp(0.0, 255.0) as u8;
+            pixels[d + 1] = o[1].clamp(0.0, 255.0) as u8;
+            pixels[d + 2] = o[2].clamp(0.0, 255.0) as u8;
+            pixels[d + 3] = o[3].clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Find Edges (`effects.rs:141-165`): Sobel magnitude as grayscale.
+pub fn apply_find_edges(pixels: &mut [u8], width: u32, height: u32, invert: bool, blend_pct: f32) {
+    use vendor::stylize::{dec, edge_gray, luma709, sobel_mag};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let get = |x: isize, y: isize| {
+        let x = x.clamp(0, w as isize - 1) as usize;
+        let y = y.clamp(0, h as isize - 1) as usize;
+        let i = (y * w + x) * 4;
+        [src[i], src[i + 1], src[i + 2], src[i + 3]]
+    };
+    let mut out = src.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let l = |dx: isize, dy: isize| {
+                let p = get(x as isize + dx, y as isize + dy);
+                luma709(p[0], p[1], p[2])
+            };
+            let gx = l(1, -1) + 2.0 * l(1, 0) + l(1, 1) - l(-1, -1) - 2.0 * l(-1, 0) - l(-1, 1);
+            let gy = l(-1, 1) + 2.0 * l(0, 1) + l(1, 1) - l(-1, -1) - 2.0 * l(0, -1) - l(1, -1);
+            let m = edge_gray(sobel_mag(gx, gy), invert);
+            let oi = (y * w + x) * 4;
+            let o = [src[oi], src[oi + 1], src[oi + 2], src[oi + 3]];
+            let a = o[3];
+            for k in 0..3 {
+                out[oi + k] = m * a * (1.0 - blend) + o[k] * blend;
+            }
+        }
+    }
+    store_linear_premult(pixels, &out);
+}
+
+/// Strobe Light (`effects.rs:199-208`): recolour while the eval-time gate
+/// is active. The gate is precomputed in evaluation from clip-local time
+/// (donor `cx.seconds % period < duration`).
+pub fn apply_strobe(pixels: &mut [u8], strobe_on: bool, color_255: [f32; 3], blend_pct: f32) {
+    use vendor::stylize::{dec, strobe_mix};
+    if !strobe_on || pixels.is_empty() {
+        return;
+    }
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let lc = dec([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+    ]);
+    let mut src = load_linear_premult(pixels);
+    for px in src.chunks_exact_mut(4) {
+        let o = [px[0], px[1], px[2]];
+        let m = strobe_mix(o, lc, blend);
+        px[0] = m[0];
+        px[1] = m[1];
+        px[2] = m[2];
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// Stroke (`vendor::stylize`, donor `stylize::stroke`): solid outline
+/// around the layer's alpha via an exact Euclidean distance transform.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_stroke(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    color_255: [f32; 3],
+    width_px: f32,
+    position: f32,
+    opacity_pct: f32,
+    only: bool,
+) {
+    use vendor::stylize::{dec, distance_to, over, stroke_band, stroke_bounds};
+    if width == 0 || height == 0 || width_px <= 0.0 {
+        return;
+    }
+    let col = dec([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+    ]);
+    let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
+    let (lo, hi) = stroke_bounds(position as u32, width_px);
+    let (w, h) = (width as usize, height as usize);
+    // Pad by one pixel so the frame border counts as an edge (donor).
+    let (pw, ph) = (w + 2, h + 2);
+    let mut inside = vec![false; pw * ph];
+    for y in 0..h {
+        for x in 0..w {
+            inside[(y + 1) * pw + x + 1] = pixels[(y * w + x) * 4 + 3] > 127;
+        }
+    }
+    let outside: Vec<bool> = inside.iter().map(|b| !b).collect();
+    let d_out = distance_to(&inside, pw, ph);
+    let d_in = distance_to(&outside, pw, ph);
+    let mut src = load_linear_premult(pixels);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y + 1) * pw + x + 1;
+            let s = if inside[i] {
+                -(d_in[i] - 0.5)
+            } else {
+                d_out[i] - 0.5
+            };
+            let k = stroke_band(s, lo, hi, op);
+            let oi = (y * w + x) * 4;
+            if only {
+                src[oi] = col[0] * k;
+                src[oi + 1] = col[1] * k;
+                src[oi + 2] = col[2] * k;
+                src[oi + 3] = k;
+            } else if k > 0.0 {
+                let mut p = [src[oi], src[oi + 1], src[oi + 2], src[oi + 3]];
+                over(&mut p, [col[0] * k, col[1] * k, col[2] * k, k]);
+                src[oi..oi + 4].copy_from_slice(&p);
+            }
+        }
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// Echo Glow (`vendor::lights`): glow repeated in widening echoes that
+/// fade by Decay.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_echo_glow(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    threshold_pct: f32,
+    echoes: f32,
+    radius_px: f32,
+    spread: f32,
+    intensity_pct: f32,
+    decay_pct: f32,
+    color_255: [f32; 3],
+) {
+    use vendor::lights::{add_light, gaussian_f32, highlight_factor, lin, tint_px};
+    use vendor::stylize::{enc, luma709};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
+    let n = (echoes.clamp(1.0, 12.0)) as usize;
+    let r = radius_px * 0.5;
+    let spread = spread.max(1.0);
+    let inten = intensity_pct / 100.0;
+    let decay = 1.0 - decay_pct / 100.0;
+    let col = lin([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+        1.0,
+    ]);
+    let mut src = load_linear_premult(pixels);
+    let (w, h) = (width as usize, height as usize);
+    // Highlights isolation (donor `highlights`, soft 0.1).
+    for px in src.chunks_exact_mut(4) {
+        let a = px[3];
+        if a <= 1e-6 {
+            px[0] = 0.0;
+            px[1] = 0.0;
+            px[2] = 0.0;
+            px[3] = 0.0;
+            continue;
+        }
+        let l = enc([px[0] / a, px[1] / a, px[2] / a]);
+        let k = highlight_factor(luma709(l[0], l[1], l[2]), th, 0.1);
+        for v in px.iter_mut() {
+            *v *= k;
+        }
+    }
+    let hi = src.clone();
+    // Echo layers: widening blurs with decaying weights (donor collects
+    // `(blurred(hi, r*spread^i), decay^i)`).
+    let mut acc = vec![0.0f32; w * h * 4];
+    let mut wsum = 0.0f32;
+    for i in 0..n {
+        let mut layer = hi.clone();
+        gaussian_f32(
+            &mut layer,
+            w,
+            h,
+            r * spread.powi(i as i32),
+            r * spread.powi(i as i32),
+            false,
+        );
+        let wgt = decay.powi(i as i32);
+        wsum += wgt;
+        for (a, b) in acc.iter_mut().zip(layer.iter()) {
+            *a += *b * wgt;
+        }
+    }
+    let norm = inten / wsum.max(1e-6) * 2.0;
+    // Full tint toward the glow colour, then Add.
+    let mut img = load_linear_premult(pixels);
+    for (p, l) in img.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
+        let mut rgb = [l[0], l[1], l[2]];
+        tint_px(&mut rgb, col, 1.0);
+        add_light(p, [rgb[0] * norm, rgb[1] * norm, rgb[2] * norm]);
+    }
+    store_linear_premult(pixels, &img);
+}
+
+/// Edge Glow (`vendor::lights`): coloured glow along the picture's edges.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_edge_glow(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    threshold_pct: f32,
+    width_px: f32,
+    radius_px: f32,
+    intensity_pct: f32,
+    color_255: [f32; 3],
+    only: bool,
+) {
+    use vendor::lights::{add_light, edge_magnitude, edge_sample_weight, gaussian_f32, lin};
+    use vendor::stylize::{luma709, smoothstep};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
+    let r = radius_px * 0.5;
+    let inten = intensity_pct / 100.0;
+    let col = lin([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+        1.0,
+    ]);
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let get = |x: isize, y: isize| {
+        let x = x.clamp(0, w as isize - 1) as usize;
+        let y = y.clamp(0, h as isize - 1) as usize;
+        let i = (y * w + x) * 4;
+        [src[i], src[i + 1], src[i + 2], src[i + 3]]
+    };
+    let mut m = vec![0.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let l = |dx: isize, dy: isize| {
+                let p = get(x as isize + dx, y as isize + dy);
+                edge_sample_weight(luma709(p[0], p[1], p[2]), p[3])
+            };
+            let gx = l(1, -1) + 2.0 * l(1, 0) + l(1, 1) - l(-1, -1) - 2.0 * l(-1, 0) - l(-1, 1);
+            let gy = l(-1, 1) + 2.0 * l(0, 1) + l(1, 1) - l(-1, -1) - 2.0 * l(0, -1) - l(1, -1);
+            m[y * w + x] = smoothstep(th, th + 0.1, edge_magnitude(gx, gy));
+        }
+    }
+    if width_px > 1.0 {
+        let mut plane = vec![0.0f32; w * h * 4];
+        for (i, v) in m.iter().enumerate() {
+            plane[i * 4] = *v;
+        }
+        gaussian_f32(&mut plane, w, h, width_px * 0.5, width_px * 0.5, false);
+        m = plane
+            .chunks_exact(4)
+            .map(|p| (p[0] * 3.0).min(1.0))
+            .collect();
+    }
+    let core = m.clone();
+    let mut halo_plane = vec![0.0f32; w * h * 4];
+    for (i, v) in m.iter().enumerate() {
+        halo_plane[i * 4] = *v;
+    }
+    gaussian_f32(&mut halo_plane, w, h, r, r, false);
+    let mut img = if only { vec![0.0f32; w * h * 4] } else { src };
+    for (i, p) in img.chunks_exact_mut(4).enumerate() {
+        let halo = halo_plane[i * 4];
+        let v = (core[i] * 0.6 + halo * 1.6) * inten;
+        add_light(p, [col[0] * v, col[1] * v, col[2] * v]);
+    }
+    store_linear_premult(pixels, &img);
+}
+
+/// Glint (`vendor::lights`): star streaks from the brightest points.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_glint(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    threshold_pct: f32,
+    rays_choice: f32,
+    length_px: f32,
+    rotation_deg: f32,
+    intensity_pct: f32,
+    color_255: [f32; 3],
+    colorize_pct: f32,
+) {
+    use vendor::lights::{
+        add_light, glint_ray_count, highlight_factor, lin, sample_transparent, streak_atten,
+        streak_norm, tint_px,
+    };
+    use vendor::stylize::{enc, luma709};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
+    let rays = glint_ray_count(rays_choice as u32);
+    let len = length_px;
+    let rot = rotation_deg.to_radians();
+    let inten = intensity_pct / 100.0 * 3.0;
+    let col = lin([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+        1.0,
+    ]);
+    let colorize = (colorize_pct / 100.0).clamp(0.0, 1.0);
+    let (w, h) = (width as usize, height as usize);
+    let mut hi = load_linear_premult(pixels);
+    for px in hi.chunks_exact_mut(4) {
+        let a = px[3];
+        if a <= 1e-6 {
+            px[0] = 0.0;
+            px[1] = 0.0;
+            px[2] = 0.0;
+            px[3] = 0.0;
+            continue;
+        }
+        let l = enc([px[0] / a, px[1] / a, px[2] / a]);
+        let k = highlight_factor(luma709(l[0], l[1], l[2]), th, 0.08);
+        for v in px.iter_mut() {
+            *v *= k;
+        }
+    }
+    // Exponentially-decaying streaks by doubling (donor `streak`).
+    let a = streak_atten(len * 0.35);
+    let norm = streak_norm(a);
+    let mut acc = vec![0.0f32; w * h * 4];
+    for i in 0..rays {
+        let ang = rot + std::f32::consts::TAU * i as f32 / rays as f32;
+        let (dx, dy) = (ang.cos(), ang.sin());
+        let mut s = hi.clone();
+        let mut step = 1.0f32;
+        while step < len * 0.35 * 3.0 {
+            let prev = s.clone();
+            let k = a.powf(step);
+            let (ox, oy) = (dx * step, dy * step);
+            for y in 0..h {
+                for x in 0..w {
+                    let q =
+                        sample_transparent(&prev, w, h, x as f32 + 0.5 - ox, y as f32 + 0.5 - oy);
+                    let o = (y * w + x) * 4;
+                    for c in 0..4 {
+                        s[o + c] += q[c] * k;
+                    }
+                }
+            }
+            step *= 2.0;
+        }
+        for v in s.iter_mut() {
+            *v *= norm;
+        }
+        for (dst, v) in acc.iter_mut().zip(s.iter()) {
+            *dst += *v;
+        }
+    }
+    let mut img = load_linear_premult(pixels);
+    let gain = [
+        inten * col[0].max(0.2),
+        inten * col[1].max(0.2),
+        inten * col[2].max(0.2),
+    ];
+    for (p, q) in img.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
+        let mut rgb = [q[0], q[1], q[2]];
+        tint_px(&mut rgb, col, colorize);
+        add_light(p, [rgb[0] * gain[0], rgb[1] * gain[1], rgb[2] * gain[2]]);
+    }
+    store_linear_premult(pixels, &img);
+}
+
+/// Light Leaks (`vendor::lights`): drifting warm washes, procedural and
+/// seeded. `leak_t` is precomputed at evaluation (`seconds * speed`) so
+/// the kernel stays a pure pixel function.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_light_leaks(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    c1_255: [f32; 3],
+    c2_255: [f32; 3],
+    intensity_pct: f32,
+    scale_pct: f32,
+    direction_deg: f32,
+    leak_t: f32,
+    seed: f32,
+    mode: f32,
+) {
+    use vendor::lights::{blend_simple, leak_bias, lin};
+    use vendor::stylize::{fbm, lerp3, smoothstep, unpremul};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let c1 = lin([c1_255[0] / 255.0, c1_255[1] / 255.0, c1_255[2] / 255.0, 1.0]);
+    let c2 = lin([c2_255[0] / 255.0, c2_255[1] / 255.0, c2_255[2] / 255.0, 1.0]);
+    let inten = (intensity_pct / 100.0).clamp(0.0, 10.0);
+    let scale = (scale_pct / 100.0).max(0.05) * width.max(height) as f32 * 0.6;
+    let dir = direction_deg.to_radians();
+    let t = leak_t;
+    let seed = seed.max(0.0) as u64;
+    let mode = mode as u32;
+    let (dx, dy) = (dir.cos(), dir.sin());
+    let (w, h) = (width as f32, height as f32);
+    let mut src = load_linear_premult(pixels);
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let oi = (y * width as usize + x) * 4;
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (u, v) = (px / scale, py / scale);
+            let along = ((px / w - 0.5) * dx + (py / h - 0.5) * dy) * 2.0;
+            let bias = leak_bias(along);
+            let n = fbm(u + dx * t * 0.3, v + dy * t * 0.3, t * 0.15, 3.0, seed) * 0.5 + 0.5;
+            let m = fbm(u * 0.7 + 5.2, v * 0.7, t * 0.1 + 9.0, 2.0, seed) * 0.5 + 0.5;
+            let k = smoothstep(0.35, 0.85, n) * bias * inten;
+            let light = lerp3(c1, c2, m).map(|c| c * k);
+            let base = unpremul([src[oi], src[oi + 1], src[oi + 2], src[oi + 3]]);
+            let o = match mode {
+                1 => [base[0] + light[0], base[1] + light[1], base[2] + light[2]],
+                2 => blend_simple(4, base, lerp3(base, light.map(|q| q + 0.5), k.min(1.0))),
+                _ => blend_simple(2, base, light),
+            };
+            let a = src[oi + 3] + (1.0 - src[oi + 3]) * k.min(1.0);
+            src[oi] = o[0] * a;
+            src[oi + 1] = o[1] * a;
+            src[oi + 2] = o[2] * a;
+            src[oi + 3] = a;
+        }
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// RGB Split (`vendor::lights`): red/blue sampled from opposite offsets.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_rgb_split(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    radial: bool,
+    amount_px: f32,
+    angle_deg: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+    blend_pct: f32,
+) {
+    if width == 0 || height == 0 || amount_px.abs() < 1e-3 {
+        return;
+    }
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let ang = angle_deg.to_radians() as f64;
+    let (cx, cy) = (
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+    );
+    let maxd = ((width as f64).hypot(height as f64) / 2.0) as f32;
+    let src = pixels.to_vec();
+    let (w, h) = (width as usize, height as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (ox, oy) = if radial {
+                let (dx, dy) = (px - cx as f32, py - cy as f32);
+                (dx / maxd * amount_px, dy / maxd * amount_px)
+            } else {
+                (ang.cos() as f32 * amount_px, ang.sin() as f32 * amount_px)
+            };
+            // Donor: red from -offset, green from center, blue from +offset.
+            let (rr, _, _, ra) =
+                sample_bilinear(&src, width, height, (px - ox) as f64, (py - oy) as f64);
+            let o = (y * w + x) * 4;
+            let g = [src[o], src[o + 1], src[o + 2], src[o + 3]];
+            let (_, _, bb, ba) =
+                sample_bilinear(&src, width, height, (px + ox) as f64, (py + oy) as f64);
+            let out = [rr, g[1], bb, ra.max(g[3]).max(ba)];
+            for k in 0..4 {
+                pixels[o + k] = (out[k] as f32 + (g[k] as f32 - out[k] as f32) * blend) as u8;
+            }
+        }
+    }
+}
+
+/// Volumetric Rays (`vendor::lights`): shafts radiating from a source point.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_volumetric_rays(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    cx_pct: f32,
+    cy_pct: f32,
+    threshold_pct: f32,
+    length_pct: f32,
+    intensity_pct: f32,
+    color_255: [f32; 3],
+    only: bool,
+) {
+    use vendor::lights::{add_light, downsample2_avg, highlight_factor, lin, ray_tap_weight};
+    use vendor::stylize::{enc, luma709, sample_clamped};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (fw, fh) = (width as usize, height as usize);
+    let (ccx, ccy) = (
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+    );
+    let len = (length_pct / 100.0).clamp(0.0, 1.0);
+    let inten = intensity_pct / 100.0;
+    let col = lin([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+        1.0,
+    ]);
+    let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
+    let mut hi = load_linear_premult(pixels);
+    for px in hi.chunks_exact_mut(4) {
+        let a = px[3];
+        if a <= 1e-6 {
+            px[0] = 0.0;
+            px[1] = 0.0;
+            px[2] = 0.0;
+            px[3] = 0.0;
+            continue;
+        }
+        let l = enc([px[0] / a, px[1] / a, px[2] / a]);
+        let k = highlight_factor(luma709(l[0], l[1], l[2]), th, 0.1);
+        for v in px.iter_mut() {
+            *v *= k;
+        }
+    }
+    // Downsample pyramid while wider than 960 (donor), tracking scale.
+    let (mut lw, mut lh) = (fw, fh);
+    let mut down = 1.0f64;
+    let mut small = hi;
+    while lw > 960 {
+        let (d, nw, nh) = downsample2_avg(&small, lw, lh);
+        small = d;
+        lw = nw;
+        lh = nh;
+        down *= 2.0;
+    }
+    const N: usize = 48;
+    let src = small.clone();
+    let (scx, scy) = ((ccx / down) as f32, (ccy / down) as f32);
+    let mut rays = small.clone();
+    for y in 0..lh {
+        for x in 0..lw {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut acc = [0.0f32; 4];
+            let mut wsum = 0.0;
+            for i in 0..N {
+                let t = i as f32 / N as f32 * len;
+                let s = sample_clamped(&src, lw, lh, px + (scx - px) * t, py + (scy - py) * t);
+                let wgt = ray_tap_weight(i, N);
+                for k in 0..4 {
+                    acc[k] += s[k] * wgt;
+                }
+                wsum += wgt;
+            }
+            let o = (y * lw + x) * 4;
+            for k in 0..4 {
+                rays[o + k] = acc[k] / wsum;
+            }
+        }
+    }
+    // Back to full resolution (donor `transformed` scale-up).
+    let mut full = vec![0.0f32; fw * fh * 4];
+    if down > 1.0 {
+        for y in 0..fh {
+            for x in 0..fw {
+                let q = sample_clamped(
+                    &rays,
+                    lw,
+                    lh,
+                    (x as f32 + 0.5) / down as f32,
+                    (y as f32 + 0.5) / down as f32,
+                );
+                let o = (y * fw + x) * 4;
+                full[o..o + 4].copy_from_slice(&q);
+            }
+        }
+    } else {
+        full = rays;
+    }
+    let mut img = if only {
+        vec![0.0f32; fw * fh * 4]
+    } else {
+        load_linear_premult(pixels)
+    };
+    let gain = [
+        col[0] * inten * 2.5,
+        col[1] * inten * 2.5,
+        col[2] * inten * 2.5,
+    ];
+    for (p, l) in img.chunks_exact_mut(4).zip(full.chunks_exact(4)) {
+        add_light(p, [l[0] * gain[0], l[1] * gain[1], l[2] * gain[2]]);
+    }
+    store_linear_premult(pixels, &img);
+}
+
+/// Wonder Glow (`vendor::lights`): rich multi-scale glow.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_wonder_glow(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    threshold_pct: f32,
+    radius_px: f32,
+    intensity_pct: f32,
+    saturation_pct: f32,
+    use_color: bool,
+    color_255: [f32; 3],
+    screen: bool,
+) {
+    use vendor::lights::{
+        add_light, gaussian_f32, highlight_factor, lin, saturate_px, screen_light, tint_px,
+    };
+    use vendor::stylize::{enc, luma709};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let th = (threshold_pct / 100.0).clamp(0.0, 1.0);
+    let r = radius_px * 0.5;
+    let inten = intensity_pct / 100.0;
+    let (w, h) = (width as usize, height as usize);
+    let mut hi = load_linear_premult(pixels);
+    for px in hi.chunks_exact_mut(4) {
+        let a = px[3];
+        if a <= 1e-6 {
+            px[0] = 0.0;
+            px[1] = 0.0;
+            px[2] = 0.0;
+            px[3] = 0.0;
+            continue;
+        }
+        let l = enc([px[0] / a, px[1] / a, px[2] / a]);
+        let k = highlight_factor(luma709(l[0], l[1], l[2]), th, 0.15);
+        for v in px.iter_mut() {
+            *v *= k;
+        }
+        let mut rgb = [px[0], px[1], px[2]];
+        saturate_px(&mut rgb, saturation_pct / 100.0);
+        px[0] = rgb[0];
+        px[1] = rgb[1];
+        px[2] = rgb[2];
+    }
+    if use_color {
+        let col = lin([
+            color_255[0] / 255.0,
+            color_255[1] / 255.0,
+            color_255[2] / 255.0,
+            1.0,
+        ]);
+        for px in hi.chunks_exact_mut(4) {
+            let mut rgb = [px[0], px[1], px[2]];
+            tint_px(&mut rgb, col, 1.0);
+            px[0] = rgb[0];
+            px[1] = rgb[1];
+            px[2] = rgb[2];
+        }
+    }
+    // Three radii, donor weights (0.25→0.45, 1.0→0.35, 3.0→0.2).
+    let mut acc = vec![0.0f32; w * h * 4];
+    for (k, wgt) in [(0.25f32, 0.45f32), (1.0, 0.35), (3.0, 0.2)] {
+        let mut layer = hi.clone();
+        gaussian_f32(&mut layer, w, h, r * k, r * k, false);
+        for (a, b) in acc.iter_mut().zip(layer.iter()) {
+            *a += *b * wgt;
+        }
+    }
+    let mut img = load_linear_premult(pixels);
+    let gain = [inten * 1.5; 3];
+    for (p, l) in img.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
+        if screen {
+            screen_light(p, [l[0], l[1], l[2], l[3]], gain);
+        } else {
+            add_light(p, [l[0] * gain[0], l[1] * gain[1], l[2] * gain[2]]);
+        }
+    }
+    store_linear_premult(pixels, &img);
+}
+
+/// Lens Flare (`vendor::lights`): core glow, halo, ghosts and streak.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_lens_flare(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    cx_pct: f32,
+    cy_pct: f32,
+    brightness_pct: f32,
+    blend_pct: f32,
+    lens_type: f32,
+    color_255: [f32; 3],
+    size_pct: f32,
+    ghosts: f32,
+) {
+    use vendor::lights::{add_light, ghost_params, lens_core_k, lin};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (cx, cy) = (
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+    );
+    let br = (brightness_pct / 100.0).clamp(0.0, 3.0);
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let lens = lens_type as u32;
+    let tintc = lin([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+        1.0,
+    ]);
+    let size = (size_pct / 100.0).max(0.05) as f64;
+    let ghosts = (ghosts.clamp(0.0, 8.0)) as usize;
+    let (w, h) = (width as f64, height as f64);
+    let (mx, my) = (w / 2.0, h / 2.0);
+    let scale = w.max(h) * size;
+    let core_k = lens_core_k(lens);
+    let ghost_list: Vec<(f64, f64, [f32; 3])> =
+        (0..ghosts).map(|i| ghost_params(i, lens)).collect();
+    let mut src = load_linear_premult(pixels);
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+            let d = (px - cx).hypot(py - cy) / scale;
+            let core = 0.35 * (-d * core_k).exp() + 0.08 * (-d * 3.0).exp();
+            let mut add = [core as f32; 3];
+            if lens == 1 || lens == 2 {
+                let ring = (1.0 - ((d - 0.12) / 0.012).abs()).max(0.0) * 0.08;
+                let tints = [0.6, 0.8, 1.0];
+                for (k, v) in add.iter_mut().enumerate() {
+                    *v += (ring * tints[k]) as f32;
+                }
+            }
+            if lens == 3 {
+                let s = (-((py - cy).abs() / scale) * 160.0).exp()
+                    * (-((px - cx).abs() / scale) * 2.0).exp()
+                    * 0.5;
+                add[0] += s as f32 * 0.5;
+                add[1] += s as f32 * 0.7;
+                add[2] += s as f32;
+            }
+            for (t, rad, hue) in &ghost_list {
+                let gx = cx + (mx - cx) * 2.0 * t;
+                let gy = cy + (my - cy) * 2.0 * t;
+                let dd = (px - gx).hypot(py - gy) / scale;
+                let g = ((1.0 - ((dd - rad) / 0.01).abs()).max(0.0) * 0.12
+                    + if dd < *rad { 0.05 } else { 0.0 }) as f32;
+                for k in 0..3 {
+                    add[k] += hue[k] * g;
+                }
+            }
+            let oi = (y * width as usize + x) * 4;
+            let k = br * (1.0 - blend);
+            let p = &mut src[oi..oi + 4];
+            add_light(
+                p,
+                [
+                    add[0] * tintc[0] * k,
+                    add[1] * tintc[1] * k,
+                    add[2] * tintc[2] * k,
+                ],
+            );
+        }
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// Gradient (`vendor::generate`): linear / radial / reflected / diamond
+/// ramp with midpoint and scatter, generated over the frame.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_gradient(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    start_x_pct: f32,
+    start_y_pct: f32,
+    start_255: [f32; 3],
+    end_x_pct: f32,
+    end_y_pct: f32,
+    end_255: [f32; 3],
+    shape: f32,
+    scatter_pct: f32,
+    mid_pct: f32,
+    blend_pct: f32,
+) {
+    use vendor::generate::{gradient_color, gradient_scatter, gradient_shaped_t, gradient_t};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (w, h) = (width as f32, height as f32);
+    let (sx, sy) = (start_x_pct / 100.0 * w, start_y_pct / 100.0 * h);
+    let (ex, ey) = (end_x_pct / 100.0 * w, end_y_pct / 100.0 * h);
+    let sc = [
+        start_255[0] / 255.0,
+        start_255[1] / 255.0,
+        start_255[2] / 255.0,
+        1.0,
+    ];
+    let ec = [
+        end_255[0] / 255.0,
+        end_255[1] / 255.0,
+        end_255[2] / 255.0,
+        1.0,
+    ];
+    let shape = shape as u32;
+    let scatter = (scatter_pct / 100.0).clamp(0.0, 1.0);
+    let mid = (mid_pct / 100.0).clamp(0.01, 0.99);
+    let blend = (blend_pct / 100.0).clamp(0.0, 1.0);
+    let (vx, vy) = (ex - sx, ey - sy);
+    let l2 = (vx * vx + vy * vy).max(1e-6);
+    let l = l2.sqrt();
+    let mut src = load_linear_premult(pixels);
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (dx, dy) = (px - sx, py - sy);
+            let along = (dx * vx + dy * vy) / l2;
+            let across = (-dx * vy + dy * vx) / l2;
+            let r = dx.hypot(dy);
+            let mut t = gradient_t(shape, along, across, r, l);
+            t += gradient_scatter(x, y, scatter);
+            let t = gradient_shaped_t(t, mid);
+            let g = gradient_color(sc, ec, t);
+            let oi = (y * width as usize + x) * 4;
+            for k in 0..4 {
+                src[oi + k] = g[k] + (src[oi + k] - g[k]) * blend;
+            }
+        }
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// Four-Color Gradient (`vendor::generate`): inverse-distance blend of
+/// four corner colours, filled over the image at opacity.
+pub fn apply_four_color_gradient(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    c1_255: [f32; 3],
+    c2_255: [f32; 3],
+    c3_255: [f32; 3],
+    c4_255: [f32; 3],
+    blend: f32,
+    opacity_pct: f32,
+) {
+    use vendor::generate::four_color_mix;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
+    let blend_exp = 1.0 + blend / 100.0;
+    let norm = |c: [f32; 3]| [c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, 1.0];
+    let cs = [norm(c1_255), norm(c2_255), norm(c3_255), norm(c4_255)];
+    let (w, h) = (width as f32, height as f32);
+    let mut src = load_linear_premult(pixels);
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let c = four_color_mix(cs, x as f32 + 0.5, y as f32 + 0.5, w, h, blend_exp);
+            let oi = (y * width as usize + x) * 4;
+            for k in 0..3 {
+                src[oi + k] = c[k] * op + src[oi + k] * (1.0 - op);
+            }
+            src[oi + 3] = op + src[oi + 3] * (1.0 - op);
+        }
+    }
+    store_linear_premult(pixels, &src);
+}
+
+/// Long Shadow (`vendor::perspective`): extruded, optionally fading shadow
+/// behind the layer's alpha; step distance found by doubling (min-plus).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_long_shadow(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    angle_deg: f32,
+    length_px: f32,
+    color_255: [f32; 3],
+    opacity_pct: f32,
+    fade: bool,
+    only: bool,
+) {
+    use vendor::lights::{gaussian_f32, over};
+    use vendor::perspective::{long_shadow_alpha, long_shadow_dir};
+    use vendor::stylize::dec;
+    if width == 0 || height == 0 || length_px < 0.5 {
+        return;
+    }
+    let col = dec([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+    ]);
+    let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
+    let (dx, dy) = long_shadow_dir(angle_deg);
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let inf = f32::INFINITY;
+    let mut d: Vec<f32> = src
+        .chunks_exact(4)
+        .map(|p| if p[3] > 0.5 { 0.0 } else { inf })
+        .collect();
+    let mut s = 1.0f32;
+    while s <= length_px * 2.0 {
+        let prev = d.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let (sx, sy) = ((x as f32 - dx * s).round(), (y as f32 - dy * s).round());
+                if sx >= 0.0 && sy >= 0.0 && (sx as usize) < w && (sy as usize) < h {
+                    let q = prev[sy as usize * w + sx as usize] + s;
+                    let v = &mut d[y * w + x];
+                    if q < *v {
+                        *v = q;
+                    }
+                }
+            }
+        }
+        s *= 2.0;
+    }
+    let sh: Vec<f32> = d
+        .iter()
+        .map(|&v| long_shadow_alpha(v, length_px, fade, op))
+        .collect();
+    // Soften the shadow field (donor `blur_plane` sigma 0.6).
+    let mut plane = vec![0.0f32; w * h * 4];
+    for (i, v) in sh.iter().enumerate() {
+        plane[i * 4] = *v;
+    }
+    gaussian_f32(&mut plane, w, h, 0.6, 0.6, false);
+    let mut out = src.clone();
+    for (i, o) in out.chunks_exact_mut(4).enumerate() {
+        let a = plane[i * 4].clamp(0.0, 1.0);
+        let mut sh_px = [col[0] * a, col[1] * a, col[2] * a, a];
+        if !only {
+            over(&mut sh_px, [o[0], o[1], o[2], o[3]]);
+        }
+        o.copy_from_slice(&sh_px);
+    }
+    store_linear_premult(pixels, &out);
+}
+
+/// Drop Shadow (`vendor::perspective`): translated, tinted, softened copy
+/// of the alpha composited under the layer. Translation samples
+/// transparent outside, exactly like the donor `transformed`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_drop_shadow(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    color_255: [f32; 3],
+    opacity_pct: f32,
+    direction_deg: f32,
+    distance_px: f32,
+    softness: f32,
+    only: bool,
+) {
+    use vendor::lights::{gaussian_f32, over, sample_transparent};
+    use vendor::perspective::drop_shadow_offset;
+    use vendor::stylize::dec;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let lc = dec([
+        color_255[0] / 255.0,
+        color_255[1] / 255.0,
+        color_255[2] / 255.0,
+    ]);
+    let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
+    let (dx, dy) = drop_shadow_offset(direction_deg as f64, distance_px as f64);
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let mut sh = vec![0.0f32; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let q = sample_transparent(
+                &src,
+                w,
+                h,
+                x as f32 + 0.5 - dx as f32,
+                y as f32 + 0.5 - dy as f32,
+            );
+            let a = q[3] * op;
+            let o = (y * w + x) * 4;
+            sh[o] = lc[0] * a;
+            sh[o + 1] = lc[1] * a;
+            sh[o + 2] = lc[2] * a;
+            sh[o + 3] = a;
+        }
+    }
+    let soft = softness * 0.5;
+    if soft > 0.3 {
+        gaussian_f32(&mut sh, w, h, soft, soft, false);
+    }
+    if !only {
+        for (dst, p) in sh.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            let mut o = [dst[0], dst[1], dst[2], dst[3]];
+            over(&mut o, [p[0], p[1], p[2], p[3]]);
+            dst.copy_from_slice(&o);
+        }
+    }
+    store_linear_premult(pixels, &sh);
+}
+
+/// Basic 3D (`vendor::perspective`): inverse perspective mapping of the
+/// layer onto a swivel/tilt-rotated plane. Rays missing the plane render
+/// transparent (donor `warp_opt`).
+pub fn apply_basic_3d(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    swivel_deg: f32,
+    tilt_deg: f32,
+    distance: f32,
+) {
+    use vendor::lights::sample_transparent;
+    use vendor::perspective::basic_3d_map;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (w, h) = (width as usize, height as usize);
+    let src = load_linear_premult(pixels);
+    let mut out = vec![0.0f32; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let o = (y * w + x) * 4;
+            match basic_3d_map(
+                x as f64 + 0.5,
+                y as f64 + 0.5,
+                width as f64,
+                height as f64,
+                swivel_deg as f64,
+                tilt_deg as f64,
+                distance as f64,
+            ) {
+                Some((u, v)) => {
+                    let s = sample_transparent(&src, w, h, u as f32, v as f32);
+                    out[o..o + 4].copy_from_slice(&s);
+                }
+                None => {
+                    out[o] = 0.0;
+                    out[o + 1] = 0.0;
+                    out[o + 2] = 0.0;
+                    out[o + 3] = 0.0;
+                }
+            }
+        }
+    }
+    store_linear_premult(pixels, &out);
+}
+
+/// Inverse-map warp through a `place` matrix with transparent-outside
+/// sampling (donor `transformed`/`warp_opt` semantics).
+fn warp_place(pixels: &mut [u8], width: u32, height: u32, m: &[f64; 6]) {
+    use vendor::transform::place_inverse;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let src = pixels.to_vec();
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let o = (y * width as usize + x) * 4;
+            match place_inverse(m, x as f64 + 0.5, y as f64 + 0.5) {
+                Some((u, v)) => {
+                    let (r, g, b, a) = sample_bilinear_zero_pad(&src, width, height, u, v);
+                    pixels[o] = r;
+                    pixels[o + 1] = g;
+                    pixels[o + 2] = b;
+                    pixels[o + 3] = a;
+                }
+                None => {
+                    pixels[o] = 0;
+                    pixels[o + 1] = 0;
+                    pixels[o + 2] = 0;
+                    pixels[o + 3] = 0;
+                }
+            }
+        }
+    }
+}
+
+/// Grow / Shrink (`vendor::transform`): eased scale about a center.
+/// `scale_pct` is precomputed at evaluation
+/// (`from + (to - from) * ease(progress)`).
+pub fn apply_grow_shrink(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    scale_pct: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+) {
+    use vendor::transform::place_matrix;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let s = (scale_pct as f64 / 100.0).max(1e-4);
+    let m = place_matrix(
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+        0.0,
+        0.0,
+        s,
+        0.0,
+    );
+    warp_place(pixels, width, height, &m);
+}
+
+/// Move (`vendor::transform`): eased slide with optional 5-tap motion blur.
+/// `progress`/`span` are precomputed at evaluation from clip-local time.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_move_fx(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    easing: f32,
+    progress: f32,
+    blur: f32,
+    span: f32,
+) {
+    use vendor::transform::{ease, place_matrix};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let n = if blur > 0.0 && span > 0.0 { 5 } else { 1 };
+    let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
+    let mut acc = vec![0.0f64; pixels.len()];
+    for i in 0..n {
+        let k = if n == 1 {
+            0.0
+        } else {
+            i as f64 / (n - 1) as f64 - 0.5
+        };
+        let q = ease(
+            easing as u32,
+            progress as f64 + k * blur as f64 * span as f64,
+        );
+        let m = place_matrix(
+            cx,
+            cy,
+            from_x as f64 + (to_x as f64 - from_x as f64) * q,
+            from_y as f64 + (to_y as f64 - from_y as f64) * q,
+            1.0,
+            0.0,
+        );
+        let mut tap = pixels.to_vec();
+        warp_place(&mut tap, width, height, &m);
+        for (a, b) in acc.iter_mut().zip(tap.iter()) {
+            *a += *b as f64;
+        }
+    }
+    // Donor `motion_blurred` averages the taps (n == 1 is identity).
+    for (p, a) in pixels.iter_mut().zip(acc.iter()) {
+        *p = (*a / n as f64).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Spin (`vendor::transform`): eased rotation with scale about a center.
+/// `angle_deg` is precomputed (`amount * ease(progress)`).
+pub fn apply_spin(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    angle_deg: f32,
+    cx_pct: f32,
+    cy_pct: f32,
+    scale_pct: f32,
+) {
+    use vendor::transform::place_matrix;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let m = place_matrix(
+        cx_pct as f64 / 100.0 * width as f64,
+        cy_pct as f64 / 100.0 * height as f64,
+        0.0,
+        0.0,
+        (scale_pct as f64 / 100.0).max(1e-4),
+        angle_deg as f64,
+    );
+    warp_place(pixels, width, height, &m);
+}
+
+/// Wiggle (`vendor::transform`): smooth random jitter. `wiggle_t` is
+/// precomputed (`seconds * frequency`); noise runs in the kernel.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_wiggle(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    wiggle_t: f64,
+    seed: f32,
+    amount_px: f32,
+    rotation_deg: f32,
+    scale_pct: f32,
+    dims: f32,
+) {
+    use vendor::transform::{noise1, place_matrix};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let seed = seed.max(0.0) as u64;
+    let amt = amount_px as f64;
+    let dims = dims as u32;
+    let ox = if dims == 2 {
+        0.0
+    } else {
+        noise1(wiggle_t, 0, seed) as f64 * amt * 1.6
+    };
+    let oy = if dims == 1 {
+        0.0
+    } else {
+        noise1(wiggle_t, 1, seed) as f64 * amt * 1.6
+    };
+    let rot = noise1(wiggle_t, 2, seed) as f64 * rotation_deg as f64 * 1.6;
+    let sc = 1.0 + noise1(wiggle_t, 3, seed) as f64 * scale_pct as f64 / 100.0 * 1.6;
+    let m = place_matrix(
+        width as f64 / 2.0,
+        height as f64 / 2.0,
+        ox,
+        oy,
+        sc.max(1e-3),
+        rot,
+    );
+    warp_place(pixels, width, height, &m);
+}
+
+/// Camera Shake (`vendor::transform`): layered smooth noise with optional
+/// 5-tap motion blur over time.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_camera_shake(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    t0_seconds: f64,
+    freq: f32,
+    seed: f32,
+    amount_px: f32,
+    rotation_deg: f32,
+    zoom_pct: f32,
+    octaves: f32,
+    blur: f32,
+    fps: f32,
+) {
+    use vendor::transform::{place_matrix, shake_channel};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let seed = seed.max(0.0) as u64;
+    let octaves = (octaves.clamp(1.0, 6.0)) as usize;
+    let n = if blur > 0.0 { 5 } else { 1 };
+    let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
+    let mut acc = vec![0.0f64; pixels.len()];
+    for i in 0..n {
+        let k = if n == 1 {
+            0.0
+        } else {
+            i as f64 / (n - 1) as f64 - 0.5
+        };
+        let t = t0_seconds + k * blur as f64 / (fps as f64).max(1.0);
+        let m = place_matrix(
+            cx,
+            cy,
+            shake_channel(t, freq as f64, octaves, 0, seed) * amount_px as f64,
+            shake_channel(t, freq as f64, octaves, 1, seed) * amount_px as f64,
+            1.0 + zoom_pct as f64 / 100.0
+                * (0.5 + 0.5 * shake_channel(t, freq as f64, octaves, 3, seed)),
+            shake_channel(t, freq as f64, octaves, 2, seed) * rotation_deg as f64,
+        );
+        let mut tap = pixels.to_vec();
+        warp_place(&mut tap, width, height, &m);
+        for (a, b) in acc.iter_mut().zip(tap.iter()) {
+            *a += *b as f64;
+        }
+    }
+    for (p, a) in pixels.iter_mut().zip(acc.iter()) {
+        *p = (*a / n as f64).round().clamp(0.0, 255.0) as u8;
+    }
+}
+
+/// Rotate 3D (`vendor::transform`): true inverse-perspective rotation.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_rotate_3d(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    ax_deg: f32,
+    ay_deg: f32,
+    az_deg: f32,
+    z: f32,
+    perspective: f32,
+    hide_back: bool,
+) {
+    use vendor::transform::{rotate_3d_back_face, rotate_3d_map};
+    if width == 0 || height == 0 {
+        return;
+    }
+    if ax_deg.abs() < 1e-9 && ay_deg.abs() < 1e-9 && az_deg.abs() < 1e-9 && z.abs() < 1e-9 {
+        return;
+    }
+    if hide_back && rotate_3d_back_face(ax_deg as f64, ay_deg as f64) {
+        pixels.fill(0);
+        return;
+    }
+    let src = pixels.to_vec();
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let o = (y * width as usize + x) * 4;
+            match rotate_3d_map(
+                x as f64 + 0.5,
+                y as f64 + 0.5,
+                width as f64,
+                height as f64,
+                ax_deg as f64,
+                ay_deg as f64,
+                az_deg as f64,
+                z as f64,
+                perspective.clamp(0.0, 100.0) as f64,
+            ) {
+                Some((u, v)) => {
+                    let (r, g, b, a) = sample_bilinear_zero_pad(&src, width, height, u, v);
+                    pixels[o] = r;
+                    pixels[o + 1] = g;
+                    pixels[o + 2] = b;
+                    pixels[o + 3] = a;
+                }
+                None => {
+                    pixels[o] = 0;
+                    pixels[o + 1] = 0;
+                    pixels[o + 2] = 0;
+                    pixels[o + 3] = 0;
+                }
+            }
+        }
+    }
+}
+
+/// Spacer (`vendor::transform`): inset + fit + rounded corners + fill.
+/// `uniform` folds the four margins into `left` (donor semantics).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_spacer(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    uniform: bool,
+    radius: f32,
+    fill: bool,
+    color_255: [f32; 3],
+) {
+    use vendor::transform::{round_rect_coverage, round_rect_sdf, spacer_box};
+    if width == 0 || height == 0 {
+        return;
+    }
+    let (t, r, b) = if uniform {
+        (left, left, left)
+    } else {
+        (top, right, bottom)
+    };
+    let (w, h) = (width as f64, height as f64);
+    let (_, _, s, dw, dh, x0, y0) = spacer_box(w, h, left as f64, t as f64, r as f64, b as f64);
+    // Forward map M = T(x0,y0)·S(s): source = (dest − offset) / s.
+    let src = pixels.to_vec();
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let o = (y * width as usize + x) * 4;
+            let (r, g, b, a) = sample_bilinear_zero_pad(
+                &src,
+                width,
+                height,
+                (x as f64 + 0.5 - x0) / s,
+                (y as f64 + 0.5 - y0) / s,
+            );
+            pixels[o] = r;
+            pixels[o + 1] = g;
+            pixels[o + 2] = b;
+            pixels[o + 3] = a;
+        }
+    }
+    let rad = (radius as f64).min(dw.min(dh) / 2.0);
+    if rad > 0.0 {
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let d = round_rect_sdf(
+                    x as f32 + 0.5,
+                    y as f32 + 0.5,
+                    x0 as f32,
+                    y0 as f32,
+                    (x0 + dw) as f32,
+                    (y0 + dh) as f32,
+                    rad as f32,
+                );
+                let a = round_rect_coverage(d);
+                if a < 1.0 {
+                    let o = (y * width as usize + x) * 4;
+                    for k in 0..4 {
+                        pixels[o + k] = (pixels[o + k] as f32 * a) as u8;
+                    }
+                }
+            }
+        }
+    }
+    if fill {
+        // Under-fill in sRGB space (donor composites linear; sub-LSB delta,
+        // documented in VENDOR.md).
+        for p in pixels.chunks_exact_mut(4) {
+            let k = 1.0 - p[3] as f32 / 255.0;
+            if k > 0.0 {
+                p[0] = (p[0] as f32 + color_255[0] * k).clamp(0.0, 255.0) as u8;
+                p[1] = (p[1] as f32 + color_255[1] * k).clamp(0.0, 255.0) as u8;
+                p[2] = (p[2] as f32 + color_255[2] * k).clamp(0.0, 255.0) as u8;
+                p[3] = 255;
+            }
+        }
+    }
+}
+
 /// The canonical CSS-FX stage chain (see module comment above).
 pub fn apply_css_fx(
     pixels: &mut [u8],
@@ -5494,7 +10167,8 @@ mod tests {
         }
     }
 
-    fn pixel_at(canvas: &[u8], width: u32, x: u32, y: u32) -> (u8, u8, u8, u8) {
+    pub(crate) fn pixel_at(canvas: &[u8], width: u32, x: u32, y: u32) -> (u8, u8, u8, u8) {
+
         let i = ((y * width + x) * 4) as usize;
         (canvas[i], canvas[i + 1], canvas[i + 2], canvas[i + 3])
     }
@@ -5742,7 +10416,8 @@ mod tests {
                     local_time_ms: 0.0,
                     width: 720.0,
                     height: 1280.0,
-                }),
+                    frame_blend: 0.0,
+}),
                 transition_opacity: 1.0,
                 additive_blend: false,
                 is_adjustment: false,
@@ -5978,6 +10653,7 @@ mod tests {
                 height: 1.0,
                 ..Default::default()
             }],
+            text: String::new(),
         };
         renderer
             .apply_effects(&mut px, 4, 4, &[effect], 0, "mask-test", false)
@@ -6014,6 +10690,7 @@ mod tests {
             technology_family: TechnologyFamily::Native,
             pipeline_stage: PipelineStage::PreCrop,
             masks: Vec::new(),
+            text: String::new(),
         };
         let mut buf = px.clone();
         renderer
@@ -6027,6 +10704,1665 @@ mod tests {
             .apply_effects(&mut buf2, 4, 4, &[mk(1.0, 1.0)], 0, "cssfx", false)
             .unwrap();
         assert_eq!(buf2, px, "identity params leave pixels untouched");
+    }
+
+    #[test]
+    fn test_twirl_identity_params_leave_pixels_untouched() {
+        // Angle 0 and radius 0 are the exact identity (Twirl::new → None).
+        let src: Vec<u8> = (0..64 * 36 * 4).map(|i| (i % 251) as u8).collect();
+        for (angle, radius) in [(0.0, 100.0), (90.0, 0.0), (0.0, 0.0)] {
+            let mut buf = src.clone();
+            apply_twirl(&mut buf, 64, 36, angle, radius, 50.0, 50.0);
+            assert_eq!(buf, src, "angle={angle} radius={radius} must be identity");
+        }
+    }
+
+    #[test]
+    fn test_twirl_uniform_field_invariant_and_alpha_preserved() {
+        // Rotating a flat field preserves color where it samples inside;
+        // texels whose source rotates outside the frame go transparent —
+        // verbatim donor `warp` (transparent-outside). The interior 8×8 of
+        // the 16×16 frame is invariant.
+        let mut px = vec![0u8; 16 * 16 * 4];
+        for i in 0..256 {
+            px[i * 4] = 200;
+            px[i * 4 + 1] = 100;
+            px[i * 4 + 2] = 50;
+            px[i * 4 + 3] = 255;
+        }
+        let before = px.clone();
+        apply_twirl(&mut px, 16, 16, 135.0, 500.0, 50.0, 50.0);
+        for y in 4..12 {
+            for x in 4..12 {
+                let i = (y * 16 + x) * 4;
+                assert_eq!(
+                    [px[i], px[i + 1], px[i + 2], px[i + 3]],
+                    [before[i], before[i + 1], before[i + 2], before[i + 3]],
+                    "interior invariant under twirl at ({x},{y})"
+                );
+            }
+        }
+        // Corners rotated outside resolve transparent (donor `get_or_clear`).
+        assert_eq!(px[3], 0, "corner must go transparent, not smear");
+    }
+
+    #[test]
+    fn test_twirl_center_pixel_stable_on_odd_canvas() {
+        // On an odd-size canvas the center pixel center maps to itself, so a
+        // 9×9 gradient keeps its middle texel for any angle.
+        let mut px = vec![0u8; 9 * 9 * 4];
+        for y in 0..9 {
+            for x in 0..9 {
+                let i = (y * 9 + x) * 4;
+                px[i] = (x * 28) as u8;
+                px[i + 1] = (y * 28) as u8;
+                px[i + 2] = 128;
+                px[i + 3] = 255;
+            }
+        }
+        let middle = (4 * 9 + 4) * 4;
+        let expected = [px[middle], px[middle + 1], px[middle + 2], px[middle + 3]];
+        apply_twirl(&mut px, 9, 9, 120.0, 500.0, 50.0, 50.0);
+        assert_eq!(
+            [px[middle], px[middle + 1], px[middle + 2], px[middle + 3]],
+            expected,
+            "center texel is the fixed point of the warp"
+        );
+    }
+
+    #[test]
+    fn test_twirl_moves_pixels_and_is_deterministic() {
+        // A high-contrast quadrant image must change under a strong twirl,
+        // and two runs must agree byte-for-byte.
+        let mut px = vec![0u8; 32 * 32 * 4];
+        for y in 0..32 {
+            for x in 0..32 {
+                let i = (y * 32 + x) * 4;
+                let (r, g) = if x < 16 && y < 16 {
+                    (255, 0)
+                } else if x >= 16 && y >= 16 {
+                    (0, 255)
+                } else {
+                    (0, 0)
+                };
+                px[i] = r;
+                px[i + 1] = g;
+                px[i + 2] = 64;
+                px[i + 3] = 255;
+            }
+        }
+        let mut a = px.clone();
+        apply_twirl(&mut a, 32, 32, 180.0, 500.0, 50.0, 50.0);
+        assert_ne!(a, px, "strong twirl must move pixels");
+        let mut b = px.clone();
+        apply_twirl(&mut b, 32, 32, 180.0, 500.0, 50.0, 50.0);
+        assert_eq!(a, b, "twirl must be deterministic");
+        // Interior stays opaque; border texels rotated outside the frame go
+        // transparent (donor transparent-outside warp, not alpha damage:
+        // every transparent texel samples outside the source rect).
+        for y in 8..24 {
+            for x in 8..24 {
+                assert_eq!(a[(y * 32 + x) * 4 + 3], 255, "interior stays opaque");
+            }
+        }
+    }
+
+    #[test]
+    fn test_twirl_effect_dispatch_end_to_end() {
+        // Full dispatch path: kind "twirl" with true warp params reaches the
+        // vendored kernel (not the CSS approximation).
+        let renderer = TimelineRenderer::new(32, 32);
+        let mut px = vec![0u8; 32 * 32 * 4];
+        for y in 0..32 {
+            for x in 0..32 {
+                let i = (y * 32 + x) * 4;
+                px[i] = if x < 16 { 255 } else { 0 };
+                px[i + 1] = if y < 16 { 255 } else { 0 };
+                px[i + 2] = 64;
+                px[i + 3] = 255;
+            }
+        }
+        let plain = px.clone();
+        let effect = EvaluatedEffect {
+            effect_id: "e".to_string(),
+            kind: "twirl".to_string(),
+            params: EffectParams {
+                twirl_angle_deg: 180.0,
+                twirl_radius_px: 500.0,
+                twirl_cx_pct: 50.0,
+                twirl_cy_pct: 50.0,
+                ..Default::default()
+            },
+            order: 0,
+            technology_family: TechnologyFamily::Native,
+            pipeline_stage: PipelineStage::PreCrop,
+            masks: Vec::new(),
+            text: String::new(),
+        };
+        renderer
+            .apply_effects(&mut px, 32, 32, &[effect], 0, "twirl-e2e", false)
+            .unwrap();
+        assert_ne!(px, plain, "dispatch must apply the real warp");
+    }
+
+    fn quadrant_fixture() -> Vec<u8> {
+        // 32×32 quadrants: TL red, TR green, BL blue, BR white, opaque.
+        let mut px = vec![0u8; 32 * 32 * 4];
+        for y in 0..32 {
+            for x in 0..32 {
+                let i = (y * 32 + x) * 4;
+                let (r, g, b) = match (x < 16, y < 16) {
+                    (true, true) => (255, 0, 0),
+                    (false, true) => (0, 255, 0),
+                    (true, false) => (0, 0, 255),
+                    (false, false) => (255, 255, 255),
+                };
+                px[i] = r;
+                px[i + 1] = g;
+                px[i + 2] = b;
+                px[i + 3] = 255;
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn test_distort_identity_params_are_exact() {
+        // Every Batch A kernel must be byte-identical at neutral params.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            assert_eq!(buf, src);
+        };
+        run(Box::new(|b| {
+            apply_wave_warp(b, 32, 32, 0.0, 120.0, 90.0, 0.0, 0.0)
+        }));
+        run(Box::new(|b| {
+            apply_lens_distortion(b, 32, 32, 0.0, 0.0, 0.0)
+        }));
+        run(Box::new(|b| apply_spherize(b, 32, 32, 0.0, 0.0, 50.0, 50.0)));
+        run(Box::new(|b| apply_offset(b, 32, 32, 0.0, 0.0, 0.0)));
+        run(Box::new(|b| {
+            apply_magnify(b, 32, 32, 100.0, 50.0, 50.0, 100.0, false, 0.0, 100.0, 0.0)
+        }));
+        run(Box::new(|b| {
+            apply_turbulent_displace(
+                b,
+                32,
+                32,
+                0,
+                0.0,
+                50.0,
+                vendor::turbulent::TurbulentOffset::LegacyScalar(0.0),
+                1.0,
+                0.0,
+                false,
+                1.0,
+                1.0,
+                1,
+            )
+        }));
+        run(Box::new(|b| {
+            apply_corner_pin(b, 32, 32, [0.0, 0.0, 100.0, 0.0, 100.0, 100.0, 0.0, 100.0]);
+        }));
+    }
+
+    #[test]
+    fn test_blur_keying_identity_params_are_exact() {
+        // Every Batch B/C kernel must be byte-identical at neutral params.
+        // Keying identity uses an absent key color (magenta) at zero tolerance.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            assert_eq!(buf, src);
+        };
+        run(Box::new(|b| {
+            apply_bokeh_blur(b, 32, 32, 0.0, 4.0, 0.0, 50.0, 80.0)
+        }));
+        run(Box::new(|b| {
+            apply_channel_blur(b, 32, 32, [0.0, 0.0, 0.0, 0.0], false, 0.0)
+        }));
+        run(Box::new(|b| apply_compound_blur(b, 32, 32, 0.0, false)));
+        run(Box::new(|b| {
+            apply_focus_blur(b, 32, 32, 0.0, 50.0, 50.0, 0.0, 0.0, 1000.0, 1000.0, false)
+        }));
+        run(Box::new(|b| {
+            // Spill/choke/soften 0 here: spill rebalances the key channel and
+            // cleanup blurs touch edges even at zero tolerance, so neutrality
+            // needs all three at 0 (tolerance 0 keeps every fixture color:
+            // all sit beyond tol 0.08 from magenta).
+            apply_ultra_key(
+                b,
+                32,
+                32,
+                [255.0, 0.0, 255.0],
+                0.0,
+                0.0,
+                45.0,
+                10.0,
+                50.0,
+                0.0,
+                10.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                50.0,
+                25.0,
+                50.0,
+                50.0,
+                100.0,
+                0.0,
+                100.0,
+            )
+        }));
+        run(Box::new(|b| {
+            apply_color_key(b, [255.0, 0.0, 255.0], 0.0, 0.0)
+        }));
+        // Luma identity is threshold 0 / cutoff 0 (keeps every non-black
+        // pixel); 100/0 is a real ramp, not a no-op.
+        run(Box::new(|b| apply_luma_key(b, 0.0, 0.0)));
+    }
+
+    fn dispatch_one(kind: &str, params: EffectParams) {
+        // Full dispatch path: `apply_effects` must route `kind` to the real
+        // kernel (not a no-op) — pixels must change on the quadrant fixture.
+        let renderer = TimelineRenderer::new(32, 32);
+        let mut px = quadrant_fixture();
+        let effect = EvaluatedEffect {
+            effect_id: "e".to_string(),
+            kind: kind.to_string(),
+            params,
+            order: 0,
+            technology_family: TechnologyFamily::Native,
+            pipeline_stage: PipelineStage::PreCrop,
+            masks: Vec::new(),
+            text: String::new(),
+        };
+        renderer
+            .apply_effects(&mut px, 32, 32, &[effect], 0, "batch-bc-e2e", false)
+            .unwrap();
+        assert_ne!(px, quadrant_fixture(), "{kind} dispatch must change pixels");
+    }
+
+    #[test]
+    fn test_blur_keying_dispatch_end_to_end() {
+        // Bokeh over quadrant edges: taps reach across the quadrant boundary.
+        dispatch_one(
+            "bokeh-blur",
+            EffectParams {
+                bokeh_amount: 12.0,
+                bokeh_shape: 0.0,
+                bokeh_highlight: 0.0,
+                bokeh_threshold: 80.0,
+                ..Default::default()
+            },
+        );
+        // Channel: red-only blur bleeds red across the vertical boundary.
+        dispatch_one(
+            "channel-blur",
+            EffectParams {
+                channel_blur: [30.0, 0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        );
+        // Compound: own-luminance variable blur (white quadrant blurs most).
+        dispatch_one(
+            "compound-blur",
+            EffectParams {
+                compound_max: 60.0,
+                ..Default::default()
+            },
+        );
+        // Focus: tiny center, huge feather — edges blur, center holds shape
+        // but the test only needs proof the kernel ran through dispatch.
+        dispatch_one(
+            "focus-blur",
+            EffectParams {
+                focus_amount: 60.0,
+                focus_cx_pct: 50.0,
+                focus_cy_pct: 50.0,
+                focus_size_px: 2.0,
+                focus_feather_px: 40.0,
+                ..Default::default()
+            },
+        );
+        // Ultra: default green key removes the green quadrant.
+        dispatch_one(
+            "ultra-key",
+            EffectParams {
+                ultra_key_color: [0.0, 204.0, 51.0],
+                ultra_transparency: 45.0,
+                ultra_highlight: 10.0,
+                ultra_shadow: 50.0,
+                ultra_tolerance: 50.0,
+                ultra_pedestal: 10.0,
+                ultra_choke: 0.0,
+                ultra_soften: 0.0,
+                ultra_spill: 0.0,
+                ..Default::default()
+            },
+        );
+        // Color key: pure blue key removes the blue quadrant.
+        dispatch_one(
+            "color-key",
+            EffectParams {
+                color_key_color: [0.0, 0.0, 255.0],
+                color_tolerance: 100.0,
+                color_feather: 10.0,
+                ..Default::default()
+            },
+        );
+        // Luma: threshold 50 / cutoff 10 — mid-tones partially key.
+        dispatch_one(
+            "luma-key",
+            EffectParams {
+                luma_threshold: 50.0,
+                luma_cutoff: 10.0,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_wave1_identity_params_are_exact() {
+        // Every Wave 1 kernel must be byte-identical at neutral params.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            assert_eq!(buf, src);
+        };
+        // Black & white has no neutral (it always grays); covered by the
+        // dispatch test below.
+        run(Box::new(|b| apply_gamma_correction(b, 10.0)));
+        run(Box::new(|b| {
+            apply_channel_mix(
+                b,
+                [
+                    100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0,
+                ],
+                false,
+            )
+        }));
+        run(Box::new(|b| {
+            // Reversed with similarity 0 keeps every pixel (nothing is
+            // within distance 0 of magenta, reversed keeps all).
+            apply_color_pass(b, [255.0, 0.0, 255.0], 0.0, true)
+        }));
+        run(Box::new(|b| {
+            apply_color_replace(b, 0.0, false, [255.0, 0.0, 255.0], [0.0, 0.0, 255.0])
+        }));
+        run(Box::new(|b| {
+            apply_alpha_adjust(b, 100.0, false, false, false)
+        }));
+        // Double flip is identity (each single flip is verified by swap tests).
+        run(Box::new(|b| {
+            apply_hflip(b, 32, 32);
+            apply_hflip(b, 32, 32);
+        }));
+        run(Box::new(|b| {
+            apply_vflip(b, 32, 32);
+            apply_vflip(b, 32, 32);
+        }));
+        // Logo cutout identity: black background at threshold 0 — every
+        // fixture pixel differs fully from black, so all survive exactly.
+        run(Box::new(|b| {
+            apply_logo_cutout(b, 1.0, [0.0, 0.0, 0.0], 0.0, 10.0, false, false)
+        }));
+    }
+
+    #[test]
+    fn test_wave1_dispatch_end_to_end() {
+        // Black & white: quadrants become gray.
+        dispatch_one("black-white", EffectParams::default());
+        // Gamma 20 (exponent 2) on mid-tones: saturated primaries are fixed
+        // points of any gamma, so this needs its own mid-tone buffer.
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = vec![0u8; 32 * 32 * 4];
+            for p in px.chunks_exact_mut(4) {
+                p[0] = 180;
+                p[1] = 90;
+                p[2] = 45;
+                p[3] = 255;
+            }
+            let effect = EvaluatedEffect {
+                effect_id: "e".to_string(),
+                kind: "gamma-correction".to_string(),
+                params: EffectParams {
+                    gamma_value: 20.0,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "gamma-e2e", false)
+                .unwrap();
+            // 180^2 → 127, 90^2 → 31, 45^2 → 7 (in 0..255).
+            assert_eq!((px[0], px[1], px[2]), (127, 31, 7));
+        }
+        // Channel mix: swap red/blue rows.
+        dispatch_one(
+            "channel-mix",
+            EffectParams {
+                mix_matrix: [
+                    0.0, 0.0, 100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0,
+                ],
+                ..Default::default()
+            },
+        );
+        // Color pass: keep red only.
+        dispatch_one(
+            "color-pass",
+            EffectParams {
+                pass_key_color: [255.0, 0.0, 0.0],
+                pass_similarity: 10.0,
+                ..Default::default()
+            },
+        );
+        // Color replace: red becomes blue (solid).
+        dispatch_one(
+            "color-replace",
+            EffectParams {
+                replace_similarity: 100.0,
+                replace_solid: true,
+                replace_target: [255.0, 0.0, 0.0],
+                replace_color: [0.0, 0.0, 255.0],
+                ..Default::default()
+            },
+        );
+        // Alpha adjust: halve opacity.
+        dispatch_one(
+            "alpha-adjust",
+            EffectParams {
+                alpha_opacity: 50.0,
+                ..Default::default()
+            },
+        );
+        // Flips swap halves on the quadrant fixture.
+        dispatch_one("horizontal-flip", EffectParams::default());
+        dispatch_one("vertical-flip", EffectParams::default());
+        // Logo cutout on white: white quadrant keys out.
+        dispatch_one(
+            "logo-cutout",
+            EffectParams {
+                logo_bg: 0.0,
+                logo_color: [255.0, 255.0, 255.0],
+                logo_threshold: 5.0,
+                logo_softness: 10.0,
+                logo_unmult: true,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_wave3_stylize_identity_params_are_exact() {
+        // Kernels that early-return at neutral params are byte-identical.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            assert_eq!(buf, src);
+        };
+        // No stroke length and no brush size: nothing sampled.
+        run(Box::new(|b| {
+            apply_brush_strokes(b, 32, 32, 135.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0)
+        }));
+        // Zero border: donor early return.
+        run(Box::new(|b| {
+            apply_roughen_edges(
+                b,
+                32,
+                32,
+                0.0,
+                [204.0, 128.0, 51.0],
+                0.0,
+                1.0,
+                100.0,
+                100.0,
+                0.0,
+                0.0,
+                0.0,
+                2.0,
+                0.0,
+                0.0,
+            )
+        }));
+        // Closed strobe gate: kernel skips.
+        run(Box::new(|b| {
+            apply_strobe(b, false, [255.0, 255.0, 255.0], 0.0)
+        }));
+        // Zero stroke width: donor early return.
+        run(Box::new(|b| {
+            apply_stroke(b, 32, 32, [255.0, 255.0, 255.0], 0.0, 0.0, 100.0, false)
+        }));
+    }
+
+    #[test]
+    fn test_wave3_linear_kernels_hold_neutral_within_roundtrip() {
+        // Kernels that run through linear-light space pick up at most ±1
+        // per channel from the sRGB roundtrip at neutral params.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            let max: u8 = buf
+                .iter()
+                .zip(src.iter())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0);
+            assert!(max <= 1, "roundtrip drift {max} exceeds ±1");
+        };
+        // Zero relief: no offset, zero luma difference.
+        run(Box::new(|b| {
+            apply_color_emboss(b, 32, 32, 45.0, 0.0, 100.0, 0.0)
+        }));
+        // Full blend with original: output equals input.
+        run(Box::new(|b| apply_find_edges(b, 32, 32, false, 100.0)));
+    }
+
+    #[test]
+    fn test_wave3_stylize_dispatch_end_to_end() {
+        // Brush strokes average neighbourhoods: quadrant edges move.
+        dispatch_one(
+            "brush-strokes",
+            EffectParams {
+                brush_angle_deg: 135.0,
+                brush_size: 2.0,
+                brush_length: 10.0,
+                brush_density: 1.0,
+                brush_randomness: 1.0,
+                brush_surface: 0.0,
+                brush_blend: 0.0,
+                ..Default::default()
+            },
+        );
+        // Emboss relief picks up the quadrant edges.
+        dispatch_one(
+            "color-emboss",
+            EffectParams {
+                emboss_dir_deg: 45.0,
+                emboss_relief: 1.0,
+                emboss_contrast: 100.0,
+                emboss_blend: 0.0,
+                ..Default::default()
+            },
+        );
+        // Roughen erodes alpha edges: cut the fixture in half first, so
+        // the depth gradient at the cut drives visible erosion.
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = quadrant_fixture();
+            for y in 0..32 {
+                for x in 0..16 {
+                    px[(y * 32 + x) * 4 + 3] = 0;
+                }
+            }
+            let effect = EvaluatedEffect {
+                effect_id: "e".to_string(),
+                kind: "roughen-edges".to_string(),
+                params: EffectParams {
+                    rough_edge_type: 0.0,
+                    rough_edge_color: [204.0, 128.0, 51.0],
+                    rough_border_px: 8.0,
+                    rough_sharp: 1.0,
+                    rough_influence: 100.0,
+                    rough_scale_pct: 100.0,
+                    rough_stretch: 0.0,
+                    rough_off_x: 0.0,
+                    rough_off_y: 0.0,
+                    rough_complexity: 2.0,
+                    rough_evolution_deg: 0.0,
+                    rough_seed: 0.0,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            let before = px.clone();
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "roughen-e2e", false)
+                .unwrap();
+            assert_ne!(px, before, "roughen dispatch must erode the cut edge");
+        }
+        // Mosaic blocks the quadrants (7 blocks tile across the 16px
+        // seam; 10 would align exactly with it and stay invisible).
+        dispatch_one(
+            "mosaic",
+            EffectParams {
+                mosaic_bx: 7.0,
+                mosaic_by: 7.0,
+                mosaic_soft: 0.0,
+                ..Default::default()
+            },
+        );
+        // Find edges: Sobel response at the quadrant boundaries.
+        dispatch_one(
+            "find-edges",
+            EffectParams {
+                edge_invert: false,
+                edge_blend: 0.0,
+                ..Default::default()
+            },
+        );
+        // Strobe gate open: full recolour toward white.
+        dispatch_one(
+            "strobe",
+            EffectParams {
+                strobe_color: [255.0, 255.0, 255.0],
+                strobe_blend: 0.0,
+                strobe_on: true,
+                ..Default::default()
+            },
+        );
+        // Stroke needs an alpha edge inside the frame: clear the left half,
+        // outline the cut with an inside stroke.
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = quadrant_fixture();
+            for y in 0..32 {
+                for x in 0..16 {
+                    px[(y * 32 + x) * 4 + 3] = 0;
+                }
+            }
+            let effect = EvaluatedEffect {
+                effect_id: "e".to_string(),
+                kind: "stroke".to_string(),
+                params: EffectParams {
+                    stroke_color: [255.0, 255.0, 255.0],
+                    stroke_width_px: 4.0,
+                    stroke_position: 2.0,
+                    stroke_opacity: 100.0,
+                    stroke_only: false,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            let before = px.clone();
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "stroke-e2e", false)
+                .unwrap();
+            assert_ne!(px, before, "stroke dispatch must paint the cut edge");
+        }
+        // Mosaic is deterministic across runs.
+        let mut a = quadrant_fixture();
+        let mut b = quadrant_fixture();
+        apply_mosaic(&mut a, 32, 32, 7.0, 7.0, 50.0);
+        apply_mosaic(&mut b, 32, 32, 7.0, 7.0, 50.0);
+        assert_eq!(a, b);
+        assert_ne!(a, quadrant_fixture());
+    }
+
+    #[test]
+    fn test_wave3_batch4_dispatch_end_to_end() {
+        // vendor/color.rs: vignette darkens the frame corners.
+        dispatch_one(
+            "vignette",
+            EffectParams {
+                vignette_amount: -100.0,
+                vignette_midpoint: 50.0,
+                vignette_roundness: 0.0,
+                vignette_feather: 100.0,
+                vignette_color: [0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        );
+        // Cineon log→linear remaps intermediate code values (the quadrant
+        // fixture is pure 0/1, which the density maps back to itself, so this
+        // case uses a ramp where the remap is visible).
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = vec![0u8; 32 * 32 * 4];
+            for y in 0..32 {
+                for x in 0..32 {
+                    let i = (y * 32 + x) * 4;
+                    px[i] = (x * 8) as u8;
+                    px[i + 1] = (x * 8) as u8;
+                    px[i + 2] = (x * 8) as u8;
+                    px[i + 3] = 255;
+                }
+            }
+            let before = px.clone();
+            let effect = EvaluatedEffect {
+                effect_id: "e".into(),
+                kind: "cineon-converter".to_string(),
+                params: EffectParams {
+                    cineon_mode: 0.0,
+                    cineon_black10: 95.0,
+                    cineon_white10: 685.0,
+                    cineon_black_internal: 0.0,
+                    cineon_white_internal: 255.0,
+                    cineon_gamma: 1.7,
+                    cineon_rolloff: 20.0,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "b4-cineon-e2e", false)
+                .unwrap();
+            assert_ne!(px, before, "cineon-converter dispatch must change pixels");
+        }
+        // Noise grain shifts the frame pixels (amount > 0, so never a no-op).
+        dispatch_one(
+            "noise",
+            EffectParams {
+                noise_amount: 100.0,
+                noise_colored: true,
+                noise_clip: true,
+                noise_grain_size: 2.0,
+                noise_t: 0.5,
+                ..Default::default()
+            },
+        );
+        // vendor/rounded_crop.rs: cropping shrinks the opaque bbox.
+        dispatch_one(
+            "rounded-crop",
+            EffectParams {
+                rp_left: 10.0,
+                rp_top: 10.0,
+                rp_right: 10.0,
+                rp_bottom: 10.0,
+                rp_radius: 4.0,
+                rp_feather: 1.0,
+                rp_border: 0.0,
+                rp_border_color: [255.0, 255.0, 255.0],
+                ..Default::default()
+            },
+        );
+        // vendor/clone.rs: 2×2 grid resamples the frame.
+        dispatch_one(
+            "clone",
+            EffectParams {
+                clone_columns: 2.0,
+                clone_rows: 2.0,
+                clone_gap: 0.0,
+                clone_mirror: false,
+                ..Default::default()
+            },
+        );
+        // vendor/auto_align.rs: aligning to the left edge moves content that
+        // does not already touch it. The quadrant fixture is fully opaque and
+        // full-frame, so the bbox is the whole frame and the translate is 0;
+        // use an inset content bbox instead.
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = quadrant_fixture();
+            // Inset the content: clear a 6px transparent gutter all round.
+            for y in 0..32 {
+                for x in 0..32 {
+                    if y < 6 || y >= 26 || x < 6 || x >= 26 {
+                        let i = (y * 32 + x) * 4;
+                        px[i] = 0;
+                        px[i + 1] = 0;
+                        px[i + 2] = 0;
+                        px[i + 3] = 0;
+                    }
+                }
+            }
+            let before = px.clone();
+            let effect = EvaluatedEffect {
+                effect_id: "e".into(),
+                kind: "auto-align".to_string(),
+                params: EffectParams {
+                    aa_horizontal: 1.0,
+                    aa_vertical: 1.0,
+                    aa_margin_x: 0.0,
+                    aa_margin_y: 0.0,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "b4-align-e2e", false)
+                .unwrap();
+            assert_ne!(px, before, "auto-align dispatch must move the content");
+        }
+    }
+
+    #[test]
+    fn test_wave3_batch4_neutral_params_are_noops() {
+        // Every Batch 4 effect must be a byte-exact no-op at neutral params,
+        // matching the registry defaults the panel ships with.
+        let src = quadrant_fixture();
+        let cases: Vec<(&str, EffectParams)> = vec![
+            (
+                "vignette",
+                EffectParams {
+                    vignette_amount: 0.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "noise",
+                EffectParams {
+                    noise_amount: 0.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "clone",
+                EffectParams {
+                    clone_columns: 1.0,
+                    clone_rows: 1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "auto-align",
+                EffectParams {
+                    aa_horizontal: 0.0,
+                    aa_vertical: 0.0,
+                    ..Default::default()
+                },
+            ),
+        ];
+        for (kind, params) in cases {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = src.clone();
+            let effect = EvaluatedEffect {
+                effect_id: "e".into(),
+                kind: kind.to_string(),
+                params,
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "b4-neutral", false)
+                .unwrap();
+            assert_eq!(px, src, "{kind} must be a no-op at neutral params");
+        }
+        // A full-frame crop with no feather and no border is also a no-op.
+        let renderer = TimelineRenderer::new(32, 32);
+        let mut px = src.clone();
+        let effect = EvaluatedEffect {
+            effect_id: "e".into(),
+            kind: "rounded-crop".to_string(),
+            params: EffectParams {
+                rp_left: 0.0,
+                rp_top: 0.0,
+                rp_right: 0.0,
+                rp_bottom: 0.0,
+                rp_radius: 0.0,
+                rp_feather: 0.0,
+                rp_border: 0.0,
+                rp_border_color: [0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            order: 0,
+            technology_family: TechnologyFamily::Native,
+            pipeline_stage: PipelineStage::PreCrop,
+            masks: Vec::new(),
+            text: String::new(),
+        };
+        renderer
+            .apply_effects(&mut px, 32, 32, &[effect], 0, "b4-rc-neutral", false)
+            .unwrap();
+        assert_eq!(px, src, "rounded-crop must be a no-op at a full frame");
+    }
+
+    #[test]
+    fn test_wave3_lights_identity_params_hold_within_roundtrip() {
+        // Zero intensity adds zero light; RGB split early-returns at zero
+        // amount. Linear-space kernels hold within the sRGB roundtrip.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            let max: u8 = buf
+                .iter()
+                .zip(src.iter())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0);
+            assert!(max <= 1, "roundtrip drift {max} exceeds ±1");
+        };
+        run(Box::new(|b| {
+            apply_echo_glow(
+                b,
+                32,
+                32,
+                60.0,
+                4.0,
+                12.0,
+                1.8,
+                0.0,
+                50.0,
+                [255.0, 217.0, 153.0],
+            )
+        }));
+        run(Box::new(|b| {
+            apply_edge_glow(b, 32, 32, 20.0, 2.0, 10.0, 0.0, [77.0, 204.0, 255.0], false)
+        }));
+        run(Box::new(|b| {
+            apply_glint(
+                b,
+                32,
+                32,
+                75.0,
+                1.0,
+                60.0,
+                45.0,
+                0.0,
+                [255.0, 255.0, 255.0],
+                0.0,
+            )
+        }));
+        run(Box::new(|b| {
+            apply_light_leaks(
+                b,
+                32,
+                32,
+                [255.0, 115.0, 26.0],
+                [255.0, 38.0, 89.0],
+                0.0,
+                100.0,
+                30.0,
+                0.0,
+                0.0,
+                0.0,
+            )
+        }));
+        run(Box::new(|b| {
+            apply_volumetric_rays(
+                b,
+                32,
+                32,
+                50.0,
+                25.0,
+                100.0,
+                50.0,
+                100.0,
+                [255.0, 242.0, 204.0],
+                false,
+            )
+        }));
+        run(Box::new(|b| {
+            apply_wonder_glow(
+                b,
+                32,
+                32,
+                60.0,
+                25.0,
+                0.0,
+                100.0,
+                false,
+                [255.0, 204.0, 128.0],
+                false,
+            )
+        }));
+        run(Box::new(|b| {
+            apply_lens_flare(
+                b,
+                32,
+                32,
+                50.0,
+                50.0,
+                0.0,
+                0.0,
+                0.0,
+                [255.0, 230.0, 191.0],
+                100.0,
+                3.0,
+            )
+        }));
+        // Zero amount early-returns: byte-exact.
+        let mut buf = src.clone();
+        apply_rgb_split(&mut buf, 32, 32, false, 0.0, 0.0, 50.0, 50.0, 0.0);
+        assert_eq!(buf, src);
+    }
+
+    #[test]
+    fn test_wave3_lights_dispatch_end_to_end() {
+        // Echo glow blooms the white quadrant.
+        dispatch_one(
+            "echo-glow",
+            EffectParams {
+                echo_threshold: 60.0,
+                echo_count: 4.0,
+                echo_radius_px: 12.0,
+                echo_spread: 1.8,
+                echo_intensity: 100.0,
+                echo_decay: 50.0,
+                echo_color: [255.0, 217.0, 153.0],
+                ..Default::default()
+            },
+        );
+        // Edge glow fires on the quadrant seams.
+        dispatch_one(
+            "edge-glow",
+            EffectParams {
+                edge_threshold: 20.0,
+                edge_width_px: 2.0,
+                edge_radius_px: 10.0,
+                edge_intensity: 150.0,
+                edge_color: [77.0, 204.0, 255.0],
+                edge_only: false,
+                ..Default::default()
+            },
+        );
+        // Glint streaks from the white quadrant.
+        dispatch_one(
+            "glint",
+            EffectParams {
+                glint_threshold: 75.0,
+                glint_rays: 1.0,
+                glint_length_px: 60.0,
+                glint_rotation_deg: 45.0,
+                glint_intensity: 100.0,
+                glint_color: [255.0, 255.0, 255.0],
+                glint_colorize: 0.0,
+                ..Default::default()
+            },
+        );
+        // Light leaks wash the frame (frozen clock at t=0).
+        dispatch_one(
+            "light-leaks",
+            EffectParams {
+                leaks_c1: [255.0, 115.0, 26.0],
+                leaks_c2: [255.0, 38.0, 89.0],
+                leaks_intensity: 70.0,
+                leaks_scale_pct: 100.0,
+                leaks_direction_deg: 30.0,
+                leaks_t: 0.0,
+                leaks_seed: 0.0,
+                leaks_mode: 0.0,
+                ..Default::default()
+            },
+        );
+        // RGB split shifts red/blue apart.
+        dispatch_one(
+            "rgb-split",
+            EffectParams {
+                rgb_radial: false,
+                rgb_amount_px: 10.0,
+                rgb_angle_deg: 0.0,
+                rgb_cx_pct: 50.0,
+                rgb_cy_pct: 50.0,
+                rgb_blend: 0.0,
+                ..Default::default()
+            },
+        );
+        // Volumetric rays from the upper-center source.
+        dispatch_one(
+            "volumetric-rays",
+            EffectParams {
+                vol_cx_pct: 50.0,
+                vol_cy_pct: 25.0,
+                vol_threshold: 60.0,
+                vol_length_pct: 50.0,
+                vol_intensity: 100.0,
+                vol_color: [255.0, 242.0, 204.0],
+                vol_only: false,
+                ..Default::default()
+            },
+        );
+        // Wonder glow blooms highlights.
+        dispatch_one(
+            "wonder-glow",
+            EffectParams {
+                wonder_threshold: 60.0,
+                wonder_radius_px: 25.0,
+                wonder_intensity: 100.0,
+                wonder_saturation: 100.0,
+                wonder_use_color: false,
+                wonder_color: [255.0, 204.0, 128.0],
+                wonder_screen: false,
+                ..Default::default()
+            },
+        );
+        // Lens flare cores at the frame center.
+        dispatch_one(
+            "lens-flare",
+            EffectParams {
+                flare_cx_pct: 50.0,
+                flare_cy_pct: 50.0,
+                flare_brightness: 100.0,
+                flare_blend: 0.0,
+                flare_lens_type: 0.0,
+                flare_color: [255.0, 230.0, 191.0],
+                flare_size_pct: 100.0,
+                flare_ghosts: 3.0,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_wave3_batch3_identity_params_hold_within_roundtrip() {
+        // Neutral params hold the frame within the sRGB roundtrip; long
+        // shadow early-returns at zero length (byte-exact).
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            let max: u8 = buf
+                .iter()
+                .zip(src.iter())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0);
+            assert!(max <= 1, "roundtrip drift {max} exceeds ±1");
+        };
+        // Full blend with original: output equals input.
+        run(Box::new(|b| {
+            apply_gradient(
+                b,
+                32,
+                32,
+                50.0,
+                0.0,
+                [0.0, 0.0, 0.0],
+                50.0,
+                100.0,
+                [255.0, 255.0, 255.0],
+                0.0,
+                0.0,
+                50.0,
+                100.0,
+            )
+        }));
+        // Zero opacity fill: output equals input.
+        run(Box::new(|b| {
+            apply_four_color_gradient(
+                b,
+                32,
+                32,
+                [255.0, 255.0, 0.0],
+                [0.0, 255.0, 0.0],
+                [255.0, 0.0, 255.0],
+                [0.0, 0.0, 255.0],
+                100.0,
+                0.0,
+            )
+        }));
+        // Unshifted drop shadow hides exactly under opaque content.
+        run(Box::new(|b| {
+            apply_drop_shadow(b, 32, 32, [0.0, 0.0, 0.0], 50.0, 135.0, 0.0, 0.0, false)
+        }));
+        // Zero swivel/tilt/distance: identity map, transparent sampling.
+        run(Box::new(|b| apply_basic_3d(b, 32, 32, 0.0, 0.0, 0.0)));
+        // Zero length early-returns: byte-exact.
+        let mut buf = src.clone();
+        apply_long_shadow(
+            &mut buf,
+            32,
+            32,
+            135.0,
+            0.0,
+            [0.0, 0.0, 0.0],
+            50.0,
+            true,
+            false,
+        );
+        assert_eq!(buf, src);
+    }
+
+    #[test]
+    fn test_wave3_batch3_dispatch_end_to_end() {
+        // Gradient ramp replaces the quadrants.
+        dispatch_one(
+            "gradient",
+            EffectParams {
+                grad_start_x_pct: 50.0,
+                grad_start_y_pct: 0.0,
+                grad_start_color: [0.0, 0.0, 0.0],
+                grad_end_x_pct: 50.0,
+                grad_end_y_pct: 100.0,
+                grad_end_color: [255.0, 255.0, 255.0],
+                grad_shape: 0.0,
+                grad_scatter: 0.0,
+                grad_midpoint: 50.0,
+                grad_blend: 0.0,
+                ..Default::default()
+            },
+        );
+        // Four-color fill replaces the quadrants.
+        dispatch_one(
+            "four-color-gradient",
+            EffectParams {
+                four_c1: [255.0, 255.0, 0.0],
+                four_c2: [0.0, 255.0, 0.0],
+                four_c3: [255.0, 0.0, 255.0],
+                four_c4: [0.0, 0.0, 255.0],
+                four_blend: 100.0,
+                four_opacity: 100.0,
+                ..Default::default()
+            },
+        );
+        // Long shadow spills into a cleared half (angle 135: down-right).
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = quadrant_fixture();
+            for y in 0..32 {
+                for x in 16..32 {
+                    px[(y * 32 + x) * 4 + 3] = 0;
+                }
+            }
+            let effect = EvaluatedEffect {
+                effect_id: "e".to_string(),
+                kind: "long-shadow".to_string(),
+                params: EffectParams {
+                    long_angle_deg: 135.0,
+                    long_length_px: 100.0,
+                    long_color: [0.0, 0.0, 0.0],
+                    long_opacity: 50.0,
+                    long_fade: true,
+                    long_only: false,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            let before = px.clone();
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "longshadow-e2e", false)
+                .unwrap();
+            assert_ne!(px, before, "long-shadow must spill into the cut half");
+        }
+        // Drop shadow shifts into a cleared half.
+        {
+            let renderer = TimelineRenderer::new(32, 32);
+            let mut px = quadrant_fixture();
+            for y in 0..32 {
+                for x in 16..32 {
+                    px[(y * 32 + x) * 4 + 3] = 0;
+                }
+            }
+            let effect = EvaluatedEffect {
+                effect_id: "e".to_string(),
+                kind: "drop-shadow".to_string(),
+                params: EffectParams {
+                    drop_color: [0.0, 0.0, 0.0],
+                    drop_opacity: 50.0,
+                    drop_direction_deg: 135.0,
+                    drop_distance_px: 5.0,
+                    drop_softness: 0.0,
+                    drop_only: false,
+                    ..Default::default()
+                },
+                order: 0,
+                technology_family: TechnologyFamily::Native,
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+                text: String::new(),
+            };
+            let before = px.clone();
+            renderer
+                .apply_effects(&mut px, 32, 32, &[effect], 0, "dropshadow-e2e", false)
+                .unwrap();
+            assert_ne!(px, before, "drop-shadow must shift into the cut half");
+        }
+        // Basic 3D swivel warps the quadrants with transparent wedges.
+        dispatch_one(
+            "basic-3d",
+            EffectParams {
+                basic_swivel_deg: 30.0,
+                basic_tilt_deg: 0.0,
+                basic_distance: 0.0,
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_transform_presets_identity_params_are_exact() {
+        // Every transform preset must be byte-identical at neutral params.
+        let src = quadrant_fixture();
+        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+            let mut buf = src.clone();
+            f(&mut buf);
+            assert_eq!(buf, src);
+        };
+        run(Box::new(|b| {
+            apply_grow_shrink(b, 32, 32, 100.0, 50.0, 50.0)
+        }));
+        run(Box::new(|b| apply_spin(b, 32, 32, 0.0, 50.0, 50.0, 100.0)));
+        run(Box::new(|b| {
+            apply_move_fx(b, 32, 32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        }));
+        run(Box::new(|b| {
+            apply_rotate_3d(b, 32, 32, 0.0, 0.0, 0.0, 0.0, 50.0, false)
+        }));
+        // Spacer with zero margins maps 1:1 (box = frame, radius 0, no fill).
+        run(Box::new(|b| {
+            apply_spacer(
+                b,
+                32,
+                32,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                true,
+                0.0,
+                false,
+                [0.0, 0.0, 0.0],
+            )
+        }));
+    }
+
+    #[test]
+    fn test_grow_scales_about_center_and_keeps_alpha() {
+        // 200% scale about the center: the center pixel survives, corners
+        // come from inside the frame (f32 pipeline, so no byte-identity).
+        let mut px = quadrant_fixture();
+        apply_grow_shrink(&mut px, 32, 32, 200.0, 50.0, 50.0);
+        // Center pixel of the top-left quadrant is red, still red.
+        let mid = (8 * 32 + 8) * 4;
+        assert_eq!((px[mid], px[mid + 1], px[mid + 2]), (255, 0, 0));
+        assert_eq!(px[mid + 3], 255);
+        // Shrinking (s<1) samples beyond the source: transparent corners.
+        let mut sm = quadrant_fixture();
+        apply_grow_shrink(&mut sm, 32, 32, 50.0, 50.0, 50.0);
+        assert_eq!(sm[3], 0, "corner must become transparent");
+    }
+
+    #[test]
+    fn test_rotate_3d_hide_back_clears_frame() {
+        // Tilt past 90° with hide-back: donor fills the frame transparent.
+        let mut px = quadrant_fixture();
+        apply_rotate_3d(&mut px, 32, 32, 0.0, 120.0, 0.0, 0.0, 50.0, true);
+        assert!(px.iter().all(|&v| v == 0), "frame must clear");
+    }
+
+    #[test]
+    fn test_spacer_insets_and_fills() {
+        // Uniform 8px margins on a 32px frame: box 16x16 centered, scaled
+        // to fit → scale 0.5, drawn 16x16 at (8,8). Corners go transparent.
+        let mut px = quadrant_fixture();
+        apply_spacer(
+            &mut px,
+            32,
+            32,
+            8.0,
+            8.0,
+            8.0,
+            8.0,
+            true,
+            0.0,
+            false,
+            [0.0, 0.0, 0.0],
+        );
+        assert_eq!(px[3], 0, "corner must be transparent");
+        let mid = (16 * 32 + 16) * 4;
+        assert_eq!(px[mid + 3], 255, "center must stay opaque");
+        // Fill paints the outside with the background colour.
+        apply_spacer(
+            &mut px,
+            32,
+            32,
+            8.0,
+            8.0,
+            8.0,
+            8.0,
+            true,
+            0.0,
+            true,
+            [255.0, 0.0, 0.0],
+        );
+        assert_eq!((px[0], px[1], px[2], px[3]), (255, 0, 0, 255));
+    }
+
+    #[test]
+    fn test_transform_presets_dispatch_end_to_end() {
+        dispatch_one(
+            "grow",
+            EffectParams {
+                grow_scale_pct: 150.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "shrink",
+            EffectParams {
+                shrink_scale_pct: 50.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "move",
+            EffectParams {
+                move_from_x: -10.0,
+                move_from_y: 0.0,
+                move_to_x: 0.0,
+                move_to_y: 0.0,
+                move_easing: 0.0,
+                move_progress: 0.0,
+                move_blur: 0.0,
+                move_span: 0.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "spin",
+            EffectParams {
+                spin_angle_deg: 45.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "wiggle",
+            EffectParams {
+                wiggle_t: 1.5,
+                wiggle_seed: 3.0,
+                wiggle_amount_px: 20.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "camera-shake",
+            EffectParams {
+                shake_t0: 0.5,
+                shake_amount_px: 20.0,
+                shake_zoom_pct: 5.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "rotate-3d",
+            EffectParams {
+                rot3d_ay_deg: 30.0,
+                rot3d_persp: 50.0,
+                ..Default::default()
+            },
+        );
+        dispatch_one(
+            "spacer",
+            EffectParams {
+                spacer_left: 8.0,
+                spacer_top: 8.0,
+                spacer_right: 8.0,
+                spacer_bottom: 8.0,
+                spacer_uniform: true,
+                spacer_radius: 0.0,
+                spacer_fill: false,
+                spacer_color: [0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn test_mirror_swaps_halves() {
+        // Angle 0: normal (1,0) about the center → right half mirrors left.
+        let mut px = quadrant_fixture();
+        apply_mirror(&mut px, 32, 32, 0.0, 50.0, 50.0);
+        // Far-right column (was green/white) now samples far-left (red/blue).
+        assert_eq!((px[(5 * 32 + 31) * 4], px[(5 * 32 + 31) * 4 + 1]), (255, 0));
+        assert_eq!(
+            (px[(20 * 32 + 31) * 4], px[(20 * 32 + 31) * 4 + 2]),
+            (0, 255)
+        );
+        // Far-left column untouched.
+        assert_eq!((px[(5 * 32 + 0) * 4], px[(5 * 32 + 0) * 4 + 1]), (255, 0));
+    }
+
+    #[test]
+    fn test_offset_wraps_content() {
+        // Shift +16 x on a 32-wide frame: left half shows old right half.
+        let mut px = quadrant_fixture();
+        apply_offset(&mut px, 32, 32, 16.0, 0.0, 0.0);
+        assert_eq!((px[(5 * 32 + 0) * 4], px[(5 * 32 + 0) * 4 + 1]), (0, 255));
+        assert_eq!((px[(5 * 32 + 16) * 4], px[(5 * 32 + 16) * 4 + 1]), (255, 0));
+        // Deterministic.
+        let mut again = quadrant_fixture();
+        apply_offset(&mut again, 32, 32, 16.0, 0.0, 0.0);
+        assert_eq!(px, again);
+    }
+
+    #[test]
+    fn test_lens_corner_pin_and_magnify_change_and_conserve() {
+        // 100-curvature lens must move corner pixels; center stays fixed.
+        let mut px = quadrant_fixture();
+        apply_lens_distortion(&mut px, 32, 32, 100.0, 0.0, 0.0);
+        assert_ne!(px, quadrant_fixture(), "lens must warp");
+        // Corner pin to a centered half box: corners go transparent, center
+        // keeps sampling the middle of the source.
+        let mut pin = quadrant_fixture();
+        apply_corner_pin(
+            &mut pin,
+            32,
+            32,
+            [25.0, 25.0, 75.0, 25.0, 75.0, 75.0, 25.0, 75.0],
+        );
+        assert_eq!(
+            (pin[3], pin[(31 * 32 + 31) * 4 + 3]),
+            (0, 0),
+            "outside quad transparent"
+        );
+        // Magnify 200% zooms (frame changes, stays deterministic); a flat
+        // field is invariant and alpha is preserved.
+        let mut mag = quadrant_fixture();
+        apply_magnify(&mut mag, 32, 32, 200.0, 50.0, 50.0, 500.0, false, 0.0, 100.0, 0.0);
+        assert_ne!(mag, quadrant_fixture(), "loupe must zoom");
+        let mut mag2 = quadrant_fixture();
+        apply_magnify(&mut mag2, 32, 32, 200.0, 50.0, 50.0, 500.0, false, 0.0, 100.0, 0.0);
+        assert_eq!(mag, mag2, "loupe must be deterministic");
+        let mut flat = vec![77u8; 16 * 16 * 4];
+        for i in 0..256 {
+            flat[i * 4 + 3] = 255;
+        }
+        let flat_before = flat.clone();
+        apply_magnify(&mut flat, 16, 16, 300.0, 50.0, 50.0, 200.0, false, 0.0, 100.0, 0.0);
+        assert_eq!(flat, flat_before, "flat field invariant under loupe");
+    }
+
+    #[test]
+    fn test_spherize_wave_turbulent_behave() {
+        // Spherize moves interior pixels; on an odd canvas the exact center
+        // texel is the fixed point.
+        let mut px = quadrant_fixture();
+        apply_spherize(&mut px, 32, 32, 100.0, 0.0, 50.0, 50.0);
+        assert_ne!(px, quadrant_fixture(), "spherize must bulge");
+        let mut odd = vec![0u8; 33 * 33 * 4];
+        for y in 0..33 {
+            for x in 0..33 {
+                let i = (y * 33 + x) * 4;
+                odd[i] = (x * 7) as u8;
+                odd[i + 1] = (y * 7) as u8;
+                odd[i + 2] = 200;
+                odd[i + 3] = 255;
+            }
+        }
+        let mid = (16 * 33 + 16) * 4;
+        let expected = [odd[mid], odd[mid + 1], odd[mid + 2], odd[mid + 3]];
+        apply_spherize(&mut odd, 33, 33, 100.0, 0.0, 50.0, 50.0);
+        assert_eq!(
+            [odd[mid], odd[mid + 1], odd[mid + 2], odd[mid + 3]],
+            expected,
+            "odd-canvas center texel is the fixed point"
+        );
+        // Wave with height 60 moves pixels deterministically.
+        let mut w1 = quadrant_fixture();
+        apply_wave_warp(&mut w1, 32, 32, 60.0, 16.0, 90.0, 0.0, 0.0);
+        assert_ne!(w1, quadrant_fixture(), "wave must displace");
+        let mut w2 = quadrant_fixture();
+        apply_wave_warp(&mut w2, 32, 32, 60.0, 16.0, 90.0, 0.0, 0.0);
+        assert_eq!(w1, w2, "wave must be deterministic");
+        // Turbulent is bounded by amount and deterministic.
+        let mut t1 = quadrant_fixture();
+        apply_turbulent_displace(
+            &mut t1,
+            32,
+            32,
+            0,
+            20.0,
+            16.0,
+            vendor::turbulent::TurbulentOffset::LegacyScalar(0.0),
+            3.0,
+            45.0,
+            false,
+            1.0,
+            1.0,
+            1,
+        );
+        assert_ne!(t1, quadrant_fixture(), "turbulent must displace");
+        let mut t2 = quadrant_fixture();
+        apply_turbulent_displace(
+            &mut t2,
+            32,
+            32,
+            0,
+            20.0,
+            16.0,
+            vendor::turbulent::TurbulentOffset::LegacyScalar(0.0),
+            3.0,
+            45.0,
+            false,
+            1.0,
+            1.0,
+            1,
+        );
+        assert_eq!(t1, t2, "turbulent must be deterministic");
+        // Alpha integrity under the transparent-outside warp: a texel is
+        // opaque exactly when its source maps inside the frame (donor
+        // `warp`/`get_or_clear`). Proved per-pixel against the kernel map.
+        let mut w3 = quadrant_fixture();
+        apply_wave_warp(&mut w3, 32, 32, 4.0, 16.0, 90.0, 0.0, 0.0);
+        let warp = vendor::wave::WaveWarp::new(4.0, 16.0, 90.0, 0.0, vendor::wave::WaveShape::Sine)
+            .expect("valid");
+        for y in 0..32 {
+            for x in 0..32 {
+                let (u, v) = warp.map(x as f64 + 0.5, y as f64 + 0.5);
+                let inside = u >= 0.0 && v >= 0.0 && u < 32.0 && v < 32.0;
+                assert_eq!(
+                    w3[(y * 32 + x) * 4 + 3] == 255,
+                    inside,
+                    "alpha must equal inside-ness at ({x},{y})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -7471,5 +13807,280 @@ mod tests {
             !src.contains("clip.transition_progress > 0.0\n                    && clip.transition_progress < 1.0"),
             "the strict gate must not come back"
         );
+    }
+
+    // ── Phase 6: temporal frame-access foundation ───────────────────────────
+
+    /// Provider whose frames are colored by whole-second bucket: second k →
+    /// (40·(k+1) mod 256, 80, 120). Lets tests assert WHICH source frame the
+    /// temporal pipeline fetched (posterize quantization, echo offsets).
+    struct SteppedTimeProvider {
+        frames: HashMap<i64, ner_decoder::VideoFrame>,
+        decode_log: std::sync::Mutex<Vec<i64>>,
+    }
+    impl SteppedTimeProvider {
+        fn new(seconds: i64) -> Self {
+            let mut frames = HashMap::new();
+            for k in 0..=seconds {
+                let mut data = vec![0u8; 4 * 4 * 4];
+                let c = [
+                    ((40 * (k + 1)) % 256) as u8,
+                    80u8,
+                    120u8,
+                    255u8,
+                ];
+                for px in data.chunks_exact_mut(4) {
+                    px.copy_from_slice(&c);
+                }
+                frames.insert(
+                    k,
+                    ner_decoder::VideoFrame {
+                        width: 4,
+                        height: 4,
+                        data,
+                        pts_ms: k as f64 * 1000.0,
+                    },
+                );
+            }
+            Self {
+                frames,
+                decode_log: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+        fn decode_count(&self, t_s: i64) -> usize {
+            self.decode_log
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .filter(|&&k| k == t_s)
+                .count()
+        }
+    }
+    impl FrameProvider for SteppedTimeProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn duration_ms(&self) -> f64 {
+            (self.frames.len() as f64) * 1000.0
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            let k = (time_ms / 1000.0).floor() as i64;
+            self.decode_log
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(k);
+            self.frames
+                .get(&k)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("no frame for second {k}"))
+        }
+    }
+
+    /// Media clip carrying the given effects, evaluated at local_time_ms.
+    fn temporal_media_clip(src: &str, local_time_ms: f64, effects: Vec<EvaluatedEffect>) -> EvaluatedClip {
+        EvaluatedClip {
+            clip_id: "temporal".to_string(),
+            clip_type: ClipType::Video,
+            visible: true,
+            z_index: 0,
+            transform: EvaluatedTransform {
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 0.0,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 4.0,
+                height: 4.0,
+                flip_x: false,
+                flip_y: false,
+            },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                blend_mode_param: None,
+            },
+            effects,
+            crop: None,
+            typography: None,
+            media: Some(MediaRef {
+                src: src.to_string(),
+                local_time_ms,
+                width: 4.0,
+                height: 4.0,
+                frame_blend: 0.0,
+}),
+            transition_opacity: 1.0,
+            additive_blend: false,
+            is_adjustment: false,
+            is_colormatte: false,
+            colormatte_color: None,
+            shape: None,
+            merged_clip_data: None,
+            track_type: "video".to_string(),
+            track_order: 0,
+            masks: vec![],
+            transition_kind: None,
+            transition_params: HashMap::new(),
+            transition_pair_clip_id: None,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
+        }
+    }
+
+    fn media_frame_at(local_time_ms: f64) -> EvaluatedFrame {
+        EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![temporal_media_clip("test://stepped.mp4", local_time_ms, vec![])],
+            frame_index: 0,
+            time_ms: local_time_ms,
+            background_color: Some([0, 0, 0, 255]),
+        }
+    }
+
+    #[test]
+    fn test_temporal_cache_dedupes_identical_seeks() {
+        let provider = SteppedTimeProvider::new(10);
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://stepped.mp4".to_string(),
+            Arc::new(SteppedTimeProvider::new(10)) as Arc<dyn FrameProvider>,
+        );
+        drop(provider);
+        // Same seek twice: the second must come from the cache, not decode.
+        let f1 = renderer.temporal_frame(&providers, "test://stepped.mp4", 2500.0).unwrap();
+        let f2 = renderer.temporal_frame(&providers, "test://stepped.mp4", 2500.0).unwrap();
+        assert_eq!(f1.data, f2.data);
+        let _ = f1;
+        let _ = f2;
+        // (Direct cache assertion: the provider inside Arc cannot be borrowed
+        // mutably; a dedicated provider instance below logs its decodes.)
+        let logging = Arc::new(LoggingProvider::default());
+        let mut providers2: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers2.insert("log://x.mp4".to_string(), logging.clone() as Arc<dyn FrameProvider>);
+        let _ = renderer.temporal_frame(&providers2, "log://x.mp4", 1000.0).unwrap();
+        let _ = renderer.temporal_frame(&providers2, "log://x.mp4", 1000.0).unwrap();
+        assert_eq!(logging.decodes(), 1, "identical seek must hit the cache once");
+    }
+
+    #[derive(Default)]
+    struct LoggingProvider {
+        decodes: std::sync::Mutex<usize>,
+    }
+    impl LoggingProvider {
+        fn decodes(&self) -> usize {
+            *self.decodes.lock().unwrap_or_else(|e| e.into_inner())
+        }
+    }
+    impl FrameProvider for LoggingProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            *self.decodes.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            let mut data = vec![255u8; 4 * 4 * 4];
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data,
+                pts_ms: 0.0,
+            })
+        }
+    }
+
+    fn temporal_effect(kind: &str) -> EvaluatedEffect {
+        EvaluatedEffect {
+            effect_id: format!("fx-{kind}"),
+            kind: kind.to_string(),
+            params: {
+                let mut p = EffectParams::default();
+                if kind == "echo" {
+                    p.echo_op_time = -2.0; // echo the previous second
+                    p.echo_op_count = 1.0;
+                    p.echo_op_start = 1.0;
+                    p.echo_op_decay = 1.0;
+                    p.echo_op_operator = 0.0; // Add
+                }
+                p
+            },
+            text: String::new(),
+            order: 0,
+            technology_family: TechnologyFamily::WebGl,
+            pipeline_stage: PipelineStage::PreCrop,
+            masks: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn test_posterize_time_replaces_frame_with_quantized_seek() {
+        // Current source time 2500 ms sits inside second 2 (blue-ish 120).
+        // Posterize at 1 fps quantizes 2.5 s → 2.0 s — same bucket here, so
+        // instead seek 7500 ms inside second 7 (color 40·8=320 mod 256 = 64).
+        // Use local_time 7500: quantized boundary at 1 fps keeps 7.0 s.
+        let renderer = TimelineRenderer::new(4, 4);
+        let provider = Arc::new(SteppedTimeProvider::new(10));
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert("test://stepped.mp4".to_string(), provider.clone() as Arc<dyn FrameProvider>);
+
+        let mut fx = temporal_effect("posterize-time");
+        fx.params.posterize_rate = 1.0; // 1 fps: hold each whole second
+        fx.params.posterize_seek_delta_ms = 0.0; // t=7.5 → q=7.0? no: floor(7.5)/1=7 → delta −500
+        // Emulate evaluation at clip-local 7.5 s:
+        fx.params.posterize_seek_delta_ms = (7.0f64 - 7.5) * 1000.0;
+
+        let clip = temporal_media_clip("test://stepped.mp4", 7500.0, vec![fx]);
+        let frame = providers
+            .get("test://stepped.mp4")
+            .unwrap()
+            .get_frame(7500.0)
+            .unwrap();
+        let mut working = frame.data.clone();
+        renderer
+            .apply_temporal_effects(&mut working, &frame, &clip, &providers, 0, false)
+            .unwrap();
+
+        // The quantized seek (7000 ms) and the current decode (7500 ms) fall
+        // in the SAME whole-second bucket, so both are bucket-7 decodes: the
+        // test's direct fetch (1) + the temporal seek (2).
+        assert_eq!(provider.decode_count(7), 2, "first temporal pass decodes once");
+        // A second pass over the same frame must be served entirely from the
+        // shared cache — no third decode.
+        renderer
+            .apply_temporal_effects(&mut working, &frame, &clip, &providers, 0, false)
+            .unwrap();
+        assert_eq!(provider.decode_count(7), 2, "second temporal pass must hit the cache");
+    }
+
+    #[test]
+    fn test_echo_composites_previous_second() {
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://stepped.mp4".to_string(),
+            Arc::new(SteppedTimeProvider::new(10)) as Arc<dyn FrameProvider>,
+        );
+
+        // Current = second 9 (r = 40·10 mod 256 = 144); echo −2 s = second 7
+        // (r = 40·8 mod 256 = 64). Add at weight 1 each: linear premult sum.
+        let clip = temporal_media_clip("test://stepped.mp4", 9500.0, vec![temporal_effect("echo")]);
+        let frame = providers
+            .get("test://stepped.mp4")
+            .unwrap()
+            .get_frame(9500.0)
+            .unwrap();
+        let mut working = frame.data.clone();
+        renderer
+            .apply_temporal_effects(&mut working, &frame, &clip, &providers, 0, false)
+            .unwrap();
+
+        // Add of two saturated colors: output differs from BOTH inputs and is
+        // brighter than each (clamped toward white in linear space).
+        let (r, g, b, _) = pixel_at(&working, 4, 2, 2);        // Add combines in LINEAR light (donor convention): sRGB 80 → linear
+        // ≈ 0.082, sum ≈ 0.164 → back to sRGB ≈ 111 (not 160). The output
+        // must differ from the plain current frame and stay sub-white.
+        assert!((g as i32 - 111).abs() <= 4, "linear-light add, got g={g}");
+        assert!(r != 144 || b != 120, "echo must change the frame");
     }
 }
