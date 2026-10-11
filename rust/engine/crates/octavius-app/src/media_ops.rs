@@ -534,8 +534,8 @@ mod tests {
         // renames the file to `<hash16>.<ext>`), then import THAT path under the
         // name the user actually picked.
         let base = dir.join("store");
-        let stored = crate::asset_store::ingest_media_file(&base, "proj", "Project", &src)
-            .expect("ingest");
+        let stored =
+            crate::asset_store::ingest_media_file(&base, "proj", "Project", &src).expect("ingest");
         assert_ne!(
             stored.path.file_name().unwrap(),
             std::ffi::OsStr::new("holiday.mov"),
@@ -549,9 +549,14 @@ mod tests {
 
         assert_eq!(imported.source_name, "holiday.mov");
         assert!(imported.renamed, "the supplied name must be applied");
-        assert_eq!(media_rows(&s).len(), 1, "a rename must not add a second row");
         assert_eq!(
-            media_rows(&s)[0].name, "holiday.mov",
+            media_rows(&s).len(),
+            1,
+            "a rename must not add a second row"
+        );
+        assert_eq!(
+            media_rows(&s)[0].name,
+            "holiday.mov",
             "the library must display the user's filename"
         );
         // The id is the identity every clip points at; a rename must not move it.
