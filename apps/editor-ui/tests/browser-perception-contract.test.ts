@@ -36,6 +36,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { sep } from "node:path";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -377,9 +378,14 @@ test("there is no second browser process, and one Octavius-owned profile", () =>
 	// `--user-data-dir` under Octavius's app data. That is what makes cookies,
 	// logins and history persist across restarts without ever touching the
 	// user's own Chrome or Edge profile.
-	const rust = rustFiles(RUST_SRC).map((file) =>
-		code(readFileSync(file, "utf8")),
-	);
+	//
+	// `src/bin/` holds DIAGNOSTIC reproducer binaries (e.g. chrome_launch_probe:
+	// "diagnostic only, never production") that deliberately mirror the
+	// production arg vector to compare spawn contexts. They are not launch
+	// paths — the invariant below therefore scans production sources only.
+	const rust = rustFiles(RUST_SRC)
+		.filter((file) => !file.includes(`${sep}bin${sep}`))
+		.map((file) => code(readFileSync(file, "utf8")));
 
 	// `user-data-dir` appears exactly once: one launch, one Octavius-owned
 	// profile. Two would be a second browser, or two browsers fighting over one.
