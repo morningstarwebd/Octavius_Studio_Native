@@ -65,7 +65,9 @@ export async function fetchDiagEvents(filter?: {
 		"octavius_browser_diag_events",
 		{
 			subsystem: filter?.subsystem ?? null,
-			launch_id: filter?.launchId ?? null,
+			// Tauri v2 maps this onto the Rust `launch_id` parameter automatically;
+			// sending snake_case here would be silently dropped.
+			launchId: filter?.launchId ?? null,
 			limit: filter?.limit ?? 200,
 		},
 	);
