@@ -1,4 +1,5 @@
 use ner_preflight::{
+    analyze_project_requirements,
     capability::{
         AnimationKind, BlendModeKind, Capability, CapabilityRegistry, ClipTypeKind, EffectKind,
         MaskType, TransitionKind, TypographyFeature,
@@ -278,15 +279,35 @@ fn test_default_registry_has_expected_effects() {
 #[test]
 fn test_default_registry_rejects_unsupported_effects() {
     let reg = CapabilityRegistry::with_currently_supported();
-    assert!(!reg.is_effect_supported("drop-shadow"));
+    // Genuinely unsupported: donor kinds with no host kernel and no
+    // `EffectKind` variant, so no backend can render them. (`drop-shadow` and
+    // `basic-3d` moved to CPU-Implemented once their vendor kernels landed —
+    // see Batch 3 and `tests/export_capability_parity.rs`.)
+    assert!(!reg.is_effect_supported("warp-stabilizer"));
+    assert!(!reg.is_effect_supported("track-matte"));
+    assert!(!reg.is_effect_supported("auto-reframe"));
+    // posterize-time joined the CPU registry in Phase 6 (vendor/temporal.rs);
+    // `flip` remains a GPU-transform (no CPU kernel).
+    assert!(reg.is_effect_supported("posterize-time"));
+    assert!(reg.is_effect_supported("echo"));
     assert!(!reg.is_effect_supported("flip"));
     // Blur/sharpen family gained CPU kernels + GPU pipelines: now supported.
     assert!(reg.is_effect_supported("camera-blur"));
     assert!(reg.is_effect_supported("directional-blur"));
     assert!(reg.is_effect_supported("reduce-interlace-flicker"));
     assert!(reg.is_effect_supported("unsharp-mask"));
-    assert!(!reg.is_effect_supported("basic-3d"));
+    // CPU-Implemented donor ports must be reported supported, not rejected:
+    // the live export preflight uses this registry and a missing kind aborts
+    // the export (`runtime/src/job.rs` Phase 0).
+    assert!(reg.is_effect_supported("drop-shadow"));
+    assert!(reg.is_effect_supported("basic-3d"));
     assert!(reg.is_effect_supported("offset"));
+    // Batch-6 gpufx adoptions (vendor/adopted.rs): CPU vendored kernels.
+    assert!(reg.is_effect_supported("crop"));
+    assert!(reg.is_effect_supported("edge-feather"));
+    assert!(reg.is_effect_supported("leave-color"));
+    assert!(reg.is_effect_supported("change-to-color"));
+    assert!(reg.is_effect_supported("transform"));
     assert!(!reg.is_effect_supported("nonexistent-effect"));
 }
 
@@ -331,9 +352,12 @@ fn test_registry_capability_enum() {
     assert!(reg.is_supported(&Capability::Effect(EffectKind::Brightness)));
     assert!(reg.is_supported(&Capability::BlendMode(BlendModeKind::Normal)));
     assert!(reg.is_supported(&Capability::Transition(TransitionKind::CrossDissolve)));
-    assert!(!reg.is_supported(&Capability::Effect(EffectKind::DropShadow)));
     assert!(reg.is_supported(&Capability::BlendMode(BlendModeKind::Multiply)));
     assert!(reg.is_supported(&Capability::Transition(TransitionKind::Wipe)));
+    // CPU-Implemented donor ports are supported on the live registry.
+    assert!(reg.is_supported(&Capability::Effect(EffectKind::DropShadow)));
+    assert!(reg.is_supported(&Capability::Effect(EffectKind::Vignette)));
+    assert!(reg.is_supported(&Capability::Effect(EffectKind::AutoAlign)));
 }
 
 #[test]
@@ -372,7 +396,13 @@ fn test_supported_lists() {
     assert!(effects.contains(&"extract"));
     assert!(effects.contains(&"lumetri-color"));
     assert!(effects.contains(&"asc-cdl"));
-    assert!(!effects.contains(&"drop-shadow"));
+    // CPU-Implemented donor ports are part of the live list.
+    assert!(effects.contains(&"drop-shadow"));
+    assert!(effects.contains(&"mosaic"));
+    assert!(effects.contains(&"vignette"));
+    // Genuinely unsupported kinds stay out.
+    assert!(!effects.contains(&"warp-stabilizer"));
+    assert!(!effects.contains(&"track-matte"));
 
     let blends = reg.supported_blend_modes();
     assert!(blends.len() >= 12);
@@ -446,9 +476,12 @@ fn test_clip_type_from_str() {
 #[test]
 fn test_check_snapshot_unsupported_effect() {
     let mut snapshot = make_sample_snapshot();
+    // A genuinely unsupported donor kind: no host kernel, no `EffectKind`
+    // variant, so no backend can render it. (`drop-shadow` is CPU-Implemented
+    // and must NOT be blocked — see `export_capability_parity.rs`.)
     snapshot.clips[0].applied_effects.push(Effect {
         id: "effect-1".into(),
-        kind: "drop-shadow".into(),
+        kind: "warp-stabilizer".into(),
         params: HashMap::new(),
         enabled: true,
     });
@@ -457,7 +490,40 @@ fn test_check_snapshot_unsupported_effect() {
     let report = checker.check_snapshot(&snapshot);
     assert!(report.has_blocking_issues());
     let blocking = report.blocking_summary();
-    assert!(blocking.iter().any(|b| b.contains("drop-shadow")));
+    assert!(blocking.iter().any(|b| b.contains("warp-stabilizer")));
+}
+
+/// The shipped CPU-Implemented effects must never be blocked by the live
+/// export preflight. This is the regression guard for the defect where
+/// `with_currently_supported()` lagged behind `cpu_supported()` and the
+/// renderer dispatch, aborting real exports at Phase 0.
+#[test]
+fn test_check_snapshot_cpu_implemented_effects_are_not_blocked() {
+    for kind in [
+        "drop-shadow",
+        "mosaic",
+        "vignette",
+        "rounded-crop",
+        "auto-align",
+        "clone",
+        "noise",
+        "corner-pin",
+    ] {
+        let mut snapshot = make_sample_snapshot();
+        snapshot.clips[0].applied_effects.push(Effect {
+            id: "effect-1".into(),
+            kind: kind.into(),
+            params: HashMap::new(),
+            enabled: true,
+        });
+        let checker = PreflightChecker::with_default_registry();
+        let report = checker.check_snapshot(&snapshot);
+        assert!(
+            !report.has_blocking_issues(),
+            "'{kind}' renders on CPU but preflight blocked it: {:?}",
+            report.blocking_summary()
+        );
+    }
 }
 
 #[test]
@@ -852,9 +918,11 @@ fn test_preflight_report_blocking_summary_empty_when_valid() {
 #[test]
 fn test_preflight_report_blocking_summary_lists_issues() {
     let mut snapshot = make_sample_snapshot();
+    // A genuinely unsupported kind (`drop-shadow` is CPU-Implemented and must
+    // pass) plus an unknown blend mode, so both issue families are exercised.
     snapshot.clips[0].applied_effects.push(Effect {
         id: "bad".into(),
-        kind: "drop-shadow".into(),
+        kind: "track-matte".into(),
         params: HashMap::new(),
         enabled: true,
     });
@@ -1075,8 +1143,13 @@ fn test_preflight_issue_debug_clone() {
 #[test]
 fn test_multiple_unsupported_effects_all_reported() {
     let mut snapshot = make_sample_snapshot();
-    // distort/FI family is supported now; use enum-only kinds.
-    for (i, kind) in ["drop-shadow", "flip", "basic-3d"].iter().enumerate() {
+    // Genuinely unsupported: donor kinds with no host kernel and no
+    // `EffectKind` variant. (`drop-shadow`, `basic-3d` and the distort/FI
+    // family are CPU-Implemented now — see `export_capability_parity.rs`.)
+    for (i, kind) in ["warp-stabilizer", "track-matte", "auto-reframe"]
+        .iter()
+        .enumerate()
+    {
         snapshot.clips[0].applied_effects.push(Effect {
             id: format!("effect-{}", i),
             kind: kind.to_string(),
@@ -1190,4 +1263,173 @@ fn test_shape_clip_is_only_a_warning() {
     let result = validate_snapshot(&snapshot);
     assert!(result.valid, "shape is partially supported — warn only");
     assert!(!result.semantic_warnings.is_empty());
+}
+
+#[test]
+fn test_batch_bc_kinds_force_cpu_backend_explicitly() {
+    // The Batch B/C + Wave 1 kinds are CPU-Implemented / GPU-Unsupported: the
+    // analyzer must report GPU unable, CPU able, and prefer CPU — the same
+    // branch job.rs uses to force `Backend::Cpu`. No silent GPU substitution.
+    let kinds = [
+        "bokeh-blur",
+        "channel-blur",
+        "compound-blur",
+        "focus-blur",
+        "ultra-key",
+        "color-key",
+        "luma-key",
+        "black-white",
+        "color-pass",
+        "gamma-correction",
+        "channel-mix",
+        "color-replace",
+        "alpha-adjust",
+        "horizontal-flip",
+        "vertical-flip",
+        "logo-cutout",
+    ];
+    let cpu = CapabilityRegistry::cpu_supported();
+    let gpu = CapabilityRegistry::gpu_supported();
+    for kind in kinds {
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must be CPU-supported"
+        );
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must NOT claim GPU support"
+        );
+    }
+    let mut snapshot = make_sample_snapshot();
+    for kind in kinds {
+        snapshot.clips[0].applied_effects.push(Effect {
+            id: format!("effect-{kind}"),
+            kind: kind.to_string(),
+            params: HashMap::new(),
+            enabled: true,
+        });
+    }
+    let report = analyze_project_requirements(&snapshot, &gpu, &cpu);
+    assert!(!report.gpu_supported, "GPU must be insufficient");
+    assert!(report.cpu_supported, "CPU must cover all seven kinds");
+    assert_eq!(report.preferred_backend(), Some("cpu"));
+    assert_eq!(report.gpu_unsupported.len(), kinds.len());
+    assert!(report.cpu_unsupported.is_empty());
+}
+
+#[test]
+fn test_wave3_stylize_kinds_force_cpu_backend_explicitly() {
+    // The Wave 3 stylize + stroke kinds are CPU-Implemented /
+    // GPU-Unsupported (vendor/stylize.rs): same forcing contract as
+    // Batch B/C. No silent GPU substitution.
+    let kinds = [
+        "brush-strokes",
+        "color-emboss",
+        "roughen-edges",
+        "mosaic",
+        "find-edges",
+        "strobe",
+        "stroke",
+    ];
+    let cpu = CapabilityRegistry::cpu_supported();
+    let gpu = CapabilityRegistry::gpu_supported();
+    for kind in kinds {
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must be CPU-supported"
+        );
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must NOT claim GPU support"
+        );
+    }
+}
+
+#[test]
+fn test_wave3_lights_kinds_force_cpu_backend_explicitly() {
+    // The Wave 3 lights kinds are CPU-Implemented / GPU-Unsupported
+    // (vendor/lights.rs): same forcing contract. No silent substitution.
+    let kinds = [
+        "echo-glow",
+        "edge-glow",
+        "glint",
+        "light-leaks",
+        "rgb-split",
+        "volumetric-rays",
+        "wonder-glow",
+        "lens-flare",
+    ];
+    let cpu = CapabilityRegistry::cpu_supported();
+    let gpu = CapabilityRegistry::gpu_supported();
+    for kind in kinds {
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must be CPU-supported"
+        );
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must NOT claim GPU support"
+        );
+    }
+}
+
+#[test]
+fn test_wave3_generate_perspective_kinds_force_cpu_backend_explicitly() {
+    // Batch 3: new generate/perspective kinds plus DropShadow + Basic3d,
+    // whose kinds pre-existed without any backend — now CPU-Implemented /
+    // GPU-Unsupported. No silent substitution.
+    let kinds = [
+        "gradient",
+        "four-color-gradient",
+        "long-shadow",
+        "drop-shadow",
+        "basic-3d",
+    ];
+    let cpu = CapabilityRegistry::cpu_supported();
+    let gpu = CapabilityRegistry::gpu_supported();
+    for kind in kinds {
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must be CPU-supported"
+        );
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must NOT claim GPU support"
+        );
+    }
+}
+
+#[test]
+fn test_wave3_batch4_kinds_force_cpu_backend_explicitly() {
+    // Batch 4: vendor/color.rs (vignette, cineon-converter, noise) plus
+    // vendor/rounded_crop.rs, vendor/clone.rs and vendor/auto_align.rs —
+    // CPU-Implemented / GPU-Unsupported. No silent GPU substitution.
+    let kinds = [
+        "vignette",
+        "cineon-converter",
+        "noise",
+        "rounded-crop",
+        "clone",
+        "auto-align",
+    ];
+    let cpu = CapabilityRegistry::cpu_supported();
+    let gpu = CapabilityRegistry::gpu_supported();
+    for kind in kinds {
+        assert!(
+            cpu.is_effect_supported(kind),
+            "{kind} must be CPU-supported"
+        );
+        assert!(
+            !gpu.is_effect_supported(kind),
+            "{kind} must NOT claim GPU support"
+        );
+    }
+    // The registry round-trips every kind through EffectKind.
+    for kind in kinds {
+        assert_eq!(
+            EffectKind::from_str(kind).map(|k| k.as_str()),
+            Some(kind),
+            "{kind} must round-trip through EffectKind"
+        );
+    }
 }
