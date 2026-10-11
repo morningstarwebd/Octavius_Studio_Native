@@ -1802,6 +1802,7 @@ mod typography_trace_tests {
     fn caption_project(typo: &EvaluatedTypography) -> ProjectState {
         let clip = Clip {
             id: "caption_1".to_string(),
+            name: "caption_1".to_string(),
             clip_type: SnapshotClipType::Caption,
             track_id: "t1".to_string(),
             display: TimeRange {
