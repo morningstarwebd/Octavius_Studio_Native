@@ -17,6 +17,8 @@ import { createTransitionEngine, TransitionEngine } from "../render/transition-e
 import { getClipSourceElement, getClipContainerStyles } from "./get-clip-source";
 import { trackRaf, untrackRaf } from "./playback-resource-counters";
 import { REGISTERED_TRANSITION_KINDS } from "../render/transition-shaders";
+import { encodeTransitionParams } from "../transitions/params";
+import { getTransitionDef } from "../data/video-transitions";
 import { useEngineSelector } from "../engine/engine-provider";
 import {
   selectTransitions,
@@ -969,7 +971,11 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
           // boundary-hold frame rendered (the random flip bug).
           const holdOutputTex = engine.execute(
             at.transition.kind, texA, texB, 1.0, renderSize,
-            at.transition.easing ?? "linear", at.transition.params,
+            at.transition.easing ?? "linear",
+            // Typed project bag → shader uniforms (colors → R/G/B,
+            // toggles → 0/1, selects → option index). Never pass the raw
+            // bag: a colour string would reach uniform1f as NaN.
+            encodeTransitionParams(getTransitionDef(at.transition.kind), at.transition.params),
           );
           if (holdOutputTex) engine.blitToCanvas(holdOutputTex, renderSize);
         }
@@ -1737,7 +1743,8 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
       progress,
       renderSize,
       at.transition.easing ?? "linear",
-      at.transition.params,
+      // Typed project bag → shader uniforms (see transitions/params.ts).
+      encodeTransitionParams(getTransitionDef(at.transition.kind), at.transition.params),
       undefined,
     );
     const shaderMs = TIMING ? performance.now() - shaderStart : 0;
