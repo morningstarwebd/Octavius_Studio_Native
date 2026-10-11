@@ -13,3 +13,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+# Source of truth for "what the CPU renderer can dispatch". Used only by
+# tests/export_capability_parity.rs to prove the live export preflight covers
+# every renderable kind (a gap there aborts export at Phase 0).
+ner-renderer.workspace = true
