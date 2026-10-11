@@ -32,6 +32,7 @@ const CH: u32 = 360;
 fn text_clip(id: &str, details: serde_json::Value, transform: SnapshotTransform) -> Clip {
     Clip {
         id: id.into(),
+        name: id.into(),
         clip_type: ClipType::Text,
         track_id: "t1".into(),
         display: TimeRange {
@@ -106,7 +107,7 @@ fn frame_ctx(time_ms: f64) -> FrameContext {
         fps: 30.0,
         width: CW,
         height: CH,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     }
 }
