@@ -67,6 +67,11 @@ import { engineStore } from "../engine/engine-core";
 import type { Clip, Transition } from "../engine/engine-core";
 import { selectSelectedTransition } from "../engine/selectors";
 import { getTransitionDef } from "../data/video-transitions";
+import {
+  readBoolParam,
+  readNumberParam,
+  readStringParam,
+} from "../transitions/params";
 import { usePresetStore, DEFAULT_PRESETS } from "../store/use-preset-store";
 
 const EDIT_OBJECT = "EDIT_OBJECT";
@@ -751,25 +756,27 @@ const TransitionEditPanel: React.FC<{ transition: Transition }> = ({ transition 
                     min={ctrl.min ?? 0}
                     max={ctrl.max ?? 1}
                     step={ctrl.step ?? 0.01}
-                    value={transition.params[ctrl.key] ?? (typeof ctrl.default === 'number' ? ctrl.default : 0)}
+                    value={readNumberParam(transition.params, ctrl)}
                     onChange={(e) => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: Number(e.target.value) } }))}
                     className="flex-1 accent-primary h-1"
                   />
                   <span className="text-[10px] tabular-nums w-10 text-right">
-                    {(transition.params[ctrl.key] ?? (typeof ctrl.default === 'number' ? ctrl.default : 0)).toFixed(2)}
+                    {readNumberParam(transition.params, ctrl).toFixed(2)}
                   </span>
                 </div>
               )}
               {ctrl.type === "select" && ctrl.options && (() => {
-                // Convert between string option values and numeric indices for WebGL uniforms
-                const currentVal = transition.params[ctrl.key];
-                const currentIdx = typeof currentVal === 'number'
-                  ? currentVal
-                  : ctrl.options.findIndex((o) => o.value === ctrl.default);
+                // Selects store the option VALUE; the shader uniform is its
+                // index (see transitions/params.ts encodeTransitionParams).
+                const currentValue = readStringParam(transition.params, ctrl);
+                const currentIdx = ctrl.options.findIndex((o) => o.value === currentValue);
                 return (
                   <select
                     value={String(currentIdx >= 0 ? currentIdx : 0)}
-                    onChange={(e) => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: Number(e.target.value) } }))}
+                    onChange={(e) => {
+                      const opt = ctrl.options?.[Number(e.target.value)];
+                      if (opt) dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: opt.value } }));
+                    }}
                     className="h-6 text-[10px] bg-transparent border border-border/40 rounded px-1.5"
                   >
                     {ctrl.options.map((opt, idx) => (
@@ -778,6 +785,26 @@ const TransitionEditPanel: React.FC<{ transition: Transition }> = ({ transition 
                   </select>
                 );
               })()}
+              {ctrl.type === "color" && (
+                <input
+                  type="color"
+                  value={readStringParam(transition.params, ctrl) || "#000000"}
+                  onChange={(e) => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: e.target.value } }))}
+                  className="w-6 h-6 rounded cursor-pointer border border-border/40"
+                />
+              )}
+              {ctrl.type === "toggle" && (
+                <button
+                  onClick={() => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: !readBoolParam(transition.params, ctrl) } }))}
+                  className={`w-9 h-4 rounded-full transition-colors ${
+                    readBoolParam(transition.params, ctrl) ? "bg-primary" : "bg-muted"
+                  }`}
+                >
+                  <div className={`w-3 h-3 rounded-full bg-white transition-transform mx-0.5 ${
+                    readBoolParam(transition.params, ctrl) ? "translate-x-4" : ""
+                  }`} />
+                </button>
+              )}
             </label>
           ))}
         </div>
