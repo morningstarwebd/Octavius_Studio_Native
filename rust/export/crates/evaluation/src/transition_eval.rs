@@ -657,6 +657,7 @@ mod tests {
     fn make_clip(id: &str, display: (f64, f64), trim: (f64, f64)) -> ner_snapshot::Clip {
         ner_snapshot::Clip {
             id: id.to_string(),
+            name: id.to_string(),
             clip_type: ClipType::Video,
             track_id: "track-1".to_string(),
             display: TimeRange {
@@ -744,7 +745,7 @@ mod tests {
             fps: 30.0,
             width: 1920,
             height: 1080,
-            cancel_token: CancellationToken::new(),
+            cancellation: CancellationToken::new(),
             measurer: None,
         };
         let progress = compute_transition_progress(&t, &overlap, &ctx);
