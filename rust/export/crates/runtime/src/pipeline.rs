@@ -457,7 +457,7 @@ pub async fn run_export_job(
             fps: fps as f64,
             width: settings.width,
             height: settings.height,
-            cancel_token: EvalCancellationToken::new(),
+            cancellation: EvalCancellationToken::new(),
             measurer: Some(font_store.clone()),
         };
         let evaluated = eval_engine.evaluate(&project, &ctx);
