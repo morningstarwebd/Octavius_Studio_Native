@@ -818,6 +818,102 @@ class PitchProcessor extends AudioWorkletProcessor {
   }
 }
 registerProcessor('pitch-processor', PitchProcessor);
+
+// ═══ TubeCompressorProcessor ═════════════════════════════════════════════
+// Tube-modeled compressor — the donor TubeCompressor (multiband.rs:533-621)
+// and the Rust export stage (crates/audio rack.rs TubeCompressor) verbatim:
+// stereo-linked RMS detector (5 ms averaging), fixed 10 dB quadratic soft
+// knee, program-dependent release (the slow envelope shortens the release
+// time constant up to 2×), tanh(0.5x)/0.5 tube saturation, output gain.
+// This is the PREVIEW path; export runs the identical Rust stage.
+class TubeCompressorProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      { name: "thresholdDb", defaultValue: -20, minValue: -60, maxValue: 0, automationRate: "k-rate" },
+      { name: "ratio", defaultValue: 4, minValue: 1, maxValue: 30, automationRate: "k-rate" },
+      { name: "attackMs", defaultValue: 10, minValue: 0.1, maxValue: 500, automationRate: "k-rate" },
+      { name: "releaseMs", defaultValue: 100, minValue: 1, maxValue: 5000, automationRate: "k-rate" },
+    ];
+  }
+  constructor() {
+    super();
+    this.p = { thresholdDb: -20, ratio: 4, attackMs: 10, releaseMs: 100, outputDb: 0 };
+    // Donor state: measured square (ms), gain-reduction envelope (env),
+    // slow program envelope (slow). Output gain is a native node downstream.
+    this.ms = 0; this.env = 0; this.slow = 0;
+    this._h = __mkHealth("tube-compressor-processor");
+    this.port.onmessage = (e) => Object.assign(this.p, __sanMsg(e.data || {}));
+  }
+  _coef(ms) {
+    if (ms <= 0) return 0;
+    return Math.exp(-1 / ((ms / 1000) * sampleRate));
+  }
+  _blockParams(parameters) {
+    const p = parameters || {};
+    return {
+      thresholdDb: __readBlockParam(p, "thresholdDb", this.p.thresholdDb),
+      ratio: __readBlockParam(p, "ratio", this.p.ratio),
+      attackMs: __readBlockParam(p, "attackMs", this.p.attackMs),
+      releaseMs: __readBlockParam(p, "releaseMs", this.p.releaseMs),
+    };
+  }
+  // Donor static curve with a quadratic soft knee (dynamics.rs:21-30);
+  // knee is fixed at 10 dB (TUBE_KNEE).
+  _curve(x, threshold, ratio) {
+    const knee = 10;
+    const d = x - threshold;
+    if (knee > 0 && 2 * Math.abs(d) <= knee) {
+      return x + ((1 / ratio - 1) * Math.pow(d + knee / 2, 2)) / (2 * knee);
+    }
+    if (d > 0) return threshold + d / ratio;
+    return x;
+  }
+  process(inputs, outputs, parameters) {
+    const out = outputs[0];
+    if (!out || out.length === 0) return true;
+    const frames = out[0].length;
+    const s = __stageInput(this, this._h, inputs[0], out, frames);
+    if (!s) { __stageEpilogue(this, this._h, out, frames); return true; }
+    const L = s[0], R = s[1];
+    const oL = out[0], oR = out[1] || out[0];
+    const bp = this._blockParams(parameters);
+    const t = bp.thresholdDb;
+    const r = Math.max(1, bp.ratio);
+    const att = this._coef(bp.attackMs);
+    let rel = this._coef(bp.releaseMs);
+    const rmsC = this._coef(5);          // donor RMS average coefficient
+    const slowC = this._coef(1500);      // donor program-envelope coefficient
+    if (!Number.isFinite(this.ms)) this.ms = 0;
+    if (!Number.isFinite(this.env)) this.env = 0;
+    if (!Number.isFinite(this.slow)) this.slow = 0;
+
+    for (let i = 0; i < frames; i++) {
+      // Stereo-linked square of the louder channel.
+      let sq = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+      sq *= sq;
+      this.ms = rmsC * this.ms + (1 - rmsC) * sq;
+      if (this.ms < 1e-30) this.ms = 0;
+      const lvl = 10 * Math.log10(Math.max(this.ms, 1e-20));
+      const target = this._curve(lvl, t, r) - lvl;
+      // Program-dependent release: slow envelope rides up to −20 dB GR.
+      this.slow = slowC * this.slow + (1 - slowC) * this.env;
+      if (Math.abs(this.slow) < 1e-7) this.slow = 0;
+      rel = rel + Math.min(Math.max(this.slow / -20, 0), 1) * (1 - rel) * 0.5;
+      // Donor smooth(): falling = attack coefficient, rising = release.
+      const c = target < this.env ? att : Math.min(rel, 0.999999);
+      this.env = c * this.env + (1 - c) * target;
+      if (Math.abs(this.env) < 1e-7) this.env = 0;
+      const g = Math.pow(10, this.env / 20);
+      // Tube saturation tanh(0.5x)/0.5 applied to the gain-reduced signal.
+      const yl = L[i] * g, yr = R[i] * g;
+      oL[i] = Math.tanh(0.5 * yl) / 0.5;
+      oR[i] = Math.tanh(0.5 * yr) / 0.5;
+    }
+    __stageEpilogue(this, this._h, out, frames);
+    return true;
+  }
+}
+registerProcessor('tube-compressor-processor', TubeCompressorProcessor);
 `;
 
 /**
