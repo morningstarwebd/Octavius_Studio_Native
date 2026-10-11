@@ -26,8 +26,8 @@
  *   adjust | blur-sharpen | channel | color-correction | distort |
  *   film-impact-essential | film-impact-lights | film-impact-motion |
  *   film-impact-tools | generate | image-control | immersive-video |
- *   keying | noise-grain | perspective | stylize | time | transform |
- *   transition-effect | utility
+ *   keying | lights | noise-grain | perspective | stylize | time |
+ *   transform | transition-effect | utility
  */
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -46,6 +46,7 @@ export type EffectCategory =
   | "image-control"
   | "immersive-video"
   | "keying"
+  | "lights"
   | "noise-grain"
   | "perspective"
   | "stylize"
@@ -54,7 +55,7 @@ export type EffectCategory =
   | "transition-effect"
   | "utility"
 
-export type EffectControlType = "range" | "color" | "select" | "toggle";
+export type EffectControlType = "range" | "color" | "select" | "toggle" | "text";
 
 export interface EffectControl {
   key: string;
@@ -393,6 +394,171 @@ const UNSHARP_MASK: VideoEffectDef = {
 // REMOVED: REDUCE_INTERLACE_FICKER (reduce-interlace-flicker) — permanently
 // removed from the effects registry per product decision. Renderer branches
 // for this kind elsewhere are dead code kept only so old projects don't crash.
+
+// ── Donor-adopted blur (Batch B): real CPU kernels in the native renderer
+// (vendor/blur.rs). Browser buildFilter approximations are preview stand-ins;
+// the desktop native preview and export run the vendored donor math. ──
+
+const BOKEH_BLUR: VideoEffectDef = {
+  id: "blur-bokeh",
+  kind: "bokeh-blur",
+  name: "Bokeh Blur",
+  category: "blur-sharpen",
+  description: "Lens-iris shaped gather blur with highlight bloom into iris-shaped discs.",
+  controls: [
+    { key: "amount", label: "Blur Amount", type: "range", default: 60, min: 10, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "shape", label: "Iris Shape", type: "select", default: "hexagon", options: [{ label: "Circle", value: "circle" }, { label: "Triangle", value: "triangle" }, { label: "Square", value: "square" }, { label: "Pentagon", value: "pentagon" }, { label: "Hexagon", value: "hexagon" }, { label: "Octagon", value: "octagon" }] },
+    { key: "rotation", label: "Iris Rotation", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "highlight", label: "Highlight Brightness", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "threshold", label: "Highlight Threshold", type: "range", default: 80, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: (params) => {
+    const v = p(params, "amount", 60) * 0.3;
+    return { filter: `blur(${v.toFixed(1)}px)` };
+  },
+};
+
+const CHANNEL_BLUR: VideoEffectDef = {
+  id: "blur-channel",
+  kind: "channel-blur",
+  name: "Channel Blur",
+  category: "blur-sharpen",
+  description: "Independent Gaussian blur per red, green, blue and alpha channel.",
+  controls: [
+    { key: "red", label: "Red Blurriness", type: "range", default: 100, min: 0, max: 1000, step: 1, unit: "px", animatable: true },
+    { key: "green", label: "Green Blurriness", type: "range", default: 100, min: 0, max: 1000, step: 1, unit: "px", animatable: true },
+    { key: "blue", label: "Blue Blurriness", type: "range", default: 100, min: 0, max: 1000, step: 1, unit: "px", animatable: true },
+    { key: "alpha", label: "Alpha Blurriness", type: "range", default: 100, min: 0, max: 1000, step: 1, unit: "px", animatable: true },
+    { key: "repeatEdgePixels", label: "Repeat Edge Pixels", type: "toggle", default: false },
+    { key: "dimensions", label: "Blur Dimensions", type: "select", default: "both", options: [{ label: "Horizontal and Vertical", value: "both" }, { label: "Horizontal", value: "horizontal" }, { label: "Vertical", value: "vertical" }] },
+  ],
+  buildFilter: (params) => {
+    const v = Math.max(p(params, "red", 100), p(params, "green", 100), p(params, "blue", 100)) * 0.15;
+    return { filter: `blur(${v.toFixed(1)}px)` };
+  },
+};
+
+const COMPOUND_BLUR: VideoEffectDef = {
+  id: "blur-compound",
+  kind: "compound-blur",
+  name: "Compound Blur",
+  category: "blur-sharpen",
+  description: "Blur amount per pixel mapped from this layer's own luminance. Cross-track blur layers are not supported.",
+  controls: [
+    { key: "max", label: "Maximum Blur", type: "range", default: 100, min: 20, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "invert", label: "Invert Blur", type: "toggle", default: false },
+  ],
+  buildFilter: (params) => {
+    const v = p(params, "max", 100) * 0.15;
+    return { filter: `blur(${v.toFixed(1)}px)` };
+  },
+};
+
+const FOCUS_BLUR: VideoEffectDef = {
+  id: "blur-focus",
+  kind: "focus-blur",
+  name: "Focus Blur",
+  category: "blur-sharpen",
+  description: "Sharp inside a radial or linear focus area, blurring smoothly outside it.",
+  controls: [
+    { key: "shape", label: "Focus Shape", type: "select", default: "radial", options: [{ label: "Radial", value: "radial" }, { label: "Linear", value: "linear" }] },
+    { key: "centerX", label: "Focus X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Focus Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "angle", label: "Angle", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "size", label: "Focus Size", type: "range", default: 1000, min: 200, max: 4000, step: 1, unit: "px", animatable: true },
+    { key: "feather", label: "Feather", type: "range", default: 1000, min: 200, max: 4000, step: 1, unit: "px", animatable: true },
+    { key: "amount", label: "Blur Amount", type: "range", default: 100, min: 20, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "show", label: "Show Focus Area", type: "toggle", default: false },
+  ],
+  buildFilter: (params) => {
+    const v = p(params, "amount", 100) * 0.15;
+    return { filter: `blur(${v.toFixed(1)}px)` };
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IMAGE CONTROL (Wave 1 donor-adopted: real CPU kernels in the native renderer,
+// vendor/color.rs). Browser buildFilter approximations are preview stand-ins;
+// the desktop native preview and export run the vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BLACK_WHITE: VideoEffectDef = {
+  id: "ic-black-white",
+  kind: "black-white",
+  name: "Black & White",
+  category: "image-control",
+  description: "Converts the image to grayscale using broadcast luma.",
+  controls: [],
+  buildFilter: () => ({ filter: "grayscale(1)" }),
+};
+
+const COLOR_PASS: VideoEffectDef = {
+  id: "ic-color-pass",
+  kind: "color-pass",
+  name: "Color Pass",
+  category: "image-control",
+  description: "Keeps one color and converts everything else to grayscale.",
+  controls: [
+    { key: "color", label: "Color", type: "color", default: "#ff0000" },
+    { key: "similarity", label: "Similarity", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "reverse", label: "Reverse", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const GAMMA_CORRECTION: VideoEffectDef = {
+  id: "ic-gamma",
+  kind: "gamma-correction",
+  name: "Gamma Correction",
+  category: "image-control",
+  description: "Adjusts midtone brightness with a gamma curve (10 = identity).",
+  controls: [
+    { key: "gamma", label: "Gamma", type: "range", default: 10, min: 1, max: 28, step: 1, animatable: true },
+  ],
+  buildFilter: (params) => {
+    const g = p(params, "gamma", 10) / 10;
+    return { filter: `brightness(${g.toFixed(2)})` };
+  },
+};
+
+const CHANNEL_MIX: VideoEffectDef = {
+  id: "ic-channel-mix",
+  kind: "channel-mix",
+  name: "Channel Mix",
+  category: "image-control",
+  description: "Mixes each output channel from the input channels plus a constant.",
+  controls: [
+    { key: "rr", label: "Red-Red", type: "range", default: 100, min: -200, max: 200, step: 1, animatable: true },
+    { key: "rg", label: "Red-Green", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "rb", label: "Red-Blue", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "rc", label: "Red-Const", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "gr", label: "Green-Red", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "gg", label: "Green-Green", type: "range", default: 100, min: -200, max: 200, step: 1, animatable: true },
+    { key: "gb", label: "Green-Blue", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "gc", label: "Green-Const", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "br", label: "Blue-Red", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "bg", label: "Blue-Green", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "bb", label: "Blue-Blue", type: "range", default: 100, min: -200, max: 200, step: 1, animatable: true },
+    { key: "bc", label: "Blue-Const", type: "range", default: 0, min: -200, max: 200, step: 1, animatable: true },
+    { key: "monochrome", label: "Monochrome", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const COLOR_REPLACE: VideoEffectDef = {
+  id: "ic-color-replace",
+  kind: "color-replace",
+  name: "Color Replace",
+  category: "image-control",
+  description: "Replaces a target color with another color, solid or hue-preserving.",
+  controls: [
+    { key: "similarity", label: "Similarity", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "solid", label: "Solid Colors", type: "toggle", default: false },
+    { key: "target", label: "Target Color", type: "color", default: "#ff0000" },
+    { key: "replace", label: "Replace Color", type: "color", default: "#0000ff" },
+  ],
+  buildFilter: () => ({}),
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CHANNEL
@@ -1038,6 +1204,10 @@ const MAGNIFY: VideoEffectDef = {
     { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
     { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
     { key: "size", label: "Size", type: "range", default: 100, min: 1, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "shape", label: "Shape", type: "select", default: "circle", options: [{ label: "Circle", value: "circle" }, { label: "Square", value: "square" }] },
+    { key: "feather", label: "Feather", type: "range", default: 0, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "mode", label: "Blending Mode", type: "select", default: "normal", options: [{ label: "Normal", value: "normal" }, { label: "Add", value: "add" }, { label: "Screen", value: "screen" }, { label: "Multiply", value: "multiply" }, { label: "Overlay", value: "overlay" }] },
   ],
   buildFilter: (params) => {
     const mag = p(params, "magnification", 100) / 100;
@@ -1053,6 +1223,8 @@ const MIRROR: VideoEffectDef = {
   description: "Reflects the image for symmetry effects.",
   controls: [
     { key: "reflectionAngle", label: "Reflection Angle", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
   ],
   buildFilter: (params) => {
     const angle = p(params, "reflectionAngle", 0);
@@ -1070,6 +1242,7 @@ const OFFSET: VideoEffectDef = {
   controls: [
     { key: "shiftX", label: "Shift Horizontal", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
     { key: "shiftY", label: "Shift Vertical", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
   ],
   buildFilter: (params) => {
     const x = p(params, "shiftX", 0);
@@ -1086,6 +1259,8 @@ const SPHERIZE: VideoEffectDef = {
   description: "Bulge effect that wraps the image onto a sphere.",
   controls: [
     { key: "radius", label: "Radius", type: "range", default: 100, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
     { key: "mode", label: "Mode", type: "select", default: "normal", options: [{ label: "Normal", value: "normal" }, { label: "Horizontal", value: "horizontal" }, { label: "Vertical", value: "vertical" }] },
   ],
   buildFilter: (params) => {
@@ -1102,11 +1277,18 @@ const TURBULENT_DISPLACE: VideoEffectDef = {
   category: "distort",
   description: "Organic warping using turbulence noise. Great for heatwave and glitch looks.",
   controls: [
+    { key: "displacementKind", label: "Displacement", type: "select", default: "turbulent", options: [{ label: "Turbulent", value: "turbulent" }, { label: "Bulge", value: "bulge" }, { label: "Twist", value: "twist" }, { label: "Turbulent Smoother", value: "turbulent-smoother" }, { label: "Bulge Smoother", value: "bulge-smoother" }, { label: "Twist Smoother", value: "twist-smoother" }, { label: "Vertical", value: "vertical" }, { label: "Horizontal", value: "horizontal" }, { label: "Cross", value: "cross" }] },
     { key: "displacement", label: "Amount", type: "range", default: 50, min: 0, max: 500, step: 1, animatable: true },
     { key: "size", label: "Size", type: "range", default: 50, min: 1, max: 200, step: 1, animatable: true },
-    { key: "offset", label: "Offset", type: "range", default: 0, min: 0, max: 100, step: 0.1, animatable: true },
+    { key: "offsetX", label: "Offset X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "offsetY", label: "Offset Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "offset", label: "Offset (Legacy)", type: "range", default: 0, min: 0, max: 100, step: 0.1, animatable: true },
     { key: "complexity", label: "Complexity", type: "range", default: 1, min: 1, max: 10, step: 0.5, animatable: true },
     { key: "evolution", label: "Evolution", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "cycle", label: "Cycle Evolution", type: "toggle", default: false },
+    { key: "cycleRevs", label: "Cycle Revolutions", type: "range", default: 1, min: 1, max: 20, step: 1, animatable: true },
+    { key: "seed", label: "Random Seed", type: "range", default: 1, min: 0, max: 1000, step: 1, animatable: true },
+    { key: "pinning", label: "Pinning", type: "select", default: "all", options: [{ label: "None", value: "none" }, { label: "Pin All", value: "all" }, { label: "Pin Horizontal", value: "horizontal" }, { label: "Pin Vertical", value: "vertical" }] },
   ],
   buildFilter: (params) => {
     const amt = p(params, "displacement", 50);
@@ -1151,6 +1333,149 @@ const WAVE_WARP: VideoEffectDef = {
     const h = p(params, "waveHeight", 50) * 0.01;
     return { filter: `blur(${h.toFixed(2)}px)` };
   },
+};
+
+const CORNER_PIN: VideoEffectDef = {
+  id: "distort-corner-pin",
+  kind: "corner-pin",
+  name: "Corner Pin",
+  category: "distort",
+  description: "Projective warp moving the layer corners to four points.",
+  controls: [
+    { key: "upperLeftX", label: "Upper Left X", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "upperLeftY", label: "Upper Left Y", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "upperRightX", label: "Upper Right X", type: "range", default: 100, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "upperRightY", label: "Upper Right Y", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "lowerRightX", label: "Lower Right X", type: "range", default: 100, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "lowerRightY", label: "Lower Right Y", type: "range", default: 100, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "lowerLeftX", label: "Lower Left X", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "lowerLeftY", label: "Lower Left Y", type: "range", default: 100, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KEYING (Batch C donor-adopted: real CPU kernels in the native renderer,
+// vendor/keying.rs). No CSS preview approximation exists for keying, so the
+// browser preview is intentionally empty and the desktop native preview plus
+// export run the vendored donor math. Ultra Key carries the full donor spill
+// + color-correction stage (donor vfx/color.rs:324-351) and matte contrast.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ULTRA_KEY: VideoEffectDef = {
+  id: "key-ultra",
+  kind: "ultra-key",
+  name: "Ultra Key",
+  category: "keying",
+  description: "Chroma key with tolerance, spill suppression and matte output modes.",
+  controls: [
+    { key: "keyColor", label: "Key Color", type: "color", default: "#00cc33" },
+    { key: "output", label: "Output", type: "select", default: "composite", options: [{ label: "Composite", value: "composite" }, { label: "Alpha Channel", value: "alpha" }, { label: "Color Channel", value: "color" }] },
+    { key: "setting", label: "Setting", type: "select", default: "default", options: [{ label: "Default", value: "default" }, { label: "Relaxed", value: "relaxed" }, { label: "Aggressive", value: "aggressive" }, { label: "Custom", value: "custom" }] },
+    { key: "transparency", label: "Transparency", type: "range", default: 45, min: 0, max: 100, step: 1, animatable: true },
+    { key: "highlight", label: "Highlight", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "shadow", label: "Shadow", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "tolerance", label: "Tolerance", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "pedestal", label: "Pedestal", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "choke", label: "Choke", type: "range", default: 0, min: 0, max: 100, step: 1, animatable: true },
+    { key: "soften", label: "Soften", type: "range", default: 0, min: 0, max: 100, step: 1, animatable: true },
+    { key: "contrast", label: "Matte Contrast", type: "range", default: 0, min: 0, max: 100, step: 1, animatable: true },
+    { key: "mid_point", label: "Contrast Mid Point", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "spill", label: "Spill", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "desaturate", label: "Spill Desaturate", type: "range", default: 25, min: 0, max: 100, step: 1, animatable: true },
+    { key: "range", label: "Spill Range", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "spill_luma", label: "Spill Luma Comp", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "cc_saturation", label: "CC Saturation", type: "range", default: 100, min: 0, max: 200, step: 1, unit: "%", animatable: true },
+    { key: "cc_hue", label: "CC Hue", type: "range", default: 0, min: -180, max: 180, step: 1, unit: "°", animatable: true },
+    { key: "cc_luminance", label: "CC Luminance", type: "range", default: 100, min: 0, max: 200, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const COLOR_KEY: VideoEffectDef = {
+  id: "key-color",
+  kind: "color-key",
+  name: "Color Key",
+  category: "keying",
+  description: "Keys out a single color with tolerance and edge feather.",
+  controls: [
+    { key: "color", label: "Key Color", type: "color", default: "#0000ff" },
+    { key: "tolerance", label: "Color Tolerance", type: "range", default: 0, min: 0, max: 255, step: 1, animatable: true },
+    { key: "feather", label: "Edge Feather", type: "range", default: 0, min: 0, max: 50, step: 0.1, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LUMA_KEY: VideoEffectDef = {
+  id: "key-luma",
+  kind: "luma-key",
+  name: "Luma Key",
+  category: "keying",
+  description: "Keys out brightness ranges between a cutoff and a threshold.",
+  controls: [
+    { key: "threshold", label: "Threshold", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "cutoff", label: "Cutoff", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const ALPHA_ADJUST: VideoEffectDef = {
+  id: "key-alpha",
+  kind: "alpha-adjust",
+  name: "Alpha Adjust",
+  category: "keying",
+  description: "Scales, ignores or inverts the alpha channel, with a matte-only view mode.",
+  controls: [
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "ignore", label: "Ignore Alpha", type: "toggle", default: false },
+    { key: "invert", label: "Invert Alpha", type: "toggle", default: false },
+    { key: "mask_only", label: "Mask Only", type: "toggle", default: false },
+  ],
+  buildFilter: (params) => {
+    const o = p(params, "opacity", 100) / 100;
+    return { style: { opacity: String(o) } };
+  },
+};
+
+const LOGO_CUTOUT: VideoEffectDef = {
+  id: "key-logo",
+  kind: "logo-cutout",
+  name: "Logo Cutout",
+  category: "keying",
+  description: "Removes a solid background by color differencing, with fringe removal.",
+  controls: [
+    { key: "background", label: "Background", type: "select", default: "white", options: [{ label: "White", value: "white" }, { label: "Black", value: "black" }, { label: "Custom Color", value: "custom" }] },
+    { key: "color", label: "Background Color", type: "color", default: "#ffffff" },
+    { key: "threshold", label: "Threshold", type: "range", default: 5, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "softness", label: "Softness", type: "range", default: 10, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "unmultiply", label: "Remove Fringe", type: "toggle", default: true },
+    { key: "invert", label: "Invert", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TRANSFORM (Wave 1 donor-adopted: lossless flips in the native renderer)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const HORIZONTAL_FLIP: VideoEffectDef = {
+  id: "transform-hflip",
+  kind: "horizontal-flip",
+  name: "Horizontal Flip",
+  category: "transform",
+  description: "Mirrors the image left to right without resampling loss.",
+  controls: [],
+  buildFilter: () => ({ style: { transform: "scaleX(-1)" } }),
+};
+
+const VERTICAL_FLIP: VideoEffectDef = {
+  id: "transform-vflip",
+  kind: "vertical-flip",
+  name: "Vertical Flip",
+  category: "transform",
+  description: "Mirrors the image top to bottom without resampling loss.",
+  controls: [],
+  buildFilter: () => ({ style: { transform: "scaleY(-1)" } }),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1548,6 +1873,996 @@ const GLOW: VideoEffectDef = {
   },
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// STYLIZE (Wave 3 donor-adopted: real CPU kernels in the native renderer,
+// vendor/stylize.rs). Browser buildFilters are preview stand-ins; empty where
+// CSS cannot approximate the donor algorithm. The desktop native preview and
+// export run the vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BRUSH_STROKES: VideoEffectDef = {
+  id: "stylize-brush-strokes",
+  kind: "brush-strokes",
+  name: "Brush Strokes",
+  category: "stylize",
+  description: "Painterly directional strokes with bristle texture and paint-surface modes.",
+  controls: [
+    { key: "angle", label: "Stroke Angle", type: "range", default: 135, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "size", label: "Brush Size", type: "range", default: 2, min: 0, max: 5, step: 0.1, animatable: true },
+    { key: "length", label: "Stroke Length", type: "range", default: 10, min: 0, max: 40, step: 1, animatable: true },
+    { key: "density", label: "Stroke Density", type: "range", default: 1, min: 0, max: 2, step: 0.01, animatable: true },
+    { key: "randomness", label: "Stroke Randomness", type: "range", default: 1, min: 0, max: 2, step: 0.01, animatable: true },
+    { key: "surface", label: "Paint Surface", type: "select", default: "original", options: [{ label: "Paint On Original Image", value: "original" }, { label: "Paint On Transparent", value: "transparent" }, { label: "Paint On White", value: "white" }, { label: "Paint On Black", value: "black" }] },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const COLOR_EMBOSS: VideoEffectDef = {
+  id: "stylize-color-emboss",
+  kind: "color-emboss",
+  name: "Color Emboss",
+  category: "stylize",
+  description: "Emboss relief that keeps the picture's colours.",
+  controls: [
+    { key: "direction", label: "Direction", type: "range", default: 45, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "relief", label: "Relief", type: "range", default: 1, min: 0, max: 10, step: 0.05, animatable: true },
+    { key: "contrast", label: "Contrast", type: "range", default: 100, min: 0, max: 500, step: 1, unit: "%", animatable: true },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const ROUGHEN_EDGES: VideoEffectDef = {
+  id: "stylize-roughen-edges",
+  kind: "roughen-edges",
+  name: "Roughen Edges",
+  category: "stylize",
+  description: "Fractal-eroded alpha edges: roughen, cut, spiky, rusty and photocopy modes.",
+  controls: [
+    { key: "edgeType", label: "Edge Type", type: "select", default: "roughen", options: [{ label: "Roughen", value: "roughen" }, { label: "Roughen Color", value: "roughen-color" }, { label: "Cut", value: "cut" }, { label: "Spiky", value: "spiky" }, { label: "Rusty", value: "rusty" }, { label: "Rusty Color", value: "rusty-color" }, { label: "Photocopy", value: "photocopy" }, { label: "Photocopy Color", value: "photocopy-color" }] },
+    { key: "edgeColor", label: "Edge Color", type: "color", default: "#cc8033" },
+    { key: "border", label: "Border", type: "range", default: 8, min: 0, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "sharpness", label: "Edge Sharpness", type: "range", default: 1, min: 0, max: 10, step: 0.1, animatable: true },
+    { key: "influence", label: "Fractal Influence", type: "range", default: 1, min: 0, max: 1, step: 0.01, animatable: true },
+    { key: "scale", label: "Scale", type: "range", default: 100, min: 10, max: 1000, step: 0.1, unit: "%", animatable: true },
+    { key: "stretch", label: "Stretch Width or Height", type: "range", default: 0, min: -10, max: 10, step: 0.05, animatable: true },
+    { key: "offsetX", label: "Turbulence Offset X", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "offsetY", label: "Turbulence Offset Y", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "complexity", label: "Complexity", type: "range", default: 2, min: 1, max: 10, step: 1, animatable: true },
+    { key: "evolution", label: "Evolution", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "seed", label: "Seed", type: "range", default: 0, min: 0, max: 9999, step: 1 },
+  ],
+  buildFilter: () => ({}),
+};
+
+const MOSAIC: VideoEffectDef = {
+  id: "stylize-mosaic",
+  kind: "mosaic",
+  name: "Mosaic",
+  category: "stylize",
+  description: "Solid-block pixelation with optional soft interpolation between block colours.",
+  controls: [
+    { key: "horizontal", label: "Horizontal Blocks", type: "range", default: 10, min: 1, max: 200, step: 1, animatable: true },
+    { key: "vertical", label: "Vertical Blocks", type: "range", default: 10, min: 1, max: 200, step: 1, animatable: true },
+    { key: "softness", label: "Softness", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const FIND_EDGES: VideoEffectDef = {
+  id: "stylize-find-edges",
+  kind: "find-edges",
+  name: "Find Edges",
+  category: "stylize",
+  description: "Sobel edge magnitude rendered as grayscale, with invert and blend.",
+  controls: [
+    { key: "invert", label: "Invert", type: "toggle", default: false },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const STROBE: VideoEffectDef = {
+  id: "stylize-strobe",
+  kind: "strobe",
+  name: "Strobe Light",
+  category: "stylize",
+  description: "Recolours the frame while the strobe gate is open, on a fixed period.",
+  controls: [
+    { key: "color", label: "Strobe Color", type: "color", default: "#ffffff" },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "duration", label: "Strobe Duration (secs)", type: "range", default: 0.05, min: 0, max: 1, step: 0.01, animatable: true },
+    { key: "period", label: "Strobe Period (secs)", type: "range", default: 0.5, min: 0, max: 2, step: 0.01, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const STROKE: VideoEffectDef = {
+  id: "utility-stroke",
+  kind: "stroke",
+  name: "Stroke",
+  category: "utility",
+  description: "Solid outline around the layer's alpha, outside, centred or inside the edge.",
+  controls: [
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "width", label: "Width", type: "range", default: 4, min: 0, max: 100, step: 1, unit: "px", animatable: true },
+    { key: "position", label: "Position", type: "select", default: "outside", options: [{ label: "Outside", value: "outside" }, { label: "Center", value: "center" }, { label: "Inside", value: "inside" }] },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "only", label: "Stroke Only", type: "toggle", default: false },
+  ],
+  buildFilter: (params) => {
+    const w = p(params, "width", 4);
+    const c = p(params, "color", "#ffffff");
+    return { filter: `drop-shadow(0 0 ${w * 0.5}px ${c})` };
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LIGHTS & GLOWS (Wave 3 Batch 2 donor-adopted: real CPU kernels in the
+// native renderer, vendor/lights.rs). Browser buildFilters are preview
+// stand-ins; CSS cannot approximate these algorithms so they are empty.
+// The desktop native preview and export run the vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ECHO_GLOW: VideoEffectDef = {
+  id: "lights-echo-glow",
+  kind: "echo-glow",
+  name: "Echo Glow",
+  category: "lights",
+  description: "Glow repeated in widening echoes that fade by decay.",
+  controls: [
+    { key: "threshold", label: "Threshold", type: "range", default: 60, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "echoes", label: "Echoes", type: "range", default: 4, min: 1, max: 12, step: 1, animatable: true },
+    { key: "radius", label: "Radius", type: "range", default: 12, min: 0, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "spread", label: "Spread", type: "range", default: 1.8, min: 1, max: 4, step: 0.05, animatable: true },
+    { key: "intensity", label: "Intensity", type: "range", default: 100, min: 0, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "decay", label: "Decay", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Glow Color", type: "color", default: "#ffd999" },
+  ],
+  buildFilter: () => ({}),
+};
+
+const EDGE_GLOW: VideoEffectDef = {
+  id: "lights-edge-glow",
+  kind: "edge-glow",
+  name: "Edge Glow",
+  category: "lights",
+  description: "Coloured glow along the picture's edges.",
+  controls: [
+    { key: "threshold", label: "Edge Threshold", type: "range", default: 20, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "width", label: "Edge Width", type: "range", default: 2, min: 0, max: 50, step: 0.5, unit: "px", animatable: true },
+    { key: "radius", label: "Glow Radius", type: "range", default: 10, min: 0, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "intensity", label: "Intensity", type: "range", default: 150, min: 0, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Glow Color", type: "color", default: "#4dccff" },
+    { key: "only", label: "Glow Only", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const GLINT: VideoEffectDef = {
+  id: "lights-glint",
+  kind: "glint",
+  name: "Glint",
+  category: "lights",
+  description: "Star streaks radiating from the brightest points.",
+  controls: [
+    { key: "threshold", label: "Threshold", type: "range", default: 75, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "rays", label: "Rays", type: "select", default: "4", options: [{ label: "2", value: "2" }, { label: "4", value: "4" }, { label: "6", value: "6" }, { label: "8", value: "8" }] },
+    { key: "length", label: "Length", type: "range", default: 60, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "rotation", label: "Rotation", type: "range", default: 45, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "intensity", label: "Intensity", type: "range", default: 100, min: 0, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "colorize", label: "Colorize", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LIGHT_LEAKS: VideoEffectDef = {
+  id: "lights-light-leaks",
+  kind: "light-leaks",
+  name: "Light Leaks",
+  category: "lights",
+  description: "Drifting warm coloured light washes, animated by speed.",
+  controls: [
+    { key: "c1", label: "Color 1", type: "color", default: "#ff731a" },
+    { key: "c2", label: "Color 2", type: "color", default: "#ff2659" },
+    { key: "intensity", label: "Intensity", type: "range", default: 70, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "scale", label: "Scale", type: "range", default: 100, min: 20, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "direction", label: "Direction", type: "range", default: 30, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "speed", label: "Speed", type: "range", default: 1, min: 0, max: 5, step: 0.05, animatable: true },
+    { key: "seed", label: "Seed", type: "range", default: 0, min: 0, max: 9999, step: 1 },
+    { key: "mode", label: "Blending Mode", type: "select", default: "screen", options: [{ label: "Screen", value: "screen" }, { label: "Add", value: "add" }, { label: "Overlay", value: "overlay" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const RGB_SPLIT: VideoEffectDef = {
+  id: "lights-rgb-split",
+  kind: "rgb-split",
+  name: "RGB Split",
+  category: "lights",
+  description: "Red and blue sampled from opposite offsets, linear or radial.",
+  controls: [
+    { key: "mode", label: "Mode", type: "select", default: "linear", options: [{ label: "Linear", value: "linear" }, { label: "Radial", value: "radial" }] },
+    { key: "amount", label: "Amount", type: "range", default: 10, min: 0, max: 100, step: 0.5, unit: "px", animatable: true },
+    { key: "angle", label: "Angle", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const VOLUMETRIC_RAYS: VideoEffectDef = {
+  id: "lights-volumetric-rays",
+  kind: "volumetric-rays",
+  name: "Volumetric Rays",
+  category: "lights",
+  description: "Light shafts radiating from a source point.",
+  controls: [
+    { key: "centerX", label: "Source X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Source Y", type: "range", default: 25, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "threshold", label: "Threshold", type: "range", default: 60, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "length", label: "Ray Length", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "intensity", label: "Intensity", type: "range", default: 100, min: 0, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Ray Color", type: "color", default: "#fff2cc" },
+    { key: "only", label: "Rays Only", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const WONDER_GLOW: VideoEffectDef = {
+  id: "lights-wonder-glow",
+  kind: "wonder-glow",
+  name: "Wonder Glow",
+  category: "lights",
+  description: "Rich multi-scale glow with saturation and colour controls.",
+  controls: [
+    { key: "threshold", label: "Threshold", type: "range", default: 60, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "radius", label: "Radius", type: "range", default: 25, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "intensity", label: "Intensity", type: "range", default: 100, min: 0, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "saturation", label: "Saturation", type: "range", default: 100, min: 0, max: 200, step: 1, unit: "%", animatable: true },
+    { key: "useColor", label: "Use Glow Color", type: "toggle", default: false },
+    { key: "color", label: "Glow Color", type: "color", default: "#ffcc80" },
+    { key: "mode", label: "Blending Mode", type: "select", default: "add", options: [{ label: "Add", value: "add" }, { label: "Screen", value: "screen" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LENS_FLARE: VideoEffectDef = {
+  id: "lights-lens-flare",
+  kind: "lens-flare",
+  name: "Lens Flare",
+  category: "lights",
+  description: "Core glow, halo, ghosts and streak for a lens type.",
+  controls: [
+    { key: "centerX", label: "Flare Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Flare Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "brightness", label: "Flare Brightness", type: "range", default: 100, min: 0, max: 300, step: 1, unit: "%", animatable: true },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "lensType", label: "Lens Type", type: "select", default: "zoom", options: [{ label: "50-300mm Zoom", value: "zoom" }, { label: "35mm Prime", value: "prime35" }, { label: "105mm Prime", value: "prime105" }, { label: "Anamorphic", value: "anamorphic" }] },
+    { key: "color", label: "Flare Color", type: "color", default: "#ffe6bf" },
+    { key: "size", label: "Size", type: "range", default: 100, min: 10, max: 300, step: 1, unit: "%", animatable: true },
+    { key: "ghosts", label: "Ghosts", type: "range", default: 3, min: 0, max: 8, step: 1, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GENERATE + PERSPECTIVE (Wave 3 Batch 3 donor-adopted: real CPU kernels in
+// the native renderer, vendor/generate.rs + vendor/perspective.rs). Browser
+// buildFilters are preview stand-ins; CSS cannot approximate these
+// algorithms so they are empty. The desktop native preview and export run
+// the vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const GRADIENT: VideoEffectDef = {
+  id: "generate-gradient",
+  kind: "gradient",
+  name: "Gradient",
+  category: "generate",
+  description: "Linear, radial, reflected or diamond ramp with midpoint and scatter.",
+  controls: [
+    { key: "startX", label: "Gradient Start X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "startY", label: "Gradient Start Y", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "startColor", label: "Start Color", type: "color", default: "#000000" },
+    { key: "endX", label: "Gradient End X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "endY", label: "Gradient End Y", type: "range", default: 100, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "endColor", label: "End Color", type: "color", default: "#ffffff" },
+    { key: "shape", label: "Gradient Shape", type: "select", default: "linear", options: [{ label: "Linear", value: "linear" }, { label: "Radial", value: "radial" }, { label: "Reflected", value: "reflected" }, { label: "Diamond", value: "diamond" }] },
+    { key: "scatter", label: "Gradient Scatter", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "midpoint", label: "Midpoint", type: "range", default: 50, min: 1, max: 99, step: 1, unit: "%", animatable: true },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const FOUR_COLOR_GRADIENT: VideoEffectDef = {
+  id: "generate-four-color",
+  kind: "four-color-gradient",
+  name: "4-Color Gradient",
+  category: "generate",
+  description: "Inverse-distance blend of four corner colours filled over the image.",
+  controls: [
+    { key: "c1", label: "Color 1", type: "color", default: "#ffff00" },
+    { key: "c2", label: "Color 2", type: "color", default: "#00ff00" },
+    { key: "c3", label: "Color 3", type: "color", default: "#ff00ff" },
+    { key: "c4", label: "Color 4", type: "color", default: "#0000ff" },
+    { key: "blend", label: "Blend", type: "range", default: 100, min: 1, max: 1000, step: 1, animatable: true },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LONG_SHADOW: VideoEffectDef = {
+  id: "perspective-long-shadow",
+  kind: "long-shadow",
+  name: "Long Shadow",
+  category: "perspective",
+  description: "Extruded, optionally fading shadow behind the layer's alpha.",
+  controls: [
+    { key: "angle", label: "Angle", type: "range", default: 135, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "length", label: "Length", type: "range", default: 100, min: 0, max: 600, step: 1, unit: "px", animatable: true },
+    { key: "color", label: "Shadow Color", type: "color", default: "#000000" },
+    { key: "opacity", label: "Opacity", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "fade", label: "Fade", type: "toggle", default: true },
+    { key: "only", label: "Shadow Only", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const DROP_SHADOW: VideoEffectDef = {
+  id: "perspective-drop-shadow",
+  kind: "drop-shadow",
+  name: "Drop Shadow",
+  category: "perspective",
+  description: "Translated, tinted, softened copy of the alpha under the layer.",
+  controls: [
+    { key: "color", label: "Shadow Color", type: "color", default: "#000000" },
+    { key: "opacity", label: "Opacity", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "direction", label: "Direction", type: "range", default: 135, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "distance", label: "Distance", type: "range", default: 5, min: 0, max: 120, step: 0.5, unit: "px", animatable: true },
+    { key: "softness", label: "Softness", type: "range", default: 0, min: 0, max: 250, step: 1, unit: "px", animatable: true },
+    { key: "only", label: "Shadow Only", type: "toggle", default: false },
+  ],
+  buildFilter: (params) => {
+    const d = p(params, "distance", 5);
+    const c = p(params, "color", "#000000");
+    return { filter: `drop-shadow(0 0 ${Math.min(d, 24)}px ${c})` };
+  },
+};
+
+const BASIC_3D: VideoEffectDef = {
+  id: "perspective-basic-3d",
+  kind: "basic-3d",
+  name: "Basic 3D",
+  category: "perspective",
+  description: "Inverse-perspective swivel and tilt of the layer in 3D.",
+  controls: [
+    { key: "swivel", label: "Swivel", type: "range", default: 0, min: -90, max: 90, step: 0.5, unit: "°", animatable: true },
+    { key: "tilt", label: "Tilt", type: "range", default: 0, min: -90, max: 90, step: 0.5, unit: "°", animatable: true },
+    { key: "distance", label: "Distance to Image", type: "range", default: 0, min: -100, max: 100, step: 1, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BATCH-5 GENERATE ADOPTIONS (donor-adopted: real CPU kernels in the native
+// renderer, vendor/adopted.rs — Grid, Circle, Replicate, Median, Ramp from
+// filmcraft-main/crates/render/src/effects.rs). Browser buildFilters are
+// preview stand-ins; the desktop native preview and export run the vendored
+// donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const GRID: VideoEffectDef = {
+  id: "generate-grid",
+  kind: "grid",
+  name: "Grid",
+  category: "generate",
+  description: "Centered grid lines over fixed-size cells.",
+  controls: [
+    { key: "size", label: "Cell Size", type: "range", default: 60, min: 1, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "border", label: "Border", type: "range", default: 2, min: 0, max: 20, step: 0.5, unit: "px", animatable: true },
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const CIRCLE: VideoEffectDef = {
+  id: "generate-circle",
+  kind: "circle",
+  name: "Circle",
+  category: "generate",
+  description: "Filled disc composited over the layer.",
+  controls: [
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "radius", label: "Radius", type: "range", default: 75, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const REPLICATE: VideoEffectDef = {
+  id: "stylize-replicate",
+  kind: "replicate",
+  name: "Replicate",
+  category: "stylize",
+  description: "Tiles the layer into a grid of shrunken copies.",
+  controls: [
+    { key: "count", label: "Count", type: "range", default: 2, min: 2, max: 16, step: 1, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const MEDIAN: VideoEffectDef = {
+  id: "blur-median",
+  kind: "median",
+  name: "Median",
+  category: "blur-sharpen",
+  description: "Per-channel box median for salt-and-pepper denoise.",
+  controls: [
+    { key: "radius", label: "Radius", type: "range", default: 0, min: 0, max: 4, step: 1, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const RAMP: VideoEffectDef = {
+  id: "generate-ramp",
+  kind: "ramp",
+  name: "Ramp",
+  category: "generate",
+  description: "Linear or radial gradient filled over the layer.",
+  controls: [
+    { key: "startX", label: "Start X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "startY", label: "Start Y", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "startColor", label: "Start Color", type: "color", default: "#000000" },
+    { key: "endX", label: "End X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "endY", label: "End Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "endColor", label: "End Color", type: "color", default: "#ffffff" },
+    { key: "shape", label: "Ramp Shape", type: "select", default: "linear", options: [{ label: "Linear Ramp", value: "linear" }, { label: "Radial Ramp", value: "radial" }] },
+    { key: "blend", label: "Blend With Original", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BATCH-6 GPUFX ADOPTIONS (donor-adopted: real CPU kernels in the native
+// renderer, vendor/adopted.rs — Crop, Edge Feather, Leave Color,
+// Change to Color, Transform from filmcraft-main/crates/render/src/gpufx.rs).
+// Browser buildFilters are preview stand-ins; the desktop native preview and
+// export run the vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CROP: VideoEffectDef = {
+  id: "transform-crop",
+  kind: "crop",
+  name: "Crop",
+  category: "transform",
+  description: "Crops the frame edges with feather, optionally zooming to fill.",
+  controls: [
+    { key: "left", label: "Left", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "top", label: "Top", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "right", label: "Right", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "bottom", label: "Bottom", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "zoom", label: "Zoom", type: "toggle", default: false },
+    { key: "feather", label: "Edge Feather", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "px", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const EDGE_FEATHER: VideoEffectDef = {
+  id: "transform-edge-feather",
+  kind: "edge-feather",
+  name: "Edge Feather",
+  category: "transform",
+  description: "Softens the frame edges toward transparency.",
+  controls: [
+    { key: "amount", label: "Amount", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LEAVE_COLOR: VideoEffectDef = {
+  id: "image-leave-color",
+  kind: "leave-color",
+  name: "Leave Color",
+  category: "image-control",
+  description: "Keeps one color and decays everything else to luma.",
+  controls: [
+    { key: "amount", label: "Amount to Decolor", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Color To Leave", type: "color", default: "#ff0000" },
+    { key: "tolerance", label: "Tolerance", type: "range", default: 15, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "softness", label: "Edge Softness", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const CHANGE_TO_COLOR: VideoEffectDef = {
+  id: "image-change-to-color",
+  kind: "change-to-color",
+  name: "Change to Color",
+  category: "image-control",
+  description: "Rotates hues near one color toward another.",
+  controls: [
+    { key: "from", label: "From", type: "color", default: "#ff0000" },
+    { key: "to", label: "To", type: "color", default: "#0000ff" },
+    { key: "hueTolerance", label: "Hue Tolerance", type: "range", default: 5, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "softness", label: "Softness", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BATCH-7 STYLIZE ADOPTIONS (donor-adopted: real CPU kernels in the native
+// renderer, vendor/adopted.rs — Ellipse, Checkerboard, Cell Pattern,
+// Paint Bucket, Bevel Alpha, Alpha Glow, Block Dissolve from
+// filmcraft-main/crates/render/src/vfx/{stylize,lights}.rs + effects.rs).
+// Browser buildFilters are preview stand-ins; the desktop native preview and
+// export run the vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ELLIPSE: VideoEffectDef = {
+  id: "generate-ellipse",
+  kind: "ellipse",
+  name: "Ellipse",
+  category: "generate",
+  description: "Anti-aliased elliptical ring with inner and outer colors.",
+  controls: [
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "width", label: "Width", type: "range", default: 200, min: 1, max: 1000, step: 1, unit: "px", animatable: true },
+    { key: "height", label: "Height", type: "range", default: 200, min: 1, max: 1000, step: 1, unit: "px", animatable: true },
+    { key: "thickness", label: "Thickness", type: "range", default: 8, min: 0.5, max: 100, step: 0.5, unit: "px", animatable: true },
+    { key: "softness", label: "Softness", type: "range", default: 15, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "inside", label: "Inside Color", type: "color", default: "#ffffff" },
+    { key: "outside", label: "Outside Color", type: "color", default: "#0080ff" },
+    { key: "composite", label: "Composite on Original", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const CHECKERBOARD: VideoEffectDef = {
+  id: "generate-checkerboard",
+  kind: "checkerboard",
+  name: "Checkerboard",
+  category: "generate",
+  description: "Checkerboard of color and transparency with blend modes.",
+  controls: [
+    { key: "anchorX", label: "Anchor X", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "anchorY", label: "Anchor Y", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "width", label: "Width", type: "range", default: 64, min: 1, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "height", label: "Height", type: "range", default: 64, min: 1, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "square", label: "Square (Width Only)", type: "toggle", default: true },
+    { key: "feather", label: "Feather", type: "range", default: 0, min: 0, max: 20, step: 0.5, unit: "px", animatable: true },
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "mode", label: "Blending Mode", type: "select", default: "none", options: [{ label: "None", value: "none" }, { label: "Normal", value: "normal" }, { label: "Add", value: "add" }, { label: "Multiply", value: "multiply" }, { label: "Screen", value: "screen" }, { label: "Overlay", value: "overlay" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const CELL_PATTERN: VideoEffectDef = {
+  id: "generate-cell-pattern",
+  kind: "cell-pattern",
+  name: "Cell Pattern",
+  category: "generate",
+  description: "Worley-noise cellular patterns with contrast shaping.",
+  controls: [
+    { key: "pattern", label: "Cell Pattern", type: "select", default: "bubbles", options: [{ label: "Bubbles", value: "bubbles" }, { label: "Crystals", value: "crystals" }, { label: "Plates", value: "plates" }, { label: "Static Plates", value: "static-plates" }, { label: "Crystallize", value: "crystallize" }, { label: "Pillow", value: "pillow" }, { label: "Mixed Crystals", value: "mixed-crystals" }, { label: "Tubular", value: "tubular" }] },
+    { key: "invert", label: "Invert", type: "toggle", default: false },
+    { key: "contrast", label: "Contrast", type: "range", default: 100, min: 0, max: 400, step: 1, unit: "%", animatable: true },
+    { key: "overflow", label: "Overflow", type: "select", default: "clip", options: [{ label: "Clip", value: "clip" }, { label: "Soft Clamp", value: "soft-clamp" }, { label: "Wrap Back", value: "wrap-back" }] },
+    { key: "disperse", label: "Disperse", type: "range", default: 1, min: 0, max: 1.5, step: 0.05, animatable: true },
+    { key: "size", label: "Size", type: "range", default: 60, min: 1, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "offsetX", label: "Offset X", type: "range", default: 0, min: -500, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "offsetY", label: "Offset Y", type: "range", default: 0, min: -500, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "evolution", label: "Evolution", type: "range", default: 0, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "seed", label: "Random Seed", type: "range", default: 0, min: 0, max: 1000, step: 1, animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const PAINT_BUCKET: VideoEffectDef = {
+  id: "stylize-paint-bucket",
+  kind: "paint-bucket",
+  name: "Paint Bucket",
+  category: "stylize",
+  description: "Flood-fills a similar-color region from a fill point.",
+  controls: [
+    { key: "pointX", label: "Fill Point X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "pointY", label: "Fill Point Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "selector", label: "Fill Selector", type: "select", default: "color-alpha", options: [{ label: "Color & Alpha", value: "color-alpha" }, { label: "Straight Color", value: "straight-color" }, { label: "Transparency", value: "transparency" }, { label: "Opacity", value: "opacity" }] },
+    { key: "tolerance", label: "Tolerance", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "invert", label: "Invert Fill", type: "toggle", default: false },
+    { key: "color", label: "Color", type: "color", default: "#ff0000" },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "mode", label: "Blending Mode", type: "select", default: "normal", options: [{ label: "Normal", value: "normal" }, { label: "Behind", value: "behind" }, { label: "Add", value: "add" }, { label: "Multiply", value: "multiply" }, { label: "Screen", value: "screen" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const BEVEL_ALPHA: VideoEffectDef = {
+  id: "stylize-bevel-alpha",
+  kind: "bevel-alpha",
+  name: "Bevel Alpha",
+  category: "stylize",
+  description: "Embosses transparency edges with directional shading.",
+  controls: [
+    { key: "thickness", label: "Thickness", type: "range", default: 2, min: 0, max: 50, step: 0.5, unit: "px", animatable: true },
+    { key: "angle", label: "Angle", type: "range", default: -60, min: -180, max: 180, step: 1, unit: "°", animatable: true },
+    { key: "intensity", label: "Intensity", type: "range", default: 40, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const ALPHA_GLOW: VideoEffectDef = {
+  id: "lights-alpha-glow",
+  kind: "alpha-glow",
+  name: "Alpha Glow",
+  category: "lights",
+  description: "Glows outward from transparency edges, fading between two colors.",
+  controls: [
+    { key: "glow", label: "Glow", type: "range", default: 30, min: 0, max: 100, step: 1, unit: "px", animatable: true },
+    { key: "brightness", label: "Brightness", type: "range", default: 252, min: 0, max: 255, step: 1, animatable: true },
+    { key: "startColor", label: "Start Color", type: "color", default: "#ffffff" },
+    { key: "endColor", label: "End Color", type: "color", default: "#ffffff" },
+    { key: "useEnd", label: "Use End Color", type: "toggle", default: false },
+    { key: "fadeOut", label: "Fade Out", type: "toggle", default: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BATCH-8 TEXT BURN-IN (donor-adopted: single-line raster in the native
+// renderer, vendor/adopted.rs `burn_text` over the bundled Inter fallback).
+// The `text` control type carries authored strings; the desktop native
+// preview and export rasterize them. Timecode text is generated from clip
+// time + sequence fps at evaluation.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const SIMPLE_TEXT: VideoEffectDef = {
+  id: "utility-simple-text",
+  kind: "simple-text",
+  name: "Simple Text",
+  category: "utility",
+  description: "Single block of text burned into the clip.",
+  controls: [
+    { key: "text", label: "Text", type: "text", default: "Simple Text" },
+    { key: "positionX", label: "Position X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "positionY", label: "Position Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "size", label: "Size", type: "range", default: 64, min: 2, max: 300, step: 1, unit: "px", animatable: true },
+    { key: "alignment", label: "Alignment", type: "select", default: "center", options: [{ label: "Left", value: "left" }, { label: "Center", value: "center" }, { label: "Right", value: "right" }] },
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "backgroundOpacity", label: "Background Opacity", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const TIMECODE: VideoEffectDef = {
+  id: "utility-timecode",
+  kind: "timecode",
+  name: "Timecode",
+  category: "utility",
+  description: "Sequence timecode burned into the clip.",
+  controls: [
+    { key: "positionX", label: "Position X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "positionY", label: "Position Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "size", label: "Size", type: "range", default: 15, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const CLIP_NAME: VideoEffectDef = {
+  id: "utility-clip-name",
+  kind: "clip-name",
+  name: "Clip Name",
+  category: "utility",
+  description: "Owning clip's name burned into the frame.",
+  controls: [
+    { key: "positionX", label: "Position X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "positionY", label: "Position Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "size", label: "Size", type: "range", default: 15, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TEMPORAL (Phase 6 donor-adopted: real multi-frame kernels in the native
+// renderer, vendor/temporal.rs + the shared TemporalFrameCache). These effects
+// look at OTHER frames — the browser preview is a static stand-in; the desktop
+// native preview and export run the vendored donor math end to end.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const POSTERIZE_TIME: VideoEffectDef = {
+  id: "time-posterize-time",
+  kind: "posterize-time",
+  name: "Posterize Time",
+  category: "time",
+  description:
+    "Shows a new frame only at the effect's frame rate (donor temporal.rs posterize_time): the source seek is quantized to floor(t·rate)/rate through the shared temporal frame cache. Special frames are re-used, not interpolated.",
+  controls: [
+    { key: "rate", label: "Frame Rate", type: "range", default: 12, min: 1, max: 60, step: 0.5, unit: "fps", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const ECHO_TEMPORAL: VideoEffectDef = {
+  id: "time-echo",
+  kind: "echo",
+  name: "Echo",
+  category: "time",
+  description:
+    "Composites copies of the clip from earlier (negative Echo Time) or later frames (donor temporal.rs echo): count 0–30, each weighted start·decay^k, combined with the donor's seven Echo Operators (Add/Maximum/Minimum/Screen/Composite In Back/Composite In Front/Blend) via the shared temporal frame cache.",
+  controls: [
+    { key: "time", label: "Echo Time", type: "range", default: -0.033, min: -2, max: 2, step: 0.001, unit: "s", animatable: true },
+    { key: "count", label: "Number Of Echoes", type: "range", default: 1, min: 0, max: 30, step: 1, animatable: true },
+    { key: "startIntensity", label: "Starting Intensity", type: "range", default: 1, min: 0, max: 1, step: 0.01, animatable: true },
+    { key: "decay", label: "Decay", type: "range", default: 1, min: 0, max: 2, step: 0.01, animatable: true },
+    { key: "operator", label: "Echo Operator", type: "select", default: "add", options: [
+      { label: "Add", value: "add" },
+      { label: "Maximum", value: "maximum" },
+      { label: "Minimum", value: "minimum" },
+      { label: "Screen", value: "screen" },
+      { label: "Composite In Back", value: "composite-in-back" },
+      { label: "Composite In Front", value: "composite-in-front" },
+      { label: "Blend", value: "blend" },
+    ] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LINEAR_WIPE_FX: VideoEffectDef = {  id: "stylize-linear-wipe",
+  kind: "linear-wipe",
+  name: "Linear Wipe",
+  category: "stylize",
+  description: "Directional reveal by completion with feather.",
+  controls: [
+    { key: "completion", label: "Transition Completion", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "angle", label: "Wipe Angle", type: "range", default: 90, min: 0, max: 360, step: 1, unit: "°", animatable: true },
+    { key: "feather", label: "Feather", type: "range", default: 0, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const LIGHTNING: VideoEffectDef = {
+  id: "stylize-lightning",
+  kind: "lightning",
+  name: "Lightning",
+  category: "stylize",
+  description: "Seeded, re-striking bolt with branches, glow and core colors.",
+  controls: [
+    { key: "startX", label: "Start X", type: "range", default: 10, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "startY", label: "Start Y", type: "range", default: 10, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "endX", label: "End X", type: "range", default: 90, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "endY", label: "End Y", type: "range", default: 90, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "segments", label: "Segments", type: "range", default: 7, min: 1, max: 40, step: 1, animatable: true },
+    { key: "amplitude", label: "Amplitude", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "detail", label: "Detail Level", type: "range", default: 2, min: 0, max: 6, step: 1, animatable: true },
+    { key: "detailAmplitude", label: "Detail Amplitude", type: "range", default: 0.3, min: 0, max: 1, step: 0.05, animatable: true },
+    { key: "branching", label: "Branching", type: "range", default: 0.3, min: 0, max: 1, step: 0.05, animatable: true },
+    { key: "speed", label: "Speed", type: "range", default: 10, min: 0, max: 100, step: 1, animatable: true },
+    { key: "width", label: "Width", type: "range", default: 10, min: 0.5, max: 60, step: 0.5, unit: "px", animatable: true },
+    { key: "core", label: "Core Width", type: "range", default: 0.4, min: 0, max: 1, step: 0.05, animatable: true },
+    { key: "outside", label: "Outside Color", type: "color", default: "#594dff" },
+    { key: "inside", label: "Inside Color", type: "color", default: "#ffffff" },
+    { key: "seed", label: "Random Seed", type: "range", default: 0, min: 0, max: 1000, step: 1, animatable: true },
+    { key: "mode", label: "Blending Mode", type: "select", default: "add", options: [{ label: "Normal", value: "normal" }, { label: "Add", value: "add" }, { label: "Screen", value: "screen" }, { label: "Multiply", value: "multiply" }, { label: "Overlay", value: "overlay" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const METADATA_BURNIN: VideoEffectDef = {
+  id: "utility-metadata-burnin",
+  kind: "metadata-burnin",
+  name: "Metadata Burn-in",
+  category: "utility",
+  description: "Sequence timecode, clip name or frame number with a prefix.",
+  controls: [
+    { key: "source", label: "Source", type: "select", default: "sequence-timecode", options: [{ label: "Sequence Timecode", value: "sequence-timecode" }, { label: "Clip Name", value: "clip-name" }, { label: "Frame Number", value: "frame-number" }] },
+    { key: "prefix", label: "Prefix", type: "text", default: "" },
+    { key: "alignment", label: "Alignment", type: "select", default: "bottom-center", options: [{ label: "Bottom Center", value: "bottom-center" }, { label: "Bottom Left", value: "bottom-left" }, { label: "Bottom Right", value: "bottom-right" }, { label: "Top Center", value: "top-center" }, { label: "Top Left", value: "top-left" }, { label: "Top Right", value: "top-right" }, { label: "Custom Position", value: "custom" }] },
+    { key: "positionX", label: "Position X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "positionY", label: "Position Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "size", label: "Size", type: "range", default: 6, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "color", label: "Color", type: "color", default: "#ffffff" },
+    { key: "opacity", label: "Opacity", type: "range", default: 60, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const BLOCK_DISSOLVE: VideoEffectDef = {
+  id: "stylize-block-dissolve",
+  kind: "block-dissolve",
+  name: "Block Dissolve",
+  category: "stylize",
+  description: "Random blocks vanish as completion rises.",
+  controls: [
+    { key: "completion", label: "Transition Completion", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "blockW", label: "Block Width", type: "range", default: 1, min: 1, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "blockH", label: "Block Height", type: "range", default: 1, min: 1, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "feather", label: "Feather", type: "range", default: 0, min: 0, max: 20, step: 0.5, unit: "px", animatable: true },
+    { key: "soft", label: "Soft Edges (Best Quality)", type: "toggle", default: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+const TRANSFORM_FX: VideoEffectDef = {  id: "transform-fx",
+  kind: "transform",
+  name: "Transform",
+  category: "transform",
+  description: "Anchor, position, scale, skew, rotation and opacity in one effect.",
+  controls: [
+    { key: "anchorX", label: "Anchor X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "anchorY", label: "Anchor Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "positionX", label: "Position X", type: "range", default: 50, min: -100, max: 200, step: 0.5, unit: "%", animatable: true },
+    { key: "positionY", label: "Position Y", type: "range", default: 50, min: -100, max: 200, step: 0.5, unit: "%", animatable: true },
+    { key: "uniformScale", label: "Uniform Scale", type: "toggle", default: true },
+    { key: "scaleWidth", label: "Scale Width", type: "range", default: 100, min: 0, max: 600, step: 0.5, unit: "%", animatable: true },
+    { key: "scaleHeight", label: "Scale Height", type: "range", default: 100, min: 0, max: 600, step: 0.5, unit: "%", animatable: true },
+    { key: "skew", label: "Skew", type: "range", default: 0, min: -70, max: 70, step: 0.5, unit: "°", animatable: true },
+    { key: "skewAxis", label: "Skew Axis", type: "range", default: 0, min: -180, max: 180, step: 0.5, unit: "°", animatable: true },
+    { key: "rotation", label: "Rotation", type: "range", default: 0, min: -360, max: 360, step: 0.5, unit: "°", animatable: true },
+    { key: "opacity", label: "Opacity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: () => ({}),
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TRANSFORM PRESETS (Wave 4 donor-adopted: real CPU kernels in the native
+// renderer, vendor/transform.rs). Easing/clip-progress is resolved at
+// evaluation from clip-local time; browser CSS shows a static stand-in for
+// the neutral transform. The desktop native preview and export run the
+// vendored donor math.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const GROW: VideoEffectDef = {
+  id: "transform-grow",
+  kind: "grow",
+  name: "Grow",
+  category: "transform",
+  description: "Scales the clip across its length, from Scale From to Scale To.",
+  controls: [
+    { key: "from", label: "Scale From", type: "range", default: 100, min: 1, max: 1000, step: 0.1, unit: "%", animatable: true },
+    { key: "to", label: "Scale To", type: "range", default: 120, min: 1, max: 1000, step: 0.1, unit: "%", animatable: true },
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "easing", label: "Easing", type: "select", default: "linear", options: [{ label: "Linear", value: "linear" }, { label: "Ease In", value: "ease-in" }, { label: "Ease Out", value: "ease-out" }, { label: "Ease In and Out", value: "ease-in-out" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const SHRINK: VideoEffectDef = {
+  id: "transform-shrink",
+  kind: "shrink",
+  name: "Shrink",
+  category: "transform",
+  description: "Scales the clip down across its length, from Scale From to Scale To.",
+  controls: [
+    { key: "from", label: "Scale From", type: "range", default: 120, min: 1, max: 1000, step: 0.1, unit: "%", animatable: true },
+    { key: "to", label: "Scale To", type: "range", default: 100, min: 1, max: 1000, step: 0.1, unit: "%", animatable: true },
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "easing", label: "Easing", type: "select", default: "linear", options: [{ label: "Linear", value: "linear" }, { label: "Ease In", value: "ease-in" }, { label: "Ease Out", value: "ease-out" }, { label: "Ease In and Out", value: "ease-in-out" }] },
+  ],
+  buildFilter: () => ({}),
+};
+
+const MOVE_FX: VideoEffectDef = {
+  id: "transform-move",
+  kind: "move",
+  name: "Move",
+  category: "transform",
+  description: "Slides the clip from Offset From to Offset To with optional motion blur.",
+  controls: [
+    { key: "fromX", label: "Offset From X", type: "range", default: -100, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "fromY", label: "Offset From Y", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "toX", label: "Offset To X", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "toY", label: "Offset To Y", type: "range", default: 0, min: -2000, max: 2000, step: 1, unit: "px", animatable: true },
+    { key: "easing", label: "Easing", type: "select", default: "ease-in-out", options: [{ label: "Linear", value: "linear" }, { label: "Ease In", value: "ease-in" }, { label: "Ease Out", value: "ease-out" }, { label: "Ease In and Out", value: "ease-in-out" }] },
+    { key: "motionBlur", label: "Motion Blur", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  buildFilter: (params) => {
+    const x = p(params, "fromX", -100);
+    const y = p(params, "fromY", 0);
+    return { style: { transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` } };
+  },
+};
+
+const SPIN: VideoEffectDef = {
+  id: "transform-spin",
+  kind: "spin",
+  name: "Spin",
+  category: "transform",
+  description: "Rotates the clip across its length with optional scale.",
+  controls: [
+    { key: "amount", label: "Rotation Amount", type: "range", default: 360, min: -720, max: 720, step: 0.1, unit: "°", animatable: true },
+    { key: "centerX", label: "Center X", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "centerY", label: "Center Y", type: "range", default: 50, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "easing", label: "Easing", type: "select", default: "ease-in-out", options: [{ label: "Linear", value: "linear" }, { label: "Ease In", value: "ease-in" }, { label: "Ease Out", value: "ease-out" }, { label: "Ease In and Out", value: "ease-in-out" }] },
+    { key: "scale", label: "Scale", type: "range", default: 100, min: 1, max: 1000, step: 0.1, unit: "%", animatable: true },
+  ],
+  buildFilter: (params) => {
+    const a = p(params, "amount", 360);
+    return { style: { transform: `rotate(${a.toFixed(1)}deg)` } };
+  },
+};
+
+const WIGGLE: VideoEffectDef = {
+  id: "transform-wiggle",
+  kind: "wiggle",
+  name: "Wiggle",
+  category: "transform",
+  description: "Smooth random jitter of position, rotation and scale.",
+  controls: [
+    { key: "frequency", label: "Frequency", type: "range", default: 2, min: 0, max: 10, step: 0.1, unit: "Hz", animatable: true },
+    { key: "amount", label: "Position Amount", type: "range", default: 20, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "rotation", label: "Rotation Amount", type: "range", default: 0, min: 0, max: 45, step: 0.1, unit: "°", animatable: true },
+    { key: "scale", label: "Scale Amount", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "dimensions", label: "Dimensions", type: "select", default: "both", options: [{ label: "Horizontal and Vertical", value: "both" }, { label: "Horizontal", value: "horizontal" }, { label: "Vertical", value: "vertical" }] },
+    { key: "seed", label: "Seed", type: "range", default: 0, min: 0, max: 9999, step: 1 },
+  ],
+  buildFilter: () => ({}),
+};
+
+const CAMERA_SHAKE: VideoEffectDef = {
+  id: "transform-camera-shake",
+  kind: "camera-shake",
+  name: "Camera Shake",
+  category: "transform",
+  description: "Layered smooth noise on position, rotation and zoom with optional motion blur.",
+  controls: [
+    { key: "amount", label: "Position Amount", type: "range", default: 20, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "rotation", label: "Rotation Amount", type: "range", default: 1, min: 0, max: 10, step: 0.1, unit: "°", animatable: true },
+    { key: "zoom", label: "Zoom Amount", type: "range", default: 5, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "frequency", label: "Frequency", type: "range", default: 4, min: 0.1, max: 20, step: 0.1, unit: "Hz", animatable: true },
+    { key: "complexity", label: "Complexity", type: "range", default: 3, min: 1, max: 6, step: 1, animatable: true },
+    { key: "motionBlur", label: "Motion Blur", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "seed", label: "Seed", type: "range", default: 0, min: 0, max: 9999, step: 1 },
+  ],
+  buildFilter: () => ({}),
+};
+
+const ROTATE_3D: VideoEffectDef = {
+  id: "transform-rotate-3d",
+  kind: "rotate-3d",
+  name: "3D Rotate",
+  category: "transform",
+  description: "Inverse-perspective rotation in 3D with a hide-back-face option.",
+  controls: [
+    { key: "rotX", label: "X Rotation", type: "range", default: 0, min: -180, max: 180, step: 0.5, unit: "°", animatable: true },
+    { key: "rotY", label: "Y Rotation", type: "range", default: 0, min: -180, max: 180, step: 0.5, unit: "°", animatable: true },
+    { key: "rotZ", label: "Z Rotation", type: "range", default: 0, min: -180, max: 180, step: 0.5, unit: "°", animatable: true },
+    { key: "perspective", label: "Perspective", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "z", label: "Z Position", type: "range", default: 0, min: -2000, max: 2000, step: 10, animatable: true },
+    { key: "hideBack", label: "Hide Back Face", type: "toggle", default: false },
+  ],
+  buildFilter: () => ({}),
+};
+
+const SPACER: VideoEffectDef = {
+  id: "transform-spacer",
+  kind: "spacer",
+  name: "Spacer",
+  category: "transform",
+  description: "Insets the clip inside margins with rounded corners and an optional background fill.",
+  controls: [
+    { key: "left", label: "Left", type: "range", default: 40, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "top", label: "Top", type: "range", default: 40, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "right", label: "Right", type: "range", default: 40, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "bottom", label: "Bottom", type: "range", default: 40, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "uniform", label: "Uniform Spacing", type: "toggle", default: true },
+    { key: "radius", label: "Corner Radius", type: "range", default: 0, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "fill", label: "Fill Background", type: "toggle", default: false },
+    { key: "color", label: "Background Color", type: "color", default: "#000000" },
+  ],
+  buildFilter: () => ({}),
+};
+
 // Standalone simple effects (for quick adjustments panel)
 const BRIGHTNESS_EFFECT: VideoEffectDef = {
   id: "adjust-brightness",
@@ -1597,12 +2912,190 @@ const SATURATION_EFFECT: VideoEffectDef = {
   executionProfile: EXECUTION_PROFILES.webgl,
 };
 
+// ─── Donor ports: vendor/color.rs ────────────────────────────────────────────
+
+const VIGNETTE: VideoEffectDef = {
+  id: "color-vignette",
+  kind: "vignette",
+  name: "Vignette",
+  category: "color-correction",
+  description: "Darkens (negative Amount) or brightens the frame edges towards the chosen color.",
+  controls: [
+    { key: "amount", label: "Amount", type: "range", default: -50, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "midpoint", label: "Midpoint", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "roundness", label: "Roundness", type: "range", default: 0, min: -100, max: 100, step: 1, animatable: true },
+    { key: "feather", label: "Feather", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Color", type: "color", default: "#000000" },
+  ],
+  buildFilter: (params) => {
+    // Preview approximation only: a radial-gradient overlay is the closest
+    // CSS analogue. The CPU/WebGL kernel in the Rust renderer is authoritative.
+    const amt = p(params, "amount", -50);
+    const mid = Math.min(100, Math.max(0, p(params, "midpoint", 50)));
+    const feather = Math.min(100, Math.max(0, p(params, "feather", 50)));
+    const color = p(params, "color", "#000000");
+    const a = Math.min(100, Math.max(0, Math.abs(amt) + 20)) / 100;
+    const inner = Math.max(0, (mid - feather * 0.5));
+    const outer = Math.min(100, (mid + feather * 0.5) + 20);
+    // Negative Amount darkens towards the color; positive Amount lightens
+    // towards white, which has no CSS gradient analogue.
+    const style: Record<string, string> = {};
+    if (amt < 0) {
+      const hex = Math.round(a * 255).toString(16).padStart(2, "0");
+      style.background = `radial-gradient(ellipse 75% 75% at 50% 50%, transparent ${inner.toFixed(1)}%, ${color}${hex} ${outer.toFixed(1)}%)`;
+    }
+    return { style };
+  },
+};
+
+const CINEON_CONVERTER: VideoEffectDef = {
+  id: "utility-cineon",
+  kind: "cineon-converter",
+  name: "Cineon Converter",
+  category: "utility",
+  description: "Kodak Cineon printing-density conversion between Log and Linear.",
+  controls: [
+    {
+      key: "conversion",
+      label: "Conversion Type",
+      type: "select",
+      default: "logToLinear",
+      options: [
+        { label: "Log to Linear", value: "logToLinear" },
+        { label: "Linear to Log", value: "linearToLog" },
+        { label: "Log to Log", value: "logToLog" },
+      ],
+    },
+    { key: "black10", label: "10 Bit Black Point", type: "range", default: 95, min: 0, max: 1023, step: 1, animatable: true },
+    { key: "blackInternal", label: "Internal Black Point", type: "range", default: 0, min: 0, max: 255, step: 1, animatable: true },
+    { key: "white10", label: "10 Bit White Point", type: "range", default: 685, min: 0, max: 1023, step: 1, animatable: true },
+    { key: "whiteInternal", label: "Internal White Point", type: "range", default: 255, min: 0, max: 255, step: 1, animatable: true },
+    { key: "gamma", label: "Gamma", type: "range", default: 1.7, min: 0.1, max: 5, step: 0.01, animatable: true },
+    { key: "rolloff", label: "Highlight Rolloff", type: "range", default: 20, min: 0, max: 255, step: 1, animatable: true },
+  ],
+  buildFilter: (params) => {
+    // The print-density model is only expressible on pixels, so the preview
+    // applies no CSS approximation; the Rust kernel is authoritative.
+    return {};
+  },
+};
+
+const NOISE: VideoEffectDef = {
+  id: "noise-grain-noise",
+  kind: "noise",
+  name: "Noise",
+  category: "noise-grain",
+  description: "Per-frame random film grain in display space, with optional color.",
+  controls: [
+    { key: "amount", label: "Amount", type: "range", default: 10, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "color", label: "Use Color Noise", type: "toggle", default: false },
+    { key: "clip", label: "Clipping", type: "toggle", default: false },
+    { key: "grainSize", label: "Grain Size", type: "range", default: 1, min: 1, max: 10, step: 1, unit: "px", animatable: true },
+  ],
+  buildFilter: (params) => {
+    // Grain is a per-pixel operation with no CSS analogue; the Rust kernel
+    // is authoritative.
+    return {};
+  },
+};
+
+// ─── Donor ports: vendor/rounded_crop.rs ─────────────────────────────────────
+
+const ROUNDED_CROP: VideoEffectDef = {
+  id: "image-control-rounded-crop",
+  kind: "rounded-crop",
+  name: "Rounded Crop",
+  category: "image-control",
+  description: "Crops the frame edges with rounded corners, feather and an optional border.",
+  controls: [
+    { key: "left", label: "Left", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "top", label: "Top", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "right", label: "Right", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "bottom", label: "Bottom", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "%", animatable: true },
+    { key: "radius", label: "Roundness", type: "range", default: 40, min: 0, max: 400, step: 1, unit: "px", animatable: true },
+    { key: "feather", label: "Feather", type: "range", default: 0, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "border", label: "Border Width", type: "range", default: 0, min: 0, max: 200, step: 1, unit: "px", animatable: true },
+    { key: "borderColor", label: "Border Color", type: "color", default: "#ffffff" },
+  ],
+  buildFilter: (params) => {
+    // Preview approximation only: a CSS border-radius can express the corner
+    // rounding but not the crop percentage, feather or border band. The
+    // Rust kernel is authoritative.
+    const r = p(params, "radius", 40) * 0.5;
+    return { style: { borderRadius: `${r.toFixed(2)}%` } };
+  },
+};
+
+// ─── Donor ports: vendor/clone.rs ────────────────────────────────────────────
+
+const CLONE: VideoEffectDef = {
+  id: "utility-clone",
+  kind: "clone",
+  name: "Clone",
+  category: "utility",
+  description: "Repeats the layer in a grid of tiles, optionally mirrored alternately.",
+  controls: [
+    { key: "columns", label: "Columns", type: "range", default: 2, min: 1, max: 16, step: 1, animatable: false },
+    { key: "rows", label: "Rows", type: "range", default: 1, min: 1, max: 16, step: 1, animatable: false },
+    { key: "gap", label: "Gap", type: "range", default: 0, min: 0, max: 500, step: 1, unit: "px", animatable: true },
+    { key: "mirror", label: "Mirror Alternate", type: "toggle", default: false },
+  ],
+  buildFilter: (params) => {
+    // Tiling is a resample; the Rust kernel is authoritative.
+    return {};
+  },
+};
+
+// ─── Donor ports: vendor/auto_align.rs ───────────────────────────────────────
+
+const AUTO_ALIGN: VideoEffectDef = {
+  id: "utility-auto-align",
+  kind: "auto-align",
+  name: "Auto Align",
+  category: "utility",
+  description: "Moves the layer's visible content to the chosen frame edge or centre.",
+  controls: [
+    {
+      key: "horizontal",
+      label: "Horizontal Alignment",
+      type: "select",
+      default: "center",
+      options: [
+        { label: "None", value: "none" },
+        { label: "Left", value: "left" },
+        { label: "Center", value: "center" },
+        { label: "Right", value: "right" },
+      ],
+    },
+    {
+      key: "vertical",
+      label: "Vertical Alignment",
+      type: "select",
+      default: "center",
+      options: [
+        { label: "None", value: "none" },
+        { label: "Top", value: "top" },
+        { label: "Center", value: "center" },
+        { label: "Bottom", value: "bottom" },
+      ],
+    },
+    { key: "marginX", label: "Horizontal Margin", type: "range", default: 0, min: 0, max: 4000, step: 1, unit: "px", animatable: true },
+    { key: "marginY", label: "Vertical Margin", type: "range", default: 0, min: 0, max: 4000, step: 1, unit: "px", animatable: true },
+  ],
+  buildFilter: (params) => {
+    // Moving content to a frame edge needs the alpha bounding box; the Rust
+    // kernel is authoritative.
+    return {};
+  },
+};
+
 
 
 export const EFFECT_CATEGORY_ORDER: EffectCategory[] = [
   "adjust", "blur-sharpen", "color-correction", "channel", "distort",
   "film-impact-essential", "film-impact-lights", "film-impact-motion", "film-impact-tools",
   "stylize", "transform", "perspective", "time", "generate", "keying",
+  "lights",
   "noise-grain", "image-control", "immersive-video", "transition-effect", "utility"
 ];
 
@@ -1620,6 +3113,7 @@ export const EFFECT_CATEGORY_LABELS: Record<EffectCategory, string> = {
   "image-control": "Image Control",
   "immersive-video": "Immersive Video",
   "keying": "Keying",
+  "lights": "Lights & Glows",
   "noise-grain": "Noise & Grain",
   "perspective": "Perspective",
   "stylize": "Stylize",
@@ -1680,21 +3174,86 @@ export const DISABLED_EFFECT_CATEGORIES = new Set<EffectCategory>([
   "film-impact-lights",
   "film-impact-motion",
   "film-impact-tools",
-  "distort",
-  "stylize",
 ]);
 
-export const VIDEO_EFFECTS: VideoEffectDef[] = [
+const VIDEO_EFFECTS_BASE: VideoEffectDef[] = [
   EXTRACT, LEVELS, LIGHTING_EFFECTS, PROCAMP,
   CAMERA_BLUR, DIRECTIONAL_BLUR, GAUSSIAN_BLUR, SHARPEN, UNSHARP_MASK,
+  BOKEH_BLUR, CHANNEL_BLUR, COMPOUND_BLUR, FOCUS_BLUR,
+  BLACK_WHITE, COLOR_PASS, GAMMA_CORRECTION, CHANNEL_MIX, COLOR_REPLACE,
+  ULTRA_KEY, COLOR_KEY, LUMA_KEY, ALPHA_ADJUST, LOGO_CUTOUT,
+  HORIZONTAL_FLIP, VERTICAL_FLIP,
   INVERT,
   ASC_CDL, BRIGHTNESS_EFFECT, CONTRAST_EFFECT, SATURATION_EFFECT, BRIGHTNESS_CONTRAST, COLOR_BALANCE, LUMETRI_COLOR, TINT,
-  LENS_DISTORTION, MAGNIFY, MIRROR, OFFSET, SPHERIZE, TURBULENT_DISPLACE, TWIRL, WAVE_WARP,
+  LENS_DISTORTION, MAGNIFY, MIRROR, OFFSET, SPHERIZE, TURBULENT_DISPLACE, TWIRL, WAVE_WARP, CORNER_PIN,
   FI_ALPHA_FX, FI_BLUR_FX, FI_VIGNETTE_FX, FI_MOSAIC_FX, FI_ROUNDED_CROP_FX, FI_STROKE_FX, FI_LONG_SHADOW_FX,
   FI_RGB_SPLIT_FX, FI_EDGE_GLOW_FX, FI_ECHO_GLOW_FX, FI_BOKEH_BLUR_FX, FI_FOCUS_BLUR_FX, FI_GLINT_FX, FI_LIGHT_LEAKS_FX, FI_VOLUMETRIC_RAYS_FX, FI_WONDER_GLOW_FX,
   FI_CAMERA_SHAKE_FX,
-  POSTERIZE, SEPIA, GLOW,
+  POSTERIZE, SEPIA,
+  BRUSH_STROKES, COLOR_EMBOSS, ROUGHEN_EDGES, MOSAIC, FIND_EDGES, STROBE,
+  STROKE, GLOW,
+  ECHO_GLOW, EDGE_GLOW, GLINT, LIGHT_LEAKS, RGB_SPLIT, VOLUMETRIC_RAYS,
+  WONDER_GLOW, LENS_FLARE,
+  GRADIENT, FOUR_COLOR_GRADIENT, LONG_SHADOW, DROP_SHADOW, BASIC_3D,
+  GROW, SHRINK, MOVE_FX, SPIN, WIGGLE, CAMERA_SHAKE, ROTATE_3D, SPACER,
+  VIGNETTE, CINEON_CONVERTER, NOISE, ROUNDED_CROP, CLONE, AUTO_ALIGN,
+  GRID, CIRCLE, REPLICATE, MEDIAN, RAMP,
+  CROP, EDGE_FEATHER, LEAVE_COLOR, CHANGE_TO_COLOR, TRANSFORM_FX,
+  ELLIPSE, CHECKERBOARD, CELL_PATTERN, PAINT_BUCKET, BEVEL_ALPHA, ALPHA_GLOW, BLOCK_DISSOLVE,
+  SIMPLE_TEXT, TIMECODE,
+  CLIP_NAME, METADATA_BURNIN,
+  LIGHTNING,
+  POSTERIZE_TIME, ECHO_TEMPORAL,
+  LINEAR_WIPE_FX,
 ];
+
+/**
+ * Kinds whose renderer runs vendored FilmCraft donor math in the native Rust
+ * renderer (`rust/export/crates/renderer`), NOT a browser CSS approximation.
+ * Covers every non-`fi-*` panel kind (81 of 97); the 16 `fi-*` CSS-FX
+ * approximations stay unlabeled. CPU-only kinds with no panel definition
+ * (`blur`, `saturate`, `hue-rotate`, `grayscale`, `reduce-interlace-flicker`,
+ * removed `video-limiter`) are legacy dispatches, not adopted donor kernels.
+ * A kind joins this set only when its donor kernel is vendored, dispatched,
+ * preflight-covered and tested — never for registry presence.
+ */
+export const RUST_ADOPTED_EFFECT_KINDS: ReadonlySet<string> = new Set([
+  "extract", "levels", "lighting-effects", "procamp",
+  "camera-blur", "directional-blur", "gaussian-blur", "sharpen", "unsharp-mask",
+  "bokeh-blur", "channel-blur", "compound-blur", "focus-blur",
+  "black-white", "color-pass", "gamma-correction", "channel-mix", "color-replace",
+  "ultra-key", "color-key", "luma-key", "alpha-adjust", "logo-cutout",
+  "horizontal-flip", "vertical-flip",
+  "invert",
+  "asc-cdl", "brightness", "contrast", "saturation", "brightness-contrast",
+  "color-balance", "lumetri-color", "tint",
+  "lens-distortion", "magnify", "mirror", "offset", "spherize",
+  "turbulent-displace", "twirl", "wave-warp", "corner-pin",
+  "posterize", "sepia",
+  "brush-strokes", "color-emboss", "roughen-edges", "mosaic", "find-edges", "strobe",
+  "stroke", "glow",
+  "echo-glow", "edge-glow", "glint", "light-leaks", "rgb-split", "volumetric-rays",
+  "wonder-glow", "lens-flare",
+  "gradient", "four-color-gradient", "long-shadow", "drop-shadow", "basic-3d",
+  "grow", "shrink", "move", "spin", "wiggle", "camera-shake", "rotate-3d", "spacer",
+  "vignette", "cineon-converter", "noise", "rounded-crop", "clone", "auto-align",
+  "grid", "circle", "replicate", "median", "ramp",
+  "crop", "edge-feather", "leave-color", "change-to-color", "transform",
+  "ellipse", "checkerboard", "cell-pattern", "paint-bucket", "bevel-alpha", "alpha-glow", "block-dissolve",
+  "simple-text", "timecode",
+  "clip-name", "metadata-burnin",
+  "lightning",
+  "linear-wipe",
+  // Phase 6 temporal adoptions (vendor/temporal.rs + shared frame cache)
+  "posterize-time",
+  "echo",
+]);
+
+export const VIDEO_EFFECTS: VideoEffectDef[] = VIDEO_EFFECTS_BASE.map((def) =>
+  RUST_ADOPTED_EFFECT_KINDS.has(def.kind) && !def.name.endsWith(" [Rust]")
+    ? { ...def, name: `${def.name} [Rust]` }
+    : def,
+);
 
 // Derived from the full registry so every effect in a disabled category is
 // covered automatically (FilmImpact FX + Distort + Stylize).
