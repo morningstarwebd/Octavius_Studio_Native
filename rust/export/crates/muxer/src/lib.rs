@@ -182,7 +182,7 @@ impl Mp4Muxer {
         audio_sample_rate: u32,
         audio_channels: u16,
         output_path: &str,
-        cancel_token: Option<&CancellationToken>,
+        cancellation: Option<&CancellationToken>,
     ) -> Result<()> {
         if frames.is_empty() {
             anyhow::bail!("No frames to mux");
@@ -194,7 +194,7 @@ impl Mp4Muxer {
         }
 
         if self.profile.is_sequence() {
-            return self.mux_sequence(frames, output, cancel_token);
+            return self.mux_sequence(frames, output, cancellation);
         }
 
         // Atomic write: write to temp file, rename on success.
@@ -205,8 +205,8 @@ impl Mp4Muxer {
         // format is also passed explicitly, so this is belt and braces.
         let tmp_path = output.with_extension(format!("{}.tmp", self.profile.extension()));
 
-        if let Some(token) = cancel_token {
-            if token.is_cancelled() {
+        if let Some(cancel) = cancellation {
+            if cancel.is_cancelled() {
                 anyhow::bail!("Export cancelled");
             }
         }
@@ -227,8 +227,8 @@ impl Mp4Muxer {
             None
         };
 
-        if let Some(token) = cancel_token {
-            if token.is_cancelled() {
+        if let Some(cancel) = cancellation {
+            if cancel.is_cancelled() {
                 cleanup_temp(&audio_file);
                 anyhow::bail!("Export cancelled");
             }
@@ -264,7 +264,7 @@ impl Mp4Muxer {
         &self,
         frames: &[EncodedChunk],
         pattern: &Path,
-        cancel_token: Option<&CancellationToken>,
+        cancellation: Option<&CancellationToken>,
     ) -> Result<()> {
         let pattern_str = pattern.to_string_lossy().into_owned();
         if !pattern_str.contains('%') {
@@ -273,8 +273,8 @@ impl Mp4Muxer {
                  but got '{pattern_str}'"
             );
         }
-        if let Some(token) = cancel_token {
-            if token.is_cancelled() {
+        if let Some(cancel) = cancellation {
+            if cancel.is_cancelled() {
                 anyhow::bail!("Export cancelled");
             }
         }
@@ -718,9 +718,9 @@ impl Mp4Muxer {
         &self,
         frames: &[EncodedChunk],
         output_path: &str,
-        cancel_token: Option<&CancellationToken>,
+        cancellation: Option<&CancellationToken>,
     ) -> Result<()> {
-        Self::mux_prores_using(self, frames, output_path, cancel_token)
+        Self::mux_prores_using(self, frames, output_path, cancellation)
     }
 
     /// ProRes 4444 mux against an explicit muxer, so the connector bake can
@@ -729,7 +729,7 @@ impl Mp4Muxer {
         muxer: &Mp4Muxer,
         frames: &[EncodedChunk],
         output_path: &str,
-        cancel_token: Option<&CancellationToken>,
+        cancellation: Option<&CancellationToken>,
     ) -> Result<()> {
         if frames.is_empty() {
             anyhow::bail!("No frames to mux for ProRes");
@@ -739,8 +739,8 @@ impl Mp4Muxer {
             fs::create_dir_all(parent).context("Failed to create output directory")?;
         }
         let tmp_path = output.with_extension("mov.tmp");
-        if let Some(token) = cancel_token {
-            if token.is_cancelled() {
+        if let Some(cancel) = cancellation {
+            if cancel.is_cancelled() {
                 anyhow::bail!("Bake cancelled");
             }
         }
