@@ -750,6 +750,15 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
                   />
                 </button>
               )}
+              {ctrl.type === "text" && (
+                <input
+                  type="text"
+                  value={typeof shownValue === "string" ? shownValue : String(ctrl.default ?? "")}
+                  onChange={(e) => !isDisabled && handleParamChange(ctrl.key, e.target.value)}
+                  disabled={isDisabled}
+                  className="flex-1 h-5 text-[10px] px-1.5 py-0 bg-zinc-900/60 border border-border/40 rounded shrink-0 disabled:opacity-50"
+                />
+              )}
             </div>
           );
           };
@@ -1406,6 +1415,32 @@ const EffectControlsPanel: React.FC = () => {
                   }
                 }}
               />
+              {/* Frame Blend (Phase 6 temporal foundation): how frames are
+                  sampled when speed ≠ 100%. "Nearest" duplicates/drops frames
+                  (current behaviour); "Frame Blend" cross-fades neighbouring
+                  source frames in linear light (donor temporal.rs blending —
+                  the donor's "optical flow" label is adopted under its honest
+                  name; genuine optical flow is NOT claimed). */}
+              <PropertyRow
+                clipId={clipId}
+                property="frameBlend"
+                label="Frame Blend"
+                value={details.frameBlend ?? 0}
+                min={0}
+                max={100}
+                step={1}
+                unit="%"
+                currentTimeMs={clipLocalTime}
+                onChange={(v) => dispatchEdit("frameBlend", Math.max(0, Math.min(100, v)))}
+              />
+              <label className="flex items-center justify-between px-2 py-1 text-xs">
+                <span>Reverse Playback</span>
+                <input
+                  type="checkbox"
+                  checked={(details.reverse as boolean) || false}
+                  onChange={(e) => dispatchEdit("reverse", e.target.checked)}
+                />
+              </label>
             </EffectSection>
           )}
         </EffectSection>
