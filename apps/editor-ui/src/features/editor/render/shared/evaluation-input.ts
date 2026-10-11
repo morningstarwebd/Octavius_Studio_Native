@@ -19,6 +19,8 @@ import type {
   ExportKeyframeTrack,
 } from "../export/types";
 import type { RevisionToken } from "./revision-token";
+import { encodeTransitionParams } from "../../transitions/params";
+import { getTransitionDef } from "../../data/video-transitions";
 
 // ─── Core Interfaces ──────────────────────────────────────────────────────
 
@@ -124,9 +126,15 @@ export class LiveEvaluationInput implements EvaluationInput {
   }
 
   getTransitions(): readonly EvaluableTransition[] {
-    return (Object.values(this.project.transitions) as Transition[]).filter(
-      (t): t is Transition => t != null,
-    );
+    // EvaluableTransition.params is the numeric uniform bag (what the
+    // evaluator consumes); encode at this boundary so the typed project
+    // state never leaks a string into evaluation. See transitions/params.ts.
+    return (Object.values(this.project.transitions) as Transition[])
+      .filter((t): t is Transition => t != null)
+      .map((t) => ({
+        ...t,
+        params: encodeTransitionParams(getTransitionDef(t.kind), t.params),
+      }));
   }
 
   getKeyframes(clipId: string): Record<string, EvaluableKeyframeTrack> | undefined {
@@ -187,7 +195,12 @@ export class SnapshotEvaluationInput implements EvaluationInput {
   }
 
   getTransitions(): readonly EvaluableTransition[] {
-    return this.snapshot.transitions;
+    // Snapshot params are the typed project bag; the evaluator consumes the
+    // numeric uniform bag.
+    return this.snapshot.transitions.map((t) => ({
+      ...t,
+      params: encodeTransitionParams(getTransitionDef(t.kind), t.params),
+    }));
   }
 
   getKeyframes(clipId: string): Record<string, EvaluableKeyframeTrack> | undefined {
