@@ -800,7 +800,7 @@ async fn render_frame(
         fps: snapshot.fps,
         width: w,
         height: h,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
