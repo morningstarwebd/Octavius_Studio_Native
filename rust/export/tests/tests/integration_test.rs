@@ -198,9 +198,12 @@ fn test_preflight_valid_snapshot_passes() {
 #[test]
 fn test_preflight_unsupported_effect_blocked() {
     let mut snapshot = make_test_snapshot();
+    // A genuinely unsupported donor kind (no host kernel, no EffectKind
+    // variant). `drop-shadow` is CPU-Implemented and must NOT be blocked —
+    // see `tests/export_capability_parity.rs`.
     snapshot.clips[0].applied_effects.push(Effect {
         id: "bad-effect".into(),
-        kind: "drop-shadow".into(),
+        kind: "track-matte".into(),
         params: HashMap::new(),
         enabled: true,
     });
@@ -209,7 +212,7 @@ fn test_preflight_unsupported_effect_blocked() {
     let report = checker.check_snapshot(&snapshot);
     assert!(
         report.has_blocking_issues(),
-        "Drop shadow should be blocked"
+        "Track Matte Key should be blocked"
     );
     assert!(!report.valid);
 }
@@ -259,7 +262,7 @@ fn test_evaluation_frame_production() {
         fps: 30.0,
         width: 1920,
         height: 1080,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
 
@@ -298,7 +301,7 @@ fn test_evaluation_mid_frame() {
         fps: 30.0,
         width: 1920,
         height: 1080,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
 
@@ -326,7 +329,7 @@ fn test_evaluation_effect_technology_and_stage() {
         fps: 30.0,
         width: 1920,
         height: 1080,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
 
@@ -411,7 +414,7 @@ fn test_evaluation_transition_applies_easing() {
         fps: 30.0,
         width: 1920,
         height: 1080,
-        cancel_token: Default::default(),
+        cancellation: Default::default(),
         measurer: None,
     };
 
