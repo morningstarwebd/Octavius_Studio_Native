@@ -184,6 +184,13 @@ pub fn evaluate_clip(
         .filter(|e| e.enabled)
         .enumerate()
         .map(|(i, e)| {
+            // Clip duration drives the donor clip-progress presets
+            // (grow/shrink/move/spin/wiggle/camera-shake).
+            super::effect_eval::set_clip_duration_ms(clip_duration_ms(clip));
+            // Sequence fps drives the timecode burn-in (donor `cx` rate);
+            // the clip name drives name burn-ins (donor `cx.clip_name`).
+            super::effect_eval::set_sequence_fps(ctx.fps);
+            super::effect_eval::set_clip_name(&clip.name);
             super::effect_eval::evaluate_effect(
                 e,
                 i as u32,
@@ -295,6 +302,18 @@ pub fn evaluate_clip(
                     trim_from + display_relative_ms * factor
                 }
             };
+            // Reverse playback (Phase 6 temporal foundation): `details.reverse`
+            // mirrors the forward source-time mapping inside the trim window —
+            // source = trim.to − (forward − trim.from) — so preview and export
+            // evaluate the same mirrored source times. The clamp below holds
+            // the edge frame identically in both directions.
+            let raw_local = if clip.details.get("reverse").and_then(|v| v.as_bool()) == Some(true)
+                && clip.trim.to > clip.trim.from
+            {
+                clip.trim.to - (raw_local - trim_from)
+            } else {
+                raw_local
+            };
             // Preview parity clamp: webgl-transition-compositor.tsx:711 clamps the
             // outgoing source time to [trimFrom, trimTo] so transitions hold the
             // last real frame instead of seeking into the decoder dead-zone past
@@ -333,6 +352,12 @@ pub fn evaluate_clip(
                 local_time_ms,
                 width,
                 height,
+                frame_blend: clip
+                    .details
+                    .get("frameBlend")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 100.0),
             }
         })
     } else {
@@ -374,6 +399,17 @@ pub fn evaluate_clip(
         transition_progress: 0.0,
         transition_is_incoming: false,
     })
+}
+
+/// Clip duration in ms, the donor `env.clip_seconds()` equivalent
+/// (`vfx/mod.rs:439-449`). Uses display span (inclusive of transitions)
+/// with the trim span as a fallback.
+fn clip_duration_ms(clip: &Clip) -> f64 {
+    let display = clip.display.to - clip.display.from;
+    if display > 1e-9 {
+        return display;
+    }
+    (clip.trim.to - clip.trim.from).max(0.0)
 }
 
 fn compute_z_index(project: &ProjectState, clip: &Clip) -> i32 {
@@ -1102,6 +1138,7 @@ mod tests {
     fn make_clip(details: serde_json::Value) -> Clip {
         Clip {
             id: "clip-1".to_string(),
+            name: "clip-1".to_string(),
             clip_type: ClipType::ColorMatte,
             track_id: "track-1".to_string(),
             display: TimeRange {
@@ -1638,6 +1675,7 @@ mod tests {
         // group box entirely (export fell back to two separate word boxes).
         let clip = Clip {
             id: "clip-1".to_string(),
+            name: "clip-1".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
             display: ner_protocol::snapshot::TimeRange {
@@ -1683,7 +1721,7 @@ mod tests {
             fps: 30.0,
             width: 1920,
             height: 1080,
-            cancel_token: Default::default(),
+            cancellation: Default::default(),
             measurer: None,
         };
         let evaluated = evaluate_clip(&project(), &clip, &ctx, 0, true).expect("evaluate");
@@ -1715,6 +1753,7 @@ mod tests {
         // and the per-word box is kept.
         let per_word = Clip {
             id: "clip-2".to_string(),
+            name: "clip-2".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
             display: ner_protocol::snapshot::TimeRange {
@@ -1775,6 +1814,7 @@ mod tests {
         // the centralized suppression in `evaluate_clip` must null it.
         let clip = Clip {
             id: "clip-plain".to_string(),
+            name: "clip-plain".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
             display: ner_protocol::snapshot::TimeRange {
@@ -1814,7 +1854,7 @@ mod tests {
             fps: 30.0,
             width: 1920,
             height: 1080,
-            cancel_token: Default::default(),
+            cancellation: Default::default(),
             measurer: None,
         };
         let evaluated = evaluate_clip(&project(), &clip, &ctx, 0, true).expect("evaluate");
@@ -1849,6 +1889,7 @@ mod tests {
         // locks the split so neither side leaks into the other again.
         let clip = Clip {
             id: "clip-shadow".to_string(),
+            name: "clip-shadow".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
             display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 4000.0 },
@@ -1888,7 +1929,7 @@ mod tests {
             fps: 30.0,
             width: 1920,
             height: 1080,
-            cancel_token: Default::default(),
+            cancellation: Default::default(),
             measurer: None,
         };
         let evaluated = evaluate_clip(&project(), &clip, &ctx, 0, true).expect("evaluate");
@@ -1925,6 +1966,7 @@ mod tests {
         // Sanity: legacy `boxShadow` object also attaches to the group box.
         let legacy = Clip {
             id: "clip-shadow-legacy".to_string(),
+            name: "clip-shadow-legacy".to_string(),
             clip_type: SnapshotClipType::Text,
             track_id: "track-1".to_string(),
             display: ner_protocol::snapshot::TimeRange {
@@ -1981,7 +2023,7 @@ mod tests {
             fps: 30.0,
             width: 1920,
             height: 1080,
-            cancel_token: Default::default(),
+            cancellation: Default::default(),
             measurer: None,
         }
     }
