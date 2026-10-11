@@ -33,6 +33,7 @@ import {
 } from "./transition-overlap";
 import { computeTrimEdge } from "./trim-logic";
 import { planRippleDelete, applyRippleDeletePlan } from "./ripple-delete";
+import type { TransitionParams } from "../transitions/params";
 // Single source of truth for keyframe types (spec Requirement 2).
 export type { Keyframe, KeyframeTrack, KeyframeHandle, InterpolationType, KeyValue } from "./keyframe-engine";
 import type { Keyframe, KeyframeTrack } from "./keyframe-engine";
@@ -274,7 +275,7 @@ export interface Transition {
   durationMs: number;
   alignment: "center" | "start" | "end";
   easing: "linear" | "ease-in" | "ease-out" | "ease-in-out" | "ease-in-out-cubic";
-  params: Record<string, number>;
+  params: TransitionParams;
   reverse: boolean;
   handles: {
     leftAvailableMs: number;
@@ -782,7 +783,7 @@ export type EditorCommand =
   | { type: "TOGGLE_EFFECT"; payload: { clipId: string; effectId: string; enabled: boolean } }
 
   // Transition commands
-  | { type: "APPLY_TRANSITION"; payload: { outgoingClipId: string; incomingClipId: string | null; kind: string; durationMs: number; alignment?: "center" | "start" | "end"; easing?: Transition["easing"]; params?: Record<string, number>; reverse?: boolean; placement?: TransitionPlacement } }
+  | { type: "APPLY_TRANSITION"; payload: { outgoingClipId: string; incomingClipId: string | null; kind: string; durationMs: number; alignment?: "center" | "start" | "end"; easing?: Transition["easing"]; params?: TransitionParams; reverse?: boolean; placement?: TransitionPlacement } }
   | { type: "REMOVE_TRANSITION"; payload: { transitionId: string } }
   | { type: "UPDATE_TRANSITION"; payload: { transitionId: string; changes: Partial<Pick<Transition, "durationMs" | "alignment" | "easing" | "params" | "reverse">> } }
 
