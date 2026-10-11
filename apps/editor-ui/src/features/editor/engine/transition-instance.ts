@@ -18,6 +18,8 @@ import {
   computeSourceTime,
   type TransitionContext,
 } from "./transition-context";
+import { encodeTransitionParams } from "../transitions/params";
+import { getTransitionDef } from "../data/video-transitions";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -92,7 +94,6 @@ export function createTransitionInstance(
     outgoingClip.id,
     incomingClip.id,
   );
-
   const cutPoint = outgoingClip.display.to;
 
   // Compute overlap using the canonical model
@@ -123,7 +124,11 @@ export function createTransitionInstance(
     alignment: transition.alignment,
     easing: transition.easing,
     kind: transition.kind,
-    params: transition.params,
+    // The instance is a RENDER-TIME object: params are narrowed to shader
+    // uniforms here (colors → R/G/B, toggles → 0/1, selects → index), so
+    // every downstream consumer gets the numeric bag it expects and no
+    // string can reach gl.uniform1f. This is the single crossing point.
+    params: encodeTransitionParams(getTransitionDef(transition.kind), transition.params),
     reverse: transition.reverse,
 
     at(timeMs: number, renderSize: RenderSize, fps: number): TransitionContext {
