@@ -6,6 +6,8 @@
  * or FFmpeg streaming encoders without changing the export controller.
  */
 
+import type { TransitionParams } from "../../transitions/params";
+
 // ─── Export Snapshot ────────────────────────────────────────────────────────
 
 /**
@@ -180,8 +182,8 @@ export interface ExportTransition {
   durationMs: number;
   alignment: "center" | "start" | "end";
   easing: "linear" | "ease-in" | "ease-out" | "ease-in-out" | "ease-in-out-cubic";
-  /** Raw caller-supplied controls (kept for reference). */
-  params: Record<string, number>;
+  /** Raw caller-supplied controls, as typed in project state. */
+  params: TransitionParams;
   /** Defaults merged with overrides — the exact controls the renderer must use. */
   resolvedControls: Record<string, number>;
   reverse: boolean;
