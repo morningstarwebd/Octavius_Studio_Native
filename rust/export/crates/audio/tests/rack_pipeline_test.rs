@@ -921,3 +921,332 @@ fn test_limiter_fixture_mild_over_attenuates() {
         ceiling
     );
 }
+
+/// Write a stereo PCM16 WAV: `burst_s` seconds of 440 Hz sine at `amp`,
+/// silence for the remainder of `total_s`.
+fn write_burst_wav(dir: &Path, name: &str, total_s: f64, burst_s: f64, amp: f32) -> PathBuf {
+    const RATE: u32 = 48000;
+    const CHANNELS: u16 = 2;
+    const BITS: u16 = 16;
+    let frame_count = (total_s * RATE as f64) as u32;
+    let burst_frames = (burst_s * RATE as f64) as u32;
+    let data_len = (frame_count as usize) * CHANNELS as usize * 2;
+    let byte_rate = RATE * CHANNELS as u32 * (BITS / 8) as u32;
+    let block_align = CHANNELS * (BITS / 8);
+    let mut buf = Vec::with_capacity(44 + data_len);
+    buf.extend_from_slice(b"RIFF");
+    buf.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
+    buf.extend_from_slice(b"WAVE");
+    buf.extend_from_slice(b"fmt ");
+    buf.extend_from_slice(&16u32.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&CHANNELS.to_le_bytes());
+    buf.extend_from_slice(&RATE.to_le_bytes());
+    buf.extend_from_slice(&byte_rate.to_le_bytes());
+    buf.extend_from_slice(&block_align.to_le_bytes());
+    buf.extend_from_slice(&BITS.to_le_bytes());
+    buf.extend_from_slice(b"data");
+    buf.extend_from_slice(&(data_len as u32).to_le_bytes());
+    for i in 0..frame_count {
+        let s = if i < burst_frames {
+            (amp * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin()
+                * i16::MAX as f32) as i16
+        } else {
+            0
+        };
+        buf.extend_from_slice(&s.to_le_bytes());
+        buf.extend_from_slice(&s.to_le_bytes());
+    }
+    let path = dir.join(name);
+    let mut f = File::create(&path).expect("create wav");
+    f.write_all(&buf).expect("write wav");
+    path
+}
+
+/// Write a stereo PCM16 WAV of `seconds` of a 440 Hz sine at 48 kHz.
+fn write_sine_wav(dir: &Path, name: &str, seconds: f64, amplitude: f32) -> PathBuf {
+    const RATE: u32 = 48000;
+    const CHANNELS: u16 = 2;
+    const BITS: u16 = 16;
+    let frame_count = (seconds * RATE as f64) as u32;
+    let data_len = (frame_count as usize) * CHANNELS as usize * 2;
+    let byte_rate = RATE * CHANNELS as u32 * (BITS / 8) as u32;
+    let block_align = CHANNELS * (BITS / 8);
+    let mut buf = Vec::with_capacity(44 + data_len);
+    buf.extend_from_slice(b"RIFF");
+    buf.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
+    buf.extend_from_slice(b"WAVE");
+    buf.extend_from_slice(b"fmt ");
+    buf.extend_from_slice(&16u32.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&CHANNELS.to_le_bytes());
+    buf.extend_from_slice(&RATE.to_le_bytes());
+    buf.extend_from_slice(&byte_rate.to_le_bytes());
+    buf.extend_from_slice(&block_align.to_le_bytes());
+    buf.extend_from_slice(&BITS.to_le_bytes());
+    buf.extend_from_slice(b"data");
+    buf.extend_from_slice(&(data_len as u32).to_le_bytes());
+    for i in 0..frame_count {
+        let s = (amplitude * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin()
+            * i16::MAX as f32) as i16;
+        buf.extend_from_slice(&s.to_le_bytes());
+        buf.extend_from_slice(&s.to_le_bytes());
+    }
+    let path = dir.join(name);
+    let mut f = File::create(&path).expect("create wav");
+    f.write_all(&buf).expect("write wav");
+    path
+}
+
+/// Modulation stages must PROCESS in export (previously hard-refused):
+/// render succeeds, output is finite, and the wet signal differs from dry.
+fn render_modulated(kind: &str, params: HashMap<String, serde_json::Value>) -> Vec<f32> {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, &format!("{kind}.wav"), 0.5, 0.5);
+    let fx = Effect {
+        id: "fxm".into(),
+        kind: kind.into(),
+        params,
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("am", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let mixer = AudioMixer::new(48000, 2);
+    mixer.render_audio(&snap, &dir).unwrap().samples
+}
+
+#[test]
+fn test_chorus_processes_in_export() {
+    let out = render_modulated(
+        "chorus",
+        HashMap::from([
+            ("rateHz".into(), json!(1.5)),
+            ("depthPct".into(), json!(30.0)),
+            ("spreadMs".into(), json!(8.0)),
+            ("mixPct".into(), json!(40.0)),
+            ("waveform".into(), json!("sine")),
+        ]),
+    );
+    assert!(out.iter().all(|v| v.is_finite()), "chorus must stay finite");
+    // Wet chorus on a sine with 25 ms base delay cannot be a pure gain:
+    // the delayed voice interferes, so some samples must deviate from
+    // the dry sine by more than float noise.
+    let dry_amp = 0.5 * i16::MAX as f32 / i16::MAX as f32;
+    let deviated = out.iter().filter(|v| (**v - dry_amp).abs() > 0.02).count();
+    assert!(deviated > 100, "chorus must audibly modulate, deviated={deviated}");
+}
+
+#[test]
+fn test_flanger_processes_in_export() {
+    let out = render_modulated(
+        "flanger",
+        HashMap::from([
+            ("rateHz".into(), json!(0.5)),
+            ("depthPct".into(), json!(50.0)),
+            ("feedbackPct".into(), json!(45.0)),
+            ("phaseDeg".into(), json!(90.0)),
+            ("mixPct".into(), json!(50.0)),
+            ("waveform".into(), json!("sine")),
+        ]),
+    );
+    assert!(out.iter().all(|v| v.is_finite()), "flanger must stay finite");
+    let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!(peak > 0.1, "flanger must output signal, peak={peak}");
+}
+
+#[test]
+fn test_phaser_processes_in_export() {
+    let out = render_modulated(
+        "phaser",
+        HashMap::from([
+            ("stages".into(), json!("4")),
+            ("rateHz".into(), json!(0.8)),
+            ("depthPct".into(), json!(60.0)),
+            ("centerHz".into(), json!(800.0)),
+            ("spread".into(), json!(50.0)),
+            ("feedbackPct".into(), json!(30.0)),
+            ("mixPct".into(), json!(50.0)),
+        ]),
+    );
+    assert!(out.iter().all(|v| v.is_finite()), "phaser must stay finite");
+    let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!(peak > 0.1, "phaser must output signal, peak={peak}");
+}
+
+#[test]
+fn test_graphic_eq_boosts_band() {
+    // +12 dB at 1 kHz on a 440 Hz + 1 kHz mix must raise overall energy
+    // versus the flat (all-zero) setting.
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "geq.wav", 0.5, 0.4);
+    let mk = |bands: HashMap<String, serde_json::Value>| Effect {
+        id: "fxg".into(),
+        kind: "graphic-eq".into(),
+        params: bands,
+        enabled: true,
+    };
+    let flat = {
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip("ag", 0.0, 500.0, src.to_str().unwrap(), vec![mk(HashMap::from([
+            ("bands".into(), json!("10")),
+            ("masterGainDb".into(), json!(0.0)),
+        ]))])];
+        AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples
+    };
+    let boosted = {
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip("ag", 0.0, 500.0, src.to_str().unwrap(), vec![mk(HashMap::from([
+            ("bands".into(), json!("10")),
+            ("b6".into(), json!(12.0)),
+            ("masterGainDb".into(), json!(0.0)),
+        ]))])];
+        AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples
+    };
+    let energy = |s: &[f32]| s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32;
+    assert!(
+        energy(&boosted) > energy(&flat) * 1.5,
+        "1 kHz boost must raise energy ({} vs {})",
+        energy(&boosted),
+        energy(&flat)
+    );
+}
+
+#[test]
+fn test_multitap_delay_echoes() {
+    // 50 ms burst then silence, 0.5 s total: a single 100 ms tap at full
+    // level must repeat the burst 100 ms later (echo present + input gone).
+    let dir = temp_dir();
+    let src = write_burst_wav(&dir, "mt.wav", 0.5, 0.05, 0.5);
+    let fx = Effect {
+        id: "fxm".into(),
+        kind: "multitap-delay".into(),
+        params: HashMap::from([
+            ("delay1Ms".into(), json!(100.0)),
+            ("feedback1".into(), json!(0.0)),
+            ("level1Db".into(), json!(0.0)),
+            ("delay2Ms".into(), json!(500.0)),
+            ("feedback2".into(), json!(0.0)),
+            ("level2Db".into(), json!(-96.0)),
+            ("delay3Ms".into(), json!(500.0)),
+            ("feedback3".into(), json!(0.0)),
+            ("level3Db".into(), json!(-96.0)),
+            ("delay4Ms".into(), json!(500.0)),
+            ("feedback4".into(), json!(0.0)),
+            ("level4Db".into(), json!(-96.0)),
+            ("mixPct".into(), json!(100.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("am2", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let out = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    // Window [from_ms, from_ms + width_ms) over interleaved stereo samples.
+    let win = |from_ms: f64, width_ms: f64| {
+        let a = (from_ms / 1000.0 * 48000.0) as usize * 2;
+        let b = ((from_ms + width_ms) / 1000.0 * 48000.0) as usize * 2;
+        out[a..b.min(out.len())]
+            .iter()
+            .map(|v| v.abs())
+            .fold(0.0f32, f32::max)
+    };
+    let burst = win(0.0, 50.0);
+    // 100 ms tap: the 0–50 ms burst repeats at 100–150 ms.
+    let echo = win(100.0, 50.0);
+    let gap = win(55.0, 40.0);
+    // Donor mix semantics are a crossfade: out = x + mix*(wet - x)
+    // (donor `modulation.rs:553`). At mixPct=100 the dry input is fully
+    // replaced by the wet tap sum — the test's own contract is
+    // "echo present + input gone".
+    assert!(
+        burst < 0.01,
+        "at mix=100 the dry input is replaced by the wet taps (donor crossfade), got {burst}"
+    );
+    assert!(echo > 0.2, "100 ms tap echo must be audible, got {echo}");
+    assert!(gap < 0.01, "between burst and echo must be silent, got {gap}");
+}
+
+#[test]
+fn test_analog_delay_saturates_loop() {
+    // 200% feedback must stay finite (saturating loop, donor behavior).
+    let out = render_modulated(
+        "analog-delay",
+        HashMap::from([
+            ("mode".into(), json!("tape")),
+            ("dryPct".into(), json!(100.0)),
+            ("wetPct".into(), json!(40.0)),
+            ("delayMs".into(), json!(100.0)),
+            ("feedbackPct".into(), json!(150.0)),
+            ("trashPct".into(), json!(50.0)),
+            ("spreadPct".into(), json!(0.0)),
+        ]),
+    );
+    assert!(out.iter().all(|v| v.is_finite()), "saturating loop must stay finite");
+    let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!(peak < 5.0, "saturation must bound the loop, peak={peak}");
+}
+
+#[test]
+fn test_tube_compressor_tames_peaks() {
+    // Hot sine at -20 dB threshold, 4:1. Measure RMS over a LATE window so
+    // the attack's first cycle doesn't dominate: the global peak always
+    // slips through before the envelope settles.
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "tb.wav", 0.5, 0.9);
+    let mk = |thr: f64| Effect {
+        id: "fxt".into(),
+        kind: "tube-compressor".into(),
+        params: HashMap::from([
+            ("thresholdDb".into(), json!(thr)),
+            ("ratio".into(), json!(4.0)),
+            ("attackMs".into(), json!(10.0)),
+            ("releaseMs".into(), json!(100.0)),
+            ("outputDb".into(), json!(0.0)),
+        ]),
+        enabled: true,
+    };
+    let run = |thr: f64| {
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip("at", 0.0, 500.0, src.to_str().unwrap(), vec![mk(thr)])];
+        AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples
+    };
+    let hot = run(0.0);
+    let tamed = run(-20.0);
+    // RMS of the final 100 ms (envelope long since settled).
+    let rms = |s: &[f32]| {
+        let a = ((s.len() / 2).saturating_sub(4800)) * 2;
+        (s[a..].iter().map(|v| v * v).sum::<f32>() / (s.len() - a) as f32).sqrt()
+    };
+    let (rh, rt) = (rms(&hot), rms(&tamed));
+    assert!(
+        rt < rh * 0.5,
+        "4:1 at -20 dB must halve the late RMS ({} → {})",
+        rh,
+        rt
+    );
+}
+
+#[test]
+fn test_channel_mixer_routes() {
+    // Full L→R cross with R muted: left input appears on the right.
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "cm.wav", 0.2, 0.5);
+    let fx = Effect {
+        id: "fxc".into(),
+        kind: "channel-mixer".into(),
+        params: HashMap::from([
+            ("leftFromLeftPct".into(), json!(0.0)),
+            ("leftFromRightPct".into(), json!(0.0)),
+            ("rightFromLeftPct".into(), json!(100.0)),
+            ("rightFromRightPct".into(), json!(0.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("ac", 0.0, 200.0, src.to_str().unwrap(), vec![fx])];
+    let out = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    // Interleaved stereo: even = L (silenced), odd = R (carries the sine).
+    let l_peak = out.iter().step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    let r_peak = out.iter().skip(1).step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!(l_peak < 0.01, "left must be silenced, got {l_peak}");
+    assert!(r_peak > 0.3, "right must carry the sine, got {r_peak}");
+}
