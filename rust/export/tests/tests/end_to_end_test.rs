@@ -100,7 +100,7 @@ async fn test_end_to_end_colormatte() {
         fps: 30.0,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
 
@@ -138,7 +138,7 @@ async fn test_end_to_end_colormatte_gpu() {
         fps: 30.0,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
 
@@ -194,7 +194,7 @@ async fn test_gpu_allows_effects() {
         fps: 30.0,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
@@ -301,7 +301,7 @@ async fn test_gpu_allows_transitions() {
         fps: 30.0,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
@@ -587,7 +587,7 @@ async fn test_backend_allows_gpu_for_supported_project() {
         fps: 30.0,
         width: 64,
         height: 64,
-        cancel_token: CancellationToken::new(),
+        cancellation: CancellationToken::new(),
         measurer: None,
     };
     let evaluated = eval.evaluate(&project, &ctx);
