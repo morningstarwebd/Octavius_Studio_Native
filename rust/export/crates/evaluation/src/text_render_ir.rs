@@ -2293,6 +2293,7 @@ mod tests {
     fn clip_with(details: serde_json::Value) -> Clip {
         Clip {
             id: "c1".into(),
+            name: "c1".into(),
             clip_type: ClipType::Text,
             track_id: "t1".into(),
             display: TimeRange {
@@ -2456,6 +2457,7 @@ mod tests {
     fn text_clip(details: serde_json::Value) -> Clip {
         Clip {
             id: "c1".into(),
+            name: "c1".into(),
             clip_type: ClipType::Text,
             track_id: "t1".into(),
             display: TimeRange {
@@ -2526,7 +2528,7 @@ mod tests {
             fps: 30.0,
             width: 1920,
             height: 1080,
-            cancel_token: Default::default(),
+            cancellation: Default::default(),
             measurer: None,
         }
     }
