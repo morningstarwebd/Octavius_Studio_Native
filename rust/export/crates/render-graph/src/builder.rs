@@ -1,5 +1,6 @@
 use ner_evaluation::types::{
-    normalize_transition_kind, ClipType, EvaluatedEffect, EvaluatedFrame, MaskShape,
+    resolve_transition_kind, ClipType, EvaluatedEffect, EvaluatedFrame, MaskShape,
+    FALLBACK_TRANSITION_KIND,
 };
 
 use crate::types::*;
@@ -189,12 +190,25 @@ impl RenderGraphBuilder {
                 };
 
                 let trans_id = next_id();
+                // LOUD fallback (never silent): unknown kinds degrade to
+                // cross-dissolve per the NEVER-FAIL contract, but always with
+                // an error diagnostic — the job also emits [TRANSITION-DEGRADE].
+                let resolved_kind = match resolve_transition_kind(trans_kind) {
+                    Some(k) => k,
+                    None => {
+                        tracing::error!(
+                            "[RENDER_GRAPH] unsupported transition kind='{}' clip_id='{}' time_ms={} frame={} — degrading to '{}' fallback (export continues, NEVER-FAIL contract)",
+                            trans_kind, clip.clip_id, evaluated.time_ms, evaluated.frame_index, FALLBACK_TRANSITION_KIND,
+                        );
+                        FALLBACK_TRANSITION_KIND
+                    }
+                };
                 nodes.push(RenderNode::Transition {
                     node_id: trans_id.clone(),
                     input_a: Port::new(&outgoing_final),
                     input_b: Port::new(&incoming_final),
                     progress: clip.transition_progress.max(0.0).min(1.0),
-                    kind: normalize_transition_kind(trans_kind).to_string(),
+                    kind: resolved_kind.to_string(),
                     params: clip.transition_params.clone(),
                 });
 
