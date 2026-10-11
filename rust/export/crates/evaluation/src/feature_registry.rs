@@ -750,6 +750,7 @@ mod tests {
     fn clip_with(details: serde_json::Value) -> ner_snapshot::Clip {
         ner_snapshot::Clip {
             id: "c1".into(),
+            name: "c1".into(),
             clip_type: ner_snapshot::ClipType::Caption,
             track_id: "t1".into(),
             display: ner_protocol::snapshot::TimeRange {
