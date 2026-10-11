@@ -193,7 +193,7 @@ pub struct RenderGraphExecutor {
     overlay_pipelines: HashMap<String, Arc<PipelinePair>>,
     wipe_pipelines: HashMap<String, Arc<PipelinePair>>,
     transform_pipelines: HashMap<String, Arc<PipelinePair>>,
-    cancel_token: Option<tokio_util::sync::CancellationToken>,
+    cancellation: Option<tokio_util::sync::CancellationToken>,
     debug_first_frame: bool,
     /// Last successfully decoded media texture per src — used to hold the last
     /// real frame when a transition-window seek fails (mirrors preview's
@@ -467,7 +467,7 @@ impl RenderGraphExecutor {
             overlay_pipelines: HashMap::new(),
             wipe_pipelines: HashMap::new(),
             transform_pipelines: HashMap::new(),
-            cancel_token: None,
+            cancellation: None,
             debug_first_frame: false,
             last_good_media: HashMap::new(),
             text_supersample: {
@@ -482,9 +482,9 @@ impl RenderGraphExecutor {
         }
     }
 
-    /// Set a cancellation token. When cancelled, execute() will bail early.
-    pub fn set_cancel_token(&mut self, token: tokio_util::sync::CancellationToken) {
-        self.cancel_token = Some(token);
+    /// Set a cancellation cancel. When cancelled, execute() will bail early.
+    pub fn set_cancel_token(&mut self, cancel: tokio_util::sync::CancellationToken) {
+        self.cancellation = Some(cancel);
     }
 
     /// Set the font store used for CPU text rasterization. Text nodes are
@@ -499,7 +499,7 @@ impl RenderGraphExecutor {
 
     /// Check whether execution has been cancelled.
     fn is_cancelled(&self) -> bool {
-        self.cancel_token
+        self.cancellation
             .as_ref()
             .map_or(false, |t| t.is_cancelled())
     }
@@ -3087,10 +3087,20 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             self.create_render_target(w, h, &format!("transition_out_{}", node_id));
 
         // Defensive safety net: never crash the export on an unknown transition
-        // kind. The builder already substitutes unknown kinds with cross-dissolve,
-        // but if any slip through (e.g. corrupted/empty kind) we degrade here
-        // instead of bailing. Cross-dissolve preserves duration/timing/overlap.
-        let kind = ner_evaluation::types::normalize_transition_kind(kind);
+        // kind (NEVER-FAIL contract). The builder already degrades unknown kinds
+        // with a loud error, but if any slip through (e.g. corrupted/empty kind)
+        // we degrade here LOUDLY instead of bailing or substituting silently.
+        // Cross-dissolve preserves duration/timing/overlap.
+        let kind = match ner_evaluation::types::resolve_transition_kind(kind) {
+            Some(k) => k,
+            None => {
+                tracing::error!(
+                    "[RENDERER_TRANSITION_DEGRADE] unsupported transition kind='{}' node='{}' — degrading to cross-dissolve fallback (export continues)",
+                    kind, node_id,
+                );
+                ner_evaluation::types::FALLBACK_TRANSITION_KIND
+            }
+        };
 
         match kind {
             _ if CORE_WIPE_KINDS.contains(&kind) => {
