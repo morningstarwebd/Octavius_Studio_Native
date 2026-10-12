@@ -44,18 +44,20 @@
  */
 
 import { isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog, pvWarn } from "../bridge/preview-diag";
 import { livePlayheadRef } from "./live-playhead";
 import {
-	NATIVE_BUILD_REV,
 	type NativePreviewImage,
 	isNativePreviewInstalled,
 	publishNativePreviewImage,
 	retryNativePreviewStream,
+	NATIVE_BUILD_REV,
 } from "./native-preview";
 import {
 	cancelInFlightNativePreviewRender,
 	isNativePreviewEnabled,
 	requestNativeFrame,
+	getNativePreviewDisplaySize,
 } from "./native-preview-driver";
 import {
 	getNativeTransport,
@@ -68,6 +70,16 @@ import {
  * way, so nothing is published and nothing is reported.
  */
 export const SUPERSEDED_RENDER_MESSAGE = "preview render superseded by newer request" as const;
+
+/** Why an on-demand frame was requested. Travels to Rust as `reason` so both sides correlate. */
+export type PreviewRequestReason = "transport" | "seek" | "revision" | "drag" | "manual";
+
+/** Monotonic preview request ID correlating UI requests with Rust work. */
+let previewRequestSeq = 0;
+export function nextPreviewRequestId(): number {
+	previewRequestSeq += 1;
+	return previewRequestSeq;
+}
 
 /** Slices whose mutation can change program-monitor pixels. */
 const RENDER_RELEVANT_SLICES = new Set([
@@ -95,7 +107,10 @@ export function isRenderRelevantChange(changed: readonly string[]): boolean {
 /** Everything the scrubber touches, injectable so the coalescing is testable. */
 export interface NativePreviewScrubDeps {
 	/** Render one frame at `timeMs`. Resolves `null` outside the shell. */
-	requestFrame: (timeMs: number) => Promise<NativePreviewImage | null>;
+	requestFrame: (
+		timeMs: number,
+		meta: { reqId: number; reason: PreviewRequestReason },
+	) => Promise<NativePreviewImage | null>;
 	/** Hand the pixels to the mirror. */
 	publish: (image: NativePreviewImage) => void;
 	/** Whether the render loop is on. */
@@ -111,6 +126,21 @@ export interface NativePreviewScrubDeps {
 	/** Called when a request rejects. */
 	onError?: (err: unknown) => void;
 	/**
+	 * Called with the failed request's reason + playhead after `onError`.
+	 * The scrubber owns NO timers by architecture (see the contract test),
+	 * so bounded failure recovery lives in the revision module, which owns
+	 * the timer: production wires this to its retry scheduler, tests inject
+	 * a counter. Superseded renders never reach this — only real failures.
+	 */
+	onRequestFailed?: (failed: { reason: PreviewRequestReason; ms: number }) => void;
+	/**
+	 * Current output configuration for the dedup key (`0x0` = derived).
+	 * Optional so pure coalescing tests inject only the core deps; the
+	 * production scrubber reads the driver's display size. A resize changes
+	 * pixels for identical (playhead, revision), so it must break dedup.
+	 */
+	outputSize?: () => { width: number; height: number } | null;
+	/**
 	 * Out-of-band cancel for the in-flight render (optional, so the pure
 	 * coalescing tests inject only the core deps). The shell supersedes an
 	 * in-flight render only when the preview generation moves; without this a
@@ -120,16 +150,29 @@ export interface NativePreviewScrubDeps {
 	cancelInFlight?: () => void;
 }
 
+export interface PreviewRefreshOpts {
+	hardCancel?: boolean;
+	reason?: PreviewRequestReason;
+	/**
+	 * Native project revision this request renders. Known only on the
+	 * revision path (the revision module attaches it); seeks/transports
+	 * leave it undefined and always render. Used solely to skip an
+	 * identical request — same playhead, same revision, same quality — while
+	 * idle.
+	 */
+	rev?: number;
+}
+
 export interface NativePreviewScrubber {
 	/** Request a frame at `timeMs`, coalescing with anything in flight. */
-	refreshAt(timeMs: number): void;
+	refreshAt(timeMs: number, opts?: PreviewRefreshOpts): void;
 	/**
 	 * React to an applied transport snapshot. Requests a frame **only when it is
 	 * not playing**, which is the whole trigger rule.
 	 */
 	noteTransport(transport: NativePlaybackTransport): void;
 	/** Request a frame at the current authoritative playhead. */
-	refreshNow(): void;
+	refreshNow(opts?: PreviewRefreshOpts): void;
 	/** True while a request is in flight (diagnostics and tests). */
 	isBusy(): boolean;
 }
@@ -138,34 +181,58 @@ export function createNativePreviewScrubber(
 	deps: NativePreviewScrubDeps,
 ): NativePreviewScrubber {
 	/** The target waiting behind the in-flight request. `null` = nothing queued. */
-	let queuedMs: number | null = null;
+	let queued: { ms: number; reason: PreviewRequestReason } | null = null;
 	let inFlight = false;
 	let requestEpoch = 0;
 	let lastStreamRetrySequence: number | null = null;
 	/** One cancel per queued wait: see the `inFlight` branch of `refreshAt`. */
 	let cancelSent = false;
+	/**
+	 * Latest-value dedup: the (playhead, revision, output size) of the last
+	 * request this scrubber issued. A repeat for identical state while idle
+	 * renders identical pixels, so it is skipped — but ONLY when the
+	 * revision is known (rev > 0). Cleared on every invalidation
+	 * (playing/disable/teardown/resize/failure) so a skipped-then-changed
+	 * world can never park on stale pixels.
+	 */
+	let lastRequested: { ms: number; rev: number; w: number; h: number; interactive: boolean } | null =
+		null;
 
 	function invalidateRequests(): void {
 		requestEpoch += 1;
-		queuedMs = null;
+		queued = null;
+		lastRequested = null;
 	}
 
-	async function drain(firstMs: number): Promise<void> {
+	async function drain(
+		firstMs: number,
+		firstRequestId: number,
+		firstReason: PreviewRequestReason,
+	): Promise<void> {
 		inFlight = true;
-		let target: number | null = firstMs;
+		let target: { ms: number; reason: PreviewRequestReason } | null = {
+			ms: firstMs,
+			reason: firstReason,
+		};
+		let pendingRequestId: number | null = firstRequestId;
 		try {
 			while (target !== null) {
 				const startedEpoch = requestEpoch;
+				const requestId = pendingRequestId ?? nextPreviewRequestId();
+				pendingRequestId = null;
+				const reason = target.reason;
+				const targetMs = target.ms;
 				// Each issued request can be cancelled at most once (by a newer
 				// target queued while it runs); re-arm that per request here.
 				cancelSent = false;
-				// D1: shell-only console trace (proof or not) — what was asked.
+				const issuedAt = performance.now();
+				// D1: shell-only trace — what was asked, with the ID Rust echoes.
 				if (isNativeShell()) {
-					console.log(`[octavius-diag ${NATIVE_BUILD_REV}] scrub requesting frame at ${target}`);
+					pvLog(`req=${requestId} rev=${NATIVE_BUILD_REV} reason=${reason} request t=${targetMs}ms`);
 				}
 				let image: NativePreviewImage | null = null;
 				try {
-					image = await deps.requestFrame(target);
+					image = await deps.requestFrame(targetMs, { reqId: requestId, reason });
 				} catch (err) {
 					// A superseded render is the coordinator working as designed
 					// (a newer request won) — drop it silently and let the
@@ -174,41 +241,57 @@ export function createNativePreviewScrubber(
 					const message =
 						err instanceof Error ? err.message : typeof err === "string" ? err : "";
 					if (message.includes(SUPERSEDED_RENDER_MESSAGE)) {
-						target = queuedMs;
-						queuedMs = null;
+						if (isNativeShell()) {
+							pvLog(`req=${requestId} reason=${reason} superseded (newer request won)`);
+						}
+						target = queued;
+						queued = null;
 						continue;
 					}
-					// I.3 — surface it rather than swallowing it, and stop instead of
-					// spinning on a pipe that is rejecting every call.
-					deps.onError?.(err);
-					break;
+				// I.3 — surface it rather than swallowing it, and stop instead of
+				// spinning on a pipe that is rejecting every call. The dedup
+				// watermark is cleared so a later identical request retries
+				// instead of being skipped as "already rendered".
+				if (isNativeShell()) {
+					pvWarn(`req=${requestId} reason=${reason} FAILED age=${Math.round(performance.now() - issuedAt)}ms`, err);
+				}
+				lastRequested = null;
+				deps.onError?.(err);
+				deps.onRequestFailed?.({ reason, ms: targetMs });
+				break;
 				}
 				if (startedEpoch !== requestEpoch) {
-					target = queuedMs;
-					queuedMs = null;
+					if (isNativeShell()) {
+						pvLog(`req=${requestId} reason=${reason} stale-dropped (epoch ${startedEpoch}→${requestEpoch}) age=${Math.round(performance.now() - issuedAt)}ms`);
+					}
+					target = queued;
+					queued = null;
 					continue;
 				}
 				// A request can outlive Play, a newer scrub, preview off, or teardown.
 				// Check all of those AT PUBLISH TIME: the `await` above lets any of
 				// them slip in between, and publishing then would repaint a stale
 				// frame over live playback or a released monitor.
+				const ageMs = Math.round(performance.now() - issuedAt);
+				const publishable =
+					image && deps.isEnabled() && !(deps.isPlaying?.() ?? false);
 				if (isNativeShell()) {
-					console.log(
-						`[octavius-diag ${NATIVE_BUILD_REV}] scrub frame back`,
-						image
-							? `${image.width}x${image.height} skipped=${(image.skipped_sources ?? []).length}`
-							: "null",
-						image && !deps.isEnabled() ? "(suppressed: disabled mid-flight)" : "",
+					pvLog(
+						`req=${requestId} reason=${reason} done age=${ageMs}ms ` +
+							(image ? `${image.width}x${image.height} skipped=${(image.skipped_sources ?? []).length}` : "null") +
+							(publishable ? " PUBLISHED" : " suppressed") +
+							(image && !deps.isEnabled() ? " (disabled mid-flight)" : "") +
+							(image && (deps.isPlaying?.() ?? false) ? " (playing took over)" : ""),
 					);
 				}
-				if (image && deps.isEnabled() && !(deps.isPlaying?.() ?? false)) deps.publish(image);
-				target = queuedMs;
-				queuedMs = null;
+				if (publishable) deps.publish(image as NativePreviewImage);
+				target = queued;
+				queued = null;
 			}
 		} finally {
 			// Clear the queue even on the error path: a target captured before a
 			// failure must not be resurrected by the next call.
-			queuedMs = null;
+			queued = null;
 			inFlight = false;
 		}
 	}
@@ -218,36 +301,95 @@ export function createNativePreviewScrubber(
 	 *
 	 * A plain closure rather than a method so the returned object can be
 	 * destructured or passed as a callback without losing its receiver.
+	 *
+	 * PREVIEW_FIX 2.1/2.3 — split "mark stale" from "cancel computation".
+	 * Seeks (new timeline position) keep `hardCancel: true`: the in-flight
+	 * frame is for the wrong time, so supersede it. Content revisions at the
+	 * SAME time pass `hardCancel: false`: the in-flight render finishes
+	 * against its immutable snapshot, its stale result is discarded at
+	 * publish time via the epoch check, and the queued latest target renders
+	 * next — continuous slider edits no longer starve the renderer.
 	 */
-	function refreshAt(timeMs: number): void {
+	function refreshAt(timeMs: number, opts?: PreviewRefreshOpts): void {
+		const reason: PreviewRequestReason = opts?.reason ?? "seek";
 		// Two cheap gates. Without the enabled check the scrub would render frames
 		// the user switched off; without the installed check it would render into
 		// a mirror that is gone.
-		if (!deps.isEnabled() || !deps.isInstalled()) return;
+		if (!deps.isEnabled() || !deps.isInstalled()) {
+			if (isNativeShell()) {
+				pvLog(`reason=${reason} ignored t=${timeMs}ms (enabled=${deps.isEnabled()} installed=${deps.isInstalled()})`);
+			}
+			return;
+		}
 		// Play owns pixels through the live stream. Invalidate a paused request
 		// before leaving, so its late response cannot overwrite live playback.
 		if (deps.isPlaying?.() ?? false) {
+			if (isNativeShell()) {
+				pvLog(`reason=${reason} invalidated t=${timeMs}ms (playing took pixels)`);
+			}
 			invalidateRequests();
+			return;
+		}
+		// Latest-value dedup, checked BEFORE the epoch bump below: while idle,
+		// an identical (playhead, revision, output size, quality) request
+		// renders identical pixels. Queued/in-flight targets always proceed —
+		// only a settled, already-rendered state is skipped.
+		//
+		// `interactive` is part of the key because a gesture intermediate
+		// (reason "drag") renders at interactive resolution while the trailing
+		// refresh (reason "revision") renders full quality: skipping the
+		// sharper frame for having the same revision would leave the released
+		// slider value permanently soft.
+		const rev = opts?.rev ?? 0;
+		const interactive = opts?.reason === "drag";
+		const outSize = deps.outputSize?.() ?? null;
+		const w = outSize?.width ?? 0;
+		const h = outSize?.height ?? 0;
+		if (
+			!inFlight &&
+			rev > 0 &&
+			lastRequested !== null &&
+			lastRequested.ms === timeMs &&
+			lastRequested.rev === rev &&
+			lastRequested.w === w &&
+			lastRequested.h === h &&
+			lastRequested.interactive === interactive
+		) {
+			if (isNativeShell()) {
+				pvLog(`reason=${reason} dedup-skipped t=${timeMs}ms rev=${rev} (already rendered while idle)`);
+			}
 			return;
 		}
 		// Every accepted target is its own epoch. A later Play, scrub, refresh,
 		// or disable invalidates earlier responses before they can publish.
 		invalidateRequests();
+		lastRequested = rev > 0 ? { ms: timeMs, rev, w, h, interactive } : null;
 
 		if (inFlight) {
 			// Latest wins: drop the intermediate position this call replaced.
-			queuedMs = timeMs;
-			// Cancel the in-flight render ONCE per queued wait: the bump makes
-			// it reject benignly so the newest target starts now instead of
-			// after a slow decode settles. Further moves while it dies just
-			// replace the queued target — no second cancel.
-			if (!cancelSent) {
+			const replaced = queued;
+			queued = { ms: timeMs, reason };
+			if (isNativeShell()) {
+				pvLog(
+					`reason=${reason} coalesced t=${timeMs}ms` +
+						(replaced ? ` (dropped intermediate t=${replaced.ms}ms)` : " (queued behind in-flight)"),
+				);
+			}
+			// Cancel the in-flight render ONCE per queued wait, but only for
+			// hard-cancel callers (seeks): the bump makes it reject benignly
+			// so the newest target starts now instead of after a slow decode
+			// settles. Revision refreshes leave it running — see above.
+			const hardCancel = opts?.hardCancel ?? true;
+			if (hardCancel && !cancelSent) {
 				cancelSent = true;
+				if (isNativeShell()) {
+					pvLog(`reason=${reason} cancel-in-flight fired for t=${timeMs}ms`);
+				}
 				deps.cancelInFlight?.();
 			}
 			return;
 		}
-		void drain(timeMs);
+		void drain(timeMs, nextPreviewRequestId(), reason);
 	}
 
 	return {
@@ -260,6 +402,9 @@ export function createNativePreviewScrubber(
 			// A failed subscription is also retried here, once per transition, so
 			// playback itself restores live delivery instead of leaving it silent.
 			if (transport.playing) {
+				if (isNativeShell()) {
+					pvLog(`transport playing seq=${transport.sequence} playhead=${transport.playhead_ms}ms (stream owns pixels, scrub idle)`);
+				}
 				invalidateRequests();
 				if (lastStreamRetrySequence !== transport.sequence) {
 					lastStreamRetrySequence = transport.sequence;
@@ -267,12 +412,15 @@ export function createNativePreviewScrubber(
 				}
 				return;
 			}
-			refreshAt(transport.playhead_ms);
+			if (isNativeShell()) {
+				pvLog(`transport paused seq=${transport.sequence} playhead=${transport.playhead_ms}ms → on-demand request`);
+			}
+			refreshAt(transport.playhead_ms, { reason: "transport" });
 		},
 
-		refreshNow(): void {
+		refreshNow(opts?: PreviewRefreshOpts): void {
 			if (deps.isPlaying?.() ?? false) return;
-			refreshAt(deps.playheadMs());
+			refreshAt(deps.playheadMs(), { ...opts, reason: opts?.reason ?? "manual" });
 		},
 
 		isBusy: () => inFlight,
@@ -285,7 +433,7 @@ export function createNativePreviewScrubber(
  */
 export const nativePreviewScrubber: NativePreviewScrubber =
 	createNativePreviewScrubber({
-		requestFrame: requestNativeFrame,
+		requestFrame: (timeMs, meta) => requestNativeFrame(timeMs, 0, 0, meta),
 		publish: publishNativePreviewImage,
 		isEnabled: isNativePreviewEnabled,
 		isInstalled: isNativePreviewInstalled,
@@ -296,11 +444,23 @@ export const nativePreviewScrubber: NativePreviewScrubber =
 			console.error("[octavius] native preview scrub failed; the monitor keeps its last frame", err);
 		},
 		cancelInFlight: cancelInFlightNativePreviewRender,
+		outputSize: getNativePreviewDisplaySize,
+		// Bounded recovery lives in the revision module (the timer owner).
+		// Dynamic import: the static edge stays revision → scrub (this
+		// module never statically imports the revision module), and the
+		// failure path degrades to log-only if the import ever fails.
+		onRequestFailed: (failed) => {
+			if (!isNativeShell()) return;
+			void import("./native-preview-revision").then(
+				(revision) => revision.noteNativePreviewRequestFailed(failed.reason),
+				() => {},
+			);
+		},
 	});
 
 /** Request a frame at the current authoritative playhead. */
-export function refreshNativePreviewNow(): void {
-	nativePreviewScrubber.refreshNow();
+export function refreshNativePreviewNow(opts?: PreviewRefreshOpts): void {
+	nativePreviewScrubber.refreshNow(opts);
 }
 
 /**
