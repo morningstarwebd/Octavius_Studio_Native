@@ -33,6 +33,7 @@ import {
 import {
   addClip,
   addTrack,
+  setPlayhead,
   setSceneMoveableRef,
   updateTransition,
 } from "../src/features/editor/engine/commands";
@@ -134,6 +135,102 @@ test("native false (declined) is distinct from null", async () => {
 		false,
 		"declined-by-reducer resolves false, not null",
 	);
+});
+
+test("a render-affecting decline is reported, not silent (PREVIEW_FIX 3.1)", async () => {
+	const { deps, reported } = makeDeps({ nativeResult: false });
+	const dispatch = createEditorDispatcher(makeLocal([]), deps);
+
+	const outcome = await dispatch(updateTransition("tr-decline", {}));
+	assert.equal(outcome, false, "outcome still resolves false for callers");
+	assert.equal(reported.length, 1, "the decline must reach the reporter");
+	assert.match(
+		String((reported[0] as Error)?.message ?? reported[0]),
+		/native declined UPDATE_TRANSITION/,
+		"report names the declined command",
+	);
+});
+
+test("a harmless decline (transport/view) stays quiet (PREVIEW_FIX 3.1)", async () => {
+	const { deps, reported } = makeDeps({ nativeResult: false });
+	const dispatch = createEditorDispatcher(makeLocal([]), deps);
+
+	assert.equal(await dispatch(setPlayhead(500)), false);
+	assert.deepEqual(reported, [], "no report for a harmless no-op decline");
+});
+
+test("a render-affecting decline reconciles from authoritative truth", async () => {
+	const reconciled: string[] = [];
+	const { deps } = makeDeps({
+		nativeResult: false,
+		reconcileDecline: (type) => {
+			reconciled.push(type);
+		},
+	});
+	const dispatch = createEditorDispatcher(makeLocal([]), deps);
+
+	await dispatch(updateTransition("tr-reconcile", {}));
+	assert.deepEqual(
+		reconciled,
+		["UPDATE_TRANSITION"],
+		"a decline publishes no project-changed, so the facade must actively reconcile",
+	);
+});
+
+test("applied commands and harmless declines never reconcile", async () => {
+	const reconciled: string[] = [];
+	const spy = (type: string) => {
+		reconciled.push(type);
+	};
+
+	const applied = makeDeps({ nativeResult: true, reconcileDecline: spy });
+	await createEditorDispatcher(
+		makeLocal([]),
+		applied.deps,
+	)(updateTransition("tr-ok", {}));
+	assert.deepEqual(reconciled, [], "applied commands need no reconciliation");
+
+	const harmless = makeDeps({ nativeResult: false, reconcileDecline: spy });
+	await createEditorDispatcher(makeLocal([]), harmless.deps)(setPlayhead(500));
+	assert.deepEqual(reconciled, [], "harmless no-op declines reconcile nothing");
+});
+
+test("a batch decline rolls back natively AND reconciles the local mirror", async () => {
+	const reconciled: string[] = [];
+	const cancelled: boolean[] = [];
+	const { reported } = makeDeps({});
+	const deps: FacadeDeps = {
+		isShell: () => true,
+		isAuthority: () => false,
+		router: {
+			dispatch: (command) =>
+				Promise.resolve(command.type === "UPDATE_TRANSITION"),
+			batchBegin: () => Promise.resolve(null),
+			batchEnd: () => Promise.resolve(null),
+			batchCancel: (restore: boolean) => {
+				cancelled.push(restore);
+				return Promise.resolve(null);
+			},
+		},
+		reportError: (error) => {
+			reported.push(error);
+		},
+		reconcileDecline: (type) => {
+			reconciled.push(type);
+		},
+	};
+	const dispatchBatch = createEditorBatchDispatcher(makeLocal([]), deps);
+
+	// First command applies, second declines: batch cancels with restore, the
+	// local legs above already applied, so the mirror must be reconciled.
+	const outcome = await dispatchBatch([
+		updateTransition("tr-batch-ok", {}),
+		setPlayhead(999) as unknown as EditorCommand,
+	]);
+	assert.equal(outcome, null, "a declined batch resolves null");
+	assert.deepEqual(cancelled, [true], "native batch rolls back with restore");
+	assert.equal(reported.length, 1, "the decline is reported");
+	assert.equal(reconciled.length, 1, "the local mirror is reconciled after rollback");
 });
 
 test("native failure resolves null and reaches the per-call handler", async () => {
