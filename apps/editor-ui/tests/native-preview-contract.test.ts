@@ -1090,11 +1090,12 @@ test("the surface never serializes the project", () => {
 		);
 	}
 
-	// The strongest form of the same claim: the module has exactly three import
-	// edges — the bridge, the type-only transport contract (erased at runtime),
-	// and the shared-surface consumer (itself pixels-only: no store, playhead,
-	// or clock imports) — so there is no reachable path to the store, the
-	// persistence layer or the dispatcher.
+	// The strongest form of the same claim: the module has exactly four import
+	// edges — the bridge, the diagnostics logger (shell-only console output,
+	// no store/clock/dispatcher reach), the type-only transport contract
+	// (erased at runtime), and the shared-surface consumer (itself
+	// pixels-only: no store, playhead, or clock imports) — so there is no
+	// reachable path to the store, the persistence layer or the dispatcher.
 	// Anchored to `import` so prose like `from "never installed"` cannot match.
 	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map(
 		(m) => m[1],
@@ -1103,10 +1104,11 @@ test("the surface never serializes the project", () => {
 		froms.sort(),
 		[
 			"../bridge/native-event-bridge",
+			"../bridge/preview-diag",
 			"./native-preview-shared",
 			"./native-transport",
 		],
-		"only the bridge, the shared consumer, and the transport field contract may be imported",
+		"only the bridge, the diagnostics logger, the shared consumer, and the transport field contract may be imported",
 	);
 	assert.ok(
 		src.includes(
