@@ -41,7 +41,14 @@ pub fn clone_fx(
     // One common scale for both axes so tiles never stretch.
     let s = (tw / w).min(th / h);
     let src_f = load_linear_premult(pixels);
-    let mut out_f = vec![0.0f32; (width * height * 4) as usize];
+    let len = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|p| p.checked_mul(4))
+        .unwrap_or(0);
+    if len == 0 || src_f.len() < len {
+        return;
+    }
+    let mut out_f = vec![0.0f32; len];
 
     let cols = columns as usize;
     let rws = rows as usize;
