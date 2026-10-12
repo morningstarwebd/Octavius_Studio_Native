@@ -66,6 +66,9 @@ use ner_snapshot::{
 /// `RenderSnapshot` without taking a direct `ner-snapshot` dependency. It is
 /// the output of [`project_to_state`], which the snapshot build already runs.
 pub use ner_snapshot::ProjectState;
+/// Re-exported so the still path can name drained fetch failures without a
+/// direct `ner-renderer` dependency.
+pub use ner_renderer::{FrameFetchFailure, FrameFetchFailureReason};
 use octavius_core::keyframes::canonical_keyframe_tracks;
 use octavius_core::masks::{canonicalize_clip_masks, canonicalize_effect_masks};
 use octavius_core::model::{
@@ -1011,6 +1014,18 @@ impl PreviewRenderContext {
         };
         stages.scale_us = t0.elapsed().as_micros() as u64;
         Ok(Some((scaled, stages)))
+    }
+
+    /// Drain the last render's primary-frame fetch failures (clears the
+    /// record). Empty when no renderer has materialized yet or the last
+    /// frame fetched cleanly. The still path drains this after every
+    /// successful render and fails loudly on provider-present failures;
+    /// the worker never drains (its hold-last-frame policy is unchanged).
+    pub fn take_fetch_failures(&mut self) -> Vec<FrameFetchFailure> {
+        self.renderer
+            .as_mut()
+            .map(|renderer| renderer.take_fetch_failures())
+            .unwrap_or_default()
     }
 }
 
