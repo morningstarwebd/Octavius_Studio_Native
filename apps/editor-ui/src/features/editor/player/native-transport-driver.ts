@@ -38,6 +38,7 @@
  */
 
 import { invokeNative, isNativeShell, type UnlistenFn } from "../bridge/native-event-bridge";
+import { pvLog } from "../bridge/preview-diag";
 import { recordExecution, reviseExecution } from "./native-execution-proof";
 import { engineStore } from "../engine/engine-core";
 import { setPlaying } from "../engine/commands";
@@ -382,11 +383,18 @@ export function driveNativeTransport(
 	// Fix 7 — report the decision this function just made. Purely observational:
 	// the `return` below is unchanged, and nothing here can flip it. This is the
 	// ATTEMPT; `adoptResponse` corrects it to the outcome if the dispatch fails.
-	// D1: the same fact on the console, proof or not — one paste shows whether
-	// the gesture ever reached the driver. Shell-only so the browser is quiet.
+	// One paste shows whether the gesture ever reached the driver and with what
+	// target (seek time, step count, rate). Shell-only so the browser is quiet.
 	if (isNativeShell()) {
-		console.log(
-			`[octavius-diag ${NATIVE_BUILD_REV}] transport intent=${intent.type} installed=${installed}`,
+		const detail =
+			intent.type === "seek" ? ` timeMs=${intent.timeMs}`
+			: intent.type === "stepFrames" ? ` frames=${intent.frames}`
+			: intent.type === "rate" ? ` rate=${intent.rate}`
+			: intent.type === "loop" ? ` in=${intent.inMs} out=${intent.outMs}`
+			: intent.type === "toggle" ? ` currentlyPlaying=${intent.currentlyPlaying}`
+			: "";
+		pvLog(
+			`transport intent=${intent.type}${detail} rev=${NATIVE_BUILD_REV} installed=${installed}`,
 		);
 	}
 	if (!installed) {
