@@ -430,6 +430,31 @@ impl PreviewTiming {
         self.dropped
     }
 
+    /// One-line stage breakdown for the terminal (`[NATIVE-PREVIEW][RENDER]`
+    /// summary). Milliseconds with one decimal; raster geometry included so a
+    /// "tiny preview, why slow" question answers itself. `extra_us` covers
+    /// stages the caller measured outside this struct (e.g. PNG encode).
+    pub(crate) fn stage_summary(&self, extra_us: u64, extra_label: &'static str) -> String {
+        let ms = |us: u64| format!("{:.1}", us as f64 / 1000.0);
+        format!(
+            "total={}ms snap={} eval={} decode={} fx={} comp={} grade={} scale={} {}={} raster={}x{} out={}x{}",
+            ms(self.frame_total_us),
+            ms(self.snapshot_us),
+            ms(self.eval_us),
+            ms(self.decode_us),
+            ms(self.effects_us),
+            ms(self.composite_us),
+            ms(self.grading_us),
+            ms(self.scale_us),
+            extra_label,
+            ms(extra_us),
+            self.internal_width,
+            self.internal_height,
+            self.output_width,
+            self.output_height,
+        )
+    }
+
     pub(crate) fn with_snapshot_us(mut self, snapshot_us: u64) -> Self {
         self.snapshot_us = snapshot_us;
         self
@@ -1563,8 +1588,10 @@ pub fn render_frame(
     fps: f64,
 ) -> Result<RenderedFrame, anyhow::Error> {
     let cancel = Arc::new(AtomicBool::new(false));
-    // Stills path: one-shot context, same as the per-call construction it
-    // replaces. Only the live worker holds a persistent context.
+    // Stills path for tests/one-off frames: one-shot context. Production
+    // paused stills (`AppState::render_frame_png`) reuse the dedicated
+    // `paused_preview_context` instead; only the live worker holds a
+    // persistent context besides that.
     let mut render_ctx = PreviewRenderContext::new();
     render_frame_cancellable(
         &mut render_ctx,
