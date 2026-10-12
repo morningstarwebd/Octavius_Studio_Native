@@ -82,6 +82,8 @@ use ner_evaluation::types::EvaluatedFrame;
 // which is a different thing with the same name.
 use ner_protocol::messages::{AudioCodec, Container, Quality, VideoCodec};
 use octavius_playback::scene::evaluate_scene;
+use octavius_playback::scene::FrameFetchFailure;
+use octavius_playback::scene::FrameFetchFailureReason;
 
 // ---------------------------------------------------------------------------
 // Managed application state ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the native editing host.
@@ -200,6 +202,15 @@ pub struct AppState {
     /// one, so evaluation, rasterization, scaling, and PNG encoding can stop at
     /// the next stage boundary instead of finishing superseded pixels.
     pub(crate) preview_cancel: Mutex<Arc<AtomicBool>>,
+    /// PREVIEW_FIX 2.5 — dedicated reusable context for paused scrub/still
+    /// renders (`octavius_render_frame`). Reuses the evaluator/renderer setup
+    /// across one-shot requests instead of paying construction per frame.
+    /// NEVER shared with the live streaming worker (which owns its own
+    /// context): paused stills must not inherit or retain worker render
+    /// state. The context itself is frame-agnostic (engine stateless;
+    /// renderer recreated on size change; font store + cancel flag re-seated
+    /// per render), and providers/fonts arrive per call via the snapshot.
+    pub paused_preview_context: Mutex<octavius_playback::scene::PreviewRenderContext>,
     /// Idle waker for the preview workers (freeze fix). The playback clock
     /// and the render worker park on this instead of waking every 8/33 ms
     /// while there is nothing to do (preview disabled or transport paused).
@@ -260,6 +271,9 @@ impl AppState {
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            paused_preview_context: Mutex::new(
+                octavius_playback::scene::PreviewRenderContext::new(),
+            ),
             preview_waker: PreviewWaker::new(),
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
             browser_host: browser::host::BrowserHost::new(),
@@ -302,6 +316,28 @@ impl AppState {
         self.bump_preview_generation();
     }
 
+    /// Content-edit boundary for high-frequency edits (effect-slider ticks,
+    /// scrub-coalesced updates): invalidate the snapshot and wake parked
+    /// workers so the NEXT render rebuilds against the edited project — but
+    /// do NOT cancel the in-flight render and do NOT bump the generation.
+    ///
+    /// Rationale: an in-flight still renders an immutable `Arc<RenderSnapshot>`
+    /// whose providers are refcounted, so completing it is always memory-safe;
+    /// the UI discards the result when a newer request exists (its epoch
+    /// check) and the trailing refresh corrects the rest. Cancelling here
+    /// instead starved delivery outright (field log: 53 of 107 still renders
+    /// superseded, active-effect frames needing ~220 ms killed ~40 ms after
+    /// starting on every tick). The still path therefore treats revision moves
+    /// as "rebuild next time", and only a generation move (explicit
+    /// transition: transport, seek-cancel, project replacement) aborts work —
+    /// see `render_generation_is_current`. The live worker keeps the stricter
+    /// `render_output_is_current` check, so playing edits still re-render on
+    /// the revision axis alone.
+    pub fn note_preview_content_edit(&self) {
+        self.preview_snapshot.invalidate();
+        self.preview_waker.notify();
+    }
+
     /// Cancellation flag for the current preview generation. A render started
     /// before the most recent explicit transition observes cancellation.
     pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
@@ -336,10 +372,65 @@ impl AppState {
 
     /// True when a render started under `generation`/`revision` is still the
     /// newest request: no transition or content edit has superseded it.
+    /// Used by the LIVE worker, which must re-render on content edits.
     pub fn render_output_is_current(&self, generation: u64, revision: u64) -> bool {
-        self.preview_generation.load(Ordering::Acquire) == generation
+        self.render_generation_is_current(generation)
             && self.preview_snapshot.revision() == revision
     }
+
+    /// Install (`Some`) or clear (`None`) the render-generation cancellation
+    /// flag on every provider in `providers`. The live worker installs its
+    /// per-iteration flag around each generic render so a stalled streaming
+    /// wait aborts on supersede instead of freezing the render thread for
+    /// the whole stream timeout plus a fallback decode; it clears right after
+    /// so later unrelated requests never observe a stale set flag. The still
+    /// path clears at entry (stills render while the worker is parked).
+    /// Dispatches through the `FrameProvider` trait — no downcast, and
+    /// providers that never block ignore it via the default no-op.
+    pub fn install_provider_cancel_flag(
+        providers: &std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        >,
+        cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) {
+        for provider in providers.values() {
+            provider.set_cancel_flag(cancel.clone());
+        }
+    }
+
+    /// True when no explicit transition (transport, seek-cancel, project
+    /// replacement, a newer still request) has superseded `generation`.
+    /// Content-edit revision moves do NOT obsolete the render: the still
+    /// path renders its immutable snapshot to completion (see
+    /// `note_preview_content_edit`) and staleness is decided at publish time
+    /// by the UI epoch check. Used by `render_frame_png` at every stage
+    /// boundary so slider ticks stop aborting useful frames ~40 ms in.
+    pub fn render_generation_is_current(&self, generation: u64) -> bool {
+        self.preview_generation.load(Ordering::Acquire) == generation
+    }
+}
+
+/// Interactive still-render raster scale: the live worker's display-need
+/// ladder with the quality base derived from the request reason instead of
+/// the transport state. Gesture intermediates (`"drag"`) render Half-based;
+/// everything else (final `"revision"`, seek, manual, transport) renders
+/// Full-based. Pure so the policy is unit-testable without a render state.
+pub(crate) fn still_raster_scale(
+    reason: Option<&str>,
+    out_w: u32,
+    out_h: u32,
+    canvas_w: u32,
+    canvas_h: u32,
+) -> f64 {
+    let quality = match reason {
+        Some("drag") => PreviewQuality::Half,
+        _ => PreviewQuality::Full,
+    };
+    let need = (f64::from(out_w.max(1)) / f64::from(canvas_w.max(1)))
+        .max(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
+        .min(1.0);
+    quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
 }
 
 impl Default for AppState {
@@ -1345,6 +1436,74 @@ fn is_render_relevant(changed: &[String]) -> bool {
     changed.iter().any(|s| RENDER_SLICES.contains(&s.as_str()))
 }
 
+/// Best-effort command type string for preview diagnostics (the serde tag).
+/// Reads the raw wire value so it works before parsing; never fails dispatch.
+fn wire_command_type(command: &serde_json::Value) -> String {
+    command
+        .get("type")
+        .and_then(|t| t.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| "<unknown>".to_string())
+}
+
+/// Best-effort command type string for a parsed command. Borrows only.
+fn command_type_name(cmd: &EditorCommand) -> String {
+    serde_json::to_value(cmd)
+        .ok()
+        .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "<unknown>".to_string())
+}
+
+/// Correlation tag echoing the UI scrubber's request ID (`[PV] req=`) in
+/// every Rust-side line for the same frame. `req=?` = unidentified caller.
+struct ReqLog {
+    id: Option<u64>,
+    reason: Option<String>,
+}
+
+impl ReqLog {
+    fn new(req_id: Option<u64>, reason: Option<&str>) -> Self {
+        Self {
+            id: req_id,
+            reason: reason.map(str::to_string),
+        }
+    }
+
+    fn tag(&self) -> String {
+        match (self.id, self.reason.as_deref()) {
+            (Some(id), Some(reason)) => format!("req={id} reason={reason}"),
+            (Some(id), None) => format!("req={id}"),
+            (None, Some(reason)) => format!("req=? reason={reason}"),
+            (None, None) => "req=?".to_string(),
+        }
+    }
+}
+
+/// One `[NATIVE-PREVIEW][DISPATCH]` line per native command: did Rust accept
+/// the edit the UI just showed optimistically, and what revision resulted?
+/// A `DECLINED` line at warn level is the "slider moved but preview didn't
+/// follow" evidence — the local mirror diverged from authoritative state.
+fn log_dispatch_outcome(
+    via: &'static str,
+    type_name: &str,
+    applied: bool,
+    before: u64,
+    after: u64,
+    changed: &[String],
+) {
+    if applied {
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][DISPATCH] {type_name} via={via} applied rev={before}->{after} changed={changed:?}",
+        );
+    } else {
+        tracing::warn!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][DISPATCH] {type_name} via={via} DECLINED rev={before} changed={changed:?}",
+        );
+    }
+}
+
 /// the managed store. This is the controlled native API over the existing
 /// ~75-variant `EditorCommand` union + reducer (plan Step 4). React sends the
 /// SAME action objects it would dispatch to its own store; the native store is
@@ -1355,6 +1514,7 @@ fn octavius_dispatch(
     state: State<'_, AppState>,
     command: serde_json::Value,
 ) -> Result<bool, String> {
+    let wire_type = wire_command_type(&command);
     let cmd: EditorCommand =
         serde_json::from_value(command).map_err(|e| format!("invalid command: {e:#}"))?;
     // Phase 11: transport mirrors don't change content, so they must NOT
@@ -1403,13 +1563,19 @@ fn octavius_dispatch(
     // `Arc<Project>` / provider map / font store alone so the render worker
     // keeps its `Arc::clone`-cheap snapshot across the whole playback session.
     //
-    // A render-relevant edit is also an explicit preview generation boundary:
-    // full invalidation cancels in-flight renders at their next stage
-    // boundary and wakes parked workers, so the next delivered frame always
-    // reflects the edited project instead of racing it.
+    // A render-relevant edit is a soft preview boundary (NOT a generation
+    // boundary): the snapshot is invalidated so the next render rebuilds, and
+    // parked workers wake — but the in-flight still is left to complete
+    // against its immutable snapshot instead of being cancelled at its next
+    // stage boundary. Cancelling per-tick (effect sliders dispatch at up to
+    // ~60/s while a frame needs ~220 ms) starved delivery; the UI epoch check
+    // already discards results a newer request replaced. Hard cancellation
+    // stays reserved for explicit transitions (transport bumps, seek cancels,
+    // project replacement via `invalidate_render_caches`).
     if applied && is_render_relevant(&changed) {
-        state.supersede_preview_for_edit();
+        state.note_preview_content_edit();
     }
+    log_dispatch_outcome("dispatch", &wire_type, applied, before, after, &changed);
     if after != before {
         emit_project_changed(&app, after, changed);
     }
@@ -4061,6 +4227,7 @@ fn octavius_batch_cancel(app: tauri::AppHandle, state: State<'_, AppState>, rest
 /// (identical invalidation rule to `octavius_dispatch`) and publish
 /// `octavius://project-changed` when the store actually advanced.
 fn dispatch_content(app: &tauri::AppHandle, state: &State<'_, AppState>, cmd: EditorCommand) -> bool {
+    let type_name = command_type_name(&cmd);
     let (applied, before, after, changed) = {
         let mut store = state.store.lock();
         let before = store.revision();
@@ -4075,6 +4242,7 @@ fn dispatch_content(app: &tauri::AppHandle, state: &State<'_, AppState>, cmd: Ed
     if applied && is_render_relevant(&changed) {
         state.supersede_preview_for_edit();
     }
+    log_dispatch_outcome("content", &type_name, applied, before, after, &changed);
     if after != before {
         emit_project_changed(app, after, changed);
     }
@@ -4533,6 +4701,13 @@ impl AppState {
         self.audio.lock().seek(t.playhead_ms);
         // A seek is a transition for parked workers (fresh anchor/keys).
         self.bump_preview_generation();
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][TRANSPORT] seek requested={time_ms}ms landed={}ms playing={} gen={}",
+            t.playhead_ms,
+            t.playing,
+            self.preview_generation.load(Ordering::Acquire),
+        );
         t
     }
 
@@ -4553,6 +4728,12 @@ impl AppState {
         }
         // A step is a transition for parked workers (fresh anchor/keys).
         self.bump_preview_generation();
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][TRANSPORT] step dir={direction} landed={}ms gen={}",
+            t.playhead_ms,
+            self.preview_generation.load(Ordering::Acquire),
+        );
         t
     }
 
@@ -4712,6 +4893,106 @@ impl AppState {
         cfg
     }
 
+    /// Still-path verdict over one frame's drained primary-fetch failures.
+    ///
+    /// Returns `Some(detail)` — and the still MUST fail — when a provider was
+    /// present but its fetch failed (`DecodeError`/`SizeMismatch`): the pixels
+    /// contain an unwritten (black) region for real media, and publishing
+    /// them as valid is the silent-black symptom. Returns `None` when the
+    /// frame is clean OR when the only failures are missing providers
+    /// (offline media), which the skip list already reports and stills stay
+    /// tolerant of. Pure so the policy is unit-testable without an AppState.
+    fn hard_fetch_failure_detail(failures: &[FrameFetchFailure]) -> Option<String> {
+        let hard: Vec<String> = failures
+            .iter()
+            .filter(|f| {
+                matches!(
+                    f.reason,
+                    FrameFetchFailureReason::DecodeError | FrameFetchFailureReason::SizeMismatch
+                )
+            })
+            .map(|f| {
+                format!(
+                    "clip={} src={} t={:.2}ms {:?}",
+                    f.clip_id, f.src, f.local_time_ms, f.reason
+                )
+            })
+            .collect();
+        if hard.is_empty() {
+            None
+        } else {
+            Some(hard.join("; "))
+        }
+    }
+
+    /// Snapshot every reporting provider's cumulative stall counters.
+    /// The still path captures this before a render and diffs it after
+    /// ([`Self::stall_delta_detail`]), so one `done` line attributes its
+    /// OWN decode time instead of showing process-lifetime totals.
+    fn stall_snapshot(
+        providers: &std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        >,
+    ) -> Vec<(String, ner_decoder::DecodeStallSummary)> {
+        providers
+            .iter()
+            .filter_map(|(src, provider)| {
+                provider
+                    .stall_summary()
+                    .map(|summary| (src.clone(), summary))
+            })
+            .collect()
+    }
+
+    /// Per-request decode-stall attribution: diff two
+    /// [`Self::stall_snapshot`] captures and describe what THIS request's
+    /// decode time was spent on — cache hits (healthy), respawns (stream
+    /// coverage), timeouts (starvation), fallbacks (one-shot decode), plus
+    /// spawn/kill/wait/max wall times. Only providers touched by this
+    /// request appear. `None` when nothing measurable happened (images,
+    /// fully cached, or no streaming leg). Pure so the attribution is
+    /// unit-testable without providers.
+    fn stall_delta_detail(
+        before: &[(String, ner_decoder::DecodeStallSummary)],
+        after: &[(String, ner_decoder::DecodeStallSummary)],
+    ) -> Option<String> {
+        let ms = |us: u64| us / 1000;
+        let parts: Vec<String> = after
+            .iter()
+            .filter_map(|(src, cur)| {
+                let prev = before
+                    .iter()
+                    .find(|(s, _)| s == src)
+                    .map(|(_, summary)| summary);
+                let d = |get: fn(&ner_decoder::DecodeStallSummary) -> u64| {
+                    get(cur).saturating_sub(prev.map(get).unwrap_or(0))
+                };
+                let calls = d(|s| s.calls);
+                if calls == 0 {
+                    return None;
+                }
+                Some(format!(
+                    "{src}:calls={calls} hits={} covered={} respawns={} timeouts={} fallbacks={} spawn={}ms kill={}ms wait={}ms max={}ms",
+                    d(|s| s.cache_hits),
+                    d(|s| s.covered),
+                    d(|s| s.respawns),
+                    d(|s| s.timeouts),
+                    d(|s| s.fallbacks),
+                    ms(d(|s| s.spawn_us)),
+                    ms(d(|s| s.kill_us)),
+                    ms(d(|s| s.wait_us)),
+                    ms(cur.max_total_us),
+                ))
+            })
+            .collect();
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" | "))
+        }
+    }
+
     /// Render one program-monitor frame at `time_ms` to a base64 PNG.
     ///
     /// Shares the live render worker's [`RenderSnapshot`] (same providers, same
@@ -4735,12 +5016,19 @@ impl AppState {
     ///
     /// The returned body carries **no** `data:` prefix; the UI adds it. Both
     /// facts are pinned by tests, because a prefix on both sides paints nothing.
+    ///
+    /// `req_id`/`reason` come from the UI scrubber (`[PV] req=`) and are echoed
+    /// in every log line so one frame can be followed across the IPC boundary.
+    /// `None` = an older caller or test that predates correlation.
     fn render_frame_png(
         &self,
         time_ms: f64,
         width: u32,
         height: u32,
+        req_id: Option<u64>,
+        reason: Option<&str>,
     ) -> Result<RenderedFrameView, String> {
+        let req = ReqLog::new(req_id, reason);
         let (width, height) = if width == 0 || height == 0 {
             let config = self.preview.lock();
             (config.width, config.height)
@@ -4759,46 +5047,150 @@ impl AppState {
         self.preview_generation.fetch_add(1, Ordering::Release);
         let generation = self.preview_generation.load(Ordering::Acquire);
         let revision = self.preview_snapshot.revision();
+        // Reason-derived quality base (the full display-need ladder runs after
+        // the snapshot build): gesture intermediates render Half, everything
+        // else Full. Logged here so even superseded renders show which path
+        // they were on.
+        let interactive = matches!(reason, Some("drag"));
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][RENDER] {} request t={time_ms}ms out={width}x{height} gen={generation} rev={revision} qbase={}",
+            req.tag(),
+            if interactive { "half" } else { "full" },
+        );
         let cancel = self.preview_cancel_flag();
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
-        if !self.render_output_is_current(generation, revision) {
+        if !self.render_generation_is_current(generation) {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded pre-render (generation moved during snapshot build)",
+                req.tag(),
+            );
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         }
-        let Some((rendered, timing)) = preview_pipeline::render_frame_cancellable(
-            // Scrub stills: one-shot context. Only the playing worker holds a
-            // persistent one; an on-demand frame must never inherit or retain
-            // worker render state.
-            &mut octavius_playback::scene::PreviewRenderContext::new(),
-            &snapshot,
-            time_ms,
-            width,
-            height,
-            select_fps(&snapshot.project).clamp(1.0, 120.0),
-            &cancel,
-            // On-demand stills (scrub/seek/paused refresh) render Full: the
-            // user may be inspecting the frame, so spatial fidelity wins.
-            // (Internal raster at canvas resolution ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no governor here; a
-            // paused frame is rendered once, not held to a frame budget.)
-            PreviewQuality::Full.scale(),
-        )
-        .map_err(|e| format!("{e:#}"))?
-        else {
+        // Decode-stall baseline: cumulative provider counters captured here
+        // are diffed after the render, so the `done` line attributes THIS
+        // request's decode time (respawns/timeouts/fallbacks/cache) instead
+        // of showing an opaque `decode=` total.
+        let stall_before = Self::stall_snapshot(&snapshot.providers);
+        // Interactive quality: throttled gesture intermediates (reason "drag")
+        // render through the same display-need ladder as the live worker with
+        // a Half base — a ~220 ms full-canvas still can never track a slider,
+        // while a half-raster one completes inside the throttle window. The
+        // trailing revision refresh (reason "revision") re-renders Full, so
+        // the released value is always sharp. Every other reason (revision,
+        // seek, manual, transport) keeps the Full base, i.e. byte-identical
+        // behavior to before. Export is untouched (separate 1.0 call site).
+        let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
+        let raster_scale = still_raster_scale(reason, width, height, canvas_w, canvas_h);
+        let output = {
+            let mut paused_ctx = self.paused_preview_context.lock();
+            // Stills render while the worker is parked: clear any leftover
+            // generation flag so streaming waits behave normally instead of
+            // failing instantly on a stale set flag.
+            Self::install_provider_cancel_flag(&snapshot.providers, None);
+            let output = preview_pipeline::render_frame_cancellable(
+                // PREVIEW_FIX 2.5: paused stills reuse the dedicated paused-preview
+                // context (evaluator/renderer setup survives across requests).
+                // Never the live worker's context — stills must not inherit or
+                // retain worker render state.
+                &mut *paused_ctx,
+                &snapshot,
+                time_ms,
+                width,
+                height,
+                select_fps(&snapshot.project).clamp(1.0, 120.0),
+                &cancel,
+                raster_scale,
+            )
+            .map_err(|e| {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] {} render FAILED: {e:#}",
+                    req.tag(),
+                );
+                format!("{e:#}")
+            })?;
+            // Drain the frame's primary-fetch failures BEFORE releasing the
+            // context: a provider-present fetch failure leaves unwritten
+            // (black) pixels for real media, and publishing those as a valid
+            // frame is the silent-black symptom. Fail loudly with clip +
+            // source + timestamp so the UI keeps its last frame and surfaces
+            // the error; the next request recovers. Missing providers
+            // (offline media) stay tolerant — the skip list reports them.
+            let fetch_failures = paused_ctx.take_fetch_failures();
+            drop(paused_ctx);
+            if let Some(detail) = Self::hard_fetch_failure_detail(&fetch_failures) {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] {} fetch FAILED: {detail}",
+                    req.tag(),
+                );
+                return Err(format!("preview frame fetch failed: {detail}"));
+            }
+            output
+        };
+        let Some((rendered, timing)) = output else {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded mid-render (cancel flag observed)",
+                req.tag(),
+            );
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         };
         self.perf
             .record_timing(&timing.with_snapshot_us(snapshot_us));
-        if !self.render_output_is_current(generation, revision) {
+        if !self.render_generation_is_current(generation) {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded post-render (generation moved during raster)",
+                req.tag(),
+            );
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         }
-        let png = encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height)
-            .map_err(|e| format!("{e:#}"))?;
-        if !self.render_output_is_current(generation, revision) {
+        let png_t0 = std::time::Instant::now();
+        let png =
+            encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height).map_err(|e| {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] {} png-encode FAILED {}x{}: {e:#}",
+                    req.tag(),
+                    rendered.width,
+                    rendered.height,
+                );
+                format!("{e:#}")
+            })?;
+        let png_us = png_t0.elapsed().as_micros() as u64;
+        let png_kb = png.len() / 1024;
+        if !self.render_generation_is_current(generation) {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded pre-encode (generation moved during raster)",
+                req.tag(),
+            );
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         }
+        let skipped = preview_pipeline::collect_skipped(&snapshot, time_ms);
+        let stall_after = Self::stall_snapshot(&snapshot.providers);
+        let stall_detail = Self::stall_delta_detail(&stall_before, &stall_after);
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][RENDER] {} done frame=#{} {} png={png_kb}KB skipped={} {skipped:?}{} path=cpu",
+            req.tag(),
+            timing.frame_index(),
+            timing
+                .with_snapshot_us(snapshot_us)
+                .with_output_size(rendered.width, rendered.height)
+                .stage_summary(png_us, "png"),
+            skipped.len(),
+            stall_detail
+                .map(|detail| format!(" fetchstat=[{detail}]"))
+                .unwrap_or_default(),
+        );
         Ok(RenderedFrameView {
             width: rendered.width,
             height: rendered.height,
@@ -4809,7 +5201,7 @@ impl AppState {
             // would omit sources that timed out before ever being attempted —
             // a frame missing such a clip with an empty skip list is the
             // false green this diagnostic exists to prevent.
-            skipped_sources: preview_pipeline::collect_skipped(&snapshot, time_ms),
+            skipped_sources: skipped,
         })
     }
 }
@@ -5376,10 +5768,12 @@ async fn octavius_render_frame(
     time_ms: f64,
     width: u32,
     height: u32,
+    req_id: Option<u64>,
+    reason: Option<String>,
 ) -> Result<RenderedFrameView, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        state.render_frame_png(time_ms, width, height)
+        state.render_frame_png(time_ms, width, height, req_id, reason.as_deref())
     })
     .await
     .map_err(|e| format!("preview render task failed: {e}"))?
@@ -7039,6 +7433,14 @@ fn render_worker_main(app: tauri::AppHandle) {
         let (rendered, timing) = match fast_presented {
             Some(done) => done,
             None => {
+                // Scope the generation flag into the providers: a stalled
+                // streaming wait aborts on supersede instead of freezing this
+                // thread for the whole timeout plus a fallback decode (the
+                // mid-playback freeze). Cleared right after — see the helper.
+                AppState::install_provider_cancel_flag(
+                    &snapshot_arc.providers,
+                    Some(cancel.clone()),
+                );
                 let outcome = preview_pipeline::render_frame_cancellable(
                     &mut render_ctx,
                     &snapshot_arc,
@@ -7049,6 +7451,7 @@ fn render_worker_main(app: tauri::AppHandle) {
                     &cancel,
                     raster_scale,
                 );
+                AppState::install_provider_cancel_flag(&snapshot_arc.providers, None);
                 trace_perf(state.inner(), "render-loop.render", _render_t0);
 
                 match outcome {
@@ -8993,7 +9396,7 @@ mod tests {
         // and no fonts (no text clips), so this stays offline-safe.
         let app = seeded_app();
         let uncached = app
-            .render_frame_png(500.0, 64, 36)
+            .render_frame_png(500.0, 64, 36, None, None)
             .expect("uncached scrub render");
         assert!(uncached.png_base64.len() > 100);
         assert!(uncached.skipped_sources.is_empty());
@@ -9009,7 +9412,7 @@ mod tests {
         app.preview_snapshot.publish(snapshot);
 
         let cached = app
-            .render_frame_png(500.0, 64, 36)
+            .render_frame_png(500.0, 64, 36, None, None)
             .expect("snapshot-backed scrub render");
         assert_eq!(
             uncached.png_base64, cached.png_base64,
@@ -9070,6 +9473,91 @@ mod tests {
     }
 
     #[test]
+    fn soft_content_edit_preserves_in_flight_still_but_obsoletes_worker_output() {
+        // High-frequency edits (effect-slider ticks) must NOT abort the
+        // in-flight still: the still renders its immutable snapshot to
+        // completion (generation-only currency) while the live worker still
+        // re-renders on the next pass (revision currency). Assert both
+        // predicates explicitly — a single combined check would hide a
+        // regression on either axis.
+        let app = seeded_app();
+        let generation = app.preview_generation.load(Ordering::Acquire);
+        let revision = app.preview_snapshot.revision();
+        assert!(app.render_output_is_current(generation, revision));
+        let waker_generation = app.preview_waker.generation();
+        let cancel_before = app.preview_cancel_flag();
+        app.note_preview_content_edit();
+        assert!(
+            app.render_generation_is_current(generation),
+            "soft edit must not supersede the in-flight still on the generation axis"
+        );
+        assert!(
+            !app.render_output_is_current(generation, revision),
+            "soft edit must still obsolete worker output on the revision axis"
+        );
+        assert!(
+            app.preview_waker.generation() != waker_generation,
+            "soft edit must wake parked preview workers"
+        );
+        assert!(
+            !cancel_before.load(Ordering::Acquire),
+            "soft edit must not cancel the in-flight render's flag"
+        );
+        assert!(
+            Arc::ptr_eq(&cancel_before, &app.preview_cancel_flag()),
+            "soft edit must not install a new cancellation flag"
+        );
+    }
+
+    #[test]
+    fn still_raster_scale_maps_reason_to_worker_ladder() {
+        // Gesture intermediates render Half-based (temporal over spatial);
+        // the trailing revision refresh and every other reason render
+        // Full-based. Display need can only raise the raster, never lower a
+        // Full still, and the governor floor bounds the bottom.
+        assert_eq!(still_raster_scale(None, 640, 360, 720, 1280), 1.0);
+        assert_eq!(still_raster_scale(Some("revision"), 640, 360, 720, 1280), 1.0);
+        assert_eq!(still_raster_scale(Some("seek"), 320, 640, 720, 1280), 1.0);
+        assert_eq!(still_raster_scale(Some("manual"), 320, 640, 720, 1280), 1.0);
+        // 720x1280 canvas, ~320x640 monitor: need = 0.5, Half base = 0.5.
+        assert_eq!(still_raster_scale(Some("drag"), 320, 640, 720, 1280), 0.5);
+        // Small monitor, big canvas: the Half base still bounds the bottom.
+        assert_eq!(still_raster_scale(Some("drag"), 224, 400, 720, 1280), 0.5);
+        // Large monitor, small canvas: display need raises above Half.
+        assert!((still_raster_scale(Some("drag"), 640, 640, 720, 1280) - 0.8888).abs() < 1e-3);
+        // Full stills never drop below 1.0 even for tiny outputs.
+        assert_eq!(still_raster_scale(None, 32, 32, 1920, 1080), 1.0);
+    }
+
+    #[test]
+    fn provider_cancel_flag_protocol_installs_and_clears() {
+        // The worker/still contract: install reaches every provider through
+        // the trait (no downcast), and clearing restores the default so a
+        // stale set flag can never fail unrelated later requests.
+        struct RecordingProvider {
+            seen: Mutex<Vec<bool>>,
+        }
+        impl ner_decoder::FrameProvider for RecordingProvider {
+            fn dimensions(&self) -> (u32, u32) {
+                (1, 1)
+            }
+            fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+                Err(anyhow::anyhow!("never called in this test"))
+            }
+            fn set_cancel_flag(&self, cancel: Option<Arc<AtomicBool>>) {
+                self.seen.lock().push(cancel.is_some());
+            }
+        }
+        let provider = Arc::new(RecordingProvider { seen: Mutex::new(Vec::new()) });
+        let mut providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        providers.insert("test://clip.mp4".to_string(), provider.clone());
+        let flag = Arc::new(AtomicBool::new(false));
+        AppState::install_provider_cancel_flag(&providers, Some(flag));
+        AppState::install_provider_cancel_flag(&providers, None);
+        assert_eq!(*provider.seen.lock(), vec![true, false]);
+    }
+
+    #[test]
     fn preview_generation_bump_replaces_cancellation_flag() {
         // Cooperative cancellation shares the generation lifecycle: an explicit
         // transition cancels the previous flag and installs a fresh one, so a
@@ -9093,7 +9581,7 @@ mod tests {
         let app = seeded_app();
         app.preview_cancel_flag().store(true, Ordering::Release);
         let error = app
-            .render_frame_png(0.0, 64, 36)
+            .render_frame_png(0.0, 64, 36, None, None)
             .expect_err("cancelled render must not yield pixels");
         assert_eq!(error, RENDER_SUPERSEDED_MESSAGE);
     }
@@ -10705,7 +11193,7 @@ mod tests {
         }
 
         let view = app
-            .render_frame_png(0.0, 32, 32)
+            .render_frame_png(0.0, 32, 32, None, None)
             .expect("a project with an unresolvable clip must still render");
 
         assert_eq!(
@@ -10717,7 +11205,7 @@ mod tests {
 
         // The negative control: a project whose clips DO decode must not cry wolf.
         let clean = AppState::new();
-        let clean_view = clean.render_frame_png(0.0, 32, 32).expect("render");
+        let clean_view = clean.render_frame_png(0.0, 32, 32, None, None).expect("render");
         assert!(
             clean_view.skipped_sources.is_empty(),
             "an empty/decodable project must not report missing media, got {:?}",
@@ -10756,7 +11244,7 @@ mod tests {
         }
 
         let view = app
-            .render_frame_png(0.0, 32, 32)
+            .render_frame_png(0.0, 32, 32, None, None)
             .expect("a project with an unresolvable clip must still render");
         let snapshot =
             ensure_snapshot(&app).expect("the scrub path builds a servable snapshot");
@@ -11100,7 +11588,7 @@ mod tests {
         // (`AppState::render_frame_png`), not by restating it.
         let app = AppState::new();
         let view = app
-            .render_frame_png(0.0, 32, 32)
+            .render_frame_png(0.0, 32, 32, None, None)
             .expect("the empty project must render");
         assert_eq!((32, 32), (view.width, view.height));
         assert!(
@@ -11116,14 +11604,179 @@ mod tests {
         );
     }
 
+    /// The `[NATIVE-PREVIEW]` lines are real emissions, not dead macros.
+    ///
+    /// Installs a scoped capture subscriber (no global state, so parallel
+    /// tests are unaffected), drives the REAL `render_frame_png` body with a
+    /// correlation ID, and asserts the request + summary lines landed in the
+    /// captured bytes. If this test passes, the lines the manual session
+    /// greps for (`req=`, `[NATIVE-PREVIEW][RENDER]`) provably exist at
+    /// runtime — run the app with default `RUST_LOG` to see them live.
     #[test]
-    fn render_frame_png_follows_the_active_preview_size_when_given_zero() {
-        // `0` means "use the active preview configuration" for both the
+    fn preview_diag_lines_are_emitted_not_dummy() {
+        use std::io::Write as _;
+
+        struct CaptureWriter;
+        impl std::io::Write for CaptureWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                CAPTURED_DIAG.lock().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        static CAPTURED_DIAG: parking_lot::Mutex<Vec<u8>> = parking_lot::Mutex::new(Vec::new());
+
+        let make_subscriber = || {
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(|| CaptureWriter)
+                .finish()
+        };
+        // Warmup (race-proofing, not behavior): tracing-core caches
+        // per-callsite interest GLOBALLY, rebuilt from the rebuilding
+        // thread's current dispatcher. A concurrent test's FIRST emission at
+        // a fresh callsite rebuilds with NO dispatcher installed (interest
+        // NEVER) and can silently swallow OUR lines mid-render — observed in
+        // parallel runs as `done` lost while `request` survived, with the
+        // render provably reaching the emission. Rendering once inside a
+        // scoped INFO dispatcher first registers every callsite this path
+        // touches, so the capturing render below cannot be poisoned by a
+        // peer's first-registration.
+        {
+            let warmup = AppState::new();
+            let subscriber = make_subscriber();
+            tracing::dispatcher::with_default(&tracing::Dispatch::new(subscriber), || {
+                let _ = warmup.render_frame_png(0.0, 32, 32, Some(4243), Some("diag-warmup"));
+            });
+        }
+
+        CAPTURED_DIAG.lock().clear();
+        let subscriber = make_subscriber();
+        let app = AppState::new();
+        tracing::dispatcher::with_default(&tracing::Dispatch::new(subscriber), || {
+            app.render_frame_png(0.0, 32, 32, Some(4242), Some("diag-probe"))
+                .expect("the empty project must render");
+        });
+        let out = String::from_utf8_lossy(&CAPTURED_DIAG.lock()).into_owned();
+        for marker in [
+            "req=4242",
+            "reason=diag-probe",
+            "[NATIVE-PREVIEW][RENDER]",
+            "request t=",
+            "done frame=",
+        ] {
+            assert!(
+                out.contains(marker),
+                "expected live log line containing `{marker}`, captured:\n{out}"
+            );
+        }
+    }
+
+    /// Still-path fetch verdict: provider-present failures fail loudly with
+    /// clip + source + timestamp; missing providers stay tolerant (the skip
+    /// list's case); a clean frame passes.
+    #[test]
+    fn still_fetch_verdict_fails_loudly_only_on_unreadable_media() {
+        use octavius_playback::scene::FrameFetchFailure;
+
+        let decode = FrameFetchFailure {
+            clip_id: "clip-a".to_string(),
+            src: "file:///a.mp4".to_string(),
+            local_time_ms: 2500.0,
+            reason: FrameFetchFailureReason::DecodeError,
+        };
+        let detail = AppState::hard_fetch_failure_detail(std::slice::from_ref(&decode))
+            .expect("a failed decode must fail the still");
+        for marker in ["clip-a", "file:///a.mp4", "2500.00ms"] {
+            assert!(
+                detail.contains(marker),
+                "verdict must carry clip + source + timestamp, got: {detail}"
+            );
+        }
+
+        let mismatch = FrameFetchFailure {
+            reason: FrameFetchFailureReason::SizeMismatch,
+            ..decode.clone()
+        };
+        assert!(
+            AppState::hard_fetch_failure_detail(std::slice::from_ref(&mismatch)).is_some(),
+            "a size mismatch is unreadable media too"
+        );
+
+        let offline = FrameFetchFailure {
+            reason: FrameFetchFailureReason::NoProvider,
+            ..decode.clone()
+        };
+        assert!(
+            AppState::hard_fetch_failure_detail(std::slice::from_ref(&offline)).is_none(),
+            "missing providers stay tolerant — the skip list reports them"
+        );
+        assert!(
+            AppState::hard_fetch_failure_detail(&[]).is_none(),
+            "a clean frame passes"
+        );
+    }
+
+    /// Stall attribution is a pure diff: only providers touched by the
+    /// request appear, with per-cause counters that separate respawns
+    /// (coverage), timeouts (starvation), fallbacks (one-shot) and hits.
+    #[test]
+    fn still_stall_attribution_reports_only_touched_providers() {
+        use ner_decoder::DecodeStallSummary;
+
+        let idle = DecodeStallSummary::default();
+        let before = vec![
+            ("file:///a.mp4".to_string(), idle),
+            ("file:///b.mp4".to_string(), idle),
+        ];
+        // No activity: silent.
+        assert!(
+            AppState::stall_delta_detail(&before, &before).is_none(),
+            "an untouched request must not print fetchstat"
+        );
+        // Request touched only b: 1 call, 1 respawn, 38 ms spawn, 5.2 s max.
+        let after = vec![
+            ("file:///a.mp4".to_string(), idle),
+            (
+                "file:///b.mp4".to_string(),
+                DecodeStallSummary {
+                    calls: 1,
+                    cache_hits: 0,
+                    covered: 0,
+                    respawns: 1,
+                    timeouts: 0,
+                    fallbacks: 0,
+                    kill_us: 3_000,
+                    spawn_us: 38_000,
+                    wait_us: 0,
+                    max_total_us: 5_210_000,
+                },
+            ),
+        ];
+        let detail = AppState::stall_delta_detail(&before, &after)
+            .expect("a touched provider must be attributed");
+        assert!(
+            detail.contains("file:///b.mp4") && !detail.contains("file:///a.mp4"),
+            "only the touched provider appears, got: {detail}"
+        );
+        for marker in ["calls=1", "respawns=1", "spawn=38ms", "max=5210ms"] {
+            assert!(
+                detail.contains(marker),
+                "attribution must carry `{marker}`, got: {detail}"
+            );
+        }
+    }
+
+    #[test]
+    fn render_frame_png_follows_the_active_preview_size_when_given_zero() {        // `0` means "use the active preview configuration" for both the
         // streamed loop and the on-demand frame. A full-canvas on-demand PNG
         // is exactly the activation overload this guards.
         let app = seeded_app();
         let configured = app.preview_configure(true, 0, 0);
-        let view = app.render_frame_png(0.0, 0, 0).expect("renders");
+        let view = app.render_frame_png(0.0, 0, 0, None, None).expect("renders");
         assert_eq!(
             (configured.width, configured.height),
             (view.width, view.height),
@@ -11235,7 +11888,7 @@ mod tests {
 
         let configured = app.preview_configure(true, 0, 0);
         assert!(configured.enabled);
-        let first_view = app.render_frame_png(0.0, 0, 0).expect("first frame");
+        let first_view = app.render_frame_png(0.0, 0, 0, None, None).expect("first frame");
         assert_eq!(
             (configured.width, configured.height),
             (first_view.width, first_view.height)
@@ -11307,7 +11960,7 @@ mod tests {
         );
         let seeked = app.transport_seek(250.0);
         let seek_view = app
-            .render_frame_png(seeked.playhead_ms, 0, 0)
+            .render_frame_png(seeked.playhead_ms, 0, 0, None, None)
             .expect("seek frame");
         assert_eq!(
             (configured.width, configured.height),
