@@ -127,28 +127,28 @@ test("one build revision is shared by every native module", () => {
 });
 
 test("every native hop logs a shell-only diagnostic line", () => {
-  // Proof-independent: the proof record needs enabling first and `clear`
-  // wipes it, so a silent table cannot tell "never ran" from "recorded
-  // nothing". These console lines fire in the shell regardless, and never
-  // in the browser.
-  const legs: Array<[string, string]> = [
-    ["player/native-transport-driver.ts", "octavius-diag"],
-    ["player/native-preview-driver.ts", "octavius-diag"],
-    ["player/native-preview-always-on.ts", "octavius-diag"],
-    ["player/native-preview-scrub.ts", "octavius-diag"],
-    ["player/native-preview.ts", "octavius-diag"],
-  ];
-  for (const [rel, marker] of legs) {
-    const src = read(rel);
-    assert.ok(
-      src.includes(marker),
-      `${rel} must log a ${marker} line — otherwise a silent table is undiagnosable`,
-    );
-    assert.ok(
-      src.includes("isNativeShell()"),
-      `${rel} must gate its diagnostic on the shell — the browser console stays quiet`,
-    );
-  }
+	// Proof-independent: the proof record needs enabling first and `clear`
+	// wipes it, so a silent table cannot tell "never ran" from "recorded
+	// nothing". These `[PV]` lines (via the shared `bridge/preview-diag`
+	// formatter) fire in the shell regardless, and never in the browser.
+	const legs: Array<[string, string]> = [
+		["player/native-transport-driver.ts", "pvLog"],
+		["player/native-preview-driver.ts", "pvLog"],
+		["player/native-preview-always-on.ts", "pvLog"],
+		["player/native-preview-scrub.ts", "pvLog"],
+		["player/native-preview.ts", "pvLog"],
+	];
+	for (const [rel, marker] of legs) {
+		const src = read(rel);
+		assert.ok(
+			src.includes(marker),
+			`${rel} must log via ${marker} — otherwise a silent table is undiagnosable`,
+		);
+		assert.ok(
+			src.includes("isNativeShell()"),
+			`${rel} must gate its diagnostic on the shell — the browser console stays quiet`,
+		);
+	}
 });
 
 test("the always-on module references the live build revision", () => {
