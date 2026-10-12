@@ -244,7 +244,13 @@ pub fn render_fast(
         Some(frame) => frame,
         None => return FastOutcome::HoldLast,
     };
-    if frame.width == 0 || frame.height == 0 || frame.data.is_empty() {
+    if frame.width == 0
+        || frame.height == 0
+        || frame.data.is_empty()
+        || ner_decoder::is_synthetic_fallback(&frame)
+    {
+        // Empty, degenerate, or fabricated fallback frames all hold the last
+        // valid frame — a failed decode must never present near-black.
         return FastOutcome::HoldLast;
     }
     // Aspect guard: the generic path owns letterboxing. Cross-multiplied so
@@ -306,6 +312,7 @@ mod tests {
         details.insert("height".to_string(), serde_json::Value::from(1280.0));
         Clip {
             id: id.to_string(),
+            name: id.to_string(),
             clip_type: SnapshotClipType::Video,
             track_id: track_id.to_string(),
             display: TimeRange {
@@ -556,6 +563,25 @@ mod tests {
         }
         let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
         providers.insert("test://clip.mp4".to_string(), Arc::new(Starved));
+        assert!(matches!(
+            render_fast(&plan, &providers, 100.0, &cancel),
+            FastOutcome::HoldLast
+        ));
+    }
+
+    #[test]
+    fn synthetic_fallback_frame_holds_without_presenting() {
+        // A peeked frame of uniform-16 fallback pixels must hold the last
+        // valid frame — presenting it would flash near-black on every failed
+        // decode during playback.
+        let state = state_with(vec![video_clip("v1", "t1")], vec![track("t1", false)]);
+        let plan = compile_fast_plan(&state, 360, 640).expect("plan");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let providers = providers_with(SolidProvider {
+            width: 720,
+            height: 1280,
+            rgba: [16, 16, 16, 16],
+        });
         assert!(matches!(
             render_fast(&plan, &providers, 100.0, &cancel),
             FastOutcome::HoldLast
