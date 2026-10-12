@@ -20,6 +20,8 @@ import { Search } from "lucide-react";
 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog, pvWarn } from "../bridge/preview-diag";
 import {
   useEngineSelector,
   useEngineDispatch,
@@ -27,7 +29,7 @@ import {
 import { selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { applyTransition } from "../engine/commands";
 import { engineStore, type Clip, type TransitionPlacement } from "../engine/engine-core";
-import { transitionIntervalMs } from "../engine/engine-core";
+import { transitionIntervalMs, resolveVisualTransitionTarget, isVisualTransitionTarget } from "../engine/engine-core";
 import {
   computeAvailableOutgoingHandle,
   computeAvailableIncomingHandle,
@@ -84,15 +86,20 @@ export const AdoptedTransitionBrowser: React.FC = () => {
   const [search, setSearch] = useState("");
   const activeClip = useEngineSelector(selectActiveClip);
   const playheadClip = useEngineSelector(selectClipAtPlayhead, { skipPlayhead: false });
-  const targetClip = activeClip ?? playheadClip;
+  // PREVIEW_FIX Phase 6: prefer the selected clip only when it is visual —
+  // a selected audio clip must never capture a video transition.
+  const targetClip = resolveVisualTransitionTarget(activeClip, playheadClip);
   const dispatch = useEngineDispatch();
 
   const handleApply = useCallback(
     (entry: AdoptedTransitionDef) => {
       if (entry.status === "pending-kernel" || !entry.hostKind) return;
       if (!targetClip) {
-        toast.error("Cannot apply transition", { description: "Select a clip or move the playhead over one." });
+        toast.error("Select a video clip", { description: "Video transitions can only be applied to video or image clips." });
         return;
+      }
+      if (isNativeShell()) {
+        pvLog(`adopted-apply donor=${entry.donorId} host=${entry.hostKind} status=${entry.status} target=${targetClip.id} type=${targetClip.type} track=${targetClip.trackId} (active=${activeClip?.id ?? "none"}:${activeClip?.type ?? "-"} playhead=${playheadClip?.id ?? "none"}:${playheadClip?.type ?? "-"})`);
       }
       const state = engineStore.getState();
       const clip = state.clips[targetClip.id] as Clip | undefined;
@@ -107,6 +114,11 @@ export const AdoptedTransitionBrowser: React.FC = () => {
       const outgoingClipId = clip.id;
       const incomingClipId = next ? next.id : null;
       if (next && next.trackId !== clip.trackId) return;
+      // PREVIEW_FIX Phase 6 — the neighbour must be visual too.
+      if (next && !isVisualTransitionTarget(next)) {
+        toast.error("Select a video clip", { description: "Video transitions can only be applied to video or image clips." });
+        return;
+      }
       const effectivePlacement: TransitionPlacement = incomingClipId ? "BETWEEN" : "OUT";
 
       const duplicate = Object.values(state.transitions).some(
@@ -186,10 +198,16 @@ export const AdoptedTransitionBrowser: React.FC = () => {
           tr.placement === effectivePlacement,
       );
       if (stored) {
+        if (isNativeShell()) {
+          pvLog(`adopted-stored donor=${entry.donorId} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} placement=${effectivePlacement} dur=${durationMs}ms`);
+        }
         toast.success(`Applied ${entry.name}`, {
           description: `${(durationMs / 1000).toFixed(1)}s ${effectivePlacement.toLowerCase()} transition`,
         });
       } else {
+        if (isNativeShell()) {
+          pvWarn(`adopted-rejected donor=${entry.donorId} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} reason=reducer-declined (handles/overlap/visual-target?)`);
+        }
         toast.error("Cannot apply transition", {
           description: "The reducer did not store this transition.",
         });
