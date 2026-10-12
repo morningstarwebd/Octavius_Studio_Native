@@ -278,11 +278,12 @@ test("the driver cannot touch the store, the playhead or the project", () => {
 	}
 
 	// Only the bridge may be imported, so outside the shell this module has no
-	// reachable effect at all.
+	// reachable effect at all. `preview-diag` is a bridge leaf (no imports),
+	// so it keeps the same guarantee.
 	const froms = [...src.matchAll(/^\s*import[\s\S]*?from\s+"([^"]+)"/gm)].map(
 		(m) => m[1],
 	);
-	assert.deepEqual(froms, ["../bridge/native-event-bridge"]);
+	assert.deepEqual(froms, ["../bridge/native-event-bridge", "../bridge/preview-diag"]);
 });
 
 test("the gate's own pattern can see both command literals", () => {
