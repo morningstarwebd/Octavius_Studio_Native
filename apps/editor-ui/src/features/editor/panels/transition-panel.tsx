@@ -15,6 +15,8 @@ import { ChevronDown, ChevronRight, X, Search, Diamond } from "lucide-react";
 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog, pvWarn } from "../bridge/preview-diag";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   useEngineSelector,
@@ -24,7 +26,7 @@ import {
 import { selectSelectedTransition, selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { updateTransition, removeTransition, applyTransition } from "../engine/commands";
 import { engineStore, type Clip, type Transition, type TransitionPlacement } from "../engine/engine-core";
-import { transitionIntervalMs } from "../engine/engine-core";
+import { transitionIntervalMs, resolveVisualTransitionTarget, isVisualTransitionTarget } from "../engine/engine-core";
 import {
   computeAvailableOutgoingHandle,
   computeAvailableIncomingHandle,
@@ -498,18 +500,25 @@ const PLACE_OPTIONS: { value: TransitionPlace; label: string; title: string }[] 
 const TransitionBrowser: React.FC = () => {
   const [search, setSearch] = useState("");
   const [place, setPlace] = useState<TransitionPlace>("auto");
-  // Prefer the explicitly selected clip. Fall back to the clip at
-  // the playhead so the user can still apply transitions without
-  // having to first select a clip.
+  // Prefer the explicitly selected clip WHEN IT IS VISUAL. Fall back to the
+  // visual clip at the playhead so the user can still apply transitions
+  // without having to first select a clip. PREVIEW_FIX Phase 6: a selected
+  // audio clip must never win over a video clip under the playhead.
   const activeClip = useEngineSelector(selectActiveClip);
   const playheadClip = useEngineSelector(selectClipAtPlayhead, { skipPlayhead: false });
-  const targetClip = activeClip ?? playheadClip;
+  const targetClip = resolveVisualTransitionTarget(activeClip, playheadClip);
   const dispatch = useEngineDispatch();
 
   const handleApply = useCallback(
     (t: VideoTransitionDef) => {
       if (isTransitionDisabled(t.kind)) return;
-      if (!targetClip) return;
+      if (!targetClip) {
+        toast.error("Select a video clip", { description: "Video transitions can only be applied to video or image clips." });
+        return;
+      }
+      if (isNativeShell()) {
+        pvLog(`transition-apply kind=${t.kind} target=${targetClip.id} type=${targetClip.type} track=${targetClip.trackId} place=${place} (active=${activeClip?.id ?? "none"}:${activeClip?.type ?? "-"} playhead=${playheadClip?.id ?? "none"}:${playheadClip?.type ?? "-"})`);
+      }
 
       const state = engineStore.getState();
       const clip = state.clips[targetClip.id] as Clip | undefined;
@@ -594,6 +603,13 @@ const TransitionBrowser: React.FC = () => {
       // Check: both clips must be on the same track for BETWEEN transitions.
       if (effectivePlacement === "BETWEEN" && incoming && outgoing.trackId !== incoming.trackId) {
         toast.error("Cannot apply transition", { description: "Clips must be on the same track." });
+        return;
+      }
+
+      // PREVIEW_FIX Phase 6 — both sides of a BETWEEN transition must be
+      // visual clips. The reducer enforces this too; the panel explains it.
+      if (!isVisualTransitionTarget(outgoing as Clip) || (incomingClipId && !isVisualTransitionTarget(incoming as Clip | null))) {
+        toast.error("Select a video clip", { description: "Video transitions can only be applied to video or image clips." });
         return;
       }
 
@@ -702,6 +718,9 @@ const TransitionBrowser: React.FC = () => {
             tr.incomingClipId === incomingClipId &&
             tr.placement === placement
         );
+        if (isNativeShell()) {
+          pvLog(`transition-stored kind=${t.kind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} placement=${placement} dur=${stored?.durationMs ?? maxDuration}ms`);
+        }
         toast.success(`Applied ${t.name}`, {
           description: `${((stored?.durationMs ?? maxDuration) / 1000).toFixed(1)}s ${placement.toLowerCase()} transition`,
         });
@@ -713,10 +732,16 @@ const TransitionBrowser: React.FC = () => {
             tr.placement === placement
         );
         if (duplicate) {
+          if (isNativeShell()) {
+            pvLog(`transition-rejected kind=${t.kind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} reason=duplicate`);
+          }
           toast.error("Transition already exists", {
             description: "A transition is already applied at this cut point.",
           });
         } else {
+          if (isNativeShell()) {
+            pvWarn(`transition-rejected kind=${t.kind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} reason=reducer-declined (handles/overlap/visual-target?)`);
+          }
           toast.error("Cannot apply transition", {
             description: "The reducer did not store this transition. Check clip handles or overlap constraints.",
           });
