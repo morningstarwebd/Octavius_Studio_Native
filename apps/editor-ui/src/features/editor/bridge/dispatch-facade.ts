@@ -44,6 +44,7 @@
 import { isNativeShell } from "./native-event-bridge";
 import { isNativeAuthority } from "./native-authority";
 import { isNativelyRoutable } from "./native-command-scope";
+import { pvLog, pvWarn } from "./preview-diag";
 import {
 	nativeContentRouter,
 	type NativeContentRouter,
@@ -64,6 +65,31 @@ export interface FacadeDispatchOpts {
 	onNativeError?: (error: unknown) => void;
 }
 
+/**
+ * PREVIEW_FIX 3.1 — commands whose native decline is a harmless no-op
+ * (transport mirrors, view state, history navigation). Everything else
+ * routable is render-affecting: a `false` from the Rust reducer means the
+ * optimistic local mirror diverged from authoritative state and must be
+ * reported, never swallowed. Reconciliation is ACTIVE, not event-driven —
+ * a decline publishes no `project-changed`, so the facade re-reads
+ * authoritative truth (`reconcileNativeDecline`) instead of waiting for an
+ * event that will never come.
+ */
+const HARMLESS_DECLINE_TYPES: ReadonlySet<string> = new Set([
+	"SET_PLAYHEAD",
+	"SET_SELECTION",
+	"SET_ZOOM",
+	"SET_SCROLL",
+	"SET_PANEL",
+	"SET_MARKERS",
+	"UNDO",
+	"REDO",
+]);
+
+export function isRenderAffectingCommand(command: { readonly type: string }): boolean {
+	return !HARMLESS_DECLINE_TYPES.has(command.type);
+}
+
 /** Injected seams so the facade is testable without Tauri or React. */
 export interface FacadeDeps {
 	isShell: () => boolean;
@@ -72,6 +98,11 @@ export interface FacadeDeps {
 	router: Pick<NativeContentRouter, "dispatch"> &
 		Partial<Pick<NativeContentRouter, "batchCommands" | "batchBegin" | "batchEnd" | "batchCancel">>;
 	reportError: (error: unknown) => void;
+	/**
+	 * Reconcile a declined render-affecting command (re-hydrate + refresh).
+	 * Default re-reads authoritative Rust truth; tests inject a spy.
+	 */
+	reconcileDecline?: (commandType: string) => void;
 }
 
 const defaultDeps: FacadeDeps = {
@@ -80,6 +111,18 @@ const defaultDeps: FacadeDeps = {
 	router: nativeContentRouter,
 	reportError: (error: unknown) => {
 		console.error("[dispatch-facade] native dispatch failed", error);
+	},
+	// A decline publishes NO project-changed event, so without this the
+	// optimistic local mirror would diverge forever. Dynamic import: the
+	// static edge stays hydrate → facade-free (this module never statically
+	// imports the hydrate module), and a failed import degrades to the
+	// decline report above rather than breaking dispatch.
+	reconcileDecline: (commandType: string) => {
+		void import("./native-authority-hydrate").then(
+			(hydrate) =>
+				hydrate.reconcileNativeDecline(commandType).catch(() => {}),
+			() => {},
+		);
 	},
 };
 
@@ -126,7 +169,30 @@ export function createEditorDispatcher(
 
 		if (!deps.isShell()) return Promise.resolve(null);
 
-		return deps.router.dispatch(command).catch((error: unknown) => {
+		return deps.router.dispatch(command).then((result) => {
+			// PREVIEW_FIX 3.1: a `false` is the reducer declining the command.
+			// For render-affecting mutations that is a real divergence (the UI
+			// shows the optimistic value while Rust kept the old one), so it
+			// is reported through the same channel as a dispatch failure.
+			// Harmless no-ops (same value, duplicate item on view commands)
+			// stay quiet.
+			if (result === false && isRenderAffectingCommand(command)) {
+				const decline = new Error(
+					`native declined ${command.type} (reducer returned false)`,
+				);
+				if (isNativeShell()) {
+					pvWarn(`dispatch ${command.type} DECLINED by Rust (reconciling from authoritative truth)`);
+				}
+				if (opts?.onNativeError) opts.onNativeError(decline);
+				else deps.reportError(decline);
+				// A decline publishes no project-changed event: reconcile the
+				// optimistic mirror from authoritative truth and re-render.
+				deps.reconcileDecline?.(command.type);
+			} else if (isNativeShell()) {
+				pvLog(`dispatch ${command.type} native=${result === null ? "n/a" : result ? "applied" : "declined-noop"}`);
+			}
+			return result;
+		}).catch((error: unknown) => {
 			if (opts?.onNativeError) opts.onNativeError(error);
 			else deps.reportError(error);
 			return null;
@@ -239,6 +305,12 @@ async function mirrorOrderedBatch(
 				}
 				if (opts?.onNativeError) opts.onNativeError(decline);
 				else deps.reportError(decline);
+				// The native rollback restores Rust truth, but the local legs
+				// above already applied: reconcile the mirror the same way
+				// the single-command path does.
+				deps.reconcileDecline?.(
+					(command as { type?: unknown }).type as string ?? "command",
+				);
 				return null;
 			}
 			last = applied;
