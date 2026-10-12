@@ -11,6 +11,7 @@
  */
 
 import { isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog } from "../bridge/preview-diag";
 import {
 	NATIVE_BUILD_REV,
 	clearNativePreviewImage,
@@ -32,8 +33,8 @@ export function startNativePreviewAlwaysOn(): () => void {
 
 	const enable = (): void => {
 		if (isNativeShell()) {
-			console.log(
-				`[octavius-diag ${NATIVE_BUILD_REV}] preview always-on enable=true`,
+			pvLog(
+				`preview always-on enable=true rev=${NATIVE_BUILD_REV} attempt=${attempt} (repeat until shell confirms)`,
 			);
 		}
 		void setNativePreviewEnabled(true)
