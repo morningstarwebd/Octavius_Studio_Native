@@ -791,7 +791,10 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
                 width: 1920.0,
                 height: 1080.0,
                 frame_blend: 0.0,
-}),
+                source_reversed: false,
+                trim_from_ms: 0.0,
+                trim_to_ms: 0.0,
+            }),
             transition_opacity: 1.0,
             additive_blend: false,
             is_adjustment: false,
@@ -2171,8 +2174,10 @@ fn test_transition_easing_duplicates_agree() {
 // --- Phase 6: temporal foundation (reverse playback + posterize time) -------
 
 /// Reverse playback mirrors the forward source-time mapping inside the trim
-/// window: source = trim.to − (forward − trim.from). At the display start the
-/// mirrored seek is trim.to (the LAST trimmed frame); at the display end it is
+/// window: source = trim.to − (forward − trim.from). PREVIEW_FIX 5.1:
+/// `trim.to` is an EXCLUSIVE endpoint, so at the display start the seek is
+/// nudged just inside it (trim.to − 0.5 ms) instead of landing exactly on it
+/// where a provider may return empty/black. At the display end it reaches
 /// trim.from. The trim clamp holds edges identically in both directions.
 #[test]
 fn test_reverse_playback_mirrors_source_time() {
@@ -2186,9 +2191,20 @@ fn test_reverse_playback_mirrors_source_time() {
     let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
     let media = ev.media.as_ref().expect("video clip has media");
     assert!(
-        (media.local_time_ms - 3000.0).abs() < 1e-6,
-        "display start → source trim.to (3000), got {}",
+        (media.local_time_ms - 2999.5).abs() < 1e-6,
+        "display start → just inside source trim.to (2999.5), got {}",
         media.local_time_ms
+    );
+    assert!(
+        media.source_reversed,
+        "reversed clip must flag source_reversed for direction-aware blending"
+    );
+    assert!(
+        (media.trim_from_ms - 2000.0).abs() < 1e-6
+            && (media.trim_to_ms - 3000.0).abs() < 1e-6,
+        "media must carry trim bounds, got {}..{}",
+        media.trim_from_ms,
+        media.trim_to_ms
     );
 
     let ctx = make_frame_context(500.0);
@@ -2294,4 +2310,73 @@ fn make_effect_json(kind: &str, params: serde_json::Map<String, serde_json::Valu
         params: params.into_iter().collect(),
         enabled: true,
     }
+}
+
+// --- PREVIEW_FIX Phase 1.4: effect-domain regression tests ------------------
+
+/// PREVIEW_FIX 1.2/1.4: audio-DSP kinds on a video clip must never reach the
+/// video pixel-effect list. `compressor` + `pitch-shift` stay in the
+/// project/audio snapshot for the mixer; only `blur` evaluates for pixels.
+#[test]
+fn test_audio_effects_excluded_from_video_eval() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+    let mut clip = make_clip_with_handle("av", 0.0, 1000.0, 0.0, 1000.0);
+    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.effects = vec![
+        make_effect_json("blur", serde_json::json!({}).as_object().unwrap().clone()),
+        make_effect_json("compressor", serde_json::json!({}).as_object().unwrap().clone()),
+        make_effect_json("pitch-shift", serde_json::json!({}).as_object().unwrap().clone()),
+    ];
+    let project = minimal_video_project(clip);
+    let ctx = make_frame_context(100.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let kinds: Vec<&str> = ev.effects.iter().map(|e| e.kind.as_str()).collect();
+    assert!(
+        kinds.contains(&"blur"),
+        "video effect must evaluate, got {kinds:?}"
+    );
+    assert!(
+        !kinds.contains(&"compressor") && !kinds.contains(&"pitch-shift"),
+        "audio kinds must not reach pixels, got {kinds:?}"
+    );
+}
+
+/// PREVIEW_FIX 1.4: unknown kinds are not video-pixel effects either — they
+/// must be reported at validation, not dispatched to pixels.
+#[test]
+fn test_unknown_effect_excluded_from_video_eval() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+    use ner_evaluation::effect_domain::{effect_domain, EffectDomain};
+    assert_eq!(effect_domain("not-a-real-effect"), EffectDomain::Unknown);
+    let mut clip = make_clip_with_handle("u", 0.0, 1000.0, 0.0, 1000.0);
+    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.effects = vec![make_effect_json(
+        "not-a-real-effect",
+        serde_json::json!({}).as_object().unwrap().clone(),
+    )];
+    let project = minimal_video_project(clip);
+    let ctx = make_frame_context(100.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    assert!(
+        ev.effects.is_empty(),
+        "unknown kind must not reach pixels, got {:?}",
+        ev.effects.iter().map(|e| &e.kind).collect::<Vec<_>>()
+    );
+}
+
+/// PREVIEW_FIX 5.1: forward playback carries no reversal flag and the full
+/// trim interval for neighbour clamping.
+#[test]
+fn test_forward_media_carries_trim_and_direction() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+    let mut clip = make_clip_with_handle("fwd2", 0.0, 1000.0, 200.0, 1200.0);
+    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    let project = minimal_video_project(clip);
+    let ctx = make_frame_context(100.0);
+    let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
+    let media = ev.media.as_ref().unwrap();
+    assert!(!media.source_reversed);
+    assert!((media.trim_from_ms - 200.0).abs() < 1e-6);
+    assert!((media.trim_to_ms - 1200.0).abs() < 1e-6);
+    assert!((media.local_time_ms - 300.0).abs() < 1e-6);
 }
