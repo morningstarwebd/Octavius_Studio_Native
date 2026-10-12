@@ -160,6 +160,12 @@ impl AudioMixer {
                                 // Measurement-driven effects: inject measured
                                 // values as `__` params (TS host contract).
                                 inject_measurements(&mut owned, &stereo, self.target_sample_rate);
+                                tracing::debug!(
+                                    target: "native_preview",
+                                    "[NATIVE-PREVIEW][AUDIO] clip={} rack processing kinds={:?}",
+                                    clip.id,
+                                    owned.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+                                );
                                 let mut rack = rack::build_rack(
                                     &owned,
                                     &clip.id,
