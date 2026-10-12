@@ -50,13 +50,17 @@ import MaskEditor from "../control-item/common/mask-editor";
 import { useMaskDrawing } from "./mask-drawing-context";
 import { selectCanvasSize } from "../engine/selectors";
 import type { ClipMasks, AppliedEffect as EngineAppliedEffect } from "../engine/engine-core";
-import { syncAdjustmentEffects, verifyAdjustmentSync } from "../engine/adjustment-effects";
+import { syncAdjustmentEffects, verifyAdjustmentSync, ADJUSTMENT_DEFS, isAdjustmentKey } from "../engine/adjustment-effects";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog } from "../bridge/preview-diag";
+import { editGestureBatch } from "../bridge/native-gesture-batch";
 import { getAudioEffectDef } from "../data/audio-effects";
 import { getAudioPresets } from "../data/audio-presets";
 import { bindingRequirementsMet } from "../audio/automation/types";
 import { AudioEffectGraph, hasAudioEffectGraph } from "./components/audio-effect-graph";
 import AudioFxCard from "./components/audio-fx/AudioFxCard";
 import { AudioHealthBanner } from "./components/audio-health-banner";
+import { finiteControlValue } from "./components/finite-control";
 
 // â”€â”€â”€ Color control with explicit OK/Cancel confirmation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // The native color input fires onChange continuously while dragging; this
@@ -188,9 +192,17 @@ interface PropertyRowProps {
   unit?: string;
   currentTimeMs: number;
   onChange: (v: number) => void;
+  /** Open the edit-gesture undo batch (one drag = one entry). */
+  onGestureBegin?: () => void;
+  /** Close the gesture batch, recording it under this label. */
+  onGestureEnd?: (label: string) => void;
 }
 
 const kfEpsilon = (fps: number) => Math.max(8, 1000 / Math.max(1, fps) / 2);
+
+// PREVIEW_FIX 4.1 — single finite resolver lives in a leaf module so tests
+// can import it without mounting this panel.
+export { finiteControlValue };
 
 const PropertyRow: React.FC<PropertyRowProps> = ({
   clipId,
@@ -203,6 +215,11 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
   unit = "",
   currentTimeMs,
   onChange,
+  // Default: the shared edit-gesture batch, so every slider in this panel
+  // costs one undo entry per drag without per-call-site wiring. Injectable
+  // for tests.
+  onGestureBegin = () => editGestureBatch.begin(),
+  onGestureEnd = (rowLabel: string) => editGestureBatch.end(rowLabel),
 }) => {
   const fps = useEngineSelector(selectFps);
   // Subscribe to the playhead so this row re-renders on every scrub and the
@@ -213,7 +230,12 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
   const { hasKeyframes, addKeyframe, removeKeyframe, getTrack, getValue } = useKeyframeStore();
   const isAnimated = hasKeyframes(clipId, property);
   const rawKfValue = isAnimated ? getValue(clipId, property, playheadLocalMs) : value;
-  const safeKfValue = Number.isFinite(rawKfValue) ? rawKfValue : (PROPERTY_DEFAULTS[property] ?? value);
+  const safeKfValue = finiteControlValue({
+    raw: rawKfValue,
+    defaultValue: PROPERTY_DEFAULTS[property] ?? value,
+    min,
+    max,
+  });
   const eps = kfEpsilon(fps);
   const keyframeAtPlayhead = (() => {
     if (!isAnimated) return null;
@@ -293,13 +315,18 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
               autoKeyframe(v);
             });
           }}
+          // One drag = one undo entry: the gesture batch opens on
+          // pointer-down and records on commit (pointer-up / keyboard).
+          // A commit without a begin is a safe no-op inside the batch.
+          onPointerDown={() => onGestureBegin?.()}
+          onValueCommit={() => onGestureEnd?.(label)}
           className="h-0.5"
         />
       </div>
 
       <Input
         type="number"
-        value={Math.round(localValue * 100) / 100}
+        value={Math.round(finiteControlValue({ raw: localValue, defaultValue: PROPERTY_DEFAULTS[property] ?? value, min, max }) * 100) / 100}
         min={min}
         max={max}
         step={step}
@@ -363,6 +390,9 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
       // dropdown must never show a preset the current values no longer match.
       const { __preset: _stalePreset, ...restParams } = (effect.params ?? {}) as Record<string, unknown>;
       void _stalePreset;
+      if (isNativeShell()) {
+        pvLog(`fx-param clip=${clipId} kind=${effect.kind} id=${effect.id} ${key}=${typeof value === "number" ? Math.round(value * 1000) / 1000 : typeof value}`);
+      }
       engineDispatch({
         type: "UPDATE_EFFECT",
         payload: { clipId, effectId: effect.id, params: { ...restParams, [key]: value } }
@@ -692,6 +722,10 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
                     max={ctrl.max ?? 100}
                     step={ctrl.step ?? 1}
                     onValueChange={([v]) => !isDisabled && handleParamChange(ctrl.key, v)}
+                    // Same gesture batch as PropertyRow rows: one drag = one
+                    // undo entry on both stacks.
+                    onPointerDown={() => editGestureBatch.begin()}
+                    onValueCommit={() => editGestureBatch.end(ctrl.label)}
                     disabled={isDisabled}
                     className="flex-1 h-1"
                   />
@@ -998,12 +1032,20 @@ const EffectControlsPanel: React.FC = () => {
   const handleAdjustment = useCallback(
     (key: string, value: number) => {
       if (selectedClipIds.length === 0) return;
-      const safeValue = Number.isFinite(value) ? value : 0;
+      // PREVIEW_FIX 4.2 — fall back to the adjustment's identity default
+      // (brightness/contrast/saturation = 100), never 0 which would crush
+      // the image. Unknown keys are ignored, not dispatched.
+      if (!isAdjustmentKey(key)) return;
+      const def = ADJUSTMENT_DEFS[key];
+      const safeValue = Number.isFinite(value) ? value : def.defaultValue;
       for (const id of selectedClipIds) {
         const clip = engineStore.getState().clips[id];
         if (!clip) continue;
         const details = { ...clip.details, [key]: safeValue };
         const next = syncAdjustmentEffects(details, clip.appliedEffects ?? []);
+        if (isNativeShell()) {
+          pvLog(`adjust clip=${id} ${key}=${safeValue} kind=${def.kind}.${def.paramKey} fx=${next.length} (was ${(clip.appliedEffects ?? []).length})`);
+        }
         engineDispatch({
           type: "UPDATE_CLIP",
           payload: {
@@ -1119,6 +1161,9 @@ const EffectControlsPanel: React.FC = () => {
   // Handle remove all effects
   const handleRemoveAllEffects = useCallback(() => {
     if (selectedClipIds.length === 0) return;
+    if (isNativeShell()) {
+      pvLog(`fx-remove-all clips=[${selectedClipIds.join(",")}]`);
+    }
     for (const id of selectedClipIds) {
       removeEffectParamTracks(id);
       engineDispatch({
@@ -1141,6 +1186,9 @@ const EffectControlsPanel: React.FC = () => {
       const removedEffect = targetEffects[index];
       const newEffects = [...targetEffects];
       newEffects.splice(index, 1);
+      if (isNativeShell()) {
+        pvLog(`fx-remove clip=${id} kind=${removedEffect?.kind ?? "?"} id=${removedEffect?.id ?? "?"} remaining=${newEffects.length}`);
+      }
       // Cascade: keyframes authored on this effect's params die with it.
       if (removedEffect?.id) removeEffectParamTracks(id, removedEffect.id);
       engineDispatch({
@@ -1196,6 +1244,16 @@ const EffectControlsPanel: React.FC = () => {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [clipId, handleCopyAllEffects, handlePasteEffects]);
+
+  // Gesture-batch hygiene: a slider torn down mid-drag (clip deleted,
+  // selection changed, panel unmounted) must not leak an open batch that
+  // would swallow the NEXT gesture's undo entry. Ending records the partial
+  // drag as its own single entry — honest, and bounded to one.
+  useEffect(() => {
+    return () => {
+      editGestureBatch.end("interrupted slider gesture");
+    };
+  }, []);
 
   if (!activeClip) {
     return (
