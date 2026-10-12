@@ -555,6 +555,43 @@ impl EffectKind {
             _ => None,
         }
     }
+
+    /// True for the audio-rack chain processed by the native audio mixer
+    /// (`crates/audio`). Audio-stage support must never imply video-pixel
+    /// support (PREVIEW_FIX 1.3).
+    pub fn is_audio(&self) -> bool {
+        matches!(
+            self,
+            EffectKind::AudioAmplifyGain
+                | EffectKind::AudioNormalize
+                | EffectKind::AudioLoudnessNormalize
+                | EffectKind::AudioBassTreble
+                | EffectKind::AudioParametricEq
+                | EffectKind::AudioCompressor
+                | EffectKind::AudioLimiter
+                | EffectKind::AudioNoiseGate
+                | EffectKind::AudioExpander
+                | EffectKind::AudioGateExpander
+                | EffectKind::AudioDeEsser
+                | EffectKind::AudioDeHum
+                | EffectKind::AudioNoiseReduction
+                | EffectKind::AudioPitchShift
+                | EffectKind::AudioDeClick
+                | EffectKind::AudioDelay
+                | EffectKind::AudioReverb
+                | EffectKind::AudioStereoTools
+                | EffectKind::AudioSpeechFocus
+                | EffectKind::AudioSaturation
+                | EffectKind::AudioChorus
+                | EffectKind::AudioFlanger
+                | EffectKind::AudioPhaser
+                | EffectKind::AudioGraphicEq
+                | EffectKind::AudioMultitapDelay
+                | EffectKind::AudioAnalogDelay
+                | EffectKind::AudioTubeCompressor
+                | EffectKind::AudioChannelMixer
+        )
+    }
 }
 
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
@@ -1794,6 +1831,23 @@ impl CapabilityRegistry {
     pub fn is_effect_supported(&self, kind: &str) -> bool {
         EffectKind::from_str(kind)
             .map(|k| self.effects.contains(&k))
+            .unwrap_or(false)
+    }
+
+    /// PREVIEW_FIX 1.3 — stage-aware capabilities. `is_effect_supported`
+    /// above is ambiguous ("processable somewhere"); these distinguish the
+    /// video pixel stage from the audio DSP stage.
+    pub fn is_audio_effect_supported(&self, kind: &str) -> bool {
+        EffectKind::from_str(kind)
+            .map(|k| k.is_audio() && self.effects.contains(&k))
+            .unwrap_or(false)
+    }
+
+    /// True only when a non-audio kind is registered. Audio-rack kinds are
+    /// never video-pixel supported, even though the mixer processes them.
+    pub fn is_video_pixel_effect_supported(&self, kind: &str) -> bool {
+        EffectKind::from_str(kind)
+            .map(|k| !k.is_audio() && self.effects.contains(&k))
             .unwrap_or(false)
     }
 
