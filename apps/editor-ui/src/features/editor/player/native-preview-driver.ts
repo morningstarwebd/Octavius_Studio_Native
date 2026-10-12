@@ -34,6 +34,7 @@
  */
 
 import { invokeNative, isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog } from "../bridge/preview-diag";
 
 /** Mirror of the shell's `PreviewConfig` (serialized with no rename attribute). */
 export interface NativePreviewConfig {
@@ -99,6 +100,7 @@ export interface NativePreviewRouter {
 		timeMs: number,
 		width?: number,
 		height?: number,
+		opts?: { reqId?: number; reason?: string },
 	): Promise<NativeRenderedFrame | null>;
 }
 
@@ -125,8 +127,8 @@ export function createNativePreviewRouter(
 		// mirror lines already carry it.
 		configure: (enabled: boolean, width = 0, height = 0) => {
 			if (isNativeShell()) {
-				console.log(
-					`[octavius-diag] preview_config enabled=${enabled} ${width}x${height}`,
+				pvLog(
+					`ipc preview_config enabled=${enabled} ${width}x${height}`,
 				);
 			}
 			return settle(
@@ -139,18 +141,21 @@ export function createNativePreviewRouter(
 		},
 
 		// `time_ms` on the Rust side; Tauri expects camelCase from JS.
-		renderFrame: (timeMs: number, width = 0, height = 0) => {
+		// `reqId`/`reason` travel only when the caller supplies them, so the
+		// default wire shape is byte-identical to before (contract pinned).
+		renderFrame: (timeMs: number, width = 0, height = 0, opts?: { reqId?: number; reason?: string }) => {
+			const args: Record<string, unknown> = { timeMs, width, height };
+			if (opts?.reqId !== undefined) args.reqId = opts.reqId;
+			if (opts?.reason !== undefined) args.reason = opts.reason;
 			if (isNativeShell()) {
-				console.log(
-					`[octavius-diag] render_frame timeMs=${timeMs} ${width}x${height}`,
+				pvLog(
+					`ipc render_frame timeMs=${timeMs} ${width}x${height}` +
+						(opts?.reqId !== undefined ? ` req=${opts.reqId}` : "") +
+						(opts?.reason !== undefined ? ` reason=${opts.reason}` : ""),
 				);
 			}
 			return settle(
-				invoke<NativeRenderedFrame>("octavius_render_frame", {
-					timeMs,
-					width,
-					height,
-				}),
+				invoke<NativeRenderedFrame>("octavius_render_frame", args),
 			);
 		},
 	};
@@ -271,8 +276,9 @@ export function requestNativeFrame(
 	timeMs: number,
 	width = 0,
 	height = 0,
+	opts?: { reqId?: number; reason?: string },
 ): Promise<NativeRenderedFrame | null> {
-	return nativePreviewRouter.renderFrame(timeMs, width, height);
+	return nativePreviewRouter.renderFrame(timeMs, width, height, opts);
 }
 
 /**
@@ -284,6 +290,11 @@ export function requestNativeFrame(
  * which carry the derived size, not what the display asked for).
  */
 let displaySize: { width: number; height: number } | null = null;
+
+/** Last display size requested by the surface (`null` before the first resize). */
+export function getNativePreviewDisplaySize(): { width: number; height: number } | null {
+	return displaySize;
+}
 
 /**
  * Reconfigure the streamed size for the current display geometry.
@@ -315,8 +326,8 @@ export function resizeNativePreview(width: number, height: number): void {
  */
 export function cancelInFlightNativePreviewRender(): void {
 	if (!isNativeShell()) return;
-	console.log(
-		`[octavius-diag] preview-cancel ${previewEnabled} ${displaySize?.width ?? 0}x${displaySize?.height ?? 0}`,
+	pvLog(
+		`ipc preview-cancel enabled=${previewEnabled} ${displaySize?.width ?? 0}x${displaySize?.height ?? 0}`,
 	);
 	void nativePreviewRouter.configure(
 		previewEnabled,
