@@ -2913,6 +2913,13 @@ pub struct MediaRef {
     /// during speed changes. 0 = nearest-frame sampling (identity); > 0 runs
     /// `vendor::temporal::blend_frames` against the adjacent source frame.
     pub frame_blend: f64,
+    /// True when `details.reverse` mirrored this source time. The renderer
+    /// uses it to pick a direction-consistent Frame Blend neighbour.
+    pub source_reversed: bool,
+    /// Valid source trim interval `[trim_from_ms, trim_to_ms)` (end-exclusive).
+    /// Frame Blend neighbours are clamped inside it.
+    pub trim_from_ms: f64,
+    pub trim_to_ms: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
