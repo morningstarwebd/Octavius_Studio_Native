@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 use std::process::Stdio;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use symphonia::core::audio::{AudioBufferRef, Signal};
@@ -35,6 +36,17 @@ pub struct VideoFrame {
     pub height: u32,
     pub data: Vec<u8>,
     pub pts_ms: f64,
+}
+
+/// True when `frame` is the distinguishable synthetic fallback (all bytes
+/// `== 16`) rather than decoded pixels. Mirrors the GPU executor's detector:
+/// no real decoder emits a full frame of uniform 16, so consumers can reject
+/// it without fearing false positives on camera footage. (Solid-color
+/// generators never pass through providers, so they cannot trip this.)
+/// Prefer avoiding fallback frames at the source (decode returns `Err`);
+/// this is the backstop for frames already buffered before the fix.
+pub fn is_synthetic_fallback(frame: &VideoFrame) -> bool {
+    !frame.data.is_empty() && frame.data.iter().all(|&b| b == 16)
 }
 
 #[derive(Debug, Clone)]
@@ -631,6 +643,16 @@ pub trait FrameProvider: Send + Sync {
     fn try_get_frame(&self, _time_ms: f64) -> Option<VideoFrame> {
         None
     }
+
+    /// Install (or clear with `None`) the current render generation's
+    /// cancellation flag. A blocking provider (the streaming wait) aborts as
+    /// soon as the flag is set, so one stalled source cannot freeze the
+    /// render worker for the whole stream timeout — the worker is already
+    /// targeting a newer frame. Default: ignored (most providers never
+    /// block). Object-safe (`Arc` by value, no generics); callers scope the
+    /// install tightly around the render call and clear it after, so a stale
+    /// set flag can never fail unrelated later requests.
+    fn set_cancel_flag(&self, _cancel: Option<Arc<AtomicBool>>) {}
 }
 
 // ─── ImageProvider ───────────────────────────────────────────────────────────
@@ -1151,18 +1173,83 @@ impl VideoProvider {
             }
         }
 
-        // All retries exhausted — still log loudly (was warn, now error so
-        // transition-window failures are visible; previously silent after frame 0).
+        // Last resort: output seek with NO input seek (decode from the start
+        // and drop until the target). Input seeks can make some demuxers drop
+        // the video stream entirely — observed: FLV/F4V carrying an audio
+        // stream returns zero video bytes on `-ss` before `-i` at ANY
+        // timestamp, while `-ss` after `-i` decodes correctly. Slower (full
+        // decode from 0), so it runs only after every input-seek strategy and
+        // the near-end retry have failed.
+        {
+            let mut cmd = StdCommand::new(&ffmpeg);
+            cmd.arg("-hide_banner")
+                .arg("-loglevel")
+                .arg("error")
+                .arg("-i")
+                .arg(&self.path)
+                .arg("-ss")
+                .arg(format!("{:.6}", time_sec))
+                .arg("-frames:v")
+                .arg("1")
+                .arg("-f")
+                .arg("rawvideo")
+                .arg("-pix_fmt")
+                .arg("rgba")
+                .arg("-");
+            let attempt_t0 = Instant::now();
+            match run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path) {
+                Ok(output) if output.status.success() && output.stdout.len() == expected => {
+                    debug!(
+                        target: "native_preview",
+                        requested_source_ms = original_target_ms,
+                        decoded_pts_ms = target_ms,
+                        attempt_elapsed_us = attempt_t0.elapsed().as_micros() as u64,
+                        "video.decode-output-seek",
+                    );
+                    return Ok(VideoFrame {
+                        width: self.width,
+                        height: self.height,
+                        data: output.stdout[..expected].to_vec(),
+                        pts_ms: target_ms,
+                    });
+                }
+                Ok(output) => {
+                    warn!(
+                        "[DECODE] path={} target_ms={:.2} output-seek fallback failed: status={} bytes={} (expected {})",
+                        self.path.display(),
+                        target_ms,
+                        output.status,
+                        output.stdout.len(),
+                        expected,
+                    );
+                }
+                Err(e) => {
+                    warn!(
+                        "[DECODE] path={} target_ms={:.2} output-seek fallback error: {e:#}",
+                        self.path.display(),
+                        target_ms,
+                    );
+                }
+            }
+        }
+
+        // All strategies exhausted: FAIL the frame instead of publishing
+        // near-black. A failed primary frame must never become a successful
+        // gray frame — the renderer records the error (clip skipped, UI keeps
+        // its last frame, next valid request recovers) while a fabricated
+        // `Ok` would sail through every success check as valid pixels. The
+        // near-EOF hold-last retry and the output-seek fallback above already
+        // cover the legitimate tail and seek-averse containers; reaching here
+        // means ffmpeg has nothing decodable at this timestamp.
         tracing::error!(
-            "[DECODE] path={} target_ms={:.2} (duration={:.2}s) — all 3 attempts failed, returning gray fallback (will appear near-black)",
+            "[DECODE] path={} target_ms={:.2} (duration={:.2}s) — all decode strategies failed, failing the frame (no gray fallback)",
             self.path.display(), target_ms, duration_sec,
         );
-        Ok(VideoFrame {
-            width: self.width,
-            height: self.height,
-            data: vec![16u8; expected], // distinguishable gray fallback
-            pts_ms: target_ms,
-        })
+        Err(anyhow::anyhow!(
+            "[DECODE] path={} target_ms={:.2}s — ffmpeg returned no decodable frame after all strategies",
+            self.path.display(),
+            target_ms / 1000.0,
+        ))
     }
 }
 
@@ -1808,6 +1895,25 @@ impl Default for AssetStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synthetic_fallback_detector_accepts_only_uniform_16_frames() {
+        // The all-16 frame is the retired gray fallback's signature: the
+        // detector must catch it while never tripping on real pixels, solid
+        // black (decode of actual black), or empty buffers.
+        let gray = VideoFrame { width: 2, height: 2, data: vec![16u8; 16], pts_ms: 0.0 };
+        assert!(is_synthetic_fallback(&gray));
+        for data in [
+            vec![0u8; 16],
+            vec![255u8; 16],
+            vec![16u8; 15].into_iter().chain([17u8]).collect::<Vec<_>>(),
+            [0u8].into_iter().chain(vec![16u8; 15]).collect::<Vec<_>>(),
+            Vec::new(),
+        ] {
+            let frame = VideoFrame { width: 2, height: 2, data, pts_ms: 0.0 };
+            assert!(!is_synthetic_fallback(&frame), "must not flag real pixels");
+        }
+    }
 
     #[cfg(windows)]
     #[test]
