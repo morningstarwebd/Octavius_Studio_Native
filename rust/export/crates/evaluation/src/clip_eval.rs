@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use ner_snapshot::{Clip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState};
 use tracing::{debug, info};
 
+use super::effect_domain::{effect_domain, EffectDomain};
 use super::keyframe_eval;
 use super::transition_eval;
 use super::types::*;
@@ -178,10 +179,16 @@ pub fn evaluate_clip(
         );
     }
 
+    // PREVIEW_FIX 1.2: the video evaluation path must never hand audio-DSP,
+    // clip-time or analysis-only kinds to the pixel renderer. Audio effects
+    // stay in the project/audio snapshot for the mixer; they are excluded
+    // here, not deleted. Unknown kinds are also excluded from pixels and
+    // must be reported at validation time (see preflight stage-aware check).
     let effects: Vec<EvaluatedEffect> = clip
         .effects
         .iter()
         .filter(|e| e.enabled)
+        .filter(|e| effect_domain(e.kind.as_str()) == EffectDomain::VideoPixel)
         .enumerate()
         .map(|(i, e)| {
             // Clip duration drives the donor clip-progress presets
@@ -208,6 +215,53 @@ pub fn evaluate_clip(
         clip.effects.len(),
         effects.len()
     );
+    // Preview diagnostics: which kinds were routed away from pixels and why.
+    // Audio-DSP exclusions log once per kind per process at info (the manual
+    // "compressor on a video clip" scenario must be visible by default);
+    // the full per-frame picture is one RUST_LOG away at debug.
+    {
+        use std::sync::OnceLock;
+        static LOGGED_AUDIO_KINDS: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+            OnceLock::new();
+        let excluded: Vec<(&str, EffectDomain)> = clip
+            .effects
+            .iter()
+            .filter(|e| e.enabled)
+            .map(|e| (e.kind.as_str(), effect_domain(e.kind.as_str())))
+            .filter(|(_, d)| *d != EffectDomain::VideoPixel)
+            .collect();
+        if !excluded.is_empty() {
+            let kinds: Vec<&str> = excluded.iter().map(|(k, _)| *k).collect();
+            tracing::debug!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][EVAL] clip={} pixel_effects={} routed_away={:?}",
+                clip.id,
+                effects.len(),
+                excluded
+                    .iter()
+                    .map(|(k, d)| format!("{k}:{d:?}"))
+                    .collect::<Vec<_>>(),
+            );
+            let audio: Vec<&&str> = kinds
+                .iter()
+                .filter(|k| effect_domain(k) == EffectDomain::AudioDsp)
+                .collect();
+            if !audio.is_empty() {
+                let seen = LOGGED_AUDIO_KINDS.get_or_init(Default::default);
+                let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+                let fresh: Vec<String> =
+                    audio.iter().map(|k| k.to_string()).filter(|k| seen.insert(k.clone())).collect();
+                if !fresh.is_empty() {
+                    tracing::info!(
+                        target: "native_preview",
+                        "[NATIVE-PREVIEW][EVAL] clip={} audio kinds kept for the mixer (not pixels): {:?}",
+                        clip.id,
+                        fresh,
+                    );
+                }
+            }
+        }
+    }
 
     let crop = evaluate_crop(
         project,
@@ -305,12 +359,23 @@ pub fn evaluate_clip(
             // Reverse playback (Phase 6 temporal foundation): `details.reverse`
             // mirrors the forward source-time mapping inside the trim window —
             // source = trim.to − (forward − trim.from) — so preview and export
-            // evaluate the same mirrored source times. The clamp below holds
-            // the edge frame identically in both directions.
-            let raw_local = if clip.details.get("reverse").and_then(|v| v.as_bool()) == Some(true)
-                && clip.trim.to > clip.trim.from
-            {
-                clip.trim.to - (raw_local - trim_from)
+            // evaluate the same mirrored source times.
+            //
+            // PREVIEW_FIX 5.1: `trim.to` is an exclusive endpoint. The mirror
+            // can land exactly on it at the start of reverse playback, where
+            // a provider may return empty/black. Nudge inside the valid
+            // interval; the clamp below then holds the edge frame.
+            let is_reversed = clip.details.get("reverse").and_then(|v| v.as_bool()) == Some(true)
+                && clip.trim.to > clip.trim.from;
+            let raw_local = if is_reversed {
+                let mirrored = clip.trim.to - (raw_local - trim_from);
+                if mirrored >= clip.trim.to {
+                    // 0.5 ms sits inside any real frame (>1 ms at ≤1000 fps)
+                    // while staying on the last valid source frame.
+                    clip.trim.to - 0.5
+                } else {
+                    mirrored
+                }
             } else {
                 raw_local
             };
@@ -358,6 +423,9 @@ pub fn evaluate_clip(
                     .and_then(|v| v.as_f64())
                     .unwrap_or(0.0)
                     .clamp(0.0, 100.0),
+                source_reversed: is_reversed,
+                trim_from_ms: trim_from,
+                trim_to_ms: clip.trim.to,
             }
         })
     } else {
