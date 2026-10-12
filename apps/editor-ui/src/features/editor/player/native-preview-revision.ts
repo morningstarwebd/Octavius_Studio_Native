@@ -17,33 +17,210 @@
 
 import {
 	isRenderRelevantChange,
+	nativePreviewScrubber,
 	refreshNativePreviewNow,
+	type PreviewRefreshOpts,
+	type PreviewRequestReason,
 } from "./native-preview-scrub";
 import { getNativeTransport } from "./native-transport";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { getLastSeenNativeRevision } from "../bridge/native-revision-mirror";
+import { pvLog } from "../bridge/preview-diag";
 
-/** Trailing-edge debounce so a burst of edits costs one refresh, not N. */
+/** Trailing-edge debounce so a burst of edits costs one FINAL refresh, not N. */
 export const REVISION_REFRESH_DEBOUNCE_MS = 120;
 
+/** Active-burst throttle: while revisions stream in, request an interactive
+ * preview at most this often (~25 FPS) instead of one render per edit.
+ * The trailing debounce above still fires the final full-quality refresh
+ * when the burst ends. Tune from `native_preview` stage timings.
+ */
+export const DRAG_PREVIEW_THROTTLE_MS = 40;
+
 let revisionRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+/** Wall time of the last refresh issued from this module (leading or trailing). */
+let lastIssuedAt = 0;
+/** Native revision of the last refresh issued (`-1` = none yet). */
+let lastIssuedRev = -1;
+/** Throttled-away/deduped samples since the last summary line (spam control). */
+let dragSkipped = 0;
+let dragSkippedWindowStart = 0;
+/** Clock seam: production reads `Date.now()`; tests inject a virtual one so
+ * the observed ~19 ms slider cadence against a ~220 ms render can be
+ * reproduced deterministically (see the drag regression contract test). */
+let clock: () => number = () => Date.now();
+
+/**
+ * The newest native revision observed, or `0` when unknown (off-shell,
+ * tests, or no event seen yet). Dedup only applies to known revisions —
+ * an unknown revision must never suppress a refresh.
+ */
+function observedRev(): number {
+	try {
+		const rev = getLastSeenNativeRevision();
+		return typeof rev === "number" && rev > 0 ? rev : 0;
+	} catch {
+		return 0;
+	}
+}
+
+function noteSkipped(now: number, detail: string): void {
+	dragSkipped += 1;
+	if (isNativeShell() && now - dragSkippedWindowStart >= 1000) {
+		pvLog(`revision-throttle skipped ${dragSkipped} intermediate/duplicate revision(s) in the last second (${detail})`);
+		dragSkipped = 0;
+		dragSkippedWindowStart = now;
+	}
+}
+
+/** How a refresh is issued. Overridable in tests to count issues without a shell. */
+export type RevisionIssueFn = (opts: PreviewRefreshOpts) => void;
+
+function defaultIssue(opts: PreviewRefreshOpts): void {
+	refreshNativePreviewNow(opts);
+}
 
 /**
  * React to a native `project-changed` revision while paused. Safe to call
  * for every revision — irrelevant ones return before touching timers.
+ *
+ * Scheduling policy (latest-value, no starvation):
+ * - FIRST edit of a burst issues an interactive refresh immediately
+ *   (leading edge, `hardCancel: false` so the in-flight render is never
+ *   cancelled by a content revision — its stale result is discarded at
+ *   publish time and the queued latest target renders next).
+ * - RAPID follow-ups issue at most one refresh per
+ *   `DRAG_PREVIEW_THROTTLE_MS`, and only when the revision actually
+ *   advanced (same-revision repeats render identical pixels).
+ * - When the burst ends, the trailing-edge timer fires ONE final
+ *   full-quality refresh — unless the newest revision was already
+ *   rendered, in which case it is skipped by revision, not by time.
  */
-export function noteNativeProjectRevision(changed: readonly string[]): void {
+export function noteNativeProjectRevision(
+	changed: readonly string[],
+	issue: RevisionIssueFn = defaultIssue,
+	observeRev: () => number = observedRev,
+): void {
 	if (!isRenderRelevantChange(changed)) return;
-	if (getNativeTransport()?.playing === true) return;
-	if (revisionRefreshTimer !== null) return;
+	if (getNativeTransport()?.playing === true) {
+		if (isNativeShell()) pvLog(`revision [${changed.join(",")}] ignored (playing; stream self-heals)`);
+		return;
+	}
+	const now = clock();
+	const rev = observeRev();
+	const reset = revisionRefreshTimer !== null;
+	if (reset && revisionRefreshTimer !== null) clearTimeout(revisionRefreshTimer);
+
+	const revAdvanced = rev <= 0 || rev !== lastIssuedRev;
+	if (revAdvanced && now - lastIssuedAt >= DRAG_PREVIEW_THROTTLE_MS) {
+		lastIssuedAt = now;
+		lastIssuedRev = rev;
+		if (isNativeShell()) {
+			pvLog(`revision [${changed.join(",")}] rev=${rev} → interactive refresh${reset ? " (burst)" : " (leading edge)"}`);
+		}
+		// Content revision at the same playhead: queue without cancelling the
+		// in-flight render (PREVIEW_FIX 2.1/2.3). Seeks still hard-cancel via
+		// noteTransport → refreshAt's default.
+		issue({ hardCancel: false, reason: "drag", rev: rev > 0 ? rev : undefined });
+	} else {
+		noteSkipped(now, revAdvanced ? "throttle window" : `rev=${rev} already rendered`);
+	}
+
+	if (isNativeShell()) {
+		pvLog(`revision [${changed.join(",")}] ${reset ? "reset" : "scheduled"} final refresh in ${REVISION_REFRESH_DEBOUNCE_MS}ms`);
+	}
 	revisionRefreshTimer = setTimeout(() => {
 		revisionRefreshTimer = null;
-		refreshNativePreviewNow();
+		const finalRev = observeRev();
+		if (finalRev > 0 && finalRev === lastIssuedRev) {
+			if (isNativeShell()) pvLog(`revision debounce skipped (rev=${finalRev} already rendered)`);
+			return;
+		}
+		lastIssuedAt = clock();
+		lastIssuedRev = finalRev;
+		if (isNativeShell()) pvLog(`revision debounce fired → final full-quality refresh (rev=${finalRev})`);
+		issue({ hardCancel: false, reason: "revision", rev: finalRev > 0 ? finalRev : undefined });
 	}, REVISION_REFRESH_DEBOUNCE_MS);
 }
 
-/** Test-only reset for the debounce timer. */
+/**
+ * Throttled interactive refresh for an active slider/drag gesture.
+ *
+ * Now an alias: `noteNativeProjectRevision` above implements the same
+ * adaptive leading-edge throttle internally, so gesture samples and discrete
+ * edits share one policy and one trailing final refresh. Kept exported so
+ * existing callers and tests keep working.
+ */
+export function noteNativeDragRevision(changed: readonly string[], issue: RevisionIssueFn = defaultIssue): void {
+	noteNativeProjectRevision(changed, issue);
+}
+
+/** Test-only reset for the debounce timer and issue watermarks. */
 export function __resetRevisionRefreshForTests(): void {
 	if (revisionRefreshTimer !== null) {
 		clearTimeout(revisionRefreshTimer);
 		revisionRefreshTimer = null;
 	}
+	if (failureRetryTimer !== null) {
+		clearTimeout(failureRetryTimer);
+		failureRetryTimer = null;
+	}
+	lastIssuedAt = 0;
+	lastIssuedRev = -1;
+	lastFailureRetryAt = 0;
+	failureRetryIssue = null;
+	dragSkipped = 0;
+	dragSkippedWindowStart = 0;
+	clock = () => Date.now();
+}
+
+/** Test-only clock override (`null` restores the production clock). */
+export function __setClockForTests(fn: (() => number) | null): void {
+	clock = fn ?? (() => Date.now());
+}
+
+/** Delay before the single bounded retry of a failed same-playhead request. */
+export const PREVIEW_FAILURE_RETRY_MS = 250;
+/** Minimum gap between two failure retries: a retry never re-arms inside this window. */
+export const PREVIEW_FAILURE_RETRY_COOLDOWN_MS = 5000;
+
+let lastFailureRetryAt = 0;
+let failureRetryTimer: ReturnType<typeof setTimeout> | null = null;
+/** Test seam for the retry issue path (`null` = production default). */
+let failureRetryIssue: RevisionIssueFn | null = null;
+
+/** Test-only override for the failure-retry issue path. */
+export function __setFailureRetryIssueForTests(fn: RevisionIssueFn | null): void {
+	failureRetryIssue = fn;
+}
+
+/**
+ * Bounded recovery for a failed on-demand request (called from the
+ * scrubber's `onRequestFailed`, which owns no timers by architecture).
+ *
+ * Only same-playhead failures (revision / drag / manual) retry: a failed
+ * seek or transport may have moved on, and re-rendering a stale position
+ * would violate the latest-value invariant. The retry fires only while the
+ * scrubber is idle, so any newer user request wins outright; the cooldown
+ * makes a permanent failure cost at most one extra request per burst — a
+ * retry never schedules another retry.
+ */
+export function noteNativePreviewRequestFailed(reason: PreviewRequestReason): void {
+	if (reason !== "revision" && reason !== "drag" && reason !== "manual") return;
+	if (getNativeTransport()?.playing === true) return;
+	const now = clock();
+	if (now - lastFailureRetryAt < PREVIEW_FAILURE_RETRY_COOLDOWN_MS) return;
+	lastFailureRetryAt = now;
+	if (failureRetryTimer !== null) clearTimeout(failureRetryTimer);
+	if (isNativeShell()) {
+		pvLog(`failure-retry armed for reason=${reason} (fires in ${PREVIEW_FAILURE_RETRY_MS}ms if idle)`);
+	}
+	failureRetryTimer = setTimeout(() => {
+		failureRetryTimer = null;
+		if (nativePreviewScrubber.isBusy()) return;
+		if (isNativeShell()) {
+			pvLog(`failure-retry firing (reason=${reason})`);
+		}
+		(failureRetryIssue ?? defaultIssue)({ hardCancel: false, reason });
+	}, PREVIEW_FAILURE_RETRY_MS);
 }
