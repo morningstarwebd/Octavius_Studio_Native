@@ -254,3 +254,35 @@ fn snapshot_with_cpu_only_effect_is_not_blocked_by_preflight() {
         );
     }
 }
+
+/// PREVIEW_FIX 1.3: stage-aware capabilities. Audio-stage support must not
+/// imply video-pixel support: `compressor`/`pitch-shift` are processed by
+/// the audio mixer, so they are audio-supported but never video-pixel
+/// supported. Video kinds are supported on both the generic and the
+/// video-pixel query.
+#[test]
+fn stage_aware_capabilities_split_audio_and_video() {
+    let cpu = CapabilityRegistry::cpu_supported();
+    for kind in ["compressor", "pitch-shift", "tube-compressor", "chorus"] {
+        assert!(
+            cpu.is_audio_effect_supported(kind),
+            "'{kind}' must be audio-DSP supported"
+        );
+        assert!(
+            !cpu.is_video_pixel_effect_supported(kind),
+            "'{kind}' must never claim video-pixel support"
+        );
+    }
+    for kind in ["blur", "brightness", "contrast", "ultra-key"] {
+        assert!(
+            cpu.is_video_pixel_effect_supported(kind),
+            "'{kind}' must be video-pixel supported"
+        );
+        assert!(
+            !cpu.is_audio_effect_supported(kind),
+            "'{kind}' must not claim audio-DSP support"
+        );
+    }
+    assert!(!cpu.is_video_pixel_effect_supported("not-a-real-effect"));
+    assert!(!cpu.is_audio_effect_supported("not-a-real-effect"));
+}
