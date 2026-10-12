@@ -57,6 +57,7 @@ import {
 	isNativeShell,
 	listenNativeEvent,
 } from "../bridge/native-event-bridge";
+import { pvLog } from "../bridge/preview-diag";
 import {
 	type SharedPreviewRate,
 	type SharedPreviewStats,
@@ -487,8 +488,8 @@ export function publishNativePreviewImage(image: NativePreviewImage): void {
 		const dims = `${image.width}x${image.height}:skipped=${(image.skipped_sources ?? []).length}`;
 		const now = performance.now();
 		if (dims !== lastDiagDims || now - lastDiagMs >= 1000) {
-			console.log(
-				`[octavius-diag ${NATIVE_BUILD_REV}] preview-frame published`,
+			pvLog(
+				`preview-frame published rev=${NATIVE_BUILD_REV}`,
 				`${image.width}x${image.height}`,
 				`skipped=${(image.skipped_sources ?? []).length}`,
 				(image.skipped_sources ?? []).join(",") || "-",
