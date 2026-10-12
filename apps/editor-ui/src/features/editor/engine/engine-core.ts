@@ -329,6 +329,33 @@ export function transitionIntervalMs(
   return { start: cut - half, end: cut + half };
 }
 
+/**
+ * PREVIEW_FIX Phase 6 — visual-only video-transition targets.
+ *
+ * A video transition must only attach to visual clips (video/image — the
+ * media-backed types the renderer composites). An audio clip selected while
+ * the playhead sits over a video clip must never receive the transition.
+ */
+export function isVisualTransitionTarget(
+  clip: Pick<Clip, "type"> | null | undefined,
+): boolean {
+  return !!clip && (clip.type === "video" || clip.type === "image");
+}
+
+/**
+ * Prefer the explicitly selected clip when it is visual; otherwise fall back
+ * to the visual clip at the playhead. Returns null when neither is visual —
+ * callers must show "Select a video clip" instead of writing a transition.
+ */
+export function resolveVisualTransitionTarget<TClip extends Pick<Clip, "type">>(
+  activeClip: TClip | null | undefined,
+  playheadClip: TClip | null | undefined,
+): TClip | null {
+  if (activeClip && (activeClip.type === "video" || activeClip.type === "image")) return activeClip;
+  if (playheadClip && (playheadClip.type === "video" || playheadClip.type === "image")) return playheadClip;
+  return null;
+}
+
 // ─── Marker Types ───────────────────────────────────────────────────────────
 
 export type MarkerColor = "color1" | "color2" | "color3" | "color4" | "color5" | "color6" | "color7" | "color8" | "color9" | "color10";
@@ -2205,6 +2232,12 @@ function reducer(state: Project, command: EditorCommand): Project {
 
       // For edge transitions (fade in/out), incomingClipId can be null
       const incoming = incomingClipId ? state.clips[incomingClipId] : null;
+
+      // PREVIEW_FIX Phase 6 — video transitions attach to visual clips only.
+      // Panel validation alone is insufficient (commands arrive from other
+      // entry points), so the reducer rejects audio/non-visual targets here.
+      if (!isVisualTransitionTarget(outgoing)) return state;
+      if (incomingClipId && (!incoming || !isVisualTransitionTarget(incoming))) return state;
 
       // Normal two-clip transition: both clips must exist and be on same track.
       // We do NOT enforce adjacency here - the panel and timeline drag handlers
