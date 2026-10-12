@@ -29,6 +29,18 @@ pub struct RenderedFrame {
     pub rgba: Vec<u8>,
 }
 
+/// PREVIEW_FIX 0.3: checked RGBA8 buffer length. Frame sizes derive from
+/// user/media dimensions; overflow must become a useful error before any
+/// allocation, never a panicking multiplication.
+pub fn rgba8_len(width: u32, height: u32) -> anyhow::Result<usize> {
+    let pixels = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| anyhow::anyhow!("frame dimensions overflow: {width}x{height}"))?;
+    pixels
+        .checked_mul(4)
+        .ok_or_else(|| anyhow::anyhow!("RGBA buffer length overflow: {width}x{height}"))
+}
+
 /// Cooperative cancellation for interactive preview rendering.
 ///
 /// Returned when a preview request is superseded while rasterization is still
@@ -165,6 +177,43 @@ pub struct TimelineRenderer {
     cancel: Option<Arc<AtomicBool>>,
     /// Shared temporal frame-access (Phase 6 foundation). See `TemporalFrameCache`.
     temporal_frame_cache: std::sync::Mutex<TemporalFrameCache>,
+    /// Primary-frame fetch failures for the CURRENT frame (cleared at the
+    /// start of every `render_frame_timed`). Optional neighbour fetches
+    /// (frame blend, echo, posterize-time) never record here: a missing
+    /// neighbour leaves the primary untouched by construction, so only a
+    /// failed PRIMARY can blacken a frame — and that is what this records.
+    fetch_failures: std::sync::Mutex<Vec<FrameFetchFailure>>,
+}
+
+/// One primary-frame fetch that failed while rendering a frame.
+///
+/// Recorded, never thrown: the CALLER chooses the policy. The playing worker
+/// holds its last frame, one-shot stills fail loudly with clip + source +
+/// timestamp, export keeps its own degradation. Without this record a failed
+/// decode degrades to `Ok` with unwritten (black) pixels and no caller can
+/// tell "valid black frame" from "decode failed".
+#[derive(Debug, Clone)]
+pub struct FrameFetchFailure {
+    /// Timeline clip that owns the failed fetch.
+    pub clip_id: String,
+    /// Media source id handed to the provider map.
+    pub src: String,
+    /// Source timestamp requested from the provider.
+    pub local_time_ms: f64,
+    pub reason: FrameFetchFailureReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameFetchFailureReason {
+    /// No provider for the source (missing/offline media). Surfaced through
+    /// the skip list; stills stay tolerant of it.
+    NoProvider,
+    /// A provider exists but `get_frame` failed (corrupt/unreadable media,
+    /// dead-zone seek, timed-out fetch). Actionable: clip + src + time.
+    DecodeError,
+    /// Decoded bytes do not match the advertised frame dimensions.
+    /// Actionable: byte counts travel in the log line at the push site.
+    SizeMismatch,
 }
 
 // ─── Shared temporal frame-access foundation (Phase 6) ────────────────────
@@ -234,7 +283,12 @@ impl TimelineRenderer {
             return Some(hit);
         }
         drop(cache);
-        let frame = provider.get_frame(t).ok()?;
+        let frame = provider
+            .get_frame(t)
+            .ok()
+            // A fabricated fallback frame must never enter the temporal cache:
+            // treat it exactly like a fetch miss (tolerant neighbour path).
+            .filter(|frame| !ner_decoder::is_synthetic_fallback(frame))?;
         let mut cache = self
             .temporal_frame_cache
             .lock()
@@ -476,6 +530,7 @@ impl TimelineRenderer {
             temporal_frame_cache: std::sync::Mutex::new(TemporalFrameCache::new(
                 TEMPORAL_CACHE_CAPACITY,
             )),
+            fetch_failures: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -500,6 +555,37 @@ impl TimelineRenderer {
     /// Swap the cancellation flag on a reused renderer (new generation).
     pub fn set_cancel_flag(&mut self, cancel: Arc<AtomicBool>) {
         self.cancel = Some(cancel);
+    }
+
+    /// Record one failed primary fetch. Called from the media path only —
+    /// never for optional neighbours.
+    fn record_fetch_failure(
+        &self,
+        clip_id: &str,
+        src: &str,
+        local_time_ms: f64,
+        reason: FrameFetchFailureReason,
+    ) {
+        if let Ok(mut failures) = self.fetch_failures.lock() {
+            failures.push(FrameFetchFailure {
+                clip_id: clip_id.to_string(),
+                src: src.to_string(),
+                local_time_ms,
+                reason,
+            });
+        }
+    }
+
+    /// Drain the current frame's fetch failures (clears the record). The
+    /// still path calls this after every render and fails loudly on
+    /// provider-present failures; the worker and export ignore it (their
+    /// policies are unchanged) — the record is cleared at the next frame
+    /// start either way, so it never grows across frames.
+    pub fn take_fetch_failures(&self) -> Vec<FrameFetchFailure> {
+        self.fetch_failures
+            .lock()
+            .map(|mut failures| std::mem::take(&mut *failures))
+            .unwrap_or_default()
     }
 
     fn is_cancelled(&self) -> bool {
@@ -528,10 +614,14 @@ impl TimelineRenderer {
         evaluated: &EvaluatedFrame,
         providers: &HashMap<String, Arc<dyn FrameProvider>>,
     ) -> Result<(RenderedFrame, RasterStageTimings)> {
+        // A new frame owns a new failure record: drain any undrained record
+        // from a caller that ignores it (worker/export) so one frame's
+        // failures can never leak into the next frame's verdict.
+        self.take_fetch_failures();
         let mut timings = RasterStageTimings::default();
         // Diagnostic only: canvas alloc + background fill.
         let setup_t0 = std::time::Instant::now();
-        let mut canvas = vec![0u8; (self.width * self.height * 4) as usize];
+        let mut canvas = vec![0u8; rgba8_len(self.width, self.height)?];
 
         // Fill scene background (opaque) so text antialiasing composites correctly.
         if let Some(rgba) = evaluated.background_color {
@@ -863,6 +953,12 @@ impl TimelineRenderer {
                     "[DECODE] frame={} clip={} NO_PROVIDER src={}",
                     frame_idx, clip.clip_id, media.src
                 );
+                self.record_fetch_failure(
+                    &clip.clip_id,
+                    &media.src,
+                    media.local_time_ms,
+                    FrameFetchFailureReason::NoProvider,
+                );
                 return Ok(());
             }
         };
@@ -880,9 +976,33 @@ impl TimelineRenderer {
                     "[DECODE] frame={} clip={} decode_error={:?} src={} local_time_ms={:.2}",
                     frame_idx, clip.clip_id, e, media.src, media.local_time_ms
                 );
+                self.record_fetch_failure(
+                    &clip.clip_id,
+                    &media.src,
+                    media.local_time_ms,
+                    FrameFetchFailureReason::DecodeError,
+                );
                 return Ok(());
             }
         };
+        // Backstop for synthetic fallback pixels (all bytes == 16): no
+        // provider may smuggle a fabricated frame through `Ok` anymore, but a
+        // frame buffered before the decode started failing — or from any
+        // future provider that fabricates — must still never composite as
+        // valid. Mirrors the GPU executor's gray detector.
+        if ner_decoder::is_synthetic_fallback(&frame) {
+            warn!(
+                "[DECODE] frame={} clip={} synthetic fallback pixels rejected src={} local_time_ms={:.2}",
+                frame_idx, clip.clip_id, media.src, media.local_time_ms
+            );
+            self.record_fetch_failure(
+                &clip.clip_id,
+                &media.src,
+                media.local_time_ms,
+                FrameFetchFailureReason::DecodeError,
+            );
+            return Ok(());
+        }
         // Phase 0 frame-identity trace (diagnostic only): timeline frame →
         // requested source time → decoded frame identity. No behavior change.
         debug!(
@@ -900,11 +1020,17 @@ impl TimelineRenderer {
         timings.media_fetch_us += fetch_t0.elapsed().as_micros() as u64;
 
         // Validate frame data size before any processing
-        let expected_bytes = (frame.width * frame.height * 4) as usize;
+        let expected_bytes = rgba8_len(frame.width, frame.height)?;
         if frame.data.len() < expected_bytes {
             warn!(
                 "[DECODE] frame={} clip={} FRAME_SIZE_MISMATCH data_len={} expected={} src={} local_time_ms={:.2}",
                 frame_idx, clip.clip_id, frame.data.len(), expected_bytes, media.src, media.local_time_ms
+            );
+            self.record_fetch_failure(
+                &clip.clip_id,
+                &media.src,
+                media.local_time_ms,
+                FrameFetchFailureReason::SizeMismatch,
             );
             return Ok(());
         }
@@ -1298,7 +1424,7 @@ impl TimelineRenderer {
 
         // Effect path: build a full-canvas solid, apply the effect stack, then
         // composite the transformed rectangle (mirrors the GPU colormatte path).
-        let mut scratch = vec![0u8; (self.width * self.height * 4) as usize];
+        let mut scratch = vec![0u8; rgba8_len(self.width, self.height)?];
         for chunk in scratch.chunks_mut(4) {
             chunk[0] = color[0];
             chunk[1] = color[1];
@@ -1451,7 +1577,7 @@ impl TimelineRenderer {
         // Effects path: apply the effect stack to a full-canvas solid then
         // composite (mirrors colormatte). Fast path writes the solid directly.
         if !clip.effects.is_empty() {
-            let mut scratch = vec![0u8; (self.width * self.height * 4) as usize];
+            let mut scratch = vec![0u8; rgba8_len(self.width, self.height)?];
             for chunk in scratch.chunks_mut(4) {
                 chunk[0] = color[0];
                 chunk[1] = color[1];
@@ -1825,12 +1951,30 @@ impl TimelineRenderer {
                                     .and_then(|v| v.as_f64())
                                     .unwrap_or(0.0),
                                 frame_blend: 0.0,
-})
+                                source_reversed: false,
+                                trim_from_ms: 0.0,
+                                trim_to_ms: 0.0,
+                            })
                         });
 
                     if let Some(media) = media {
                         if let Some(provider) = providers.get(&media.src) {
-                            if let Ok(frame) = provider.get_frame(media.local_time_ms) {
+                            let frame = match provider.get_frame(media.local_time_ms) {
+                                Ok(frame) if !ner_decoder::is_synthetic_fallback(&frame) => frame,
+                                Ok(_) => {
+                                    // Fabricated fallback pixels are never a
+                                    // valid merged entry — skip it exactly
+                                    // like a decode error (the primary media
+                                    // path records the same failure).
+                                    warn!(
+                                        "[DECODE] merged entry synthetic fallback rejected src={} local_time_ms={:.2}",
+                                        media.src, media.local_time_ms
+                                    );
+                                    continue;
+                                }
+                                Err(_) => continue,
+                            };
+                            {
                                 let mut working = frame.data.clone();
                                 let evaluated_effects: Vec<EvaluatedEffect> = entry
                                     .effects
@@ -1850,7 +1994,11 @@ impl TimelineRenderer {
                                                 ner_evaluation::effect_eval::sequence_fps(),
                                             )
                                         } else {
-                                            e.params.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string()
+                                            e.params
+                                                .get("text")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string()
                                         };
                                         EvaluatedEffect {
                                             effect_id: e.id.clone(),
@@ -1989,31 +2137,45 @@ impl TimelineRenderer {
         // Runs before effects so the chain sees the blended frame. The
         // neighbour is one source-frame step away (provider fps when known,
         // otherwise 30 fps).
+        //
+        // PREVIEW_FIX 5.2: neighbour selection is direction-aware. Reverse
+        // playback looks *forward* in source time (the previously displayed
+        // frame is at a larger source time); forward playback looks back.
+        // The neighbour is clamped to the valid trim interval
+        // `[trim_from_ms, trim_to_ms)`; at a boundary with no valid neighbour
+        // the primary frame is left untouched (an undecodable optional
+        // neighbour must never blacken a valid frame).
         if media.frame_blend > 0.0 {
             let step_ms = {
-                let fps = providers
-                    .get(&media.src)
-                    .map(|p| p.fps())
-                    .unwrap_or(0.0);
-                if fps > 0.0 { 1000.0 / fps } else { 1000.0 / 30.0 }
+                let fps = providers.get(&media.src).map(|p| p.fps()).unwrap_or(0.0);
+                if fps > 0.0 {
+                    1000.0 / fps
+                } else {
+                    1000.0 / 30.0
+                }
             };
-            let neighbour_time = if media.local_time_ms > 0.0 {
+            let neighbour_time = if media.source_reversed {
+                media.local_time_ms + step_ms
+            } else if media.local_time_ms > 0.0 {
                 media.local_time_ms - step_ms
             } else {
                 media.local_time_ms + step_ms
             };
-            if let Some(neighbour) =
-                self.temporal_frame(providers, &media.src, neighbour_time)
-            {
-                if neighbour.width == frame.width
-                    && neighbour.height == frame.height
-                    && neighbour.data.len() >= pixels.len()
+            let in_trim = neighbour_time >= media.trim_from_ms
+                && (media.trim_to_ms <= media.trim_from_ms || neighbour_time < media.trim_to_ms);
+            if in_trim {
+                if let Some(neighbour) = self.temporal_frame(providers, &media.src, neighbour_time)
                 {
-                    vendor::temporal::blend_frames(
-                        pixels,
-                        &neighbour.data[..pixels.len()],
-                        (media.frame_blend / 100.0) as f32,
-                    );
+                    if neighbour.width == frame.width
+                        && neighbour.height == frame.height
+                        && neighbour.data.len() >= pixels.len()
+                    {
+                        vendor::temporal::blend_frames(
+                            pixels,
+                            &neighbour.data[..pixels.len()],
+                            (media.frame_blend / 100.0) as f32,
+                        );
+                    }
                 }
             }
         }
@@ -2092,6 +2254,7 @@ impl TimelineRenderer {
         is_representative: bool,
     ) -> Result<()> {
         for effect in effects {
+            let fx_t0 = std::time::Instant::now();
             let checksum_before = if is_representative {
                 pixel_checksum(pixels)
             } else {
@@ -3404,6 +3567,18 @@ impl TimelineRenderer {
                     );
                 }
             }
+            // Per-kind wall time for the manual "which effect is slow" question.
+            // Debug-gated (`RUST_LOG=native_preview=debug`); the aggregate
+            // lands in `effects_us` either way.
+            tracing::debug!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][FX] frame={} clip={} kind={} took={:.1}ms masks={}",
+                frame_idx,
+                clip_id,
+                effect.kind,
+                fx_t0.elapsed().as_micros() as f64 / 1000.0,
+                effect.masks.len(),
+            );
         }
         Ok(())
     }
@@ -3730,7 +3905,7 @@ impl TimelineRenderer {
         if self.is_cancelled() {
             return self.cancelled();
         }
-        let mut buf_a = vec![0u8; (self.width * self.height * 4) as usize];
+        let mut buf_a = vec![0u8; rgba8_len(self.width, self.height)?];
         self.render_clip_to_buffer(
             &mut buf_a,
             outgoing,
@@ -3741,7 +3916,7 @@ impl TimelineRenderer {
         )?;
 
         // Render incoming clip into a temp buffer (or blank if no incoming)
-        let mut buf_b = vec![0u8; (self.width * self.height * 4) as usize];
+        let mut buf_b = vec![0u8; rgba8_len(self.width, self.height)?];
         if let Some(incoming) = incoming {
             self.render_clip_to_buffer(
                 &mut buf_b,
@@ -6780,7 +6955,10 @@ pub fn apply_ultra_key(
 /// `blur_plane` equivalent for ultra-key choke/soften cleanup, paint-bucket
 /// feather and alpha-glow fields).
 pub(crate) fn blur_alpha_plane(alpha: &[f32], width: u32, height: u32, radius_px: f32) -> Vec<f32> {
-    let mut buf = vec![0u8; (width as usize) * (height as usize) * 4];
+    let Ok(len) = rgba8_len(width, height) else {
+        return alpha.to_vec();
+    };
+    let mut buf = vec![0u8; len];
     for (i, a) in alpha.iter().enumerate() {
         let v = (a.clamp(0.0, 1.0) * 255.0) as u8;
         buf[i * 4] = v;
@@ -10417,7 +10595,10 @@ mod tests {
                     width: 720.0,
                     height: 1280.0,
                     frame_blend: 0.0,
-}),
+                    source_reversed: false,
+                    trim_from_ms: 0.0,
+                    trim_to_ms: 0.0,
+                }),
                 transition_opacity: 1.0,
                 additive_blend: false,
                 is_adjustment: false,
@@ -13910,7 +14091,10 @@ mod tests {
                 width: 4.0,
                 height: 4.0,
                 frame_blend: 0.0,
-}),
+                source_reversed: false,
+                trim_from_ms: 0.0,
+                trim_to_ms: 0.0,
+            }),
             transition_opacity: 1.0,
             additive_blend: false,
             is_adjustment: false,
@@ -13968,8 +14152,7 @@ mod tests {
     #[derive(Default)]
     struct LoggingProvider {
         decodes: std::sync::Mutex<usize>,
-    }
-    impl LoggingProvider {
+    }    impl LoggingProvider {
         fn decodes(&self) -> usize {
             *self.decodes.lock().unwrap_or_else(|e| e.into_inner())
         }
@@ -14082,5 +14265,198 @@ mod tests {
         // must differ from the plain current frame and stay sub-white.
         assert!((g as i32 - 111).abs() <= 4, "linear-light add, got g={g}");
         assert!(r != 144 || b != 120, "echo must change the frame");
+    }
+
+    /// A provider whose fetches always fail (corrupt media, dead-zone seek).
+    struct FailingProvider;
+    impl FrameProvider for FailingProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            Err(anyhow::anyhow!("synthetic decode failure at {time_ms}ms"))
+        }
+    }
+
+    /// A provider that serves every fetch EXCEPT one timestamp (a missing
+    /// optional neighbour: trimmed edge, evicted cache, corrupt GOP).
+    struct FailAtProvider {
+        fail_at_ms: f64,
+    }
+    impl FrameProvider for FailAtProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            if (time_ms - self.fail_at_ms).abs() < 1e-6 {
+                return Err(anyhow::anyhow!("synthetic neighbour failure"));
+            }
+            let v = ((time_ms / 1000.0).floor() as u8).wrapping_mul(40);
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![v, 120, 200, 255].repeat(16),
+                pts_ms: time_ms,
+            })
+        }
+    }
+
+    /// A provider that smuggles fabricated fallback pixels through `Ok`
+    /// (the old decoder behavior: all-three-attempts-failed returned gray-16
+    /// as a successful frame). Must be rejected exactly like a decode error.
+    struct GrayFallbackProvider;
+    impl FrameProvider for GrayFallbackProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![16u8; 4 * 4 * 4],
+                pts_ms: time_ms,
+            })
+        }
+    }
+
+    #[test]
+    fn test_synthetic_fallback_primary_is_recorded_as_decode_error() {
+        // A fabricated gray PRIMARY must be recorded, not composited: without
+        // the backstop it sails through every success check as valid pixels
+        // and publishes near-black as a good frame.
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://gray.mp4".to_string(),
+            Arc::new(GrayFallbackProvider) as Arc<dyn FrameProvider>,
+        );
+        let mut clip = temporal_media_clip("test://gray.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-gray".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let (rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a rejected fallback degrades the frame, it must not fail the render itself");
+        let failures = renderer.take_fetch_failures();
+        assert_eq!(failures.len(), 1, "exactly one fallback rejection must be recorded");
+        assert_eq!(failures[0].clip_id, "clip-gray");
+        assert_eq!(failures[0].src, "test://gray.mp4");
+        assert_eq!(failures[0].reason, FrameFetchFailureReason::DecodeError);
+        // The canvas was never written: background shows through, not gray-16.
+        assert!(
+            rendered.rgba.iter().all(|&b| b != 16),
+            "rejected fallback pixels must never reach the canvas"
+        );
+    }
+
+    #[test]
+    fn test_failed_primary_fetch_is_recorded_not_silent() {
+        // A failed PRIMARY must be recorded with clip + source + timestamp:
+        // the still path turns this record into a loud error instead of
+        // publishing black pixels as a valid frame.
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://broken.mp4".to_string(),
+            Arc::new(FailingProvider) as Arc<dyn FrameProvider>,
+        );
+        let mut clip = temporal_media_clip("test://broken.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-broken".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let (_rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a failed fetch degrades the frame, it must not fail the render itself");
+        let failures = renderer.take_fetch_failures();
+        assert_eq!(failures.len(), 1, "exactly one primary failure must be recorded");
+        assert_eq!(failures[0].clip_id, "clip-broken");
+        assert_eq!(failures[0].src, "test://broken.mp4");
+        assert!((failures[0].local_time_ms - 2500.0).abs() < 1e-6);
+        assert_eq!(failures[0].reason, FrameFetchFailureReason::DecodeError);
+        // Drained: the next frame starts clean.
+        assert!(renderer.take_fetch_failures().is_empty());
+    }
+
+    #[test]
+    fn test_missing_provider_is_recorded_as_no_provider() {
+        // Offline media (no provider at all) records NoProvider — the skip
+        // list's case, which stills stay tolerant of.
+        let renderer = TimelineRenderer::new(4, 4);
+        let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        let mut clip = temporal_media_clip("test://offline.mp4", 1000.0, vec![]);
+        clip.clip_id = "clip-offline".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 3,
+            time_ms: 1000.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let (_rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a missing provider must not fail the render itself");
+        let failures = renderer.take_fetch_failures();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].reason, FrameFetchFailureReason::NoProvider);
+    }
+
+    #[test]
+    fn test_failed_optional_neighbour_leaves_the_primary_untouched() {
+        // Frame Blend's neighbour is OPTIONAL: when only the neighbour fetch
+        // fails, the primary must render exactly as if blending were off —
+        // never black, never partial.
+        let src = "test://blend.mp4";
+        let local_time = 5000.0;
+        // Forward playback: neighbour is one source-frame step back. Provider
+        // fps is unknown here (0.0), so the step is 1000/30 ms.
+        let neighbour_time = local_time - 1000.0 / 30.0;
+
+        let render_with = |blend: f64| {
+            let renderer = TimelineRenderer::new(4, 4);
+            let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+            providers.insert(
+                src.to_string(),
+                Arc::new(FailAtProvider { fail_at_ms: neighbour_time })
+                    as Arc<dyn FrameProvider>,
+            );
+            let mut clip = temporal_media_clip(src, local_time, vec![]);
+            clip.media.as_mut().expect("media clip").frame_blend = blend;
+            let frame = EvaluatedFrame {
+                global_grading: Default::default(),
+                clips: vec![clip],
+                frame_index: 9,
+                time_ms: local_time,
+                background_color: Some([0, 0, 0, 255]),
+            };
+            let (rendered, _timings) = renderer
+                .render_frame_timed(&frame, &providers)
+                .expect("a failed neighbour must not fail the render");
+            // The neighbour path never records: only primaries can blacken.
+            assert!(
+                renderer.take_fetch_failures().is_empty(),
+                "optional neighbour failures must not pollute the primary record"
+            );
+            rendered.rgba
+        };
+
+        let blended = render_with(50.0);
+        let plain = render_with(0.0);
+        assert_eq!(
+            blended, plain,
+            "with the neighbour unavailable, blending must leave the primary pixel-identical"
+        );
+        // And the primary actually rendered (not a black canvas): bucket 5
+        // decodes to a non-zero red channel.
+        assert_ne!(blended[0], 0, "the primary frame must contain real pixels");
     }
 }
