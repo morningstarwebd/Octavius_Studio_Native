@@ -395,6 +395,43 @@ pub fn evaluate_transitions(
             .as_ref()
             .and_then(|id| project.clips.iter().find(|c| c.id == *id));
 
+        // PREVIEW_FIX Phase 6 — malformed saved projects may reference audio
+        // (or other non-visual) clips in a video transition. Never route
+        // those into visual composition; skip the transition instead.
+        let outgoing_visual = outgoing_clip.is_some_and(|c| {
+            matches!(
+                c.clip_type,
+                ner_snapshot::ClipType::Video | ner_snapshot::ClipType::Image
+            )
+        });
+        if !outgoing_visual {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][TRANSITION] transition={} kind={} SKIPPED (non-visual outgoing clip {:?})",
+                transition.id,
+                transition.kind,
+                transition.outgoing_clip_id,
+            );
+            continue;
+        }
+        if transition.incoming_clip_id.is_some()
+            && incoming_clip.is_none_or(|c| {
+                !matches!(
+                    c.clip_type,
+                    ner_snapshot::ClipType::Video | ner_snapshot::ClipType::Image
+                )
+            })
+        {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][TRANSITION] transition={} kind={} SKIPPED (non-visual incoming clip {:?})",
+                transition.id,
+                transition.kind,
+                transition.incoming_clip_id,
+            );
+            continue;
+        }
+
         let overlap = compute_transition_overlap(transition, outgoing_clip, incoming_clip);
         let progress = compute_transition_progress(transition, &overlap, ctx);
 
