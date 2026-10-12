@@ -464,6 +464,32 @@ test("a queued target cancels the in-flight render exactly once per wait", async
 	assert.equal(cancels.length, 2, "the next queued wait cancels once more");
 });
 
+test("a revision refresh queues WITHOUT cancelling the in-flight render", async () => {
+	// PREVIEW_FIX 2.1/2.3: content revisions at the same time pass
+	// hardCancel:false — the in-flight render finishes against its snapshot,
+	// its stale result is discarded at publish, and the queued target renders
+	// next. Seeks keep the default hard cancel (previous test).
+	const cancels: number[] = [];
+	const h = harness({
+		cancelInFlight: () => {
+			cancels.push(cancels.length);
+		},
+	});
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	scrubber.refreshAt(100, { hardCancel: false });
+	scrubber.refreshAt(100, { hardCancel: false });
+	assert.equal(cancels.length, 0, "revision refreshes must not cancel in-flight work");
+
+	h.settle(0);
+	await flush();
+	assert.deepEqual(h.requests, [100, 100], "the queued revision target still renders");
+	h.settle(1);
+	await flush();
+	assert.deepEqual(h.published.length, 1, "only the current revision publishes");
+});
+
 test("the scrubber's superseded message matches the Rust coordinator", () => {
 	// The two sides agree on one string: Rust's `RENDER_SUPERSEDED_MESSAGE`
 	// and the scrubber's benign-rejection match. A rename on either side must
@@ -505,4 +531,126 @@ test("content slices are render-relevant; transport mirrors are not", () => {
 		true,
 		"one relevant slice is enough",
 	);
+});
+
+// ---------------------------------------------------------------------------
+// Latest-value dedup — identical (playhead, revision, size) while idle
+// ---------------------------------------------------------------------------
+
+test("an identical revision request while idle renders once, not twice", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.settle(0);
+	await flush();
+	assert.deepEqual(h.requests, [100]);
+
+	// Same playhead, same revision, settled: identical pixels — skip.
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	await flush();
+	assert.deepEqual(h.requests, [100], "duplicate state must not re-render");
+	assert.deepEqual(h.published.length, 1);
+});
+
+test("an advanced revision always re-renders, and unknown revisions never dedup", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.settle(0);
+	await flush();
+	scrubber.refreshAt(100, { reason: "revision", rev: 10 });
+	h.settle(1);
+	await flush();
+	assert.deepEqual(h.requests, [100, 100], "a newer revision must render");
+
+	// No rev attached (seeks, transports, manual): always fire.
+	scrubber.refreshAt(100, { reason: "seek" });
+	h.settle(2);
+	await flush();
+	scrubber.refreshAt(100, { reason: "seek" });
+	h.settle(3);
+	await flush();
+	assert.deepEqual(h.requests, [100, 100, 100, 100]);
+});
+
+test("dedup never skips a queued target while a render is in flight", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	// Identical state, but the first request has not settled: queue, don't skip.
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.settle(0);
+	await flush();
+	assert.deepEqual(h.requests, [100, 100], "in-flight duplicates must queue, never vanish");
+	h.settle(1);
+	await flush();
+});
+
+test("a failed request clears the watermark so the retry renders", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.reject(0, new Error("decode exploded"));
+	await flush();
+	assert.equal(h.errors.length, 1);
+
+	// Identical state after a failure must retry, not dedup-skip.
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	await flush();
+	assert.deepEqual(h.requests, [100, 100], "post-failure recovery must not be deduped away");
+	h.settle(1);
+	await flush();
+	assert.deepEqual(h.published.length, 1, "the retry recovers the preview");
+});
+
+test("an output-size change breaks dedup for otherwise identical state", async () => {
+	let size = { width: 640, height: 360 };
+	const h = harness({ outputSize: () => size });
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.settle(0);
+	await flush();
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	await flush();
+	assert.deepEqual(h.requests, [100], "same size must dedup");
+
+	size = { width: 1280, height: 720 };
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.settle(1);
+	await flush();
+	assert.deepEqual(h.requests, [100, 100], "a resize must re-render identical state");
+});
+
+// ---------------------------------------------------------------------------
+// Failure reporting — the timer-free handoff to the revision module
+// ---------------------------------------------------------------------------
+
+test("a failed request reports reason + playhead for bounded recovery", async () => {
+	const failed: Array<{ reason: string; ms: number }> = [];
+	const h = harness({ onRequestFailed: (info) => { failed.push(info); } });
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100, { reason: "revision", rev: 9 });
+	h.reject(0, new Error("decode exploded"));
+	await flush();
+	assert.equal(h.errors.length, 1);
+	assert.deepEqual(failed, [{ reason: "revision", ms: 100 }]);
+});
+
+test("a superseded render is not a failure and reports nothing", async () => {
+	const failed: unknown[] = [];
+	const h = harness({ onRequestFailed: (info) => { failed.push(info); } });
+	const scrubber = createNativePreviewScrubber(h.deps);
+
+	scrubber.refreshAt(100);
+	scrubber.refreshAt(200);
+	h.reject(0, SUPERSEDED_RENDER_MESSAGE);
+	await flush();
+	assert.deepEqual(failed, [], "supersession is coordination, not failure");
+	assert.equal(h.errors.length, 0);
 });
