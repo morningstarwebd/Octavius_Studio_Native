@@ -1287,6 +1287,12 @@ fn clip_playback_rate(clip: &Clip) -> f64 {
     value.max(0.0625)
 }
 
+/// PREVIEW_FIX Phase 6 — TS `isVisualTransitionTarget` mirror. Video
+/// transitions attach to media-backed visual clips (Video/Image) only.
+fn is_visual_transition_target(clip_type: &ClipType) -> bool {
+    matches!(clip_type, ClipType::Video | ClipType::Image)
+}
+
 fn apply_transition(
     project: &mut Project,
     outgoing_clip_id: &str,
@@ -1304,6 +1310,20 @@ fn apply_transition(
         return false;
     };
     let incoming = incoming_clip_id.and_then(|id| project.clips.get(id).cloned());
+    // PREVIEW_FIX Phase 6 — video transitions attach to visual clips only
+    // (Video/Image). Panel validation alone is insufficient because commands
+    // can arrive from other entry points; malformed saved projects must not
+    // route audio clip IDs into visual transition evaluation either.
+    if !is_visual_transition_target(&outgoing.clip_type) {
+        return false;
+    }
+    if incoming_clip_id.is_some()
+        && incoming
+            .as_ref()
+            .is_none_or(|next| !is_visual_transition_target(&next.clip_type))
+    {
+        return false;
+    }
     if let (Some(_), Some(next)) = (incoming_clip_id, incoming.as_ref()) {
         if outgoing.track_id != next.track_id {
             return false;
