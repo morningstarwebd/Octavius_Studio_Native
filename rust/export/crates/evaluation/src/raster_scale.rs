@@ -462,7 +462,10 @@ mod tests {
             width: 640.0,
             height: 360.0,
             frame_blend: 0.0,
-});
+            source_reversed: false,
+            trim_from_ms: 0.0,
+            trim_to_ms: 0.0,
+        });
         clip
     }
 
@@ -480,7 +483,10 @@ mod tests {
             width: 640.0,
             height: 360.0,
             frame_blend: 0.0,
-});
+            source_reversed: false,
+            trim_from_ms: 0.0,
+            trim_to_ms: 0.0,
+        });
         apply_raster_scale(&mut frame, 0.5);
         assert_eq!(media_raster_factor(&frame.clips[0]), 0.5);
     }
