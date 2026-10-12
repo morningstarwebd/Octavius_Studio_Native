@@ -1,3 +1,15 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+/// Process-wide cache of separable Gaussian kernels by radius. The kernel is
+/// a pure function of `radius`, and slider drags re-render the same radii
+/// every frame — recomputing `exp()` per tap per frame is pure waste. Entries
+/// are tiny (`2·radius + 1` floats); callers clone the `Vec` on hit.
+fn kernel_cache() -> &'static Mutex<HashMap<u32, Vec<f32>>> {
+    static CACHE: OnceLock<Mutex<HashMap<u32, Vec<f32>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 pub fn gaussian_blur(pixels: &mut [u8], width: u32, height: u32, radius: u32) {
     if radius == 0 || pixels.is_empty() {
         return;
@@ -65,6 +77,13 @@ pub fn gaussian_blur(pixels: &mut [u8], width: u32, height: u32, radius: u32) {
 }
 
 pub(crate) fn compute_kernel(radius: u32) -> Vec<f32> {
+    if let Some(hit) = kernel_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&radius)
+    {
+        return hit.clone();
+    }
     let size = (radius * 2 + 1) as usize;
     let mut kernel = vec![0.0f32; size];
     let sigma = radius as f32 / 3.0;
@@ -80,5 +99,29 @@ pub(crate) fn compute_kernel(radius: u32) -> Vec<f32> {
         *k /= sum;
     }
 
+    kernel_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(radius, kernel.clone());
     kernel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kernel_memo_returns_identical_normalized_kernels_per_radius() {
+        // The memo must be behavior-preserving: a cached kernel equals a
+        // fresh one, stays normalized, and never leaks across radii.
+        for radius in [1u32, 3, 8, 25] {
+            let first = compute_kernel(radius);
+            let second = compute_kernel(radius);
+            assert_eq!(first, second, "radius {radius} must memo identically");
+            assert_eq!(first.len(), (radius * 2 + 1) as usize);
+            let sum: f32 = first.iter().sum();
+            assert!((sum - 1.0).abs() < 1e-5, "radius {radius} must stay normalized");
+        }
+        assert_ne!(compute_kernel(2), compute_kernel(5));
+    }
 }
