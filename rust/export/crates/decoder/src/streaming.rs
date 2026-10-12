@@ -27,8 +27,8 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command as StdCommand, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -173,6 +173,12 @@ pub struct StreamingVideoProvider {
     /// verdict needs: "the child respawned 1,240 times" is the answer, and it
     /// must survive a drain.
     stalls: Mutex<crate::DecodeStallSummary>,
+    /// Current render generation's cancellation flag (weak: the worker owns
+    /// it). While set, the buffer-wait episode aborts immediately instead of
+    /// parking up to `STREAM_READ_TIMEOUT` plus a fallback decode for a frame
+    /// nobody will display. Installed/cleared per render call via
+    /// [`FrameProvider::set_cancel_flag`]; `None` (the default) waits normally.
+    cancel_flag: Mutex<Option<Weak<AtomicBool>>>,
 }
 
 enum StreamState {
@@ -222,12 +228,26 @@ impl StreamingVideoProvider {
             try_misses: AtomicU64::new(0),
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
+            cancel_flag: Mutex::new(None),
         })
     }
 
     /// Drain and clear the stall records collected while diagnosis was on.
     pub fn take_stream_op_records(&self) -> Vec<StreamOpRecord> {
         self.ops.lock().unwrap().drain(..).collect()
+    }
+
+    /// True when the installed render-generation flag (if any) has been set:
+    /// the worker already targets a newer frame, so a parked wait must abort
+    /// instead of consuming its timeout. A dead weak reference (flag dropped)
+    /// or no flag means "wait normally".
+    fn cancel_requested(&self) -> bool {
+        self.cancel_flag
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .and_then(|weak| weak.upgrade())
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
     }
 
     /// Lifetime stall totals, independent of the drainable record ring.
@@ -585,6 +605,16 @@ impl FrameProvider for StreamingVideoProvider {
         self.try_peek_frame(time_ms)
     }
 
+    /// Install (or clear) the render generation's cancellation flag; the
+    /// buffer-wait episode in `get_frame` observes it every round.
+    fn set_cancel_flag(&self, cancel: Option<Arc<AtomicBool>>) {
+        *self
+            .cancel_flag
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            cancel.map(|flag| Arc::downgrade(&flag));
+    }
+
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
         // Diagnostic reads: a handful of `Instant::now` per call (sub-µs
         // total, no control-flow effect). The record is built and stored only
@@ -633,6 +663,7 @@ impl FrameProvider for StreamingVideoProvider {
         let mut wait_rounds = 0u32;
         let mut timed_out = false;
         let mut dead_seen = false;
+        let mut cancelled = false;
         let served = {
             let mut state = self.state.lock().unwrap();
             if !Self::stream_covers(&state, target_ms, frame_duration_ms) {
@@ -699,6 +730,14 @@ impl FrameProvider for StreamingVideoProvider {
                     dead_seen = true;
                     break None;
                 }
+                // Cooperative generation boundary: the worker superseded this
+                // request mid-wait. Abort NOW — no timeout countdown, no
+                // fallback decode — so the render thread advances to the
+                // newer frame instead of freezing behind a stalled source.
+                if self.cancel_requested() {
+                    cancelled = true;
+                    break None;
+                }
                 wait_rounds += 1;
                 if std::time::Instant::now() >= deadline {
                     timed_out = true;
@@ -731,29 +770,39 @@ impl FrameProvider for StreamingVideoProvider {
                 Ok(frame)
             }
             None => {
-                // Dead or stalled stream: park it (reopens lazily on the next
-                // request) and serve this frame through single-frame decode.
-                // A fallback failure returns Err — never a fabricated frame.
-                {
-                    let mut state = self.state.lock().unwrap();
-                    if let StreamState::Live(stream) = &mut *state {
-                        Self::kill_stream(stream);
+                if cancelled {
+                    // Superseded mid-wait: fail fast with NO fallback decode.
+                    // A 15 s single-frame rescue for a frame nobody will
+                    // display is exactly the worker freeze this observes.
+                    ok = false;
+                    Err(anyhow::anyhow!(
+                        "stream wait cancelled: preview generation superseded mid-wait"
+                    ))
+                } else {
+                    // Dead or stalled stream: park it (reopens lazily on the next
+                    // request) and serve this frame through single-frame decode.
+                    // A fallback failure returns Err — never a fabricated frame.
+                    {
+                        let mut state = self.state.lock().unwrap();
+                        if let StreamState::Live(stream) = &mut *state {
+                            Self::kill_stream(stream);
+                        }
+                        *state = StreamState::Idle;
                     }
-                    *state = StreamState::Idle;
-                }
-                fallback = true;
-                let fallback_t0 = std::time::Instant::now();
-                let outcome = self.single_frame_fallback(target_ms);
-                fallback_us = fallback_t0.elapsed().as_micros() as u64;
-                match outcome {
-                    Ok(frame) => {
-                        self.memoize(frame_idx, frame.clone());
-                        served_pts_ms = Some(frame.pts_ms);
-                        Ok(frame)
-                    }
-                    Err(e) => {
-                        ok = false;
-                        Err(e)
+                    fallback = true;
+                    let fallback_t0 = std::time::Instant::now();
+                    let outcome = self.single_frame_fallback(target_ms);
+                    fallback_us = fallback_t0.elapsed().as_micros() as u64;
+                    match outcome {
+                        Ok(frame) => {
+                            self.memoize(frame_idx, frame.clone());
+                            served_pts_ms = Some(frame.pts_ms);
+                            Ok(frame)
+                        }
+                        Err(e) => {
+                            ok = false;
+                            Err(e)
+                        }
                     }
                 }
             }
@@ -793,5 +842,56 @@ impl Drop for StreamingVideoProvider {
                 Self::kill_stream(stream);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unopened_provider() -> StreamingVideoProvider {
+        // No media touched: the cancel mechanism is stream-independent.
+        StreamingVideoProvider {
+            width: 0,
+            height: 0,
+            duration_ms: 0.0,
+            fps: 0.0,
+            path: PathBuf::new(),
+            cache: Mutex::new(HashMap::new()),
+            cache_size: 0,
+            state: Mutex::new(StreamState::Idle),
+            restarts: AtomicU64::new(0),
+            try_hits: AtomicU64::new(0),
+            try_misses: AtomicU64::new(0),
+            ops: Mutex::new(std::collections::VecDeque::new()),
+            stalls: Mutex::new(crate::DecodeStallSummary::default()),
+            cancel_flag: Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn cancel_flag_is_observed_only_while_a_live_flag_is_set() {
+        use crate::FrameProvider;
+
+        let provider = unopened_provider();
+        // Default: no flag, waits behave normally.
+        assert!(!provider.cancel_requested());
+        provider.set_cancel_flag(None);
+        assert!(!provider.cancel_requested());
+        // Installed but unset: the common playing state, no abort.
+        let flag = Arc::new(AtomicBool::new(false));
+        provider.set_cancel_flag(Some(Arc::clone(&flag)));
+        assert!(!provider.cancel_requested());
+        // Set: a superseded generation aborts parked waits immediately.
+        flag.store(true, Ordering::Release);
+        assert!(provider.cancel_requested());
+        // Clearing restores normal waits (the still-path protocol).
+        provider.set_cancel_flag(None);
+        assert!(!provider.cancel_requested());
+        // A dropped flag (worker gone) never aborts: weak upgrade fails.
+        let dying = Arc::new(AtomicBool::new(true));
+        provider.set_cancel_flag(Some(Arc::clone(&dying)));
+        drop(dying);
+        assert!(!provider.cancel_requested());
     }
 }
