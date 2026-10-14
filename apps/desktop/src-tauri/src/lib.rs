@@ -344,6 +344,30 @@ impl AppState {
         self.preview_cancel.lock().clone()
     }
 
+    /// Cancellation flag for a starting still render: the current flag,
+    /// unless it is still set from an older explicit transition (seek,
+    /// transport, project replacement) — then a fresh unset one replaces it.
+    ///
+    /// Rationale: stills install this flag into the shared providers so a
+    /// LATER transition aborts their waits/ladder promptly (releasing the
+    /// paused-context lock for the newest request) instead of burning full
+    /// decode timeouts for an obsolete frame. But a flag left set by an
+    /// older transition would abort THIS render instantly at its first
+    /// wait — the stale-set-flag hazard the old clear-at-entry avoided by
+    /// giving up abort entirely. Drag ticks never bump, so consecutive drag
+    /// stills share one unset flag and never abort each other: the
+    /// soft-supersede contract holds. No generation move here (the still
+    /// does its own `fetch_add`) and no waker notify (pure flag hygiene).
+    pub(crate) fn cancel_flag_for_still(&self) -> Arc<AtomicBool> {
+        let mut slot = self.preview_cancel.lock();
+        if slot.load(Ordering::Acquire) {
+            let fresh = Arc::new(AtomicBool::new(false));
+            *slot = fresh.clone();
+            return fresh;
+        }
+        slot.clone()
+    }
+
     /// Repoint the media provider cache at the active project's asset
     /// directory and return it.
     ///
@@ -383,8 +407,11 @@ impl AppState {
     /// per-iteration flag around each generic render so a stalled streaming
     /// wait aborts on supersede instead of freezing the render thread for
     /// the whole stream timeout plus a fallback decode; it clears right after
-    /// so later unrelated requests never observe a stale set flag. The still
-    /// path clears at entry (stills render while the worker is parked).
+    /// so later unrelated requests never observe a stale set flag. Still
+    /// renders install their [`AppState::cancel_flag_for_still`] flag (fresh
+    /// when the previous transition left the shared one set) so a later
+    /// seek/transport aborts their waits and one-shot ladder promptly,
+    /// releasing the paused-context lock for the newest request.
     /// Dispatches through the `FrameProvider` trait — no downcast, and
     /// providers that never block ignore it via the default no-op.
     pub fn install_provider_cancel_flag(
@@ -416,6 +443,13 @@ impl AppState {
 /// the transport state. Gesture intermediates (`"drag"`) render Half-based;
 /// everything else (final `"revision"`, seek, manual, transport) renders
 /// Full-based. Pure so the policy is unit-testable without a render state.
+///
+/// Display-aware drag cap: a drag raster larger than the monitor output is
+/// pure waste (effect + composite cost scale with raster pixels, then the
+/// result is downscaled for display — observed: 360×640 raster for a
+/// 224×399 monitor). So a drag render uses the display need when it is
+/// SMALLER than Half, and Half when the monitor needs more; Full stills
+/// always render at need-or-1.0 exactly as before.
 pub(crate) fn still_raster_scale(
     reason: Option<&str>,
     out_w: u32,
@@ -423,14 +457,16 @@ pub(crate) fn still_raster_scale(
     canvas_w: u32,
     canvas_h: u32,
 ) -> f64 {
-    let quality = match reason {
-        Some("drag") => PreviewQuality::Half,
-        _ => PreviewQuality::Full,
-    };
     let need = (f64::from(out_w.max(1)) / f64::from(canvas_w.max(1)))
         .max(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
         .min(1.0);
-    quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
+    match reason {
+        Some("drag") => need.clamp(MIN_RASTER_SCALE, PreviewQuality::Half.scale()),
+        _ => {
+            let quality = PreviewQuality::Full;
+            quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
+        }
+    }
 }
 
 impl Default for AppState {
@@ -5058,7 +5094,7 @@ impl AppState {
             req.tag(),
             if interactive { "half" } else { "full" },
         );
-        let cancel = self.preview_cancel_flag();
+        let cancel = self.cancel_flag_for_still();
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
@@ -5089,10 +5125,14 @@ impl AppState {
         let raster_scale = still_raster_scale(reason, width, height, canvas_w, canvas_h);
         let output = {
             let mut paused_ctx = self.paused_preview_context.lock();
-            // Stills render while the worker is parked: clear any leftover
-            // generation flag so streaming waits behave normally instead of
-            // failing instantly on a stale set flag.
-            Self::install_provider_cancel_flag(&snapshot.providers, None);
+            // Install this render's flag (fresh when an older transition left
+            // the shared one set — see `cancel_flag_for_still`): a later
+            // seek/transport aborts this still's waits and one-shot ladder
+            // promptly instead of burning full decode timeouts under the
+            // paused-context lock while the newest request queues behind it.
+            // Drag ticks never bump, so in-flight drag renders keep their
+            // unset flag and still run to completion (soft-supersede).
+            Self::install_provider_cancel_flag(&snapshot.providers, Some(cancel.clone()));
             let output = preview_pipeline::render_frame_cancellable(
                 // PREVIEW_FIX 2.5: paused stills reuse the dedicated paused-preview
                 // context (evaluator/renderer setup survives across requests).
@@ -5177,6 +5217,24 @@ impl AppState {
         let skipped = preview_pipeline::collect_skipped(&snapshot, time_ms);
         let stall_after = Self::stall_snapshot(&snapshot.providers);
         let stall_detail = Self::stall_delta_detail(&stall_before, &stall_after);
+        // Black-frame signal: the evaluator marked non-audio clips visible at
+        // this playhead but no clip reached a compositing branch, so the
+        // delivered PNG is background (usually black). Correlate with the
+        // `fetch FAILED` / `[DECODE]` lines above for the stage that lost it;
+        // `visible=0` here instead means a genuine gap (or an evaluation
+        // miss — check `[EVAL_DATA]` for that frame).
+        let (evaluated, visible, rendered_clips) = timing.clip_coverage();
+        if visible > 0 && rendered_clips == 0 {
+            tracing::warn!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} BLACK-FRAME t={:.2}ms evaluated={} visible={} rendered=0 png={png_kb}KB skipped={} {skipped:?}",
+                req.tag(),
+                time_ms,
+                evaluated,
+                visible,
+                skipped.len(),
+            );
+        }
         tracing::info!(
             target: "native_preview",
             "[NATIVE-PREVIEW][RENDER] {} done frame=#{} {} png={png_kb}KB skipped={} {skipped:?}{} path=cpu",
@@ -9521,10 +9579,16 @@ mod tests {
         assert_eq!(still_raster_scale(Some("manual"), 320, 640, 720, 1280), 1.0);
         // 720x1280 canvas, ~320x640 monitor: need = 0.5, Half base = 0.5.
         assert_eq!(still_raster_scale(Some("drag"), 320, 640, 720, 1280), 0.5);
-        // Small monitor, big canvas: the Half base still bounds the bottom.
-        assert_eq!(still_raster_scale(Some("drag"), 224, 400, 720, 1280), 0.5);
-        // Large monitor, small canvas: display need raises above Half.
-        assert!((still_raster_scale(Some("drag"), 640, 640, 720, 1280) - 0.8888).abs() < 1e-3);
+        // Small monitor, big canvas: rendering a Half raster for a 224x400
+        // monitor is pure waste (effect + composite scale with raster
+        // pixels, then downscale for display) — the drag raster follows
+        // the display need down to the governor floor. 224/720 = 0.311…,
+        // 400/1280 = 0.3125 → floor 0.4 (288x512 instead of 360x640).
+        assert_eq!(still_raster_scale(Some("drag"), 224, 400, 720, 1280), 0.4);
+        // Large monitor, small canvas: the drag raster stays capped at Half
+        // (bounded gesture cost — the trailing revision refresh restores
+        // Full), it never renders a near-full still per slider tick.
+        assert_eq!(still_raster_scale(Some("drag"), 640, 640, 720, 1280), 0.5);
         // Full stills never drop below 1.0 even for tiny outputs.
         assert_eq!(still_raster_scale(None, 32, 32, 1920, 1080), 1.0);
     }
@@ -9574,16 +9638,46 @@ mod tests {
     }
 
     #[test]
-    fn cancelled_preview_render_reports_supersession() {
-        // A pre-cancelled generation must surface the existing benign
-        // supersession message through the one-shot path, not an encoding or
-        // renderer failure.
+    fn still_cancel_flag_hygiene_replaces_only_stale_set_flags() {
+        // A still starting after an explicit transition must not inherit the
+        // stale set flag (instant self-abort), but consecutive drag stills
+        // (no bump between them) must share one unset flag so they never
+        // abort each other — the soft-supersede contract.
         let app = seeded_app();
-        app.preview_cancel_flag().store(true, Ordering::Release);
-        let error = app
+        let first = app.cancel_flag_for_still();
+        assert!(!first.load(Ordering::Acquire));
+        // No bump in between: same unset flag, no replacement.
+        let second = app.cancel_flag_for_still();
+        assert!(Arc::ptr_eq(&first, &second));
+        // An explicit transition sets the flag …
+        app.bump_preview_generation();
+        assert!(first.load(Ordering::Acquire));
+        // … so the next still gets a fresh unset one, and the stale object
+        // is no longer current.
+        let third = app.cancel_flag_for_still();
+        assert!(!Arc::ptr_eq(&first, &third));
+        assert!(!third.load(Ordering::Acquire));
+        assert!(Arc::ptr_eq(&third, &app.preview_cancel_flag()));
+    }
+
+    #[test]
+    fn cancelled_preview_render_reports_supersession() {
+        // A flag left set by an OLDER explicit transition must not abort a
+        // newer still at entry: hygiene refreshes the stale flag and the
+        // render proceeds because its generation is current. (Aborting here
+        // would wedge every still after any seek.) Mid-render supersession
+        // still aborts via the installed flag — covered by the renderer-side
+        // cancellation tests and the generation-currency checks.
+        let app = seeded_app();
+        let stale = app.preview_cancel_flag();
+        stale.store(true, Ordering::Release);
+        let view = app
             .render_frame_png(0.0, 64, 36, None, None)
-            .expect_err("cancelled render must not yield pixels");
-        assert_eq!(error, RENDER_SUPERSEDED_MESSAGE);
+            .expect("stale set flag must be refreshed, not abort the newest still");
+        assert_eq!((view.width, view.height), (64, 36));
+        let current = app.preview_cancel_flag();
+        assert!(!Arc::ptr_eq(&stale, &current));
+        assert!(!current.load(Ordering::Acquire));
     }
 
     #[test]
