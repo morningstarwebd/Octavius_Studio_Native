@@ -75,8 +75,8 @@ slider pointer-down, records on commit; the panel closes it on unmount).
 [PV] req=12 reason=drag FAILED age=340ms <error>          ← always followed by onRequestFailed → retry scheduler
 [PV] failure-retry armed for reason=drag (fires in 250ms if idle)
 [PV] failure-retry firing (reason=drag)
-[PV] req=13 reason=drag done age=340ms 640x360 skipped=0 PUBLISHED
-[PV] req=13 reason=drag done age=340ms 640x360 skipped=0 suppressed (playing took over)
+[PV] req=13 reason=drag done age=340ms projrev=121 640x360 skipped=0 PUBLISHED
+[PV] req=13 reason=drag done age=340ms projrev=121 640x360 skipped=0 suppressed (playing took over)
 [PV] ipc render_frame timeMs=2450 0x0 req=13 reason=drag
 [PV] transport paused seq=41 playhead=2450ms → on-demand request
 [PV] transport playing seq=42 playhead=2500ms (stream owns pixels, scrub idle)
@@ -88,10 +88,16 @@ edge, never cancelling in-flight work); rapid follow-ups render at most
 every 40 ms and only for newer revisions; the trailing timer renders the
 final state unless its revision already rendered. Identical
 (playhead, revision, output size) requests while idle are dedup-skipped.
-Read `age=` as UI-to-pixels latency. `stale-dropped`/`superseded` during a
+Read `age=` as UI-to-pixels latency and `projrev=` as the project revision
+the delivered pixels were rendered from — compare it with the overlay's
+decoded revision (the `<img>` reports `frame.revision` on load) to prove
+which slider value actually reached the screen, not just that the renderer
+ran. `stale-dropped`/`superseded` during a
 drag are normal (latest wins); a final `done … PUBLISHED` must always follow
 the last slider value. If the last value has no `done` line, the request was
-lost — check the Rust side for `req=`. A `FAILED` line arms one retry (250 ms,
+lost — check the Rust side for `req=`. Drag intermediates render at the
+display need down to a 0.25 floor (a 224×399 monitor renders 224×399, not
+288×512); the trailing revision refresh restores Full. A `FAILED` line arms one retry (250 ms,
 same-playhead reasons only, idle-only, 5 s cooldown so permanent failures
 cannot loop); seeks/transports never retry a potentially stale position.
 
@@ -114,6 +120,18 @@ zero-width Shortened window). A stored zero/dust transition is skipped
 natively with `[NATIVE-PREVIEW][TRANSITION] … SKIPPED duration_ms=<exact>`:
 delete it and re-create with a real duration; the reducer will no longer
 store one.
+
+The representative `[TRANSITION]` eval line carries
+`left_handle=… right_handle=… eff_handles=(a,b)` plus `rw=(start..end
+rw_dur=… rw_status=…)`. Read them together: `eff_handles` is the UNCAPPED
+per-side source availability (a zero raw handle falls back to the outgoing
+clip's full display duration — e.g. `(9109.10,9109.10)` for a 9109 ms clip),
+and `rw_dur=min(requested, a, b)` is the usable window. `eff_handles=
+(9109.10,9109.10)` with `rw_dur=500` and `rw_status=Renderable` is the
+correct butt-joined shape, not a failure. The line prints only for sampled
+frames (`frame_idx == 0 || frame_idx % 68 == 0`), so a missing midpoint line
+proves nothing — verify the blend by scrubbing through the window on screen,
+not by absence in the log.
 
 **Rust — dispatch** (`lib.rs` `octavius_dispatch`, `dispatch_content`):
 
@@ -227,13 +245,61 @@ mixer` and the frame still renders, routing works.
 **Rust — transport** (`lib.rs`):
 
 ```
+[NATIVE-PREVIEW][TRANSPORT] play playhead=2450.00ms seq=42 gen=90
+[NATIVE-PREVIEW][TRANSPORT] pause playhead=2510.00ms seq=43 gen=91
 [NATIVE-PREVIEW][TRANSPORT] seek requested=3000ms landed=3000ms playing=false gen=89
 [NATIVE-PREVIEW][TRANSPORT] step dir=1 landed=3033.3ms gen=90
 ```
 
 `requested` vs `landed` proves playhead sync (clamping is visible, not
 silent). Compare `landed` with the UI `transport … playhead=` line — they
-must agree.
+must agree. Every play/pause/seek/step prints exactly one line: a pressed
+button with no matching line means the command never reached Rust (check
+the UI `transport intent=` line and any dispatch error).
+
+**UI — transport outcome** (`native-transport-driver.ts`):
+
+```
+[PV] transport applied src=command seq=43 playing=false playhead=2510ms
+```
+
+The `intent=` line (same module) records what was ASKED; this records what
+LANDED. Both must appear for every gesture, and `playing=` here must match
+the Rust `play`/`pause` line above. Prints on transitions only (ticks share
+a sequence), so steady playback is quiet. "Button says paused, playhead
+keeps moving" localizes here: `intent=pause` with no `applied … playing=false`
+means the pause never landed (invoke failed, driver not installed); `applied …
+playing=false` with a still-moving playhead means the anchor/rAF derivation
+kept a stale playing anchor (check the anchor lines, then `octavius_playback_tick`
+callers — the UI-driven manual tick must not advance a paused clock).
+
+**Rust — live worker issues** (`lib.rs` render worker; first + every 60th):
+
+```
+[NATIVE-PREVIEW][RENDER] live render FAILED: <error> (monitor keeps last frame)
+[NATIVE-PREVIEW][RENDER] live fetch FAILED: clip=<id> src=<file> t=100.00ms DecodeError (keeping last frame)
+[NATIVE-PREVIEW][RENDER] live BLACK-FRAME evaluated-visible but rendered=0 (published anyway; correlate fetch/[EVAL_DATA] lines)
+[NATIVE-PREVIEW][RENDER] no snapshot available (monitor keeps last frame)
+[NATIVE-PREVIEW][RENDER] live decode holding (monitor keeps last frame)
+```
+
+The on-demand still path always failed loudly on unreadable media; the live
+worker used to swallow the same failures silently — a stalled decode could
+publish black (fetch FAILED) or park the monitor (render FAILED, holds)
+while the clock advanced, with no info-level trace. Now the first and every
+60th consecutive issue warn, and a ~1 s hold streak infos (then every ~5 s).
+Any publication resets the streak. Persistent `live fetch FAILED` with a
+`DecodeError`/`SizeMismatch` names the exact clip/src/time to fix or relink;
+persistent `live decode holding` names the playhead the decoder is stuck at.
+
+**Stream revision.** The live `octavius://preview-frame` payload now carries
+`revision` (the worker's snapshot revision, `0` from older shells). The PNG
+fallback heartbeat therefore logs `projrev=<n>` during playback too, and the
+overlay decodes it — a frozen playback frame stays attributable to its
+project state. The WebView2 shared-buffer path posts raw RGBA with no
+metadata channel, so per-frame revision there is still unavailable: when the
+shared canvas owns the monitor, expect heartbeats but no per-frame revision
+(an explicit gap, not a bug).
 
 ## 4. Scenario playbook
 
