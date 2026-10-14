@@ -468,15 +468,34 @@ pub fn evaluate_transitions(
         let rw = &overlap.render_window;
 
         if is_representative {
+            // A zero handle does NOT shrink the window: compute_render_window
+            // falls back to the outgoing clip's display duration per side, so
+            // `left_handle=0.00 right_handle=0.00` with `rw_status=Renderable`
+            // is the EXPECTED butt-joined shape, not a failure. Log the
+            // effective values alongside the raw ones so a pasted line cannot
+            // misread "zero handles" as "unrenderable".
+            let clip_display_ms = outgoing_clip
+                .map(|c| (c.display.to - c.display.from).max(0.0))
+                .unwrap_or(0.0);
+            let eff_left = if overlap.left_handle > 0.0 {
+                overlap.left_handle
+            } else {
+                clip_display_ms
+            };
+            let eff_right = if overlap.right_handle > 0.0 {
+                overlap.right_handle
+            } else {
+                clip_display_ms
+            };
             info!(
                 "[TRANSITION] frame={} transition={} outgoing={} incoming={:?} kind={} alignment={} duration_ms={:.2} progress={:.3} \
                  pw=({:.2}..{:.2}) rw=({:.2}..{:.2} rw_dur={:.2} rw_status={:?}) \
-                 left_handle={:.2} right_handle={:.2}",
+                 left_handle={:.2} right_handle={:.2} eff_handles=({:.2},{:.2})",
                 frame_idx, transition.id, transition.outgoing_clip_id,
                 transition.incoming_clip_id, transition.kind, transition.alignment,
                 transition.duration_ms, progress,
                 pw.start, pw.end, rw.start, rw.end, rw.duration, rw.status,
-                overlap.left_handle, overlap.right_handle,
+                overlap.left_handle, overlap.right_handle, eff_left, eff_right,
             );
         }
 
