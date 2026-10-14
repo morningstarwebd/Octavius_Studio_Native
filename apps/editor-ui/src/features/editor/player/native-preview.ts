@@ -102,7 +102,7 @@ export {
  * one definition without widening any ban.
  */
 export const NATIVE_BUILD_REV =
-	"governor+resize+adopt-retry/2026-09-27" as const;
+	"transport-trace+livefetch-guard+stream-rev/2026-10-14" as const;
 
 /**
  * The native event name. Kept as a named constant so the surface is declared
@@ -145,6 +145,14 @@ export interface NativePreviewImage {
 	 * black while a naive readout reports `native`.
 	 */
 	skipped_sources?: string[];
+	/**
+	 * Project snapshot revision the shell rendered from (scrub path via
+	 * `RenderedFrameView`, stream path via `PreviewFrame`). Optional for
+	 * backward compat. The overlay reports it on decode so logs prove which
+	 * slider value — or which playback project state — actually reached
+	 * the screen, not just that the renderer ran.
+	 */
+	revision?: number;
 }
 
 /**
@@ -160,23 +168,32 @@ export interface NativePreviewImage {
 export interface NativePreviewFrame extends NativePreviewImage {
 	/** The native transport at the moment this frame was rendered. */
 	transport: NativePlaybackTransport;
+	/**
+	 * Snapshot revision the worker rendered from (stream path). The scrub
+	 * path already carries this via the base type; the stream did not, so a
+	 * playback freeze could never attribute its last delivered frame to a
+	 * project state. Optional for backward compat with older shells.
+	 */
+	revision?: number;
 }
 
-/** The five wire fields, used by the contract test to detect drift. */
+/** The six wire fields, used by the contract test to detect drift. */
 export const NATIVE_PREVIEW_FRAME_FIELDS = [
 	"transport",
 	"width",
 	"height",
 	"png_base64",
 	"skipped_sources",
+	"revision",
 ] as const satisfies readonly (keyof NativePreviewFrame)[];
 
-/** The four paintable fields — the mirror's contract, from either source. */
+/** The five paintable fields — the mirror's contract, from either source. */
 export const NATIVE_PREVIEW_IMAGE_FIELDS = [
 	"width",
 	"height",
 	"png_base64",
 	"skipped_sources",
+	"revision",
 ] as const satisfies readonly (keyof NativePreviewImage)[];
 
 export type NativePreviewListener = (image: NativePreviewImage) => void;
@@ -387,6 +404,9 @@ let deliveredCount = 0;
 /** Frames actually decoded by the overlay `<img>` (≤ deliveries). */
 let decodedCount = 0;
 
+/** Project revision of the last decoded overlay frame (`undefined` = none yet). */
+let lastDecodedRevision: number | undefined;
+
 /** Overlay image decode failures since boot. */
 let decodeErrorCount = 0;
 
@@ -450,10 +470,18 @@ export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
 
 /**
  * Report that the overlay image finished decoding. Called from the image's
- * load lifecycle, not from arrival or subscriber delivery.
+ * load lifecycle, not from arrival or subscriber delivery. The revision
+ * proves WHICH slider value reached the screen: compare with the scrub
+ * `done … rev=<n> PUBLISHED` line for the same revision.
  */
-export function reportNativePreviewDecoded(): void {
+export function reportNativePreviewDecoded(revision?: number): void {
 	decodedCount += 1;
+	if (typeof revision === "number") lastDecodedRevision = revision;
+}
+
+/** Project revision of the last decoded overlay frame, if any. */
+export function getNativePreviewDecodedRevision(): number | undefined {
+	return lastDecodedRevision;
 }
 
 /**
@@ -494,6 +522,7 @@ export function publishNativePreviewImage(image: NativePreviewImage): void {
 				`skipped=${(image.skipped_sources ?? []).length}`,
 				(image.skipped_sources ?? []).join(",") || "-",
 				`x${arrivalsSinceDiag}`,
+				typeof image.revision === "number" ? `projrev=${image.revision}` : "projrev=-",
 			);
 			lastDiagDims = dims;
 			lastDiagMs = now;
@@ -565,6 +594,7 @@ function subscribePreviewStream(myGeneration: number): void {
 				height: frame.height,
 				png_base64: frame.png_base64,
 				skipped_sources: frame.skipped_sources,
+				...(typeof frame.revision === "number" ? { revision: frame.revision } : {}),
 			});
 		},
 		{
