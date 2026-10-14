@@ -238,8 +238,8 @@ test("paints a streamed frame as an <img>", () => {
 test("reports the image lifecycle instead of assuming delivery painted", () => {
 	const source = code(OVERLAY_SRC);
 	assert.ok(
-		source.includes("onLoad={() => reportNativePreviewDecoded()}"),
-		"successful image loads must be reported separately from delivery",
+		source.includes("onLoad={() => reportNativePreviewDecoded(frame.revision)}"),
+		"successful image loads must be reported with the frame revision",
 	);
 	assert.ok(
 		source.includes("onError={() => reportNativePreviewDecodeError()}"),
