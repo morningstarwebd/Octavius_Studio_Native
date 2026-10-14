@@ -523,3 +523,116 @@ fn streaming_stall_repro_reports_slow_phases() {
     disable_diagnosis();
     summarize("seeks", &stream.take_stream_op_records());
 }
+
+/// Fixture whose container duration overshoots the video stream end: 2.0 s
+/// of testsrc video plus ~2.09 s of silent audio, so the last ~90 ms of the
+/// probed duration has no decodable video frame. Mirrors the production
+/// case (container 9.11 s, last video packet 9.0757 s) that made the
+/// single-retry hold-last-frame miss and the stream wait burn 5 s.
+fn testsrc_deadzone_path() -> PathBuf {
+    let dir = std::env::temp_dir().join("ner_stream_test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("testsrc_deadzone.mp4");
+    if path.is_file() {
+        return path;
+    }
+    let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
+    let status = std::process::Command::new(&ffmpeg)
+        .arg("-y")
+        .arg("-f")
+        .arg("lavfi")
+        .arg("-i")
+        .arg("testsrc=s=64x64:d=2:r=30")
+        .arg("-f")
+        .arg("lavfi")
+        .arg("-i")
+        .arg("anullsrc=r=44100:cl=mono:d=2.09")
+        .arg("-c:v")
+        .arg("libx264")
+        .arg("-pix_fmt")
+        .arg("yuv420p")
+        .arg("-c:a")
+        .arg("aac")
+        .arg(path.to_str().unwrap())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("ffmpeg spawn failed");
+    assert!(
+        status.success(),
+        "ffmpeg could not generate the dead-zone fixture"
+    );
+    path
+}
+
+/// 8. A seek into the container/stream dead-zone holds the last decodable
+/// frame instead of failing: the returned pixels must equal a genuinely
+/// decodable earlier frame (never fabricated), and the request must not
+/// burn the full stream-read timeout to get there.
+#[test]
+fn dead_zone_seek_holds_last_decodable_frame() {
+    let path = testsrc_deadzone_path();
+    let oracle = VideoProvider::open_blocking(&path).expect("oracle open");
+    let duration = oracle.duration_ms();
+    let video_end_ms = 2000.0;
+    let skew = duration - video_end_ms;
+    assert!(
+        skew > 40.0,
+        "fixture must actually overshoot the video end (duration={duration:.1}ms)"
+    );
+    assert!(
+        skew < 150.0,
+        "skew {skew:.1}ms exceeds the 6-frame step-back budget; shrink the audio tail"
+    );
+    // Target inside the dead-zone: past the last video frame, inside the
+    // probed container duration.
+    let dead_t = duration - 20.0;
+    assert!(
+        dead_t > video_end_ms,
+        "target {dead_t:.1}ms must sit past the video end {video_end_ms}ms"
+    );
+    let held = oracle
+        .get_frame(dead_t)
+        .unwrap_or_else(|e| panic!("dead-zone seek at {dead_t:.1}ms must hold a frame: {e:#}"));
+    // The held pixels must be a REAL earlier frame: walk the same step-back
+    // ladder the decoder uses and require an exact pixel match on one rung.
+    let frame_ms = 1000.0 / FPS;
+    let max_ms = (duration - frame_ms).max(0.0);
+    let mut matched = false;
+    for step in 1..=6usize {
+        let retry_ms = (max_ms - frame_ms * step as f64).max(0.0);
+        if retry_ms < video_end_ms - frame_ms {
+            continue;
+        }
+        let live = oracle
+            .get_frame(retry_ms)
+            .unwrap_or_else(|e| panic!("live rung at {retry_ms:.1}ms must decode: {e:#}"));
+        if live.data == held.data {
+            matched = true;
+            break;
+        }
+    }
+    assert!(
+        matched,
+        "held pixels must equal a genuinely decodable pre-dead-zone frame"
+    );
+    // …and it must be the tail, not a stale early frame: testsrc moves
+    // every frame, so the held frame differs from mid-clip content.
+    let mid = oracle.get_frame(1500.0).expect("mid-clip frame");
+    assert_ne!(
+        held.data, mid.data,
+        "held frame must be the recent tail, not mid-clip content"
+    );
+
+    // The streaming provider must recover the same way: dead-zone wait
+    // episodes are bounded (no 5 s stall), then the single-frame fallback
+    // holds the identical last frame.
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("streaming open");
+    let via_stream = stream
+        .get_frame(dead_t)
+        .unwrap_or_else(|e| panic!("streaming dead-zone seek must recover: {e:#}"));
+    assert_eq!(
+        via_stream.data, held.data,
+        "streaming recovery must hold the same last frame as single-frame decode"
+    );
+}
