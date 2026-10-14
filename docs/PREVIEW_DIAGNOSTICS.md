@@ -108,6 +108,13 @@ cannot loop); seeks/transports never retry a potentially stale position.
 `target=… type=audio` must never appear: the guard picks the playhead video
 clip instead, or prints nothing and waits for "Select a video clip".
 
+Durations below 0.5 ms are rejected by the reducer like zero (float dust —
+a 0.004 ms "transition" would otherwise format as `duration_ms=0.00` on a
+zero-width Shortened window). A stored zero/dust transition is skipped
+natively with `[NATIVE-PREVIEW][TRANSITION] … SKIPPED duration_ms=<exact>`:
+delete it and re-create with a real duration; the reducer will no longer
+store one.
+
 **Rust — dispatch** (`lib.rs` `octavius_dispatch`, `dispatch_content`):
 
 ```
@@ -150,8 +157,16 @@ fetch, `fx` pixel effects, `comp` compositing, `grade` global grading,
 no profiler needed for the first answer. `raster=` vs `out=` explains "tiny
 preview, why slow". `qbase=half` is EXPECTED mid-slider: a full-canvas
 interactive render cannot track a drag, so gesture intermediates render at
-half raster and the trailing refresh re-renders full quality. `raster=` well
-above `out=` with `qbase=full` is the case worth investigating. `skipped=[...]`
+half raster and the trailing refresh re-renders full quality. When the
+monitor is much smaller than the canvas the drag raster follows the display
+need below Half (down to the 0.4 floor) — effect + composite cost scale with
+raster pixels, then the result is downscaled anyway. `raster=` well
+above `out=` with `qbase=full` is the case worth investigating. `clips=e/v/r`
+is clip coverage: evaluated / evaluator-visible (audio excluded — kept for
+the mixer, never painted) / reached a compositing branch. `v=0 r=0` on a gap
+is normal; `v>0 r=0` fires a `BLACK-FRAME` warning (same `req=`) naming the
+timeline position and PNG size — correlate with `fetch FAILED` / `[DECODE]`
+above for the stage that lost the frame. `skipped=[...]`
 names clips that rendered black by name: a non-empty list with no error is the
 false-green case. `png=` size × frame
 rate bounds the IPC cost. `fetch FAILED:` means a present provider could not
@@ -178,12 +193,15 @@ itself a bug to report.
 
 ```
 [DECODE] attempt=1/3 path=... target_ms=9076.60 frame_too_small: 0 bytes (expected 307200)
-[DECODE] path=... target_ms=9076.60 near_end=true — all 3 attempts failed, retrying last-frame at 9076.67
+[DECODE] path=... target_ms=9076.60 near_end=true — all 3 attempts failed, hold-last-frame step 1/6 at 9043.27
+[DECODE] path=... hold-last-frame step 1 at 9043.27ms SUCCEEDED — holding last frame
 [DECODE] path=... target_ms=9076.60 output-seek fallback failed: status=... bytes=0 (expected 307200)
 [DECODE] path=... target_ms=9076.60 (duration=9.11s) — all decode strategies failed, failing the frame (no gray fallback)
 [DECODE] frame=73 clip=<id> synthetic fallback pixels rejected src=... local_time_ms=9076.60
 video.decode-output-seek            ← debug: recovered via the input-seek-free rung
-video.stream-read-timeout           ← warn: 5s without an in-tolerance frame
+video.decode-last-frame             ← debug: held an earlier real frame (requested + held timestamps logged)
+video.stream-read-timeout           ← warn: without an in-tolerance frame (5s normally, 800ms in the source-boundary dead-zone)
+video.stream-dead-zone-short-timeout ← debug: wait episode bounded to 800ms near the container end
 ```
 
 A failed decode is now an **error on every path** (`Ok(gray)` was retired):
