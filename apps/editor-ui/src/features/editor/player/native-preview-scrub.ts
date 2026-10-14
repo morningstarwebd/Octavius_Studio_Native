@@ -275,15 +275,19 @@ export function createNativePreviewScrubber(
 				const ageMs = Math.round(performance.now() - issuedAt);
 				const publishable =
 					image && deps.isEnabled() && !(deps.isPlaying?.() ?? false);
-				if (isNativeShell()) {
-					pvLog(
-						`req=${requestId} reason=${reason} done age=${ageMs}ms ` +
-							(image ? `${image.width}x${image.height} skipped=${(image.skipped_sources ?? []).length}` : "null") +
-							(publishable ? " PUBLISHED" : " suppressed") +
-							(image && !deps.isEnabled() ? " (disabled mid-flight)" : "") +
-							(image && (deps.isPlaying?.() ?? false) ? " (playing took over)" : ""),
-					);
-				}
+			if (isNativeShell()) {
+				const projRev = image && typeof (image as { revision?: unknown }).revision === "number"
+					? ` projrev=${(image as { revision?: number }).revision}`
+					: " projrev=-";
+				pvLog(
+					`req=${requestId} reason=${reason} done age=${ageMs}ms` +
+						projRev +
+						(image ? ` ${image.width}x${image.height} skipped=${(image.skipped_sources ?? []).length}` : " null") +
+						(publishable ? " PUBLISHED" : " suppressed") +
+						(image && !deps.isEnabled() ? " (disabled mid-flight)" : "") +
+						(image && (deps.isPlaying?.() ?? false) ? " (playing took over)" : ""),
+				);
+			}
 				if (publishable) deps.publish(image as NativePreviewImage);
 				target = queued;
 				queued = null;
