@@ -170,9 +170,14 @@ pub fn validate_snapshot(snapshot: &ExportSnapshot) -> ValidationResult {
                 ));
             }
         }
-        if transition.duration_ms <= 0.0 {
+        // Zero and float dust are both unplayable (sub-millisecond values
+        // take a zero-width Shortened window downstream). Literal threshold:
+        // this crate cannot import the evaluation const (dependency direction
+        // is evaluation → snapshot). Keep in sync with
+        // `transition_eval::MIN_TRANSITION_DURATION_MS`.
+        if transition.duration_ms < 0.5 {
             warnings.push(format!(
-                "Transition '{}' has non-positive duration ({}ms) — will be skipped",
+                "Transition '{}' has unplayable duration ({}ms < 0.5ms) — delete it and re-create with a real duration",
                 transition.id, transition.duration_ms
             ));
         }
