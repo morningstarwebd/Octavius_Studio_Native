@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::sync::Weak;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use symphonia::core::audio::{AudioBufferRef, Signal};
@@ -607,6 +609,30 @@ pub struct DecodeStallSummary {
     pub max_total_us: u64,
 }
 
+/// Marker text for preview-generation cancellation errors.
+///
+/// A provider whose installed cancel flag is set (the worker already targets
+/// a newer frame, a seek superseded this request) must fail FAST with this
+/// error instead of burning decode timeouts — and, crucially, callers must
+/// NOT record it as a decode failure. One canonical text (built only by
+/// [`preview_cancel_error`], matched only by [`is_preview_cancel_error`]) so
+/// the two sides cannot drift apart.
+pub const PREVIEW_CANCEL_MESSAGE: &str =
+    "stream wait cancelled: preview generation superseded mid-wait";
+
+/// Build the canonical preview-cancellation error.
+pub fn preview_cancel_error() -> anyhow::Error {
+    anyhow::anyhow!(PREVIEW_CANCEL_MESSAGE)
+}
+
+/// True when `e` (possibly wrapped in `.context()`) is a preview-generation
+/// cancellation rather than a genuine decode failure. Scans the full chain
+/// because providers add context between raising and returning.
+pub fn is_preview_cancel_error(e: &anyhow::Error) -> bool {
+    e.chain()
+        .any(|cause| cause.to_string().contains(PREVIEW_CANCEL_MESSAGE))
+}
+
 pub trait FrameProvider: Send + Sync {
     fn dimensions(&self) -> (u32, u32);
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame>;
@@ -895,6 +921,11 @@ pub struct VideoProvider {
     path: PathBuf,
     cache: std::sync::Mutex<HashMap<i64, VideoFrame>>,
     cache_size: usize,
+    /// Current render generation's cancellation flag (weak: the shell owns
+    /// it). Checked between decode rungs so a superseded request aborts
+    /// before burning the next ffmpeg spawn instead of after the whole
+    /// ladder. `None` (the default) decodes normally.
+    cancel_flag: std::sync::Mutex<Option<Weak<AtomicBool>>>,
 }
 
 impl VideoProvider {
@@ -917,6 +948,7 @@ impl VideoProvider {
             path: path.to_path_buf(),
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
+            cancel_flag: std::sync::Mutex::new(None),
         })
     }
 
@@ -953,6 +985,7 @@ impl VideoProvider {
             path: path.to_path_buf(),
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
+            cancel_flag: std::sync::Mutex::new(None),
         })
     }
 
@@ -963,6 +996,18 @@ impl VideoProvider {
 
     fn decode_frame_sync(&self, target_ms: f64) -> Result<VideoFrame> {
         self.decode_frame_sync_with_timeout(target_ms, FFMPEG_DECODE_TIMEOUT)
+    }
+
+    /// True when the installed render-generation flag (if any) has been set:
+    /// a newer request superseded this decode. Same weak-flag semantics as
+    /// the streaming wait — a dropped flag or no flag means "decode normally".
+    fn cancel_requested(&self) -> bool {
+        self.cancel_flag
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .and_then(|weak| weak.upgrade())
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
     }
 
     /// Decode with a caller-supplied per-attempt budget, clamped to
@@ -1004,6 +1049,20 @@ impl VideoProvider {
         let offsets = [0.0_f64, 0.5, 2.0];
 
         for (attempt, offset) in offsets.iter().enumerate() {
+            // Cooperative generation boundary: a superseded request must not
+            // burn another (up to 15 s) ffmpeg spawn for a frame nobody will
+            // display. Checked per rung — a run already in flight finishes,
+            // the next one never starts.
+            if self.cancel_requested() {
+                debug!(
+                    target: "native_preview",
+                    path = %self.path.display(),
+                    requested_source_ms = target_ms,
+                    attempt = attempt + 1,
+                    "video.decode-cancelled",
+                );
+                return Err(preview_cancel_error());
+            }
             let mut cmd = StdCommand::new(&ffmpeg);
             if *offset == 0.0 {
                 // Direct input seek — current approach
@@ -1116,18 +1175,40 @@ impl VideoProvider {
             });
         }
 
-        // All three seek strategies exhausted — try the last decodable frame
-        // as a hold-last-frame fallback (mirrors the preview's HTMLVideoElement
-        // clamp / clip_eval trim clamp, and avoids returning near-black for
-        // the outgoing tail of BETWEEN transitions on butt-joined clips).
+        // All three seek strategies exhausted — step back through the last
+        // decodable frames as a hold-last-frame fallback (mirrors the
+        // preview's HTMLVideoElement clamp / clip_eval trim clamp, and avoids
+        // returning near-black for the outgoing tail of BETWEEN transitions
+        // on butt-joined clips).
+        //
+        // A single retry at `max_ms` is NOT enough: the container duration
+        // routinely overshoots the video stream end by several frames
+        // (observed: duration 9.11s, last packet pts 9.0757s — a ~35ms
+        // dead-zone), so `duration - 1 frame` itself decodes to zero bytes.
+        // Each step seeks to a strictly earlier, real timestamp — never a
+        // fabricated frame — and the first success wins with byte-exact
+        // pixels from that timestamp.
         if near_end || original_target_ms > max_ms {
-            let last_frame_ms = max_ms;
-            if (last_frame_ms - target_ms).abs() > 0.5 {
+            // Bounded: 6 input-seek spawns worst case, each failing fast past
+            // EOF, and only on this near-end path. The output-seek fallback
+            // below is untouched for non-dead-zone failures (FLV quirk).
+            const HOLD_LAST_STEPS: usize = 6;
+            for step in 1..=HOLD_LAST_STEPS {
+                let retry_ms = (max_ms - frame_duration_ms * step as f64).max(0.0);
+                if self.cancel_requested() {
+                    debug!(
+                        target: "native_preview",
+                        path = %self.path.display(),
+                        requested_source_ms = target_ms,
+                        "video.decode-cancelled",
+                    );
+                    return Err(preview_cancel_error());
+                }
                 warn!(
-                    "[DECODE] path={} target_ms={:.2} near_end={} — all 3 attempts failed, retrying last-frame at {:.2}",
-                    self.path.display(), target_ms, near_end, last_frame_ms,
+                    "[DECODE] path={} target_ms={:.2} near_end={} — all 3 attempts failed, hold-last-frame step {}/{} at {:.2}",
+                    self.path.display(), target_ms, near_end, step, HOLD_LAST_STEPS, retry_ms,
                 );
-                let time_sec = last_frame_ms / 1000.0;
+                let time_sec = retry_ms / 1000.0;
                 let mut cmd = StdCommand::new(&ffmpeg);
                 cmd.arg("-hide_banner")
                     .arg("-loglevel")
@@ -1147,8 +1228,8 @@ impl VideoProvider {
                 if let Ok(output) = out {
                     if output.status.success() && output.stdout.len() == expected {
                         warn!(
-                            "[DECODE] path={} last-frame retry at {:.2}ms SUCCEEDED — holding last frame",
-                            self.path.display(), last_frame_ms,
+                            "[DECODE] path={} hold-last-frame step {} at {:.2}ms SUCCEEDED — holding last frame",
+                            self.path.display(), step, retry_ms,
                         );
                         // Phase 0 frame-identity trace (diagnostic only).
                         // Note `pts_ms` carries `target_ms` (existing
@@ -1159,7 +1240,8 @@ impl VideoProvider {
                             target: "native_preview",
                             requested_source_ms = original_target_ms,
                             decoded_pts_ms = target_ms,
-                            last_frame_ms = last_frame_ms,
+                            retry_ms = retry_ms,
+                            hold_step = step,
                             "video.decode-last-frame",
                         );
                         return Ok(VideoFrame {
@@ -1181,6 +1263,15 @@ impl VideoProvider {
         // decode from 0), so it runs only after every input-seek strategy and
         // the near-end retry have failed.
         {
+            if self.cancel_requested() {
+                debug!(
+                    target: "native_preview",
+                    path = %self.path.display(),
+                    requested_source_ms = target_ms,
+                    "video.decode-cancelled",
+                );
+                return Err(preview_cancel_error());
+            }
             let mut cmd = StdCommand::new(&ffmpeg);
             cmd.arg("-hide_banner")
                 .arg("-loglevel")
@@ -1262,6 +1353,18 @@ impl FrameProvider for VideoProvider {
     }
     fn fps(&self) -> f64 {
         self.fps
+    }
+
+    /// Install (or clear) the render generation's cancellation flag; the
+    /// one-shot decode ladder observes it between rungs. Weak reference, so
+    /// a dropped generation can never pin the flag alive — and a dead weak
+    /// reference simply decodes normally.
+    fn set_cancel_flag(&self, cancel: Option<Arc<AtomicBool>>) {
+        *self
+            .cancel_flag
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            cancel.map(|flag| Arc::downgrade(&flag));
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
@@ -1897,8 +2000,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn synthetic_fallback_detector_accepts_only_uniform_16_frames() {
-        // The all-16 frame is the retired gray fallback's signature: the
+    fn synthetic_fallback_detector_accepts_only_uniform_16_frames() {        // The all-16 frame is the retired gray fallback's signature: the
         // detector must catch it while never tripping on real pixels, solid
         // black (decode of actual black), or empty buffers.
         let gray = VideoFrame { width: 2, height: 2, data: vec![16u8; 16], pts_ms: 0.0 };
@@ -1913,6 +2015,63 @@ mod tests {
             let frame = VideoFrame { width: 2, height: 2, data, pts_ms: 0.0 };
             assert!(!is_synthetic_fallback(&frame), "must not flag real pixels");
         }
+    }
+
+    #[test]
+    fn preview_cancel_error_survives_context_and_is_detected() {
+        // The sentinel is the contract between providers (raise) and the
+        // renderer (recognize): it must survive `.context()` wrapping, and
+        // genuine failures — including lookalike text — must not match.
+        assert!(is_preview_cancel_error(&preview_cancel_error()));
+        let wrapped = Err::<(), _>(preview_cancel_error())
+            .context("decode rung 2")
+            .unwrap_err();
+        assert!(
+            is_preview_cancel_error(&wrapped),
+            "context wrapping must not hide cancellation"
+        );
+        let genuine =
+            anyhow::anyhow!("[DECODE] ffmpeg returned no decodable frame after all strategies");
+        assert!(!is_preview_cancel_error(&genuine));
+        let lookalike = anyhow::anyhow!("preview generation superseded mid-decode");
+        assert!(
+            !is_preview_cancel_error(&lookalike),
+            "only the full canonical text matches, not fragments"
+        );
+    }
+
+    #[test]
+    fn video_provider_cancel_flag_protocol_installs_and_clears() {
+        // Same weak-flag semantics as the streaming wait: install observes a
+        // live set flag, clearing (or a dropped flag) decodes normally. Built
+        // literally — no probe, no ffmpeg — so the mechanics stay fast and
+        // environment-independent.
+        let provider = VideoProvider {
+            width: 2,
+            height: 2,
+            duration_ms: 1000.0,
+            fps: 30.0,
+            path: PathBuf::from("x.mp4"),
+            cache: std::sync::Mutex::new(HashMap::new()),
+            cache_size: 32,
+            cancel_flag: std::sync::Mutex::new(None),
+        };
+        assert!(!provider.cancel_requested());
+        let flag = Arc::new(AtomicBool::new(false));
+        provider.set_cancel_flag(Some(flag.clone()));
+        assert!(!provider.cancel_requested(), "unset flag waits normally");
+        flag.store(true, Ordering::Release);
+        assert!(provider.cancel_requested(), "set flag must abort between rungs");
+        provider.set_cancel_flag(None);
+        assert!(!provider.cancel_requested(), "clearing restores normal decode");
+        // A dropped generation: only the weak reference remains, so the
+        // upgrade fails and the decode proceeds normally.
+        let doomed = Arc::new(AtomicBool::new(true));
+        provider.set_cancel_flag(Some(doomed));
+        assert!(
+            !provider.cancel_requested(),
+            "a dead weak flag must never abort"
+        );
     }
 
     #[cfg(windows)]
