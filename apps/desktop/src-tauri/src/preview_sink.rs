@@ -438,6 +438,10 @@ impl PreviewSink for PngPreviewSink {
             height: frame.height,
             png_base64,
             skipped_sources: frame.skipped_sources,
+            // The same revision the render worker stamped on the ring
+            // descriptor: lets the UI attribute a delivered playback frame to
+            // the project state it was rendered from (stale-frame diagnosis).
+            revision: descriptor.revision(),
         };
         let _emit_t0 = Instant::now();
         let _ = app.emit("octavius://preview-frame", payload);
