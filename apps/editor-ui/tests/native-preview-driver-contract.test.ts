@@ -65,6 +65,8 @@ const SAMPLE_FRAME: NativeRenderedFrame = {
 	// Non-empty on purpose: an empty list would let the field be dropped without
 	// any assertion noticing.
 	skipped_sources: ["blob:http://localhost/abc"],
+	// Proves which slider value a delivered frame represents (scrub path).
+	revision: 41,
 };
 
 interface RecordedCall {
@@ -219,10 +221,10 @@ test("the config payload is exactly the three Rust PreviewConfig fields", () => 
 	);
 });
 
-test("the rendered-frame payload is exactly the four Rust RenderedFrameView fields", () => {
+test("the rendered-frame payload is exactly the five Rust RenderedFrameView fields", () => {
 	assert.deepEqual(
 		[...NATIVE_RENDERED_FRAME_FIELDS],
-		["width", "height", "png_base64", "skipped_sources"],
+		["width", "height", "png_base64", "skipped_sources", "revision"],
 	);
 	assert.deepEqual(
 		[...NATIVE_RENDERED_FRAME_FIELDS].sort(),
@@ -234,6 +236,9 @@ test("the rendered-frame payload is exactly the four Rust RenderedFrameView fiel
 	// the user is inspecting a still frame — so it must be able to say which
 	// clips it is missing, or a black monitor reports as fully native.
 	assert.deepEqual(SAMPLE_FRAME.skipped_sources, ["blob:http://localhost/abc"]);
+	// And which project revision it was rendered from, so a log proves which
+	// slider value reached the screen — not just that the renderer ran.
+	assert.equal(SAMPLE_FRAME.revision, 41);
 });
 
 test("a rendered frame decodes to a real PNG", () => {
