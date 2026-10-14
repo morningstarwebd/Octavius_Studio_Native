@@ -71,6 +71,12 @@ pub struct TransitionOverlap {
 
 // ─── Window Computation ───────────────────────────────────────────────────────
 
+/// Minimum playable transition duration in ms. Below half a millisecond no
+/// value can play as a transition (one 60 fps frame is 16.7 ms); such values
+/// are float dust from drag/resize math. Mirrors MIN_TRANSITION_DURATION_MS
+/// in the TS reducer (`transition-overlap.ts`), which refuses to store them.
+pub const MIN_TRANSITION_DURATION_MS: f64 = 0.5;
+
 fn compute_presentation_window(
     alignment: &str,
     duration_ms: f64,
@@ -191,7 +197,10 @@ pub fn compute_transition_overlap(
     outgoing_clip: Option<&ner_snapshot::Clip>,
     incoming_clip: Option<&ner_snapshot::Clip>,
 ) -> TransitionOverlap {
-    if transition.duration_ms <= 0.0 {
+    // Zero and float dust both mean "no transition": an empty presentation
+    // window and an Unrenderable render window, so no frame can fall inside
+    // and no blend is ever stamped. (See MIN_TRANSITION_DURATION_MS.)
+    if transition.duration_ms < MIN_TRANSITION_DURATION_MS {
         return TransitionOverlap {
             presentation_window: PresentationWindow {
                 start: 0.0,
@@ -382,7 +391,27 @@ pub fn evaluate_transitions(
     is_representative: bool,
 ) {
     for transition in &project.transitions {
-        if transition.duration_ms <= 0.0 {
+        // Zero AND float dust are both unplayable. Zero never reaches the log
+        // line below (this skip); dust (0 < d < 0.5 ms) WOULD take the nonzero
+        // path and format as duration_ms=0.00 on a zero-width Shortened window
+        // — the confusing terminal line this guards. Name the offender (at
+        // representative frames only) so the terminal explains the missing
+        // blend: which transition, its exact stored duration, and the fix
+        // (delete and re-create with a real duration — never invent one).
+        // Mirrors MIN_TRANSITION_DURATION_MS in the TS reducer, which refuses
+        // to store such values going forward.
+        if transition.duration_ms < MIN_TRANSITION_DURATION_MS {
+            if is_representative {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][TRANSITION] transition={} kind={} SKIPPED duration_ms={:.4} (unplayable: zero or sub-millisecond dust) outgoing={} incoming={:?}",
+                    transition.id,
+                    transition.kind,
+                    transition.duration_ms,
+                    transition.outgoing_clip_id,
+                    transition.incoming_clip_id,
+                );
+            }
             continue;
         }
 
@@ -765,6 +794,36 @@ mod tests {
         assert!((overlap.render_window.duration - 500.0).abs() < 1e-9);
         assert!((overlap.render_window.start - 8859.0).abs() < 1e-9);
         assert!((overlap.render_window.end - 9359.0).abs() < 1e-9);
+    }
+
+    /// Zero and float dust are both unplayable: no presentation window, no
+    /// render window, no handles. Dust (0 < d < 0.5 ms) previously took the
+    /// nonzero path and formatted as duration_ms=0.00 on a zero-width
+    /// Shortened window — the confusing terminal line. Exactly 0.5 ms (the
+    /// threshold) still renders normally.
+    #[test]
+    fn zero_and_dust_durations_are_unrenderable() {
+        let a = make_clip("clip-a", (0.0, 9109.0), (0.0, 9109.0));
+        let b = make_clip("clip-b", (9109.0, 18218.0), (0.0, 9109.0));
+        for dust in [0.0, 0.004, 0.499] {
+            let t = make_transition(dust);
+            let overlap = compute_transition_overlap(&t, Some(&a), Some(&b));
+            assert_eq!(
+                std::format!("{:?}", overlap.render_window.status),
+                "Unrenderable",
+                "duration {dust} must not produce a window"
+            );
+            assert_eq!(overlap.render_window.duration, 0.0);
+            assert_eq!(overlap.left_handle, 0.0);
+            assert_eq!(overlap.right_handle, 0.0);
+        }
+        let t = make_transition(0.5);
+        let overlap = compute_transition_overlap(&t, Some(&a), Some(&b));
+        assert_eq!(
+            std::format!("{:?}", overlap.render_window.status),
+            "Renderable"
+        );
+        assert!((overlap.render_window.duration - 0.5).abs() < 1e-9);
     }
 
     /// Progress must be non-zero inside the render window for butt-joined
