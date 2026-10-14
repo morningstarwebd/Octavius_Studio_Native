@@ -53,6 +53,15 @@ const FORWARD_DISCARD_MAX_FRAMES: i64 = 90;
 /// [`FFMPEG_DECODE_TIMEOUT`] for first-frame arrival instead.
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Wait-episode bound for requests inside the source-boundary dead-zone
+/// (last ~7 frames of the container duration). There the video stream may
+/// already be exhausted while the container claims more media, and a child
+/// can stall without frames or EOF. 800 ms still covers any healthy local
+/// seek many times over; on expiry the single-frame fallback (with
+/// hold-last-frame step-back) takes over instead of blocking preview work
+/// for the full 5 s.
+const DEAD_ZONE_READ_TIMEOUT: Duration = Duration::from_millis(800);
+
 /// One-shot switch for per-`get_frame` stall diagnosis. Off by default:
 /// production pays a single atomic load per call and nothing else. The
 /// harness enables it around reproduction runs and drains the records after.
@@ -529,7 +538,18 @@ impl StreamingVideoProvider {
             path: self.path.clone(),
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
+            cancel_flag: Mutex::new(None),
         };
+        // The fallback ladder is part of the same supersede-able wait:
+        // forward the installed flag so a mid-fallback supersede aborts
+        // between rungs instead of after the whole rescue decode.
+        let live = self
+            .cancel_flag
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .and_then(|weak| weak.upgrade());
+        provider.set_cancel_flag(live);
         provider.decode_frame_sync_with_timeout(target_ms, FFMPEG_DECODE_TIMEOUT)
     }
 }
@@ -666,6 +686,30 @@ impl FrameProvider for StreamingVideoProvider {
         let mut cancelled = false;
         let served = {
             let mut state = self.state.lock().unwrap();
+            // Dead-zone short timeout (source-boundary fix): within ~7
+            // frames of the container end the video stream itself may
+            // already be exhausted (container duration > stream end —
+            // observed 9.11s vs last packet 9.0757s). A child spawned there
+            // can produce nothing — neither frames nor EOF — parking this
+            // request for the whole STREAM_READ_TIMEOUT (5 s) before the
+            // fallback runs. Bound the wait episode here so the
+            // single-frame fallback (which holds the last decodable frame
+            // via step-back) takes over promptly. A live stream that
+            // already covers the target (sequential tail playback) keeps
+            // the full timeout — frames are flowing, nothing is skipped.
+            let dead_zone = target_ms >= self.duration_ms - frame_duration_ms * 7.0
+                && !Self::stream_covers(&state, target_ms, frame_duration_ms);
+            let read_timeout = if dead_zone {
+                debug!(
+                    target: "native_preview",
+                    requested_source_ms = time_ms,
+                    target_ms = target_ms,
+                    "video.stream-dead-zone-short-timeout",
+                );
+                DEAD_ZONE_READ_TIMEOUT
+            } else {
+                STREAM_READ_TIMEOUT
+            };
             if !Self::stream_covers(&state, target_ms, frame_duration_ms) {
                 covered = false;
                 if let StreamState::Live(stream) = &mut *state {
@@ -696,7 +740,7 @@ impl FrameProvider for StreamingVideoProvider {
             // this diagnoses. One deadline bounds the whole episode, matching
             // the old single-shot timeout semantics.
             let wait_t0 = std::time::Instant::now();
-            let deadline = wait_t0 + STREAM_READ_TIMEOUT;
+            let deadline = wait_t0 + read_timeout;
             let mut buf = shared.buf.lock().unwrap();
             let outcome = loop {
                 // Discard stale frames EVERY round and wake the reader when
@@ -774,10 +818,10 @@ impl FrameProvider for StreamingVideoProvider {
                     // Superseded mid-wait: fail fast with NO fallback decode.
                     // A 15 s single-frame rescue for a frame nobody will
                     // display is exactly the worker freeze this observes.
+                    // Canonical sentinel (see `crate::preview_cancel_error`)
+                    // so renderers recognize cancellation vs failure.
                     ok = false;
-                    Err(anyhow::anyhow!(
-                        "stream wait cancelled: preview generation superseded mid-wait"
-                    ))
+                    Err(crate::preview_cancel_error())
                 } else {
                     // Dead or stalled stream: park it (reopens lazily on the next
                     // request) and serve this frame through single-frame decode.
