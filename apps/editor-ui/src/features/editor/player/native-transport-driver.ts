@@ -234,6 +234,7 @@ export function applyNativeTransport(
 		return false;
 	}
 	const sequence = transportSequence(t);
+	let sequenceAdvanced = false;
 	if (sequence !== null) {
 		if (appliedTransportSequence !== null && sequence < appliedTransportSequence) {
 			return false;
@@ -244,6 +245,7 @@ export function applyNativeTransport(
 		// are the one legitimate decrease.
 		const isNewTransition =
 			appliedTransportSequence === null || sequence > appliedTransportSequence;
+		if (isNewTransition) sequenceAdvanced = true;
 		if (!isNewTransition && t.playing && lastAppliedPlaying) {
 			const loop = lastAppliedLoop;
 			const loopWrap =
@@ -264,6 +266,18 @@ export function applyNativeTransport(
 	// stream frames as they arrive.
 	const wasPlaying = lastAppliedPlaying;
 	const resumedPlaying = t.playing && !wasPlaying;
+	// Outcome record for the intent logged in `driveNativeTransport`: without
+	// this, the log shows what was ASKED (play/pause/seek) but never what
+	// LANDED — the exact gap behind "button says paused, playhead keeps
+	// moving". Gated on new transitions (ticks share a sequence), so steady
+	// playback costs one line per transition, not ~30/sec.
+	const transitioned =
+		sequenceAdvanced || sequence === null || t.playing !== wasPlaying;
+	if (isNativeShell() && transitioned) {
+		pvLog(
+			`transport applied src=${source} seq=${sequence ?? "-"} playing=${t.playing} playhead=${t.playhead_ms}ms`,
+		);
+	}
 	lastAppliedPlayheadMs = t.playhead_ms;
 	lastAppliedPlaying = t.playing;
 	lastAppliedLoop = {
