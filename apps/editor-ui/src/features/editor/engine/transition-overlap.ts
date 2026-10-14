@@ -166,6 +166,15 @@ function computeIncomingHandle(
 }
 
 /**
+ * Minimum storable transition duration in ms. Below half a millisecond no
+ * value can play as a transition (one 60 fps frame is 16.7 ms); such values
+ * are float dust from drag/resize math. Stored dust formats as
+ * duration_ms=0.00 in native logs while taking the nonzero evaluation path
+ * (Shortened, zero-width window), so the reducers reject it like zero.
+ */
+export const MIN_TRANSITION_DURATION_MS = 0.5;
+
+/**
  * Clamp a requested transition duration to the maximum valid duration.
  *
  * - IN / OUT edge transitions are bounded by the clip's own display duration.
