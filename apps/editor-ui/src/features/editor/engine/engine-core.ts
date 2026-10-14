@@ -30,6 +30,7 @@ import {
   computeAvailableOutgoingHandle,
   computeAvailableIncomingHandle,
   clampTransitionDuration,
+  MIN_TRANSITION_DURATION_MS,
 } from "./transition-overlap";
 import { computeTrimEdge } from "./trim-logic";
 import { planRippleDelete, applyRippleDeletePlan } from "./ripple-delete";
@@ -2314,7 +2315,11 @@ function reducer(state: Project, command: EditorCommand): Project {
       );
 
       // Reject if there is no valid duration (e.g. zero-duration clip, no handles).
-      if (effectiveDuration <= 0) return state;
+      // Sub-millisecond durations are float dust, not transitions: 0.004 ms
+      // formats as duration_ms=0.00 in native logs while taking the nonzero
+      // path (Shortened, zero-width window). One 60 fps frame is 16.7 ms, so
+      // nothing below half a millisecond can ever play as a transition.
+      if (effectiveDuration < MIN_TRANSITION_DURATION_MS) return state;
 
       const transitionId = nanoid();
       const handleWarning = durationMs > effectiveDuration;
@@ -2377,7 +2382,41 @@ function reducer(state: Project, command: EditorCommand): Project {
       const existing = state.transitions[transitionId];
       if (!existing) return state;
 
-      const updated = { ...existing, ...changes };
+      let updated = { ...existing, ...changes };
+
+      // Duration changes go through the same clamp as APPLY_TRANSITION.
+      // Without this, resize/drag/AI paths can store durationMs: 0 (or more
+      // than the handles allow) verbatim, and the native evaluator then
+      // reports a zero-duration transition with zero handles. A duration
+      // that clamps to <= 0 is rejected — never stored.
+      if (changes.durationMs !== undefined) {
+        const outgoing = state.clips[existing.outgoingClipId];
+        if (!outgoing) return state;
+        const incoming = existing.incomingClipId
+          ? (state.clips[existing.incomingClipId] ?? null)
+          : null;
+        const leftHandleMs = computeAvailableOutgoingHandle(outgoing);
+        const rightHandleMs = incoming ? computeAvailableIncomingHandle(incoming) : 0;
+        const clipDisplayDurationMs = outgoing.display.to - outgoing.display.from;
+        const effectiveDuration = clampTransitionDuration(
+          changes.durationMs,
+          existing.placement,
+          changes.alignment ?? existing.alignment,
+          leftHandleMs,
+          rightHandleMs,
+          clipDisplayDurationMs,
+        );
+        if (effectiveDuration < MIN_TRANSITION_DURATION_MS) return state;
+        updated = {
+          ...updated,
+          durationMs: effectiveDuration,
+          handles: {
+            leftAvailableMs: leftHandleMs,
+            rightAvailableMs: rightHandleMs,
+            warning: changes.durationMs > effectiveDuration,
+          },
+        };
+      }
 
       // Do NOT modify clip display ranges — clips keep their original positions.
       // The overlap window is computed at render time from alignment + cut point.
