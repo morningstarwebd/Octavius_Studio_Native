@@ -24,7 +24,7 @@ import {
   type Clip,
   type Project,
 } from "../src/features/editor/engine/engine-core";
-import { applyTransition } from "../src/features/editor/engine/commands";
+import { applyTransition, updateTransition } from "../src/features/editor/engine/commands";
 import {
   ADJUSTMENT_DEFS,
   isAdjustmentKey,
@@ -133,6 +133,71 @@ test("APPLY_TRANSITION on a video clip is stored", () => {
     const stored = Object.values(engineStore.getState().transitions);
     assert.equal(stored.length, 1);
     assert.equal(stored[0].outgoingClipId, v1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// UPDATE_TRANSITION duration clamp (zero-duration source fix)
+// ---------------------------------------------------------------------------
+
+function seedOutTransition(): { project: Project; id: string } {
+  const { project, v1 } = seedProject();
+  return withProject(project, () => {
+    engineStore.dispatch(
+      applyTransition(v1, null, "wipe", 500, {}, { placement: "OUT" }) as never,
+      { skipHistory: true },
+    );
+    const state = engineStore.getState();
+    return { project: state, id: Object.keys(state.transitions)[0] };
+  });
+}
+
+test("UPDATE_TRANSITION with durationMs 0 is rejected, never stored", () => {
+  const { project, id } = seedOutTransition();
+  withProject(project, () => {
+    engineStore.dispatch(updateTransition(id, { durationMs: 0 }) as never, {
+      skipHistory: true,
+    });
+    // Stored duration is untouched (500) — a zero duration must never reach
+    // the native evaluator, which would report duration_ms=0 / zero handles.
+    assert.equal(engineStore.getState().transitions[id].durationMs, 500);
+  });
+});
+
+test("UPDATE_TRANSITION with sub-millisecond dust is rejected like zero", () => {
+  const { project, id } = seedOutTransition();
+  withProject(project, () => {
+    // 0.004 ms formats as duration_ms=0.00 in native logs while taking the
+    // nonzero path (Shortened, zero-width window) — unplayable either way.
+    engineStore.dispatch(updateTransition(id, { durationMs: 0.004 }) as never, {
+      skipHistory: true,
+    });
+    assert.equal(engineStore.getState().transitions[id].durationMs, 500);
+  });
+});
+
+test("UPDATE_TRANSITION clamps an over-long duration and flags the warning", () => {
+  const { project, id } = seedOutTransition();
+  withProject(project, () => {
+    // OUT edge on a 2000 ms clip: max representable is 2000.
+    engineStore.dispatch(updateTransition(id, { durationMs: 5000 }) as never, {
+      skipHistory: true,
+    });
+    const t = engineStore.getState().transitions[id];
+    assert.equal(t.durationMs, 2000);
+    assert.equal(t.handles.warning, true);
+  });
+});
+
+test("UPDATE_TRANSITION without a duration change passes through", () => {
+  const { project, id } = seedOutTransition();
+  withProject(project, () => {
+    engineStore.dispatch(updateTransition(id, { easing: "linear" }) as never, {
+      skipHistory: true,
+    });
+    const t = engineStore.getState().transitions[id];
+    assert.equal(t.easing, "linear");
+    assert.equal(t.durationMs, 500);
   });
 });
 
