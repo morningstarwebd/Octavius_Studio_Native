@@ -450,6 +450,12 @@ impl AppState {
 /// 224×399 monitor). So a drag render uses the display need when it is
 /// SMALLER than Half, and Half when the monitor needs more; Full stills
 /// always render at need-or-1.0 exactly as before.
+///
+/// Drag floor is lower than the streaming governor floor: a 224×399 monitor
+/// needs ~0.31 of a 720×1280 canvas, and forcing 0.4 renders 288×512 (65%
+/// more pixels than the monitor paints) on every slider tick. The trailing
+/// revision refresh restores Full, so the gesture intermediate may be soft —
+/// it must be fast.
 pub(crate) fn still_raster_scale(
     reason: Option<&str>,
     out_w: u32,
@@ -461,7 +467,7 @@ pub(crate) fn still_raster_scale(
         .max(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
         .min(1.0);
     match reason {
-        Some("drag") => need.clamp(MIN_RASTER_SCALE, PreviewQuality::Half.scale()),
+        Some("drag") => need.clamp(DRAG_MIN_RASTER_SCALE, PreviewQuality::Half.scale()),
         _ => {
             let quality = PreviewQuality::Full;
             quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
@@ -845,6 +851,12 @@ pub struct PreviewFrame {
     /// `details.src` of every clip the renderer had to skip. Sorted.
     #[serde(default)]
     pub skipped_sources: Vec<String>,
+    /// Snapshot revision the worker rendered from. The on-demand still path
+    /// has carried this since the display-path fix; the live stream did not,
+    /// so a playback freeze could never attribute its last delivered frame to
+    /// a project state. Defaulted so older frontends keep parsing.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -4672,6 +4684,13 @@ impl AppState {
         // Bumps the render generation so an in-flight paused one-shot render
         // is superseded instead of racing the new live frames.
         self.bump_preview_generation();
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][TRANSPORT] play playhead={:.2}ms seq={} gen={}",
+            t.playhead_ms,
+            t.sequence,
+            self.preview_generation.load(Ordering::Acquire),
+        );
         t
     }
 
@@ -4693,6 +4712,13 @@ impl AppState {
         self.audio.lock().pause();
         // Park the preview workers until the next transition.
         self.bump_preview_generation();
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][TRANSPORT] pause playhead={:.2}ms seq={} gen={}",
+            t.playhead_ms,
+            t.sequence,
+            self.preview_generation.load(Ordering::Acquire),
+        );
         t
     }
 
@@ -5260,6 +5286,7 @@ impl AppState {
             // a frame missing such a clip with an empty skip list is the
             // false green this diagnostic exists to prevent.
             skipped_sources: skipped,
+            revision,
         })
     }
 }
@@ -5618,11 +5645,18 @@ pub struct RenderedFrameView {
     pub width: u32,
     pub height: u32,
     pub png_base64: String,
-    /// See `PreviewFrame::skipped_sources` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the same fact for the scrub/seek
+    /// See `PreviewFrame::skipped_sources` — the same fact for the scrub/seek
     /// path, which is the one that paints while paused (i.e. exactly when the
     /// user is inspecting a still frame and deciding whether it looks right).
     #[serde(default)]
     pub skipped_sources: Vec<String>,
+    /// Project snapshot revision this frame was rendered from. Proves which
+    /// slider value a delivered frame represents: the scrub path logs
+    /// `done ... rev=<n> PUBLISHED` and the overlay reports the decoded rev,
+    /// closing the "renderer worked but did it display" gap. Defaults to 0
+    /// for payloads from an older shell.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 /// One delivered preview frame, cloned out of the tap for analysis.
@@ -6071,7 +6105,53 @@ fn octavius_audio_waveform_bytes(
 ) -> Result<WaveformBytesView, String> {
     // Same base the mixer resolves against: one interpretation of storage.
     let dir = state.sync_project_assets()?;
-    let path = octavius_media::contain_native_asset(&native_path, &dir)?;
+    let path = match octavius_media::contain_native_asset(&native_path, &dir) {
+        Ok(path) => path,
+        Err(escape)
+            if escape.contains("escapes the project assets dir")
+                && std::path::Path::new(native_path.trim()).is_absolute() =>
+        {
+            // Project-identity move: the stored nativePath names a real file
+            // under a DIFFERENT project id (duplicate/relocate keeps the old
+            // absolute path) while the active scope points at this project's
+            // dir. The mixer (`resolve_clip_media`) still plays the old file
+            // by its absolute path, so the waveform would go silent while
+            // audio plays — same clip, two truths. Fall back to the SAME file
+            // NAME inside the CURRENT assets dir when it exists there
+            // (re-import/copy lands it there); the fallback is still
+            // contained, so the path-safety check is not weakened. Otherwise
+            // return the original escape error, naming both dirs.
+            let name = std::path::Path::new(native_path.trim())
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let candidate = dir.join(&name);
+            if !name.is_empty() && candidate.is_file() {
+                let resolved = candidate.canonicalize().map_err(|e| {
+                    format!("nativePath does not name a file: {}: {e}", candidate.display())
+                })?;
+                let base = dir.canonicalize().map_err(|e| {
+                    format!("project assets dir is unreadable ({}): {e}", dir.display())
+                })?;
+                if !resolved.starts_with(&base) {
+                    return Err(escape);
+                }
+                tracing::info!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][WAVEFORM] nativePath moved projects, using {} instead of {}",
+                    resolved.display(),
+                    native_path.trim(),
+                );
+                resolved
+            } else {
+                return Err(format!(
+                    "{escape} (active scope {}; hint: the file lives under another project id — re-import or copy it into this project's assets dir)",
+                    dir.display(),
+                ));
+            }
+        }
+        Err(other) => return Err(other),
+    };
     let size_bytes = std::fs::metadata(&path)
         .map_err(|e| format!("cannot stat {}: {e}", path.display()))?
         .len();
@@ -7105,6 +7185,12 @@ fn snapshot_rebuilder_main(app: tauri::AppHandle) {
 /// stops being a preview: an illegible blur costs the same smoothness as a
 /// dropped frame while hiding what it is trying to show.
 const MIN_RASTER_SCALE: f64 = 0.4;
+/// Floor for gesture-intermediate (`reason="drag"`) still rasters. Lower
+/// than the streaming governor floor on purpose: the drag raster follows the
+/// display need down to this, so a small monitor never pays for pixels it
+/// downscales away on every slider tick. The trailing revision refresh
+/// restores Full sharpness after release.
+const DRAG_MIN_RASTER_SCALE: f64 = 0.25;
 /// Scheduling/ring slack on top of measured render + sink latency before
 /// pixels can paint, in microseconds (~half a frame at 30 fps).
 const PRESENT_SLACK_US: f64 = 16_000.0;
@@ -7136,6 +7222,21 @@ fn governor_step_up(current: f64) -> f64 {
         .copied()
         .find(|rung| *rung > current + f64::EPSILON)
         .unwrap_or(1.0)
+}
+
+/// Warn throttle for the render worker's consecutive-issue streak (render
+/// errors, snapshot misses, hard fetch failures, black coverage): the 1st
+/// and every 60th issue log, so a persistent stall is visible at info level
+/// without spamming per frame. Pure so the cadence is unit-testable.
+fn warn_on_issue_streak(issues: u64) -> bool {
+    issues == 1 || issues % 60 == 0
+}
+
+/// Info throttle for the fast-hold streak (decoder stalled, monitor parked
+/// on its last frame): silent under ~1 s of holding, then every ~5 s. Pure
+/// so the cadence is unit-testable.
+fn info_on_hold_streak(holds: u64) -> bool {
+    holds == 30 || (holds > 30 && holds % 150 == 0)
 }
 
 /// Render worker ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â owns the actual cancellable preview render call.
@@ -7188,6 +7289,16 @@ fn render_worker_main(app: tauri::AppHandle) {
     // plan refuses falls through to the generic path below with zero
     // behavior change.
     let mut fast_cache = preview_pipeline::FastPathCache::new();
+    // Consecutive-issue accounting (diagnostic only): one failed render is
+    // benign, but a STREAK with zero publications is the frozen-monitor
+    // signature — and every one of these paths used to be silent at info
+    // level. The first and every 60th issue warn; any publication resets.
+    let mut consecutive_issues: u64 = 0;
+    // Consecutive fast-hold iterations (peek-or-hold served nothing): brief
+    // holds are the normal decode-gap rule, but a streak means the decoder
+    // is stalled while the clock advances and the monitor sits on its last
+    // frame. Info-logged from ~1 s of holding, then every ~5 s.
+    let mut hold_streak: u64 = 0;
     loop {
         let now = std::time::Instant::now();
         if let Some(remaining) = next_tick.checked_duration_since(now) {
@@ -7393,6 +7504,8 @@ fn render_worker_main(app: tauri::AppHandle) {
                 match state.preview_delivery.publish(rendered, control) {
                     Ok(descriptor) => {
                         trace_counter(state.inner(), "render-loop.published");
+                        consecutive_issues = 0;
+                        hold_streak = 0;
                         state.perf.note_publish();
                         tracing::debug!(
                             target: "native_preview",
@@ -7434,6 +7547,14 @@ fn render_worker_main(app: tauri::AppHandle) {
                 Some(s) => s,
                 None => {
                     trace_counter(state.inner(), "render-loop.snapshot-error");
+                    consecutive_issues += 1;
+                    if warn_on_issue_streak(consecutive_issues) {
+                        tracing::warn!(
+                            target: "native_preview",
+                            issues = consecutive_issues,
+                            "[NATIVE-PREVIEW][RENDER] no snapshot available (monitor keeps last frame)",
+                        );
+                    }
                     continue;
                 }
             },
@@ -7468,10 +7589,23 @@ fn render_worker_main(app: tauri::AppHandle) {
             }
             preview_pipeline::FastTickOutcome::HoldLast => {
                 trace_counter(state.inner(), "render-loop.fast-hold");
+                hold_streak += 1;
+                if info_on_hold_streak(hold_streak) {
+                    tracing::info!(
+                        target: "native_preview",
+                        hold_iters = hold_streak,
+                        time_ms = time_ms,
+                        frame = desired.frame_index,
+                        "[NATIVE-PREVIEW][RENDER] live decode holding (monitor keeps last frame)",
+                    );
+                }
                 continue;
             }
             preview_pipeline::FastTickOutcome::Fallback => None,
         };
+        // Any iteration that reaches the generic path breaks a hold streak:
+        // the stall signature is consecutive holds with nothing else.
+        hold_streak = 0;
         let _render_t0 = std::time::Instant::now();
         // Phase 0 frame-identity trace (diagnostic only): the timeline time
         // the renderer is asked for on this tick (LEADED ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see the latency
@@ -7526,13 +7660,64 @@ fn render_worker_main(app: tauri::AppHandle) {
                         );
                         continue;
                     }
-                    Err(_) => {
+                    Err(e) => {
                         trace_counter(state.inner(), "render-loop.render-error");
+                        // Drain partial failure records: without this they
+                        // would be attributed to the NEXT frame's guard below.
+                        render_ctx.take_fetch_failures();
+                        consecutive_issues += 1;
+                        if warn_on_issue_streak(consecutive_issues) {
+                            tracing::warn!(
+                                target: "native_preview",
+                                desired_frame = desired.frame_index,
+                                time_ms = time_ms,
+                                issues = consecutive_issues,
+                                "[NATIVE-PREVIEW][RENDER] live render FAILED: {e:#} (monitor keeps last frame)",
+                            );
+                        }
                         continue;
                     }
                 }
             }
         };
+        // Live-path fetch-failure guard: the on-demand still path fails loudly
+        // on provider-present fetch failures (unwritten/black pixels for real
+        // media); the worker MUST apply the same policy, or a stalled decode
+        // publishes black over a good frame while the clock advances — the
+        // black-preview signature. Missing providers (offline media) stay
+        // tolerant via the skip list, exactly like stills.
+        let fetch_failures = render_ctx.take_fetch_failures();
+        if let Some(detail) = AppState::hard_fetch_failure_detail(&fetch_failures) {
+            consecutive_issues += 1;
+            if warn_on_issue_streak(consecutive_issues) {
+                tracing::warn!(
+                    target: "native_preview",
+                    desired_frame = desired.frame_index,
+                    time_ms = time_ms,
+                    issues = consecutive_issues,
+                    "[NATIVE-PREVIEW][RENDER] live fetch FAILED: {detail} (keeping last frame)",
+                );
+            }
+            continue;
+        }
+        // Black-frame signal (same condition the still path warns on): the
+        // evaluator marked clips visible but none reached a compositing
+        // branch. Warn only — publish policy is unchanged.
+        let (evaluated, visible, rendered_clips) = timing.clip_coverage();
+        if visible > 0 && rendered_clips == 0 {
+            consecutive_issues += 1;
+            if warn_on_issue_streak(consecutive_issues) {
+                tracing::warn!(
+                    target: "native_preview",
+                    desired_frame = desired.frame_index,
+                    time_ms = time_ms,
+                    evaluated = evaluated,
+                    visible = visible,
+                    issues = consecutive_issues,
+                    "[NATIVE-PREVIEW][RENDER] live BLACK-FRAME evaluated-visible but rendered=0 (published anyway; correlate fetch/[EVAL_DATA] lines)",
+                );
+            }
+        }
         state.perf.record_timing(&timing);
         // Render half of the latency lead: smoothed so one slow frame (a
         // cold decode) lifts the lead for a few frames instead of one.
@@ -7615,6 +7800,8 @@ fn render_worker_main(app: tauri::AppHandle) {
         match state.preview_delivery.publish(rendered, control) {
             Ok(descriptor) => {
                 trace_counter(state.inner(), "render-loop.published");
+                consecutive_issues = 0;
+                hold_streak = 0;
                 // Rolling rate window: the ONLY native-side measure of achieved
                 // frame rate. `sharedArrivalsPerSec` on the JS side counts what
                 // the WebView received; this counts what the renderer produced,
@@ -9582,15 +9769,35 @@ mod tests {
         // Small monitor, big canvas: rendering a Half raster for a 224x400
         // monitor is pure waste (effect + composite scale with raster
         // pixels, then downscale for display) — the drag raster follows
-        // the display need down to the governor floor. 224/720 = 0.311…,
-        // 400/1280 = 0.3125 → floor 0.4 (288x512 instead of 360x640).
-        assert_eq!(still_raster_scale(Some("drag"), 224, 400, 720, 1280), 0.4);
+        // the display need down to the drag floor. 224/720 = 0.311…,
+        // 400/1280 = 0.3125 → need 0.3125 (224x400 exactly, not 288x512).
+        assert_eq!(still_raster_scale(Some("drag"), 224, 400, 720, 1280), 0.3125);
         // Large monitor, small canvas: the drag raster stays capped at Half
         // (bounded gesture cost — the trailing revision refresh restores
         // Full), it never renders a near-full still per slider tick.
         assert_eq!(still_raster_scale(Some("drag"), 640, 640, 720, 1280), 0.5);
         // Full stills never drop below 1.0 even for tiny outputs.
         assert_eq!(still_raster_scale(None, 32, 32, 1920, 1080), 1.0);
+    }
+
+    #[test]
+    fn worker_issue_and_hold_throttles_log_first_then_sparse() {
+        // A frozen monitor must warn at info level, but a per-frame warn at
+        // render rate would bury the log it is trying to explain.
+        assert!(warn_on_issue_streak(1));
+        assert!(!warn_on_issue_streak(2));
+        assert!(!warn_on_issue_streak(59));
+        assert!(warn_on_issue_streak(60));
+        assert!(warn_on_issue_streak(120));
+        assert!(!warn_on_issue_streak(121));
+        // Holds under ~1 s stay silent (normal decode-gap rule); then info.
+        assert!(!info_on_hold_streak(1));
+        assert!(!info_on_hold_streak(29));
+        assert!(info_on_hold_streak(30));
+        assert!(!info_on_hold_streak(31));
+        assert!(info_on_hold_streak(150));
+        assert!(info_on_hold_streak(300));
+        assert!(!info_on_hold_streak(151));
     }
 
     #[test]
@@ -11086,22 +11293,31 @@ mod tests {
             height: 360,
             png_base64: "iVBORw0KGgo=".to_string(),
             skipped_sources: vec!["blob:http://localhost/abc".to_string()],
+            revision: 41,
         };
         let v = serde_json::to_value(&payload).unwrap();
 
-        // Top level: exactly these five keys, snake_case, nothing extra.
+        // Top level: exactly these six keys, snake_case, nothing extra.
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         keys.sort_unstable();
         assert_eq!(
             vec![
                 "height",
                 "png_base64",
+                "revision",
                 "skipped_sources",
                 "transport",
                 "width"
             ],
             keys,
             "PreviewFrame field names ARE the UI contract"
+        );
+        // The stream revision attributes a delivered playback frame to the
+        // project state it was rendered from (stale-frame diagnosis).
+        assert_eq!(
+            41,
+            v["revision"].as_u64().unwrap(),
+            "revision must round-trip on the stream payload"
         );
         assert_eq!(640, v["width"].as_u64().unwrap());
         assert_eq!(360, v["height"].as_u64().unwrap());
@@ -11205,6 +11421,7 @@ mod tests {
             // This test is about the PNG body; the skip list's own contract is
             // pinned by `preview_frame_field_names_are_the_ui_contract`.
             skipped_sources: Vec::new(),
+            revision: 0,
         };
         let v = serde_json::to_value(&payload).unwrap();
         let encoded = v["png_base64"].as_str().unwrap();
@@ -11239,12 +11456,13 @@ mod tests {
             height: 48,
             png_base64: "iVBORw0KGgo=".to_string(),
             skipped_sources: vec!["blob:http://localhost/abc".to_string()],
+            revision: 41,
         };
         let v = serde_json::to_value(&view).unwrap();
         let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         keys.sort_unstable();
         assert_eq!(
-            vec!["height", "png_base64", "skipped_sources", "width"],
+            vec!["height", "png_base64", "revision", "skipped_sources", "width"],
             keys,
             "RenderedFrameView field names ARE the UI contract"
         );
@@ -11255,6 +11473,7 @@ mod tests {
             back.skipped_sources,
             "the skip list must survive the round trip the UI performs"
         );
+        assert_eq!(41, back.revision, "the frame revision must survive the round trip");
     }
 
     /// The skip list must be produced by the REAL command body from a REAL
@@ -13188,6 +13407,7 @@ mod tests {
                                 height: frame.height,
                                 png_base64,
                                 skipped_sources: frame.skipped_sources,
+                                revision: 0,
                             };
                             let json_t0 = Instant::now();
                             let json = serde_json::to_string(&payload).expect("serialize");
