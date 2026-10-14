@@ -228,6 +228,9 @@ const SAMPLE_FRAME: NativePreviewFrame = {
 	height: 360,
 	png_base64: TINY_PNG_B64,
 	skipped_sources: SKIPPED_SOURCES,
+	// The live stream carries the worker's snapshot revision (playback-path
+	// stale-frame diagnosis) — same field the scrub path already sent.
+	revision: 41,
 };
 
 /**
@@ -248,6 +251,10 @@ const SAMPLE_IMAGE: NativePreviewImage = {
 	height: SAMPLE_FRAME.height,
 	png_base64: SAMPLE_FRAME.png_base64,
 	skipped_sources: SAMPLE_FRAME.skipped_sources,
+	// The stream revision narrows into the mirror with the pixels (stale
+	// playback frames stay attributable). A scrub frame WITH a revision must
+	// still narrow too — pinned by the dedicated revision test below.
+	revision: SAMPLE_FRAME.revision,
 };
 
 function reset(): void {
@@ -395,10 +402,10 @@ test("the handler receives the {event, payload, id} envelope and unwraps the pay
 // the payload contract (Rust `PreviewFrame`)
 // ---------------------------------------------------------------------------
 
-test("the wire shape is exactly the four Rust `PreviewFrame` fields", () => {
+test("the wire shape is exactly the six Rust `PreviewFrame` fields", () => {
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_FRAME_FIELDS],
-		["transport", "width", "height", "png_base64", "skipped_sources"],
+		["transport", "width", "height", "png_base64", "skipped_sources", "revision"],
 		"a renamed Rust field must break this, not arrive as undefined",
 	);
 	// The declared field list must match the interface at runtime.
@@ -415,19 +422,24 @@ test("the mirror's field contract matches the mirror, not just the wire", () => 
 	// reads (the execution readout reads it), so pin it.
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_IMAGE_FIELDS].sort(),
-		Object.keys(SAMPLE_IMAGE).sort(),
+		[...Object.keys(SAMPLE_IMAGE)].sort(),
 		"the mirror's declared fields must be exactly what the mirror holds",
 	);
 
 	// And it must be a STRICT SUBSET of the wire payload: the mirror drops
-	// `transport` (it describes why a frame exists, not what to draw) but must
-	// keep `skipped_sources` (which describes these pixels).
+	// `transport` (it describes why a frame exists, not what to draw) but
+	// must keep `skipped_sources` (which describes these pixels) AND
+	// `revision` (which attributes the pixels to a project state).
 	for (const field of NATIVE_PREVIEW_IMAGE_FIELDS) {
 		assert.ok(
 			(NATIVE_PREVIEW_FRAME_FIELDS as readonly string[]).includes(field),
 			`the mirror field "${field}" must exist on the wire payload too`,
 		);
 	}
+	assert.ok(
+		(NATIVE_PREVIEW_IMAGE_FIELDS as readonly string[]).includes("revision"),
+		"the mirror MUST carry the revision: it proves which slider value — or which playback project state — reached the screen",
+	);
 	assert.ok(
 		!(NATIVE_PREVIEW_IMAGE_FIELDS as readonly string[]).includes("transport"),
 		"the mirror must not carry the transport — the narrowing is the contract",
@@ -819,6 +831,7 @@ test("a scrub frame and a stream frame share one slot — newest write wins", ()
 			width: 320,
 			height: 180,
 			png_base64: TINY_PNG_B64,
+			revision: 42,
 		});
 
 		const held = getNativePreviewImage();
@@ -828,6 +841,32 @@ test("a scrub frame and a stream frame share one slot — newest write wins", ()
 			"one slot: the newest write replaces the older",
 		);
 		assert.equal(held?.height, 180);
+		assert.equal(
+			held?.revision,
+			42,
+			"the scrub-path revision travels with the pixels it describes",
+		);
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
+test("a stream frame's revision narrows into the mirror with its pixels", () => {
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+		// SAMPLE_FRAME carries revision 41 on the STREAM path (the worker's
+		// snapshot revision). After narrowing, the mirror must still say 41:
+		// a frozen playback frame stays attributable to its project state.
+		host.deliver(NATIVE_PREVIEW_FRAME_EVENT, SAMPLE_FRAME, 9);
+		assert.equal(
+			getNativePreviewImage()?.revision,
+			41,
+			"the stream-path revision travels with the pixels it describes",
+		);
 	} finally {
 		host.teardown();
 		reset();
