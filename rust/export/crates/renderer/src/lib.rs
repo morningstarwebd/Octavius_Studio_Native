@@ -75,6 +75,17 @@ pub struct RasterStageTimings {
     pub other_us: u64,
     /// `composite_clip` inner breakdown (setup vs loop + per-branch counts).
     pub composite_detail: CompositeDetail,
+    /// Clips the evaluator produced for this frame (visible or not).
+    pub evaluated_clips: u32,
+    /// Of those, the ones the evaluator marked visible, excluding audio
+    /// (kept for the mixer, never painted).
+    pub visible_clips: u32,
+    /// Clips that reached a compositing branch (`rendered_count`).
+    ///
+    /// `visible > rendered` means the evaluator expected video the canvas
+    /// never received (fetch failure, skip, or early-out) — the first-order
+    /// black-frame signal surfaced on the preview `done` line.
+    pub rendered_clips: u32,
 }
 
 /// Inner breakdown of one `composite_clip` call. Diagnostic only: counts are
@@ -116,7 +127,7 @@ pub struct CompositeDetail {
     /// Crop test + mask coverage + alpha-zero early-outs per pixel.
     pub clip_ns: u64,
     /// `sample_bilinear_zero_pad` (LUT fetches + interpolation + the 3
-    /// remaining `linear_to_srgb` conversions) per pixel.
+    /// `linear_to_srgb_lut` encodes) per pixel.
     pub sample_ns: u64,
     /// Canvas coords + OOB tests + destination index per pixel.
     pub bounds_ns: u64,
@@ -908,15 +919,28 @@ impl TimelineRenderer {
             timings.grading_us += g_t0.elapsed().as_micros() as u64;
         }
 
+        // Clip-visibility accounting, always on: a cheap integer pass that
+        // lets the preview `done` line distinguish "nothing expected visible"
+        // from "visible clips never reached the canvas" (black-frame signal).
+        // Audio is excluded from `visible`: the evaluator keeps audio clips
+        // for the mixer (audible, never painted), and counting them would
+        // false-positive every audio-only frame.
+        timings.evaluated_clips = evaluated.clips.len() as u32;
+        timings.visible_clips = evaluated
+            .clips
+            .iter()
+            .filter(|c| c.visible && !matches!(c.clip_type, ClipType::Audio))
+            .count() as u32;
+        timings.rendered_clips = rendered_count;
+
         if is_representative {
-            let visible_clips = evaluated.clips.iter().filter(|c| c.visible).count();
             // Both checksums are `Some` here by construction — they are gated on
             // this same flag. `{:?}` rather than a `unwrap_or_default` so that
             // drift in that gating shows up in the log instead of being
             // papered over with a plausible-looking zero.
             debug!(
                 "[FRAME_SUMMARY] frame={} visible_clips={} rendered_clips={} effects_executed={} text_layers={} transitions_active={} checksum_before={:?} checksum_after={:?} changed={}",
-                frame_idx, visible_clips, rendered_count, effects_executed,
+                frame_idx, timings.visible_clips, rendered_count, effects_executed,
                 text_layers, transitions_active, checksum_before, checksum_after,
                 checksum_before != checksum_after
             );
@@ -972,6 +996,23 @@ impl TimelineRenderer {
         let frame = match provider.get_frame(media.local_time_ms) {
             Ok(f) => f,
             Err(e) => {
+                // A superseded request's provider abort is NOT a decode
+                // failure: propagate cancellation so upstream drops this
+                // render as superseded (info-level) instead of recording a
+                // DecodeError and failing loudly for a frame nobody will
+                // display. Genuine failures (flag clear, real error) keep
+                // the loud path below unchanged.
+                if self.is_cancelled() || ner_decoder::is_preview_cancel_error(&e) {
+                    debug!(
+                        target: "native_preview",
+                        frame = frame_idx,
+                        clip = clip.clip_id.as_str(),
+                        src = media.src.as_str(),
+                        local_time_ms = media.local_time_ms,
+                        "fetch superseded (obsolete request exits, newest proceeds)",
+                    );
+                    return self.cancelled();
+                }
                 warn!(
                     "[DECODE] frame={} clip={} decode_error={:?} src={} local_time_ms={:.2}",
                     frame_idx, clip.clip_id, e, media.src, media.local_time_ms
@@ -1044,6 +1085,53 @@ impl TimelineRenderer {
             );
         }
 
+        // Effect-free fast path: with no effects and no frame blend, both
+        // pixel passes below are proven no-ops (they iterate `clip.effects`
+        // / gate on `frame_blend`), so composite samples the decoded frame
+        // directly instead of a full-size scratch copy (one multi-MB memcpy
+        // per media clip per frame at sequence resolution). A separate
+        // branch (not a shared `&mut` alias) because the passes also take
+        // `&frame`: the borrow checker — correctly — refuses a mutable pixel
+        // borrow alongside it. Byte-identical: the skipped passes cannot
+        // alter pixels they never touch, and every diagnostic below runs in
+        // both branches.
+        if clip.effects.is_empty() && media.frame_blend <= 0.0 {
+            let pixels = &frame.data[..expected_bytes];
+            if self.is_cancelled() {
+                return self.cancelled();
+            }
+            diag_capture_rgba(
+                pixels,
+                frame.width,
+                frame.height,
+                "pre_native_effects_input",
+                &format!("{}_f{}", clip.clip_id, frame_idx),
+            );
+            diag_capture_rgba(
+                pixels,
+                frame.width,
+                frame.height,
+                "post_native_effects_output",
+                &format!("{}_f{}", clip.clip_id, frame_idx),
+            );
+            // Diagnostic only: composite leg of this media clip.
+            if self.is_cancelled() {
+                return self.cancelled();
+            }
+            let comp_t0 = std::time::Instant::now();
+            self.composite_clip(
+                canvas,
+                pixels,
+                frame.width,
+                frame.height,
+                clip,
+                frame_idx,
+                is_representative,
+                &mut timings.composite_detail,
+            )?;
+            timings.composite_us += comp_t0.elapsed().as_micros() as u64;
+            return Ok(());
+        }
         let mut working = frame.data[..expected_bytes].to_vec();
         if self.is_cancelled() {
             return self.cancelled();
@@ -1062,7 +1150,14 @@ impl TimelineRenderer {
         // run through the shared temporal frame cache BEFORE the per-pixel
         // effect chain. This mirrors the donor's `is_temporal` skip in
         // `FxEnv::frame` (no recursion through temporal effects).
-        self.apply_temporal_effects(&mut working, &frame, clip, providers, frame_idx, is_representative)?;
+        self.apply_temporal_effects(
+            &mut working,
+            &frame,
+            clip,
+            providers,
+            frame_idx,
+            is_representative,
+        )?;
         self.apply_effects(
             &mut working,
             frame.width,
@@ -3794,21 +3889,39 @@ impl TimelineRenderer {
 
                 if clip.additive_blend {
                     detail.blend_additive += 1;
-                    let src_r = r as f64 / 255.0;
-                    let src_g = g as f64 / 255.0;
-                    let src_b = b as f64 / 255.0;
+                    // Byte-derived inputs, so the forward LUT is bit-identical
+                    // to the scalar `srgb_to_linear(x as f64 / 255.0)` calls
+                    // (same construction argument as `SRGB_TO_LINEAR_LUT`);
+                    // the encodes go through `linear_to_srgb_lut` (≤1 LSB).
+                    // This removes all 9 per-pixel `powf`s on this path.
+                    let src_r = srgb_byte_to_linear(r);
+                    let src_g = srgb_byte_to_linear(g);
+                    let src_b = srgb_byte_to_linear(b);
 
-                    let dst_r = canvas[dst_idx] as f64 / 255.0;
-                    let dst_g = canvas[dst_idx + 1] as f64 / 255.0;
-                    let dst_b = canvas[dst_idx + 2] as f64 / 255.0;
+                    let dst_r = srgb_byte_to_linear(canvas[dst_idx]);
+                    let dst_g = srgb_byte_to_linear(canvas[dst_idx + 1]);
+                    let dst_b = srgb_byte_to_linear(canvas[dst_idx + 2]);
 
-                    let lr = srgb_to_linear(dst_r) + srgb_to_linear(src_r) * eff_opacity;
-                    let lg = srgb_to_linear(dst_g) + srgb_to_linear(src_g) * eff_opacity;
-                    let lb = srgb_to_linear(dst_b) + srgb_to_linear(src_b) * eff_opacity;
+                    let lr = dst_r + src_r * eff_opacity;
+                    let lg = dst_g + src_g * eff_opacity;
+                    let lb = dst_b + src_b * eff_opacity;
 
-                    canvas[dst_idx] = (linear_to_srgb(lr.clamp(0.0, 1.0)) * 255.0) as u8;
-                    canvas[dst_idx + 1] = (linear_to_srgb(lg.clamp(0.0, 1.0)) * 255.0) as u8;
-                    canvas[dst_idx + 2] = (linear_to_srgb(lb.clamp(0.0, 1.0)) * 255.0) as u8;
+                    canvas[dst_idx] = (linear_to_srgb_lut(lr.clamp(0.0, 1.0)) * 255.0) as u8;
+                    canvas[dst_idx + 1] = (linear_to_srgb_lut(lg.clamp(0.0, 1.0)) * 255.0) as u8;
+                    canvas[dst_idx + 2] = (linear_to_srgb_lut(lb.clamp(0.0, 1.0)) * 255.0) as u8;
+                    // Additive accumulates light but must still publish
+                    // coverage: without an alpha write a transition whose
+                    // outgoing side failed to decode (dead-zone seek, evicted
+                    // cache) leaves the canvas transparent (alpha 0) even
+                    // though RGB carries the incoming image — the monitor
+                    // shows black and the transition reads as "not working".
+                    // Source-over alpha matches the normal branch below (and
+                    // the GPU shader's opaque output when both sides are
+                    // present: video frames are alpha 255, so out_a stays 1).
+                    let src_a = a as f64 / 255.0 * eff_opacity;
+                    let dst_a = canvas[dst_idx + 3] as f64 / 255.0;
+                    canvas[dst_idx + 3] =
+                        ((src_a + dst_a * (1.0 - src_a)).clamp(0.0, 1.0) * 255.0) as u8;
                 } else {
                     let src_r = r as f64 / 255.0;
                     let src_g = g as f64 / 255.0;
@@ -4258,8 +4371,9 @@ fn sample_bilinear(src: &[u8], src_w: u32, src_h: u32, sx: f64, sy: f64) -> (u8,
         // LUT path: source channels are 8-bit (256 possible values), so the
         // sRGB→linear decode is precomputed exactly (bit-identical to the
         // scalar `srgb_to_linear` call it replaces). This removes 12 `powf`
-        // evaluations per destination pixel; the 3 `linear_to_srgb` calls
-        // below stay scalar because their inputs are interpolated floats.
+        // evaluations per destination pixel; the 3 `linear_to_srgb` encodes
+        // below go through `linear_to_srgb_lut` (2^16 steps, ≤1 LSB
+        // deviation — see its docs) instead of 3 scalar `powf`s.
         let v00 = srgb_byte_to_linear(src[i00 + c]);
         let v10 = srgb_byte_to_linear(src[i10 + c]);
         let v01 = srgb_byte_to_linear(src[i01 + c]);
@@ -4272,7 +4386,7 @@ fn sample_bilinear(src: &[u8], src_w: u32, src_h: u32, sx: f64, sy: f64) -> (u8,
         // interpolated value is already in [+0.0, ~1.0]; the clamp is a
         // proven no-op (upper overshoot is bounded by ~2ulp, far below the
         // +1 LSB rounding boundary; `as u8` saturates identically anyway).
-        out[c] = (linear_to_srgb(top * (1.0 - fy) + bot * fy) * 255.0 + 0.5) as u8;
+        out[c] = (linear_to_srgb_lut(top * (1.0 - fy) + bot * fy) * 255.0 + 0.5) as u8;
     }
     let a00 = src[i00 + 3] as f64;
     let a10 = src[i10 + 3] as f64;
@@ -5690,8 +5804,9 @@ fn srgb_to_linear(c: f64) -> f64 {
 /// `powf` per texel fetch. Neighboring destination pixels resample
 /// overlapping source texels, so without this table the same 256 conversions
 /// are re-evaluated millions of times per frame (12 per pixel in
-/// `sample_bilinear`). The reverse direction (`linear_to_srgb`) operates on
-/// interpolated floats and intentionally stays scalar.
+/// `sample_bilinear`). The reverse direction uses `LINEAR_TO_SRGB_LUT`
+/// below; its inputs are interpolated floats, so the table quantizes them
+/// (bounded deviation — see its docs), while this forward table is exact.
 static SRGB_TO_LINEAR_LUT: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
     let mut table = [0.0f64; 256];
     for (b, slot) in table.iter_mut().enumerate() {
@@ -5699,6 +5814,44 @@ static SRGB_TO_LINEAR_LUT: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock
     }
     table
 });
+
+/// Precomputed linear→sRGB encode over 2^16 uniform steps.
+///
+/// `LINEAR_TO_SRGB_LUT[i] == linear_to_srgb(i as f64 / 65535.0)` bit-for-bit
+/// (same construction argument as the forward table). This removes the 3
+/// `powf` evaluations per resampled pixel in `sample_bilinear` plus the 3
+/// per-pixel encodes on the additive-blend path — the dominant ALU cost in
+/// the composite loop (see `measure_linear_to_srgb_cost`).
+///
+/// Deviation vs the scalar path is input quantization only: at most half a
+/// table step (1/131070), i.e. ≤ ~0.03 LSB at the steepest point of the
+/// curve. Callers keep their own output rounding (`* 255.0 + 0.5) as u8`
+/// vs truncation), so rendered bytes differ from scalar by at most 1 LSB,
+/// and only for interpolated values landing within ~0.03 LSB of a rounding
+/// boundary. The `linear_to_srgb_lut_*` tests bound this empirically, and
+/// the round-trip over all 256 real byte values is asserted separately.
+/// Inputs must be finite (all call sites feed clamped or provably
+/// nonnegative interpolations); values outside [0, 1] are clamped.
+static LINEAR_TO_SRGB_LUT: std::sync::LazyLock<Box<[f64; 65536]>> =
+    std::sync::LazyLock::new(|| {
+        // Boxed throughout: a 512 KiB array value would overflow debug/test
+        // stacks both as an initializer temporary and as a return value.
+        let mut table = Box::new([0.0f64; 65536]);
+        for (i, slot) in table.iter_mut().enumerate() {
+            *slot = linear_to_srgb(i as f64 / 65535.0);
+        }
+        table
+    });
+
+#[inline]
+fn linear_to_srgb_lut(c: f64) -> f64 {
+    // Linear branch is exact and `powf`-free — keep it scalar.
+    if c <= 0.0031308 {
+        return c * 12.92;
+    }
+    let clamped = c.clamp(0.0, 1.0);
+    LINEAR_TO_SRGB_LUT[(clamped * 65535.0 + 0.5) as usize]
+}
 
 #[inline]
 fn srgb_byte_to_linear(b: u8) -> f64 {
@@ -9485,6 +9638,62 @@ mod tests {
     }
 
     #[test]
+    fn linear_to_srgb_lut_roundtrips_all_256_bytes() {
+        // Every real 8-bit value must survive decode→encode through both
+        // tables: this is the content the renderer actually processes.
+        for b in 0..=u8::MAX {
+            let back = (linear_to_srgb_lut(srgb_byte_to_linear(b)) * 255.0 + 0.5) as u8;
+            assert_eq!(back, b, "round-trip mismatch at byte {b}");
+        }
+    }
+
+    #[test]
+    fn linear_to_srgb_lut_bounded_vs_scalar() {
+        // Dense uniform sweep plus targeted edge values (linear-branch
+        // threshold ±ε, 0, 1, and fine steps across the steep region just
+        // above the threshold). Rendered bytes must differ by at most 1 LSB
+        // under both call-site rounding modes (round in `sample_bilinear`,
+        // truncate on the additive path).
+        let mut worst = 0.0f64;
+        let mut check = |v: f64| {
+            let s = linear_to_srgb(v);
+            let l = linear_to_srgb_lut(v);
+            let d = ((l - s).abs() * 255.0);
+            if d > worst {
+                worst = d;
+            }
+            assert!(
+                d <= 1.0,
+                "LUT deviation {d:.4} LSB exceeds 1 at input {v:.9} (scalar {s:.9}, lut {l:.9})"
+            );
+        };
+        let n = 200_000u32;
+        for i in 0..=n {
+            check(i as f64 / n as f64);
+        }
+        for v in [
+            0.0,
+            1.0,
+            0.0031308,
+            0.0031308 - 1e-9,
+            0.0031308 + 1e-9,
+            0.0031308 + 1e-6,
+            0.04045,
+            0.5,
+        ] {
+            check(v);
+        }
+        // Dense pass over the steep region where quantization hurts most.
+        for i in 0..=20_000u32 {
+            check(0.0031308 + (i as f64 / 20_000.0) * 0.05);
+        }
+        assert!(
+            worst <= 1.0,
+            "worst observed deviation {worst:.4} LSB exceeds the 1 LSB budget"
+        );
+    }
+
+    #[test]
     fn sample_bilinear_lut_matches_scalar_oracle() {
         // Sources: black/white, primaries, threshold-straddling dark values
         // (0.04045·255 ≈ 10.3, so 10 takes the linear branch, 11 the powf
@@ -9602,6 +9811,11 @@ mod tests {
     /// call-overhead effects, so this estimates the conversion floor inside
     /// the post-LUT sample section — not the section total. Run with
     /// `-- --nocapture` to see the number.
+    ///
+    /// NOTE: the production path now uses `linear_to_srgb_lut` (see the
+    /// scaled arm of `measure_sample_convert_share` for its in-situ number);
+    /// this scalar test is kept as the semantic oracle and the pre-change
+    /// cost reference.
     #[test]
     fn measure_linear_to_srgb_cost() {
         use std::hint::black_box;
@@ -9693,8 +9907,15 @@ mod tests {
     }
 
     /// MEASUREMENT ONLY — full vs no-convert over the identity-coord frame
-    /// the fixture composites. The delta is the in-situ cost of the 3
-    /// remaining `linear_to_srgb` conversions. Run with `-- --nocapture`.
+    /// the fixture composites. NOTE the ablation copy has no texel-center
+    /// fast path, so on identity coords it interpolates while production
+    /// takes the fast path: a negative delta there measures the fast-path
+    /// benefit, not the convert cost. The convert cost is isolated by the
+    /// scaled arm below (both sides interpolate).
+    ///
+    /// NOTE: production now encodes through `linear_to_srgb_lut`. The scaled
+    /// 0.5× arm covers the slow path that matters for half-resolution drag
+    /// compositing. Run with `-- --nocapture`.
     #[test]
     fn measure_sample_convert_share() {
         use std::hint::black_box;
@@ -9743,6 +9964,62 @@ mod tests {
              convert≈{:.1}us ({:.0}% of section)",
             full - ablated,
             100.0 * (full - ablated) / full,
+        );
+
+        // Scaled slow path (0.5× — the drag-compositing case): every sample
+        // interpolates, so the encode cost is live in `full` and absent in
+        // the ablation. Same delta reading, meaningful arm.
+        let (sw, sh) = (640u32, 480u32);
+        let ssrc: Vec<u8> = (0..sw as u64 * sh as u64 * 4)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let mut sfull_us = Vec::with_capacity(REPS as usize);
+        let mut sablated_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let (r, g, b, a) = sample_bilinear(
+                        &ssrc,
+                        sw,
+                        sh,
+                        dx as f64 * 0.5 + 0.25,
+                        dy as f64 * 0.5 + 0.25,
+                    );
+                    acc += r as u64 + g as u64 + b as u64 + a as u64;
+                }
+            }
+            black_box(acc);
+            sfull_us.push(t0.elapsed().as_micros() as u64);
+
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            for dy in 0..H {
+                for dx in 0..W {
+                    let (r, g, b, a) = sample_bilinear_no_convert(
+                        &ssrc,
+                        sw,
+                        sh,
+                        dx as f64 * 0.5 + 0.25,
+                        dy as f64 * 0.5 + 0.25,
+                    );
+                    acc += r as u64 + g as u64 + b as u64 + a as u64;
+                }
+            }
+            black_box(acc);
+            sablated_us.push(t0.elapsed().as_micros() as u64);
+        }
+        for samples in [&mut sfull_us, &mut sablated_us] {
+            samples.sort_unstable();
+        }
+        let (sfull, sablated) = (median(&sfull_us), median(&sablated_us));
+        println!(
+            "sample_bilinear scaled 0.5x frame: full={sfull:.1}us no-convert={sablated:.1}us \
+             encode≈{:.1}us ({:.0}% of section, {:.1}ns/px)",
+            sfull - sablated,
+            100.0 * (sfull - sablated) / sfull,
+            (sfull - sablated) * 1000.0 / N as f64,
         );
     }
 
@@ -10365,6 +10642,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn clip_coverage_counts_visible_non_audio_and_rendered() {
+        // Coverage feeds the preview `done` line (`clips=e/v/r`) and the
+        // BLACK-FRAME warning (`visible > 0, rendered == 0`). Audio is kept
+        // by the evaluator for the mixer (audible, never painted) and must
+        // not count as visible; invisible clips count as evaluated only.
+        // `frame_index = 2` is non-representative, pinning that coverage does
+        // not depend on diagnostic gating.
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut frame = shape_frame(4, 4, [255, 0, 0, 255], 0.0, vec![], 1.0);
+        frame.frame_index = 2;
+        let mut audio_frame = shape_frame(4, 4, [0, 0, 0, 0], 0.0, vec![], 1.0);
+        let mut audio = audio_frame.clips.pop().unwrap();
+        audio.clip_id = "audio-1".to_string();
+        audio.clip_type = ClipType::Audio;
+        audio.visible = true;
+        frame.clips.push(audio);
+        let mut hidden_frame = shape_frame(4, 4, [0, 255, 0, 255], 0.0, vec![], 1.0);
+        let mut hidden = hidden_frame.clips.pop().unwrap();
+        hidden.clip_id = "hidden-1".to_string();
+        hidden.visible = false;
+        frame.clips.push(hidden);
+        let (_, timings) = renderer
+            .render_frame_timed(&frame, &HashMap::new())
+            .unwrap();
+        assert_eq!(timings.evaluated_clips, 3);
+        assert_eq!(timings.visible_clips, 1, "audio is audible, never painted");
+        assert_eq!(timings.rendered_clips, 1);
     }
 
     #[test]
@@ -14385,6 +14692,290 @@ mod tests {
         assert_eq!(failures[0].reason, FrameFetchFailureReason::DecodeError);
         // Drained: the next frame starts clean.
         assert!(renderer.take_fetch_failures().is_empty());
+    }
+
+    /// A provider that fails exactly like a superseded stream wait (the
+    /// canonical preview-cancellation sentinel).
+    struct CancelledWaitProvider;
+    impl FrameProvider for CancelledWaitProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            Err(ner_decoder::preview_cancel_error())
+        }
+    }
+
+    #[test]
+    fn test_superseded_fetch_propagates_cancellation_not_decode_error() {
+        // Request 12's shape: the stream wait aborted because a newer preview
+        // generation superseded it. That must exit as cancellation (upstream
+        // drops the render as superseded) — never as a recorded DecodeError
+        // that fails the frame loudly for a frame nobody will display.
+        // Case (a): renderer flag set + genuine provider error.
+        let mut renderer = TimelineRenderer::new(4, 4);
+        let flag = Arc::new(AtomicBool::new(true));
+        renderer.set_cancel_flag(flag);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://superseded.mp4".to_string(),
+            Arc::new(FailingProvider) as Arc<dyn FrameProvider>,
+        );
+        let mut clip = temporal_media_clip("test://superseded.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-superseded".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let err = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect_err("a superseded fetch must propagate cancellation, not degrade");
+        assert!(
+            err.is::<PreviewRenderCancelled>(),
+            "must be the cancellation type upstream drops as superseded, got: {err:#}"
+        );
+        assert!(
+            renderer.take_fetch_failures().is_empty(),
+            "cancellation must never record a decode failure"
+        );
+        // Case (b): the sentinel error itself, even with the renderer flag
+        // clear (provider-side flag only, as installed per render).
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://cancelled.mp4".to_string(),
+            Arc::new(CancelledWaitProvider) as Arc<dyn FrameProvider>,
+        );
+        let mut clip = temporal_media_clip("test://cancelled.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-cancelled".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let err = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect_err("the sentinel must propagate as cancellation");
+        assert!(
+            err.is::<PreviewRenderCancelled>(),
+            "sentinel must map to cancellation, got: {err:#}"
+        );
+        assert!(
+            renderer.take_fetch_failures().is_empty(),
+            "sentinel must never record a decode failure"
+        );
+    }
+
+    /// A provider serving one solid opaque frame.
+    struct SolidProvider([u8; 4]);
+    impl FrameProvider for SolidProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            let mut data = Vec::with_capacity(4 * 4 * 4);
+            for _ in 0..16 {
+                data.extend_from_slice(&self.0);
+            }
+            Ok(ner_decoder::VideoFrame { width: 4, height: 4, data, pts_ms: time_ms })
+        }
+    }
+
+    #[test]
+    fn test_effect_free_media_composites_source_pixels_exactly() {
+        // The effect-free fast path must paint the decoded pixels, not black:
+        // a solid source over an identity transform composites byte-exactly
+        // (fast texel-center sampling), with no fetch failure recorded.
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://solid.mp4".to_string(),
+            Arc::new(SolidProvider([200, 100, 50, 255])) as Arc<dyn FrameProvider>,
+        );
+        let mut clip = temporal_media_clip("test://solid.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-solid".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let (rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("an effect-free fetch must render");
+        assert!(
+            renderer.take_fetch_failures().is_empty(),
+            "a clean fetch records nothing"
+        );
+        for (i, px) in rendered.rgba.chunks_exact(4).enumerate() {
+            assert_eq!(
+                px,
+                &[200, 100, 50, 255],
+                "pixel {i} must be the source color, not background"
+            );
+        }
+    }
+
+    fn invert_effect_for_test() -> ner_evaluation::types::EvaluatedEffect {
+        ner_evaluation::types::EvaluatedEffect {
+            effect_id: "e-invert".to_string(),
+            kind: "invert".to_string(),
+            params: ner_evaluation::types::EffectParams {
+                invert: 1.0,
+                ..Default::default()
+            },
+            order: 0,
+            technology_family: ner_evaluation::types::TechnologyFamily::CssFilter,
+            pipeline_stage: ner_evaluation::types::PipelineStage::PreCrop,
+            masks: Vec::new(),
+            text: String::new(),
+        }
+    }
+
+    /// BETWEEN additive-dissolve renders through the two-layer opacity path
+    /// (not `render_transition_clip`): the outgoing clip composites normally
+    /// at `transition_opacity` 1.0, the incoming clip adds on top with
+    /// `additive_blend` and `transition_opacity` = progress. This pins the
+    /// required semantics on rendered pixels: clip effects run BEFORE the
+    /// blend (both sides), so an effect on either clip changes the mixed
+    /// pixel, and the additive layer always publishes alpha coverage.
+    #[test]
+    fn test_additive_dissolve_blends_effected_images() {
+        fn expected_additive(out: [u8; 3], incoming: [u8; 3], progress: f64) -> (u8, u8, u8) {
+            let mix = |a: u8, b: u8| {
+                (linear_to_srgb_lut(
+                    (srgb_byte_to_linear(a) + srgb_byte_to_linear(b) * progress).clamp(0.0, 1.0),
+                ) * 255.0) as u8
+            };
+            (
+                mix(out[0], incoming[0]),
+                mix(out[1], incoming[1]),
+                mix(out[2], incoming[2]),
+            )
+        }
+        // Invert is a byte-exact mirror (255 - v) with no masks attached.
+        let inv = |v: u8| 255 - v;
+
+        let out_raw = [200u8, 60, 30];
+        let in_raw = [40u8, 150, 220];
+        let out_inv = [inv(200), inv(60), inv(30)];
+        let in_inv = [inv(40), inv(150), inv(220)];
+        let progress = 0.5;
+
+        for (label, out_fx, in_fx, want_out, want_in) in [
+            ("no effects", false, false, out_raw, in_raw),
+            ("effect on outgoing", true, false, out_inv, in_raw),
+            ("effect on incoming", false, true, out_raw, in_inv),
+            ("effects on both", true, true, out_inv, in_inv),
+        ] {
+            let renderer = TimelineRenderer::new(4, 4);
+            let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+            providers.insert(
+                "test://out.mp4".to_string(),
+                Arc::new(SolidProvider([out_raw[0], out_raw[1], out_raw[2], 255]))
+                    as Arc<dyn FrameProvider>,
+            );
+            providers.insert(
+                "test://in.mp4".to_string(),
+                Arc::new(SolidProvider([in_raw[0], in_raw[1], in_raw[2], 255]))
+                    as Arc<dyn FrameProvider>,
+            );
+            let mut outgoing = temporal_media_clip(
+                "test://out.mp4",
+                1000.0,
+                if out_fx {
+                    vec![invert_effect_for_test()]
+                } else {
+                    vec![]
+                },
+            );
+            outgoing.clip_id = "clip-out".to_string();
+            outgoing.transition_opacity = 1.0;
+            let mut incoming = temporal_media_clip(
+                "test://in.mp4",
+                500.0,
+                if in_fx {
+                    vec![invert_effect_for_test()]
+                } else {
+                    vec![]
+                },
+            );
+            incoming.clip_id = "clip-in".to_string();
+            incoming.transition_opacity = progress;
+            incoming.additive_blend = true;
+            let frame = EvaluatedFrame {
+                global_grading: Default::default(),
+                clips: vec![outgoing, incoming],
+                frame_index: 3,
+                time_ms: 1500.0,
+                background_color: Some([0, 0, 0, 255]),
+            };
+            let (rendered, _timings) = renderer
+                .render_frame_timed(&frame, &providers)
+                .expect("dissolve frame must render");
+            assert!(
+                renderer.take_fetch_failures().is_empty(),
+                "{label}: clean fetches record nothing"
+            );
+            let (r, g, b, a) = pixel_at(&rendered.rgba, 4, 2, 2);
+            let (er, eg, eb) = expected_additive(want_out, want_in, progress);
+            assert_eq!(
+                (r, g, b),
+                (er, eg, eb),
+                "{label}: blended pixel must mix the effected sides"
+            );
+            assert_eq!(
+                a, 255,
+                "{label}: additive dissolve of opaque sides stays opaque"
+            );
+        }
+    }
+
+    #[test]
+    fn test_additive_dissolve_missing_outgoing_still_publishes_coverage() {
+        // Dead-zone decode failure on the outgoing side (see the decoder
+        // hold-last-frame path): the incoming additive layer is the only
+        // paint. It must publish nonzero alpha — RGB without coverage reads
+        // as transparent black downstream and the transition looks "not
+        // working" even though the pixels are correct.
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://dead.mp4".to_string(),
+            Arc::new(FailingProvider) as Arc<dyn FrameProvider>,
+        );
+        providers.insert(
+            "test://in.mp4".to_string(),
+            Arc::new(SolidProvider([40, 150, 220, 255])) as Arc<dyn FrameProvider>,
+        );
+        let mut outgoing = temporal_media_clip("test://dead.mp4", 9076.0, vec![]);
+        outgoing.clip_id = "clip-out".to_string();
+        outgoing.transition_opacity = 1.0;
+        let mut incoming = temporal_media_clip("test://in.mp4", 500.0, vec![]);
+        incoming.clip_id = "clip-in".to_string();
+        incoming.transition_opacity = 0.5;
+        incoming.additive_blend = true;
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![outgoing, incoming],
+            frame_index: 9,
+            time_ms: 1500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let (rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("partial dissolve must still render");
+        let (_, _, _, a) = pixel_at(&rendered.rgba, 4, 2, 2);
+        assert!(
+            a > 0,
+            "incoming-only additive paint must publish alpha coverage, got {a}"
+        );
     }
 
     #[test]
