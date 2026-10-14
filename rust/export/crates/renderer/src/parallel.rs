@@ -123,21 +123,33 @@ pub fn parallel_composite_clip(
                 let eff_opacity = opacity * mask_coverage;
 
                 if additive_blend {
-                    let src_r = src_pixels[src_idx] as f64 / 255.0;
-                    let src_g = src_pixels[src_idx + 1] as f64 / 255.0;
-                    let src_b = src_pixels[src_idx + 2] as f64 / 255.0;
+                    // Same LUT routing as the serial `composite_clip` additive
+                    // path: byte-derived inputs are bit-identical through the
+                    // forward LUT; encodes go through `linear_to_srgb_lut`.
+                    let src_r = srgb_byte_to_linear(src_pixels[src_idx]);
+                    let src_g = srgb_byte_to_linear(src_pixels[src_idx + 1]);
+                    let src_b = srgb_byte_to_linear(src_pixels[src_idx + 2]);
 
-                    let dst_r = canvas_row[dst_idx] as f64 / 255.0;
-                    let dst_g = canvas_row[dst_idx + 1] as f64 / 255.0;
-                    let dst_b = canvas_row[dst_idx + 2] as f64 / 255.0;
+                    let dst_r = srgb_byte_to_linear(canvas_row[dst_idx]);
+                    let dst_g = srgb_byte_to_linear(canvas_row[dst_idx + 1]);
+                    let dst_b = srgb_byte_to_linear(canvas_row[dst_idx + 2]);
 
-                    let lr = srgb_to_linear(dst_r) + srgb_to_linear(src_r) * eff_opacity;
-                    let lg = srgb_to_linear(dst_g) + srgb_to_linear(src_g) * eff_opacity;
-                    let lb = srgb_to_linear(dst_b) + srgb_to_linear(src_b) * eff_opacity;
+                    let lr = dst_r + src_r * eff_opacity;
+                    let lg = dst_g + src_g * eff_opacity;
+                    let lb = dst_b + src_b * eff_opacity;
 
-                    canvas_row[dst_idx] = (linear_to_srgb(lr.clamp(0.0, 1.0)) * 255.0) as u8;
-                    canvas_row[dst_idx + 1] = (linear_to_srgb(lg.clamp(0.0, 1.0)) * 255.0) as u8;
-                    canvas_row[dst_idx + 2] = (linear_to_srgb(lb.clamp(0.0, 1.0)) * 255.0) as u8;
+                    canvas_row[dst_idx] = (linear_to_srgb_lut(lr.clamp(0.0, 1.0)) * 255.0) as u8;
+                    canvas_row[dst_idx + 1] =
+                        (linear_to_srgb_lut(lg.clamp(0.0, 1.0)) * 255.0) as u8;
+                    canvas_row[dst_idx + 2] =
+                        (linear_to_srgb_lut(lb.clamp(0.0, 1.0)) * 255.0) as u8;
+                    // Same coverage write as the serial `composite_clip`
+                    // additive path: an additive layer must publish alpha or
+                    // a missing outgoing side leaves a transparent canvas.
+                    let src_a = (src_pixels[src_idx + 3] as f64 / 255.0) * eff_opacity;
+                    let dst_a = canvas_row[dst_idx + 3] as f64 / 255.0;
+                    canvas_row[dst_idx + 3] =
+                        ((src_a + dst_a * (1.0 - src_a)).clamp(0.0, 1.0) * 255.0) as u8;
                 } else {
                     let src_r = src_pixels[src_idx] as f64 / 255.0;
                     let src_g = src_pixels[src_idx + 1] as f64 / 255.0;
@@ -267,22 +279,7 @@ fn pixel_in_rounded_rect(x: f64, y: f64, w: f64, h: f64, radius: f64) -> bool {
     dx * dx + dy * dy <= r * r
 }
 
-// Placeholder functions - these would be imported from the main renderer
-fn srgb_to_linear(c: f64) -> f64 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn linear_to_srgb(c: f64) -> f64 {
-    if c <= 0.0031308 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    }
-}
+use super::{linear_to_srgb_lut, srgb_byte_to_linear};
 
 fn composite_blend(
     _dst_r: f64,
@@ -327,10 +324,9 @@ mod tests {
 
     #[test]
     fn test_srgb_linear_conversion() {
-        // Test round-trip
-        let original = 0.5;
-        let linear = srgb_to_linear(original);
-        let back = linear_to_srgb(linear);
-        assert!((original - back).abs() < 0.001);
+        // Round-trip through the shared converters (same tables the serial
+        // composite path uses): mid-gray must survive within 1 LSB.
+        let back = (linear_to_srgb_lut(srgb_byte_to_linear(128)) * 255.0 + 0.5) as u8;
+        assert!((back as i16 - 128).abs() <= 1);
     }
 }
