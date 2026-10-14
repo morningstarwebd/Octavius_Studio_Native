@@ -832,6 +832,142 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
     );
 }
 
+/// Field-log geometry: 500 ms additive-dissolve, cut at 9109 ms, both clips
+/// butt-joined (zero source handles on both sides). The window must still be
+/// Renderable via the display-duration fallback (8859..9359), and the
+/// midpoint must blend visibly — outgoing full, incoming ~half, additive —
+/// not just the endpoints.
+#[test]
+fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
+    use ner_evaluation::transition_eval::evaluate_transitions;
+    use ner_evaluation::EvaluatedClip;
+    use ner_evaluation::EvaluatedCompositing;
+    use ner_evaluation::EvaluatedTransform;
+    use ner_evaluation::MediaRef;
+
+    let mut t = make_transition_kind("additive-dissolve", "linear");
+    t.duration_ms = 500.0;
+    // Zero handles: outgoing consumes its media to the cut, incoming starts
+    // at its first source frame.
+    let out_clip = make_clip_with_handle("clip-out", 0.0, 9109.0, 0.0, 9109.0);
+    let inc_clip = make_clip_with_handle("clip-in", 9109.0, 18218.0, 0.0, 9109.0);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 18218.0,
+        total_frames: 546,
+        background: ner_protocol::snapshot::Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
+        tracks: vec![],
+        clips: vec![out_clip, inc_clip],
+        transitions: vec![t],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
+    };
+
+    // Window proof: zero handles yet Renderable across 8859..9359.
+    let t_ref = &project.transitions[0];
+    let overlap = compute_transition_overlap(
+        t_ref,
+        project.clips.iter().find(|c| c.id == "clip-out"),
+        project.clips.iter().find(|c| c.id == "clip-in"),
+    );
+    assert_eq!(overlap.left_handle, 0.0);
+    assert_eq!(overlap.right_handle, 0.0);
+    assert!((overlap.render_window.start - 8859.0).abs() < 1e-9);
+    assert!((overlap.render_window.end - 9359.0).abs() < 1e-9);
+    let mid = compute_transition_progress(t_ref, &overlap, &make_frame_context(9109.0));
+    assert!(
+        (mid - 0.5).abs() < 0.01,
+        "zero-handle midpoint progress should be ~0.5, got {}",
+        mid
+    );
+
+    fn make_eval_clip(id: &str, z: i32) -> EvaluatedClip {
+        EvaluatedClip {
+            clip_id: id.to_string(),
+            clip_type: ner_evaluation::ClipType::Video,
+            visible: true,
+            z_index: z,
+            transform: EvaluatedTransform {
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 0.0,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 1920.0,
+                height: 1080.0,
+                flip_x: false,
+                flip_y: false,
+            },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: ner_evaluation::BlendMode::Normal,
+                blend_mode_param: None,
+            },
+            effects: vec![],
+            crop: None,
+            typography: None,
+            shape: None,
+            media: Some(MediaRef {
+                src: String::new(),
+                local_time_ms: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+                frame_blend: 0.0,
+                source_reversed: false,
+                trim_from_ms: 0.0,
+                trim_to_ms: 0.0,
+            }),
+            transition_opacity: 1.0,
+            additive_blend: false,
+            is_adjustment: false,
+            is_colormatte: false,
+            colormatte_color: None,
+            merged_clip_data: None,
+            track_type: "video".to_string(),
+            track_order: 0,
+            masks: vec![],
+            transition_kind: None,
+            transition_params: HashMap::new(),
+            transition_pair_clip_id: None,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
+        }
+    }
+
+    let mut clips = vec![make_eval_clip("clip-out", 0), make_eval_clip("clip-in", 1)];
+    let ctx = make_frame_context(9109.0);
+    evaluate_transitions(&project, &ctx, &mut clips, 0, false);
+
+    let outgoing = clips.iter().find(|c| c.clip_id == "clip-out").unwrap();
+    let incoming = clips.iter().find(|c| c.clip_id == "clip-in").unwrap();
+    assert_eq!(
+        outgoing.transition_opacity, 1.0,
+        "zero-handle additive-dissolve: outgoing stays 1.0, got {}",
+        outgoing.transition_opacity
+    );
+    assert!(
+        (incoming.transition_opacity - 0.5).abs() < 0.01,
+        "zero-handle additive-dissolve: incoming ~0.5 at midpoint, got {}",
+        incoming.transition_opacity
+    );
+    assert!(
+        incoming.additive_blend,
+        "zero-handle additive-dissolve: incoming must flag additive_blend"
+    );
+}
+
 #[test]
 fn test_transition_window_center_alignment() {
     let t = make_transition("linear");
