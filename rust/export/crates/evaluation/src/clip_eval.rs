@@ -27,7 +27,10 @@ pub fn evaluate_clip(
     let mut in_transition_window = false;
 
     for t in &project.transitions {
-        if t.duration_ms <= 0.0 {
+        // Zero and float dust both mean "no transition" (see
+        // transition_eval::MIN_TRANSITION_DURATION_MS): skip before the
+        // window math so a dust transition can never stretch visibility.
+        if t.duration_ms < transition_eval::MIN_TRANSITION_DURATION_MS {
             continue;
         }
         let outgoing = project.clips.iter().find(|c| c.id == t.outgoing_clip_id);
