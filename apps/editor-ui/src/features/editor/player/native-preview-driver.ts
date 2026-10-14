@@ -65,6 +65,13 @@ export interface NativeRenderedFrame {
 	 * the field manifests below still pin it as part of the contract.
 	 */
 	skipped_sources?: string[];
+	/**
+	 * Project snapshot revision the shell rendered from (`RenderedFrameView.revision`).
+	 * Optional so payloads from an older shell still type-check; when present
+	 * the scrub path logs it on `done … PUBLISHED` so a pasted log proves which
+	 * slider value a displayed frame represents.
+	 */
+	revision?: number;
 }
 
 /** The three wire fields of `NativePreviewConfig`, for the contract test. */
@@ -74,12 +81,13 @@ export const NATIVE_PREVIEW_CONFIG_FIELDS = [
 	"height",
 ] as const satisfies readonly (keyof NativePreviewConfig)[];
 
-/** The four wire fields of `NativeRenderedFrame`, for the contract test. */
+/** The five wire fields of `NativeRenderedFrame`, for the contract test. */
 export const NATIVE_RENDERED_FRAME_FIELDS = [
 	"width",
 	"height",
 	"png_base64",
 	"skipped_sources",
+	"revision",
 ] as const satisfies readonly (keyof NativeRenderedFrame)[];
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
