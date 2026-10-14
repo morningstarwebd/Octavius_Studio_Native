@@ -362,6 +362,12 @@ pub struct PreviewTiming {
     eval_us: u64,
     decode_us: u64,
     effects_us: u64,
+    /// Clips the evaluator produced (visible or not). Zero with no content.
+    evaluated_clips: u32,
+    /// Clips the evaluator marked visible at this playhead.
+    visible_clips: u32,
+    /// Clips that reached a compositing branch.
+    rendered_clips: u32,
     composite_us: u64,
     grading_us: u64,
     scale_us: u64,
@@ -404,6 +410,9 @@ impl PreviewTiming {
             eval_us: stages.eval_us,
             decode_us: stages.raster.media_fetch_us,
             effects_us: stages.raster.effects_us,
+            evaluated_clips: stages.raster.evaluated_clips,
+            visible_clips: stages.raster.visible_clips,
+            rendered_clips: stages.raster.rendered_clips,
             composite_us: stages.raster.composite_us,
             grading_us: stages.raster.grading_us,
             scale_us: stages.scale_us,
@@ -430,6 +439,16 @@ impl PreviewTiming {
         self.dropped
     }
 
+    /// Visibility accounting for black-frame diagnosis: how many clips the
+    /// evaluator produced, marked visible, and composited.
+    pub(crate) fn clip_coverage(&self) -> (u32, u32, u32) {
+        (
+            self.evaluated_clips,
+            self.visible_clips,
+            self.rendered_clips,
+        )
+    }
+
     /// One-line stage breakdown for the terminal (`[NATIVE-PREVIEW][RENDER]`
     /// summary). Milliseconds with one decimal; raster geometry included so a
     /// "tiny preview, why slow" question answers itself. `extra_us` covers
@@ -437,7 +456,7 @@ impl PreviewTiming {
     pub(crate) fn stage_summary(&self, extra_us: u64, extra_label: &'static str) -> String {
         let ms = |us: u64| format!("{:.1}", us as f64 / 1000.0);
         format!(
-            "total={}ms snap={} eval={} decode={} fx={} comp={} grade={} scale={} {}={} raster={}x{} out={}x{}",
+            "total={}ms snap={} eval={} decode={} fx={} comp={} grade={} scale={} {}={} raster={}x{} out={}x{} clips={}/{}/{}",
             ms(self.frame_total_us),
             ms(self.snapshot_us),
             ms(self.eval_us),
@@ -452,6 +471,9 @@ impl PreviewTiming {
             self.internal_height,
             self.output_width,
             self.output_height,
+            self.evaluated_clips,
+            self.visible_clips,
+            self.rendered_clips,
         )
     }
 
@@ -2384,6 +2406,29 @@ mod tests {
         assert!(
             total > stage_sum,
             "frame total {total} must exceed the sum of its stages {stage_sum}"
+        );
+    }
+
+    /// Clip coverage (evaluated/visible/rendered) must survive `for_render`
+    /// and appear on the `done` line: it is the first-order black-frame
+    /// signal (`visible > 0, rendered == 0` fires the BLACK-FRAME warning).
+    #[test]
+    fn preview_timing_carries_clip_coverage_to_the_done_line() {
+        let stages = SceneStageTimings {
+            raster: ner_renderer::RasterStageTimings {
+                evaluated_clips: 3,
+                visible_clips: 2,
+                rendered_clips: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let timing = PreviewTiming::for_render(3, 1, stages, false);
+        assert_eq!(timing.clip_coverage(), (3, 2, 1));
+        let summary = timing.stage_summary(0, "png");
+        assert!(
+            summary.contains("clips=3/2/1"),
+            "done-line summary must carry coverage, got: {summary}"
         );
     }
 
