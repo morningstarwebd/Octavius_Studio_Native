@@ -390,11 +390,15 @@ export function validateSnapshot(snapshot: ExportSnapshot): ValidationResult {
           transitionId: transition.id,
         });
       }
-      // Duration must be positive
-      if (transition.durationMs <= 0) {
+      // Duration must be positive — and not float dust: below half a
+      // millisecond (see MIN_TRANSITION_DURATION_MS in transition-overlap.ts,
+      // kept literal here to avoid an engine→render import) the native
+      // evaluator takes a zero-width Shortened window that formats as
+      // duration_ms=0.00.
+      if (transition.durationMs < 0.5) {
         semantic.push({
           type: "unknown_transition_kind",
-          message: `Transition "${transition.id}" has non-positive duration (${transition.durationMs}ms) — will be skipped`,
+          message: `Transition "${transition.id}" has unplayable duration (${transition.durationMs}ms < 0.5ms) — delete it and re-create with a real duration`,
           transitionId: transition.id,
         });
       }
