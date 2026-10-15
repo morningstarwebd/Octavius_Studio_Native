@@ -199,6 +199,12 @@ pub struct GpuNodeTimings {
     pub readback_us: u64,
     /// Every other node kind (Copy/SolidColor/Shape/Transform/Crop/Text/Output).
     pub other_us: u64,
+    /// GPU pipelines (and therefore shader variants) compiled during THIS
+    /// execute call. wgpu compiles a pipeline on first use, so a non-zero
+    /// value is the first-frame-for-this-variant signature — the honest
+    /// explanation for a hundreds-of-milliseconds GPU outlier that is NOT
+    /// "the GPU is slow". Steady-state frames report 0.
+    pub pipeline_builds: usize,
 }
 
 pub struct RenderGraphExecutor {
@@ -260,18 +266,30 @@ pub struct RenderGraphExecutor {
     /// at the start of every call). Drained via
     /// [`RenderGraphExecutor::take_fetch_failures`].
     fetch_failures: Vec<GpuFetchFailure>,
+    /// Live-playback non-blocking mode. When true, `decode_and_upload` peeks
+    /// via `try_get_frame` and holds last-good on a miss instead of waiting
+    /// on FFmpeg. Paused stills leave this false for exact-frame behavior.
+    pub live_nonblocking: bool,
+    /// Live underruns for the CURRENT `execute` call (cleared at start).
+    /// Drained via [`RenderGraphExecutor::take_live_underruns`].
+    live_underruns: u64,
     /// Per-kind node wall times for the CURRENT `execute` call (cleared at
     /// the start of every call). Read via
     /// [`RenderGraphExecutor::last_node_timings`].
     node_timings: GpuNodeTimings,
     /// Renderer quality setting: text supersample factor (SSAA). This is a
-    /// RENDERING-QUALITY concern owned by the executor â€” the render graph and
+    /// RENDERING-QUALITY concern owned by the executor — the render graph and
     /// every other subsystem never see it (Round 5 layering: scene geometry vs
-    /// raster quality are separate). `1.0` = 1x; `2.0` = 2Ã— sharper raster
+    /// raster quality are separate). `1.0` = 1x; `2.0` = 2× sharper raster
     /// downsampled back to the base rect. Read from `NER_RASTER_SCALE`; the
     /// bisect default is `1.0` (flip to `2.0` for production sharpness once the
     /// bounds math is trusted).
     text_supersample: f64,
+    /// Pipelines compiled during the current `execute` call (see
+    /// [`GpuNodeTimings::pipeline_builds`]). Interior mutability: the pipeline
+    /// builders take `&self` because a cached pipeline is shared, which is the
+    /// whole point of caching them.
+    pipeline_builds: std::cell::Cell<usize>,
 }
 
 /// Wipe-family kinds rendered by the parameterized Mask-Wipe Core
@@ -536,6 +554,9 @@ impl RenderGraphExecutor {
             debug_first_frame: false,
             last_good_media: HashMap::new(),
             fetch_failures: Vec::new(),
+            live_nonblocking: false,
+            live_underruns: 0,
+            pipeline_builds: std::cell::Cell::new(0),
             node_timings: GpuNodeTimings::default(),
             text_supersample: {
                 // Bisect default is 1.0 (see field doc). Override via env for
@@ -596,6 +617,11 @@ impl RenderGraphExecutor {
         std::mem::take(&mut self.fetch_failures)
     }
 
+    /// Drain the current `execute` call's live-underrun count (clears it).
+    pub fn take_live_underruns(&mut self) -> u64 {
+        std::mem::replace(&mut self.live_underruns, 0)
+    }
+
     /// Per-kind node wall times accumulated by the last `execute` call.
     /// `Copy` out: the caller owns the snapshot, the executor keeps counting.
     pub fn last_node_timings(&self) -> GpuNodeTimings {
@@ -618,6 +644,8 @@ impl RenderGraphExecutor {
         // not leak into this frame's fail-loudly verdict. Same for the
         // per-kind node timings below.
         self.fetch_failures.clear();
+        self.live_underruns = 0;
+        self.pipeline_builds.set(0);
         self.node_timings = GpuNodeTimings::default();
 
         validate::validate(graph)?;
@@ -689,6 +717,46 @@ impl RenderGraphExecutor {
             frame_idx,
         )?;
         self.node_timings.readback_us += t_readback.elapsed().as_micros() as u64;
+        self.node_timings.pipeline_builds = self.pipeline_builds.get();
+
+        // GPU outlier attribution. A frame that takes hundreds of
+        // milliseconds has exactly three possible causes: this frame compiled
+        // pipeline variants (first use of an effect/transition variant), a
+        // provider decode ran inside a Media/Transition node (already in
+        // `media_us`/`transition_us`), or the GPU itself stalled. The first
+        // two are named by the numbers below; only a build-free, decode-free
+        // outlier is a genuine GPU/sync signal, and the line says so instead
+        // of letting "GPU=452ms" imply hardware guilt.
+        let total_us = self.node_timings.media_us
+            + self.node_timings.effect_us
+            + self.node_timings.transition_us
+            + self.node_timings.composite_us
+            + self.node_timings.grading_us
+            + self.node_timings.readback_us
+            + self.node_timings.other_us;
+        if total_us > 100_000 || self.node_timings.pipeline_builds > 0 {
+            let decode_us = self.node_timings.media_us + self.node_timings.transition_us;
+            if self.node_timings.pipeline_builds > 0 {
+                tracing::info!(
+                    "[GPU_PREPARE] frame={} pipeline_builds={} (first-use shader/pipeline compile; warm_pipelines() moves this off playback)",
+                    frame_idx,
+                    self.node_timings.pipeline_builds,
+                );
+            }
+            if total_us > 100_000 {
+                tracing::info!(
+                    "[GPU_SLOW_FRAME] frame={} total_us={} decode_us={} pipeline_builds={} effect_us={} composite_us={} readback_us={} other_us={}",
+                    frame_idx,
+                    total_us,
+                    decode_us,
+                    self.node_timings.pipeline_builds,
+                    self.node_timings.effect_us,
+                    self.node_timings.composite_us,
+                    self.node_timings.readback_us,
+                    self.node_timings.other_us,
+                );
+            }
+        }
 
         // Forensic: record the GPU composited full frame (after readback).
         if let Some(f) = ner_forensic::forensic() {
@@ -1400,6 +1468,10 @@ impl RenderGraphExecutor {
         entry_point: &str,
         layout: &wgpu::BindGroupLayout,
     ) -> wgpu::RenderPipeline {
+        // Counted so a slow frame can be attributed to "this frame compiled
+        // N pipeline variants" rather than to the GPU hardware. Compiled once
+        // per variant per executor, cached in the maps above.
+        self.pipeline_builds.set(self.pipeline_builds.get() + 1);
         let pipeline_layout =
             self.device
                 .device
@@ -1764,7 +1836,33 @@ impl RenderGraphExecutor {
         };
 
         // Stage 2: Decode result — hold last good on error, detect gray fallback.
-        let frame = match provider.get_frame(local_time_ms) {
+        // Live non-blocking first: peek only, never wait on FFmpeg. A miss
+        // holds last-good at the clip level and records an underrun; the
+        // live worker additionally holds the full frame so a transition
+        // never publishes a half-held blend. Stills use the blocking path.
+        // A live hit flows into the SHARED Stage 3 upload below.
+        let frame = if self.live_nonblocking {
+            match provider.try_get_frame(local_time_ms) {
+                Some(f)
+                    if !(f.data.is_empty() || f.data.iter().all(|&b| b == 16)) =>
+                {
+                    f
+                }
+                _ => {
+                    self.live_underruns += 1;
+                    if let Some(cached) = self.last_good_media.get(src).cloned() {
+                        return Ok(cached);
+                    }
+                    self.record_fetch_failure(
+                        src,
+                        local_time_ms,
+                        GpuFetchFailureReason::DecodeFailed,
+                    );
+                    return self.create_blank_texture(w, h);
+                }
+            }
+        } else {
+            match provider.get_frame(local_time_ms) {
             Ok(f) => {
                 // Detect the decoder's gray-16 fallback (all bytes == 16) — the
                 // outgoing tail dead-zone returns this when ffmpeg finds nothing.
@@ -1821,6 +1919,7 @@ impl RenderGraphExecutor {
                 );
                 self.record_fetch_failure(src, local_time_ms, GpuFetchFailureReason::DecodeFailed);
                 return self.create_blank_texture(w, h);
+            }
             }
         };
 
