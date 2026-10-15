@@ -61,6 +61,12 @@ pub enum PreviewRenderCancelled {
 /// overhead beyond their media legs (which attribute normally via pass-through)
 /// is unattributed remainder — negligible for single-clip fixtures and called
 /// out here so the fields summing to the raster total stays checkable.
+///
+/// On the GPU path the pipeline fills these from the executor's per-kind
+/// node timings instead: `media_fetch_us` is the Media-node span (provider
+/// wait included), `transition_us` the Transition-node span, `readback_us`
+/// the GPU→CPU readback, and `other_us` every remaining node plus graph
+/// construction.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RasterStageTimings {
     /// `provider.get_frame` across media clips (all paths).
@@ -71,6 +77,12 @@ pub struct RasterStageTimings {
     pub composite_us: u64,
     /// `grading::apply_global_grading` full-frame post pass.
     pub grading_us: u64,
+    /// Transition-node span (GPU path) / merged-transition interior (CPU
+    /// path, currently unattributed remainder — see the doc above).
+    pub transition_us: u64,
+    /// GPU→CPU readback of the composited frame (GPU path only; the CPU
+    /// renderer holds pixels in memory and reports 0).
+    pub readback_us: u64,
     /// Everything else in the raster span (see docs above).
     pub other_us: u64,
     /// `composite_clip` inner breakdown (setup vs loop + per-branch counts).
