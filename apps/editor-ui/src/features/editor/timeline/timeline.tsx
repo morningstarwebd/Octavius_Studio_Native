@@ -1500,20 +1500,20 @@ const Timeline = () => {
     const clickTime = Math.max(0, (clickX + timelineScrollSync.get()) / pixelsPerMs);
     
     if (clickTime >= 0) {
-      const currentlyPlaying = Boolean(engineStore.getState().ui?.isPlaying);
-      // A timeline click while playing changes the authored playhead. The
-      // transport cannot just seek: it must first park the clock and audio
-      // engine, otherwise sound and playback state keep running while the
-      // preview stays frozen on the old frame (see "seek while playing"
-      // regression). Then move + publish the requested frame while paused.
-      if (currentlyPlaying) {
-        dispatch(setPlaying(false));
-        await driveNativeTransport({ type: "pause" });
-        await driveNativeAudio({ type: "pause" });
-      }
+      // Seek-while-playing contract: preserve the pre-click transport state.
+      // Paused clicks stay paused; playing clicks land then resume from the
+      // NEW position without a second Play press. The native seek rebases
+      // the clock and resyncs audio; the generation bump discards any
+      // pre-seek in-flight render so old-position frames cannot win.
+      const wasPlaying = Boolean(engineStore.getState().ui?.isPlaying);
       dispatch(setPlayhead(clickTime));
       await driveNativeTransport({ type: "seek", timeMs: clickTime, origin: "timelineClick" });
       await driveNativeAudio({ type: "seek", timeMs: clickTime });
+      if (wasPlaying) {
+        dispatch(setPlaying(true));
+        await driveNativeTransport({ type: "play" });
+        await driveNativeAudio({ type: "play" });
+      }
     }
     
     if (activeTool === "select") {
@@ -2217,9 +2217,20 @@ const Timeline = () => {
         dispatch(setPlayhead(clickTime));
         return;
       }
+      // Same seek-while-playing contract as handleTimelineClick: the native
+      // seek auto-resumes when pre-seek state was playing; mirror it here so
+      // the Play/Pause indicator agrees without waiting for the tick.
+      const wasPlaying = Boolean(engineStore.getState().ui?.isPlaying);
       dispatch(setPlayhead(clickTime));
-      void driveNativeTransport({ type: "seek", timeMs: clickTime, origin: "timelineClick" });
-      void driveNativeAudio({ type: "seek", timeMs: clickTime });
+      void (async () => {
+        await driveNativeTransport({ type: "seek", timeMs: clickTime, origin: "timelineClick" });
+        await driveNativeAudio({ type: "seek", timeMs: clickTime });
+        if (wasPlaying) {
+          dispatch(setPlaying(true));
+          await driveNativeTransport({ type: "play" });
+          await driveNativeAudio({ type: "play" });
+        }
+      })();
     }
   }, [dispatch, pixelsPerMs, activeTool]);
 
