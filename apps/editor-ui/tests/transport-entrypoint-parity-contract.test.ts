@@ -170,7 +170,33 @@ export function blockAfter(src: string, marker: string): string | null {
  * arrow's own `=>` and skipping whitespace fixes that without weakening the
  * brace matching.
  */
-export function arrowBody(src: string, marker: string): string | null {
+export /**
+ * Like `arrowBody`, but the marker is the DECLARATION HEAD only
+ * (`const fn = (`), not the whole signature: the body is found at the first
+ * `=> {` after it. Signature changes (a new `origin` parameter, a renamed
+ * type) must not silently blink this gate — a gate that reports "renamed?"
+ * for a one-word signature edit is a gate people learn to ignore.
+ */
+function arrowBodyAfterSignature(src: string, marker: string): string | null {
+	const start = src.indexOf(marker);
+	if (start === -1) return null;
+	const rest = src.slice(start + marker.length);
+	const arrow = rest.search(/=>\s*\{/);
+	if (arrow === -1) return null;
+	const open = start + marker.length + arrow + rest.slice(arrow).indexOf("{");
+	let depth = 0;
+	for (let i = open; i < src.length; i++) {
+		const ch = src[i];
+		if (ch === "{") depth++;
+		else if (ch === "}") {
+			depth--;
+			if (depth === 0) return src.slice(open, i + 1);
+		}
+	}
+	return null;
+}
+
+function arrowBody(src: string, marker: string): string | null {
 	const start = src.indexOf(marker);
 	if (start === -1) return null;
 	const after = start + marker.length;
@@ -209,7 +235,7 @@ export function caseBody(src: string, marker: string): string | null {
 interface EntryPoint {
 	file: string;
 	marker: string;
-	kind: "block" | "case" | "arrow";
+	kind: "block" | "case" | "arrow" | "arrowSignature";
 	label: string;
 }
 
@@ -260,11 +286,12 @@ const BOTH_LEGS: EntryPoint[] = [
 		file: "src/features/editor/timeline/ruler.tsx",
 		// Anchor on the function that actually performs the seek. The
 		// rAF-throttled wrapper only forwards into it, so anchoring there
-		// would assert nothing about the native legs. `arrow` kind: the body
-		// opens with an object-literal argument, which plain brace matching
-		// would mistake for the function's own brace.
-		marker: "const performRulerSeek = (clientX: number): number | null =>",
-		kind: "arrow",
+		// would assert nothing about the native legs. `arrowSignature`: the
+		// body opens with an object-literal argument (plain brace matching
+		// would latch onto it), and the signature itself carries `origin`,
+		// so the marker stops at the declaration head.
+		marker: "const performRulerSeek = (",
+		kind: "arrowSignature",
 		label: "timeline ruler scrub",
 	},
 	// ── Keyboard transport ───────────────────────────────────────────────────
@@ -357,7 +384,9 @@ test("every named transport entry point drives the clock AND the sink", () => {
 				? caseBody(src, marker)
 				: kind === "arrow"
 					? arrowBody(src, marker)
-					: blockAfter(src, marker);
+					: kind === "arrowSignature"
+						? arrowBodyAfterSignature(src, marker)
+						: blockAfter(src, marker);
 		assert.ok(body, `${label} (${file}) — marker "${marker}" not found; renamed?`);
 
 		assert.ok(
