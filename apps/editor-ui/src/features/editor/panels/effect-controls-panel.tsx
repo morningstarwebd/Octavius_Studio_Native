@@ -53,7 +53,11 @@ import type { ClipMasks, AppliedEffect as EngineAppliedEffect } from "../engine/
 import { syncAdjustmentEffects, verifyAdjustmentSync, ADJUSTMENT_DEFS, isAdjustmentKey } from "../engine/adjustment-effects";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { pvLog } from "../bridge/preview-diag";
-import { editGestureBatch } from "../bridge/native-gesture-batch";
+import {
+	beginEffectDrag,
+	endEffectDrag,
+	tickEffectDrag,
+} from "../player/effect-drag";
 import { getAudioEffectDef } from "../data/audio-effects";
 import { getAudioPresets } from "../data/audio-presets";
 import { bindingRequirementsMet } from "../audio/automation/types";
@@ -215,11 +219,13 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
   unit = "",
   currentTimeMs,
   onChange,
-  // Default: the shared edit-gesture batch, so every slider in this panel
-  // costs one undo entry per drag without per-call-site wiring. Injectable
-  // for tests.
-  onGestureBegin = () => editGestureBatch.begin(),
-  onGestureEnd = (rowLabel: string) => editGestureBatch.end(rowLabel),
+  // Default: the shared effect-drag gesture, so every slider in this panel
+  // costs one undo entry per drag (durability batch) while the preview
+  // follows at preview quality through rev-less drag ticks (the batch holds
+  // the native revision flat, so follow renders cannot be revision-driven).
+  // Injectable for tests.
+  onGestureBegin = () => beginEffectDrag(),
+  onGestureEnd = (rowLabel: string) => endEffectDrag(rowLabel),
 }) => {
   const fps = useEngineSelector(selectFps);
   // Subscribe to the playhead so this row re-renders on every scrub and the
@@ -312,6 +318,10 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
             if (rafRef.current) cancelAnimationFrame(rafRef.current);
             rafRef.current = requestAnimationFrame(() => {
               onChange(v);
+              // Preview follow for the batched gesture: the batch holds the
+              // native revision flat, so this rev-less tick (not a revision
+              // event) is what moves the image with the slider.
+              tickEffectDrag();
               autoKeyframe(v);
             });
           }}
@@ -721,11 +731,17 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
                     min={ctrl.min ?? 0}
                     max={ctrl.max ?? 100}
                     step={ctrl.step ?? 1}
-                    onValueChange={([v]) => !isDisabled && handleParamChange(ctrl.key, v)}
-                    // Same gesture batch as PropertyRow rows: one drag = one
-                    // undo entry on both stacks.
-                    onPointerDown={() => editGestureBatch.begin()}
-                    onValueCommit={() => editGestureBatch.end(ctrl.label)}
+                    onValueChange={([v]) => {
+                      if (isDisabled) return;
+                      handleParamChange(ctrl.key, v);
+                      // Preview follow (see PropertyRow above): rev-less
+                      // tick, newest-wins, never a full render mid-drag.
+                      tickEffectDrag();
+                    }}
+                    // Same gesture as PropertyRow rows: one drag = one undo
+                    // entry on both stacks, one full refresh at release.
+                    onPointerDown={() => beginEffectDrag()}
+                    onValueCommit={() => endEffectDrag(ctrl.label)}
                     disabled={isDisabled}
                     className="flex-1 h-1"
                   />
@@ -1245,13 +1261,14 @@ const EffectControlsPanel: React.FC = () => {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [clipId, handleCopyAllEffects, handlePasteEffects]);
 
-  // Gesture-batch hygiene: a slider torn down mid-drag (clip deleted,
-  // selection changed, panel unmounted) must not leak an open batch that
-  // would swallow the NEXT gesture's undo entry. Ending records the partial
-  // drag as its own single entry — honest, and bounded to one.
+  // Gesture hygiene: a slider torn down mid-drag (clip deleted, selection
+  // changed, panel unmounted) must not leak an open batch (would swallow the
+  // NEXT gesture's undo entry) or a stuck gesture flag (would defer every
+  // trailing refresh indefinitely). Ending records the partial drag as its
+  // own single entry — honest, and bounded to one.
   useEffect(() => {
     return () => {
-      editGestureBatch.end("interrupted slider gesture");
+      endEffectDrag("interrupted slider gesture");
     };
   }, []);
 
