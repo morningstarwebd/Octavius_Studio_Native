@@ -15,6 +15,11 @@ import { useEffectParamKeyframes, ParamStopwatch } from "./effect-keyframe-contr
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 
 interface Props { effect: AppliedEffect; clipId: string; onRemove: () => void; }
 
@@ -36,6 +41,13 @@ const DirectionalBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => 
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [menuOpen]);
+
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  useEffect(() => {
+    return () => {
+      endEffectDrag("directional blur unmounted mid-drag");
+    };
+  }, []);
 
   const kf = useEffectParamKeyframes(clipId, effect);
 
@@ -118,7 +130,10 @@ const DirectionalBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => 
             <span className="text-[9px] text-muted-foreground flex-none truncate">Direction</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("angle", angle)]} min={0} max={360} step={1}
-                onValueChange={([v]) => !isMuted && update("angle", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("angle", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("directional blur angle")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={shownNum("angle", angle).toFixed(1)} min={0} max={360} step={1}
               onChange={(e) => { if (!isMuted) { const v = parseFloat(e.target.value); if (!isNaN(v)) update("angle", Math.max(0, Math.min(360, v))); } }}
@@ -141,7 +156,10 @@ const DirectionalBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => 
             <span className="text-[9px] text-muted-foreground flex-none truncate">Blur Length</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("blurLength", blurLength)]} min={0} max={200} step={1}
-                onValueChange={([v]) => !isMuted && update("blurLength", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("blurLength", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("directional blur length")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={shownNum("blurLength", blurLength).toFixed(1)} min={0} max={200} step={1}
               onChange={(e) => { if (!isMuted) { const v = parseFloat(e.target.value); if (!isNaN(v)) update("blurLength", Math.max(0, Math.min(200, v))); } }}
