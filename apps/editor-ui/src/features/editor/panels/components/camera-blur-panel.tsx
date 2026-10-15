@@ -15,6 +15,11 @@ import { useEffectParamKeyframes, ParamStopwatch } from "./effect-keyframe-contr
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 
 interface Props { effect: AppliedEffect; clipId: string; onRemove: () => void; }
 
@@ -35,6 +40,13 @@ const CameraBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [menuOpen]);
+
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  useEffect(() => {
+    return () => {
+      endEffectDrag("camera blur unmounted mid-drag");
+    };
+  }, []);
 
   const kf = useEffectParamKeyframes(clipId, effect);
 
@@ -117,7 +129,10 @@ const CameraBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
             <span className="text-[9px] text-muted-foreground flex-none truncate">Percent Blur</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("blurPercent", blurPercent)]} min={0} max={100} step={1}
-                onValueChange={([v]) => !isMuted && update("blurPercent", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("blurPercent", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("camera blur")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={Math.round(shownNum("blurPercent", blurPercent))} min={0} max={100} step={1}
               onChange={(e) => { if (!isMuted) { const v = parseInt(e.target.value); if (!isNaN(v)) update("blurPercent", Math.max(0, Math.min(100, v))); } }}
