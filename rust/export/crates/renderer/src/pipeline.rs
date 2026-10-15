@@ -1,13 +1,17 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use ner_decoder::FrameProvider;
-use ner_evaluation::types::EvaluatedFrame;
+use ner_evaluation::types::{ClipType, EvaluatedFrame};
+use ner_gpu::GpuFetchFailureReason;
 use ner_render_graph::builder::RenderGraphBuilder;
 use ner_render_graph::types::ColorSpace;
 
-use crate::{RenderedFrame, TimelineRenderer};
+use crate::{
+    FrameFetchFailure, FrameFetchFailureReason, RasterStageTimings, RenderedFrame, TimelineRenderer,
+};
 
 use ner_forensic::StageKind;
 
@@ -21,11 +25,34 @@ fn should_log_frame(frame_idx: u64) -> bool {
     frame_idx == 0 || frame_idx % 15 == 0
 }
 
+/// One warm GPU device shared by preview contexts.
+///
+/// `None` means "no warm device": not yet initialized, or initialization
+/// failed (callers fall back to CPU and never retry through this handle).
+/// Cloning the contained device shares the SAME underlying wgpu device — it
+/// never creates a second one — so a context that finds it set skips the
+/// hundreds-of-milliseconds acquisition entirely.
+///
+/// Locking never blocks on I/O: holders only `lock()` to clone-or-store the
+/// handle. Device acquisition itself always happens outside the lock, on a
+/// worker thread, never on the UI thread.
+pub type SharedGpuDevice = Arc<Mutex<Option<ner_gpu::GpuDevice>>>;
+
 /// Backend selection: GPU (wgpu) when available, CPU (software) fallback.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     Gpu,
     Cpu,
+}
+
+impl Backend {
+    /// Stable log spelling (`path=cpu` / `path=gpu`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Backend::Gpu => "gpu",
+            Backend::Cpu => "cpu",
+        }
+    }
 }
 
 /// RenderPipeline: GPU-first, CPU-fallback render orchestrator.
@@ -45,6 +72,27 @@ pub struct RenderPipeline {
     cpu: TimelineRenderer,
     backend: Backend,
     color_space: ColorSpace,
+    /// Fonts installed via [`RenderPipeline::set_font_store`], retained so a
+    /// later [`RenderPipeline::set_size`] can rebuild the CPU fallback without
+    /// silently reverting to the default font set.
+    font_store: Option<Arc<crate::FontStore>>,
+    /// Cooperative cancel for callers that render on behalf of a superseded
+    /// request (the native preview). `None` — export and the harnesses — never
+    /// cancels, so their behaviour is unchanged.
+    cancel: Option<Arc<AtomicBool>>,
+    /// Which backend produced the pixels of the LAST `render_frame*` call.
+    ///
+    /// This is the only trustworthy evidence of GPU execution: `backend()`
+    /// says what was *initialized*, this says what *rendered*. The GPU can
+    /// fail per frame and fall back to the CPU renderer inside `render_frame`,
+    /// which would otherwise still be reported as a GPU frame.
+    last_backend: Backend,
+    /// Source → owning-clip index of the LAST rendered frame, rebuilt on
+    /// every `render_frame_timed` from the evaluated clips. The GPU executor
+    /// reports failures keyed by provider `src`; this map restores the
+    /// `clip_id` the still fail-loudly verdict needs without the executor
+    /// having to know about timeline clips.
+    last_src_clips: Vec<(String, String)>,
 }
 
 impl RenderPipeline {
@@ -82,6 +130,10 @@ impl RenderPipeline {
                         cpu: TimelineRenderer::new(width, height),
                         backend: Backend::Gpu,
                         color_space: ColorSpace::Srgb,
+                        font_store: None,
+                        cancel: None,
+                        last_backend: Backend::Gpu,
+                        last_src_clips: Vec::new(),
                     };
                 }
                 Ok(None) => {
@@ -102,6 +154,80 @@ impl RenderPipeline {
             cpu: TimelineRenderer::new(width, height),
             backend: Backend::Cpu,
             color_space: ColorSpace::Srgb,
+            font_store: None,
+            cancel: None,
+            last_backend: Backend::Cpu,
+            last_src_clips: Vec::new(),
+        }
+    }
+
+    /// Synchronous [`RenderPipeline::with_backend`] for callers that are not
+    /// inside an async runtime — the native preview's render worker is a plain
+    /// `std::thread` and its render entry point is synchronous.
+    ///
+    /// Only wgpu adapter/device acquisition is async, and those futures are
+    /// woken by wgpu's own dispatch thread rather than by any reactor, so a
+    /// park/unpark waker on the calling thread drives them to completion (see
+    /// [`block_on`]). Same result, same fallbacks, no runtime required.
+    pub fn with_backend_blocking(width: u32, height: u32, prefer_backend: Option<Backend>) -> Self {
+        block_on(Self::with_backend(width, height, prefer_backend))
+    }
+
+    /// Build a GPU pipeline around an ALREADY-INITIALIZED device (typically
+    /// cloned out of a [`SharedGpuDevice`]).
+    ///
+    /// Fully synchronous: no adapter probe, no acquisition wait, no failure
+    /// mode beyond what per-frame execution already handles. The caller must
+    /// still seat fonts/cancel flags as usual. Prefer this over
+    /// `with_backend_blocking` wherever a warm device exists — it is the same
+    /// GPU path with the one-time cost removed.
+    pub fn with_device(width: u32, height: u32, device: ner_gpu::GpuDevice) -> Self {
+        tracing::info!(
+            "[PIPELINE] GPU attached (shared warm device): {} ({:?})",
+            device.adapter_info.name,
+            device.adapter_info.device_type,
+        );
+        let executor = ner_gpu::RenderGraphExecutor::new(device);
+        Self {
+            width,
+            height,
+            gpu: Some(executor),
+            cpu: TimelineRenderer::new(width, height),
+            backend: Backend::Gpu,
+            color_space: ColorSpace::Srgb,
+            font_store: None,
+            cancel: None,
+            last_backend: Backend::Gpu,
+            last_src_clips: Vec::new(),
+        }
+    }
+
+    /// A handle to this pipeline's GPU device, for publishing into a
+    /// [`SharedGpuDevice`] after a successful cold initialization. The clone
+    /// shares the same underlying device; `None` when this pipeline is CPU.
+    pub fn gpu_device(&self) -> Option<ner_gpu::GpuDevice> {
+        self.gpu.as_ref().map(|gpu| gpu.device.clone())
+    }
+
+    /// Best-effort base-pipeline warm-up: executes one background-only frame
+    /// so the GPU composite/output pipelines, shaders, and readback compile
+    /// OFF the Play-critical path. Returns the precompile wall time, or
+    /// `None` when this pipeline is CPU or the warm frame failed (the device
+    /// itself is still warm — only the shader precompile is skipped).
+    ///
+    /// Effect/transition pipelines still compile on first use: they need real
+    /// media graphs, which do not exist yet at project-prepare time. The base
+    /// pipelines are what every first frame pays, so they are what moves here.
+    pub fn warm_pipelines(&mut self) -> Option<std::time::Duration> {
+        if self.gpu.is_none() {
+            return None;
+        }
+        let t0 = std::time::Instant::now();
+        let empty = EvaluatedFrame::default();
+        let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        match self.render_frame(&empty, &providers) {
+            Ok(_) => Some(t0.elapsed()),
+            Err(_) => None,
         }
     }
 
@@ -113,14 +239,129 @@ impl RenderPipeline {
         self.gpu.is_some()
     }
 
-    pub fn with_font_store(mut self, font_store: std::sync::Arc<crate::FontStore>) -> Self {
-        // Recreate TimelineRenderer with the given font store
-        self.cpu =
-            TimelineRenderer::new(self.width, self.height).with_font_store(font_store.clone());
-        // Pass the same font store to the GPU executor for CPU text rasterization
-        if let Some(ref mut gpu) = self.gpu {
-            gpu.set_font_store(font_store);
+    /// Backend that produced the most recent frame (see the field docs): the
+    /// GPU when the executor actually rendered it, the CPU renderer when there
+    /// is no adapter or the executor fell back for that frame.
+    pub fn last_backend(&self) -> Backend {
+        self.last_backend
+    }
+
+    /// Owning clip for a provider `src` from the last rendered frame. Empty
+    /// when the `src` belonged to no evaluated clip (defensive: a failure
+    /// record still carries `src` + time + reason, which is actionable).
+    fn clip_for_src(&self, src: &str) -> String {
+        self.last_src_clips
+            .iter()
+            .find_map(|(known_src, clip_id)| (known_src.as_str() == src).then(|| clip_id.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Drain the last frame's primary-fetch failures from BOTH renderers and
+    /// return them as the shared failure type (clears both records).
+    ///
+    /// This is what unblocks GPU stills: the executor holds last-good media
+    /// instead of failing loudly, so without this conversion a GPU frame with
+    /// missing media would publish held/stale pixels as valid and no caller
+    /// could tell. Converted records carry the same `clip_id`/`src`/time
+    /// contract as the CPU renderer's, so the still verdict treats GPU and
+    /// CPU frames identically. A fetch both renderers attempted (GPU fails,
+    /// CPU fallback retries) is reported once.
+    pub fn take_fetch_failures(&mut self) -> Vec<FrameFetchFailure> {
+        // Drain the executor first and collect eagerly: the conversion below
+        // borrows `self` for the clip index while the CPU drain needs `&mut`,
+        // so neither drain may stay lazy across the other.
+        let raw_gpu = self
+            .gpu
+            .as_mut()
+            .map(|gpu| gpu.take_fetch_failures())
+            .unwrap_or_default();
+        let gpu_failures: Vec<FrameFetchFailure> = raw_gpu
+            .into_iter()
+            .map(|failure| {
+                let reason = match failure.reason {
+                    GpuFetchFailureReason::ProviderNotFound => FrameFetchFailureReason::NoProvider,
+                    GpuFetchFailureReason::DecodeFailed => FrameFetchFailureReason::DecodeError,
+                };
+                let clip_id = self.clip_for_src(&failure.src);
+                FrameFetchFailure {
+                    clip_id,
+                    src: failure.src,
+                    local_time_ms: failure.local_time_ms,
+                    reason,
+                }
+            })
+            .collect();
+        let cpu_failures = self.cpu.take_fetch_failures();
+        let mut seen = std::collections::HashSet::new();
+        gpu_failures
+            .into_iter()
+            .chain(cpu_failures)
+            .filter(|failure| {
+                let reason = match failure.reason {
+                    FrameFetchFailureReason::NoProvider => 0u8,
+                    FrameFetchFailureReason::DecodeError => 1u8,
+                    FrameFetchFailureReason::SizeMismatch => 2u8,
+                };
+                seen.insert((failure.src.clone(), failure.local_time_ms.to_bits(), reason))
+            })
+            .collect()
+    }
+
+    /// Resize the pipeline's output geometry without touching the GPU device.
+    ///
+    /// The pipeline is identified by (width, height) only at graph-build time
+    /// and in the CPU fallback, so a raster-size change (preview quality
+    /// governor, monitor size) re-seats those instead of re-initializing wgpu —
+    /// which is exactly the "initialize once, reuse" requirement of the
+    /// preview: the expensive object is the device, not the size.
+    pub fn set_size(&mut self, width: u32, height: u32) {
+        if self.width == width && self.height == height {
+            return;
         }
+        self.width = width;
+        self.height = height;
+        let mut cpu = TimelineRenderer::new(width, height);
+        if let Some(font_store) = self.font_store.clone() {
+            cpu = cpu.with_font_store(font_store);
+        }
+        if let Some(cancel) = self.cancel.clone() {
+            cpu = cpu.with_cancel_flag(cancel);
+        }
+        self.cpu = cpu;
+    }
+
+    /// Current output geometry.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Attach cooperative cancellation for this pipeline's CPU fallback, its
+    /// own stage boundaries, and (through the provider registry the preview
+    /// installs the same flag into) the decodes the GPU executor performs.
+    pub fn set_cancel_flag(&mut self, cancel: Arc<AtomicBool>) {
+        self.cpu.set_cancel_flag(Arc::clone(&cancel));
+        self.cancel = Some(cancel);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|cancel| cancel.load(Ordering::Acquire))
+    }
+
+    /// Swap the font store on a live pipeline (snapshot fonts changed): the
+    /// CPU fallback and the executor's text rasterizer both take the new set,
+    /// and it is retained so [`RenderPipeline::set_size`] cannot drop it.
+    pub fn set_font_store(&mut self, font_store: Arc<crate::FontStore>) {
+        self.cpu.set_font_store(font_store.clone());
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_font_store(font_store.clone());
+        }
+        self.font_store = Some(font_store);
+    }
+
+    pub fn with_font_store(mut self, font_store: std::sync::Arc<crate::FontStore>) -> Self {
+        self.set_font_store(font_store);
         self
     }
 
@@ -146,8 +387,69 @@ impl RenderPipeline {
         evaluated: &EvaluatedFrame,
         providers: &HashMap<String, Arc<dyn FrameProvider>>,
     ) -> Result<RenderedFrame> {
+        self.render_frame_timed(evaluated, providers)
+            .map(|(rendered, _, _)| rendered)
+    }
+
+    /// Cancellation-aware [`RenderPipeline::render_frame_timed`] for callers
+    /// rendering on behalf of a request that can be superseded mid-frame (the
+    /// native preview's scrub / seek / transport generations).
+    ///
+    /// `Ok(None)` means the request was superseded: the flag was observed set
+    /// either before the frame started or after it finished, and whatever was
+    /// produced was dropped instead of returned — an older render can never
+    /// overwrite a newer frame. The flag is also seated on the CPU fallback and
+    /// on the provider registry's decodes, so a deep in-frame wait stops at its
+    /// next stage boundary rather than running to completion.
+    pub fn render_frame_cancellable(
+        &mut self,
+        evaluated: &EvaluatedFrame,
+        providers: &HashMap<String, Arc<dyn FrameProvider>>,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Option<(RenderedFrame, RasterStageTimings, Backend)>> {
+        self.set_cancel_flag(Arc::clone(cancel));
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let result = self.render_frame_timed(evaluated, providers);
+        if cancel.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        result.map(|output| Some(output))
+    }
+
+    /// [`RenderPipeline::render_frame`] additionally reporting the raster
+    /// sub-stage timings and the backend that ACTUALLY produced this frame.
+    ///
+    /// The distinction matters for verification: `backend()` is what was
+    /// initialized at construction, `last_backend()`/the third return value is
+    /// what rendered — an executor that failed for this frame and fell back to
+    /// its CPU renderer reports `Cpu`, so a `path=gpu` log line is evidence of
+    /// GPU execution rather than of adapter detection.
+    pub fn render_frame_timed(
+        &mut self,
+        evaluated: &EvaluatedFrame,
+        providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    ) -> Result<(RenderedFrame, RasterStageTimings, Backend)> {
         let frame_idx = evaluated.frame_index;
         let log_timing = frame_idx == 0 || frame_idx % 15 == 0;
+        // Filled by the GPU path (the executor reports no sub-stages of its
+        // own); overwritten wholesale by the CPU fallback with real numbers.
+        let mut gpu_timings = RasterStageTimings::default();
+        // Refresh the source→clip index every frame: the executor's failure
+        // records arrive keyed by provider `src`, and the evaluated clips are
+        // what maps them back to timeline identity for the fail-loudly
+        // verdict. Rebuilt per frame so a snapshot/effect change can never
+        // attribute a failure to a clip from an older evaluation.
+        self.last_src_clips = evaluated
+            .clips
+            .iter()
+            .filter_map(|clip| {
+                clip.media
+                    .as_ref()
+                    .map(|media| (media.src.clone(), clip.clip_id.clone()))
+            })
+            .collect();
 
         // SUBSYSTEM PROBE: Renderer ENTER (frame 0 only)
         if frame_idx == 0 {
@@ -191,7 +493,13 @@ impl RenderPipeline {
             }
         }
 
-        if let Some(ref mut gpu) = self.gpu {
+        // A superseded request skips the GPU submission outright: queued wgpu
+        // work cannot be recalled, so not queueing more of it is the cheapest
+        // cancellation available here. Everything below still runs through the
+        // CPU fallback, which re-checks the same flag and returns the
+        // cancellation error.
+        let cancelled = self.is_cancelled();
+        if let Some(gpu) = self.gpu.as_mut().filter(|_| !cancelled) {
             // GPU path
             let t_graph = std::time::Instant::now();
             // Scene background from the evaluator ([u8;4] sRGB bytes); falls
@@ -212,6 +520,18 @@ impl RenderPipeline {
                 self.color_space,
             );
             let graph_build_ms = t_graph.elapsed().as_millis();
+            // Clip coverage for the black-frame signal, computed exactly like
+            // the CPU renderer's: `evaluated` = every clip the evaluator
+            // produced, `visible` = the painted ones (audio stays audible and
+            // is never counted — an audio-only frame would otherwise
+            // false-positive every frame). `rendered_clips` is stamped only if
+            // the executor actually runs the graph below.
+            gpu_timings.evaluated_clips = evaluated.clips.len() as u32;
+            gpu_timings.visible_clips = evaluated
+                .clips
+                .iter()
+                .filter(|c| c.visible && !matches!(c.clip_type, ClipType::Audio))
+                .count() as u32;
             {
                 let kinds: Vec<&str> = graph
                     .nodes
@@ -375,6 +695,13 @@ impl RenderPipeline {
                         );
                         tracing::info!("[DIAG] frame=0 RENDERER EXIT backend=GPU");
                     }
+                    // The graph executed end to end, so every visible layer
+                    // reached the compositor — the executor substitutes
+                    // last-good/blank textures itself and logs the failure on
+                    // `[MEDIA_DECODE]`. That makes this the GPU equivalent of
+                    // the CPU renderer's `rendered_count`.
+                    gpu_timings.rendered_clips = gpu_timings.visible_clips;
+                    self.last_backend = Backend::Gpu;
                     result = Some(RenderedFrame {
                         width: self.width,
                         height: self.height,
@@ -436,12 +763,15 @@ impl RenderPipeline {
                     );
                 }
             }
-            return Ok(rendered);
+            return Ok((rendered, gpu_timings, Backend::Gpu));
         }
 
-        // CPU fallback
+        // CPU fallback: no adapter, a per-frame executor failure, or a request
+        // cancelled before submit. Same renderer the preview used before this
+        // integration, with its real sub-stage timings.
+        self.last_backend = Backend::Cpu;
         let t_cpu = std::time::Instant::now();
-        let result = self.cpu.render_frame(evaluated, providers);
+        let result = self.cpu.render_frame_timed(evaluated, providers);
         if log_timing {
             tracing::info!(
                 "[PIPELINE_TIMING] frame={} backend=CPU render_ms={}",
@@ -454,7 +784,7 @@ impl RenderPipeline {
         }
         if let Some(f) = ner_forensic::forensic() {
             if f.should_capture(evaluated.frame_index) {
-                if let Ok(frame) = &result {
+                if let Ok((frame, _)) = &result {
                     f.record_rgba(
                         "final_frame",
                         StageKind::FinalFrame,
@@ -468,6 +798,57 @@ impl RenderPipeline {
                 }
             }
         }
-        result
+        result.map(|(rendered, timings)| (rendered, timings, Backend::Cpu))
+    }
+}
+
+/// Drive a future to completion on the current thread.
+///
+/// `RenderPipeline::with_backend` is async only because wgpu adapter/device
+/// acquisition is; the callers that need a pipeline synchronously (the native
+/// preview's render worker, a plain `std::thread`) have no runtime to await
+/// it on. wgpu's futures are runtime-agnostic — they are woken by wgpu's own
+/// dispatch thread, not by a reactor — so a park/unpark waker is sufficient and
+/// no executor has to exist on this thread.
+///
+/// Re-polling on a timeout rather than parking indefinitely means a lost wake
+/// costs at most one timeout instead of hanging the caller forever.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    use std::task::{Wake, Waker};
+    use std::thread;
+    use std::time::Duration;
+
+    struct ThreadWake {
+        thread: thread::Thread,
+        woken: AtomicBool,
+    }
+
+    impl Wake for ThreadWake {
+        fn wake(self: Arc<Self>) {
+            self.wake_by_ref();
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.woken.store(true, Ordering::SeqCst);
+            self.thread.unpark();
+        }
+    }
+
+    let wake = Arc::new(ThreadWake {
+        thread: thread::current(),
+        woken: AtomicBool::new(false),
+    });
+    let waker = Waker::from(wake.clone());
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = Box::pin(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            std::task::Poll::Ready(value) => return value,
+            std::task::Poll::Pending => {
+                if !wake.woken.swap(false, Ordering::SeqCst) {
+                    thread::park_timeout(Duration::from_millis(50));
+                }
+            }
+        }
     }
 }
