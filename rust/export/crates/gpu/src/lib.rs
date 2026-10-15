@@ -8,7 +8,7 @@ pub mod texture;
 
 pub use buffer_pool::BufferPool;
 pub use device::GpuDevice;
-pub use executor::RenderGraphExecutor;
+pub use executor::{GpuFetchFailure, GpuFetchFailureReason, RenderGraphExecutor};
 pub use pipeline_cache::PipelineCache;
 pub use shader_cache::ShaderCache;
 pub use texture::TextureCache;
