@@ -981,10 +981,46 @@ pub struct VideoProvider {
     /// Tail-zone requests resolved to a real frame (rung-1 hit or hold-last
     /// rescue). Read via `stall_summary` as `fallbacks`.
     tail_resolves: AtomicU64,
+    /// Lowest source timestamp at/above which decode already proved there is
+    /// no frame (end-of-stream floor, per asset). Requests here return the
+    /// cached final frame with zero ffmpeg spawns instead of re-running the
+    /// hold-last recovery ladder on the playback-critical path. `None` until
+    /// the first proven tail rescue or served hold.
+    eos_from_ms: std::sync::Mutex<Option<f64>>,
+    /// Last successfully decoded frame (pixels plus TRUE pts). Served
+    /// verbatim for requests at/above [`Self::eos_from_ms`]; updated on every
+    /// successful decode so the held frame is always the freshest real one.
+    last_good: std::sync::Mutex<Option<VideoFrame>>,
 }
 
 impl VideoProvider {
     const DEFAULT_CACHE_SIZE: usize = 32;
+
+    /// Build without probing (probe already done at open): the streaming
+    /// fallback's persistent instance and unit tests share this so every
+    /// construction site carries the EOS memo fields by construction.
+    pub(crate) fn from_parts(
+        width: u32,
+        height: u32,
+        duration_ms: f64,
+        fps: f64,
+        path: PathBuf,
+    ) -> Self {
+        Self {
+            width,
+            height,
+            duration_ms,
+            fps,
+            path,
+            cache: std::sync::Mutex::new(HashMap::new()),
+            cache_size: Self::DEFAULT_CACHE_SIZE,
+            cancel_flag: std::sync::Mutex::new(None),
+            tail_requests: AtomicU64::new(0),
+            tail_resolves: AtomicU64::new(0),
+            eos_from_ms: std::sync::Mutex::new(None),
+            last_good: std::sync::Mutex::new(None),
+        }
+    }
 
     pub async fn open(path: &Path) -> Result<Self> {
         let info = probe_video(path).await?;
@@ -995,18 +1031,13 @@ impl VideoProvider {
             info.fps,
             info.duration_ms / 1000.0
         );
-        Ok(Self {
-            width: info.width,
-            height: info.height,
-            duration_ms: info.duration_ms,
-            fps: info.fps,
-            path: path.to_path_buf(),
-            cache: std::sync::Mutex::new(HashMap::new()),
-            cache_size: Self::DEFAULT_CACHE_SIZE,
-            cancel_flag: std::sync::Mutex::new(None),
-            tail_requests: AtomicU64::new(0),
-            tail_resolves: AtomicU64::new(0),
-        })
+        Ok(Self::from_parts(
+            info.width,
+            info.height,
+            info.duration_ms,
+            info.fps,
+            path.to_path_buf(),
+        ))
     }
 
     /// Blocking constructor — the preview path's entry point.
@@ -1034,18 +1065,13 @@ impl VideoProvider {
             info.fps,
             info.duration_ms / 1000.0
         );
-        Ok(Self {
-            width: info.width,
-            height: info.height,
-            duration_ms: info.duration_ms,
-            fps: info.fps,
-            path: path.to_path_buf(),
-            cache: std::sync::Mutex::new(HashMap::new()),
-            cache_size: Self::DEFAULT_CACHE_SIZE,
-            cancel_flag: std::sync::Mutex::new(None),
-            tail_requests: AtomicU64::new(0),
-            tail_resolves: AtomicU64::new(0),
-        })
+        Ok(Self::from_parts(
+            info.width,
+            info.height,
+            info.duration_ms,
+            info.fps,
+            path.to_path_buf(),
+        ))
     }
 
     pub fn with_cache_size(mut self, size: usize) -> Self {
@@ -1069,6 +1095,92 @@ impl VideoProvider {
             .is_some_and(|flag| flag.load(Ordering::Acquire))
     }
 
+    fn frame_duration_ms(&self) -> f64 {
+        if self.fps > 0.0 {
+            1000.0 / self.fps
+        } else {
+            33.333
+        }
+    }
+
+    /// Last timestamp the container duration math still considers decodable.
+    /// This is a CONTAINER bound, not a stream bound: the video stream
+    /// routinely ends several frames earlier (observed 9.11 s container vs
+    /// 9.0757 s last packet), so hitting it proves nothing about the stream.
+    fn last_decodable_ms(&self) -> f64 {
+        (self.duration_ms - self.frame_duration_ms()).max(0.0)
+    }
+
+    /// True only inside the source-boundary dead zone where a hold rescue is
+    /// evidence of end-of-stream rather than a mid-file transient (same guard
+    /// the streaming leg uses before memoizing a dead tail).
+    fn in_eos_dead_zone(&self, requested_ms: f64) -> bool {
+        requested_ms >= self.duration_ms - self.frame_duration_ms() * 7.0
+    }
+
+    /// End-of-stream fast path: a request at/above the memoized floor returns
+    /// the cached final frame with zero ffmpeg spawns. `None` when this asset
+    /// has no proven floor yet, or no frame has ever decoded (nothing to
+    /// hold) — the caller then decodes normally.
+    fn eos_cached(&self, target_ms: f64) -> Option<VideoFrame> {
+        let floor = (*self
+            .eos_from_ms
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()))?;
+        if target_ms < floor {
+            return None;
+        }
+        self.last_good
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Remember a proven end-of-stream floor: `rescued_pts_ms` is the older
+    /// frame hold-last-frame fell back to, so the stream dies just after it.
+    /// Folds with `min` — floors only shrink as more evidence arrives, never
+    /// grow back over a transient.
+    fn note_eos(&self, rescued_pts_ms: f64) {
+        let floor = rescued_pts_ms + self.frame_duration_ms();
+        let mut slot = self
+            .eos_from_ms
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *slot = Some(slot.map_or(floor, |prev| prev.min(floor)));
+    }
+
+    /// Record a successful decode: refresh the held final frame, and — only
+    /// when the served pixels are genuinely older than requested inside the
+    /// dead zone — memoize the end-of-stream floor. A rung-1 hit at the
+    /// clamped timestamp is a REAL frame there, never EOS evidence.
+    fn note_success(&self, frame: &VideoFrame, requested_ms: f64) {
+        *self
+            .last_good
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(frame.clone());
+        let tol = self.frame_duration_ms() * 0.5;
+        if frame.pts_ms < requested_ms - tol && self.in_eos_dead_zone(requested_ms) {
+            self.note_eos(frame.pts_ms);
+        }
+    }
+
+    /// Nearest cached frame at/under `retry_ms` (hold-last ladder probe):
+    /// during sequential tail playback the rescue target decoded moments
+    /// earlier, so the ladder reuses it instead of re-spawning ffmpeg for the
+    /// same bytes.
+    fn cache_probe_at_or_before(&self, retry_ms: f64) -> Option<VideoFrame> {
+        let cache = self.cache.lock().unwrap();
+        cache
+            .values()
+            .filter(|f| f.pts_ms <= retry_ms + self.frame_duration_ms() * 0.5)
+            .max_by(|a, b| {
+                a.pts_ms
+                    .partial_cmp(&b.pts_ms)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .cloned()
+    }
+
     /// Decode with a caller-supplied per-attempt budget, clamped to
     /// [`FFMPEG_DECODE_TIMEOUT`].
     ///
@@ -1089,7 +1201,7 @@ impl VideoProvider {
         } else {
             33.333
         };
-        let max_ms = (self.duration_ms - frame_duration_ms).max(0.0);
+        let max_ms = self.last_decodable_ms();
         let original_target_ms = target_ms;
         // Source-tail fast path (transition-tail stall fix): a request inside
         // the container's trailing dead zone — the container duration
@@ -1109,6 +1221,20 @@ impl VideoProvider {
                 skipped_rungs = 2,
                 "video.decode-tail-fastpath",
             );
+            // Proven end-of-stream: serve the cached final frame with zero
+            // ffmpeg spawns. This is what keeps a transition tail at 60 fps
+            // instead of re-running the recovery ladder for every tick past
+            // the last decodable frame.
+            if let Some(held) = self.eos_cached(original_target_ms) {
+                self.tail_resolves.fetch_add(1, Ordering::Relaxed);
+                debug!(
+                    target: "native_preview",
+                    requested_source_ms = original_target_ms,
+                    served_pts_ms = held.pts_ms,
+                    "video.decode-eos-cached",
+                );
+                return Ok(held);
+            }
         }
 
         // Clamp target_ms to the last decodable frame BEFORE any ffmpeg
@@ -1227,12 +1353,14 @@ impl VideoProvider {
                 if tail_zone {
                     self.tail_resolves.fetch_add(1, Ordering::Relaxed);
                 }
-                return Ok(VideoFrame {
+                let served = VideoFrame {
                     width: self.width,
                     height: self.height,
                     data: frame_data,
                     pts_ms: target_ms,
-                });
+                };
+                self.note_success(&served, original_target_ms);
+                return Ok(served);
             }
 
             if data.len() < expected {
@@ -1262,12 +1390,14 @@ impl VideoProvider {
             if tail_zone {
                 self.tail_resolves.fetch_add(1, Ordering::Relaxed);
             }
-            return Ok(VideoFrame {
+            let served = VideoFrame {
                 width: self.width,
                 height: self.height,
                 data: data[..expected].to_vec(),
                 pts_ms: target_ms,
-            });
+            };
+            self.note_success(&served, original_target_ms);
+            return Ok(served);
         }
 
         // All three seek strategies exhausted — step back through the last
@@ -1299,6 +1429,18 @@ impl VideoProvider {
                     );
                     return Err(preview_cancel_error());
                 }
+                // Sequential tail playback already decoded this rescue
+                // target moments earlier: reuse it instead of re-spawning
+                // ffmpeg for identical bytes.
+                if let Some(held) = self.cache_probe_at_or_before(retry_ms) {
+                    warn!(
+                        "[DECODE] path={} target_ms={:.2} near_end={} — all {} attempt(s) failed, hold-last-frame step {}/{} at {:.2}ms CACHE HIT (pts {:.2}) — holding last frame",
+                        self.path.display(), target_ms, near_end, rung_total, step, HOLD_LAST_STEPS, retry_ms, held.pts_ms,
+                    );
+                    self.tail_resolves.fetch_add(1, Ordering::Relaxed);
+                    self.note_success(&held, original_target_ms);
+                    return Ok(held);
+                }
                 warn!(
                     "[DECODE] path={} target_ms={:.2} near_end={} — all {} attempt(s) failed, hold-last-frame step {}/{} at {:.2}",
                     self.path.display(), target_ms, near_end, rung_total, step, HOLD_LAST_STEPS, retry_ms,
@@ -1329,25 +1471,31 @@ impl VideoProvider {
                             self.path.display(), step, retry_ms,
                         );
                         // Phase 0 frame-identity trace (diagnostic only).
-                        // Note `pts_ms` carries `target_ms` (existing
-                        // behavior, unchanged) while the pixels are the last
-                        // frame — the pair exposes hold-last-frame in the
-                        // trace instead of hiding it.
+                        // `pts_ms` carries the TRUE timestamp the pixels were
+                        // decoded at (`retry_ms`), not the requested one: the
+                        // streaming leg's hold detection (`frame.pts_ms <
+                        // target - tol`) depends on the difference to memoize
+                        // the dead tail, and mislabeling it as the target kept
+                        // that memoization dead — every tail tick re-ran this
+                        // ladder (the 647.9 ms transition frame in the
+                        // 15 Oct capture).
                         debug!(
                             target: "native_preview",
                             requested_source_ms = original_target_ms,
-                            decoded_pts_ms = target_ms,
+                            decoded_pts_ms = retry_ms,
                             retry_ms = retry_ms,
                             hold_step = step,
                             "video.decode-last-frame",
                         );
                         self.tail_resolves.fetch_add(1, Ordering::Relaxed);
-                        return Ok(VideoFrame {
+                        let served = VideoFrame {
                             width: self.width,
                             height: self.height,
                             data: output.stdout[..expected].to_vec(),
-                            pts_ms: target_ms,
-                        });
+                            pts_ms: retry_ms,
+                        };
+                        self.note_success(&served, original_target_ms);
+                        return Ok(served);
                     }
                 }
             }
@@ -2172,18 +2320,13 @@ mod tests {
         // live set flag, clearing (or a dropped flag) decodes normally. Built
         // literally — no probe, no ffmpeg — so the mechanics stay fast and
         // environment-independent.
-        let provider = VideoProvider {
-            width: 2,
-            height: 2,
-            duration_ms: 1000.0,
-            fps: 30.0,
-            path: PathBuf::from("x.mp4"),
-            cache: std::sync::Mutex::new(HashMap::new()),
-            cache_size: 32,
-            cancel_flag: std::sync::Mutex::new(None),
-            tail_requests: AtomicU64::new(0),
-            tail_resolves: AtomicU64::new(0),
-        };
+        let provider = VideoProvider::from_parts(
+            2,
+            2,
+            1000.0,
+            30.0,
+            PathBuf::from("x.mp4"),
+        );
         assert!(!provider.cancel_requested());
         let flag = Arc::new(AtomicBool::new(false));
         provider.set_cancel_flag(Some(flag.clone()));
@@ -2236,18 +2379,7 @@ mod tests {
     #[test]
     fn one_shot_stall_summary_reports_nothing_until_tail_traffic() {
         use crate::FrameProvider;
-        let provider = VideoProvider {
-            width: 2,
-            height: 2,
-            duration_ms: 1000.0,
-            fps: 30.0,
-            path: PathBuf::from("x.mp4"),
-            cache: std::sync::Mutex::new(HashMap::new()),
-            cache_size: 32,
-            cancel_flag: std::sync::Mutex::new(None),
-            tail_requests: AtomicU64::new(0),
-            tail_resolves: AtomicU64::new(0),
-        };
+        let provider = VideoProvider::from_parts(2, 2, 1000.0, 30.0, PathBuf::from("x.mp4"));
         // No tail traffic yet: `None`, preserving the "no data" contract —
         // never zeroes that read as a healthy stream.
         assert!(provider.stall_summary().is_none());
@@ -2260,6 +2392,120 @@ mod tests {
         assert_eq!(summary.fallbacks, 2);
         assert_eq!(summary.timeouts, 0);
         assert_eq!(summary.stall_cutoffs, 0);
+    }
+
+    #[test]
+    fn eos_fast_path_serves_cached_final_frame_without_decode() {
+        // Field case: ~9.11 s container, last real frame at 9043.27 ms,
+        // request at 9076.63 ms. Once the tail proves dead, every later
+        // request at/above the floor must serve the cached final frame with
+        // zero ffmpeg spawns — never re-run the recovery ladder.
+        let provider = VideoProvider::from_parts(2, 2, 9110.0, 30.0, PathBuf::from("x.mp4"));
+        assert!(provider.eos_cached(9076.63).is_none(), "unproven tail must decode");
+        let last = VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![7u8; 16],
+            pts_ms: 9043.27,
+        };
+        provider.note_success(&last, 9076.63);
+        assert!(
+            provider
+                .eos_from_ms
+                .lock()
+                .unwrap()
+                .is_some(),
+            "a dead-zone hold must memoize the terminal floor"
+        );
+        for t in [9076.63, 9090.0, 9110.0, 9200.0] {
+            let held = provider
+                .eos_cached(t)
+                .expect("proven tail must serve the cached final frame");
+            assert_eq!(held.pts_ms, 9043.27, "the held frame keeps its true timestamp");
+            assert_eq!(held.data, vec![7u8; 16]);
+        }
+        assert!(
+            provider.eos_cached(8000.0).is_none(),
+            "mid-file requests must still decode normally"
+        );
+    }
+
+    #[test]
+    fn clamped_rung1_hit_is_not_eos_evidence() {
+        // A direct-seek hit AT the clamped timestamp is a real frame there,
+        // not proof the tail is dead: clamping alone must never arm the floor.
+        let provider = VideoProvider::from_parts(2, 2, 9110.0, 30.0, PathBuf::from("x.mp4"));
+        let max_ms = provider.last_decodable_ms();
+        let frame = VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![9u8; 16],
+            pts_ms: max_ms,
+        };
+        provider.note_success(&frame, max_ms);
+        assert!(
+            provider.eos_from_ms.lock().unwrap().is_none(),
+            "a real frame at the clamped timestamp proves nothing dead"
+        );
+        assert!(
+            provider.eos_cached(max_ms + 1.0).is_none(),
+            "no floor means the next tail request decodes (once), not holds"
+        );
+    }
+
+    #[test]
+    fn eos_floor_folds_to_the_earliest_evidence() {
+        let provider = VideoProvider::from_parts(2, 2, 9110.0, 30.0, PathBuf::from("x.mp4"));
+        provider.note_eos(9043.27);
+        let floor = provider.eos_from_ms.lock().unwrap().expect("floor set");
+        assert!((floor - (9043.27 + 1000.0 / 30.0)).abs() < 0.01);
+        drop(floor);
+        provider.note_eos(9000.0);
+        let shrunk = provider.eos_from_ms.lock().unwrap().expect("floor set");
+        assert!((shrunk - (9000.0 + 1000.0 / 30.0)).abs() < 0.01);
+        drop(shrunk);
+        provider.note_eos(9080.0);
+        let kept = provider.eos_from_ms.lock().unwrap().expect("floor set");
+        assert!(
+            (kept - (9000.0 + 1000.0 / 30.0)).abs() < 0.01,
+            "floors only shrink, got {kept}"
+        );
+    }
+
+    #[test]
+    fn hold_ladder_reuses_the_earlier_cache_entry() {
+        // Sequential tail playback decoded the rescue target moments
+        // earlier: the ladder must reuse those bytes, not re-spawn ffmpeg.
+        let provider = VideoProvider::from_parts(2, 2, 9110.0, 30.0, PathBuf::from("x.mp4"));
+        assert!(
+            provider.cache_probe_at_or_before(9043.33).is_none(),
+            "empty cache probes nothing"
+        );
+        let earlier = VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![5u8; 16],
+            pts_ms: 9010.0,
+        };
+        let rescue = VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![6u8; 16],
+            pts_ms: 9043.27,
+        };
+        {
+            let mut cache = provider.cache.lock().unwrap();
+            cache.insert(270, earlier);
+            cache.insert(271, rescue);
+        }
+        let hit = provider
+            .cache_probe_at_or_before(9076.63)
+            .expect("the rescue target is cached");
+        assert_eq!(hit.pts_ms, 9043.27, "nearest cached frame at/under the retry wins");
+        assert!(
+            provider.cache_probe_at_or_before(8900.0).is_none(),
+            "nothing cached that early"
+        );
     }
 
     #[cfg(windows)]
