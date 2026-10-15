@@ -219,7 +219,15 @@ pub fn track_mask(
     let mut current = seed;
     keyframes.push(current.to_keyframe(0.0, src_w, src_h, 0));
 
-    let mut prev_prepared: Option<Prepared> = None;
+    // Prepare the seed frame up front so tracking can produce a keyframe
+    // for every subsequent frame (including the first non-seed frame).
+    let mut prev_prepared: Option<Prepared> = decode(times_ms[0]).map(|f| {
+        Prepared::new(ner_renderer::vendor::track_donor::Gray::from_rgba8(
+            f.width as usize,
+            f.height as usize,
+            &f.data,
+        ))
+    });
     for (i, &t) in times_ms.iter().enumerate().skip(1) {
         let frame = match decode(t) {
             Some(f) => f,
@@ -385,7 +393,6 @@ pub fn track_mask_with_providers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ner_renderer::vendor::track_donor::Prepared;
 
     /// A tiny provider pair with a textured disc moving right, mirroring the
     /// donor's own test texture (same formula, smaller frame for speed).
