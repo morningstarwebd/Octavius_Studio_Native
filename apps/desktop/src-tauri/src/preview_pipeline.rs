@@ -483,7 +483,7 @@ impl PreviewTiming {
     pub(crate) fn stage_summary(&self, extra_us: u64, extra_label: &'static str) -> String {
         let ms = |us: u64| format!("{:.1}", us as f64 / 1000.0);
         format!(
-            "total={}ms queue={}ms snap={} eval={} decode={} fx={} trans={} comp={} grade={} readback={} scale={} {}={} raster={}x{} out={}x{} clips={}/{}/{} path={}",
+            "total={}ms queue={}ms snap={}ms eval={}ms decode={}ms fx={}ms trans={}ms comp={}ms grade={}ms readback={}ms scale={}ms {}={}ms raster={}x{} out={}x{} clips={}/{}/{} path={}",
             ms(self.frame_total_us),
             ms(self.queue_us),
             ms(self.snapshot_us),
@@ -2590,6 +2590,62 @@ mod tests {
         assert!(
             total > stage_sum,
             "frame total {total} must exceed the sum of its stages {stage_sum}"
+        );
+    }
+
+    /// The one-line stage summary is the field-verification surface: every
+    /// stage the capture review asked for (`trans=`, `readback=`,
+    /// `queue=`, `path=`) must be emitted, and `queue=` must stay OUTSIDE
+    /// `total=` (queue is desired-publish → worker-pickup contention measured
+    /// from a matched stamp, never part of the render pass — a large queue
+    /// beside a small total is a starved worker, not an inconsistent clock).
+    #[test]
+    fn stage_summary_emits_every_attribution_field_with_queue_outside_total() {
+        let stages = SceneStageTimings {
+            project_to_state_us: 1_000,
+            eval_us: 2_000,
+            raster_us: 0,
+            raster: ner_renderer::RasterStageTimings {
+                media_fetch_us: 609_300,
+                effects_us: 100,
+                transition_us: 200,
+                composite_us: 7_700,
+                grading_us: 300,
+                readback_us: 2_600,
+                ..Default::default()
+            },
+            scale_us: 400,
+            ..Default::default()
+        };
+        let timing = PreviewTiming::for_render(275, 5_000, stages, false)
+            .with_frame_total_us(647_900)
+            .with_queue_us(12_000)
+            .with_output_size(640, 360);
+        let line = timing.stage_summary(50, "loop");
+        for field in [
+            "total=647.9ms",
+            "queue=12.0ms",
+            "snap=5.0ms",
+            "eval=2.0ms",
+            "decode=609.3ms",
+            "fx=0.1ms",
+            "trans=0.2ms",
+            "comp=7.7ms",
+            "grade=0.3ms",
+            "readback=2.6ms",
+            "scale=0.4ms",
+            "loop=0.1ms",
+            "path=",
+        ] {
+            assert!(
+                line.contains(field),
+                "summary must emit `{field}`, got: {line}"
+            );
+        }
+        assert_eq!(
+            timing.frame_total_us(),
+            647_900,
+            "attaching queue must not move the end-to-end total"
         );
     }
 
