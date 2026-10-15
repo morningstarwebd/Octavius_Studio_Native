@@ -144,6 +144,33 @@ fn min_max_rgba(pixels: &[u8]) -> (u8, u8, u8, u8, u8, u8, u8, u8) {
 /// Each node type produces a GPU texture. Intermediate render targets are
 /// created on demand. All shaders are compiled once and cached. Uniform
 /// buffers are written per-frame via Queue write_buffer.
+/// One primary-frame media fetch that failed while executing a graph.
+///
+/// Recorded, never thrown: the CALLER chooses the policy (the playing worker
+/// holds its last frame, one-shot stills fail loudly). Without this record a
+/// held-last-good texture or a blank fallback degrades to `Ok` pixels and no
+/// caller can tell "valid frame" from "media missing". This is the GPU
+/// equivalent of the CPU renderer's `FrameFetchFailure`.
+#[derive(Debug, Clone)]
+pub struct GpuFetchFailure {
+    /// Source identifier matching the FrameProvider map key.
+    pub src: String,
+    /// Media-local time in ms requested from the provider.
+    pub local_time_ms: f64,
+    pub reason: GpuFetchFailureReason,
+}
+
+/// Why a GPU media fetch failed. Mirrors the CPU renderer's
+/// `FrameFetchFailureReason` so the pipeline can convert losslessly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuFetchFailureReason {
+    /// No provider for the source (missing/offline media).
+    ProviderNotFound,
+    /// A provider exists but `get_frame` failed, or it returned the
+    /// decoder's gray-16 fallback pixels (the outgoing-tail dead zone).
+    DecodeFailed,
+}
+
 pub struct RenderGraphExecutor {
     pub device: GpuDevice,
     pub textures: TextureCache,
@@ -199,6 +226,10 @@ pub struct RenderGraphExecutor {
     /// real frame when a transition-window seek fails (mirrors preview's
     /// HTMLVideoElement hold-last-frame / trim clamp).
     last_good_media: HashMap<String, Arc<wgpu::Texture>>,
+    /// Primary-frame fetch failures for the CURRENT `execute` call (cleared
+    /// at the start of every call). Drained via
+    /// [`RenderGraphExecutor::take_fetch_failures`].
+    fetch_failures: Vec<GpuFetchFailure>,
     /// Renderer quality setting: text supersample factor (SSAA). This is a
     /// RENDERING-QUALITY concern owned by the executor â€” the render graph and
     /// every other subsystem never see it (Round 5 layering: scene geometry vs
@@ -470,6 +501,7 @@ impl RenderGraphExecutor {
             cancellation: None,
             debug_first_frame: false,
             last_good_media: HashMap::new(),
+            fetch_failures: Vec::new(),
             text_supersample: {
                 // Bisect default is 1.0 (see field doc). Override via env for
                 // production SSAA quality (e.g. `NER_RASTER_SCALE=2`).
@@ -504,6 +536,31 @@ impl RenderGraphExecutor {
             .map_or(false, |t| t.is_cancelled())
     }
 
+    /// Record a failed primary-frame media fetch. Called at every
+    /// hold-last-good / blank-fallback site in `decode_and_upload`, next to
+    /// the `[MEDIA_DECODE]` log line, so the record and the log can never
+    /// disagree about what failed.
+    fn record_fetch_failure(
+        &mut self,
+        src: &str,
+        local_time_ms: f64,
+        reason: GpuFetchFailureReason,
+    ) {
+        self.fetch_failures.push(GpuFetchFailure {
+            src: src.to_string(),
+            local_time_ms,
+            reason,
+        });
+    }
+
+    /// Drain the current `execute` call's fetch failures (clears the record).
+    /// Empty when the last execution fetched cleanly. The pipeline converts
+    /// these into the shared failure type so stills can fail loudly on GPU
+    /// frames exactly like they do on CPU frames.
+    pub fn take_fetch_failures(&mut self) -> Vec<GpuFetchFailure> {
+        std::mem::take(&mut self.fetch_failures)
+    }
+
     pub fn execute(
         &mut self,
         graph: &RenderGraph,
@@ -516,6 +573,9 @@ impl RenderGraphExecutor {
             tracing::info!("[DIAG] frame=0 GPU ENTER");
         }
         self.debug_first_frame = frame_idx == 0;
+        // A new execution owns a new failure record: last frame's holds must
+        // not leak into this frame's fail-loudly verdict.
+        self.fetch_failures.clear();
 
         validate::validate(graph)?;
         {
@@ -1619,12 +1679,22 @@ impl RenderGraphExecutor {
                         "[MEDIA_DECODE] node={} src={} frame={} provider_missing — holding last good frame ({}x{})",
                         node_id, src, frame_idx, cached.size().width, cached.size().height,
                     );
+                    self.record_fetch_failure(
+                        src,
+                        local_time_ms,
+                        GpuFetchFailureReason::ProviderNotFound,
+                    );
                     return Ok(cached);
                 }
                 let available: Vec<&str> = providers.keys().map(|k| k.as_str()).collect();
                 tracing::error!(
                     "[MEDIA_DECODE] node={} src={} frame={} provider_found=false provider_count={} available={:?} fallback=create_blank_texture reason=provider_not_found",
                     node_id, src, frame_idx, providers.len(), available,
+                );
+                self.record_fetch_failure(
+                    src,
+                    local_time_ms,
+                    GpuFetchFailureReason::ProviderNotFound,
                 );
                 return self.create_blank_texture(w, h);
             }
@@ -1643,11 +1713,21 @@ impl RenderGraphExecutor {
                             "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} got gray-16 fallback — holding last good frame",
                             node_id, src, frame_idx, local_time_ms,
                         );
+                        self.record_fetch_failure(
+                            src,
+                            local_time_ms,
+                            GpuFetchFailureReason::DecodeFailed,
+                        );
                         return Ok(cached);
                     }
                     tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} gray-16 fallback with no last good — returning blank",
                         node_id, src, frame_idx, local_time_ms,
+                    );
+                    self.record_fetch_failure(
+                        src,
+                        local_time_ms,
+                        GpuFetchFailureReason::DecodeFailed,
                     );
                     return self.create_blank_texture(w, h);
                 }
@@ -1665,12 +1745,18 @@ impl RenderGraphExecutor {
                         "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decode_failed={:?} — holding last good frame",
                         node_id, src, frame_idx, local_time_ms, e,
                     );
+                    self.record_fetch_failure(
+                        src,
+                        local_time_ms,
+                        GpuFetchFailureReason::DecodeFailed,
+                    );
                     return Ok(cached);
                 }
                 tracing::error!(
                     "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decoded=false error={:?} fallback=create_blank_texture reason=decode_failed",
                     node_id, src, frame_idx, local_time_ms, e,
                 );
+                self.record_fetch_failure(src, local_time_ms, GpuFetchFailureReason::DecodeFailed);
                 return self.create_blank_texture(w, h);
             }
         };
