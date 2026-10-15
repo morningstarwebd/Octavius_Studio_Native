@@ -104,7 +104,7 @@ const PreviewTransport: React.FC<{
 		// Phase 9: the native audio sink seeks alongside (disjoint coverage —
 		// no arbitration; see native-audio-driver.ts).
 		const nativeDriving = isNativeTransportDriving();
-		const nativeSeek = driveNativeTransport({ type: "seek", timeMs: t });
+		const nativeSeek = driveNativeTransport({ type: "seek", timeMs: t, origin: "seekBarDrag" });
 		driveNativeAudio({ type: "seek", timeMs: t });
 		noteNativeSeek();
 		notePreviewTransport("seek", nativeDriving, nativeSeek);
