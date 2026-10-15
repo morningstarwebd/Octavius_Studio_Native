@@ -35,7 +35,20 @@ localStorage["octavius:native-diag"] = "0";    // persisted
 
 `[PV]` errors always print, mute or not.
 
-## 3. Line catalog (exact shapes)
+## 4. Phase-2 (2026-10-14) cancellable decode + raster cap + audio cooldown
+
+### New log lines
+
+- `[NATIVE-PREVIEW] ffmpeg.cancelled op=decode path=...` — a newer generation cut the child short (no 15 s park).
+- `[NATIVE-PREVIEW] video.stream-cancelled` implied by `preview_cancel_error()` propagation upstream where the cancel sentinel arrives instead of bytes.
+- `[NATIVE-PREVIEW] live raster scale now uses need.clamp(0.25,0.5)` for monitors below Half scale.
+- `[NATIVE-AUDIO] load failed, cooldown engaged <err>` — failed mix followed by a 2 s cooldown prevents back-to-back 18 s re-mixes.
+- Concurrency guard: two simultaneous `play()` calls now share one `octavius_audio_load`; only one mix runs.
+
+### Tests
+- `cargo test -p ner-decoder --lib`: 30/30.
+- `cargo test -p ner-decoder --test streaming_test`: 19/19.
+- `apps/editor-ui` test runner: 3157/3157.
 
 **UI — edit path** (`effect-controls-panel.tsx`, `dispatch-facade.ts`):
 
@@ -79,8 +92,12 @@ slider pointer-down, records on commit; the panel closes it on unmount).
 [PV] req=13 reason=drag done age=340ms projrev=121 640x360 skipped=0 suppressed (playing took over)
 [PV] ipc render_frame timeMs=2450 0x0 req=13 reason=drag
 [PV] transport paused seq=41 playhead=2450ms → on-demand request
+[PV] transport paused seq=41 dedup-skipped (already requested for this transition)
 [PV] transport playing seq=42 playhead=2500ms (stream owns pixels, scrub idle)
 [PV] transport intent=seek timeMs=3000 rev=<build> installed=true
+[PV] audio pause issued (cancels any play waiting on a buffer load)
+[PV] audio play dropped (stale: pause/stop landed during buffer load)
+[PV] audio play issued 710ms after intent (buffer load)
 ```
 
 Scheduling policy: the first edit of a burst renders immediately (leading
@@ -95,7 +112,18 @@ which slider value actually reached the screen, not just that the renderer
 ran. `stale-dropped`/`superseded` during a
 drag are normal (latest wins); a final `done … PUBLISHED` must always follow
 the last slider value. If the last value has no `done` line, the request was
-lost — check the Rust side for `req=`. Drag intermediates render at the
+lost — check the Rust side for `req=`. A pause lands twice (the command
+response, then the clock's own final tick with the same sequence): the second
+is `dedup-skipped`, so one pause renders exactly one still — a pause followed
+by `superseded` + a second `request` for the same position is the old
+double-render signature, fixed. Resume keeps the last frame (no clear):
+the first live publication replaces it, so a slow stream start shows the
+paused frame, never black. A UI `play` intent defers behind the native audio
+buffer render; a `pause`/`stop` during that window arms the stale-play guard:
+the late play is `dropped` and the sink never re-arms — audio over a paused
+timeline with no `audio play dropped` line means the play arrived by another
+route (check the Rust `[AUDIO] play received` line and its
+`transport_playing=`). Drag intermediates render at the
 display need down to a 0.25 floor (a 224×399 monitor renders 224×399, not
 288×512); the trailing revision refresh restores Full. A `FAILED` line arms one retry (250 ms,
 same-playhead reasons only, idle-only, 5 s cooldown so permanent failures
@@ -131,7 +159,10 @@ and `rw_dur=min(requested, a, b)` is the usable window. `eff_handles=
 correct butt-joined shape, not a failure. The line prints only for sampled
 frames (`frame_idx == 0 || frame_idx % 68 == 0`), so a missing midpoint line
 proves nothing — verify the blend by scrubbing through the window on screen,
-not by absence in the log.
+not by absence in the log. Frames strictly INSIDE the blend
+(`0 < progress < 1`) additionally log unconditionally (~15 frames × 3 lines
+per 500 ms pass): the main line plus the outgoing/incoming opacity lines give
+IDs, progress, and blend weights at start, midpoint, and end.
 
 **Rust — dispatch** (`lib.rs` `octavius_dispatch`, `dispatch_content`):
 
@@ -210,6 +241,7 @@ itself a bug to report.
 **Rust — decode / providers** (info for failures, `native_preview=debug` for traces):
 
 ```
+[NATIVE-PREVIEW][BUILD] shell v0.1.0 profile=debug
 [DECODE] attempt=1/3 path=... target_ms=9076.60 frame_too_small: 0 bytes (expected 307200)
 [DECODE] path=... target_ms=9076.60 near_end=true — all 3 attempts failed, hold-last-frame step 1/6 at 9043.27
 [DECODE] path=... hold-last-frame step 1 at 9043.27ms SUCCEEDED — holding last frame
@@ -219,6 +251,8 @@ itself a bug to report.
 video.decode-output-seek            ← debug: recovered via the input-seek-free rung
 video.decode-last-frame             ← debug: held an earlier real frame (requested + held timestamps logged)
 video.stream-read-timeout           ← warn: without an in-tolerance frame (5s normally, 800ms in the source-boundary dead-zone)
+video.stream-stall-no-arrival         ← warn: the child pushed NOTHING for 1.5s (stalled, not slow) — killed early instead of parking the full 5s; the outer timeout still bounds slow-but-moving streams
+video.tail-known-dead-skipping-ladder ← debug: request at/above a memorized dead tail stepped back one frame BEFORE the 3-attempt ladder (loop/scrub repeats of a dead tail pay one direct decode, not three guaranteed failures)
 video.stream-dead-zone-short-timeout ← debug: wait episode bounded to 800ms near the container end
 ```
 
@@ -227,7 +261,15 @@ the still path reports `fetch FAILED`, playback keeps the last valid frame,
 export fails loudly instead of baking in black. `frame_too_small` on all three
 seeks means the source has nothing decodable there — usually a nominal
 duration past the real last frame, or a container whose demuxer drops the
-video stream on input seeks (the output-seek rung recovers that case).
+video stream on input seeks (the output-seek rung recovers that case). A
+mid-clip child that goes silent (no frames, no EOF) trips
+`video.stream-stall-no-arrival` after 1.5 s without a single push and is
+killed + single-frame-fallbacked — it no longer parks the full 5 s. A
+hold-last rescue inside the last ~7 frames memorizes the dead tail, so the
+next request there skips the ladder (`video.tail-known-dead-skipping-ladder`);
+mid-clip transients are never memorized. The `[BUILD]` banner at the top of
+every log names the binary (version + debug/release) — never compare debug
+timings against release expectations.
 
 **Rust — eval / renderer / audio** (debug, or info for first-seen events):
 
@@ -245,8 +287,10 @@ mixer` and the frame still renders, routing works.
 **Rust — transport** (`lib.rs`):
 
 ```
-[NATIVE-PREVIEW][TRANSPORT] play playhead=2450.00ms seq=42 gen=90
-[NATIVE-PREVIEW][TRANSPORT] pause playhead=2510.00ms seq=43 gen=91
+[NATIVE-PREVIEW][TRANSPORT] play playhead=2450.00ms seq=42 gen=90 audio_active=true audio_playing=true audio_playhead=2450.1ms
+[NATIVE-PREVIEW][TRANSPORT] pause playhead=2510.00ms seq=43 gen=91 audio_parked=true
+[NATIVE-PREVIEW][AUDIO] play received transport_playing=true audio_playing=true
+[NATIVE-PREVIEW][AUDIO] pause received audio_parked=true
 [NATIVE-PREVIEW][TRANSPORT] seek requested=3000ms landed=3000ms playing=false gen=89
 [NATIVE-PREVIEW][TRANSPORT] step dir=1 landed=3033.3ms gen=90
 ```
@@ -255,7 +299,11 @@ mixer` and the frame still renders, routing works.
 silent). Compare `landed` with the UI `transport … playhead=` line — they
 must agree. Every play/pause/seek/step prints exactly one line: a pressed
 button with no matching line means the command never reached Rust (check
-the UI `transport intent=` line and any dispatch error).
+the UI `transport intent=` line and any dispatch error). `audio_parked=false`
+on a pause line is a warn AND names the layer that lied — the sink did not
+park. An `[AUDIO] play received` with `transport_playing=false` is the
+stale-play signature (see below): the UI driver should have dropped it, and
+the line is the receipt that proves the command arrived anyway.
 
 **UI — transport outcome** (`native-transport-driver.ts`):
 
@@ -279,9 +327,19 @@ callers — the UI-driven manual tick must not advance a paused clock).
 [NATIVE-PREVIEW][RENDER] live render FAILED: <error> (monitor keeps last frame)
 [NATIVE-PREVIEW][RENDER] live fetch FAILED: clip=<id> src=<file> t=100.00ms DecodeError (keeping last frame)
 [NATIVE-PREVIEW][RENDER] live BLACK-FRAME evaluated-visible but rendered=0 (published anyway; correlate fetch/[EVAL_DATA] lines)
+[NATIVE-PREVIEW][RENDER] live overrun frame=#412 budget=33ms gov=1 total=412.3ms snap=2.1 eval=9.4 decode=251.0 fx=18.2 comp=121.5 grade=0.0 scale=3.1 loop=7.0 raster=720x1280 out=224x399 clips=3/2/2
 [NATIVE-PREVIEW][RENDER] no snapshot available (monitor keeps last frame)
 [NATIVE-PREVIEW][RENDER] live decode holding (monitor keeps last frame)
 ```
+
+The `live overrun` line is the playback-cost signal: it prints at info
+level only for over-budget iterations (steady frames stay quiet), with the
+same stage key as the still `done` line plus `loop=` (iteration wall beyond
+the render pass — sample, cache, publish) and `gov=` (governor multiplier).
+Compare `raster=` vs `out=` here first: a canvas-sized raster for a tiny
+monitor is the first cost to attack. `decode=` near the total means source
+fetch (not pixels) dominates — check `fetchstat=` on the still path and the
+`[DECODE]` lines before blaming effects.
 
 The on-demand still path always failed loudly on unreadable media; the live
 worker used to swallow the same failures silently — a stalled decode could
@@ -403,3 +461,178 @@ claim the fix.
 - Static pins: `native-src-and-executed-pass-parity.test.ts` requires every
   native hop to log via `pvLog` behind `isNativeShell()`; the driver
   contract pins the `octavius_render_frame` literals and arg names.
+
+## 7. Phase-3 GPU preview backend (2026-10-15)
+
+The live preview now renders through the existing GPU-capable `RenderPipeline`
+(wgpu) instead of stopping at the CPU `TimelineRenderer`. Same
+`EvaluationEngine::evaluate` output — the evaluated frame is reused; only the
+renderer behind it changed, and only where it pays for itself.
+
+### Backend selection (explicit, per context)
+
+| Context | Construction | Policy |
+|---|---|---|
+| Live render worker (`render_worker_main`) | `PreviewRenderContext::new_live_preview()` | `OCTAVIUS_PREVIEW_BACKEND` (default **auto**) |
+| Paused stills (`paused_preview_context`), one-shot renders, export harnesses, tests | `PreviewRenderContext::new()` | **disabled** — never probes for an adapter |
+
+`OCTAVIUS_PREVIEW_BACKEND` = `cpu` / `off` / `0` forces the CPU path;
+`gpu` / `auto` / `1` opts in; unset keeps the context's own default.
+
+Initialization is **lazy and once per context** (first rendered frame), so a
+context that renders once never owns a device. Raster-size and font changes
+*reseat* the pipeline in place (`set_size` / `set_font_store`) — the wgpu
+device is never rebuilt per frame.
+
+### Proof of GPU execution (do not accept less)
+
+1. `[NATIVE-PREVIEW] render backend path=gpu policy=auto gpu_init_us=... gpu_ready=true`
+   — emitted once, on the first frame and after every flip
+   (`preview_pipeline::render_frame_cancellable`).
+2. `path=cpu|gpu` on **every** `[NATIVE-PREVIEW][RENDER] ... done`/`overrun`
+   summary line — the backend that produced *that* frame, from
+   `RenderPipeline::last_backend()`, which reports `cpu` when the executor
+   fell back for the frame. Adapter detection is not evidence; this is.
+3. `render.frames.gpu` / `render.frames.cpu` in `octavius_perf_snapshot` —
+   session share, so a GPU session that silently degrades shows up without
+   reading logs.
+4. `[PIPELINE] GPU initialized: <adapter> (<device type>)` from the renderer
+   crate identifies the adapter.
+
+Force-off switch: `OCTAVIUS_PREVIEW_BACKEND=cpu` (then line 1 reports
+`path=cpu policy=disabled` and no probe happens at all).
+
+### Cancellation / ordering guarantees on the GPU path
+
+- `RenderPipeline::render_frame_cancellable` seats the preview's generation
+  flag on the CPU fallback *and* skips the GPU submission when the flag is
+  already set; it re-checks after the render and **drops the pixels** — an
+  older render can never publish over a newer one after a seek.
+- Deep waits (ffmpeg decode inside the executor) stop through the provider
+  registry's cancel flag, which the shell already installs per generation.
+- Queued wgpu work is not recalled; the boundary check is the cheapest
+  available cancellation. CPU fallback is preserved for every failure mode
+  (policy, no adapter, per-frame executor error).
+
+### Known gaps (honest list)
+
+- **Stays CPU by design:** the paused-still path. Its fail-loudly fetch verdict
+  is fed by the CPU renderer's per-clip `FrameFetchFailure` records, which the
+  GPU executor does not produce (it holds last-good media and logs
+  `[MEDIA_DECODE] ... fallback=` instead).
+- **Black-frame coverage:** on the GPU path `rendered_clips` means "the graph
+  executed for these visible clips". Per-layer losses are attributed by the
+  `[MEDIA_DECODE]` error lines, not by the `visible > 0 && rendered == 0`
+  warning.
+- **Additive-dissolve parity:** the render-graph builder reads
+  `transition_opacity` but not `EvaluatedClip.additive_blend`, so CPU composites
+  the incoming layer additively while the GPU composites source-over. Pixel
+  difference is nil over black and grows when something sits beneath the layer.
+  `transition_parity_18` reports backend parity as *non-fatal* (`GPU_FATAL=false`).
+  Until it is closed, `OCTAVIUS_PREVIEW_BACKEND=cpu` selects the CPU look.
+- **Fast path is its own renderer:** frames served by `render_frame_fast`
+  report `path=cpu` (they are not the GPU path and not `TimelineRenderer`).
+
+### Measurements
+
+Both harnesses report nearest-rank p50/p95/max with the same definition as
+`octavius_perf_snapshot`.
+
+- Release per-stage split over a live fixture (decode / eval / raster →
+  media, effects, composite, grading / scale / PNG encode / delivery):
+  `cargo test --release -p octavius-tauri-shell --lib measure_ -- --nocapture`
+  (from `apps/desktop/src-tauri`). 599 frames @320×240, no effects:
+  `fetch(decode) p95=114µs` (cold spawn max 144.5 ms), `eval p95=21µs`,
+  `raster p95=23.7 ms` — of which the interleaved diagnosis-on frames are
+  ~17.7 ms of timer overhead; the untimed truth frames put composite at
+  `p95=5.0 ms`. `encode(png) p95=269µs`, `deliver p95=23µs`,
+  `per-frame total mean=16.7 ms`.
+- CPU vs GPU preview raster percentiles on an effect-bearing fixture
+  (1280×720 canvas, 4 effects, delivered 640×360, `--release`, n=19 steady
+  frames, warm-up frame excluded and reported separately):
+  `cargo test --release -p octavius-playback --test preview_backend_bench -- --nocapture`
+  (from `rust/engine`). Measured 2026-10-15:
+
+  | stage | CPU p50 / p95 | GPU p50 / p95 |
+  |---|---|---|
+  | eval | 70µs / 127µs | 49µs / 113µs |
+  | raster | 40.0 ms / **44.1 ms (OVER 33.3 ms)** | 10.4 ms / **14.6 ms (fits)** |
+  | scale | 0.73 ms / 1.55 ms | 0.75 ms / 1.16 ms |
+  | total | 41.1 ms / 46.1 ms | 11.3 ms / 15.7 ms |
+
+  Steady-state raster p95 speedup **3.03×**; one-time GPU init 452 ms
+  (1.26 s cold) plus a one-off warm-up frame (raster 16.7 ms, total 470 ms
+  including shader/PSO compilation). CPU vs GPU last-frame mean absolute
+  pixel difference on this fixture: **0.00** (byte-identical).
+
+### Tests added for this phase
+
+- `rust/export/crates/renderer/tests/pipeline_backend_test.rs` —
+  `render_frame_cancellable` returns `Ok(None)` for pre-set and mid-session
+  supersede flags; `set_size` reseats geometry; forced/auto/required backend
+  selection reports the backend honestly.
+- `scene.rs` tests — `gpu_policy_disabled_never_attempts_gpu_initialization`,
+  `auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered`,
+  `cancelled_request_returns_no_frame_without_touching_the_gpu`,
+  `superseded_render_is_dropped_after_a_successful_frame`,
+  `backend_changed_reports_only_flips`, `gpu_backend_env_values_map_to_policies`.
+- `preview_pipeline` — `stage_summary_reports_the_backend_that_rendered`;
+  `preview_diag_lines_are_emitted_not_dummy` now also pins `path=cpu` on the
+  still path.
+- `evaluation_test.rs` — `test_transition_progress_outside_active_interval_clamps_and_never_stamps`
+  (progress clamps to 0 before / 1 after the window; no kind/pair/role stamping
+  outside it; opacity stays in `[0,1]`).
+
+## 8. Phase-4 transport / tail / warm / drag fixes (2026-10-15)
+
+### Transport atomicity (P1)
+
+- `transport_seek` / `transport_step_frame` are atomic across both engines:
+  a seek that interrupts playback now parks the audio sink in the same op
+  that pauses the video clock, mirrors `SetPlaying(false)` into the store,
+  and bumps the preview generation. Seek-while-paused moves both cursors
+  and arms nothing.
+- The seek log line carries `was_playing` + `audio_parked`; a seek that
+  was supposed to park the sink but did not logs
+  `[TRANSPORT] seek did NOT park the audio sink (still armed)` — the same
+  tripwire the pause path already had.
+
+### Source-tail fast path (P2)
+
+- `video.decode-tail-fastpath` (requested/clamped/skipped_rungs): a request
+  inside the container's trailing dead zone runs ONE direct seek, then the
+  hold-last step-back. Rungs 2-3 and the decode-from-zero last resort are
+  skipped there — they decode forward into the same dead tail.
+- Known-dead streaming tails skip the spawn+wait episode outright
+  (`video.tail-known-dead-skipping-ladder` at step-back, `tail_skips` in
+  `DecodeStallSummary`, `tailskips=` in the shell `fetchstat` detail).
+  First tail touch still pays one bounded wait + one step-back decode; the
+  memo absorbs every repeat.
+- One-shot providers answer `stall_summary()` once tail traffic exists
+  (`calls` = tail requests, `fallbacks` = tail resolves, rest zero — no
+  streaming leg); `None` before that, preserving the no-data contract.
+- `preview_ring.publish-stale-generation-dropped`
+  (stale_generation/newest_generation): a render superseded between the
+  pre-publish check and publish is rejected at the ring — an obsolete
+  frame can never overwrite a newer seek/transition frame. Live-loop
+  counters: `render-loop.stale-published-dropped` (expected during seeks),
+  never the render-error counter.
+
+### Async GPU warm (P3)
+
+- `[GPU] warm start (async project-prepare, off the Play path)` →
+  `[GPU] warm done (device_us / precompile_us / published)`: device
+  readiness and base-pipeline precompile are timed SEPARATELY. Kicked from
+  project new/load/hydrate and preview-enable; no-op when warm or
+  `OCTAVIUS_PREVIEW_BACKEND=cpu`. Publication is set-if-empty — concurrent
+  kicks cannot mint a second device. Effect/transition shaders still compile
+  on first use (need real media graphs); the base composite/output
+  pipelines move off the Play path.
+
+### Drag gesture (P4)
+
+- Drag ticks issue rev-less `reason=drag` renders (newest-wins, single in
+  flight); the trailing `reason=revision` full refresh defers while a
+  gesture is open (`revision debounce deferred (gesture active...)`) and
+  fires exactly once after release. One drag = one undo entry on both
+  stacks (gesture batch from slider pointer-down to value commit).
