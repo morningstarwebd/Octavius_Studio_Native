@@ -1134,28 +1134,6 @@ impl PreviewRenderContext {
         true
     }
 
-    /// Publish this context's device into the shared slot (set-if-empty), so
-    /// a context that cold-initialized first warms every later context. A
-    /// poisoned or already-filled slot is left alone: sharing is best-effort,
-    /// correctness never depends on it.
-    fn publish_shared_device(&self, pipeline: &RenderPipeline) {
-        let Some(device) = pipeline.gpu_device() else {
-            return;
-        };
-        let Some(shared) = self.shared_device.clone() else {
-            return;
-        };
-        let mut slot = match shared.lock() {
-            Ok(slot) => slot,
-            // Poisoned or otherwise unusable: sharing is best-effort, the
-            // local pipeline keeps working regardless.
-            Err(_) => return,
-        };
-        if slot.is_none() {
-            *slot = Some(device);
-        }
-    }
-
     /// The GPU route: initialize once, keep the pipeline sized to the current
     /// raster, render the SAME evaluated frame the CPU path would consume.
     ///
@@ -1184,10 +1162,10 @@ impl PreviewRenderContext {
             // slot builds a pipeline synchronously — no acquisition, no
             // blocking, and `gpu_init_us` stays `None` so warm reuse is
             // distinguishable from a cold init in diagnostics.
-            let warm = self.shared_device.clone().and_then(|shared| {
-                let slot = shared.lock().ok()?;
-                slot.clone()
-            });
+            let warm = self
+                .shared_device
+                .clone()
+                .and_then(|shared| shared.get());
             if let Some(device) = warm {
                 let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
                 pipeline.set_font_store(Arc::clone(font_store));
@@ -1207,19 +1185,36 @@ impl PreviewRenderContext {
                 // lazy: a context that renders once never owns a device, and
                 // a context that never renders never pays the (hundreds of
                 // ms) adapter/device acquisition.
+                //
+                // Single-flight through the shared slot when one exists: a
+                // concurrent warm worker (or another context's first frame)
+                // may already own the build, in which case this frame JOINS
+                // it and receives the same shared device instead of paying a
+                // second acquisition and racing to publish. Contexts without
+                // a shared slot (tests, one-shot harnesses) initialize
+                // directly, exactly as before.
                 self.gpu_init_attempted = true;
                 let t0 = Instant::now();
-                let mut pipeline = RenderPipeline::with_backend_blocking(raster_w, raster_h, None);
+                let device = match self.shared_device.clone() {
+                    Some(shared) => shared.get_or_init_blocking(|| {
+                        RenderPipeline::with_backend_blocking(raster_w, raster_h, None)
+                            .gpu_device()
+                    }),
+                    None => RenderPipeline::with_backend_blocking(raster_w, raster_h, None)
+                        .gpu_device(),
+                };
                 self.gpu_init_us = Some(t0.elapsed().as_micros() as u64);
-                if pipeline.has_gpu() {
+                if let Some(device) = device {
+                    // The device is already published set-if-empty by
+                    // `get_or_init_blocking` (or owned outright when there is
+                    // no shared slot): build the sized pipeline around it.
                     // Seat the snapshot fonts at construction: the reseat
                     // check below compares by pointer, so without this the
                     // first snapshot's frames would render with default
                     // fonts on both the GPU text path and the CPU fallback.
+                    let mut pipeline =
+                        RenderPipeline::with_device(raster_w, raster_h, device);
                     pipeline.set_font_store(Arc::clone(font_store));
-                    // The adapter's identity is logged by the pipeline itself
-                    // (`[PIPELINE] GPU initialized: <name> (<type>)`).
-                    self.publish_shared_device(&pipeline);
                     self.gpu = Some(GpuPreviewSlot {
                         pipeline,
                         raster_w,
@@ -2071,7 +2066,7 @@ mod tests {
             println!("sharing test: warm device published, still reuses it (no cold init)");
             assert_eq!(warm_backend, PreviewBackend::Gpu);
             assert!(
-                shared.lock().unwrap_or_else(|e| e.into_inner()).is_some(),
+                shared.is_warm(),
                 "the first successful init must publish the warm device"
             );
             assert!(
@@ -2096,7 +2091,7 @@ mod tests {
             println!("sharing test: no adapter, still stays CPU without probing");
             assert_eq!(warm_backend, PreviewBackend::Cpu);
             assert!(
-                shared.lock().unwrap_or_else(|e| e.into_inner()).is_none(),
+                !shared.is_warm(),
                 "a failed init must publish nothing"
             );
             assert_eq!(still_backend, PreviewBackend::Cpu);
