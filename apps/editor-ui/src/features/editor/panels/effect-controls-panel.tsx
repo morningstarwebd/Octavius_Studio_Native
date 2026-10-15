@@ -396,7 +396,7 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
 
   const handleParamChange = useCallback(
     (key: string, value: unknown) => {
-      // Any manual parameter edit invalidates the applied-preset claim â€” the
+      // Any manual parameter edit invalidates the applied-preset claim — the
       // dropdown must never show a preset the current values no longer match.
       const { __preset: _stalePreset, ...restParams } = (effect.params ?? {}) as Record<string, unknown>;
       void _stalePreset;
@@ -416,6 +416,7 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
     },
     [clipId, effect, engineDispatch, kf]
   );
+
 
   const handleToggleMute = useCallback(() => {
     // Don't allow individual toggle when bypassAll is active
