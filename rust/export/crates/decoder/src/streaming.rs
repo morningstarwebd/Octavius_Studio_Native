@@ -225,6 +225,14 @@ pub struct StreamingVideoProvider {
     /// repeated tail request (loop replay, scrub) pays one direct decode
     /// instead of three guaranteed failures.
     dead_tail_from_ms: Mutex<Option<f64>>,
+    /// Persistent single-frame fallback decoder (built from the probe this
+    /// stream already did — construction spawns nothing). Shared across calls
+    /// so the end-of-stream floor and the held final frame survive between
+    /// tail ticks: a fresh fallback per call discarded that memoization and
+    /// re-ran the full recovery ladder for EVERY frame past the last
+    /// decodable timestamp (the 647.9 ms transition frame in the 15 Oct
+    /// capture).
+    fallback: Mutex<Option<VideoProvider>>,
 }
 
 enum StreamState {
@@ -276,6 +284,7 @@ impl StreamingVideoProvider {
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
             dead_tail_from_ms: Mutex::new(None),
+            fallback: Mutex::new(None),
         })
     }
 
@@ -376,6 +385,31 @@ impl StreamingVideoProvider {
         }
         let frame_duration_ms = self.frame_duration_ms();
         let target_ms = self.clamp_target(time_ms);
+        // Proven dead tail: never spawn, reposition, or wait here. Serve the
+        // held final frame when the persistent fallback already memoized it;
+        // otherwise miss so the caller holds its last frame (the blocking
+        // path resolves through the step-back fallback). Either way this tick
+        // costs no child and no decode — without this, every tail tick past
+        // coverage killed a healthy stream and spawned a dead child.
+        if self.tail_wait_skippable(target_ms) {
+            let held = self
+                .fallback
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+                .and_then(|fallback| fallback.eos_cached(target_ms));
+            return match held {
+                Some(frame) => {
+                    self.memoize(frame_idx, frame.clone());
+                    self.try_hits.fetch_add(1, Ordering::Relaxed);
+                    Some(frame)
+                }
+                None => {
+                    self.try_misses.fetch_add(1, Ordering::Relaxed);
+                    None
+                }
+            };
+        }
         let mut state = self.state.lock().unwrap();
         // Dead child: park it now; the reopen below is lazy and this tick
         // reports a miss (hold-last) rather than blocking on recovery.
@@ -617,6 +651,12 @@ impl StreamingVideoProvider {
     /// module tree, so `VideoProvider`'s private decode is directly reusable —
     /// no logic duplicated). Failure surfaces as `Err`: the renderer then
     /// reports the clip skipped instead of painting a fabricated frame.
+    ///
+    /// The fallback decoder is PERSISTENT (built once from this stream's own
+    /// probe, reused across calls): its end-of-stream floor and held final
+    /// frame survive between tail ticks, so only the first request past the
+    /// last decodable frame pays for discovery and every later one serves the
+    /// cached final frame with zero spawns.
     fn single_frame_fallback(&self, target_ms: f64) -> Result<VideoFrame> {
         // Known-dead tail: skip the 3-attempt ladder (every rung is a
         // guaranteed zero-byte spawn at a timestamp with no frame) and decode
@@ -637,18 +677,13 @@ impl StreamingVideoProvider {
             }
             _ => target_ms,
         };
-        let provider = VideoProvider {
-            width: self.width,
-            height: self.height,
-            duration_ms: self.duration_ms,
-            fps: self.fps,
-            path: self.path.clone(),
-            cache: Mutex::new(HashMap::new()),
-            cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
-            cancel_flag: Mutex::new(None),
-            tail_requests: AtomicU64::new(0),
-            tail_resolves: AtomicU64::new(0),
-        };
+        let provider = VideoProvider::from_parts(
+            self.width,
+            self.height,
+            self.duration_ms,
+            self.fps,
+            self.path.clone(),
+        );
         // The fallback ladder is part of the same supersede-able wait:
         // forward the installed flag so a mid-fallback supersede aborts
         // between rungs instead of after the whole rescue decode.
@@ -658,8 +693,25 @@ impl StreamingVideoProvider {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
             .and_then(|weak| weak.upgrade());
-        provider.set_cancel_flag(live);
-        provider.decode_frame_sync_with_timeout(eff_target, FFMPEG_DECODE_TIMEOUT)
+        let outcome = {
+            let mut slot = self
+                .fallback
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let persistent = slot.get_or_insert_with(|| provider);
+            // The slot lock is held across this decode: concurrent fallback
+            // decodes for the SAME asset serialize instead of each spawning
+            // ffmpeg (thundering herd on one dead tail), while different
+            // assets use different providers and never contend.
+            persistent.set_cancel_flag(live);
+            let outcome =
+                persistent.decode_frame_sync_with_timeout(eff_target, FFMPEG_DECODE_TIMEOUT);
+            // Never leak this generation's flag into the next render: a stale
+            // installed flag would abort an unrelated future decode.
+            persistent.set_cancel_flag(None);
+            outcome
+        };
+        outcome
     }
 }
 
@@ -1133,6 +1185,7 @@ mod tests {
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
             dead_tail_from_ms: Mutex::new(None),
+            fallback: Mutex::new(None),
         }
     }
 
@@ -1220,6 +1273,103 @@ mod tests {
         assert!(!provider.tail_wait_skippable(133.0));
         assert!(provider.tail_wait_skippable(134.0));
         assert!(provider.tail_wait_skippable(5000.0));
+    }
+
+    #[test]
+    fn persistent_fallback_keeps_one_decoder_and_its_eos_memo() {        // Regression for the 15 Oct capture: the fallback used to be a fresh
+        // `VideoProvider` per call, so the EOS floor memoized by one tail
+        // tick was discarded before the next tick and every frame past the
+        // last decodable timestamp re-ran the full recovery ladder.
+        let provider = unopened_provider();
+        assert!(provider.fallback.lock().unwrap().is_none());
+        let seed = VideoProvider::from_parts(64, 36, 9110.0, 30.0, PathBuf::from("clip.mp4"));
+        {
+            let mut slot = provider.fallback.lock().unwrap();
+            slot.get_or_insert_with(|| seed);
+        }
+        // EOS evidence recorded on the persistent instance stays visible to
+        // every later tail tick sharing this stream (same asset, same probe).
+        let last = crate::VideoFrame {
+            width: 64,
+            height: 36,
+            data: vec![3u8; 64 * 36 * 4],
+            pts_ms: 9043.27,
+        };
+        {
+            let slot = provider.fallback.lock().unwrap();
+            let persistent = slot.as_ref().expect("fallback created above");
+            persistent.note_success(&last, 9076.63);
+            let held = persistent
+                .eos_cached(9076.63)
+                .expect("proven tail serves the cached final frame");
+            assert_eq!(held.pts_ms, 9043.27);
+        }
+        // Still exactly one decoder instance: the slot was reused, not rebuilt.
+        assert!(provider.fallback.lock().unwrap().is_some());
+    }
+
+    fn stream_tail_provider() -> StreamingVideoProvider {
+        // Field geometry: ~9.11 s container at 30 fps. No media touched —
+        // both cases below return before any child could spawn.
+        StreamingVideoProvider {
+            width: 64,
+            height: 36,
+            duration_ms: 9110.0,
+            fps: 30.0,
+            path: PathBuf::from("clip.mp4"),
+            cache: Mutex::new(HashMap::new()),
+            cache_size: 8,
+            state: Mutex::new(StreamState::Idle),
+            restarts: AtomicU64::new(0),
+            try_hits: AtomicU64::new(0),
+            try_misses: AtomicU64::new(0),
+            ops: Mutex::new(std::collections::VecDeque::new()),
+            stalls: Mutex::new(crate::DecodeStallSummary::default()),
+            cancel_flag: Mutex::new(None),
+            dead_tail_from_ms: Mutex::new(None),
+            fallback: Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn peek_serves_a_proven_tail_without_spawning() {
+        let provider = stream_tail_provider();
+        provider.note_dead_tail(9043.27);
+        {
+            let mut slot = provider.fallback.lock().unwrap();
+            let fallback = slot.get_or_insert_with(|| {
+                VideoProvider::from_parts(64, 36, 9110.0, 30.0, PathBuf::from("clip.mp4"))
+            });
+            fallback.note_success(
+                &crate::VideoFrame {
+                    width: 64,
+                    height: 36,
+                    data: vec![3u8; 64 * 36 * 4],
+                    pts_ms: 9043.27,
+                },
+                9076.63,
+            );
+        }
+        let hit = provider
+            .try_peek_frame(9080.0)
+            .expect("a proven tail peeks the held final frame");
+        assert_eq!(hit.pts_ms, 9043.27);
+        assert_eq!(
+            provider.stream_restarts(),
+            0,
+            "the nonblocking peek must never spawn into a proven dead tail"
+        );
+    }
+
+    #[test]
+    fn peek_misses_a_proven_tail_without_memo_instead_of_spawning() {
+        // Floor known at the stream level (a hold the stream itself served)
+        // but the fallback never proved it: the peek misses so the caller
+        // holds — and still spawns nothing.
+        let provider = stream_tail_provider();
+        provider.note_dead_tail(9043.27);
+        assert!(provider.try_peek_frame(9080.0).is_none());
+        assert_eq!(provider.stream_restarts(), 0);
     }
 
     #[test]
