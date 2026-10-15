@@ -133,31 +133,55 @@ test("the effect panel wires every slider gesture into the batch", async () => {
 	// Static pin: the wiring that makes one-drag-one-entry real. PropertyRow
 	// (every adjustment/volume/crop slider) and the generic effect-param
 	// slider must open on pointer-down and record on commit, and the panel
-	// must close a torn-down gesture on unmount.
+	// must close a torn-down gesture on unmount. Since P4 the open/commit
+	// go through the effect-drag gesture (batch + preview-follow window +
+	// single release refresh), so the pins target the gesture helpers —
+	// with the batch calls pinned at their definition site.
 	const { readFileSync } = await import("node:fs");
 	const { dirname, join } = await import("node:path");
 	const { fileURLToPath } = await import("node:url");
+	const testDir = dirname(fileURLToPath(import.meta.url));
 	const panel = readFileSync(
 		join(
-			dirname(fileURLToPath(import.meta.url)),
+			testDir,
 			"../src/features/editor/panels/effect-controls-panel.tsx",
 		),
 		"utf8",
 	);
+	const gesture = readFileSync(
+		join(testDir, "../src/features/editor/player/effect-drag.ts"),
+		"utf8",
+	);
 	assert.ok(
 		panel.includes("onPointerDown={() => onGestureBegin?.()}"),
-		"PropertyRow sliders must open the gesture batch on pointer-down",
+		"PropertyRow sliders must open the gesture on pointer-down",
 	);
 	assert.ok(
 		panel.includes("onValueCommit={() => onGestureEnd?.(label)}"),
-		"PropertyRow sliders must record the batch on commit",
+		"PropertyRow sliders must record the gesture on commit",
 	);
 	assert.ok(
-		panel.includes("onPointerDown={() => editGestureBatch.begin()}"),
-		"generic effect-param sliders must open the gesture batch",
+		panel.includes("beginEffectDrag()"),
+		"generic effect-param sliders must open the gesture",
 	);
 	assert.ok(
-		panel.includes("editGestureBatch.end("),
-		"the panel must close the batch (commit wiring + unmount cleanup)",
+		panel.includes("endEffectDrag("),
+		"the panel must close the gesture (commit wiring + unmount cleanup)",
+	);
+	assert.ok(
+		panel.includes("tickEffectDrag()"),
+		"slider ticks must drive preview follow while the batch holds the revision flat",
+	);
+	assert.ok(
+		gesture.includes("editGestureBatch.begin()"),
+		"the gesture open must open the durability batch (one undo entry)",
+	);
+	assert.ok(
+		gesture.includes("editGestureBatch.end("),
+		"the gesture commit must record the batch",
+	);
+	assert.ok(
+		gesture.includes("setEffectDragGestureActive("),
+		"the gesture must own the preview-follow window",
 	);
 });
