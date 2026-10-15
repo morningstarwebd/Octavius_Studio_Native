@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::Weak;
 use std::sync::Arc;
@@ -130,11 +131,18 @@ fn kill_child_tree(child: &mut std::process::Child) {
 /// (so a large raw frame can never fill the OS pipe and deadlock the wait),
 /// then polls for exit. On expiry the child is killed and reaped before the
 /// typed timeout error is returned — no orphan ffmpeg survives the call.
+///
+/// `cancel` is polled on the same 10 ms cadence as the deadline: when a newer
+/// preview generation supersedes the request that spawned this child, the
+/// child is killed and the canonical [`preview_cancel_error`] is returned
+/// instead of parking the rest of the budget. Pass `&|| false` for
+/// fire-and-forget callers (probe) that own no generation flag.
 fn run_ffmpeg_bounded(
     command: &mut StdCommand,
     timeout: Duration,
     op: &'static str,
     path: &Path,
+    cancel: &dyn Fn() -> bool,
 ) -> Result<std::process::Output> {
     use std::io::Read as _;
 
@@ -178,6 +186,22 @@ fn run_ffmpeg_bounded(
                 });
             }
             None => {
+                // Cooperative generation boundary INSIDE the run: a newer
+                // request superseded this decode while the child was still
+                // producing. Kill it now — the 15 s budget belongs to a
+                // frame nobody will display.
+                if cancel() {
+                    kill_child_tree(&mut child);
+                    let _ = stdout_drain.join();
+                    let _ = stderr_drain.join();
+                    tracing::debug!(
+                        target: "native_preview",
+                        op,
+                        path = %path.display(),
+                        "ffmpeg.cancelled",
+                    );
+                    return Err(preview_cancel_error());
+                }
                 if Instant::now() >= deadline {
                     kill_child_tree(&mut child);
                     let _ = stdout_drain.join();
@@ -422,7 +446,7 @@ fn probe_video_sync_with_timeout(path: &Path, timeout: Duration) -> Result<Video
     let ffmpeg = find_ffmpeg()?;
     let mut cmd = StdCommand::new(&ffmpeg);
     cmd.arg("-i").arg(path).arg("-hide_banner");
-    let output = run_ffmpeg_bounded(&mut cmd, timeout.min(FFMPEG_PROBE_TIMEOUT), "probe", path)
+    let output = run_ffmpeg_bounded(&mut cmd, timeout.min(FFMPEG_PROBE_TIMEOUT), "probe", path, &|| false)
         .context("Failed to run ffmpeg")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     parse_video_info(&stderr)
@@ -597,8 +621,17 @@ pub struct DecodeStallSummary {
     pub respawns: u64,
     /// A wait round exhausted `STREAM_READ_TIMEOUT`.
     pub timeouts: u64,
+    /// The live child pushed nothing for the no-arrival cutoff mid-wait and
+    /// was killed early (stalled, not slow — see `NO_ARRIVAL_CUTOFF`).
+    pub stall_cutoffs: u64,
     /// Served through the single-frame fallback path.
     pub fallbacks: u64,
+    /// Served through the known-dead-tail short-circuit (no spawn, no wait —
+    /// the dead-tail memo already covered the request). A climbing count with
+    /// flat timeouts/stall-cutoffs means the memo is absorbing a dead region
+    /// as designed; timeouts climbing alongside it means tails are being
+    /// discovered faster than memoized.
+    pub tail_skips: u64,
     /// Cumulative `kill_child_tree` wall time.
     pub kill_us: u64,
     /// Cumulative `spawn_stream` wall time.
@@ -681,8 +714,23 @@ pub trait FrameProvider: Send + Sync {
     fn set_cancel_flag(&self, _cancel: Option<Arc<AtomicBool>>) {}
 }
 
-// ─── ImageProvider ───────────────────────────────────────────────────────────
+/// True when `target_ms` sits in the source tail zone where the container
+/// duration routinely overshoots the last video packet by several frames
+/// (observed: 9.11 s container vs 9.0757 s last packet). Pure so the boundary
+/// is unit-testable without spawning ffmpeg: requests here skip the
+/// two-stage ladder rungs and the decode-from-zero last resort, resolving
+/// through the direct seek plus hold-last step-back instead.
+///
+/// The window is three frame durations — the same horizon the decoder
+/// already treated as near-end — plus any request past the last decodable
+/// frame timestamp itself.
+pub fn is_tail_zone(target_ms: f64, duration_ms: f64, fps: f64) -> bool {
+    let frame_duration_ms = if fps > 0.0 { 1000.0 / fps } else { 33.333 };
+    let max_ms = (duration_ms - frame_duration_ms).max(0.0);
+    target_ms >= (duration_ms - frame_duration_ms * 3.0).max(0.0) || target_ms > max_ms
+}
 
+// ─── ImageProvider ───────────────────────────────────────────────────────────
 pub struct ImageProvider {
     frame: VideoFrame,
 }
@@ -926,6 +974,13 @@ pub struct VideoProvider {
     /// before burning the next ffmpeg spawn instead of after the whole
     /// ladder. `None` (the default) decodes normally.
     cancel_flag: std::sync::Mutex<Option<Weak<AtomicBool>>>,
+    /// Tail-zone requests seen (source-boundary fast path below). Read via
+    /// `stall_summary` as `calls`; one-shot providers have no streaming leg,
+    /// so every other field stays zero by construction.
+    tail_requests: AtomicU64,
+    /// Tail-zone requests resolved to a real frame (rung-1 hit or hold-last
+    /// rescue). Read via `stall_summary` as `fallbacks`.
+    tail_resolves: AtomicU64,
 }
 
 impl VideoProvider {
@@ -949,6 +1004,8 @@ impl VideoProvider {
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
             cancel_flag: std::sync::Mutex::new(None),
+            tail_requests: AtomicU64::new(0),
+            tail_resolves: AtomicU64::new(0),
         })
     }
 
@@ -986,6 +1043,8 @@ impl VideoProvider {
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
             cancel_flag: std::sync::Mutex::new(None),
+            tail_requests: AtomicU64::new(0),
+            tail_resolves: AtomicU64::new(0),
         })
     }
 
@@ -1030,29 +1089,51 @@ impl VideoProvider {
         } else {
             33.333
         };
-        let near_end_threshold_ms = frame_duration_ms * 3.0;
-        let near_end = target_ms >= (self.duration_ms - near_end_threshold_ms).max(0.0);
+        let max_ms = (self.duration_ms - frame_duration_ms).max(0.0);
+        let original_target_ms = target_ms;
+        // Source-tail fast path (transition-tail stall fix): a request inside
+        // the container's trailing dead zone — the container duration
+        // routinely overshoots the last video packet by several frames —
+        // cannot be served by seeking EARLIER input and decoding forward into
+        // the same dead tail. Runs 2 and 3 do exactly that, so on this path
+        // they are guaranteed zero-byte spawns on the render-critical path:
+        // run the direct seek once, then step back to the last real frame.
+        let tail_zone = is_tail_zone(original_target_ms, self.duration_ms, self.fps);
+        let near_end = tail_zone;
+        if tail_zone {
+            self.tail_requests.fetch_add(1, Ordering::Relaxed);
+            debug!(
+                target: "native_preview",
+                requested_source_ms = original_target_ms,
+                clamped_ms = max_ms.min(original_target_ms),
+                skipped_rungs = 2,
+                "video.decode-tail-fastpath",
+            );
+        }
 
         // Clamp target_ms to the last decodable frame BEFORE any ffmpeg
         // invocation. Without this, ffmpeg's -ss receives a timestamp beyond
         // the source duration and returns black frames instead of the last
         // real frame.
-        let max_ms = (self.duration_ms - frame_duration_ms).max(0.0);
-        let original_target_ms = target_ms;
-        let target_ms = target_ms.min(max_ms);
+        let target_ms = original_target_ms.min(max_ms);
 
         let time_sec = target_ms / 1000.0;
 
         // Attempt 1: direct input seek (fast, works for most keyframe-aligned seeks)
         // Attempt 2: two-stage seek (0.5s earlier input + output seek forward)
         // Attempt 3: two-stage seek (2.0s earlier input + output seek forward)
+        //
+        // In the source tail zone only attempt 1 runs (see `tail_zone`
+        // above): attempts 2-3 decode forward into the same dead tail.
         let offsets = [0.0_f64, 0.5, 2.0];
+        let rung_total = if tail_zone { 1 } else { offsets.len() };
 
-        for (attempt, offset) in offsets.iter().enumerate() {
+        for (attempt, offset) in offsets.iter().enumerate().take(rung_total) {
             // Cooperative generation boundary: a superseded request must not
             // burn another (up to 15 s) ffmpeg spawn for a frame nobody will
-            // display. Checked per rung — a run already in flight finishes,
-            // the next one never starts.
+            // display. Checked per rung — and now also INSIDE each run via
+            // the flag threaded into `run_ffmpeg_bounded` — so a supersede
+            // during a slow child aborts that child instead of waiting it out.
             if self.cancel_requested() {
                 debug!(
                     target: "native_preview",
@@ -1103,15 +1184,18 @@ impl VideoProvider {
                     .arg("-");
             }
             let attempt_t0 = Instant::now();
-            let output = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path)
-                .context("ffmpeg decode failed")?;
+            let output = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
+                self.cancel_requested()
+            })
+            .context("ffmpeg decode failed")?;
             let attempt_elapsed_us = attempt_t0.elapsed().as_micros() as u64;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 warn!(
-                    "[DECODE] attempt={}/3 path={} target_ms={:.2} FAILED: {}",
+                    "[DECODE] attempt={}/{} path={} target_ms={:.2} FAILED: {}",
                     attempt + 1,
+                    rung_total,
                     self.path.display(),
                     target_ms,
                     stderr.trim()
@@ -1140,6 +1224,9 @@ impl VideoProvider {
                     attempt_elapsed_us = attempt_elapsed_us,
                     "video.decode",
                 );
+                if tail_zone {
+                    self.tail_resolves.fetch_add(1, Ordering::Relaxed);
+                }
                 return Ok(VideoFrame {
                     width: self.width,
                     height: self.height,
@@ -1150,8 +1237,13 @@ impl VideoProvider {
 
             if data.len() < expected {
                 warn!(
-                    "[DECODE] attempt={}/3 path={} target_ms={:.2} frame_too_small: {} bytes (expected {})",
-                    attempt + 1, self.path.display(), target_ms, data.len(), expected
+                    "[DECODE] attempt={}/{} path={} target_ms={:.2} frame_too_small: {} bytes (expected {})",
+                    attempt + 1,
+                    rung_total,
+                    self.path.display(),
+                    target_ms,
+                    data.len(),
+                    expected
                 );
                 continue;
             }
@@ -1167,6 +1259,9 @@ impl VideoProvider {
                 data_len = data.len(),
                 "video.decode-truncated",
             );
+            if tail_zone {
+                self.tail_resolves.fetch_add(1, Ordering::Relaxed);
+            }
             return Ok(VideoFrame {
                 width: self.width,
                 height: self.height,
@@ -1188,7 +1283,7 @@ impl VideoProvider {
         // Each step seeks to a strictly earlier, real timestamp — never a
         // fabricated frame — and the first success wins with byte-exact
         // pixels from that timestamp.
-        if near_end || original_target_ms > max_ms {
+        if tail_zone {
             // Bounded: 6 input-seek spawns worst case, each failing fast past
             // EOF, and only on this near-end path. The output-seek fallback
             // below is untouched for non-dead-zone failures (FLV quirk).
@@ -1205,8 +1300,8 @@ impl VideoProvider {
                     return Err(preview_cancel_error());
                 }
                 warn!(
-                    "[DECODE] path={} target_ms={:.2} near_end={} — all 3 attempts failed, hold-last-frame step {}/{} at {:.2}",
-                    self.path.display(), target_ms, near_end, step, HOLD_LAST_STEPS, retry_ms,
+                    "[DECODE] path={} target_ms={:.2} near_end={} — all {} attempt(s) failed, hold-last-frame step {}/{} at {:.2}",
+                    self.path.display(), target_ms, near_end, rung_total, step, HOLD_LAST_STEPS, retry_ms,
                 );
                 let time_sec = retry_ms / 1000.0;
                 let mut cmd = StdCommand::new(&ffmpeg);
@@ -1224,7 +1319,9 @@ impl VideoProvider {
                     .arg("-pix_fmt")
                     .arg("rgba")
                     .arg("-");
-                let out = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path);
+                let out = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
+                    self.cancel_requested()
+                });
                 if let Ok(output) = out {
                     if output.status.success() && output.stdout.len() == expected {
                         warn!(
@@ -1244,6 +1341,7 @@ impl VideoProvider {
                             hold_step = step,
                             "video.decode-last-frame",
                         );
+                        self.tail_resolves.fetch_add(1, Ordering::Relaxed);
                         return Ok(VideoFrame {
                             width: self.width,
                             height: self.height,
@@ -1262,7 +1360,14 @@ impl VideoProvider {
         // timestamp, while `-ss` after `-i` decodes correctly. Slower (full
         // decode from 0), so it runs only after every input-seek strategy and
         // the near-end retry have failed.
-        {
+        //
+        // Skipped outright in the tail zone: a full-file decode for a
+        // timestamp the container provably has no frame for is seconds of
+        // synchronous work on the render-critical path for an answer already
+        // known (fail fast; the renderer holds its last frame). Only
+        // mid-file failures — where the FLV quirk above genuinely applies —
+        // may pay for it.
+        if !tail_zone {
             if self.cancel_requested() {
                 debug!(
                     target: "native_preview",
@@ -1288,7 +1393,9 @@ impl VideoProvider {
                 .arg("rgba")
                 .arg("-");
             let attempt_t0 = Instant::now();
-            match run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path) {
+            match run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
+                self.cancel_requested()
+            }) {
                 Ok(output) if output.status.success() && output.stdout.len() == expected => {
                     debug!(
                         target: "native_preview",
@@ -1353,6 +1460,25 @@ impl FrameProvider for VideoProvider {
     }
     fn fps(&self) -> f64 {
         self.fps
+    }
+
+    /// Tail-zone EOF status for one-shot providers. `None` until the first
+    /// tail-zone request (nothing to report yet — the `None` contract for
+    /// "no data" is preserved); afterwards `calls` counts requests that
+    /// entered the source-tail fast path and `fallbacks` counts the ones
+    /// resolved to a real frame (direct-seek hit or hold-last rescue). Every
+    /// other field is zero by construction — a one-shot provider has no
+    /// streaming leg to measure, and the zeros say exactly that.
+    fn stall_summary(&self) -> Option<DecodeStallSummary> {
+        let requests = self.tail_requests.load(Ordering::Relaxed);
+        if requests == 0 {
+            return None;
+        }
+        Some(DecodeStallSummary {
+            calls: requests,
+            fallbacks: self.tail_resolves.load(Ordering::Relaxed),
+            ..DecodeStallSummary::default()
+        })
     }
 
     /// Install (or clear) the render generation's cancellation flag; the
@@ -2055,6 +2181,8 @@ mod tests {
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: 32,
             cancel_flag: std::sync::Mutex::new(None),
+            tail_requests: AtomicU64::new(0),
+            tail_resolves: AtomicU64::new(0),
         };
         assert!(!provider.cancel_requested());
         let flag = Arc::new(AtomicBool::new(false));
@@ -2072,6 +2200,66 @@ mod tests {
             !provider.cancel_requested(),
             "a dead weak flag must never abort"
         );
+    }
+
+    #[test]
+    fn tail_zone_covers_the_field_log_dead_zone_and_only_it() {
+        // Field evidence: ~9.11 s container, last video packet at 9.0757 s,
+        // request at 9076.63 ms burned three guaranteed-zero rungs plus the
+        // from-zero last resort. At 30 fps the zone must contain it while
+        // leaving healthy mid-file timestamps on the full ladder.
+        let duration = 9110.0;
+        let fps = 30.0;
+        assert!(
+            is_tail_zone(9076.63, duration, fps),
+            "the evidenced failing request must fast-path"
+        );
+        assert!(
+            is_tail_zone(9043.27, duration, fps),
+            "the hold-last rescue point is inside the same zone"
+        );
+        assert!(
+            !is_tail_zone(8900.0, duration, fps),
+            "mid-file requests keep all three rungs"
+        );
+        assert!(!is_tail_zone(0.0, duration, fps));
+        assert!(
+            is_tail_zone(duration + 500.0, duration, fps),
+            "past-the-end requests are tail by definition"
+        );
+        // Degenerate inputs: zero-duration sources clamp everything past the
+        // (zero) last frame into the tail rather than laddering.
+        assert!(is_tail_zone(100.0, 0.0, 0.0));
+        assert!(!is_tail_zone(0.0, 1000.0, 0.0));
+    }
+
+    #[test]
+    fn one_shot_stall_summary_reports_nothing_until_tail_traffic() {
+        use crate::FrameProvider;
+        let provider = VideoProvider {
+            width: 2,
+            height: 2,
+            duration_ms: 1000.0,
+            fps: 30.0,
+            path: PathBuf::from("x.mp4"),
+            cache: std::sync::Mutex::new(HashMap::new()),
+            cache_size: 32,
+            cancel_flag: std::sync::Mutex::new(None),
+            tail_requests: AtomicU64::new(0),
+            tail_resolves: AtomicU64::new(0),
+        };
+        // No tail traffic yet: `None`, preserving the "no data" contract —
+        // never zeroes that read as a healthy stream.
+        assert!(provider.stall_summary().is_none());
+        provider.tail_requests.fetch_add(3, Ordering::Relaxed);
+        provider.tail_resolves.fetch_add(2, Ordering::Relaxed);
+        let summary = provider
+            .stall_summary()
+            .expect("tail traffic must surface EOF status");
+        assert_eq!(summary.calls, 3);
+        assert_eq!(summary.fallbacks, 2);
+        assert_eq!(summary.timeouts, 0);
+        assert_eq!(summary.stall_cutoffs, 0);
     }
 
     #[cfg(windows)]
@@ -2135,7 +2323,7 @@ mod tests {
         let path = Path::new("Z:/hung/clip.mp4");
         let t0 = Instant::now();
         let mut cmd = sleep_command();
-        let err = run_ffmpeg_bounded(&mut cmd, budget, "probe", path)
+        let err = run_ffmpeg_bounded(&mut cmd, budget, "probe", path, &|| false)
             .expect_err("a 30s sleep must exceed a 300ms budget");
         let elapsed = t0.elapsed();
         assert!(
@@ -2158,9 +2346,42 @@ mod tests {
         // Bounding must not change the success path: exit status and piped
         // stdout/stderr still arrive intact.
         let mut cmd = noop_command();
-        let out = run_ffmpeg_bounded(&mut cmd, Duration::from_secs(10), "probe", Path::new("x"))
+        let out = run_ffmpeg_bounded(&mut cmd, Duration::from_secs(10), "probe", Path::new("x"), &|| false)
             .expect("a fast child must succeed");
         assert!(out.status.success());
+    }
+
+    #[test]
+    fn bounded_runner_aborts_a_slow_child_when_superseded() {
+        // A newer transport generation must cut a slow decode short: with the
+        // flag set 100 ms into a 30 s child on a 15 s budget, the runner must
+        // return the canonical cancel sentinel in ~100 ms — not 15 s — and
+        // leave no orphan behind (kill + reap happen before return).
+        let cancel = Arc::new(AtomicBool::new(false));
+        let setter = Arc::clone(&cancel);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            setter.store(true, Ordering::Release);
+        });
+        let t0 = Instant::now();
+        let mut cmd = sleep_command();
+        let err = run_ffmpeg_bounded(
+            &mut cmd,
+            Duration::from_secs(15),
+            "decode",
+            Path::new("Z:/superseded/clip.mp4"),
+            &|| cancel.load(Ordering::Acquire),
+        )
+        .expect_err("a superseded run must not succeed");
+        let elapsed = t0.elapsed();
+        assert!(
+            is_preview_cancel_error(&err),
+            "must be the canonical cancel sentinel, got: {err:#}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "cancel must preempt the 15s budget, took {elapsed:?}"
+        );
     }
 
     #[test]
