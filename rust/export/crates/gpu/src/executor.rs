@@ -171,6 +171,36 @@ pub enum GpuFetchFailureReason {
     DecodeFailed,
 }
 
+/// Per-kind wall times (microseconds) accumulated over one [`RenderGraphExecutor::execute`] call.
+///
+/// Diagnostic only: this is what lets a frame summary report a nonzero
+/// `decode=` on the GPU path. Before it existed the pipeline filled GPU
+/// frames with a zeroed stage struct, so a summary could show `decode=0.0`
+/// while the Media node had waited hundreds of milliseconds on the provider
+/// — the single most misleading number in the playback logs.
+///
+/// Attribution is per graph NODE, not per subsystem: a Transition node that
+/// internally waits on a provider attributes that wait to `transition_us`,
+/// not `media_us`. Node-level honesty first; the split inside a node comes
+/// later if transition frames dominate the misses.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GpuNodeTimings {
+    /// `Media` nodes: provider `get_frame` + decode + texture upload.
+    pub media_us: u64,
+    /// `EffectStack` / `Adjustment` / `MaskNode` nodes.
+    pub effect_us: u64,
+    /// `Transition` nodes (both media legs + blend).
+    pub transition_us: u64,
+    /// `Composite` nodes.
+    pub composite_us: u64,
+    /// `GlobalGrading` nodes.
+    pub grading_us: u64,
+    /// Final `readback_texture` of the output texture (presentation span).
+    pub readback_us: u64,
+    /// Every other node kind (Copy/SolidColor/Shape/Transform/Crop/Text/Output).
+    pub other_us: u64,
+}
+
 pub struct RenderGraphExecutor {
     pub device: GpuDevice,
     pub textures: TextureCache,
@@ -230,6 +260,10 @@ pub struct RenderGraphExecutor {
     /// at the start of every call). Drained via
     /// [`RenderGraphExecutor::take_fetch_failures`].
     fetch_failures: Vec<GpuFetchFailure>,
+    /// Per-kind node wall times for the CURRENT `execute` call (cleared at
+    /// the start of every call). Read via
+    /// [`RenderGraphExecutor::last_node_timings`].
+    node_timings: GpuNodeTimings,
     /// Renderer quality setting: text supersample factor (SSAA). This is a
     /// RENDERING-QUALITY concern owned by the executor â€” the render graph and
     /// every other subsystem never see it (Round 5 layering: scene geometry vs
@@ -502,6 +536,7 @@ impl RenderGraphExecutor {
             debug_first_frame: false,
             last_good_media: HashMap::new(),
             fetch_failures: Vec::new(),
+            node_timings: GpuNodeTimings::default(),
             text_supersample: {
                 // Bisect default is 1.0 (see field doc). Override via env for
                 // production SSAA quality (e.g. `NER_RASTER_SCALE=2`).
@@ -561,6 +596,12 @@ impl RenderGraphExecutor {
         std::mem::take(&mut self.fetch_failures)
     }
 
+    /// Per-kind node wall times accumulated by the last `execute` call.
+    /// `Copy` out: the caller owns the snapshot, the executor keeps counting.
+    pub fn last_node_timings(&self) -> GpuNodeTimings {
+        self.node_timings
+    }
+
     pub fn execute(
         &mut self,
         graph: &RenderGraph,
@@ -574,8 +615,10 @@ impl RenderGraphExecutor {
         }
         self.debug_first_frame = frame_idx == 0;
         // A new execution owns a new failure record: last frame's holds must
-        // not leak into this frame's fail-loudly verdict.
+        // not leak into this frame's fail-loudly verdict. Same for the
+        // per-kind node timings below.
         self.fetch_failures.clear();
+        self.node_timings = GpuNodeTimings::default();
 
         validate::validate(graph)?;
         {
@@ -635,12 +678,17 @@ impl RenderGraphExecutor {
             .get(graph.output_node.as_str())
             .context("Output node produced no texture")?;
 
+        // Presentation span: GPU→CPU readback of the composited frame. Timed
+        // explicitly because it is the one cost every GPU frame pays that no
+        // graph node owns — without this it hides inside the frame total.
+        let t_readback = std::time::Instant::now();
         let rgba = self.readback_texture(
             output_texture,
             graph.frame_width,
             graph.frame_height,
             frame_idx,
         )?;
+        self.node_timings.readback_us += t_readback.elapsed().as_micros() as u64;
 
         // Forensic: record the GPU composited full frame (after readback).
         if let Some(f) = ner_forensic::forensic() {
@@ -781,7 +829,22 @@ impl RenderGraphExecutor {
         let node_start = std::time::Instant::now();
         let result =
             self.execute_node_inner(node, previous, graph, frame_providers, frame_idx, exec_idx);
-        let node_elapsed = node_start.elapsed().as_millis();
+        let node_elapsed = node_start.elapsed();
+        let node_elapsed_ms = node_elapsed.as_millis();
+        // Per-kind accumulation (µs) for the frame summary: without this the
+        // pipeline reports zeroed stages on the GPU path and a summary can
+        // show `decode=0.0` while a Media node waited hundreds of ms.
+        // `Instant` reads here cost ~20ns against ms-scale nodes — noise.
+        let node_us = node_elapsed.as_micros() as u64;
+        let accum = &mut self.node_timings;
+        match kind {
+            "Media" => accum.media_us += node_us,
+            "EffectStack" | "Adjustment" | "MaskNode" => accum.effect_us += node_us,
+            "Transition" => accum.transition_us += node_us,
+            "Composite" => accum.composite_us += node_us,
+            "GlobalGrading" => accum.grading_us += node_us,
+            _ => accum.other_us += node_us,
+        }
 
         // PER-NODE TIMING: log every 15 frames (frame 0 always)
         if frame_idx == 0 || frame_idx % 15 == 0 {
@@ -792,7 +855,7 @@ impl RenderGraphExecutor {
                 exec_idx,
                 node_id,
                 kind,
-                node_elapsed,
+                node_elapsed_ms,
                 status,
             );
         }
