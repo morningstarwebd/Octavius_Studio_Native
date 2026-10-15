@@ -144,8 +144,12 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
   // Fire-and-forget: the drivers report failures themselves (Lock 7) and the
   // RAF callback must stay void. Off-shell both resolve null (no-ops).
 	const throttledSeek = useRafThrottle((newTimeMs: number) => {
+		// The release commits synchronously and clears the mouse-down latch
+		// first: a queued callback firing after release is stale and must not
+		// issue a second seek that re-pauses a just-resumed transport.
+		if (!isMouseDownRef.current) return;
 		engineDispatch(setPlayhead(newTimeMs));
-		void driveNativeTransport({ type: "seek", timeMs: newTimeMs });
+		void driveNativeTransport({ type: "seek", timeMs: newTimeMs, origin: "playheadDrag" });
 		void driveNativeAudio({ type: "seek", timeMs: newTimeMs });
 		// The pointer is the temporary authority while seeking: record the
 		// target so the release commits exactly here, not wherever a stale
@@ -261,10 +265,10 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 				// Land the exact final position: the RAF throttle may have
 				// dropped the last move, so commit synchronously on every leg
 				// (web player, store, native transport, native audio).
-				const finalMs = lastSeekMsRef.current;
-				engineDispatch(setPlayhead(finalMs));
-				void driveNativeTransport({ type: "seek", timeMs: finalMs });
-				void driveNativeAudio({ type: "seek", timeMs: finalMs });
+			const finalMs = lastSeekMsRef.current;
+			engineDispatch(setPlayhead(finalMs));
+			void driveNativeTransport({ type: "seek", timeMs: finalMs, origin: "playheadDrag" });
+			void driveNativeAudio({ type: "seek", timeMs: finalMs });
 				const { resume } = finishNativeSeek();
 				if (resume && isNativeTransportDriving()) {
 					// The drag began during playback: the seeks above paused
