@@ -15,6 +15,11 @@ import { useEffectParamKeyframes, ParamStopwatch } from "./effect-keyframe-contr
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 
 interface Props { effect: AppliedEffect; clipId: string; onRemove: () => void; }
 
@@ -37,6 +42,13 @@ const UnsharpMaskPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [menuOpen]);
+
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  useEffect(() => {
+    return () => {
+      endEffectDrag("unsharp mask unmounted mid-drag");
+    };
+  }, []);
 
   const kf = useEffectParamKeyframes(clipId, effect);
 
@@ -119,7 +131,10 @@ const UnsharpMaskPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
             <span className="text-[9px] text-muted-foreground flex-none truncate">Amount</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("amount", amount)]} min={0} max={500} step={1}
-                onValueChange={([v]) => !isMuted && update("amount", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("amount", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("unsharp amount")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={shownNum("amount", amount).toFixed(1)} min={0} max={500} step={1}
               onChange={(e) => { if (!isMuted) { const v = parseFloat(e.target.value); if (!isNaN(v)) update("amount", Math.max(0, Math.min(500, v))); } }}
@@ -142,7 +157,10 @@ const UnsharpMaskPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
             <span className="text-[9px] text-muted-foreground flex-none truncate">Radius</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("radius", radius)]} min={0.1} max={64} step={0.1}
-                onValueChange={([v]) => !isMuted && update("radius", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("radius", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("unsharp radius")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={shownNum("radius", radius).toFixed(3)} min={0.1} max={64} step={0.1}
               onChange={(e) => { if (!isMuted) { const v = parseFloat(e.target.value); if (!isNaN(v)) update("radius", Math.max(0.1, Math.min(64, v))); } }}
@@ -165,7 +183,10 @@ const UnsharpMaskPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
             <span className="text-[9px] text-muted-foreground flex-none truncate">Threshold</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("threshold", threshold)]} min={0} max={255} step={1}
-                onValueChange={([v]) => !isMuted && update("threshold", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("threshold", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("unsharp threshold")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={shownNum("threshold", threshold).toFixed(2)} min={0} max={255} step={1}
               onChange={(e) => { if (!isMuted) { const v = parseFloat(e.target.value); if (!isNaN(v)) update("threshold", Math.max(0, Math.min(255, v))); } }}
