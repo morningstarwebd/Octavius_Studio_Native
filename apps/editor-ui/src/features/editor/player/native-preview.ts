@@ -415,6 +415,23 @@ let lastDiagMs = 0;
 let lastDiagDims = "";
 let arrivalsSinceDiag = 0;
 
+/**
+ * Wall time (`performance.now`) of the most recent arrival. Compared against
+ * the overlay's image `onLoad` in `reportNativePreviewDecoded` to measure
+ * the arrival→paint span — the only UI-display latency number that is
+ * measurable without a shared clock with the Rust side.
+ */
+let lastArrivalMs = 0;
+
+/**
+ * Most recent arrival→decode span in ms (`null` = no decode reported yet).
+ * Approximate by construction: newest-wins coalescing means the decoded
+ * frame may be newer than some arrivals counted against it, so this reads as
+ * "how long the freshest painted pixels took to reach the screen", never as
+ * a per-frame pipeline stage.
+ */
+let lastArrivalToPaintMs: number | null = null;
+
 function flushCoalesced(): void {
 	flushScheduled = false;
 	const image = latest;
@@ -456,6 +473,11 @@ export interface NativePreviewDeliveryStats {
 	decodeErrors: number;
 	/** Arrivals subsumed by a newer frame before delivery. */
 	coalesced: number;
+	/**
+	 * Most recent arrival→decode span in ms (`null` = no decode reported
+	 * yet). Approximate by construction — see `lastArrivalToPaintMs`.
+	 */
+	lastArrivalToPaintMs: number | null;
 }
 
 export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
@@ -465,6 +487,7 @@ export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
 		decoded: decodedCount,
 		decodeErrors: decodeErrorCount,
 		coalesced: arrivalCount - deliveredCount,
+		lastArrivalToPaintMs,
 	};
 }
 
@@ -477,6 +500,9 @@ export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
 export function reportNativePreviewDecoded(revision?: number): void {
 	decodedCount += 1;
 	if (typeof revision === "number") lastDecodedRevision = revision;
+	if (lastArrivalMs > 0) {
+		lastArrivalToPaintMs = performance.now() - lastArrivalMs;
+	}
 }
 
 /** Project revision of the last decoded overlay frame, if any. */
@@ -523,6 +549,9 @@ export function publishNativePreviewImage(image: NativePreviewImage): void {
 				(image.skipped_sources ?? []).join(",") || "-",
 				`x${arrivalsSinceDiag}`,
 				typeof image.revision === "number" ? `projrev=${image.revision}` : "projrev=-",
+				lastArrivalToPaintMs === null
+					? "paintlag=-"
+					: `paintlag=${lastArrivalToPaintMs.toFixed(1)}ms`,
 			);
 			lastDiagDims = dims;
 			lastDiagMs = now;
@@ -530,6 +559,7 @@ export function publishNativePreviewImage(image: NativePreviewImage): void {
 		}
 	}
 	arrivalCount += 1;
+	lastArrivalMs = performance.now();
 	latest = image;
 	// Newest wins: an arrival before the scheduled flush simply replaces the
 	// pending frame, so only the latest is ever delivered.
